@@ -14,16 +14,13 @@
     "area:data",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-yushun"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T02:02:18Z",
-  "updated_at": "2026-12-23T09:22:45Z",
+  "updated_at": "2026-12-23T16:55:48Z",
   "closed_at": "2026-12-23T09:22:45Z",
   "closed_by": {
     "login": "objectstack-fleet[bot]",
@@ -31,7 +28,7 @@
     "type": "Bot"
   },
   "merged_at": null,
-  "comments": 10,
+  "comments": 11,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43648",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `packages/metadata-protocol/src/sys-metadata-repository.ts` (`baseOp = existing ? 'update' : 'create'`: a draft row is new for each edit, so each edit is recorded as a create) and `ui/packages/app-shell/src/views/item-tools/AuditPanel.tsx` (prints `ev.actor`); reach: measured by hand in the running console) · Source: fleet (found in a walk-through; the maintainer chose it for filing in the seat's direct chat on 2026-12-22)\nGrade (proposed): area:data · Bug → priority:p2\nIf-never-done: customer-visible — the history gives a wrong account of each change\n\n_Measured in the browser on 2026-12-22, local build of `main` 95d9711108, Chinese interface. The cause was read on `origin/main` 38a93276cf._\n\n## What happens\n\n- Any item in Studio, History. Each edit of a published item adds a \"Created\" entry (and a \"Published\" one), so an item edited five times was \"created\" five times. Seen again today on an email template: v1 Created, v2 Published, v5 Created.\n- The Audit log tab on the same page shows the operator as an id such as `WLyy3EDxho0IAvi…`. The Versions tab shows the name for the same person.\n\n## Expected\n\nAn edit of an item that is already published reads \"Edited\". The audit log names people as the versions tab does.\n\n## Fix direction\n\nName the operation by whether the item exists, its published row included, and not by whether a draft row does. Entries already stored can be shown as an edit when an earlier version of the same item exists. In the audit panel, use `useHistoryActorNames`. Two small changes on one page; split them if they land apart.\n\n## Re-check\n\nCreate an item, edit it twice: one Created, two Edited. The audit log shows the user's name.\n\nSize: S.\nBusiness reason: whoever answers for a change cannot tell from the history who changed what.\nReader: the seat that takes area:data cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `metadata history edit labelled create audit log actor id`: 57 hits, first five titles read, none covers this.\n\n**Dedupe words:** history operation create on edit, baseOp existing draft, AuditPanel actor raw id"

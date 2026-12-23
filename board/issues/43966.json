@@ -2,8 +2,8 @@
   "number": 43966,
   "kind": "issue",
   "title": "Saving a new menu item in a second language shows a warning that its name matches nothing, though it is saved",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:build",
     "bug",
     "domain:ui",
-    "pm:blocked",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T11:15:37Z",
-  "updated_at": "2026-12-23T12:30:48Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T19:22:20Z",
+  "closed_at": "2026-12-23T18:39:38Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43966",
   "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FAsZRwqo5Ma1szcTE\n\nFiling gate: ① product defect, measured in the browser · Source: fleet (os-dev report on PR #43940, card #43573)\nType: Bug · area:build · Grade: p3\nIf-never-done: customer-visible — a builder who works in a language other than the app's source language is warned about a problem that does not exist, on each added menu item.\nreach: design mode in the console, an app whose source language differs from the user's; add a menu item or a group and save. Pre-existing on main.\nDedupe: `translation-target-unknown design mode menu`, open and closed: none covers it.\nReader: the seat that takes area:build `domain:ui` cards.\n\n## 维护者速读\n- 是什么：用中文给一个英文应用加菜单项，保存成功，却弹出“翻译找不到对象”的警告。\n- 影响：数据没有错，但搭建者会以为没保存好。\n- 要你做什么：无。\n\n## What happens\n`writeAppMenu` (`ui/packages/app-shell/src/layout/designModeMenuSave.ts`) publishes the translation first and the menu after it. At that moment the entry is not in the menu yet, so the publish answers with a `translation-target-unknown` warning, and the console shows it.\n\n## Expected\nNo warning when the menu that carries the entry is published in the same save.\n\n## Fix direction\nThe order is on purpose (#36504: a menu published before a refused translation would be written twice by the next save), so keep it. Hold back that one warning for the keys this save adds, or publish both in one call if the server offers that.\n\n## Re-check\nAdd a group in Chinese to an app whose source language is English and save: no warning, and the name shows in Chinese. A translation for a key that nothing declares still warns.\n\nSize: S."

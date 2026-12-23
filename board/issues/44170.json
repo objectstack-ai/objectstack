@@ -1,0 +1,36 @@
+{
+  "number": 44170,
+  "kind": "pull_request",
+  "title": "docs(api): say which writes naming no package a disabled package's item refuses",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T15:33:32Z",
+  "updated_at": "2026-12-23T17:50:34Z",
+  "closed_at": "2026-12-23T17:50:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T17:50:32Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44170",
+  "body": "Fixes #43432\n\nLands after #44117: the bullet describes the publish-mode save as that pull request leaves it. Every other sentence is true of `main` today.\n\n## What changes\n\nOne bullet of `content/docs/api/metadata-api.mdx`, \"Saves and other writes that name no package\" under `PATCH /packages/:id/disable`. Nothing else in the file.\n\n- The `409 RESOURCE_CONFLICT` is no longer described as covering only some types. The save (#44117), draft save and discard (#43307), per-item publish (#43815) and delete (#43904) are refused for every type that can be written at runtime. `package` items are exempt.\n- The remedies are the ones the messages give: name the package (`?package=`), or enable it first where the row is stored under no package. A per-item publish has a third one.\n- The sentence that said a write \"can still change\" an `object`, `view`, `action` or `capability` is gone. In its place the bullet names the requests that are still not refused.\n\n## Why\n\nThe page told authors to enable the package where the refusal asks for `?package=`, and still warned about writes that are now refused.\n\n## Verification\n\n- A scratch probe (not committed) ran each request naming no package over the real engine and `SchemaRegistry`, on `main` at 854e8cb6 with #44117 at cf60e754 merged in. It covered 15 types and four arrangements: the disabled package's row alone, that row beside a row of no package in both store orders, and an item the package ships in code beside a row of no package. A second run covered the `.custom` pair on six types. The bullet states what those runs answered.\n- On the same tree, `disabled-package-draft-write-doors.test.ts` (116) and `disabled-holder-packageless-row-doors.test.ts` (51) pass.\n- The derived gates for this path pass, `check:doc-authoring`, `check:doc-anchors` and `check-adr-links` among them. NOT MEASURED, left to CI: `check:skill-examples` (its prerequisite build is missing here) and `check-comment-mask-corpus` (over the 240 s limit I set).\n\nClause-②: no\nMetadata-protocol: none\n\n## Acceptance notes\n\n- **A defect the probe found, now #44182.** A rollback naming no package still rewrites a disabled package's hidden row for `object`, `view`, `action`, `position`, `translation`, `form`, `capability` and `doc`, and answers success. The rollback door asks only `packagelessHolderRefusal`, which judges the types read by package. The bullet says so and links the card. The fix for that card should take the line out.\n- The `.custom` pair line is #43855.\n- #39769 names this file in its claim; no open pull request changes it today. Whichever lands second merges `main`.\n- A diff under `content/docs` publishes nothing, so there is no changeset (`skip-changeset`).\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (No linted file changed; CI runs it.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset. (Nothing publishes.)\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DkcAzChrTJ7c2grhRE\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DkcAzChrTJ7c2grhRE -->\n"
+}

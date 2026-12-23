@@ -1,0 +1,36 @@
+{
+  "number": 44029,
+  "kind": "pull_request",
+  "title": "fix(app-shell): seed data can be created in Studio",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T12:19:12Z",
+  "updated_at": "2026-12-23T16:11:22Z",
+  "closed_at": "2026-12-23T16:11:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T16:11:19Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44029",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D5HZHsurRJB6DhvKKRLrQrr)_\n\nFixes #43587\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n用户能看到什么变化：在应用搭建里新建种子数据时，表单有了名称，记录可以直接填写；以前每次保存都只说\"名称必填\"，却没有地方填。\n为什么做：页面写着可以新建种子数据，实际上怎么填都存不下来。\n出错会怎样：记录写得不对时，会在填写处说明并且不保存，已写的内容不会丢；这次改动可以直接撤回。\n要你做什么：无\n\n## What changes\n\nRead first: `ui/packages/app-shell/src/views/metadata-admin/createBody.ts` (`namedCreateBody`, the body every create sends), `OpenRowListEditor.tsx`, and the `seed` registration in `anchors.ts`.\n\n- **Name.** `SeedSchema` states no `name` and refuses one in the body (measured on the save door: `422 unrecognized_keys`). The create form asks for it, and the name travels as the item's address only. The rule is read from the served schema (closed, and without the identity key), not from a list of types; `seed` is the only registered type it matches today.\n- **The form.** `seed` has a create form with Chinese and English words: name, object (picker), the field that tells records apart, what to do with existing records, environments, records. It keeps the keys the old form offered. The match field is needed: its default, `name`, is refused for an object without that field.\n- **Records.** An array whose rows declare no properties is edited as JSON, for every type; `seed.records` is the only such key in the registered types today. Text that is not a list of objects stays in the box, says so under it, and holds Save on create and on edit.\n- **Texts.** The words of the form are new keys in the published `@object-ui/i18n` pack (English, Chinese), added, none changed or removed.\n- **Empty name** is said at the Name field instead of in a banner above the form.\n\nThe new arm of `inferWidget` sits above the lines #43772 rewrites; `overlap-check.mjs` reads that merge as clean.\n\n## Tests\n\n- `ResourceEditPage.seedCreate-43587.test.tsx`: the real page over a recording server. Create, empty name, three kinds of bad records, reopen and edit. The body sent passes `SeedSchema`.\n- Run at `0923ab9f`. `e51b6e719` changes only the changeset's clause line. `94bedb719` gives `seed` its row in `CONDITION_SCOPE_BY_METADATA_TYPE` (`none`: a seed holds no condition), which `ConditionWidget.conditionScope.test.tsx` asks of every registered type; that file was red on GitHub without it. With it, that file and the 9 others that read the registry or the condition scope: 132 passed; type-check exit 0.\n- With 13 neighbouring files: 14 files, 235 tests passed. The i18n and product-neutral run: 34 passed. `type-check` of `@object-ui/app-shell`: exit 0.\n- Ablation, one line each, restored to the HEAD blob: without the `inferWidget` rule 6 of 8 cases fail; with the name kept in the body 1 fails; without the Save hold 4 fail.\n\n## Screenshots\n\nLight theme, Chinese interface, taken at `deviceScaleFactor: 2`, in `/mnt/project-files/seat-39410-12-22/em-build4/43587/`.\n\n| Width | State | File |\n|---|---|---|\n| 1440 / 390 | Before: \"name required\", no name field, developer sentence | `43587-before-1440.png` / `43587-before-390.png` |\n| 1440 / 390 | After: empty name refused at its field | `43587-refused-1440.png` / `43587-refused-390.png` |\n| 1440 / 390 | After: broken records refused at their field | `43587-refused-records-1440.png` / `43587-refused-records-390.png` |\n| 1440 / 390 | After: form filled | `43587-filled-1440.png` / `43587-filled-390.png` |\n| 1440 / 390 | After: saved | `43587-saved-1440.png` / `43587-saved-390.png` |\n| 1440 / 390 | After: listed | `43587-list-1440.png` / `43587-list-390.png` |\n| 1440 / 390 | After: opened again with its record | `43587-reopened-1440.png` / `43587-reopened-390.png` |\n| 1440 | After: a broken edit refused | `43587-edit-refused-1440.png` |\n\nQuality lines: content sits in the form (pass); Save is in the item header as on every item page (pass); the list is the shared table and phone cards (pass); state words are badges (pass); no large empty area on the form (pass); type sizes and colours are the shared form's (pass).\n\n## Acceptance notes\n\n- Save publishes at once, and publishing loads the rows: the receipt answered `inserted: 1` and the record was read back from the object.\n- The seed list names each row by its object, not by the seed's name, so two seeds of one object read alike. Not changed here.\n- The edit page of a seed still shows the schema's English help. Not changed here.\n- A name that is not a machine name is refused by the server in English, in the banner.\n- `ResourceEditPage.tsx`, the Studio texts and the new `OpenRowListEditor.tsx` are outside the claim's file list: the page adds the name to every create body after the builders ran, so it could not be left out from `createBody.ts` alone.\n\n## Verification\n\nTwo minutes: Studio, a package you can write to, All types, Seed data, New. Fill the name, pick an object that has a `name` field, write `[{\"name\": \"Acme\"}]`, Save. Expected: the item opens with its record, and the object holds a new row \"Acme\".\n\nVerified on a local build. NOT MEASURED locally: `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, reason: over the time limit on a shared machine; CI runs them.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d16eTNWqQc22YHxS2D\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d16eTNWqQc22YHxS2D -->\n"
+}

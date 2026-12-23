@@ -1,0 +1,38 @@
+{
+  "number": 43925,
+  "kind": "issue",
+  "title": "CRM example: an open opportunity that closes today is refused, though the message allows today",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:examples",
+    "finding",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T09:59:54Z",
+  "updated_at": "2026-12-23T14:03:17Z",
+  "closed_at": "2026-12-23T13:21:28Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43925",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg\n\nFiling gate: ② finding with a named location · Source: fleet (dev of #43847, PR #43923)\nSuggested-grade: priority:p3 · Type: Bug\nreach: seen on a running CRM example. `POST /api/v1/data/crm_opportunity` with an open stage and today's `close_date` answers 400 VALIDATION_FAILED \"Close Date must be today or a future date.\"\nIf-never-done: shipped-text — the example teaches authors to compare a date field with the current moment, and its own form refuses what its message allows.\n\n## 维护者速读\n- 是什么：CRM 示例里新建一个今天成交的商机会被拒，提示却写着「必须是今天或以后」。\n- 影响：试用示例的人碰到自相矛盾的报错；照抄这条规则的应用也会有同样的毛病。\n- 要你做什么：无。\n\n## Problem\n`examples/app-crm/src/objects/opportunity.object.ts`, rule `opp_close_date_not_past`: the condition is `record.close_date < now()`. A date with no time is the start of its day, so today is always before now.\n\n## Change\nCompare with the start of today, in the form the formula skill teaches for a date field.\n\n## Done when\n- An open opportunity with today's date is saved, and one with yesterday's date is refused with the same message.\n- No other rule in the examples compares a date field with `now()` this way, or each one found is listed here.\n\nDedupe: `opp_close_date_not_past` (is:issue), read 2026-12-23: #4763, closed, is about null, not about today."
+}

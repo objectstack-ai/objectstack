@@ -1,0 +1,37 @@
+{
+  "number": 44207,
+  "kind": "pull_request",
+  "title": "feat(plugin-auth): bulk user import places people in the business unit their row names",
+  "state": "closed",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T16:43:28Z",
+  "updated_at": "2026-12-23T18:23:26Z",
+  "closed_at": "2026-12-23T18:23:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44207",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgF2Df26447Jw9ocjxwnHhVi)_\n\nPart of #44077. This is the server half. The import wizard's text, the ten language packs and `authentication.mdx` are not in it (see Acceptance notes).\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员批量导入用户时，文件里写了部门的人会直接进那个部门，同一行的岗位也任职在那个部门；以前部门栏被忽略，要逐个手工分配。\n- 为什么做：集团版上线前要把几百人一次导入到各公司的部门，部门不对，看到的数据就不对。\n- 出错会怎样：部门找不到或重名时，这个人照常导入，但部门和岗位都不写，结果里逐行说明；导入只增加，不删除也不移走已有的主部门，可以直接撤回。\n- 要你做什么：确认集团版的十条规则；规则有改动，这个草稿跟着改。\n\n## What changes\n\n`POST /api/v1/auth/admin/import-users` takes a `business_unit` column.\n\n- **Lookup.** The cell is the code or the name of an active business unit of the organization the rows join. Code first, then name, exact match. A name that several units carry is `ambiguous`: nothing is written and the row lists their codes.\n- **Membership.** One `sys_business_unit_member` insert per person, after the user lands, under the importing administrator's own access. `is_primary` is always written: true only when the person has no primary in that organization. An existing primary is never moved, and no membership is ended.\n- **Positions** (maintainer ruling, comments 7997802227 and 7997939082). The row's positions are held at the row's unit. A row with no unit, or a blank cell, writes them with no unit, as today.\n- **A problem with the unit never costs the row its user.** `rows[].businessUnit` says what happened, `summary.businessUnits` counts it.\n- **Header matching.** The import wizard's automatic mapping reads `Department`, `Dept`, `部门`, `所属部门` and `业务单元` as one meaning.\n\nThree details the ruling did not cover, set by the zone and open to the maintainer's veto:\n\n- A unit that is unknown, shared or refused: neither the membership nor the positions are written. The position reads `refused` with `cause: business_unit_not_assigned`.\n- A position the person already holds is not added again and keeps its unit. `rows[].positions[].businessUnit` names the unit it is held at; when that is another unit than the row's, the outcome is `held_elsewhere`; when it is held with no unit, `already_assigned` with no `businessUnit`.\n- Positions are written under the importing administrator's own access, through today's assignment gate.\n\nOne behaviour outside the column: in a multi-organization deployment the check for a position already held now looks in the organization the rows join. Before, holding it in another organization was reported as held and the position was not assigned here. Removing that scope turns the walled test red.\n\n⚠ The ten rules in #43915 (comments 7993197452 and 7994842944) are not yet confirmed by the epic's maintainer. This pull follows them as written; if they change, it changes.\n\n## Tests\n\n- `packages/qa/dogfood/test/import-users-business-unit.dogfood.test.ts`, over HTTP on a real boot, 6 of 6 pass:\n  - 200 people in one CSV file each land in the unit their row names, primary unit included, and the unknown column is named in `ignoredColumns`;\n  - shared, unknown and retired units; a second import; an external member refused;\n  - the position 销售经理 held at 华东;\n  - two walled organizations with the same unit code.\n- `admin-import-users-business-unit.test.ts`: 17 of 17 pass.\n- The whole `@objectstack/plugin-auth` suite in four shards: 355 files, 7,536 passed, 10 skipped.\n- `importParsers.test.ts`, and the wizard's endpoint-column test unchanged: 71 pass.\n- Typecheck passes for `@objectstack/plugin-auth` and `@objectstack/dogfood`.\n\n## Acceptance notes\n\nNot in this pull, for whoever takes the second one:\n\n- **Wizard:** offer `business_unit` as a target, with a hint; show `rows[].businessUnit`, `held_elsewhere` and `cause` in the result step. The Console shows neither today. Files: `identityImport.ts`, `IdentityImportPanels.tsx`.\n- **`BUSINESS_UNIT_COLUMN`** moves into `admin-import-users.ts` in the same change: a wizard test reads that file's `_COLUMN` constants as the columns the screen must offer.\n- **Ten language packs**, and the import section of `content/docs/permissions/authentication.mdx`.\n- **Which company a position belongs to** is not in the answer; it waits for the shared company resolution.\n\nLimits to know:\n\n- A dry run does not look the unit up, as it does not look up managers or positions.\n- One position at several units waits for the second pull of #44073. The result here does not depend on that card's automatic primary.\n\nNot verified:\n\n- PostgreSQL and MySQL: the boots above ran on SQLite.\n- The wizard in a browser.\n- The type check of `@object-ui/plugin-grid`: it needs its sibling packages built, so it is left to CI.\n- Two imports of the same person at the same moment.\n\n`scripts/engine-double-contract.pinned.json` gains one row for the new test file; the gate asked for it. It is outside the claim's file list.\n\n## Verification\n\nRead first: `placeOne` and `resolveUnits` in `packages/plugins/plugin-auth/src/admin-import-users-business-unit.ts`, then `assignRowPositions` in `admin-import-users.ts`. The risk is a person placed in the wrong unit, or given a position the file did not ask for.\n\nTwo minutes, after a build: `cd packages/qa/dogfood && pnpm exec vitest run test/import-users-business-unit.dogfood.test.ts`. Expect 6 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CatPK2qKULyb79Cuph\n"
+}

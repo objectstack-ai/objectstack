@@ -1,0 +1,38 @@
+{
+  "number": 44117,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol)!: a save naming no package never rewrites a published item a disabled package hides",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T13:36:59Z",
+  "updated_at": "2026-12-23T16:59:02Z",
+  "closed_at": "2026-12-23T16:57:55Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T16:57:55Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44117",
+  "body": "Fixes #42953\n\n## What changes\n\nA publish-mode save that names no package no longer rewrites a published item that a disabled package hides. It answers `409 RESOURCE_CONFLICT`, writes nothing and names no package. \"D\" is the disabled package.\n\n| Arrangement, save naming no package | before | now |\n|---|---|---|\n| D's own published row; types not read by package (`view`, `action`, `position`, `translation`, `doc`, `form`, `capability`, `object`) | rewrote D's hidden row and answered success | `409`, \"name the package\" (`?package=`) |\n| a row of no package beside D's own row, **no enabled package holding the name**; every type (`skill`, `flow`, `permission`, `position`, `doc`, `view`, `action`, `capability` and others; `object` where its read answers `OBJECT_PACKAGE_DISABLED`) | rewrote the row of no package, which the by-name read and the list do not show | `409`, \"enable the package first\" |\n\n`app`, `page` and `dashboard` already answered the second row this way, and types read by package already refused the first. The second row covers the `skill` reading in card comment 7973431429.\n\n- `protocol-save.ts`: `disabledSaveAddressRefusal`, asked once the save's address is resolved and after `packagelessHolderRefusal`. Whether every holder is disabled is one judgment for both, `everyHolderDisabled`, moved out of `packagelessHolderRefusal` unchanged: registry holders, code shippers and the rows' bindings.\n\nUnchanged: `package` items, which a disable never hides; a save that names its package; a save beside an enabled package's row, which still writes that row; a row of no package while an enabled package holds the name with no row of its own, which the read serves and the save edits; and the environment's own item with no disabled package's row beside it.\n\n## Why\n\nEvery read says the item is not there, but the save overwrote its stored value and reported success. A disabled package is not a holder (ruling record 6893582352, ADR-0150 D3).\n\n## Verification\n\n- `disabled-package-draft-write-doors.test.ts` runs the real engine and `SchemaRegistry` over an in-memory store: both arrangements, with controls for an enabled package's row, the package enabled again, the environment's own row alone and `package`. The remedies are followed too: naming the package writes its row (`position`, `doc`, `capability`), and the same save goes through after the enable. This fixture's `view`, `action` and `flow` then fail their own content check, so for those three the enable is not shown to land.\n- An enabled package holding the name with no row, beside both rows: the save edits the row the read serves (`dashboard`, read by package; `view` and `translation`, not). Red on ba99105fc, green now. `meta-disabled-holder-served-stack.test.ts` in `packages/runtime`, which pins the same cell on both transports, passes (215).\n- `capability` with a real shipper beside D's row answers the sealed item's own `403 NOT_OVERRIDABLE`, as before; pinned.\n- `object`: D's row alone, and a row of no package beside it, are pinned. The read of an object follows the package whose row was hydrated first, and so does the refusal.\n- One existing test changes. In `protocol.packageless-save-address.test.ts`, an enabled holder on `invoice` beside a disabled holder on `task` pinned that the save on `task` writes the disabled package's action. That is what this card calls the bug, so it now pins the `409` with both rows unchanged.\n- On cf60e754d, the full suites (the commit after it only gives one older test, which timed out under load, a 20 s limit; its assertions are unchanged): `metadata-protocol` 25,095 passed, 72 skipped; `objectql` 15,986 passed and 1 timed out at its 5 s limit (`package-uninstall-lent-envelope-heal.test.ts`, with four workers busy), which passes when its file is run alone. `tsc --noEmit` in both packages, eslint on the touched files, and the adr-0087, changeset, adr-anchors, durability, startup-registry, facade, doc-authoring, issue-citations and error-status gates pass. CI does not run Test Core on a draft.\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: follow-up #43432\n\n**BREAKING** narrowing of the publish-mode save naming no package (changeset carries `adr-0087: not-required (no-migration-prescription)`). No switch restores the old behaviour; the remedy is naming the package or enabling it.\n\n## Acceptance notes\n\n- `content/docs/api/metadata-api.mdx` still says that such a write can change an item a disabled package holds for `object`, `view`, `action` and `capability`. After this PR that is no longer true of the save. The sentence is owed to #43432.\n- The delete naming no package is not changed here: since PR #43904 it already refuses to remove a disabled package's row, alone or beside a row of no package.\n- Card comment 7962295260: a row of no package for a name D only ships in code, with no row of D's own, is not narrowed here, because this check needs a stored row bound to a disabled package and leaves `packagelessHolderRefusal`'s set of types as it was. The two `CONTROL` cases (`view`, `translation`) in `disabled-holder-packageless-row-doors.test.ts` are unchanged and pass.\n- A row bound to a disabled package's customization pair is still written, as on the draft save, the discard and the publish. Carried on #43855.\n- An `action` with a row of no package beside D's row on one object and an enabled package's row on another: the save still edits the row of no package (measured). The list leaves that row out, but the read by name serves it or not by the order the rows were hydrated in, so the read has to be settled first. Carried on #44156.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (eslint run on the touched files; CI runs the whole.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DjnV5ZT4ZqALfJcFb5\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Lft5DjnV5ZT4ZqALfJcFb5)_\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U -->"
+}

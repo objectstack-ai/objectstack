@@ -1,0 +1,34 @@
+{
+  "number": 44182,
+  "kind": "issue",
+  "title": "A rollback naming no package rewrites a disabled package's hidden row and answers success, for types not read by package",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T16:04:12Z",
+  "updated_at": "2026-12-23T19:20:40Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44182",
+  "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ② QA finding with a named location · Source: the #43432 card thread's probe on `main` plus PR #44117 at `cf60e754` (15 types, every bare write; readings in the project's shared evidence folder objectstack-43432) · Parent: objectstack-ai/cloud#5023\nDedupe: searched open issues for `rollback naming no package disabled`: #43600 is a rollback restoring a deleted item bound to no package, a different state. #42826, #43328, #42953 and PR #43904 cover the save, discard, publish and delete doors.\nIf-never-done: wrong-data — a rollback silently changes an item a disabled package holds, which no read or list shows, and the next enable serves it.\n\n## Reach\nreach: measured by the card thread (real engine and registry, not committed); code read on `main`.\n- A rollback naming no package of a name whose row belongs to D (disabled) rewrites D's row and answers success for `object`, `view`, `action`, `position`, `translation`, `form`, `capability` and `doc`.\n- The rollback door asks `packagelessHolderRefusal` as its only disabled-package check, and that check answers only for types read by package.\n\n## What\nRefuse the rollback as the save, discard, publish and delete now refuse the same address (`409`, no package named, `?package=` or the enable remedy), reusing `disabledSaveAddressRefusal` / `everyHolderDisabled` once PR #44117 lands. A refusal of a request that succeeds today is `Clause-②: no (narrowing)`. When it lands, remove the \"rollback is not refused\" line from `content/docs/api/metadata-api.mdx` (PR #44170).\n\n## Done when\nPins for each type above, beside an enabled-holder control, agree with the save door's cells."
+}

@@ -1,0 +1,31 @@
+{
+  "number": 44071,
+  "kind": "issue",
+  "title": "docs(adr): group edition 0-1 — write the ten rules of the group edition into the ADRs as dated notes",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:docs",
+    "pm:queue",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T12:58:05Z",
+  "updated_at": "2026-12-23T16:31:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44071",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CXp1JBWRwQnBGSE17R\n\nBody refreshed 2026-12-23T14:45Z: dispatched ahead of the confirmation on the maintainer's words (record 7996011224); four files; ADR-0066 is held by other claims and its two pointers go on the weekly ADR revisions card. Before that: the rule changes ruled in comment 7994842944 on objectstack-ai/objectstack#43915.\n\nFiling gate: ③ (a task the maintainer ordered: Bill (os-bill), project thread, 2026-12-23T12:43Z, 「同意，开始立专题卡」, after the design and the staged row list had been put to him) · Source: topic #43915\nGrade (proposed): area:data · Task → priority:p1 (the topic card's grade; every row of stages 0 to 2 is needed for the release, so none is graded below it)\nIf-never-done: customer-visible — every later row is judged against rules that exist only in a comment, and two devs read them two ways\nTopic: objectstack-ai/objectstack#43915 · row 0-1\nRuling-ref: objectstack-ai/objectstack#43915 comment 7993197452 (the ruling record: D1 to D9, the ten rules, the rows)\n\nDispatched on the maintainer's words 「44071 你先开始派发。」 (Bill, record 7996011224), ahead of the one confirmation the topic card reserves. That confirmation is still owed on #43789; a rule it changes is changed in the draft before anything lands.\n\n## 维护者速读\n\n- **做什么**：把确认过的十条规则写进架构决策记录（ADR-0117、0057、0090、0148 的注记），后面每张子卡都拿它判断对错。\n- **业务例子**：第 2 条写明「甲集团」是共用客户时，张三建的报价归华东、小陈建的归华南，而不是都归集团。\n- **做完的判据**：十条规则各在一份记录里写一次，带裁决出处；由维护者亲手合并。\n\n## What\n\n- Dated notes, add-only, each quoting the ruling record: ADR-0117 (D1, D2, D4, D5, D8: the mark, when it changes, who may change it, seller versus mark, old records and switching on); ADR-0057 D1 (what \"View All\" and \"Modify All\" mean once companies exist); ADR-0090 (the unit a post is held at decides the companies it covers; two sentences of ADR-0066, on how grants combine and on the superuser bypass, read against rule 4 and D1: the notes in ADR-0090 and ADR-0057 name them, and that file's own dated pointers go on the weekly ADR revisions card, since three claims hold it now); ADR-0148 D5 (the recycle bin by company, for row 2-3); the ADR-0090 addendum's scale benchmark, which assumed one organization per company.\n- The ten rules are in the ruling record, numbered 1 to 10, with rules 1, 2, 3, 5 and 6 as rewritten in comment 7994842944 on the topic card, which replaces those numbers. Each is stated once, in the ADR that owns it. Rules 2, 6 and 9 and the nested-company half of rule 4 are not on the topic card's body and need the most care.\n- State the seam with ADR-0169 (shares by the unit named on a record): a rule share stops at the company wall; lifting the refusal of the mark as a recipient is not part of this row.\n- Not touched: ADR-0105 D10 (layered master data, withdrawn) stays withdrawn.\n\n## Acceptance\n\n- Each of the ten rules can be found in exactly one ADR, with the ruling reference beside it.\n- The derived ADR gates pass. Governed surface: a human approves and merges.\n\n## Where\n\nRead at `main` 4e40f7a294: `docs/adr/0117-owning-business-unit-record-stamp.md`, `docs/adr/0057-erp-authorization-core-business-units-and-scope-depth.md`, `docs/adr/0090-permission-model-v2-concept-convergence.md`, `docs/adr/0148-recycle-bin-separate-store-restore-under-original-ids-retention-in-days.md`.\n\n## Re-check\n\n`git grep -n \"尚未裁定\" origin/main -- docs/adr/0117-owning-business-unit-record-stamp.md` still finds the lines that call D2, D4, D5 and D8 unruled.\n\n## Rules of the topic\n\nThe ten rules are in the ruling record named above, and row 0-1 writes them into the ADRs. The four lines under 「每个子卡都要遵守」 on the topic card apply: a new door uses the one company judgment and is listed in the door test; a key lands with its first reader (ADR-0049); HotCRM must run on the open edition, which records the company and does not isolate; a narrowing ships as `minor` with a BREAKING note.\n\n## Notes\n\n- Tier H. No code.\n\nSize: S in lines, read at the ADR tier (a rough estimate, not a commitment).\nBusiness reason: the topic's — a group customer exists today, and one organization with several companies is the only group usage left (objectstack-ai/objectstack#43915).\nReader: the lane that holds topic #43915; first act: the Re-check on current `main`.\nDedupe: searched (REST search, is:issue, open and closed, 2026-12-23): `owning_business_unit_id` in title, 3 hits (#33435, #5677, #5767, all closed, the ADR-0117 D1 column itself); `\"owning company\"` in title, 1 (#43789, the decision card); `\"seller company\"`, 1 (#43915, the parent); `\"company profile\"` in title, 0; `\"unique\" \"business unit\"` in title, 0; `\"primary department\" OR \"primary unit\"` in title, 2 (#38515, #14172, closed, other questions). None is this row. The parent's own searches (`集团`, `subsidiary`, `owning_business_unit`, `\"company boundary\"`) found 0.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\n"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 44034,
+  "kind": "pull_request",
+  "title": "fix(ui): a dashboard select with no options offers Yes / No and a related field's options",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T12:23:50Z",
+  "updated_at": "2026-12-23T14:00:33Z",
+  "closed_at": "2026-12-23T14:00:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T14:00:31Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44034",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nFixes #43733\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n仪表盘上的下拉筛选如果没写选项，绑在「是/否」字段或关联对象的选项字段（如「客户的区域」）上时，以前只有「全部」可选；现在会给出「是 / 否」或那个字段的选项。\n替搭建仪表盘的人省掉重复录入选项，也让看仪表盘的人真的能筛选。\n最坏情况是关联对象读不到，筛选仍只有「全部」，浏览器控制台会说明原因；已经写了选项的筛选不变，可以直接撤回。\n无\n\n## What changes\n\n#43843 fixed the main case of the issue: a declared `select` on an option field of the widget's own object. Two shapes still offered only \"All\", and this change covers them:\n\n- **A yes/no field.** The filter offers Yes and No, as a filter with no `type` already does. A default written as `true` or `false` shows as the option it names.\n- **A dotted path to a related object's field** (`account.region`). The dashboard follows the path through the lookups' `reference` and offers the options that field declares, translated. This is the first `globalFilters` example in `content/docs/ui/dashboards.mdx`, and that page already promised the bound field's options.\n\nWhen the related field holds several values, the query sends `$contains`. The server refuses `=` there (measured: `INVALID_FILTER`).\n\nUnchanged: a filter that declares `options` or `optionsFrom`, and a filter with no `type` on a dotted path, which stays a text input as documented. The related definition is read only when a filter needs it. If that read fails, the console names the path and the object.\n\n`Clause-②: no`: no key, value or export is added; two cases now do what the page says.\n\n## Verification\n\nTwo-minute check: from `ui/`, `pnpm exec vitest run packages/plugin-dashboard/src/__tests__/filterFieldFacts.multiValue-35992.test.ts packages/plugin-dashboard/src/__tests__/DashboardRenderer.multiValueFilter-35992.test.tsx`. Expect 69 passed.\n\nRead first, all in `filterFieldFacts.ts`: `readRelatedFacts` (walks the path), `selectFactIn` (who may read what it found), then the `borrowsOptions` branch of `settleUntypedFilters`. `DashboardRenderer.tsx` only passes the paths.\n\n## Tests\n\n- With the yes/no rule and the related lookup switched off, 7 of the new cases fail; with them, all pass.\n- The whole `plugin-dashboard` package: 219 files, 2216 passed, 6 skipped. `type-check` of the package: exit 0. ESLint on the changed files: no errors.\n- In a real server and browser (showcase app, SQLite), on two throwaway dashboards that are not in this diff:\n\n| `select` with no options, on | Offered before | Offered now | First option picked |\n| :--- | :--- | :--- | :--- |\n| `done` (yes/no) | All | All, Yes, No | 10 tasks to 2 |\n| `account.sales_region` | All | All, AMER, EMEA, APAC | 12 invoices to 7 |\n| `project.status` | All | All + five states | 10 tasks to 1 |\n| `project.labels` (several values) | All | All + five labels | 0, no sample project has a label |\n\nAfter one project was given the label Frontend, the same `$contains` query, sent to the server directly, counted its 5 tasks. In Chinese the lists read 是 / 否 and 美洲 / 欧洲、中东和非洲 / 亚太.\n\n<details><summary>Gates</summary>\n\n`dispatch-gates.mjs --commands` derives 71 commands for this diff: 65 exited 0 and none reported a violation. `check-empty-changeset --correction-only` exits 1 because it only asks whether the diff corrects an existing changeset, and this one adds one. The other 5 gave no reading here and are left to CI.\n\n- NOT MEASURED, not run because they take over six minutes each here: `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`.\n- NOT MEASURED, prerequisite missing (packages not built here): `check:skill-examples`.\n\n</details>\n\n## Screenshots\n\nLight theme, device scale 2, console and server from this branch. The files are with the reviewing seat, in `card-43733/shots/`.\n\n- `before-yes-no-open-en-1440.png`, `after-yes-no-open-en-1440.png`: 1440 px, the yes/no filter's list open, before and after.\n- `before-related-open-en-1440.png`, `after-related-open-en-1440.png`: 1440 px, the related region filter's list open, before and after.\n- `after-yes-no-picked-en-1440.png`, `after-related-picked-en-1440.png`: 1440 px, with an option picked.\n- `after-yes-no-open-zh-1440.png`, `after-related-open-zh-1440.png`: 1440 px, in Chinese.\n- `after-yes-no-open-en-390.png`, `after-related-open-en-390.png`: 390 px, the lists open.\n\nQuality lines:\n\n- ① Pass: the filters stay in the filter bar above the widget cards.\n- ② Pass: each list opens under its own filter.\n- ③ Pass: no list of records was added or changed.\n- ④ Pass: no state or role is drawn.\n- ⑤ Pass: the page layout is unchanged.\n- ⑥ Pass: no size, color or title is changed; the existing select draws the new options.\n\n## Acceptance notes\n\n- **A yes/no field beside a field of another kind** (`filterBindings`) gets no Yes / No, because the two values would not fit the other widget. The author declares the options there.\n- **Not changed:** a `select` that declares its own options on a related field holding several values still sends `=`, which the server refuses. It did so before; the issue is about missing options.\n- **Not opened:** the in-page dashboard editor in Studio.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (Run on the changed source files only; the whole-repo run is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The maintainer summary is Chinese, as the fleet's PR convention asks.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHBEMcXMqDnAb5JFYY4\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHBEMcXMqDnAb5JFYY4 -->\n"
+}

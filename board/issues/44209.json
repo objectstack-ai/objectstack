@@ -1,0 +1,36 @@
+{
+  "number": 44209,
+  "kind": "pull_request",
+  "title": "docs: record the ObjectStack platform film with the same recorder",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T16:47:33Z",
+  "updated_at": "2026-12-23T18:30:33Z",
+  "closed_at": "2026-12-23T18:30:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T18:30:30Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44209",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoA6zi35ysc6VQVpiX9QZkJK)_\n\nFixes #44181\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感;团队的录片命令多了一支片子:ObjectStack 平台能力介绍(约 80 秒,英文,4K,带旁白和音乐)。\n- 片子讲清楚一件事:一份定义就能变成应用、视图、看板、流程和智能体接口,而且没有权限的调用会被真实拒绝。\n- 只有录视频的人会碰到:画面、文字或那次「被拒绝」没有真实发生时,命令会停下并说出原因;不进任何产品包,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\nThe film recorder in `docs/screenshots/product-demo/` gets a second film:\n\n```bash\nnode docs/screenshots/product-demo/render-product-demo.mjs --film platform --out /tmp/film\n```\n\nIt boots the showcase app of this workspace on a new database, walks the platform story as the seeded admin, raises a project's budget so that a real approval opens and is approved, sends one MCP `create_record` call with an admin's key and the same call with a read-only key, and composes `platform-overview-en.mp4`. The film is not committed. Without `--film` the command records the HotCRM film as before.\n\nRead first: `capture-platform.mjs` (what must be on each screen, and where the run stops), `platform.json` (the story), then the `FILMS` table in `render-product-demo.mjs`.\n\n- `screens.mjs` holds what both walks share; it is moved out of `capture.mjs`, whose steps are unchanged.\n- `cards.mjs` draws source code, terminal output and the MCP call and its answer, from the file, this run's output and the bytes sent and received.\n- `timeline.mjs`: a moment can be a spoken word (`\"@board\"`), and a scene can hold cards beside the main screen.\n- `compose.py`: a colour theme, screens that turn, cards beside a screen, a thread of light, a scene-wide mood, and screens that gather into the mark at the close.\n- `soundtrack.py`: chords per film, and sounds for the new moves.\n\n## Why\n\nThe HotCRM film shows an application. Nothing recorded shows the platform itself in its current shape: one definition, the app that comes out of it, and an agent working under the same permissions as a person.\n\n## Tests\n\n- **Full platform run on a fresh database:** the command booted the showcase, recorded every screen, sent both MCP calls (the first created one team, the second was refused with `PERMISSION_DENIED` and the count did not move) and wrote a 79.5 s film, 3840 x 2160, 60 fps, 92.0 MB, with sound at −15.3 LUFS integrated and −1.5 dB peak. 24 extracted frames were looked at, the first one included. The maintainer has seen and accepted that film. The run used the workspace build of 7be98a43, before this branch was restarted from `main`.\n- **What changed after that run:** the recorder now asks for port 3000 first, one unused option is gone, and moments given as numbers are no longer divided and multiplied back.\n- **HotCRM film, same result:** eleven stills across that film, drawn from the same recording by `compose.py` before and after this change, are byte-identical. `timeline.mjs` builds an identical timeline from the same recording, and the title layers of a new recording are byte-identical to the earlier ones.\n- **Full HotCRM run with this recorder:** all screens were captured; the 4K film is being composed while this is written, and its result goes on the card with the report.\n- **Stale build:** with a workspace whose build is older than its sources the run stops with exit code 4 and prints the \"run `pnpm build`\" message of `check-dev-prereqs`. **Unknown film:** `--film nope` stops with exit code 2.\n- **Gates:** ESLint with `--no-inline-config` on the directory, `check:doc-authoring`, `check:doc-anchors`, `check:scripts-symbol-anchors`, `check:nul-bytes`, `check:role-word` and `check:empty-changeset` pass.\n- **Changeset gate:** the diff adds no changeset, and nothing in it is part of a published package, so the pull request carries `skip-changeset`.\n\n## Acceptance notes\n\n- The run stops if the read-only key is not refused, if the number of records moves on the refused call, or if the read-only person is offered a \"New Team\" button.\n- `chips` in the storyboard name source files on screen; the run stops if a file no longer holds the text shown.\n- The refusal card shows the decoded `text` field of the MCP result, and says so on the card. Comment lines of the source file are left out, and the card says that too.\n- The film says \"AI writes it\" as the project's slogan. No scene claims to show a model writing metadata.\n- One more npm package is downloaded at run time and pinned by sha512: IBM Plex Mono (OFL-1.1).\n- No automated check runs the recorder: a run needs a built workspace, a browser and several minutes.\n- Loudness is measured, but nobody has judged the voice and the score by ear in this pull request.\n\n## Verification\n\nTwo-minute check: with a built workspace, change a label in `platform.json` (for example `\"teams\": \"Squads\"`) and run the platform command. It stops with exit code 5, names the screen and the label, and writes no film.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; the lint config passes on the new directory with inline disables off.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. Nothing here publishes, so there is no changeset (`skip-changeset`); both declaration lines are filled in above.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, apart from the maintainer's summary and quotes.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibyrkbBbPy3shBSA2Mp)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibyrkbBbPy3shBSA2Mp\n"
+}

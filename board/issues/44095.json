@@ -1,0 +1,37 @@
+{
+  "number": 44095,
+  "kind": "pull_request",
+  "title": "perf(record-page): a related list with declared columns reads only the lookups those columns show",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T13:10:32Z",
+  "updated_at": "2026-12-23T15:44:56Z",
+  "closed_at": "2026-12-23T15:44:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T15:44:54Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44095",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9M8MHvxpzbpFuF9VGHxhkez)_\n\nFixes #43151\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：打开带明细列表的记录页时，页面不再去读列表里不显示的关联数据，要传的数据更少；页面样子不变。\n- 为什么做：记录页打开速度专题的一部分；明细列表已经写明只显示哪几列，系统却把每条明细的所有关联数据都读了一遍。\n- 出错会怎样：最坏是明细列表里某个关联名称暂时显示成编号，不影响数据，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\nA record page asks for its related lists' first rows in one follow-up request, and names for each list the lookups to resolve (`expand`). It named every lookup the child object declares, even for a list whose author chose its columns.\n\n- **`recordPagePayload.ts#recordPageRelatedLists`**: each list now asks only the lookups among its own columns: a `record:related_list` node's `columns`, or a derived list's `columns` and `tableColumns`. A list that names no column still asks all of them. Where several readers share one entry, it asks what any of them draws. This is the rule of the list's own read (`RelatedList#expandFields`), including `lookup.field` columns.\n- **`RelatedList.tsx`**: the effect that resolves names for bare ids now reads only the lookups the list draws. This half is required. The page's rows are whole records, so a lookup that is no longer expanded arrives as a bare id, and the effect read a name for each one, drawn or not. With the first half alone, the page below sent two extra requests.\n- A compact card whose rows are named by a lookup outside its columns resolves that name through the same effect. Its own read (after a refresh, for example) used to show the record's id there.\n\n`RecordDetailView.tsx` is not changed. The server half is #42686's and is not touched.\n\n## Tests\nMeasured in a browser on `examples/app-showcase` as shipped, account \"Contoso\". Its Invoices and Projects lists declare their columns, none of which is a lookup.\n\n| Follow-up `/page` request | Before | After |\n|---|---|---|\n| `expand` for Invoices | 6 lookups | none |\n| `expand` for Projects | 6 lookups | none |\n| Answer, those two lists | 7,676 bytes | 2,946 bytes |\n| Answer, whole | 16,046 bytes | 11,316 bytes (29% less) |\n| `/data` requests per open | 9 | 9 |\n\nThe other three lists on that page declare no columns and ask what they asked before. The sizes were the same in all three opens on each side.\n\nWith the Invoices tab open, `/data` requests per open: 7 before, 7 after, 9 with the `recordPagePayload.ts` half alone.\n\nServer time for a request naming only these two lists, 50 alternating samples a side on local SQLite: median 20.9 ms before, 16.4 ms after. Not measured on staging.\n\nNew pins, 14 tests:\n- `recordPageRelatedExpand-43151.test.ts`: every column spelling, no columns, shared entries, filters, the reference rail, derived lists and placed tables.\n- `RecordDetailView.relatedExpandColumns-43151.test.tsx`: the page's real requests, on a composed page and on an authored one, with no name read left over.\n- `RelatedList.labelReadsDrawnColumns-43151.test.tsx`: which names a list reads, and the compact card's name.\n\nTaking out the `RelatedList.tsx` half fails 4 tests; taking out the `recordPagePayload.ts` half fails 8.\n\nOn the merged head `5cf9b89c6`: 177 test files, 1,500 tests passed (every `RecordDetailView*`, `recordPage*` and `RelatedList*` file, and the related-column request census). Type checks of `app-shell` and `plugin-detail`, tests included, passed. NOT MEASURED locally, left to CI: the rest of both packages' tests, `ui/scripts` tests, `check:type-check-debt`, and three gate self-tests that ran past their time here (`check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`).\n\n## Acceptance notes\n- The card also names \"rail entry columns\". A `record:reference_rail` entry declares none (`ReferenceRailEntrySchema` is strict and has no such key), so a rail still asks every lookup, and so does a list that shares its entry with one.\n- The narrowing sits in `recordPageRelatedLists`, not in `relatedExpand`, because other open claims hold `RecordDetailView.tsx`. The request is the same either way.\n- A list that redacts a lookup it also names as a column (`redactFields`) still asks for it, as before.\n- A compact card named by a lookup outside its columns shows the id until the name arrives. Before, the first open had the name in the payload, and a refresh showed the id for good.\n\n## Verification\nRead first: `recordPagePayload.ts` (`drawnExpand` and `add`), then the one-line gate in `RelatedList.tsx`'s label effect, which is the risky hunk.\n\nTwo minutes: run the showcase, open Accounts, then Contoso, and look at the second `POST …/page` in the network panel. The entries for `showcase_invoice` and `showcase_project` carry no `expand`, and both tables still draw their rows.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmR9ZWhDCkCE7UyLZC2\n"
+}

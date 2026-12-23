@@ -2,8 +2,8 @@
   "number": 43490,
   "kind": "issue",
   "title": "Skill objectstack-data: the hook input listing for beforeFind names query and includeCount, which the engine never sends",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:build",
     "bug",
     "domain:skills",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T21:45:24Z",
-  "updated_at": "2026-12-23T12:30:18Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T19:04:11Z",
+  "closed_at": "2026-12-23T18:28:11Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43490",
   "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FAsZRwqo5Ma1szcTE\n\nFiling gate: ① named landing: `skills/objectstack-data/references/data-hooks.md`, the `input` listing under `// beforeFind, afterFind` · Source: fleet (contract review of PR #43229)\nType: Bug · area:build · Grade: p2 (a wrong sentence in a shipped skill)\nIf-never-done: shipped-text — an author who follows it writes `ctx.input.query.filter`, which is undefined at run time.\nreach: named producer: the shipped skill text that AI authors read when they write a read hook.\nDedupe: `data-hooks.md input.query beforeFind includeCount`, open and closed: 0.\nReader: the seat that takes the next data skill card.\n\n## 维护者速读\n- 是什么：数据技能里，读取钩子能拿到的内容写错了：写的是 `query` 和 `includeCount`，引擎实际给的是 `ast` 和 `options`。\n- 影响：AI 照着写的钩子取不到值。\n- 要你做什么：无。\n\n## What happens\nThe listing shows `query: { filter, sort, limit, offset }` and `options: { includeCount: true }`. The engine dispatches `{ ast, options }` (`engine-find.ts`; `hook.zod.ts` says the same), and `includeCount` appears nowhere under `packages/`. The read-event paragraph of the same file already names `ast` and `options`.\n\n## Done when\nThe listing shows what the engine sends, inside the file's token ceiling. The pull request is governed (`skills/**`).\n\nBlocked-by: #43229"

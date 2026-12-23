@@ -1,0 +1,37 @@
+{
+  "number": 43987,
+  "kind": "pull_request",
+  "title": "fix(lint): an object save is not charged with a parent's stored group naming a hidden related list",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T11:43:52Z",
+  "updated_at": "2026-12-23T16:38:32Z",
+  "closed_at": "2026-12-23T16:38:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T16:38:30Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43987",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgKWt71uk1Fnoapet5ZZpvei)_\n\nFixes #42969\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：给子对象加一个指向父对象的查找字段时，如果父对象里早就有一个分组写了放不出来的子表，以前这次保存会被拒，现在能正常保存。\n- 为什么做：这个问题是父对象原来就有的，跟这次保存无关，却拦住了做子对象的人。\n- 出错会怎样：最坏是少拦一次。父对象的分组本来就有问题时，再把同一个子对象的另一张列表藏起来，这次保存不再提示，要等下次保存父对象才提示。可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nThe runtime gate tells a new finding from a stored one by comparing the rule, the place and the whole sentence. The `related-list-group-not-body` sentence spells the relationships the group's entry names, so a save of the named child changed the wording of the parent's stored finding and was charged with it. PR #42684 fixed the same fault for `related-list-ref-unknown` only.\n\n- `validate-related-list-refs.ts`: new `relatedListGroupNotBodyStableMessage` cuts the sentence after the group's entry. It is not on the package entry.\n- `runtime-gate.ts`: `stableMessage` uses it for this rule. The sentence an author reads is unchanged.\n\n**Why everything after the entry, and not only the placeable-list clause the card names.** The list of hidden lookups changes the sentence too. With only that clause dropped, adding a second lookup with `relatedList: false`, or showing one of two hidden lists again, would still be refused.\n\n**What stays refused.** A save that makes a group unplaceable when it could be placed before, and a group of this kind written on the saved object itself.\n\n**What is given up.** When the group is already refused and names the child alone, a save that hides one more of that child's lists is no longer refused. The `object_extension` door already judges it this way (`RelatedListRefOptions.extensionWrite`).\n\n**Read first:** `relatedListGroupNotBodyStableMessage`, then the new `describe` in `runtime-gate.object-writes.test.ts`.\n\n**Two-minute check:** `pnpm --filter @objectstack/lint exec vitest run src/runtime-gate.object-writes.test.ts`; all 78 tests pass.\n\n## Tests\n\n- Object door, three saves of a child whose parent stores such a group: adding a lookup, adding a hidden lookup, showing one of two hidden lists again. All save clean.\n- Control: a save that adds a hidden lookup under a group that could be placed before is refused, with the whole sentence.\n- Unit: four different sentences (hidden, hidden and placeable, two hidden, record pointer) give one identity; a different entry gives another; another rule's sentence is returned as it is.\n- Reverse check: with the new arm answering the whole sentence, the three saves turn red and the control stays green (3 failed, 75 passed). File restored to its committed blob.\n\n<details><summary>Local runs at 5fd2b045</summary>\n\n- `@objectstack/lint`: 296 test files, 11,784 tests pass; `typecheck` and `build` exit 0; ESLint on the four changed files is clean.\n- Derived gates: 69, of which 64 exit 0.\n- NOT MEASURED: `check:dual-build-cjs-loads` and `check:lean-entry-closure`, reason: they need packages this change does not build. `check:type-check-debt`, reason: over the local time limit. `check-plugin-teardown-shape --self-test`, reason: the clone is shallow. `check-empty-changeset --correction-only`, reason: this diff corrects no changeset.\n\n</details>\n\n## Acceptance notes\n\nNone.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZ8qAeUTxv53UoPdcZ\n"
+}

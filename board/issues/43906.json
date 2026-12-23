@@ -1,0 +1,37 @@
+{
+  "number": 43906,
+  "kind": "issue",
+  "title": "A screen field whose option values do not fit its type cannot be answered, and nothing tells the author",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:devx",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T09:33:43Z",
+  "updated_at": "2026-12-23T16:43:32Z",
+  "closed_at": "2026-12-23T16:42:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43906",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZHwM8nDNuBQVgsF1B\n\nFiling gate: ① a measured defect · Source: fleet (contract review of PR #43848, for #43580; not caused by it)\nIf-never-done: customer-visible — a flow author who puts choices on a number or text field ships a screen nobody can get past.\nTriage: lands in `packages/spec`, `packages/lint` or `ui/packages/app-shell` by the choice below; rationale: how a flow screen is authored and answered, so `area:workflow`; p3, because it needs an unusual pairing and the first test run shows it · size S\n\n\nA screen field that lists `options` is drawn as a picker whatever its `type` says, and the picker submits the option's own value. The resume then checks that value against the field's `type`. When the two disagree, every choice is refused and the screen cannot be completed.\n\n**Measured** on PR #43848's head, with `registerFlow` and then `validateScreenInputs` (`main` has the same two pieces of code):\n\n| Field | Answer picked | Resume |\n|:--|:--|:--|\n| `type: 'number'`, options `'low'` / `'high'` | `'low'` | refused, must be a number |\n| `type: 'text'`, options `1` / `2` | `1` | refused, must be a string |\n| `type: 'currency'`, option `'a'` | `'a'` | refused, must be a number |\n| `type: 'select'`, any of these | the same | accepted |\n\nNothing tells the author: the flow validates, saves and publishes.\n\n**Wanted.** The author hears about it before a user does. Two ways: refuse at parse an option whose value the field's `type` does not admit (a narrowing), or a lint finding that says to use `select` or to change the option values. The lint finding is the smaller one and refuses nothing that runs today. A field whose options all satisfy its type (`number` with `1` / `2`) works and must stay quiet.\n\n**Acceptance.** `os validate` names the field, the option and the type for the first three rows, and says nothing for the fourth or for `number` with numeric options."
+}

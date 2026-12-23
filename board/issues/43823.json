@@ -1,0 +1,37 @@
+{
+  "number": 43823,
+  "kind": "issue",
+  "title": "A webhook without triggers is accepted by the metadata API, although it can never fire",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T07:25:10Z",
+  "updated_at": "2026-12-23T16:43:29Z",
+  "closed_at": "2026-12-23T16:42:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43823",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZHwM8nDNuBQVgsF1B\n\nFiling gate: ② a finding with a named location, measured · Source: fleet (split off #43588 while planning it)\nIf-never-done: customer-visible — a webhook created over the metadata API or by an AI tool without a trigger is stored live and never sends anything; only a later read of its diagnostics says so.\nBlocked-by: #43588\nTriage: lands in `packages/lint`; rationale: the save of a webhook, so `area:workflow`; p3, because Studio stops the save once #43588 is in, and only the API and tool doors are left · size S\n\n\n**Today.** Measured on main 4911ffe5: a webhook with a name and a url but no triggers saves with 200. The engine drops it at start and only the server log says it will never fire. #43588 makes the Studio form ask for the triggers and makes the diagnostics say what the log says. A save over the metadata API or through a tool still succeeds.\n\n**Wanted.** The save is refused with the reason of the existing rule `webhook/without-triggers`. The rule is registered in `packages/lint/src/authoring-rules.ts` (`validateFunctionalCompleteness`, `runtimeTypes: ['object']`), which today judges only objects at a save; `webhook` would join that list.\n\n**Take care of**\n- An inactive webhook, and one stored before the change: reading, editing and deleting it must keep working.\n- This narrows what is accepted, so the pull request declares it and needs contract review.\n\n**Acceptance.** Over REST, a new active webhook without triggers is refused with the rule's reason; one with an object and a trigger saves; a stored one without triggers can be read, repaired and deleted.\n"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 43982,
+  "kind": "pull_request",
+  "title": "fix(service-automation): a boot no longer sends one database read per scheduled run of the last 30 days",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T11:37:25Z",
+  "updated_at": "2026-12-23T15:22:39Z",
+  "closed_at": "2026-12-23T15:22:35Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T15:22:35Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43982",
+  "body": "Fixes #43958\n\n## What changes\n\nAt boot, `rekeyFlowDispatchesByPackage` checks that every bare `sys_flow_dispatch` key inside the 30-day retention has its scoped copy. It read each copy on its own. It now asks for all copies of a page (500 keys) in one read, and writes only the missing ones.\n\nUnchanged: the trigger still claims the bare key beside the scoped one, bare rows stay, a copy keeps `dispatched_at`, `outcome` and `settled_at`, a copy that a concurrent claim took first counts as present, and the ledger is held until the run has finished. A node that still reads only the bare key reads the same rows as before.\n\n## Why\n\nEach scheduled run leaves a bare key, so every later boot within 30 days paid one database round trip for it. An hourly flow that always fires adds up to 720. The first visitor to an idle hosted environment waits for this boot (cloud#6187).\n\n`bootstrap-curve --hosted --plan free --objects 10 --rtt 20 --repeat 3 --steps` in the cloud repository, on a scratch copy that adds one scheduled flow and its stored runs (bare and scoped keys both present). Both columns are builds of `main` at 340ad9c0; only the second has this change. Median of 3 rebuilds:\n\n| scheduled runs in the last 30 days | before | after |\n|:--|--:|--:|\n| 0: whole build | 4417 ms, 222 round trips | 4355 ms, 222 round trips |\n| 800: whole build | 21528 ms, 1025 round trips | 4446 ms, 228 round trips |\n| 800: this service's `kernel:bootstrapped` handler (last round) | 17197 ms, 809 requests | 265 ms, 12 requests |\n\nOn staging the same handler took 14.0 s and 821 requests of a 28.9 s `bootstrap` step. **Not shown:** the rows on staging were not counted, so that this change removes those 14 s there is expected, not measured.\n\n## Verification\n\n- New test, on a real engine over SQLite: 600 windows already copied but one. The first run writes only the missing copy. The next run writes nothing and makes at most 6 reads. With the old code it fails with 603 reads.\n- New test: a claim that takes the scoped key between the page read and the insert is reported present.\n- `@objectstack/service-automation` full suite: 324 files, 5182 tests, 0 failed. Its `typecheck` passes, and ESLint passes on the two files.\n- Of the 70 commands `dispatch-gates --commands` lists, 68 were started here. 64 pass. `check:changeset-gate-self-tests` and `check:slot-lookup` had not finished when this was opened. `check-plugin-teardown-shape --self-test` needs a commit this shallow clone does not have. `check-empty-changeset --correction-only` does not apply, because this change adds a changeset. `check:type-check-debt` and `check:query-options-erasure` were not run here and are left to CI.\n\nClause-②: no\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes (run on the changed files).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (Lint and tests ran on the changed files and package, not on the whole repository.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DmRbXFtMuZGX8MyxUc\n\n<!-- signed: repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP -->\n"
+}

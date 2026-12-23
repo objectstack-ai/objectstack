@@ -1,0 +1,37 @@
+{
+  "number": 44054,
+  "kind": "pull_request",
+  "title": "fix(console): the Reassign people picker loads on a step that waits on many people",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T12:42:08Z",
+  "updated_at": "2026-12-23T15:17:35Z",
+  "closed_at": "2026-12-23T15:17:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T15:17:33Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44054",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9HeaHsEjHF9pzoKN5JHt3Ek)_\nFixes #42966\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：审批步骤同时等着几百人时，点「转办」现在能正常列出可选的人。以前等待的人到 400 左右，选人框只显示一句英文报错，转办不了。\n- 为什么做：把审批交给一个大岗位的企业会碰到。转办要排除所有正在等待的人，名单太长，请求地址超过了服务器上限。\n- 出错会怎样：只影响筛选条件特别长的列表和选人框，短的照旧；撤回代码即可还原，不动任何数据。\n- 要你做什么：无。\n\n## What changes\n\nA list read carries its filter in the address of a `GET`. The Reassign picker leaves out everyone the step waits on, so its address grows with the step.\n\n- `ObjectStackAdapter.find()` now sends a read whose query would be longer than 6,000 characters to `POST /data/:object/query`, with the same filter, search, sort, columns, page and count flag in the body. That door exists, takes the same query through the same server code, and asks the same `list` permission. No new route and no new public name.\n- Every list and picker reads through `find()`, so the change is there and not in the Reassign dialog.\n- Shorter reads stay the `GET` they were. 6,000 leaves room under the 8 KB that nginx and Apache allow a request line by default.\n- The new code is in `find-request.ts`; `index.ts` only chooses the door, on both routes `find()` has.\n\nRead first, by risk: `longListReadBody` in `find-request.ts`, then the two call sites in `index.ts`.\n\n**Two-minute check.** Open Reassign on a step that waits on more than 400 people. The picker lists the people who are not waiting.\n\n## Tests\n\n**Reproduced first**, on main `cd5e6fa2`: the showcase, `showcase_manager` given 1,001 holders, a project budget raised above 100,000. The request waits on 1,001 people and serves 1,001 ids to leave out.\n\n| Waiting people sent | Address length | `GET /data/sys_user` |\n|---|---|---|\n| 100 | 4,181 | 200 |\n| 200 | 8,281 | 200 |\n| 390 | 16,071 | 200 |\n| 400 | 16,481 | 431 |\n| 1,001 | 41,122 | 431 |\n\nThe server itself refuses it, at Node's 16 KB limit for the request line and headers. A proxy with the usual 8 KB line would refuse at about 200 people; that is arithmetic, not a measurement. In Chromium the picker showed \"Request Header Fields Too Large\".\n\n**With the change**, same request, same people: the picker sends `POST /data/sys_user/query`, answers 200 and lists the two people who are not waiting, at 1280 and 390. Typing a search term answers 200 too.\n\n`find-request-42966.test.ts`, 7 cases: 1,000 ids go whole in the body and the door's own schema accepts it; 20 ids stay a `GET`; no list length puts more than the limit in an address; search, search fields, expand, columns, sort, page and count all survive; rows, total and `hasMore` equal the `GET`'s; a refusal keeps its code, status and details on both routes. With the change switched off, 3 of the 7 fail.\n\nOn `25803326`, after merging main: all of `packages/data-objectstack`, 1,533 passed. Type-check of the package: exit 0. eslint on the changed files: exit 0.\n\nThe head `1286f7db` adds one line to a test file and changes no source. The related-column census, red on `25803326`, passes: 43 of 43. It and the 7 cases above also pass with main `bd2873e0` merged in.\n\n<details><summary>Gates</summary>\n\n`dispatch-gates --commands` derives 42 commands; 36 were run, and 35 exit 0.\n\n- `check-empty-changeset --correction-only` exits 1: it does not apply, no existing changeset is corrected.\n- NOT MEASURED here, left to CI, because each runs for many minutes: `check:query-options-erasure`, `check:type-check-debt`, `check:changeset-gate-self-tests`, `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, and `vitest run scripts/` in `ui` (stopped at 270 s with no verdict).\n\n</details>\n\n## Screenshots\n\nChromium, light theme, a real server, 1,001 people waiting. Files are in the project folder `card-42966/shots/`:\n\n- `before-desktop.png`, 1280: the picker shows the refusal.\n- `after-desktop.png`, 1280, and `after-phone.png`, 390: the picker lists the people.\n\nNo page, block or layout changes; the list drawn is the existing one.\n\n## Acceptance notes\n\n- The claim named a picker test in `packages/fields`. It is not here: the picker already handed the whole list to `find()`, so such a test passes without the change. The large list is pinned where the fault was, in the adapter.\n- `exportDownload` still puts its filter in an address. Read in the code, not reproduced: an export under a filter this long would be refused the same way. Its door takes no body today. Follow-up #44103.\n- Observed, cause not measured: the reproduction script, which opened the 1,001-person step and sent a dozen reads, took 38 s in all.\n- One line is added to the roster in `relatedColumnRequests.census-43828.test.tsx` (#43828; the seat consented). That census lists every file that writes a projection or an expansion. `find-request.ts` is there for the reason `index.ts` is: an adapter, it sends what the surface asked.\n- #43826 also changes `data-objectstack/src/index.ts`; the seat consented. Whichever lands second merges main.\n\n## Verification\n\n`pnpm --dir ui exec vitest run packages/data-objectstack/src/find-request-42966.test.ts`\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint on the changed files: 0 errors.\n- [x] 4. One issue, one branch, one pull request.\n- [x] 5. A changeset is included, and both declaration lines are filled in here and in it.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to generated or release-owned files.\n- [x] 8. Title, body and comments are in English, apart from the maintainer's summary.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmRyXJBPsPr9JVBMW4E)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRyXJBPsPr9JVBMW4E -->\n"
+}

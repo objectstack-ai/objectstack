@@ -1,0 +1,33 @@
+{
+  "number": 44254,
+  "kind": "pull_request",
+  "title": "fix(cloud-connection): a refused install of an app's customization package changes nothing",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T18:02:44Z",
+  "updated_at": "2026-12-23T18:17:24Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44254",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBFfkK6RocCg6Lo3nMdHaG4f)_\n\nFixes #44074\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：从文件安装某个应用的定制包（`<应用>.custom`）时，要么整包装上，要么什么都不变。被拒绝时，一次列出文件里所有需要改的项目，不用改一个装一次。\n- 为什么做：以前是一项一项保存，遇到第一个被拒绝的就停下，前面的项目已经盖掉了管理员自己的修改，而提示却说没有安装。\n- 出错会怎样：检查通过后写入仍失败时，已写的内容会恢复原样；恢复不了的会点名说明，中途被别人改过的不动。可以直接撤回这个 PR。\n- 要您做什么：无。\n\n## What changes\n\nInstalling an app's customization package (`<app>.custom`) from a file now either installs it or changes nothing.\n\n- **Check first.** The save door judges every item before the first one is written, in write order, with the file's earlier items counted as there. Any refusal writes nothing, and one answer lists every refused item (`error.details.refused`). `error.details.failed`, the status and the code are still the first refused item's own.\n- **Undo after a late failure.** If a write still fails after a clean check, what the install wrote is put back (`error.details.undone`). Each put-back is compared with the version this install left, inside the write's lock.\n- **Nothing is passed over in silence.** An item somebody changed in between is left alone and named, and so is anything that could not be put back, with the reason.\n- A package the install created is removed again in both cases, unless somebody changed one of its items meanwhile.\n\n**Two gaps stay.** After a late failure the file's content was live for a short time, so a flow may have run on it. A column that a new field added stays in its table.\n\nNew for code that uses `@objectstack/metadata-protocol`: `judgeMetaItemSave` takes the items a request writes before the judged one, answers for a flow without storing its credential, and says with `leftToWrite` when only the write itself can judge. `undoableMetaItemSaves` is new.\n\n## Why\n\nMeasured on `main`, booted server: a file with a good dashboard, an added field and a bad report answers `422`, and the dashboard and the field are live with the file's content.\n\n| Case | Before | After |\n|---|---|---|\n| The card's case | `422`, two items replaced and live | `422`, nothing written; items, history and commit rows unchanged |\n| A bad permission set, report and flow in one file | only the first is named | one answer names all three |\n| Two default pages for one object | `422`, 4 items stayed live | `422`, all 4 put back |\n| A position edited in between | 3 items stayed live | the edit is kept and named, 2 put back |\n| Store fault at the last item | `503`, 22 items stayed live | `503`, all 22 put back |\n| A file whose items need each other | `200`, 23 items | `200`, 23 items |\n\nNeither half is enough alone. A check cannot see two items of one file that conflict, or a store fault. An undo alone puts refused content live for some seconds each time. One database transaction around the writes stalled for 120 s.\n\nThe check does not narrow: a dogfood case runs a file of 29 items, new and over held items, through the check and through the save door, and the check refuses none that the save door takes.\n\n## Verification\n\n- Dogfood, final code: the new file (11 cases) and four related files, 52 of 52.\n- `@objectstack/cloud-connection`, whole suite: 1855 of 1855.\n- `@objectstack/metadata-protocol`, whole suite: 25107 passed, 6 failed in four call-site census tests that list every writer. They now name the new one; re-run with the judge and undo tests, 100 of 100. The whole suite was not repeated after two small later rewrites.\n- Taking away the check, the undo, the earlier items, the version comparison or the credential guard each turns tests red.\n- Type checks and eslint exit 0; 81 of 83 derived gates exit 0. `check-empty-changeset --correction-only` does not apply. Not measured: `check:dual-build-cjs-loads`.\n- Not measured: an undo on PostgreSQL or MySQL, and two server processes on one database.\n\n## Notes for the review\n\n- Cases that pinned the partial write in `marketplace-install-local-customization-pair-install.test.ts` now pin the put-back.\n- The package is created before the check, because the save door judges an item against its package, and deleted again on a refusal.\n- A refused check leaves the save door's usual `denied` audit row for each refused item.\n- One small window stays: if this install created the package, an edit made between the last comparison and the package's deletion goes with it.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhuNRZRpXzNdc87inw\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw -->"
+}

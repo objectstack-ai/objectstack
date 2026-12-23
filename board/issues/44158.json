@@ -1,0 +1,32 @@
+{
+  "number": 44158,
+  "kind": "issue",
+  "title": "The by-name read serves a disabled package's own row when an enabled package holds the name without a row",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T15:15:01Z",
+  "updated_at": "2026-12-23T16:19:15Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44158",
+  "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ② QA finding with a named location · Source: the #42953 card thread's probe on PR #44117's branch (/mnt/project-files/pm-orders/cloud/zhuangjianguo/reports/objectstack-42953-save-read-probe.txt in the project's shared files), reviewed in contract review 7997769175 · Parent: objectstack-ai/cloud#5023\nDedupe: searched open issues for `read serves disabled package row enabled holder`: none. #43550 pins pair drafts; #43853 and #43855 are write-door cards.\nIf-never-done: a by-name read hands an author the body of a package that is switched off, against ruling 6893582352 (a disabled package is not a holder), and the list beside it shows something else.\n\n## Reach\nreach: measured by the card thread (real engine and registry, not committed); D disabled, E enabled, \"O\" a row of no package.\n- `position`, `form`, `capability`: with E shipping or registering the name and no row of its own, the bare by-name read and the list return D's own row. `translation` the same when E registers it.\n- `object`: with a row of no package hydrated before D's (`[O+D]`), the bare read returns D's body while the list shows the row of no package.\n- Several arrangements with an enabled holder: the by-name read answers empty where the list shows E's row (`view`, `action`, `position`, `translation`, `doc`, `capability`).\n- Code: `withheldByDisable` and `servedHolderAddressOf` (`protocol-meta-item-face.ts`), the list doors (`protocol-meta-list-reads.ts`).\n\n## What\nMeasure each arrangement again on `main` (the probe was on the #42953 branch), then make the by-name read never serve a disabled package's row and agree with the list. Narrowing a read that serves today is `Clause-②: no (narrowing)`.\n\n## Done when\nPins over the real registry for each type and arrangement above, read and list side by side."
+}

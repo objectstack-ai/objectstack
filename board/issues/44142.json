@@ -1,0 +1,37 @@
+{
+  "number": 44142,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): a draft in a list read by package carries its own package, so the email preview shows that draft's publish verdict",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T14:53:46Z",
+  "updated_at": "2026-12-23T18:28:11Z",
+  "closed_at": "2026-12-23T18:28:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T18:28:08Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44142",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB1iGZL42559FWomXrK65dPo)_\n\nFixes #43741\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 开发者给自己的应用包写邮件模板草稿时，如果名字和另一个已安装应用自带的模板相同，预览现在会说明这份草稿本身能不能发布；以前要么什么都不说，要么说的是另一份草稿的结果。\n- 属于应用包线的小修：以前预览可能显示「可以发布」，点发布却被拒绝，开发者白改一次。\n- 只改草稿在「某个应用包的清单」里标注的归属，已发布的内容和不指定应用包的清单都不变；出错时最多是草稿标错归属，可直接撤回。\n- 要你做：无。\n\n## What changes\n\n- **A list read by package, with drafts previewed** (`readFlattenedMetaItems`, `packages/metadata-protocol/src/protocol-meta-list-reads.ts`): a draft of that package keeps its own stamp. Another package that ships the same name in code lends it nothing. This is one condition in the last loop of the read.\n- **`POST /email/render` with `previewDrafts`** needs no change of its own. It asks for the publish verdict at the package the list stamps on the draft, and that package is now the right one.\n\n## Why\n\nThe draft overlay stamped the draft correctly. The last loop then looked up the shipped item of the name, found only the other package's, and laid that package's stamp over the draft. The guard against this covers the types in `OWN_PACKAGE_ITEM_TYPES`, and none of the five types below is in it.\n\nPackage A holds a draft of a name that package B ships in code:\n\n| Read | Before | Now |\n|---|---|---|\n| list naming A: `email_template`, `dashboard`, `report`, `view`, `doc` | B's `_packageId`, `_provenance`, `_packageVersion` and lock keys | A's `_packageId`, nothing of B |\n| the same list: `page`, `flow`, `action`, `permission` | A's | not changed |\n| by-name preview naming A | A's | not changed |\n| `/email/render`, only A has a draft | no verdict | the verdict of A's draft |\n| `/email/render`, B's customization has a draft of the name too | the verdict of that other draft: \"passes\" for a draft whose publish is refused, and the reverse | the verdict of A's draft |\n\nThe keys a draft no longer carries were checked, not assumed: for the five types the envelope in the list (package, version, provenance and the four lock keys) now equals the envelope of the by-name preview, also where B locks its item.\n\n**One more reader gets this correction.** The list naming a customization (`B.custom`) stamped that package's own draft with B; it says `B.custom` now, as the by-name preview does. The list naming B still serves a declared override's draft as B's item.\n\n## Tests\n\n- `packages/runtime/src/draft-list-own-package-43741.integration.test.ts` (new, 54 tests): the real engine on SQLite, both install orders, both faces of the list, the by-name preview beside each, and the controls.\n- `packages/qa/dogfood/test/email-render-own-draft-verdict-43741.dogfood.test.ts` (new, 4 tests): the booted showcase and the real `POST /email/render`, with the case where the other draft's verdict was shown. Each case and the boot have their own time limit.\n\nReverse check, the old `protocol-meta-list-reads.ts` under the new tests: 25 of 54 fail in the runtime file, 2 of 4 in the dogfood file. With the change all pass.\n\n## Verification\n\nAt 913c90a4, on `main` 97e934080:\n\n- `@objectstack/metadata-protocol`, the whole package: 446 files and 25095 tests pass, 11 files and 72 tests skipped.\n- `@objectstack/plugin-email`, the whole package: 58 files, 1125 pass.\n- List and preview files: `@objectstack/objectql` 46 files, 1733 pass; `@objectstack/rest` 43 files, 2357 pass; `@objectstack/runtime` 33 files, 3687 pass.\n- `typecheck`: `metadata-protocol`, `runtime` and `dogfood` exit 0. eslint on the changed files exits 0.\n\nThe suites ran at the same change on `main` bd2873e01. Two `doc` cases of `meta-rollback-deleted-item-package-43600` were red there, a known red that #44026 corrected; after the rebase onto it that file and the new runtime file ran again and pass (168 tests).\n\n<details><summary>Local gates: 76 derived, 69 exit 0, 1 exit 1 by design, 6 not measured</summary>\n\n`check-empty-changeset.mjs --correction-only` exits 1 by design: this pull request corrects no changeset.\n\nNot measured, over the local limit of 240 s: `check-adr-0087-registration.mjs --self-test`, `check-comment-mask-corpus.mjs`, `check:changeset-gate-self-tests`. Not started: `check:type-check-debt`.\n\nNot measured, own prerequisite not met here: `check-plugin-teardown-shape.mjs --self-test`, `check:dual-build-cjs-loads` (only part of the packages is built).\n\n</details>\n\nRead first: the one added condition in `readFlattenedMetaItems`.\nTwo-minute check: `pnpm --filter @objectstack/dogfood exec vitest run test/email-render-own-draft-verdict-43741.dogfood.test.ts`; 4 tests pass.\n\n## Acceptance notes\n\n- The preview pane itself was not opened in a browser. The wrong answer was measured at the door the pane reads.\n- Left, each with its own card: a package's own PUBLISHED template cannot be rendered while another app ships the name in code (#44110), and lists give a published item another package's id or leave it out (#44111). This change does not touch either.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic (not touched).\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint passes on the changed files (the whole-repository `pnpm lint` is left to CI).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, apart from the maintainer's summary.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done, within the limits stated above.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzf4RJNY3FszGBKdJSZ\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzf4RJNY3FszGBKdJSZ -->\n"
+}

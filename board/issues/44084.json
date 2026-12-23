@@ -1,0 +1,36 @@
+{
+  "number": 44084,
+  "kind": "pull_request",
+  "title": "fix(fields): a held lookup value the user cannot read is shown as held, not as empty",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T13:04:50Z",
+  "updated_at": "2026-12-23T15:17:11Z",
+  "closed_at": "2026-12-23T15:17:09Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T15:17:09Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44084",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi99zrGVngCDRvEU8G8Ay54Se)_\nFixes #42936\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在表单和弹窗里，选人框或选记录框里存着一个自己看不到的人或记录时，以前显示成「选择…」，像没选一样；现在显示「受限记录」并带一把锁，旁边有清除按钮，也可以换成别人。\n- 为什么做：以前看着是空的，必填检查却能通过，点确认还会把看不见的人提交上去；换掉已离职的负责人时就会碰到。\n- 出错会怎样：只影响选人框和选记录框的显示和清除，存下的数据没有变，撤回代码即可还原。\n- 要你做什么：无\n\n## What changes\n\nA lookup or person field reads the record behind the id it holds. When that read settled without a record, the value resolved to nothing: the trigger read \"Select…\", there was no clear button, a required check passed, and the id was still submitted.\n\n`LookupField` now draws such a value as held, and never prints the id:\n\n- **The server answered no record, or refused the read (403)**: \"Restricted record\" with a lock. These are the words and the icon a list cell already shows for the same record, so the list and the form agree. As in the cell, this covers a hidden record and a deleted one, because the server gives both the same answer.\n- **The read failed for another reason** (network, 5xx): \"User · record unavailable\" with an alert icon. A failed read says nothing about access.\n- **The user can clear or replace it.** The clear button stands beside the trigger, as for any held value. A required field that was cleared then fails its check.\n- **Several values**: the unreadable one is a chip of its own, counted in \"3 selected\", and can be removed alone. Before, the field said 2 and submitted 3.\n- **Read-only**: the same words, where a dash stood before.\n\nA value still loading and an empty value look as before. The candidate list never offers the restricted entry. Both texts are existing keys, present in all 11 language packs, so no language file changes. The fix is in the shared widget, so action dialogs, record forms and person fields all get it.\n\nRead first, by risk: `heldUnavailableOption` and the `catch` of the hydration effect in `LookupField.tsx`.\n\n**Two-minute check.** As a user who cannot read the owner of a row, open an action whose required person picker is filled from that row. It reads \"Restricted record\". Clear it and press Confirm: the field asks for a value.\n\n## Tests\n\n- `LookupField.hydration.test.tsx`, a new block of 9 cases: no record, refused read, failed read, several values, the open list, read-only, disabled, still loading, empty.\n- `ActionParamDialog.defaultFromRowId-13271.test.tsx`, one new case: a required picker seeded with an unreadable person says so; once cleared, Confirm is refused and nothing is sent.\n- With `LookupField.tsx` put back to main, 9 of these 10 cases fail; the still-loading control passes. Restored, all pass.\n- All of `packages/fields`: 5,827 passed, 7 skipped. The 473 test files of the other ui packages that name a lookup, a person field or its trigger: 5,936 passed. Type-check of `fields` and `app-shell`, sources and tests: exit 0. All on `ff083b60`.\n- After that, a second commit changed the failed read's icon and main was merged. On `46233114`: the `LookupField*`, `PeoplePicker*`, `complex-widgets` and `ActionParamDialog*` files (59 files, 551 passed) and the type-check of `fields`, exit 0.\n\n<details><summary>Gates</summary>\n\nOn `46233114`, 35 of the 41 commands `dispatch-gates --commands` derives were run. 34 exit 0. `check-empty-changeset --correction-only` answers exit 1: it does not apply, since this change corrects no existing changeset. Also run, exit 0: `check:i18n-keys` and `check:test-path-roots` of `ui`. NOT MEASURED here and left to CI, because each runs for minutes: the `ui/scripts` tests, the self-test of `check-adr-0087-registration`, `check:type-check-debt`, `check:query-options-erasure`, `check-comment-mask-corpus` and `check:changeset-gate-self-tests`.\n\n</details>\n\n## Screenshots\n\nFiles are in the project folder `card-42936/shots/`, light theme, Chinese and English, at 1440 (`*-1440-after`), 1280 (`desktop`) and 390 (`phone`) wide. They show the real `ActionParamDialog` and `LookupField` in Chromium over a stubbed data source, not a running server.\n\n| | Before | After |\n|---|---|---|\n| A required person picker holding an unreadable person (`dialog-*`) | \"Select…\", no clear button | Lock, \"Restricted record\", clear button |\n| Cleared, then Confirm (`cleared-*`) | not possible | \"Select…\" and the required message |\n| Every state on one card (`states-*`): readable, not readable, read failed, several values, empty, read-only | The unreadable ones look empty; \"2 selected\" for three | Each one says what it holds |\n\nChecked against the quality bar: the clear button sits beside its field, the text fits at 390 wide, no new font size or status colour.\n\n## Acceptance notes\n\n- The unreadable value itself is still submitted if the user leaves it and presses Confirm. The field now says that it holds one, and the server decides, as in the measured case (400).\n- The list cell's in-place editor for several values shows no chips, as before, so it can clear all values there but not only the unreadable one.\n\n## Verification\n\n`pnpm --dir ui exec vitest run packages/fields/src/widgets/LookupField.hydration.test.tsx packages/app-shell/src/views/ActionParamDialog.defaultFromRowId-13271.test.tsx`\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint on the changed files: 0 errors.\n- [x] 4. One issue, one branch, one pull request.\n- [x] 5. A changeset is included, and both declaration lines are filled in here and in it.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmPYJhCQQ6aynBoeZsJ)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPYJhCQQ6aynBoeZsJ -->"
+}

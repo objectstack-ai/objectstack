@@ -1,0 +1,39 @@
+{
+  "number": 43874,
+  "kind": "pull_request",
+  "title": "fix(spec): name the last accepting release as the migrate start for keys retired on 18.x",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:data",
+    "protocol:ui",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T08:44:12Z",
+  "updated_at": "2026-12-23T16:23:24Z",
+  "closed_at": "2026-12-23T16:23:22Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T16:23:22Z",
+  "comments": 13,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43874",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D46KBDhfKnqxsRmUuwXKS37)_\n\nFixes #42982\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：应用已经在 18 版本，保存时遇到 18.x 才废弃的旧写法，报错里的升级命令现在从最后接受它的那个版本开始；还在 17 的应用，报错单独写明从 17 开始。\n- 为什么做：原来的报错一律写「从 17 开始」，照着跑会把已经升过的那一步再升一遍，没写模式的判断节点会从「只走第一个成立的分支」变成「所有成立的分支都走」。\n- 出错会怎样：只改了提示文字和文档，接受什么、拒绝什么都没变；提示写错时，用户会少看到或多看到几条升级改动，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nA refusal for a key retired on the 18.x line named `os migrate meta --from 17`. On an app already on 18 that start replays the whole 17 to 18 step, which writes `mode: 'inclusive'` onto a decision that names no mode. The refusals now follow the rule the `retired-key.ts` docblock states: they name the release that last accepted the key, and tell an app on 17.x to start from 17.\n\n- `--from 18.0`: `addRecord.mode`, `addRecord.formView`, an `addRecord` block without `enabled`, and the turso `encryptionKey` (three copies, held equal by the driver's parity test).\n- `--from 18.2`: the retired `navigation.mode` values and `interfaceConfig.recordAction: 'modal'`, the list view `options` bag, `view.scope: 'personal'`, `view.list.sharing.type`, the retired form view `type` values with their split, drawer and `pane` keys, `buttons.reset`, the `object-form` split keys, `page.slots.tabs`, `packaging: 'manifest-deps'`, and `variant: 'destructive'` on an action block.\n- The action block text also promised that `--write` rewrites existing sources, without a limit. It now closes with the standard sentence.\n- `retired-key-removal-version.pin.test.ts` starts at 18.0.0 instead of 19.0.0. The cases for the 19 line are unchanged.\n- The turso upgrade note, `views.mdx`, `pages.mdx`, `drivers.mdx` and `upgrading.mdx` name the same starts. `upgrading.mdx` now says 18.1.0 added three conversions to the protocol-18 step, not nine. The generated reference is regenerated.\n\nRead first: `packages/spec/src/shared/retired-key-removal-version.pin.test.ts` (the `NAMES_NO_START` list decides which rows are not asked for a start), then `refuseActionBlockDestructiveVariant` in `packages/spec/src/ui/component.zod.ts`.\n\n## Tests\n\nMeasured on head `fbacf513` unless a line names another commit. Head `c97d0648` adds one sentence in `content/docs/upgrading.mdx` on top of it; the 45 gates derived for that file exit 0.\n\n- With the pin widened and no text changed, 12 conversions went red on the start they name and 16 on the 17.x sentence. The other four name no start at all.\n- After the fix, `@objectstack/spec` at `2cb69a3e`: 989 files, 31088 tests passed. After merging `main`: `src/shared`, `src/migrations` and the touched retirement tests, 1502 passed.\n- `@objectstack/driver-turso` at `2cb69a3e`: 2708 passed, typecheck exit 0. After the merge: `src/spec`, 257 passed.\n- `@objectstack/cli`: `meta.from-version.test.ts` and `migrate-meta-engine-guidance.test.ts`, 35 passed.\n- `@objectstack/spec` typecheck exit 0 at `2cb69a3e`; `check:generated` reports 14 of 14 current.\n\n<details><summary>What each start does to a decision with no mode (built packages, the command's own parser, then the chain to 19)</summary>\n\n| `--from` | accepted | the decision's config after the run |\n| :--- | :--- | :--- |\n| 17 | yes | `mode: 'inclusive'` |\n| 18.0 | yes | unchanged |\n| 18.1 | yes | unchanged |\n| 18.2 | yes | unchanged |\n\n</details>\n\n<details><summary>Gates</summary>\n\n`dispatch-gates --ran`: 128 derived, 123 run with exit 0, 5 not measured.\n\n- NOT MEASURED: `check:changeset-gate-self-tests`, reason: killed by the local time cap. CI runs it.\n- NOT MEASURED: `check:dual-build-cjs-loads`, reason: needs every package built. CI runs it.\n- NOT MEASURED: `check:type-check-debt`, reason: repository-wide re-measure. CI runs it.\n- NOT MEASURED: `check-plugin-teardown-shape --self-test`, reason: its pinned commit is outside this shallow clone.\n- NOT MEASURED: `check-empty-changeset --correction-only`, reason: it judges only a PR that edits an existing changeset.\n\n</details>\n\n## Acceptance notes\n\n- A contract review is owed, because `packages/spec/src/**` changes. No schema shape, accepted set, error code or conversion changes.\n- Four refusals of this line name no start, before and after: the locale tag spelling, the locale key collision, `allowDelete: false` beside Modify All, and a `fixed` currency without a code. The pin lists each with its reason and fails if one gains a command, so it is then held to the derived start. For the key collision and the currency the tool has no edit that answers the refusal, and the Modify All pair has two meanings the author must choose between. The locale spelling is different: the conversion does rewrite `zh_CN`, so that text could name a start. This PR adds none.\n- The retirement playbook under `.claude/skills/spec-property-retirement` still teaches the major below for every key, which is wrong for a key retired later on a line. It is a governed file and is not edited here.\n- The `CHANGELOG.md` entries that say `--from 17` for these keys are release-owned and unchanged.\n\n## Verification\n\nRun `pnpm --filter @objectstack/spec exec vitest run src/shared/retired-key-removal-version.pin.test.ts`. Expect every row green, `an 18.x start leaves a decision with no mode alone, and a 17 start does not` among them.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d1XNFPt7WLCqzbdjgj\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1XNFPt7WLCqzbdjgj -->"
+}

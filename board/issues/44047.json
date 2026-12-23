@@ -1,0 +1,36 @@
+{
+  "number": 44047,
+  "kind": "pull_request",
+  "title": "fix(app-shell): Setup says a record scope in one word on the permission set and position pages",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T12:35:11Z",
+  "updated_at": "2026-12-23T15:44:56Z",
+  "closed_at": "2026-12-23T15:44:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T15:44:54Z",
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44047",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9NMVWuX2xauy3KfkfqPa3fz)_\n\nFixes #43150\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: none — no change to what a metadata author can write\n\n## 维护者速读\n\n- 权限集页面和岗位页面说「记录范围」时，现在用同一份词表，提示句里的说法和旁边的选项一致。\n- 替管理员解决：英文界面里同一个范围在两处叫法不同（Department and below 与 Own department and below），容易选错。\n- 中文界面的文字和以前一样；只改说法，不改权限。有问题可以直接撤回。\n- 无\n\n## What changes\n\nSetup's record-scope words (own, own and reports, own department, department and below, whole organization) come from one served list since #42617. Two places still had their own:\n\n- **The four messages about a scope this environment does not enforce** (saving a permission set, editing it, creating one from it, adding a single permission to a position) spelled the words inside the sentence. They now take each word as a parameter, filled from `useAccessWords` in the copy formatter, so no caller can forget it.\n- **The position pages** (the \"What they can do\" table, the list of added permissions, the scope options of \"Add permission\", and the note on department levels) had five words of their own. Those are deleted and the served ones are read.\n\nThe second part goes beyond the card's list, and the first needs it: in English the position page called one scope \"Own department and below\" and the served word is \"Department and below\". With only the message changed, it would name an option that the list in the same dialog calls something else.\n\nWhat a reader sees change: in English, \"Own department and below\" on the position pages becomes \"Department and below\", the word the permission set page shows. Chinese reads as before. In the other languages these words now follow the console's language on the position pages too, as they do on the permission set page.\n\n## Why\n\nReproduced on `main` with a live server: the position page and its message said \"Own department and below\" while the permission set page said \"Department and below\" for the same scope.\n\n## Screenshots\n\nShowcase on a live local server, light theme, in the project folder `/mnt/project-files/card-43150/shots/`. After: 1280 and 390 px. Before: 1280 px.\n\n| | After | Before |\n|:--|:--|:--|\n| Position, What they can do | `after-what-{en,zh-CN}-{1280,390}.png` | `before-what-{en,zh-CN}-1280.png` |\n| Refused: add a single permission | `after-single-{en,zh-CN}-{1280,390}.png` | `before-single-{en,zh-CN}-1280.png` |\n| Refused: save a permission set | `after-save-{en,zh-CN}-{1280,390}.png` | `before-save-{en,zh-CN}-1280.png` |\n| Refused: edit its name | `after-edit-{en,zh-CN}-{1280,390}.png` | `before-edit-{en,zh-CN}-1280.png` |\n| Refused: new from it | `after-new-{en,zh-CN}-{1280,390}.png` | `before-new-{en,zh-CN}-1280.png` |\n\nThe refusals are the server's own. To get a set with a scope the environment does not enforce, I wrote the scope into the local database, as no page lets a person store one there.\n\n## Tests\n\n- `vitest run` over `views/setup` and `studio-design/access`, main merged in: 62 files, 1147 tests pass. App-shell source and test programs type-check: exit 0. eslint on the two folders: 0 errors.\n- New, in English and Chinese: the served list answers `S1` to `S5` for the five scopes, and each of the four messages, the scope options, the table cells and the note show exactly those.\n- Checked that these tests catch the fault: with one word written back into each sentence, all 5 fail.\n\n## Acceptance notes\n\n- Not changed here: the position page's column \"Record scope (edit)\" and the served \"Record scope (change)\" also differ in English. It names a column, not a scope.\n- Not changed here: the hint under the department field when adding members (\"my department and below\") is prose about row rules and names no option.\n- Seen while taking the screenshots, not changed here: at 390 px a long refusal in the save bar of a permission set is squeezed into a narrow column beside the two buttons.\n\n## Verification\n\n- Read first: `scopeWordValues` in `accessVocabularyWords.ts`, then the formatter at the end of `positionsCopy.ts`.\n- One minute: open a position, \"What they can do\", \"Add permission\", in English. The scope options are the words the permission set page offers.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (no formatter ran; eslint on the two folders has 0 errors; the full run is CI's)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (full suites are left to CI)\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmRYZNHtZ9pUVBycq4p)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt -->\n"
+}

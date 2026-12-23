@@ -1,0 +1,37 @@
+{
+  "number": 44136,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): the repair of an unreadable stored form names the package that takes it",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T14:21:12Z",
+  "updated_at": "2026-12-23T19:19:27Z",
+  "closed_at": "2026-12-23T19:19:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T19:19:25Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44136",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB1iGZL42559FWomXrK65dPo)_\n\nPart of #42852\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 运维人员启动服务器或运行存量表单检查时，如果提示某张存量表单读不出来，而已安装的应用正好带有同名表单，提示现在直接写明该保存到哪个包、要带哪句声明；以前只说「一个可以保存的包」，照做会被拒绝。\n- 属于公开表单升级后的提示修补：上一次让启动日志说出这类表单，这次让里面的修复步骤能照着做成。\n- 只改提示文字，不改服务器接受什么，也不动任何已存数据；可以直接撤回。\n- 要你做：无。\n\n## What changes\n\nThe start-up line about a stored form that cannot be read, and the same text in `os migrate stored-forms`, told the operator to save the form into \"a package that accepts saves\". Where an installed package ships a `form` item of the row's name, the text now names:\n\n- the one package that takes the save, the shipping package's `.custom` package;\n- the `overrides` declaration the form must carry, with the shipping package's version;\n- the request that creates the `.custom` package, while it is not installed.\n\nIt leaves out \"in Studio as a new form\" there, because a new form declares no override.\n\n`packages/metadata-protocol/src/protocol-shipped-form-pair.ts` (new) reads this with the save door's own two readings, `isSealedManagedItem` and `overlayPairFixOf`. In every other case the text is byte for byte the same.\n\n## Why\n\nEach save below was made through the real save door over the real engine, for a stored row whose name the app ships as a `form` item:\n\n| The save names | Answer |\n|---|---|\n| no package | 403 `NOT_OVERRIDABLE` |\n| the app itself | 403 `ITEM_LOCKED` |\n| any other writable package | 403 `NOT_OVERRIDABLE` |\n| the `.custom` package, not installed yet | 422 `WRITABLE_PACKAGE_REQUIRED` |\n| the `.custom` package, no `overrides` | 403 `NOT_OVERRIDABLE` |\n| the `.custom` package, with `overrides` | saved, and the form is served again |\n\nWhere the app still ships the form in its `views`, another writable package takes the save, so the old text is right and stays.\n\n## Tests\n\n- New `packages/metadata-protocol/src/protocol-form-reads-repair-text-42852.test.ts`, 9 tests: the text in both printers, and four controls where it must not change. This package cannot import the engine, because `@objectstack/objectql` depends on it, so the test reads the text over a stub.\n- `packages/objectql/src/protocol-stored-form-migration.test.ts`, 4 new tests over the real engine: each step is read out of the printed text and followed through the real doors, until the form is served and nothing holds the upgrade.\n\n## Verification\n\nAt a02fd4e4, on `main` bd2873e0:\n\n- `@objectstack/metadata-protocol`, the 8 test files about stored forms: 721 pass.\n- `@objectstack/objectql`, the changed file: 42 pass.\n- `typecheck` of both packages exits 0. eslint on the changed files exits 0.\n- Reverse check, the three old sources under the new tests: 4 of 9 fail in the first file and 3 of 42 in the second; the controls stay green.\n\nThe whole test suites of the two packages, and the packages that read the line (`runtime`, `rest`, `cli`), are left to CI.\n\n<details><summary>Local gates: 71 derived, 63 exit 0, 1 exit 1 by design, 7 not measured</summary>\n\n`check-empty-changeset.mjs --correction-only` exits 1 by design: this pull request corrects no changeset.\n\nNot measured, over the local limit of 240 s: `check-comment-mask-corpus.mjs`. Not started, known to be over it or to need a full build: `check-adr-0087-registration.mjs --self-test`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`, `check:dual-build-cjs-loads`.\n\nNot measured, own prerequisite not met in a shallow clone: `check-plugin-teardown-shape.mjs --self-test`.\n\n</details>\n\nRead first: `shippedFormPairOf` in `protocol-shipped-form-pair.ts`, then its one use in `flattenedFormItemRemedy`.\nTwo-minute check: `pnpm --filter @objectstack/metadata-protocol exec vitest run src/protocol-form-reads-repair-text-42852.test.ts`; 9 tests pass.\n\n## Acceptance notes\n\n- **Not changed: a stored container** (one row that holds several forms). Its text still says \"a package that accepts saves\" for each of its forms, also where the app ships one of them.\n- **Not changed: the steps for a server that still runs 18.x.** Tried on the published 18.6.0 packages: another writable package does take that save there. A save of the row in place is refused where the app ships the name, and that refusal names the `.custom` package.\n- **Not changed: two packages that ship one form name, or an app that can have no `.custom` package.** The text stays general.\n- `content/docs/deployment/stored-forms-upgrade.mdx` describes the step in general words and is not edited.\n- The start-up line `[metadata_spec_invalid]`, the other half of the same row of the card, is not in this pull request.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic (not touched).\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint passes on the changed files (the whole-repository `pnpm lint` is left to CI).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, apart from the maintainer's summary.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done, within the limits stated above.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzf4RJNY3FszGBKdJSZ\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzf4RJNY3FszGBKdJSZ -->\n"
+}

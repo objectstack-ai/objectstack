@@ -1,0 +1,36 @@
+{
+  "number": 43998,
+  "kind": "pull_request",
+  "title": "test(runtime): a null id beside multi on a sandboxed delete is refused, not every row",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T12:00:24Z",
+  "updated_at": "2026-12-23T14:11:54Z",
+  "closed_at": "2026-12-23T14:11:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43998",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DCbCYxpR8jaeJASQjDQW5vL)_\n\nRefs #43975\n\nThe card asks to stay open until the test file has passed on `main`, so this pull request refers to it and does not end it.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感：只改一条测试和一段代码注释，产品行为不变。\n- 为什么做：两个先后合并的改动对同一个删除写法说法相反，主干测试因此一直是红的。\n- 出错会怎样：最多是主干测试继续红，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n- **The test case.** `delete({ id: null, multi: true })` in a sandboxed body was expected to delete every row. It now states what happens: the publish rule does not report it, the engine refuses it, and all three rows stay. This holds for the action and the hook. The case checks the engine's own refusal: code `INVALID_FILTER`, status 400, and the words `'id' is null on a multi: true delete`.\n- **The comments.** The header of `validate-body-delete-options.ts` and the header of the test said the same outdated thing. They now say the engine refuses the call whether `id` has a value or not, and why the rule still does not report it: beside `multi`, the rule looks only at whether the key's value can be empty.\n\nThe rule reports exactly what it reported before.\n\n## Why\n\n#43706 added this case when the call really did delete every row. #43699 (for #43651) then made the engine refuse a `multi: true` delete whose condition is empty, on purpose. It merged without this case being run against it.\n\nSo this corrects the case to a decided behaviour. It does not loosen the test: the old case checked that the call ran and left no row, and the new one checks which refusal is thrown and that every row is still there.\n\n## Verification\n\n| | Before | After |\n|---|---|---|\n| `body-delete-options-invalid.integration.test.ts` | 1 failed, 36 passed | 37 passed |\n| `validate-body-delete-options.test.ts` | not run | 83 passed |\n\n- The failure on `main` at `11090b801d` was reproduced first. Both the action and the hook answered `reported: false`, threw, and left `ABC`.\n- Type check passes for `@objectstack/lint` and `@objectstack/runtime`. eslint passes on the two files.\n- Of the 57 repository gates derived for this diff, 52 pass locally. Four hit my own 100 s limit (`check-comment-mask-corpus`, `check:query-options-erasure`, `check:slot-lookup`, `check:type-check-debt`) and `check:dual-build-cjs-loads` needs a full build. CI runs them.\n\n## Acceptance notes\n\n- **No changeset, label `skip-changeset`.** One file is a test. The other changes only a comment, and after a build the new text is nowhere in `packages/lint/dist`, while a message from the same file is.\n- **The same outdated statement remains in two other files**, left alone here: `.changeset/43117-body-delete-options-invalid.md` (it will go into the release notes) and a case title in `packages/lint/src/validate-body-delete-options.test.ts`, line 102.\n- **Open question:** `delete({ id, multi: true })` can now never delete, so the rule could report it. That would change what authors can publish, so it is not decided here.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (Not touched.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; eslint passes on the two files, the full lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset. (Nothing publishes.)\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [ ] 8. Title, body and comments are in English. (English, except the four-line maintainer summary.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (The full build and lint are left to CI.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cxBkCoaTRthzDr8jzs\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxBkCoaTRthzDr8jzs -->"
+}

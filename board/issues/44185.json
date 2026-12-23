@@ -1,0 +1,36 @@
+{
+  "number": 44185,
+  "kind": "pull_request",
+  "title": "fix(app-shell): a first question the server refuses is back in the AI drawer's composer",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T16:16:32Z",
+  "updated_at": "2026-12-23T17:23:47Z",
+  "closed_at": "2026-12-23T17:23:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T17:23:45Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44185",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9M8MHvxpzbpFuF9VGHxhkez)_\n\nFixes #44010\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在首页提问框里发出的问题，如果因为 AI 用量到上限被拒，文字会回到抽屉的输入框，可以直接再发；在抽屉里打的第一句话也一样。\n- 为什么做：以前这种情况下只看到被拒的提示，问题本身没了，充值或升级后得重新打一遍。\n- 出错会怎样：最坏是输入框里出现一段刚才没发出去的文字，删掉即可；不影响数据，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\nThe first message of a conversation creates it, and `ChatPane` is keyed on the conversation's id. So the pane that sends the message is a new one, and its composer never saw the words. A question from the Home page's ask box arrives the same way. When the chat endpoint refused that send, nothing knew what to put back.\n\n- **`useDeferredFirstSend.ts`**: a new optional `onReplay` tells the pane which words it has just sent.\n- **`ChatPane.tsx`**: it keeps those words and gives them to the composer as `unsentText`, the prop that already restores a message whose conversation could not be created. It drops them when the person sends something else, and ignores them once the conversation has an answer.\n\n## Acceptance notes\n- The card names the Home box. A first message typed in the drawer on a new conversation was lost for the same reason, and is fixed by the same change.\n- It holds for every refusal before an answer starts (429, 5xx, network), not only for the AI limit, as for text typed later in a conversation.\n- Attached files are not given back. The composer does not give them back for a typed message either.\n- #43669 changes `ChatPane.tsx` too; its holder agreed to these hunks (7997918469).\n\n## Tests\n`ChatDockConversation.refusedFirstMessage-44010.test.tsx` drives the real drawer, pane, chat transport and composer, with a stubbed server:\n- a Home-box question refused with 429 is in the composer, out of the thread, and sends again;\n- a first message typed in the drawer: the same;\n- a second refused message gives back its own words, not the first ones;\n- controls: an answered question does not come back, neither when a later typed message is refused nor when an approval's follow-up send is.\n\nWithout the give-back 3 of the 5 fail. Without the reset on a later send, or without the check for an answer, one fails each.\n\nOn the branch over main `17281cc0f`: 263 test files, 2,416 tests passed (all of app-shell's `console/ai`, `console/workbench` and `layout` folders), app-shell's type check passed, tests included, and ESLint reports 0 errors, the test-wait rules of #43616 included. Of 29 local gates, 25 passed and 2 do not apply (one needs an open pull request, one is only for corrections to existing changesets). Left to CI: `check:query-options-erasure` and the `ui/scripts` tests, which ran past their time here, and the rest of app-shell's tests.\n\n## Screenshots\nLight theme, English, the showcase app in Chromium. The example apps have no AI service, so in every shot the AI endpoints (`/api/v1/ai/**`) are stubbed and the chat endpoint answers `429` with `AI_ALLOWANCE_EXHAUSTED`. The rest is the real console on a real server: the question is typed in the Home page's ask box and sent with Enter. Files are in the project folder `card-44010/shots/`.\n\n| File | Width and state | What it shows |\n|---|---|---|\n| `desktop-before.png` | 1440, refused, before this change | The limit notice over an empty composer; the question is gone |\n| `desktop-after.png` | 1440, refused, after | The limit notice over the composer, which holds the question and has the focus |\n| `phone-before.png` | 390, refused, before this change | The same, in the phone sheet: the question is gone |\n| `phone-after.png` | 390, refused, after | The question is back, on two lines, and fits |\n\nChecked against the quality bar: no new block, colour or font size; the question sits in the box it is sent from, right under the notice. On the phone the drawer's greeting is partly under the scope chip, before and after alike; this change does not touch it.\n\n## Verification\nRead first: the block around `useDeferredFirstSend({…})` in `ChatPane.tsx`.\n\nTwo minutes, on an environment whose AI allowance is used up: type a question in the Home page's ask box and send it. The drawer opens, shows the limit notice, and the question is in its composer.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmR9ZWhDCkCE7UyLZC2\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRs1djSg59eH4MHV8Z -->\n"
+}

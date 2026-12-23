@@ -1,0 +1,37 @@
+{
+  "number": 44224,
+  "kind": "pull_request",
+  "title": "docs(skills): the retirement skill names the migrate start by release, for a key retired in a minor too",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T17:16:03Z",
+  "updated_at": "2026-12-23T19:13:06Z",
+  "closed_at": "2026-12-23T19:13:04Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T19:13:04Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44224",
+  "body": "Fixes #44140\n\nClause-②: no\nMetadata-protocol: none\nRule-change: yes\n\n## 维护者速读\n- 用户能看到什么变化：以后在小版本里删掉的配置项，客户升级时看到的报错会从正确的版本开始升级；这次只改内部给 AI 看的说明，现有报错不变。\n- 为什么做：报错里的升级命令是照这份说明抄的，它原来一律教「从上一个大版本开始」，对小版本里删掉的配置项是错的。\n- 出错会怎样：说明写错，下一条新报错会再写错起点，客户会多做不需要的改动；可以直接撤回。\n- 要你做什么：这是受管文本，合并前需要你批准。\n\n## What changes\n\nOne file, `.claude/skills/spec-property-retirement/SKILL.md`.\n\nConvention 5 gave ``Run `os migrate meta --from N-1` `` in both permitted shapes. Both now use the placeholder `N` (in angle brackets in the file), as the docblock of `packages/spec/src/shared/retired-key.ts` and the class pin do, and three lines after the first shape say what `N` is:\n\n> `N` 是起点:`T.0.0` 退役的键写 `T-1`;`T` 线上此后退役的键写其 conversion 的 `retiredAfter`(19.1.0 退役即 `19.0`),正文另写明来自 `T-1` 线的应用从 `T-1` 起;`T.0.0` 已拒收的值仍写 `T-1`(`guidanceFor`)。规则住 `shared/retired-key.ts` 头注;`retired-key-removal-version.pin.test.ts` 推导起点。\n\nThe house sentence itself is unchanged.\n\n**Size.** 26917 bytes before, 26919 after; the ceiling stays 26922 and no `CEILINGS` row moves. The new text is paid for by three cuts in section 3:\n\n| Cut | Why nothing is lost |\n|---|---|\n| \"为什么要第二张表\": the four-line history of the old leaf-name match becomes one line | The rule (exact membership, no inference, no radiation from a neighbour key) is the line above it and stays. The reason and one example stay, with the card number. |\n| `surface`: \"下游不再有任何东西从它解析归属 —— 那个职责移给了上面的条目\" | The bullet's own first sentence says `surface` is no longer matched, and the entry bullet above says the gate reads the entry. |\n| `surface`: \"(tool 清扫以来的 house style)\" | Where the `' / '` style came from. The instruction to use it stays. |\n\n## Why\n\nEach new refusal text is copied from this sentence. For a key retired in a minor, `T-1` replays edits an app on the `T` line has already passed.\n\n## Verification\n\nRead in full for the same mistake elsewhere; nothing else needed a fix:\n\n- The route tables name no start version.\n- The note template's \"protocol-N conversion\" is the conversion's `toMajor`, which is the major for a minor retirement too.\n- The `retiredAfter` checklist line says the newest stable release, which matches `conversions/types.ts`.\n- The changeset item asks for `minor`, whichever release retires the key.\n\n### Tests\n\nAt `103dd2181`:\n\n- `retired-key-migrate-sentence.test.ts` (its population includes this file) and `retired-key-removal-version.pin.test.ts`: 128 passed.\n- `create-objectstack` `template-consistency.test.ts` (reads this file's `internal` flag): 42 passed.\n- `check-skill-line-ratchet`: exit 0, 26919 bytes, headroom 3.\n- `dispatch-gates.mjs --ran`: 21 derived, 21 run, 0 not measured, all exit 0.\n- `check-empty-changeset.mjs`: exit 0. No changeset: the diff touches only `.claude/**`, which no package publishes, so the pull request carries `skip-changeset`.\n\n## Acceptance notes\n\n- `Rule-change: yes` follows the claim (Tier H): the skill tells an agent what to write. The rule itself is not new; it is the one the docblock has stated since #43874.\n- Seen, not changed: the D3 chain item describes only step 18 and \"earlier steps\", while `conversions/registry.ts` now also has `MAJOR_19_CONVERSIONS`. That is a different point from this card.\n- Seen, not changed: the table-row pin for this file is 326 and the widest row was already 324 before this change.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind. (no names added)\n- [ ] 3. No formatter ran; `pnpm lint` passes. (no formatter ran; the full lint is CI's)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset. (publishes nothing)\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (the brief and quoted skill text are Chinese by rule)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (all but `pnpm lint`, which is CI's)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d1XNFPt7WLCqzbdjgj\n"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 44028,
+  "kind": "pull_request",
+  "title": "fix(app-shell): Studio switches a packaged flow by its package, and a refused runs read shows the reason",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T12:18:15Z",
+  "updated_at": "2026-12-23T18:27:43Z",
+  "closed_at": "2026-12-23T18:27:40Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T18:27:40Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44028",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D5HZHsurRJB6DhvKKRLrQrr)_\n\nFixes #42774\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 两个软件包各有一个同名流程时，管理员在应用搭建里可以正常停用打开的那一个，另一个不受影响；以前点开关会报错，停不掉。\n- 来自 19.1.0 发布测试的发现，替需要停用自带流程的管理员解决。\n- 出错时只影响这个开关和「运行」页签的提示文字，可以直接撤回；服务器拒绝时的原话是英文，中文界面下也照原样显示。\n- 无\n\n## What changes\n\n- The switch on a read-only package's flow posts to the open flow's own package (`/automation/NAMESPACE/NAME/toggle`), through `flowDoorPath`, as New similar and the runs read already do. It posted to the bare name, which the server refuses (409) once two packages hold that name.\n- The Runs tab shows the server's own sentence when the server refuses the read. \"The automation engine is not answering\" stays for a failed connection, a 404, a 501, and a failure that carries no sentence.\n- The state the switch shows was already right: `GET /automation/_status` serves one row per package with its `packageId`, and `flowRailStates` keeps the open package's row. No change there, none on the server, none in `packages/spec`.\n\nRead first: `packagedFlowLedger.ts` (`requestFlowToggle`), then `FlowRunsPanel.tsx` (`fetchFlowRuns`).\n\n## Tests\n\nAt `90f8becda` (main 854e8cb68 merged): both changed test files ran again, 28 passed; type-check exit 0; eslint on the five ui files 0 errors. That commit only makes three expectations in `FlowRunsPanel.render.test.tsx` retry, for the lint rule of #43616. The wider runs below are at b9c698606; f279988a3 after it only adds three imports to the ledger switch test file. The running app and the pictures are the same three source files at 24bd4381e, before the merge.\n\n- `FlowRunsPanel.render.test.tsx`, `AutomationsPillar.ledgerSwitch-28148.test.tsx`: 28 passed. New: the switch turns off the open package's flow and not the other's; a 409 shows its sentence; a refresh after it lists the runs. Controls: 404, 501 and a failed connection still read \"not answering\".\n- `FlowRunsPanel.test.ts`, `flowAutosave-34818`, `customizeFlow-28570`, `flowNodeLabels.sites-13200`, `emptyCollection-8526`: 109 passed. The one-holder case is every other case of the ledger switch file: it posts to the bare name where no namespace is served.\n- `@object-ui/app-shell` type-check (tests included): exit 0. eslint on the three source files: 0 errors.\n- Ablation (bare name in the toggle, `null` for a refusal): 3 failed, 25 passed; restored, `git diff HEAD` empty.\n\n<details><summary>Running app: showcase plus a scratch package com.qa.dup holding showcase_urgent_task_alert</summary>\n\nRead back from `_status` and from the requests the page sent:\n\n- Before, flip: `POST /showcase_urgent_task_alert/toggle` 409; `com.example.showcase=true com.qa.dup=true`.\n- After, flip: `POST /showcase/showcase_urgent_task_alert/toggle` 200; `com.example.showcase=false com.qa.dup=true`.\n- After, Runs: `GET /showcase/...` and `GET /qadup/...` 200, each package's own two runs (11:12:23 and 11:12:08).\n- After, one holder (`showcase_task_completed`): off, then on again, 200 both ways.\n\nThe 409 on the runs read is forced in the browser with the server's real 409 body; the page itself now asks by the package and gets 200.\n\n</details>\n\n## Screenshots\n\nLight theme, Chinese interface, deviceScaleFactor 2. Files in `/mnt/project-files/seat-39410-12-22/em-build4/42774/`.\n\n| State | Desktop 1440 | Phone 390 |\n|:---|:---|:---|\n| Before: the switch, two holders (refused) | `before-desktop-switch.png` | `before-phone-switch.png` |\n| After: the switch, two holders (switched off) | `after-desktop-switch.png` | `after-phone-switch.png` |\n| Before: Runs, two holders | `before-desktop-runs.png` | `before-phone-runs.png` |\n| After: Runs, two holders | `after-desktop-runs.png` | `after-phone-runs.png` |\n| After: Runs of the other package's flow | `after-desktop-runs-other-package.png` | `after-phone-runs-other-package.png` |\n| Before: Runs, forced 409 (\"not answering\") | `before-desktop-runs-409.png` | `before-phone-runs-409.png` |\n| After: Runs, forced 409 (the server's sentence) | `after-desktop-runs-409.png` | `after-phone-runs-409.png` |\n| After: Runs, connection failed | `after-desktop-runs-offline.png` | `after-phone-runs-offline.png` |\n| After: the switch, one holder | `after-desktop-one-holder-switch.png` | `after-phone-one-holder-switch.png` |\n\nQuality lines: no layout is added, the refusal takes the place and look of the existing \"not available\" line. 1 in its section: yes. 2 action beside its object: the refresh stays in the panel's header. 3 list as rows: unchanged. 4 status as badges: unchanged. 5 empty desktop space: as before. 6 type sizes and colours: the existing 12 px muted line, no new colour.\n\n## Acceptance notes\n\n- A flow named `clone`, `runs`, `toggle` or `trigger`, or of a package with no namespace, still goes by the bare name (`flowDoorPath`'s rule); if two packages hold it, the switch and the Runs tab show the server's 409 sentence.\n- The server's refusal is English in every interface language, as it already is for the switch.\n\n## Verification\n\nTwo minutes: `pnpm --dir ui exec vitest run packages/app-shell/src/views/studio-design/AutomationsPillar.ledgerSwitch-28148.test.tsx`, expected 13 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d16eTNWqQc22YHxS2D\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d16eTNWqQc22YHxS2D -->\n"
+}

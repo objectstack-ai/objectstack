@@ -2,8 +2,8 @@
   "number": 43828,
   "kind": "issue",
   "title": "列表带出关联字段 1/6：列可以写成「客户.行业」，所有取数的地方统一处理",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,21 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-steve"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-23T07:30:21Z",
-  "updated_at": "2026-12-23T13:12:17Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T17:12:00Z",
+  "closed_at": "2026-12-23T17:07:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 9,
+  "comments": 11,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43828",
   "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-23): 「第 2 项列表带出关联字段 同意」, then, after a feasibility study, an independent review and a risk assessment, 「立这 6 张卡」\nReader: an objectstack lane with `domain:ui`. The first of six; the others wait for it.\nDedupe: titles searched, closed included: 关联字段, related field column, lookup column list, dotted column, nested projection expand, narrow expand → no card for a related field as a list column. Near: #20802 (closed: the related filter, served), #14282, #7532 and #7589 (closed: dotted names refused at the doors), #42686 and #43151 (open: expand cost of a record page's related lists).\nGrading: area:ux · Feature · priority:p2 (the grade is the director's; the maintainer named none)\n\n## 维护者速读\n列表以后能直接显示关联记录的字段，例如商机列表里显示客户的行业。这张卡先打地基：列可以写成「客户.行业」，所有取数的地方都认得这种写法。做完后界面还看不到变化，但不会因为这种写法让列表打不开。\n\n![商机列表带出「所属客户 › 行业」和「所属客户 › 客户分层」，数据为虚构](https://github.com/objectstack-ai/objectstack/blob/deb94278c9eec67e6cdffac40a21cba0f2f6aacd/related-field-columns.png?raw=true)\n\n## Reading (`origin/main`, 2026-12-23)\n- A list already receives the whole related record for a shown lookup: `populate=<names>` lowers to `{ rel: { object: rel } }` with no projection (`packages/metadata-protocol/src/protocol-data-crud.ts:357-381`). So the value is on the row as soon as the lookup is expanded.\n- `buildExpandFields` (`ui/packages/core/src/utils/expand-fields.ts`) expands only lookups that are themselves columns.\n- A dotted column reaches `$select` as it is: `passesProjectionGate` in `ui/packages/plugin-grid/src/objectGridRowLoad.ts` lets an undeclared name through. The server then answers 400 and the whole list fails.\n- Lint refuses it today as `LIST_VIEW_FIELD_DOTTED` (`packages/lint/src/validate-list-view-field-refs.ts`), and `skills/objectstack-ui/rules/list-views.md` tells authors, AI included, that dotted paths are refused.\n\n## Ask\n1. **Format.** A list column's `field` may be `<lookup>.<field>`. Not a second key: width, order, hidden state and personal views are all keyed on one name, and a second key would collide with the lookup's own column.\n2. **What is allowed.** The head is a single-valued `lookup` or `master_detail`; the tail is a declared, non-reference field of its target. One relationship only. Lint refuses the rest by name: multi-valued heads, heads that point at users, two hops, structured-JSON heads, undeclared tails.\n3. **What a related column cannot carry.** `sortable: true`, `summary` and `link` are refused by name, and so is a related path in `grouping`, `sort`, `searchableFields` and `rowColor`.\n4. **One parser in core**, used wherever a column name becomes part of a request: the list, the grid's own load, the grouped load, related lists, personal views, kanban and gallery cards. A related column adds its lookup to the expansion and never reaches `$select`.\n5. The server keeps refusing a dotted `select`. That does not change.\n6. The authoring skill and the lint docblock describe the new form.\n\n## Acceptance (lane-run, readings in the PR body)\n- A test walks every site that builds a request from columns, each with a related column, and fails if a dotted name reaches `$select`. A new site that skips the parser fails it too.\n- On the showcase, a list with a related column opens, with the lookup shown as a column and without it.\n- Lists without a related column send byte-for-byte the same request as before.\n- Each refusal in Ask 2 and 3 has a lint case that names the column and the way out.\n- The release note says an app package that uses this form must require this platform version (`engines`), because an older platform cannot open such a list.\n\n## 总监席自己加的（不是维护者原话）\n- 「客户.行业」这种写法、不支持用户字段和两层关联、不支持排序和统计，是总监席提的，维护者看过说明后同意立卡。\n- 验收条目是总监席写的。"

@@ -1,0 +1,41 @@
+{
+  "number": 44129,
+  "kind": "pull_request",
+  "title": "feat(lint)!: a private object owned by a business unit is refused at save and publish",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "protocol:data",
+    "security",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T14:01:30Z",
+  "updated_at": "2026-12-23T18:45:24Z",
+  "closed_at": "2026-12-23T18:45:22Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T18:45:22Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44129",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs95Ta9MmF7KoZPSaRsRsLa1)_\n\nClause-②: yes (narrowing)\nMetadata-protocol: narrowed\n\n## 维护者速读\n\n- **用户能看到什么变化**：一个对象同时写“私有”和“归部门所有”时，在 Studio、MCP 发布，或跑 `os validate`、`os build`、`os lint`，都会被拒绝，并提示该改成什么。\n- **为什么做**：私有对象必须有一个平台能读到的负责人，部门现在还不是。等平台能读到记录所属的部门，这个组合再放开。\n- **出错会怎样**：只影响这一种组合的保存和发布。已经存好或装好的对象照常加载，服务器启动时在日志里点名一次；没有数据结构变化，可以直接撤回。\n- **要你做什么**：这是一次收紧，审查通过后请在 GitHub 上批准。\n\n## What changes\n\nA private object needs an owner the platform can read, and the owning unit of a record is not one yet (ADR-0117 D1).\n\n- **Refused**: `sharingModel: 'private'` with `ownership: 'business_unit'` is the error `security-private-no-readable-owner`. It is one arm of `validateSecurityPosture`, so `os validate`, `os build`, `os lint` and the runtime publish gate (Studio, `PUT /api/v1/meta/object/NAME`, a package publish, MCP: `422 INVALID_METADATA`) all answer it. The fix line names the choices: `ownership: 'user'`, or one of the other three sharing models.\n- **A draft still saves**; its publish is refused. That is the existing rule for every lint error.\n- **A stored or installed object still loads.** `@objectstack/plugin-sharing` names it in one warning at start.\n- **The fix line of `security-owd-unset`** offers a unit-owned object the same choices, so following it never leads to the new error.\n- **Unchanged**: `private` with `ownership` `user`, `org`, `none` or not declared, and `business_unit` with every other sharing model.\n\nThe test itself is one function in `@objectstack/spec/data`, `isPrivateObjectWithoutReadableOwner`, read by the rule and by the start-up warning. The object schema is not narrowed, so no stored body stops parsing.\n\n## Tests\n\n- `private-object-owner.test.ts` (spec): the pair, and ten shapes it does not judge.\n- `validate-security-posture.test.ts`, `validate-security-posture.runtime-surface.test.ts` (lint): the error, its fix line, the neighbours that stay clean, and a save of another object that is not charged with a stored one.\n- `meta-object-owd-gate.test.ts` (rest): the real `PUT` answers 422 and stores nothing, on both live doors; a draft saves and its promotion is refused; four neighbours save.\n- `private-object-owner-report.test.ts` (plugin-sharing): one warning naming every such object, silence for the others, and the plugin says it at start.\n\nAblation: with the new arm off, 4 lint cases go red; restored, all green.\n\n## Acceptance notes\n\n- An object that declares the pair and also declares its own `owner_id` field is refused too: the rule reads the two declared keys. `ownership: 'user'` is the way to write that object.\n- No object in this repository's packages, examples, skills or docs declares the pair.\n\n## Verification\n\nRead first: the `[ADR-0117 D1]` arm in `packages/lint/src/validate-security-posture.ts`, then `packages/spec/src/data/private-object-owner.ts`.\n\nTwo-minute check, expected all green: `pnpm --filter @objectstack/lint exec vitest run src/validate-security-posture.test.ts`\n\n- Full `@objectstack/lint` (11,790 tests) and `@objectstack/plugin-sharing` (2,076 tests, 24 skipped) suites passed; `@objectstack/spec` `src/data` and `src/migrations` (7,429 tests) passed; `typecheck` of lint, plugin-sharing and rest passed.\n- `os validate`, `os build` and `os lint` each exit 1 with the new rule id on a one-object project that declares the pair.\n- Derived gates: 131. 121 exit 0. `check-empty-changeset --correction-only` exits 1 because it does not apply: this PR corrects no changeset. NOT MEASURED locally, CI runs them: `check:skill-examples` and `check:dual-build-cjs-loads` (need more packages built), `check-plugin-teardown-shape --self-test` (needs a commit this clone lacks), and the slow ones: `check:slot-lookup`, `check:type-check-debt`, `check:query-options-erasure`, `check:changeset-gate-self-tests`, `check-comment-mask-corpus` and the ADR-0087 self-test.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (One pure predicate beside the schema, no I/O.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; the full lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request. (No issue: work assigned directly.)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, but for the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcRxFkwjYYiJ4Bb3nrq\n"
+}

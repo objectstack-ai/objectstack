@@ -1,0 +1,36 @@
+{
+  "number": 44181,
+  "kind": "issue",
+  "title": "Scripted recorder: a second film, the ObjectStack platform overview (84 s, English, 4K), recorded from examples/app-showcase",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:devx",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T16:00:09Z",
+  "updated_at": "2026-12-23T18:33:09Z",
+  "closed_at": "2026-12-23T18:30:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44181",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ③ · Source: maintainer — Tesla, 2026-12-23, project demo-video thread: 「平台能力可以录视频吗？」 and 「你应该用fable设计」 (15:38Z); the design was approved with 「同意」 (15:58Z).\nGrade: area:build · Task · priority:p3 · size L.\n\nBlocked-by: #44146\n\n## Why (business)\nThe HotCRM film (#44128) shows an app. Prospects who build on ObjectStack need to see the platform itself: metadata in, a running app out, the AI and MCP surface answering for real. A film recorded by the same honest recorder stays current with every release.\n\n## Scope\nExtend the recorder in `docs/screenshots/product-demo/` (landing with #44146) with a second storyboard, `platform`:\n- 84 s, English, 3840x2160 at 60 fps, recorded from `examples/app-showcase` booted on a fresh database.\n- Every screen, terminal line and MCP response in the film is real; a missing one stops the run and names it. Nothing is drawn in its place.\n- The HotCRM film still records as before, from the same command.\n- No committed MP4; no `package.json` or lockfile change.\n\nDesign (approved): the project's shared file `platform-film/design-fable.md`.\n\n## Done when\n- One command writes the platform film from a fresh database, and the HotCRM film still records.\n- A missing screen, line or response fails loudly and names it.\n- README updated for the second film.\n\n## Dedupe\nSearched `repo:objectstack-ai/objectstack is:issue` on 2026-12-23 for \"platform film\", \"platform overview video\", \"app-showcase video\": none. Nearest: #44128 (the HotCRM film, its tool)."
+}

@@ -1,0 +1,35 @@
+{
+  "number": 43979,
+  "kind": "issue",
+  "title": "Console sign-in: a person removed from the organization is sent round the sign-in form without end and never reads why",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T11:35:53Z",
+  "updated_at": "2026-12-23T16:41:06Z",
+  "closed_at": "2026-12-23T16:24:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43979",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `ui/packages/auth/src/ActiveOrganizationStorage.ts`, `SIGNED_OUT_KEPT_KEYS`; reach: walked by hand in the running console) · Source: the walk of the 32 scenarios of objectstack-ai/cloud#5533, asked for by the maintainer in the seat's direct chat on 2026-12-23: 「开始走查」\nGrade (proposed): area:ux · Bug → priority:p2\nIf-never-done: customer-visible — everyone removed from an organization, and everyone who opens a colleague's system with the wrong account, types a correct password again and again and is finally told \"too many sign-ins\"\nRelated: #40667 (closed: the restart with `prompt=login`, whose once-only guard fails here); #43537 (closed: the same symptom from a refused address)\n\n_Measured on 2026-12-23 on a local cloud stack (`run-stack.sh --prod-like`): objectstack-ai/cloud 57a53cf0b4 with its pinned framework 85491b80d8, Chinese interface, accounts made for the walk. The code was read at the same commits._\n\n## What happens\n\n- A member is removed in the cloud and opens the system. Expected by #40667: the sign-in form once, then, if the same account is used again, the refusal page with its reason.\n- Measured: the form comes back after every correct sign-in. Each round is `access_denied` + `not_member`, then the direct sign-in door again with `prompt=login`, then the form. No page says that this person is not a member. After several rounds the door answers `direct_sign_in_rate_limited`.\n- Cause, read by tracing `sessionStorage`: on the second refusal the page loads with the note `objectstack.directSignIn.promptLogin` = `1`. Before the sign-in page reads it (`LoginPage.tsx`, `useState(readPromptLoginRestart)`), the shared purge that runs when no session is found removes it. The purge keeps `SIGNED_OUT_KEPT_KEYS` only, and this key is not in that list. The page then reads \"not restarted yet\" and restarts.\n- The existing tests give `decideDirectSignIn` its `promptLoginRestarted` value, so they do not see the purge.\n\n## Expected\n\nThe second refusal in one tab stops on the refusal page: it says that this account is not a member of the organization and offers another account. The first refusal still goes to the sign-in form once.\n\n## Direction\n\nKeep the note across the signed-out purge, as `objectui:auth:signed-out-via-provider` is kept for the same reason (a round trip that follows the purge). It holds `1` and nothing about a person. Add one test that runs the real purge between the two refusals.\n\n## Re-check\n\n`git grep -n \"directSignIn.promptLogin\" origin/main -- ui` names only `directSignIn.ts`: the keep list still lacks the key.\n\nSize: S.\nBusiness reason: being removed is an ordinary event, and the person has to be able to see that it happened.\nReader: the seat that takes area:ux cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `promptLogin sessionStorage purge`: 0 hits, none.\n\n**Dedupe words:** not_member loop, prompt=login, wrong account, removed member, SIGNED_OUT_KEPT_KEYS"
+}

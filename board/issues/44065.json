@@ -2,8 +2,8 @@
   "number": 44065,
   "kind": "issue",
   "title": "Docs: the queries page offers a dotted path in fields for a related column, which the platform refuses",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -16,18 +16,21 @@
     "documentation",
     "domain:docs",
     "finding",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T12:54:24Z",
-  "updated_at": "2026-12-23T13:28:38Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T17:44:09Z",
+  "closed_at": "2026-12-23T17:38:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44065",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ② review follow-up with a named location: `content/docs/data-modeling/queries.mdx` line 473 on main · Source: fleet (L1 review of PR #44057, card #43828)\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:docs · Type: Documentation\nIf-never-done: customer-visible — a reader who follows the page writes a query that the platform refuses.\nRelated: #43828\n\n## What\nThe page offers a dotted path in `fields` to read one column of a related record. Both doors refuse it. The way that works is `expand` with its own `fields`.\n\n## Done when\nThe page shows the form that works, run against a booted app, and says that a dotted path in `fields` is refused.\n\nDedupe: #43828 allows the form for a list column in metadata, not for a query's `fields`."

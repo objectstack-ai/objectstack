@@ -1,0 +1,37 @@
+{
+  "number": 44014,
+  "kind": "pull_request",
+  "title": "docs(ui): a record page that wraps its lines table keeps Edit in the dialog, stated and pinned",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T12:11:46Z",
+  "updated_at": "2026-12-23T14:49:59Z",
+  "closed_at": "2026-12-23T14:49:57Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T14:49:57Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44014",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9T5KV3WkYgf4ZFUsV1iXsiB)_\n\nFixes #42946\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感；文档新增一段说明，记录页把明细表包在分区里时，编辑按钮打开弹窗、弹窗里可同时改表头和明细。\n- 为什么做：带明细的单据想在记录页显示明细、又想用弹窗编辑，客户已在用这种页面写法，这次把它定为受支持的写法并用测试钉住。\n- 出错会怎样：若以后有人改了判断明细表的规则，测试会立刻变红；本次不改任何运行代码，可直接撤回。\n- 要你做什么：无\n\n## Summary\n\nOption 2 of the card's Ask, as triage scoped it (regrade 7990293302): state that the wrapped-table record page is supported and pin it. No new metadata key, no runtime change.\n\n- `ui/packages/plugin-detail/src/synth/recordPageColumns.ts`: docblock only. `relatedListIdsIn` reads the nodes it is handed, never their children, by contract; `bodyTableIdsOf` names the host's Edit as its reader. A table wrapped in a `page:section` is therefore not a body table, and Edit opens the record form dialog.\n- `content/docs/protocol/objectui/layout-dsl.mdx`: new subsection \"Lines on the record page, edited in the dialog\", with a slotted-page example under `os:check-yaml page`.\n- Two new pins (below).\n\nPremise re-checked on `origin/main` 8890abbb04 before any edit: the integration test passed on the unmodified source.\n\nSpelling note: the spec puts a `page:section`'s child list in `properties.children`. A top-level `children` on the node is refused by `PageSchema` (unrecognized key), so the docs and both tests use `properties.children`.\n\n## Tests\n\nRun on head 265839fc9e.\n\n- `ui/packages/plugin-detail/src/synth/recordPageColumns.wrappedLines-42946.test.ts` (5 cases): a wrapped table and a table two containers deep are not counted by `relatedListIdsIn`; `bodyTableIdsOf` on a slotted page whose `details` slot wraps the table is empty; the stated page parses under `PageSchema`; CONTROL: the same table as a direct child is a body table.\n- `ui/packages/app-shell/src/views/RecordDetailView.wrappedLinesDialog-42946.test.tsx` (2 cases): the real `RecordDetailView`, with a host whose `onEdit` opens the real `ModalForm` using the console's own props (`resolveRecordFormModalLayout`, `recordFormFieldNames`) over objects composed by the real `attachInlineSubforms`. On the wrapped layout the lines show in the details column, Edit calls `onEdit` and does not enter the page's edit state, the dialog draws the line grid with the record's lines, and one Save sends one `batchTransaction` that carries the header change and the changed line (no `update` call). CONTROL: the same slotted page with the table as a direct child edits in place (body-table editor drawn, `onEdit` not called).\n\n<details><summary>Targeted run</summary>\n\n`pnpm --filter @object-ui/plugin-detail exec vitest run --root ../.. --maxWorkers=2 BOTH_FILES`: Test Files 2 passed (2), Tests 7 passed (7), lock VERDICT command-exit 0.\n</details>\n\n<details><summary>Reverse check</summary>\n\nScratch edit: `relatedListIdsIn` made to recurse into `children` and `properties.children` of non-table nodes. Result: 4 failed, 3 passed (7). Red: the three wrapped-table pins and the integration case (`onEdit` expected 1 call, got 0, so Edit went in place). The two controls and the spec-parse case stayed green. The file was then restored byte-for-byte from a copy; `git diff HEAD` on it is empty.\n</details>\n\n<details><summary>Derived gates</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands`: 62 families, all run locally, all exit 0 after two fixes in this branch: `check-docs-section-name` and `check:yaml-examples` (the example now uses a `fields` list), and `check:test-source-alias` (module-top `import '@objectstack/formula/eval-permissions'` in the integration test). `--ran` reconciliation: 62 derived, 62 run, 0 UNRUN. Re-run on the final head: test-source-alias, nul-bytes, cross-package-test-inputs, undeclared-dep-imports, tier-file-adoption, refd-timer-probe, all exit 0. `pnpm --dir ui exec vitest run scripts/`: 176 files passed, 2 skipped.\n</details>\n\nNOT MEASURED: `type-check` for `@object-ui/plugin-detail` / `@object-ui/app-shell`. Reason: this tree has no built `@object-ui/*` declarations (TS2307 on every workspace import, 263 errors, none in the new files). Left to CI. The source change is a comment.\n\n## Acceptance notes\n\n- No changeset: the shipped change is a comment, plus tests and docs that no package ships. This takes the `skip-changeset` route.\n- I followed the dispatch and made the integration pin its own file. `RecordDetailView.harness.test.tsx` says a new pin that renders `RecordDetailView` over its eight mocks should join that file as a top-level block. Folding it in later is mechanical.\n- I read this but did not run it: `recordPagePinsDetails` also reads `relatedListIdsIn(columns.details)`. So a wrapped table does not stop a wide page from pinning the details into the narrow left column, with the table inside. Not filed; noted for whoever looks at that layout next.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRs1djSg59eH4MHV8Z\n"
+}

@@ -1,0 +1,35 @@
+{
+  "number": 44231,
+  "kind": "pull_request",
+  "title": "fix(plugin-webhooks)!: an active webhook record with no trigger is refused at save",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T17:29:50Z",
+  "updated_at": "2026-12-23T18:56:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 9,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44231",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"huangyiirene\"} -->\n_Requested by **Irene** · [project thread](https://claude.ai/code/project/chan_01TJXtQ1tVD26ecLDZxFS67x?thread=cmsg_01TJXtQ1tVD26ecLDZxFS67xEnkEB3AbG3NxunG6pcfHCG)_\nFixes #43963\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no skill teaches writing a sys_webhook record; the metadata-door rule the skills teach is unchanged\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员在「设置」的 Webhook 页面，或通过数据接口，保存一个「启用」但没选触发事件的 Webhook 时，会在「触发器」那一栏看到原因，什么也不保存；选了触发事件，或者关掉「启用」，就能照常保存。\n- 为什么做：以前这种 Webhook 能存进去、显示为启用，却永远不会发任何消息，只有服务器日志里提了一句，管理员会以为它在工作；这是继 Studio 表单和元数据保存之后的第三个入口。\n- 出错会怎样：只有新建、打开「启用」、清空触发器这三种保存会被拦；以前已经存下的这种 Webhook 照样能看、能改别的内容、能补上触发器、能停用、能删除，重启也不受影响；可以直接撤回。\n- 要你做什么：这会让以前能存的内容存不进去，需要维护者批准合并。\n\n## What changes\n\n- **One validation rule on `sys_webhook`**, `active_webhook_has_trigger` (`cross_field`, `fields: ['triggers', 'active']`, so the error attaches to Triggers). It refuses a write that leaves the webhook active with no trigger, with `400 VALIDATION_FAILED`, `rule_violation` on `triggers`, and stores nothing. The message says what to do: choose a trigger, or switch Active off.\n- **It judges only the writes that make the shape**, through a `previous` clause (the precedent is `sys_approval_delegation`'s two rules): an insert (`previous` is null), switching a webhook on, or clearing the triggers of an active one. A row already stored active with no trigger is not judged on any other edit, so it is still read, edited on another key, repaired, switched off and deleted, and the boot's signing-secret migration (`migrateLegacyWebhookSecrets`) still updates it. This is the answer #44022 gives at the metadata doors for a webhook already live.\n- **\"No trigger\" covers every stored form the auto-enqueuer reads**: absent, an empty list, and the older text forms when they name nothing (empty or blank text, `[]`, `[\"\"]`, commas alone). Text that names a trigger (`create,update`, `[\"create\"]`) counts as having one. The test is `isBlank(x) || (type(x) == string && matches(x, …))`, so it cannot fault on any of those forms (a validation rule that faults refuses the write). The spec's `checkWebhookCompleteness` is not reused: it reads comma text as empty.\n- Translation bundles regenerated (`node scripts/check-i18n-bundles.mjs --write --filter=plugin-webhooks`), the message translated for `zh-CN`. One paragraph in `content/docs/automation/webhooks.mdx` replaces the sentence that said a Setup row is not judged.\n\nRead first: the `validations` block in `sys-webhook.object.ts` (the condition and its `previous` clause), then the stored-text cases in `sys-webhook-trigger-required-43963.test.ts`. The risk is a stored shape the condition reads differently from the auto-enqueuer.\n\n## Tests\n\n- New `sys-webhook-trigger-required-43963.test.ts` (17), on a real `ObjectQL` engine over SQLite: refusals of a new active webhook (absent, `[]`, `null`, Active left to its default), switching one on, clearing the triggers of an active one, each asserting the ADR-0112 envelope, the field, that the rule's own verdict (not `unevaluable`) refused, and that nothing changed; controls with a trigger, switched off, and switching on with a trigger in the same save; a row stored before the rule (written through the driver) read, edited, repaired, switched off, deleted, and updated by the secret migration; three stored text forms that name a trigger accepted, five that name none refused without a fault.\n- Two fixtures saved an active webhook with no trigger and now name one: `webhook-headers-gate.test.ts` and `webhook-test-send.test.ts` (33 tests went red on the rule before that, all green after).\n- Searched every other test that writes `sys_webhook` through a real engine or `/data` (dogfood upgrade harness, plugin-security, cli, http-conformance, service-messaging): each names a trigger, uses a stub object or a fake engine.\n\n<details><summary>Local runs</summary>\n\nReadings on head `17c17d55`:\n\n- `pnpm --filter @objectstack/plugin-webhooks exec vitest run`: 34 files, 431 tests passed (on the commit before the merge of `main`, which touched no file this diff reads); the new file re-run on `17c17d55`: 17 passed.\n- `pnpm --filter @objectstack/plugin-webhooks typecheck`: exit 0.\n- `node scripts/check-i18n-bundles.mjs --filter=plugin-webhooks`: exit 0.\n- Derived gate set (`dispatch-gates.mjs --ran`): 102 derived, 100 run, 2 NOT MEASURED, 0 unrun. Every run family exited 0 except `check-empty-changeset --correction-only` (exit 1: route 0 does not apply, this PR adds its own changeset). NOT MEASURED: `check:dts-closure` and `check:dual-build-cjs-loads`, which need a full build; CI measures them.\n- Gates run under `NODE_OPTIONS=--max-old-space-size=8192`.\n\n</details>\n\n## Acceptance notes\n\n- NOT MEASURED live: the Setup form showing the error under Triggers. Read in code: the form marks each `fields[]` entry of a `VALIDATION_FAILED` answer under its input (`ui/packages/components/src/renderers/form/form.tsx`, `extractFieldErrors`), and the rule's entry names `triggers`.\n- An already-live webhook with no trigger gets no advisory at the record door: a validation rule cannot answer one on a 2xx, so an edit of such a row saves silently, as before. The auto-enqueuer still warns at boot.\n\n## Verification\n\nTwo-minute check: on a running server, `POST /api/v1/data/sys_webhook` with `{ \"name\": \"t1\", \"url\": \"https://example.invalid/h\", \"method\": \"post\", \"active\": true }` answers `400 VALIDATION_FAILED` with one field error on `triggers`; the same with `\"triggers\": [\"create\"]` answers `201`.\n\n<!-- signed: repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAmSizXMme743GGWrSX -->\n\n"
+}

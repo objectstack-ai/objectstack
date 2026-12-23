@@ -1,0 +1,38 @@
+{
+  "number": 44046,
+  "kind": "pull_request",
+  "title": "fix(studio): sort direction reads Ascending / Descending in the view, page and report forms",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:ui",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T12:33:25Z",
+  "updated_at": "2026-12-23T17:38:02Z",
+  "closed_at": "2026-12-23T17:38:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T17:38:00Z",
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44046",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg3TcVeFYMbTERDAyCoBedir)_\n\nRefs #39768\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- **用户能看到什么变化**：在应用搭建里设置列表、页面或报表的排序时，方向一栏显示「升序」「降序」，不再显示英文代码。其他十种语言同样处理。联合报表里分块的排序这次不动，留到以后。\n- **为什么做**：这一栏原来直接显示程序里的英文缩写，不懂技术的人看不明白。\n- **出错会怎样**：只会影响这一栏显示的文字。保存的内容和报表的排序结果都不变，撤回这次改动就能恢复。\n- **要你做什么**：不用做什么，审核通过后按正常流程合并。\n\n## What changes\n\nA sort row in three Studio forms offered its direction as `asc` / `desc`. The form rows declared no `options`, so the panel drew the schema's raw enum values, and no translation catalog names those.\n\n- `view.metadata-form.ts` (`sort.order`), `page.metadata-form.ts` (`interfaceConfig.sort.order`) and `report.metadata-form.ts` (`order.direction`) now declare the two values with the labels Ascending and Descending.\n- The names are in all 11 `metadata-forms` translation bundles and in the console's own zh-CN table.\n\nThe accepted values and what is stored do not change.\n\n## Tests\n\n- New `form-option-names-39768.test.ts`: each of the three rows declares exactly the values its schema key accepts, each with a name.\n- `metadata-form-option-names.test.ts` (console): three new rows, plus one more zh-CN and one more English assertion.\n\n## Screenshots\n\nOne picture, as only the text changes: Showcase, light theme, zh-CN, 1500 wide, scale 2, the property panel of a report with its first sort row open and the direction list open. File: `/mnt/project-files/card-39768/report-sort-direction-zh.png`.\n\nThe other two rows were opened in the same build. In all three, at 1500 and 1280 wide, 升序 and 降序 show in full (28 px of text in 28 px).\n\n## Acceptance notes\n\n- A joined report block's sort row was in the claim and is left out: it stays as on `main`, with `asc` / `desc` and untranslated input names. Naming its inputs while keeping its table cuts the Chinese names to one character: the cell gives the text 26 px and 升序 needs 32. The cure is a no-wrap style on the selects of every table in the panel, which is a change of its own, in a file another claim holds.\n- The menu link's \"open in\" choice (`_self` / `_blank`) was in the claim and is left out. A form option's value must start with a lower-case letter, so the form cannot name these two. Their names belong in the console's own string table, which other open work holds.\n- Other rows still show raw values, for example a report block's type, an action's `variant` and a tool's `effect`. They are outside this claim.\n\n## Verification\n\nRun at the pushed head, except where a line says otherwise.\n\n- Spec form tests: 4 files, 129 passed. Platform-objects translation tests: 35 files, 1,381 passed. Console option-name, form-translation and view / page / report form tests: 6 files, 68 passed.\n- Type checks of spec and platform-objects, `check:i18n` and the spec package's `check:docs`, `check:api-surface`, `check:authorable-surface` and `check:generated`: passed.\n- At the previous head, `b1febeba`: the console app-shell type check and the other derived repository checks. Since then this branch only removed the block row's part.\n- Not measured here, left to CI: `check:dts-closure`, `check:dual-build-cjs-loads`, `check-plugin-teardown-shape --self-test`, `check:query-options-erasure`, `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:slot-lookup` and the console `scripts/` tests.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CXZKznYs4JQNcka8cD\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CXZKznYs4JQNcka8cD -->\n"
+}

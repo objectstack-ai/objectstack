@@ -1,0 +1,38 @@
+{
+  "number": 44122,
+  "kind": "pull_request",
+  "title": "ci: the merge queue runs the runtime package's Test Core tests again",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "ci/cd",
+    "documentation",
+    "pm:awaiting-merge",
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T13:53:22Z",
+  "updated_at": "2026-12-23T16:57:58Z",
+  "closed_at": "2026-12-23T16:57:55Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T16:57:55Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44122",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D5rcLhZHRKQNR5WCS6TzP3y)_\n\nRefs #43502\n\nClause-②: no\nMetadata-protocol: none\nRule-change: none\n\n## 维护者速读\n\n- 用户能看到什么变化:用户无感;合并排队时重新跑一组测试,就是试行第一天让主干变红的那一组,别的组仍不跑。\n- 为什么做:试行第一天,有三次是两个改动各自通过、合在一起出错,出错的都是服务端运行时的测试,主干因此红了几个小时。\n- 出错会怎样:最坏是排队多花一点机器时间,或有问题的改动被挡在排队里;本改动可以直接撤回。别的组撞车仍可能先进主干再被发现。\n- 要你做什么:批准合并。每次排队用到这组测试时约多 24 到 32 分钟机器时间,是之前卡片上写的 13 分钟的两倍左右;最近 60 次合并里约四成会用到。\n\n## What changes\n\nRuling: comment 7994413674 on the card, amended by 7994531403 (the package has two jobs, not one).\n\n**The queue runs the tests of `@objectstack/runtime`, and no other package's.** `test-plan` and `test` run on `merge_group` again. Their selection step hands the package name to `select-shard-packages.sh`, which cuts the group's affected set down to that package as its last step:\n\n| The group's affected set | Shards | `Test Core` |\n|:--|:--|:--|\n| holds the package | the ones that hold it, two today | counts both |\n| does not hold it | none | green |\n| cannot be read | the full list, cut the same way: the package's shards | counts them |\n\nIf the plan job itself dies, the matrix falls back to its fourteen slots, as on every other event. The package's shards run and the rest find nothing to do.\n\n**The name is an explicit input, not \"if merge_group\" inside the script.** The workspace type check in `lint.yml` runs the same script on `merge_group` and needs the whole set. The script refuses the input on any other event, so no pull request or push run can be cut down by mistake.\n\n**`Test Core` on the queue is red over a red, cancelled or missing shard.** `OS_TESTS_OWED` is now true on `merge_group` too. Only an empty plan from a plan job that succeeded passes without shards.\n\n**Unchanged.** `Test UI` stays out of the queue. The pull request and push runs select as before, and `main` still borrows neither suite.\n\n**Text.** The comments of `ci.yml`, the \"Two speeds\" text in `AGENTS.md` and the discipline page, and one line of `os-dev.md` state the new rule. So do two sentences about the red-push card, in `main-push-red.mjs` and `scheduled-full-run-card.yml`. No fleet rule changes.\n\n## The measured minutes\n\nFrom five push runs of 2026-12-23 (51242500917, 51304620927, 51308364930, 51313478628, 51317785921), whole job, start to end:\n\n| Job | Minutes |\n|:--|:--|\n| slice 1 of the package | 10.7 to 17.0 |\n| slice 2 of the package | 12.3 to 15.5 |\n| both together, per run | 23.8 to 32.4 |\n| the plan job, on every group | 0.8 to 1.3 |\n\nThe two slices run side by side, so `Test Core` should end about 14 to 19 minutes after `filter`. A green queue run took 23.6 minutes at the median during the trial.\n\nReplayed over the 60 newest commits of `main`, 26 affected sets hold the package. So the average is about 12 machine minutes per group, plus the plan job. That average is computed, not measured on queue runs.\n\n## Tests\n\n- `select-shard-packages.selftest.sh`: 12 new cases. The set holds the package; the union brings it in; the set does not hold it; four ways the selection cannot be read, each still leaving the package; an unreadable full list is red; the input is refused on four other events.\n- `check-shard-attestation.mjs --self-test`: a queue build with both shards green, and with an empty plan (green); one red shard, one killed by its timeout, one missing, and two ways the shards never started (all red). The static guard refuses an owed flag that leaves the queue out.\n- `scheduled-full-run.mjs --self-test`: either job taken out of the queue, put onto a draft, or handing over no package, another one, or one on every event, is a finding. The name must be a workspace package's.\n- The real script and planner, run on this branch: a base before a runtime change plans 2 shards, this diff plans none, an unknown base plans 2.\n\n78 of the 88 derived local checks are green. Not measured in the local container, and read from this pull request's checks: `check:fetch-history` (one case is red there on `main` too), three that hit the time limit (`check:pm-dispatch-gates`, `check:type-check-debt`, `check-comment-mask-corpus.mjs`), `check-self-test-workflow-commands.mjs`, and five that need a build.\n\n## Acceptance notes\n\n- **Not measured before merge.** No pull request can start a `merge_group` run of this file, so the first queue runs after the merge are the first live reading. I put it on the card: one group that holds the package and one that does not.\n- **What stays open on the card:** the trial. Two pull requests that break another package together still reach `main`, and the red-push reader files that.\n- `main` is merged in once, after #44026 repaired the runtime tests that were red there.\n- #44100 edits the same two CI files and lands after this one.\n\n## Verification\n\nRead first, by risk:\n\n1. `.github/workflows/ci.yml`: the `OS_SHARD_ONLY` line in `test-plan` and `test`, and `OS_TESTS_OWED` in `test-gate`.\n2. `scripts/ci/select-shard-packages.sh`: the refusal at the top and the cut at the end.\n3. `scripts/ci/scheduled-full-run.mjs`, `borrowedVerdictWiring`: what the workflow is held to.\n\nTwo minutes: `bash scripts/ci/select-shard-packages.selftest.sh && node scripts/ci/scheduled-full-run.mjs --self-test`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cwB6EycSsWLPPXz53A\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cwB6EycSsWLPPXz53A -->\n"
+}

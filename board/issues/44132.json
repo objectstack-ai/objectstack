@@ -1,0 +1,35 @@
+{
+  "number": 44132,
+  "kind": "pull_request",
+  "title": "fix(auth): the console shows an organization's new name after a rename, without a reload",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T14:12:38Z",
+  "updated_at": "2026-12-23T16:16:46Z",
+  "closed_at": "2026-12-23T16:16:43Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T16:16:43Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44132",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9Vp8KwkL9aST8WxVQGcTxQM)_\n\nFixes #43980\n\nClause-②: yes (widening)\nMetadata-protocol: none\nImplemented-by: `claude/project-thread-aux8ya`\n\n## 维护者速读\n- 用户能看到什么变化：给组织改名后，侧栏底部、组织切换菜单和手机顶栏马上显示新名字，不用刷新页面。\n- 为什么做：改名是所有者最早做的事之一，页面写新名、侧栏写旧名，看起来像没保存成功。\n- 出错会怎样：最多是名字晚一次刷新才更新，和现在一样；不动数据，可以直接撤回。\n- 要你做什么：无需操作。\n\n## What changes\n\n`rename_organization` and `update_organization` post better-auth's `organization/update`. The console reported to its auth provider only the calls that move the active organization (#41383), so the provider never heard of a rename.\n\nA successful update now raises a report of its own, over the data lane and through the action door. The provider answers it with one read of the organization list and copies name, slug and logo onto its rows and onto the active organization. Everything that shows an organization's name reads that state.\n\n- The read adds and drops no row and never moves the active organization, so it cannot undo a switch that happens at the same time.\n- The list is read on a rename of any organization, because the switcher lists the others too.\n- The member row is keyed on the active organization's id. Before, new details would have read it again and marked the membership unresolved for a moment.\n\n**A deployment that renames through its own route.** The fault was measured in the cloud console, and I cannot read that repository. So a declared action also reports when it ran through the action door on a `sys_organization` record, declares `refreshAfter: true` and calls a route outside `/api/v1/auth/`. An auth endpoint is judged by its path alone, so an invitation from the same record sends nothing extra. Not covered: such an action without `refreshAfter: true`, and an inline button that names no declared action and calls a route other than `organization/update`.\n\n**Read first:** `useOrganizationDetailsFollow.ts`, then the end of `sendApiActionThroughDoor` in `apiActionDoor.ts`.\n\n## Requests\n\nCounted in the browser over the 2.5 s after the click, on the organization's record page:\n\n| | Before | After |\n|:--|:--|:--|\n| Rename | 18 | 19, the new one is `GET /auth/organization/list` |\n| Reads by the auth provider after an ordinary action, an invitation or a refused rename (unit test) | 0 | 0 |\n\n## Tests\n\n- `organizationDetails-43980.test.tsx` (new), with the real provider and the real data-lane fetch: the active and another organization renamed, the door's report, the calls that must send nothing, two renames whose answers arrive in the wrong order, a switch during the read, a failed read. The first case also asserts one list read in all and that no loading state is drawn.\n- `apiActionDoor.test.ts`: the door's report for `organization/update` and for a deployment's own route, with each part of that rule switched off once.\n\n<details><summary>Local runs</summary>\n\nOn `de80f5a80`, 2 commits behind main:\n\n- 259 test files, 2,608 tests, all pass: every `ui` test file outside `packages/auth` that names the auth provider, the action door, the console's action runtime or the organization routes, and the `ui-style-ratchet` test. This ran one commit earlier; since then only a type in the new test file changed.\n- All of `packages/auth` passed before the own-route rule was added in app-shell; the two changed test files pass again on this head (26 tests).\n- Ablation, each part switched off alone: the data lane's report (2 tests fail), the copy onto the active organization (3), the member row keyed on the id (2), the door's report (2).\n- Types: `packages/auth` source and tests pass. `packages/app-shell` reports errors here from older local builds of other packages, none in a file of this PR, so CI's type check is the one that counts.\n- 41 derived gates: 37 pass. Three ran out of time on this machine and are left to CI: `check:changeset-gate-self-tests`, `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`. `check-empty-changeset --correction-only` exits 1 because this PR corrects no other changeset.\n- ESLint: 0 errors in `packages/auth/src` and `packages/app-shell/src/utils`.\n- Not run here: the full Test UI and Test Core. A draft runs neither in CI.\n\n</details>\n\n## Screenshots\n\nThe showcase app on a real server, Chinese interface, the organization renamed with its own button. The server runs one organization; the browser changed `tenancyPosture` to `isolated` in the config answer, since the account row names the organization only then. Files are in `/mnt/project-files/card-43980/shots/`; `pair.png` shows both.\n\n- Before: the page says 北辰科技, the account row says Default Organization.\n- After: both say 北辰科技. So do the switcher in the account menu (with a second organization added to the list answer), and at 390 px the top bar after going back to the list.\n\n## Acceptance notes\n\n- The page title and the phone's app menu never name the organization, so nothing there was stale.\n- A rename made in another tab, by another person or by the AI assistant still shows after a reload.\n- The cloud console itself was not run.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmPAaEVAo7ARGzEdQNb\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPAaEVAo7ARGzEdQNb -->\n"
+}

@@ -1,0 +1,38 @@
+{
+  "number": 44178,
+  "kind": "pull_request",
+  "title": "feat(plugin-security,plugin-auth)!: accepting an invitation puts the person in the business unit it names",
+  "state": "closed",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T15:56:10Z",
+  "updated_at": "2026-12-23T18:23:20Z",
+  "closed_at": "2026-12-23T18:23:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44178",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgBMYJMqaKj19ierx9uiNpwp)_\n\nFixes #44075\n\nClause-②: yes (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no published skill teaches invitation placement\n\n## 维护者速读\n\n- 管理员邀请小陈加入华南销售部，小陈接受后就已经在华南销售部；他在这个组织还没有主部门时，这个部门就是他的主部门。\n- 这是集团版第一阶段的一项：新人一进来就有归属，不用管理员再补一步。\n- 部门没写成时，人仍然加入组织，日志里会写明是哪张邀请、哪个人、哪个部门和原因，管理员可以手工补上；越出自己管理范围或不属于这个组织的部门会被拒绝。\n- 集团版的规则还等你确认一次；规则若有改动，这份草稿跟着改。\n\n## What changes\n\n- **Acceptance** (`invitation-placement.ts`): the `sys_business_unit_member` row for the unit the invitation names is written, with or without positions. `is_primary` is always written: true when the person has no primary unit in that unit's organization, false otherwise. A person already in the unit gets no second row; that row becomes primary when they have none. Both acceptance and the administrator's 「直接加入组织」 door use this one path.\n- **An invitation with a unit and no position** is now a placement. Both readers of the invitation row (`plugin-security` and its twin in `plugin-auth`) used to drop it.\n- **Issuance** (`delegated-admin-gate.ts`, `assertUnitPlacement`): such an invitation is judged on its unit, by the unit half of the rule for assignments. A tenant-level administrator may name any unit of the organization; an organization administrator a unit of their own organization; a delegate a unit inside the subtree of a held scope that grants `manageAssignments`. Others are refused with `403 INVITE_PLACEMENT_OUTSIDE_ISSUER_SCOPE`. It is judged again at acceptance, on the issuer's authority.\n- **The unit's organization**: for every tier, with or without positions, the unit must exist and belong to the organization the invitation is for. Checked at issuance and at acceptance.\n- **A failed placement** logs one warning with the invitation id, the user id, the unit id and every reason. One row that cannot be written does not hold back the others.\n\n**Not in one transaction.** The card and ADR-0105 D8 ask for the same transaction as the membership. better-auth's accept flow opens none on this adapter: measured, `engine.transaction` is called 0 times during an accept, and the placement hook runs after the member row and the `accepted` status are written. `objectql-adapter.ts` records why non-SCIM flows open no real transaction. So the write follows the membership, is safe to run again, and a failure keeps the membership and is logged.\n\n**The topic's rules are not confirmed yet.** This follows rulings 7993197452 and 7994842944 on #43915. The maintainer's confirmation reserved on #43789 is still owed; if it changes a rule, this draft changes with it.\n\n## Tests\n\nLocal, on the tree of head d6fee4d4c3:\n\n- `plugin-security`: 23 test files that touch invitations, the gate or unit membership, 1413 passed.\n- `plugin-auth`: 21 invitation and external-member files, 458 passed; `auth-manager.test.ts`, 346 passed.\n- `delegated-admin-invite.dogfood.test.ts`, 8 passed: over HTTP, an owner invites with a unit only, the invitee accepts and holds one primary membership; a delegate naming a unit outside their scope gets the 403 and no invitation row.\n- Each tier has an admitted and a refused case, and the gate admits exactly the units `describeDelegableScope` offers a delegate.\n- The unit's organization, the second judgement at acceptance (against the real gate, authority kept and authority ended), and the warning with one and with two failures each have a test.\n- `pnpm typecheck` in both packages: exit 0.\n\n<details><summary>Ablation on 11223c89e8, one line at a time, each restored</summary>\n\n- drop the explicit `is_primary`: 5 failed, 19 passed\n- skip the unit check for an intent without positions: 2 failed, 22 passed\n- accept any unit in the delegate branch: 2 failed, 235 passed\n- restore the old \"no positions, no intent\" test in `plugin-auth`: 1 failed, 345 passed\n\n</details>\n\nNOT MEASURED: the whole `plugin-security` and `plugin-auth` suites, reason: over the 10-minute foreground limit here; CI runs them.\nNOT MEASURED: `check:dual-build-cjs-loads`, reason: needs packages this container did not build. `check-plugin-teardown-shape --self-test`, reason: shallow clone.\n\n## Acceptance notes\n\n- The console's two invite dialogs still ask for a unit and at least one position together, so a unit alone is reachable through the API only. Offering it in the dialogs (with their help text and translations) is separate work.\n- \"At most one primary per person and organization\" is kept on this path only. The rule at every write is #44073's.\n- `INVITE_PLACEMENT_AI_CLAUSE` and the comments on the four Invite User mirrors still say \"both or neither\". They describe the dialogs, and change with them.\n- ADR-0105 D8 says the placement is applied atomically with the membership. A dated note there is a governed change of its own.\n- An external member is still never placed in a unit; the existing guard refuses the write and this path does not go around it.\n- Two generated ledgers move with the code: the tenant-audit census and the engine-double pins. One test fixture gains the `is_primary` column its stand-in object lacked.\n\n## Verification\n\nRead first, by risk:\n\n1. `packages/plugins/plugin-security/src/delegated-admin-gate.ts`, `assertUnitPlacement`: the three tiers.\n2. `packages/plugins/plugin-security/src/invitation-placement.ts`, `invitableUnit`, `joinUnit` and `apply`: what may be written, which row becomes primary, what is reported.\n3. `packages/plugins/plugin-auth/src/auth-manager.ts`, `readInvitationPlacementIntent`: the twin reader.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-security exec vitest run --maxWorkers=2 src/invitation-placement.test.ts` shows 30 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CXq15SpQhbK9fhuSAc\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CXq15SpQhbK9fhuSAc -->\n"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 44256,
+  "kind": "issue",
+  "title": "Reverting an older commit of a package overwrites an item somebody edited after that commit, and reports success",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "needs-user-decision",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T18:04:15Z",
+  "updated_at": "2026-12-23T18:49:55Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44256",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw\n\nFiling gate: ① product defect, measured · Source: fleet (step 0 of #44074, zone osw-package-c) · `reach:` a revert of one commit from a package's history, on any environment where people edit packages\nGrade (proposed): area:package · Bug · a later edit is replaced without a word; its version stays in the item's history → priority:p3\nRelated: ADR-0067 D3, #44074 (its undo compares versions and leaves such an item alone, PR #44254)\nIf-never-done: wrong-data — an administrator who takes back one change loses a newer one on the same item and is told all went well\n\n## Problem\n\n`revertCommit` puts every item of a commit back to the version before that commit. It does not look whether the item was saved again since.\n\nMeasured on a booted showcase, `main` 0be2e2d83e:\n\n1. A commit writes several items of a writable package.\n2. Somebody edits one of them and saves.\n3. The commit is reverted.\n\nIn the run the commit row was recorded after step 2, with the versions of step 1; the revert reads nothing that would tell the two orders apart.\n\nThe item now has the body from before the commit. The edit of step 2 is no longer live, and the answer is a full success: the item stands in `reverted[]`, `failed` is empty. The edit can still be found in the item's history.\n\nWhere: `revertCommit` in `packages/metadata-protocol/src/protocol-package-commits.ts`. The plan row carries `prevVersion`; nothing compares the version that is live with the one the commit wrote.\n\n## Expected\n\nTo settle first, because ADR-0067 D3 says only \"restore every item the commit touched to its pre-commit body\": what a revert does with an item that changed since. Two ways:\n\n- **A.** Leave it as it is and name it in `failed[]` with a reason, as a version control tool reports a conflict; the commit's other items are reverted.\n- **B.** Revert it as today, and name it in the answer as an item whose later edit was replaced.\n\nA looks right: nothing is lost, and the person decides. It changes what a revert accepts today, so it needs a ruling on the narrowing. `rollbackToPackageCommit` reverts every later commit in turn and is meant to take later edits back; it must keep working.\n\nNot measured: the Studio timeline that calls this door, and PostgreSQL or MySQL.\n\nSize: S to M.\nBusiness reason: taking back one change must not silently take back another.\nDedupe: REST search, is:issue, open and closed: `revert commit later edit lost`, `revertCommit concurrent edit`, `package history revert overwrites newer change`, `commit revert newer version conflict`, first titles read. None on this.\n"
+}

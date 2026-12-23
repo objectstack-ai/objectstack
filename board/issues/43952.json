@@ -1,0 +1,36 @@
+{
+  "number": 43952,
+  "kind": "pull_request",
+  "title": "fix(app-shell): a dataset made from a dashboard card is bound to that card",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T10:55:02Z",
+  "updated_at": "2026-12-23T17:02:22Z",
+  "closed_at": "2026-12-23T17:02:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T17:02:20Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43952",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"zhuangjianguo\"} -->\n_Requested by **Jerry** · [project thread](https://claude.ai/code/project/chan_01TDs6FKQBEu7hXLqvQLaLep?thread=cmsg_01TDs6FKQBEu7hXLqvQLaLep1bPPt6iNRUjTHZjUesLDQ3)_\n\nFixes #43577\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：应用搭建者在仪表盘的一张卡片里点「新建数据集」，建好后这张卡片马上用上它并显示图表，卡片保持选中；以前卡片还是空的，右侧面板退回到整个仪表盘，要自己再找回卡片、再选一次。\n- 为什么做：第一张图表就是新用户第一次碰到这里，每次新建都要多走一遍。\n- 出错会怎样：影响的是正在看或正在编辑的页面在后台刷新时是否保持不动；最坏是短时间内仍显示刷新前的内容，本改动可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n**The cause, measured.** The created name did reach the picker. It was lost by the refresh after the publish: the refresh dropped the app bundle, the route saw \"dashboard not known yet\", and drew its skeleton for about 120 ms. That mounted the dashboard page again, so the selection and the dataset waiting to be picked were gone. Frames on `main` after pressing Create: panel open, picker \"Loading…\", `route-metadata-skeleton`, then the panel of the whole dashboard.\n\n**The fix at that cause** (`MetadataProvider`): while the bundle reloads after a refresh, a by-name read keeps answering the item the bundle last answered. An item the bundle does not hold is read from its list when that list is in hand, because the list refetches in place too. Views and record pages already worked this way; dashboards and pages did not. An organization or session switch still forgets everything.\n\n**The card shows its data at once** (`DashboardWidgetInspector`): a new card has no measure, so binding the dataset alone left \"Pick measures\". In the app's design mode a card without picks now gets the first field the author chose to total (else the row count) and, for a chart or a table, the first group-by field. Picks that still stand are kept, and all of them can be changed in the panel.\n\nOther unsaved edits of the dashboard were **not** lost: they are held by the design mode, not by the page. The card title typed before Create survived on `main` too.\n\nFiles to read first: `ui/packages/app-shell/src/providers/MetadataProvider.tsx` (`readBundledItem`, the risk: what a page shows while a refresh is on the wire), then `DashboardWidgetInspector.tsx` (`createdDatasetPatch`).\n\n## Tests\n\n- `AppContent.dashboardRouteReads-28784.test.tsx`: a refresh while the bundle reload is held keeps the same DOM node and one mount, then takes the reloaded document; the same for a dashboard outside the bundle. With the fix removed both cases fail (2 failed, 3 passed).\n- `DashboardWidgetInspector.test.tsx`: the picks a new card gets, that a single-number card gets no group-by, that standing picks are kept, and that Studio adds none.\n- `datasetCreate.test.tsx` (the New dataset flow, end to end): its exact expectation of what Create writes on the card now names the picks too, the ticked group-by field and the row count. It was written before this change and failed on the previous head (1 failed, 11 passed); now 12 passed. Studio's own case in that file still expects the dataset alone.\n- Every test file under `ui/` that renders the real `MetadataProvider`, or names this inspector or the New dataset entry: 83 files, 817 passed.\n- Four direct test files: 99 passed. Sixteen test files that read the bundle: 186 passed. `@object-ui/app-shell` type-check: exit 0.\n\n## Screenshots\n\nLight theme, `deviceScaleFactor` 2, 1440 wide, in the project folder `/mnt/project-files/evidence/objectstack-43577/`. The design mode is never on at phone width, so there is no 390 picture.\n\n- `before-1440-en-created.png`: `main`, right after Create. The card has no data and the panel shows the dashboard.\n- `after-1440-en-created.png`, `after-1440-zh-created.png`: this branch, right after Create.\n- `after-1440-en-saved.png`: after the bar's Save and a reload, outside the design mode.\n- `after-1440-en-publish-refused.png`: the publish refused (answer stubbed in the browser). The dialog stays open with the reason and the card is not bound.\n- `after-1440-en-studio-draft.png`: Studio's own designer, on a dashboard that is still a draft.\n\nQuality lines:\n\n- ① Pass: the chart is in its card, the fields in the panel's section.\n- ② Pass: New dataset stays under the picker it fills.\n- ③ Pass: no list was added.\n- ④ Pass: no state text was added.\n- ⑤ Pass: the layout is unchanged.\n- ⑥ Pass: no new text, size, color or title.\n\n## Acceptance notes\n\n- **Studio's designer** (a dashboard with no published version), measured on this branch only: the dataset is bound and the card stays selected. It is a draft, which no query answers yet, so its card cannot show data; no picks are added there, as before.\n- **Reports**: checked, not changed. On the new-report page the created dataset is picked at once and the preview shows its number.\n- **Cancel** writes nothing and leaves the card as it was. **A refused publish** takes its draft back, says why in the dialog and binds nothing.\n- The claim did not name `MetadataProvider.tsx`; the in-flight check found no other claim on it. `AppContent.tsx`, where the skeleton is drawn, is held by another claim and is not touched.\n- Pages on screen also stop being rebuilt by a refresh, by the same line. Not opened in a browser here.\n\n## Verification\n\nOpen a dashboard of your own app, press Edit, add a bar chart, New dataset, tick one Group by field, Create. Expected: the card stays outlined, \"Data source\" shows the new name, and bars are drawn.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\n<!-- signed: repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FAsZRwqo5Ma1szcTE -->\n"
+}

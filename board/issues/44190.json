@@ -1,0 +1,37 @@
+{
+  "number": 44190,
+  "kind": "pull_request",
+  "title": "fix(plugin-auth): a subscribed calendar's record line is in the language of the link's owner",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T16:21:24Z",
+  "updated_at": "2026-12-23T17:30:21Z",
+  "closed_at": "2026-12-23T17:30:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T17:30:19Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44190",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi96oJQR3mNAJDviaZxcTS7km)_\nFixes #43986\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: none — no `skills/` text describes the feed's own words; `content/docs/ui/calendar-subscriptions.mdx` names the link in English, which stays true (git grep \"Open in the platform\")\n\n## 维护者速读\n\n- 用户能看到什么变化：把日历订阅到手机或 Outlook 后，每个日程里有一行「在平台中打开」加链接。以前不管谁订阅都是英文，现在是订阅人自己的语言。\n- 怎么定语言：先看本人账号里设的语言；没设就用公司的语言设置；再没有用应用的默认语言；都没有才用英文。\n- 出错会怎样：只影响日程说明里的这一行字；公司语言读不出来时这一行用英文，日程照常显示。\n- 要你做什么：无需决定。已经订阅的人不用重新订阅，日历下次刷新就会变。\n\n## What changes\n\nThe line in front of the record's address in every event was the fixed English \"Open in the platform:\". It now follows the link's owner.\n\n- **The language**: the owner's `sys_user.locale`, else the organization's language setting, else the app's default language (both through `readOrganizationTextLocale` of `@objectstack/core`), else English. No new stored field: `locale` joins the `sys_user` read the door already makes to check the owner.\n- **The words** are in the new `calendar-feed-words.ts`, one per platform language. A language added to the platform table without a line here fails type-check.\n- **A language setting that cannot be read** gives the English line and a warning in the log. The calendar is still served.\n\nRead first, by risk: `calendarFeedOpenLabel` in `calendar-feed-words.ts`, then its one call in `readCalendarFeed`.\n\n**Two-minute check.** Set your language to Français on your account, then open a calendar link you made: each event's description starts with \"Ouvrir dans la plateforme :\".\n\n## Tests\n\n- `calendar-feed.integration.test.ts`, over a real engine: the line for an owner in each of the eleven languages; two owners of links to one view each read their own; the order owner, organization, app default, English; a language setting that throws.\n- `calendar-feed-words.test.ts`: in every language the line uses the same words as the help text of the link's address field, which quotes them. Run against the translations as they were before #43961, 9 of the 11 fail.\n\nOn main at `87ff4832`: all calendar feed tests of the package, 97 passed. `plugin-auth` typecheck and eslint on the changed files: clean.\n\n**Live.** The showcase on a production-mode server, one real link to the task calendar, read as a calendar app reads it (10 events):\n\n| Owner's language | Organization's | Line |\n|:--|:--|:--|\n| not set | not set | `Open in the platform: http…` |\n| `zh-CN` | not set | `在平台中打开： http…` |\n| `zh-Hant` | not set | `在平台中開啟： http…` |\n| `fr` | not set | `Ouvrir dans la plateforme : http…` |\n| `ar` | not set | `فتح في المنصة: http…` |\n| `de` | not set | `In der Plattform öffnen: http…` |\n| not set | `zh-CN` | `在平台中打开： http…` |\n\n<details><summary>Gates</summary>\n\nRun on the branch of #43961, before it merged. `dispatch-gates --commands` derives 86 commands; 83 exit 0.\n\n- `check-empty-changeset --correction-only` answers that it does not apply: no existing changeset is corrected.\n- NOT MEASURED here, left to CI: `check:changeset-gate-self-tests` (over 400 s) and `check:dual-build-cjs-loads` (needs every package built).\n\n</details>\n\n## Acceptance notes\n\n- No other fixed words were found in an event: its title is the record's own, and a record with no title shows its name or id.\n- Outside this card: the calendar's name in the calendar app is the view's label as written in the app, not its translation. The zone files it.\n\n## Verification\n\n`pnpm --filter @objectstack/plugin-auth exec vitest run src/calendar-feed`\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint on the changed files: 0 errors.\n- [x] 4. One issue, one branch, one pull request.\n- [x] 5. A changeset is included, and both declaration lines are filled in here and in it.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to generated or release-owned files.\n- [x] 8. Title, body and comments are in English, apart from the maintainer's summary.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmRkVEG6ya1pgN9ARDf)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRkVEG6ya1pgN9ARDf -->"
+}

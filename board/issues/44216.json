@@ -1,0 +1,37 @@
+{
+  "number": 44216,
+  "kind": "pull_request",
+  "title": "fix(ui): refreshed charts keep their series order, number links align, and three smaller faults",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T17:00:32Z",
+  "updated_at": "2026-12-23T18:49:41Z",
+  "closed_at": "2026-12-23T18:49:38Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T18:49:38Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44216",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgMd9ecQNeRMpj1wFPhchpnE)_\n\nPart of #42846\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：图表刷新后多出系列时，柱和图例仍按选项设定的顺序排；数字作列表首列时，值和表头都靠右；搜索没有匹配时，不再提示「创建第一个」；接口调试页的示例改用对象自己的字段；新建包时手填包 ID，输入框不再中途收起。\n- 为什么做：发版检查和上一批复核时看到的五个小毛病，都会让人看错或打断操作。\n- 出错会怎样：只影响界面怎么画、示例怎么填，不改已有数据。撤回代码即可还原。\n- 要你做什么：无\n\n## What changes\n\nSecond and last batch of the card's open lines from this seat.\n\n- **Series order after a refresh.** Recharts keeps its marks in the order they were first added. A mounted chart that opened on High and Urgent and then gained Low and Medium drew High, Urgent, Low, Medium, in its bars and its legend. The cartesian, combo and radar roots now carry a `key` made of the ordered series keys, so the chart is rebuilt when a series joins, leaves or moves. New values for the same series keep the mounted chart. The cost: on such a rebuild the entry animation plays again and a zoomed range resets.\n- **A number column that opens the record.** The link and its arrow sit in a flex row, which the cell's `text-right` does not move. `LinkCell` now takes the column's resolved alignment and justifies that row, for `right` and for an authored `center`. `LinkCell` is not exported from the package.\n- **A search with no match** in a metadata list (Permission Sets, flows and the others that share the page) says only `No matches for \"…\"`. A list with nothing in it keeps its hint.\n- **API Console examples.** Create and update bodies come from the fields the object serves. Create holds every required field, then optional ones up to four in all; update changes one field. Computed, read-only, hidden and system fields are left out of both. A required field with no ready value (a record id, a file, an address) shows a slot such as `<id of a showcase_project record>`. An object served without fields gets `{}`.\n- **New Package.** Typing in an Advanced row keeps the section open, so an id is typed to its end. The toggle still closes it. The namespace and version rows had the same fault and are covered by the same handler.\n\n## Why\n\nThe first line comes from the review of batch 1 (7993221527); the other four from the 19.1.0 release check. All five were repeated in the running showcase before the change, on main `d5e607ef`. For the number column the measured cause is the one read in the code: the value started at x 308 in a cell that ends at 660, inside the flex row, while the cell had `text-right`. It now ends at 624, under a header that ends at 630.\n\n## Tests\n\nEach line has a test that goes red when its change is undone:\n\n| Undone | Result |\n|---|---|\n| chart key replaced by a constant | 8 of 13 fail |\n| chart key made of the data instead | 11 of 13 fail, the five \"same series keep the mounted chart\" cases among them |\n| hint drawn whatever the list holds | 1 of 2 fails |\n| `justify-end` removed | 1 of 3 fails |\n| create example back to `name` | 4 of 19 fail |\n| read-only, hidden and system fields let in | 1 of 19 fails |\n| typing no longer keeps Advanced open | 2 of 3 fail |\n\n## Screenshots\n\nShowcase app, light theme, 1280 and 390 wide. Files are in the project folder `card-42846/shots/batch2/`, each as `<name>-<width>-before.png` and `-after.png`.\n\n| Screen | Name |\n|---|---|\n| Dashboard column chart after Refresh All brought two new series | `chart-2-refreshed` |\n| Task list with a number as first column | `number` |\n| Permission Sets, a search with no match | `nomatch` |\n| API Console, create and update of a task | `api-post`, `api-patch` |\n| New Package, an id typed by hand | `pkg` |\n\nAt 390 the task list draws cards, not a table, so the number line looks the same before and after.\n\nInterface quality: this changes order, alignment, one hint and one example text inside existing blocks, not layout. (1) No card added or removed. (2) No action moved. (3) The list is a table. (4) No status or badge touched. (5) The no-match state keeps its title and loses a wrong sentence. (6) No font size, status colour or title changed.\n\n## Acceptance notes\n\n- A dashboard filter change always drew the right order, because the tile shows its loading state and mounts the chart anew. The fault needs a refresh with the same filter, or field metadata that arrives after the rows.\n- The create example of a task, with a real project id put in its slot, was accepted by the server, and so was the update example (200).\n- The API Console at 390 wide is cramped: the endpoint list takes most of the width. That was so before and is not changed here.\n- Left on the card because other claims hold the files: the rule severity picker (#43492) and the menu filter chip (#43869).\n\n## Verification\n\nWith main `49d76c6e` merged in:\n\n- `plugin-charts` and `plugin-grid`: 457 test files, 4,593 passed, 9 skipped.\n- The console's developer pages: 16 files, 110 passed.\n- `app-shell`, the metadata list, package dialog and Studio design tests: 383 files. 30 did not load on the first run, because a build I started beside it was rewriting `packages/spec/dist`; those 30 and the two new files pass on their own, 302 tests.\n- Type-check and lint of the four packages: exit 0.\n- Derived gates: 39 of 44 commands exit 0. `check-empty-changeset --correction-only` does not apply (this pull request has a changeset). NOT MEASURED, left to CI: `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests`, `check:type-check-debt` and `ui` `vitest run scripts/`.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (Lint ran on the four changed packages only.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CbFtNoyd38pFXFvzPb\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CbFtNoyd38pFXFvzPb -->\n"
+}

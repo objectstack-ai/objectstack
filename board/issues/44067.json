@@ -1,0 +1,37 @@
+{
+  "number": 44067,
+  "kind": "pull_request",
+  "title": "fix(plugin-security): the upgrade notice names a switched-off action shared with an action on no object",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T12:55:57Z",
+  "updated_at": "2026-12-23T18:28:11Z",
+  "closed_at": "2026-12-23T18:28:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T18:28:08Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44067",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBFfkK6RocCg6Lo3nMdHaG4f)_\n\nFixes #43760\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：升级后的通知会告诉管理员，一个已停用的操作名称同时用在某个对象上、和一个不属于任何对象的操作上，所以一次停用关掉了两个。\n- 为什么做：以前只查对象上的操作，这种情况不提示，管理员不知道另一个按钮也停了。\n- 出错会怎样：只影响通知里的一行文字，不改变任何开关；已经通知过、内容没变的事项不会再发一遍。可以直接撤回。\n- 要您做什么：无。十种非英文的译文没有请母语者看过。\n\n## What changes\n\nAfter an upgrade the notice lists each switched-off action name that is in use in more than one place. It looked at objects only. It now also lists a name used on one object and by an action that belongs to no object, in all eleven languages, in the log line and in the text of the topic's variable.\n\n- A place counts only if the server serves the action and the switch really stops it. An action of a disabled package, on a disabled package's object, or launching into a disabled package does not count, nor does an `api` action on another origin, which the browser calls by itself.\n- An action that names an object belongs to that object and is counted once.\n- The texts also say what the switch does since PR #43517: switching the name on works while its row is off, and one of the actions cannot be switched off alone until the names differ.\n- `docs/qa/platform-checklist/areas/api-backend.json`: the ambiguity clause of the switch says the same (revision 12).\n- A finding about objects alone keeps its record and its key, so nobody is told about it twice. A test pins a key read from the old code.\n\n## Why\n\nOne switch row turns off every action of a name. When the second action belongs to no object, both stopped and the administrator was not told. Measured on a booted kernel with the real dispatcher, with and without an `environmentId`:\n\n| The switched-off name is on | Calls with the row off | Listed before | Listed after |\n|---|---|---|---|\n| one object and another package's action on no object | both off | no | yes |\n| one object and the environment's own action on no object | both off | no | yes |\n| two objects | both off | yes | yes, same record |\n| one object alone, or no object alone | off | no | no |\n| one object and an `api` action on another origin | the browser never asks | no | no |\n| two objects, one in a disabled package | not called, registry test only | yes, wrongly | no |\n\n## Verification\n\nAt 136373fc3c:\n\n- `packages/plugins/plugin-security`, whole suite: 342 files, 9,772 passed, 52 skipped. 14 new tests; without the change 9 of the first 13 fail, and the 14th fails without the filter it pins.\n- `packages/runtime`, the three suites of the switch: 117 passed.\n- Type checks, eslint and `check:platform-checklist`: exit 0. 77 derived gates: 76 exit 0; `check-empty-changeset --correction-only` does not apply.\n- The notice was rendered through the messaging renderer in all eleven languages.\n\nNot measured: the dogfood suites and the notice in a running Console.\n\n## Acceptance notes\n\n- Two packages that both have the name on no object, and no object has it, are still not listed: \"no object\" counts as one place.\n- Found beside it and filed on its own: an action the environment wrote on no object, switched off, is reported as an item no package ships any more.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhuNRZRpXzNdc87inw\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw -->"
+}

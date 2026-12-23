@@ -2,8 +2,8 @@
   "number": 43810,
   "kind": "issue",
   "title": "The dashboard card picker stops offering Gauge, Solid gauge and Bullet until they can be drawn",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,21 @@
     "area:ux",
     "domain:ui",
     "enhancement",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-23T07:08:11Z",
-  "updated_at": "2026-12-23T07:36:55Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T15:48:07Z",
+  "closed_at": "2026-12-23T15:46:04Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43810",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `ui/packages/app-shell/src/views/metadata-admin/previews/widget-types.ts` (`WIDGET_TYPE_PRESENTATION`, `WIDGETS_BY_CATEGORY`), read by the \"添加卡片\" (\"Add card\") picker and the widget type list; reach: measured by hand in the running console) · Source: maintainer, in the seat's direct chat on 2026-12-23, after the design and the mockups were discussed: 「都按建议，立卡」\nGrade (proposed): area:ux · Feature → priority:p3\nIf-never-done: customer-visible: three offered chart types that do not exist\nRelated: none covers this.\n\n_Measured on 2026-12-22 and 2026-12-23, local build of `main` 69ac64eb76, Chinese interface. The code was read on `origin/main` b9259687ad._\n\n## What happens\n\n- \"Add card\" on a dashboard offers five single-value types. Gauge, Solid gauge and Bullet draw one number, exactly as Metric does.\n- The code knows it: `METRIC_LIKE_TYPES` in `ui/packages/plugin-dashboard/src/widgetDispatch.ts`, and the comment in `packages/spec/src/ui/chart.zod.ts` says they gain a dial later.\n- The report editor does not offer the three, so nothing changes there.\n\n## Expected\n\nThe picker offers only types that look like their name.\n\n## Direction\n\nRuled 2026-12-23 on the mockup. Now: https://raw.githubusercontent.com/objectstack-ai/objectstack/275300b5701e7224985f687b152a73a84efd0646/design-20261223/chart-picker-now.jpg · Proposed: https://raw.githubusercontent.com/objectstack-ai/objectstack/275300b5701e7224985f687b152a73a84efd0646/design-20261223/chart-picker-proposed.jpg.\n- Take the three out of what is offered, in the picker and in the type list of a widget. A widget that already has one of them keeps it, draws as today, and its type list still shows its current value.\n- `ChartTypeSchema` is unchanged: stored dashboards stay valid. Mark the three as not offered in the one table, so that a later dial puts them back with one edit.\n- Change the parity tests over that table on purpose (`widget-dispatch-spec-parity`, `AddWidgetPicker.oneRegistry-26745`).\n\n## Re-check\n\nThe picker lists Metric and KPI under single value. A dashboard with a stored gauge opens, saves and publishes unchanged.\n\nSize: S.\nBusiness reason: an author who picks Gauge and gets a number believes that the setup is wrong.\nReader: the seat that takes area:ux cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `gauge bullet chart picker single number`: 6 hits, first five titles read, none covers this.\n\n**Dedupe words:** gauge shows a number, solid-gauge bullet not drawn, AddWidgetPicker offers undrawn types"

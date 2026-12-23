@@ -2,8 +2,8 @@
   "number": 43967,
   "kind": "issue",
   "title": "Measure record sharing at 100 million grant rows before the record-relative unit recipient is built (ADR-0169 step 0)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,22 @@
   "labels": [
     "area:data",
     "domain:server",
-    "pm:dispatched",
+    "lean-close",
     "priority:p2"
   ],
-  "assignees": [
-    "os-bill"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-23T11:15:53Z",
-  "updated_at": "2026-12-23T12:39:23Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T16:38:29Z",
+  "closed_at": "2026-12-23T16:38:29Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43967",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZQ1xyJzZf4uJEjuaj\n\nFiling gate: ② work a merged record orders: ADR-0169 (PR #42732), \"Implementation split\" step 0. Source: maintainer (rulings 7934184461 and 7986190346 on #38414).\nType: Task · area:data · Suggested-grade: p3, the parent's grade · size M · no product code\nIf-never-done: the feature the maintainer ruled on #38414 cannot start. ADR-0169 D7 forbids cutting the phase 1 card before this reading is decided.\nDedupe: `sys_record_share rows measurement` — no open card on this.\nParent: #38414\n\n## What\n\nSharing rules write one `sys_record_share` row per (rule, record, user). A rule that shares each record with the business unit it names, and the units below it, can write very many. This card measures the size that decides whether that model stands. The same size can be built on `main` today with a rule-wide recipient, so nothing new has to be coded.\n\nShape: 100,000 matched records under one `unit_and_subordinates` rule whose unit has 1,000 members, which is 100 million rows. If that cannot be loaded where the reading is taken, take it at 1 million and at 10 million rows and report how each figure grew between the two.\n\n## Read, on PostgreSQL and on MySQL\n\n- [ ] Row count and size on disk of `sys_record_share`, with its indexes.\n- [ ] Reads through the sharing filter (ADR-0155) as an ordinary member: a list page, a count, one record.\n- [ ] One whole-rule pass: its time and its peak memory (`desiredGrantsForRule` holds the whole desired set at once).\n- [ ] One delete of all the grants of the rule: its time. Every writer in the deployment waits for it when a declared rule is switched off.\n\n## Done when\n\n- The figures, the machine, the database versions and the script are in a comment here, so that anyone can run it again.\n- The maintainer has them with a recommendation and has decided whether the model stands. No seat sets the threshold; the record names none.\n\nAfter that decision: if the model stands, #38414 is split into the remaining cards of ADR-0169, in its order: phase 1 server with its docs, the skill text, the Setup form (drawings to the maintainer first), then team, then position. If it does not, the record for the set-typed alternative is opened instead.\n\nNot here: the O1 readings and the second part of O2. They need the new code and are taken on the phase 1 PR."

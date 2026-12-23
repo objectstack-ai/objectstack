@@ -1,0 +1,35 @@
+{
+  "number": 44266,
+  "kind": "issue",
+  "title": "Skill spec-property-retirement: the conversion chain item covers step 18 and earlier steps, not step 19",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:skills",
+    "lean-close",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T18:20:43Z",
+  "updated_at": "2026-12-23T19:24:58Z",
+  "closed_at": "2026-12-23T19:24:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44266",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1XNFPt7WLCqzbdjgj\n\nFiling gate: ① named landing, `.claude/skills/spec-property-retirement/SKILL.md`, the D3 chain item · Source: fleet (L1 review 8002131459 and contract review 8002214128 of PR #44224)\nType: Bug · area:build · Grade: p3 proposed (triage sets it)\nIf-never-done: fleet — an agent that retires a key on the 19 line is told only where the conversions of 18 go, and has to find the right list alone.\nDedupe: searched issues, open and closed: `MAJOR_19_CONVERSIONS` and `spec-property-retirement D3`, first titles read: none is about this item of the skill.\nReader: the seat that takes a `domain:skills` card.\n\n## 维护者速读\n- 是什么：内部技能教人「删掉一个配置项时要登记转换」，只写了 18 这一版登记在哪，没写 19 这一版。\n- 为什么：现在新的删除都发生在 19 这一版。\n- 影响谁：只影响内部开发，客户看不到。\n- 要你做什么：这是受管文本，合并前需要批准。\n\n## What happens\nThe D3 item (lines 215 to 222 at `main`) tells the reader to insert a step-18 conversion into `MAJOR_18_CONVERSIONS` and sends every other step to `MIGRATIONS_BY_MAJOR[N].conversionIds` as an \"earlier step\". `packages/spec/src/conversions/registry.ts` also has `MAJOR_19_CONVERSIONS` (declared at line 367, wired at line 496), in the same shape and under the same rules, so step 19 is neither of the two cases.\n\n## Done when\n- The item covers step 19 the way it covers step 18, in words that need no edit when step 20 arrives, inside the file's size limit.\n- Its sentence on the rationale fragment is checked against how step 19 keeps its rationale.\n\nBlocked-by: #44224"
+}

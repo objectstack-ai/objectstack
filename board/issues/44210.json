@@ -1,0 +1,34 @@
+{
+  "number": 44210,
+  "kind": "issue",
+  "title": "Create form with child rows on a page: a press on the cleared form stores a record that holds only the defaults",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T16:48:23Z",
+  "updated_at": "2026-12-23T19:18:02Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44210",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPnRFi5oVTJMNYfks1\n\nFiling gate: ① product defect, measured in a test · Source: fleet · author and L1 of PR #44199 (card #43891, comment 8000824544)\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui\nIf-never-done: wrong-data — a second click on Create, after the form has cleared itself, stores a record that nobody filled in.\nWho benefits: people who fill a create form with child rows on a page, where the header requires no field.\nReader: the seat that takes `area:ux`; first step: the save path of `MasterDetailForm` in `ui/packages/plugin-form/src/`.\nDedupe: searched `MasterDetailForm cleared form child rows record defaults` (issues, open and closed). #43805 and #43891 fix the same class of fault for the plain form and for tabs and steps; neither changes the form with child rows.\n\n## What happens\n`class: a` · `reach:` a page's `object-form` with `mode: 'create'` and `subforms`, over an object whose header has no required field.\n\nAfter a save the form clears itself, header and rows. A press on the cleared, untouched form saves again: the second batch carried the defaults only (`{ place: 'Lobby' }` in the test). A header with one required field stops it, and a double click during the save writes one batch.\n\nA smaller difference from the other layouts: a toast tells of the save, and there is no line that names the new record and links to it.\n\n## Expected\nAs the plain form, the tabs and the steps do since PR #43995 and PR #44199: a press on the cleared, untouched form writes nothing, and one line names the new record and links to it.\n\n## Where\nThe rule and the line are in `ui/packages/plugin-form/src/createdRecordLine.tsx`. `PageCreateLayouts-43891.test.tsx` already holds two cases for the form with child rows.\n\n## Done when\n- A press on the cleared, untouched form with child rows writes nothing, with a flat and with a tabbed header.\n- The line names the new record and links to it, as in the other layouts.\n\nBlocked-by: #43891\n\nSize: S."
+}

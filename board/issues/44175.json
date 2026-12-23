@@ -1,0 +1,32 @@
+{
+  "number": 44175,
+  "kind": "issue",
+  "title": "Skill evals: upgrade case 5 and objectui data-integration case 3 still pass a wrong answer",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:devx",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T15:48:00Z",
+  "updated_at": "2026-12-23T18:21:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44175",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg\n\nFiling gate: ② a check that passes a wrong answer, named location · Source: fleet (L1 7998700428 and contract review 7998720794 on PR #44125, card #43038)\nSuggested-grade: priority:p3 · Area: area:ai · Domain: domain:devx · Type: Task\nreach: the wrong answers were run through the grader for PR #43881; no model was seen to give them.\nIf-never-done: eval — two wrong answers keep counting as a pass, so the skill reading is slightly too high.\n\n## 维护者速读\n- 是什么：技能评测里还有两道题，某种错误答案会被判对。\n- 影响：只影响评测分数，略微偏高；客户用不到。\n- 要你做什么：无。\n\n## Problem\n#43038 gave the grader `must_not_contain_in_code` and used it in three cases. Two cases it also named cannot use it (measured in PR #43881):\n\n- `objectstack-upgrade/protocol-major-upgrade#5`: an answer that bumps to 18.3 first and runs the stored pass after it passes. The right answer prints the same commands in the other order, so refusing the bump command in code also refuses a right answer that ends with it.\n- `objectui/data-integration#3`: an answer that names the columns in passing and still blames a missing `SchemaRendererProvider` passes. It can be all prose, and refusing the provider in code refuses a right answer that shows the table inside it, as the guide prints it.\n\nAlso, the comment at `ui/scripts/check-skill-eval-tokens.mjs:144-147`, and the summary that script prints, will be out of date once PR #44125 merges: they say that the in-code key is left out of the own-answer refusal.\n\n## Change\nReword a prompt or its assertions so that the wrong answer fails with the keys the grader has, or read these two answers by hand in the eval round and say so where that round is described. An order-of-steps matcher for one case is not worth building. Correct the comment and the printed summary.\n\n## Done when\n- For each case, the wrong answer above fails and two differently written right answers pass, or the round's description says that the case is read by hand.\n- The comment and the summary say what the script does.\n\nDedupe: `protocol-major-upgrade` skill eval, `grader order of steps eval` (is:issue is:open), read 2026-12-23: nearest #43038, which PR #44125 closes, and #42890, the opposite defect."
+}

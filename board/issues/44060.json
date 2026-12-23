@@ -14,18 +14,20 @@
     "area:package",
     "bug",
     "domain:ui",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-wangyibo"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T12:48:44Z",
-  "updated_at": "2026-12-23T13:28:02Z",
+  "updated_at": "2026-12-23T18:25:27Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44060",
   "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufziLYkVwCzpZRqea9LM\n\nFiling gate: ① (named landing: Studio's \"All types\" page, Advanced › All types; reach: anyone who opens it in a package that holds a webhook) · Source: fleet (os-dev of #43631, seen in a browser)\nGrade (proposed): area:package · Bug · the page says a package holds none of a type that it holds → priority:p3\nRelated: #43631\nIf-never-done: customer-visible — a person sent to this page to switch a webhook on reads that the package has none\n\n## Problem\n\nIn Studio, a package that holds two webhooks shows its webhook card on Advanced › All types with \"none yet\". The list behind the card is right: opening it shows both webhooks, and they can be edited there.\n\nAfter #43631 the Duplicate dialog sends the reader to exactly this page, because the Studio menu has no entry of its own for webhooks.\n\nMeasured on 2026-12-23 in the browser, Chinese interface, on `main` 8c59b43fa plus the change of #43631. It was so before that change. The cause was not read.\n\n## Expected\n\nThe card counts the items the package holds, as the cards of the other types do. Where the count cannot be read, the card does not say \"none\".\n\n## Re-check\n\nIn a writable package, make a webhook, then open Advanced › All types: the webhook card shows 1. Read the other cards for the same fault, first of all the types the menu does not list.\n\nSize: S.\nBusiness reason: the page is the only way in to these types.\nReader: the seat that takes area:package cards."

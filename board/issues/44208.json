@@ -1,0 +1,37 @@
+{
+  "number": 44208,
+  "kind": "pull_request",
+  "title": "fix(platform-objects): the account mail log and three more system objects read in every language",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T16:46:52Z",
+  "updated_at": "2026-12-23T18:46:43Z",
+  "closed_at": "2026-12-23T18:46:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T18:46:41Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44208",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9FWF9LwZCiK3Bc4842T4Kjp)_\nPart of #43681\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：「账号邮件」（登录、验证、重置密码邮件的记录）、「受信任的密钥」「迁移日志」「元数据启用状态」四个页面的名称、列名、选项和说明不再是英文，十种语言都有。\n- 为什么做：这四个系统对象从来没有进过翻译包，任何语言下都是整页英文。\n- 出错会怎样：只影响文字，功能不变；可以直接撤回。译文没有母语者读过。\n- 要你做什么：无\n\n## What changes\n\nFirst of two PRs; two, because one would pass 3,000 changed lines. `sys_identity_email`, `sys_migration_journal`, `sys_metadata_activation` and `sys_trusted_key` join the extract config of the platform bundles and are translated into the ten shipped languages.\n\n- `sys_identity_email` takes every text it shares with `sys_email` word for word from that object's translation. Only its name and description are new; the name differs from the email log's, so the two pages can be told apart.\n- The bundle ownership test now walks every object the package defines. An object that is neither translated nor on a named left-out list, with a reason, fails the test by name.\n- The left-out list holds three objects for now: `sys_lifecycle_state`, `sys_recycle_bin` and `sys_seed_landed_key`. They have no data API, so a person reads only their names, in Studio's object pickers. The second PR translates them and empties the list.\n\nThe new names:\n\n| Language | Identity Email | Migration Journal | Metadata Activation | Trusted Keys |\n|---|---|---|---|---|\n| `ar` | بريد الحساب | سجل الترحيل | تفعيل البيانات الوصفية | المفاتيح الموثوقة |\n| `de` | Konto-E-Mail | Migrationsprotokoll | Metadaten-Aktivierung | Vertrauenswürdige Schlüssel |\n| `es-ES` | Correo de cuenta | Diario de migraciones | Activación de metadatos | Claves de confianza |\n| `fr` | E-mail de compte | Journal de migration | Activation de métadonnées | Clés de confiance |\n| `ja-JP` | アカウントメール | マイグレーションジャーナル | メタデータの有効化状態 | 信頼済みキー |\n| `ko` | 계정 이메일 | 마이그레이션 저널 | 메타데이터 활성화 상태 | 신뢰할 수 있는 키 |\n| `pt-BR` | E-mail de conta | Diário de migração | Ativação de metadados | Chaves confiáveis |\n| `ru` | Письмо учётной записи | Журнал миграций | Активация метаданных | Доверенные ключи |\n| `zh-CN` | 账号邮件 | 迁移日志 | 元数据启用状态 | 受信任的密钥 |\n| `zh-Hant` | 帳號郵件 | 遷移日誌 | 中繼資料啟用狀態 | 受信任的金鑰 |\n\nTexts that stay English (\"ID\", \"Message-ID\", \"Cc\" and words a language spells the same way) are on the existing lists, each with its reason.\n\n## Tests\n\n- `@objectstack/platform-objects`, whole suite at 901aa107: 161 files, 3453 passed. Type check of the package, tests included: exit 0.\n- Control runs on `bundle-ownership.test.ts` and the four lists of English texts. With the bundles from before this PR: 27 failed and the ownership file does not load. With one name taken off the left-out list: that object is named as untranslated. With one French word changed so that the two mail logs differ: the French case fails. Restored: 84 passed.\n- 71 derived local gates at 901aa107, 71 run: 70 exit 0, `check:i18n` and `check:i18n-stale-fill` among them. `check-empty-changeset --correction-only` exits 1, as it does whenever no earlier changeset is corrected.\n\n## Screenshots\n\nOn the showcase app, in the project folder `/mnt/project-files/card-43681/shots/`. A password-reset request on the local server made the row.\n\n- `b-id.png` before, `a-id.png` after: the account mail log in Simplified Chinese.\n- `a-id-ja.png`: the same page in Japanese (language switched on for the run only).\n- `b-tk.png` before, `a-tk.png` after: trusted keys, Simplified Chinese.\n\n## Acceptance notes\n\n- No native speaker has read the wording of any of the ten languages.\n- `sys_identity_email` declares no list views of its own, so there were none to translate; the list-view names of the migration journal and the trusted keys are translated.\n- The mail's own subject and body are the text that was sent; they are not part of the bundles.\n\n## Verification\n\nRead first: `bundle-ownership.test.ts`, then the names above. The risk is wording, not behaviour.\n\nTwo-minute check: `pnpm --filter @objectstack/platform-objects exec vitest run src/apps/translations/bundle-ownership.test.ts`. Expect 31 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmSH9xCYYGAJtyRjkPR)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmSH9xCYYGAJtyRjkPR\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmSH9xCYYGAJtyRjkPR -->\n"
+}

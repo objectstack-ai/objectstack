@@ -1,0 +1,37 @@
+{
+  "number": 43992,
+  "kind": "pull_request",
+  "title": "docs(spec): the relatedLists text states the order the record page draws",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:data",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T11:53:29Z",
+  "updated_at": "2026-12-23T17:22:56Z",
+  "closed_at": "2026-12-23T17:22:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T17:22:54Z",
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43992",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgVRHXT9JLAVbDJXq38xSaoR)_\n\nFixes #43143\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: none\nChangeset-correction: .changeset/41411-related-lists-remainder.md — it said the lists at the bare `'*'` entry come \"in registration order\" and that Studio's hint names the default order that way; the page draws the lists a field group places first, so both phrases now say what the page and the corrected hint say\n\n## 维护者速读\n\n- 做应用的人在对象设置和参考文档里看到的关联列表默认顺序，改成和记录页一致：先是字段分组放置的列表，再是其余列表；页面本身不变。\n- 属于「子表布局归父对象」专题，替安排记录页页签的人去掉一句和页面不符的说明。\n- 只改文字，出错也只是说明写得不准，不影响页面和数据，可直接撤回。\n- 无\n\n## What changes\n\nTriage put this on road A (comment 7951020217): the text states what the page does, and the page stays as it is.\n\n- `ObjectSchema.relatedLists` (`packages/spec/src/data/object.zod.ts`), the description and the TSDoc: with the key absent, the lists a field group of the object places come first, then the rest, each part in registration order. The lists at `'*'` are drawn in the order and the way the absent key draws them.\n- `packages/spec/src/data/related-list-entry.ts` and the header of `ui/packages/app-shell/src/utils/deriveRelatedLists.ts`: the same, in comments. The header now says that the derivation does not order by the flag, and that `RecordDetailView` (`orderedRelations`) does.\n- `engine.studio.settings.relatedListsUndeclared`, in English and Chinese: the hint in Studio's object settings.\n- `content/docs/ui/pages.mdx`: the two sentences on the undeclared order and on `'*'`.\n- `.changeset/41411-related-lists-remainder.md`: an unreleased note with the same wrong phrase, corrected in place.\n- Regenerated: `content/docs/references/data/object.mdx` and three pages under `packages/spec/docs/references/`.\n\n## Tests\n\nThe order was measured before the text was written, at main 9df6b479, from the tabs a real `RecordDetailView` mount draws at 1440 px. The probe was temporary and is not in the diff. The parent's children register as task, note, call.project, call.second. Its field groups place note and call.second.\n\n| `relatedLists` | tabs drawn |\n|---|---|\n| absent, `[]` or `['*']` | note, call.second, task, call.project |\n| `['showcase_call.project', '*']` | call.project, note, call.second, task |\n| `['showcase_task', 'showcase_note']` | task, note |\n| `['showcase_task']` | task |\n\n<details><summary>Suites and gates at 866a4ba9</summary>\n\n- `@objectstack/spec`, `src/data`: 207 files, 7265 passed.\n- UI, on the same text before the last `pages.mdx` sentence: all of `@object-ui/i18n`, Studio's related-lists editor test and the `deriveRelatedLists` tests: 128 files, 2223 passed, 13 skipped.\n- `pnpm --filter @objectstack/spec build` exits 0. `check:generated` exits 0.\n- Derived gates: 118 commands, 109 exit 0. `check-empty-changeset` (2 commands) exits 1 without a PR body, because it needs the `Changeset-correction:` line above.\n- Not finished locally at first, green in this head's CI: `check-comment-mask-corpus`, `check:slot-lookup`, `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests`, `check:skill-examples`, `check:dual-build-cjs-loads`.\n- `vitest run scripts/` in `ui/`, run later in two shards: 176 files, 5270 passed, 2 skipped. NOT MEASURED: the full Test Core and Test UI suites, which CI does not run on a draft.\n</details>\n\n## Screenshots\n\nOne picture, because only the wording of a hint changes. Showcase app from this head on a fresh database, Console served from `ui/` source, Studio, object `showcase_contact` (Contact), **Settings** tab. The object declares no `relatedLists`, and none of its field groups places a list. The new hint, under \"记录页页签\", wraps to two lines and is shown in full.\n\n| File | Width | Theme | Language |\n|---|---|---|---|\n| `/mnt/project-files/card-43143/shots/studio-contact-settings-zh-CN-1440.png` | 1440 | light | zh-CN |\n\n## Acceptance notes\n\nThree places carry an older reading of the order and are left alone, noted for the zone:\n\n- The comment above `orderedRelations` in `RecordDetailView.tsx` still says \"owned before lookup\". Other open work holds that file.\n- `packages/spec/liveness/object.json`, the `relatedLists` evidence, says \"owned → lookup order\".\n- `docs/adr/0035-config-driven-master-detail.md` states plain registration order. It is a governed file.\n\n`skills/**` says only that the tabs follow the declared order, and `'*'` \"as if undeclared\", so nothing there is wrong.\n\n## Verification\n\nRead first: `packages/spec/src/data/object.zod.ts` (the `relatedLists` description), then `ui/packages/i18n/src/namespaces/studio/zh.ts`.\n\nTwo-minute check: in Studio, open an object that declares no `relatedLists` and whose field group places a child list. The hint under \"Record page tabs\" says placed lists come first, and that object's record page draws that tab first.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZ5toqjN6MntBnSx2h\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CZ5toqjN6MntBnSx2h -->"
+}

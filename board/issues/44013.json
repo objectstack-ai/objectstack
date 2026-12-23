@@ -1,0 +1,37 @@
+{
+  "number": 44013,
+  "kind": "pull_request",
+  "title": "fix(cli): a command that ends itself, or succeeds, delivers its whole output to a pipe",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T12:11:36Z",
+  "updated_at": "2026-12-23T15:46:02Z",
+  "closed_at": "2026-12-23T15:46:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T15:46:00Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44013",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"zhuangjianguo\"} -->\n_Requested by **Jerry** · [project thread](https://claude.ai/code/project/chan_01TDs6FKQBEu7hXLqvQLaLep?thread=cmsg_01TDs6FKQBEu7hXLqvQLaLep5aBZ78RxwTp1rqPc8mj4Aw)_\n\nFixes #43561\n\nClause-②: no\nMetadata-protocol: none\nChangeset-correction: .changeset/43298-failing-command-delivers-piped-output.md — its last paragraph said that a command calling `process.exit()` itself is not covered and told the reader to send `os lint` to a file; this PR makes that false, so the paragraph is removed\n\n## 维护者速读\n\n- 用户能看到什么变化:开发者把检查命令的长报告接到另一个程序或日志时,报告会完整送到,读得慢也不会被中途切断;以前会丢掉后半截,而且没有任何提示。\n- 为什么做:持续集成和各种工具靠这份报告决定要改哪里,少了一截就会漏改。\n- 出错会怎样:接收方如果一直不读,命令最多多等 10 秒才结束;开发服务器收到停止信号仍然立刻退出;可以直接撤回。\n- 要你做什么:无\n\n## What changes\n\nAll in the entry point, `packages/cli/bin/run.js`; no command file changes. It reuses the drain that PR #43470 added.\n\n- **A command that calls `process.exit()` itself.** The call now waits until stdout and stderr have been taken, then exits with the same code. With nothing queued (a terminal, a file, a short report) it is the plain exit. When it has to wait, the call throws the same `ExitError` as `this.exit(n)`, so the command does not run on. The first code wins, and nothing a `catch` prints after that reaches the report.\n- **A command that succeeds.** The wait counts from the last progress, not 10 seconds in total. A slow reader that keeps reading gets everything and exit 0.\n- **A reader that takes nothing for 10 seconds** is given up on. A command that ended itself keeps its code. One that succeeded exits 1, as today, with one line on stderr instead of a \"timed out\" stack.\n- **`os serve`, `os dev` and `os start` are left as they were.** They exit on a signal, which a stuck log reader must not hold back. `os serve` also refuses a boot by calling `process.exit(1)` inside a `try` that swallows errors, so a throw there would let the boot go on.\n\n## Tests\n\n`packages/cli/test/published-entry-piped-stdout-exit.test.ts`, on the built CLI, with real reports:\n\n| Case | Without the fix | With it |\n|:--|:--|:--|\n| `os lint`, 900 broken objects, slow reader, exit 1 | 7,021 of 781,265 characters | all, exit 1 |\n| `os lint`, a 2 MB passing report read over 12 s | 1,740,214 of 2,059,985 characters | all, exit 0 |\n| a reader that takes nothing, both endings | passes | ends by itself, exit 1 |\n\n- Without the fix: 2 failed, 4 passed. With it: 6 passed.\n- No case asserts a duration. The slow reader waits 0.5 s between reads against a bound of 10 s.\n- The file now takes 54 s here (two cases must outlast the 10 s bound), so it declares a test budget.\n- `test/fixtures/published-entry-stderr-probe.mjs` now takes the plain `process.exit` before the entry runs. Its reader never reads and its harness kills after 5 s, so the new 10 s wait turned that nightly test red. Its subject, a write that must not park, is unchanged.\n\n<details><summary>Exit on a signal, measured on the built CLI (time from SIGTERM to exit, `examples/app-todo`)</summary>\n\n| Command | Reader | Before | After | Exit code |\n|:--|:--|:--|:--|:--|\n| `os serve --dev` | reading | 47 ms | 39 ms | 0 |\n| `os serve --dev` | stopped | 53 ms | 41 ms | 0 |\n| `os dev --fresh` | reading | 37 ms | 33 ms | 143 |\n| `os dev --fresh` | stopped | 43 ms | 27 ms | 143 |\n| `os start` | reading | 68 ms | 60 ms | 0 |\n| `os start` | stopped | 78 ms | 94 ms | 0 |\n\nOne run each on a shared machine. `| head -1` still ends a failing and a passing `os lint` with codes 1 and 0 and an empty stderr, as before.\n\n</details>\n\n## Acceptance notes\n\n- **Not covered: a long refusal from `os serve`, `os dev` or `os start`.** One printed right before the exit can still lose its end on a pipe, as today. Closing it needs those commands to await their own write. The changeset says so.\n- **Not covered: `bin/run-dev.js`.** It has the same defect and is not published.\n- **Longer wait in one place.** `os migrate plan`, `os migrate apply`, the `migrate audit-*` commands and `os audit verify` wait at most 2 s for a stuck reader before their own exit. They now pass through the entry's 10 s as well.\n- **Surface:** `lint.ts` was claimed and did not need a change. The pending note of #43298 joined, for the correction declared above.\n\n## Verification\n\nRead first: `exitOnceDelivered` and `runsAServer` in `packages/cli/bin/run.js`.\n\nAfter building the CLI, run `pnpm --filter @objectstack/cli exec vitest run --maxWorkers=2 test/published-entry-piped-stdout-exit.test.ts` and expect 6 passing tests.\n\n- Green locally: that file, the other `published-entry-*` tests, 13 more test files that spawn the built CLI or read its exit, the CLI typecheck, and the derived gates except those named here, at be4f50b261.\n- `check-empty-changeset` is red locally on the corrected note, because only CI reads the declaration in this body.\n- NOT MEASURED: `check-adr-0087-registration --self-test`, reason: it did not finish in 400 s on this machine.\n- NOT MEASURED: `check:changeset-gate-self-tests`, reason: it did not finish in 560 s on this machine.\n- Left to CI: the CLI tests that boot a server.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01TsNV8FLwJ6DXqsuG4p1TNM)_\n"
+}

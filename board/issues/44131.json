@@ -1,0 +1,34 @@
+{
+  "number": 44131,
+  "kind": "pull_request",
+  "title": "fix(auth, console): an account refused twice at sign-in stops on the reason",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T14:07:16Z",
+  "updated_at": "2026-12-23T16:24:45Z",
+  "closed_at": "2026-12-23T16:24:42Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T16:24:42Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44131",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9QB5Fv1LcouZ8YmvqodqEmn)_\nFixes #43979\n\nClause-②: no\nMetadata-protocol: none\nSecurity-touching: yes, the sign-in page's path after a refusal. No check, session or permission changes.\n\n## 维护者速读\n\n- 用户能看到什么变化：被移出组织的人，或用错账号打开系统的人，第一次被拒绝时会回到登录页换账号；再次被拒绝时，页面会停下来说明「你登录所用的账号不是本系统所属组织的成员」。\n- 为什么做：以前每次输入正确密码都会回到登录页，没有任何说明，最后只看到「登录过多」。\n- 出错会怎样：只影响单点登录被拒绝之后看到的页面，不影响谁能登录。撤回代码即可还原。\n- 要你做什么：无需决定。\n\n## What was wrong\n\nA refused account is sent to the provider's sign-in form once (`prompt=login`), and the second refusal stops on its reason (#40667). A tab note, `objectstack.directSignIn.promptLogin`, tells the two apart. A refusal lands signed out, so on a browser that has held a session `AuthProvider` runs the signed-out purge on that load. The login page's chunk mounts after it. The note was not on the purge's keep list, so every refusal read as the first.\n\n## What changes\n\n- **The signed-out purge keeps this one key** (`SIGNED_OUT_KEPT_KEYS`). It holds `1` and nothing about a person. A different person signing in still sweeps it.\n- **When it goes:** with a start of the door without the prompt, as today, and with a sign-in that works, which is new. A later refusal in the same tab then goes to the form first again.\n- **It stays after the button on the refusal page.** That button already opens the provider's form. If the note went there and the second account were refused too, the page would send the person to the form once more without a word. Kept, they read the reason at once. The zone agreed to this reading of the order.\n\nThe `auth` README's list of what a sign-out leaves names this key, and the provider-logout note it already lacked.\n\n## Other notes a round trip needs\n\nRead every `sessionStorage` and `localStorage` writer of the console, `auth` and `app-shell`. No other one is written signed out and needed after the provider sends the browser back. `objectui:auth:signed-out-via-provider` is already kept. `objectstack.console.linkRefusal` is written and read while signed in, so the purge does not meet it.\n\nOne thing is lost for another reason, and is not changed here: that a language was picked on the sign-in page is known only to that page load, so a sign-in through a provider does not save the pick as the person's own.\n\n## Tests\n\n`LoginPage.wrongAccountRestart-40667.test.tsx`, three new tests. Each runs the real `AuthProvider` and its real purge between page loads in one tab, and mounts the page after the purge, as in the running Console.\n\n| Change taken out | Result |\n|---|---|\n| the key on the keep list | 2 of 14 fail: the second refusal, and another account refused after the button |\n| dropping the note on sign-in | 1 of 14 fails: a later refusal after a sign-in that worked |\n\nThe sign-in pages, the `auth` package, the sign-out purge and `ProtectedRoute`: 115 files, 1233 tests pass.\n\n## Walked in a browser\n\nThe real console in Chromium, on a browser that had held a session, with the server's answers stubbed: the door always comes back with `access_denied` + `not_member`, and with `direct_sign_in_rate_limited` from the sixth start.\n\n| | Starts of the door | Where it ends |\n|---|---|---|\n| Before | 1 plain, then 5 with `prompt=login` | \"Too many sign-ins were started from this network just now\" |\n| After | 1 plain, then 1 with `prompt=login` | \"The account you signed in with is not a member of this environment's organization…\"; a reload stays there |\n\nNot walked against a real control plane.\n\nShots are in the project folder `card-43979/shots/`: the page where it ends, `before` and `after`, in English and Chinese at 1280 px, and `after` in Chinese at 390 px. No layout or text changes; the page and its sentence exist already.\n\n## Acceptance notes\n\n- [x] The first refusal goes to the sign-in form once.\n- [x] The second refusal in one tab stops on the refusal page, with the reason and a button that opens the form for another account.\n- [x] One key more is kept, and nothing about a person is in it.\n- [x] The test runs the real purge between the two refusals and is red without the change.\n\nThe QA checklist (`identity-auth.json`) lists the kept keys by name and owes this one; another card holds that file, so the zone filed the line as its own card, #44116. #44041 edits other lines of `LoginPage.tsx`.\n\n## Verification\n\n`dispatch-gates --commands` derives 40 commands: 31 exited 0, and `check-empty-changeset --correction-only` answers that it does not apply. ESLint on the four files: 0 errors. NOT MEASURED in the container, left to CI: the type check of the console (its sibling packages are not built here), `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`, `vitest run scripts/`, and the self-tests of `check-adr-0087-registration`, `snapshot-next` and `release-rehearsal-clone`.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic (not touched).\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A changeset is included, and both declaration lines are filled in here and in it.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmR1S7evAEqtNBYZkbf)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmR1S7evAEqtNBYZkbf -->"
+}

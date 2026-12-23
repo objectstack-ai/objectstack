@@ -1,0 +1,36 @@
+{
+  "number": 44200,
+  "kind": "pull_request",
+  "title": "fix(plugin-chatbot): an answer's filter with two operators on one field reads in words",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T16:40:12Z",
+  "updated_at": "2026-12-23T18:30:33Z",
+  "closed_at": "2026-12-23T18:30:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T18:30:30Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44200",
+  "body": "Fixes #43955\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：点开聊天答案的「计算方式」，带起止日期的筛选不再是一段代码，而是「预计成交日期 本季度」这样的一句话；中英文、按指标提问和直接查记录都一样。「本季度到今天」这种范围，起点目前仍显示 `{quarter_start}`，由 #44206 补上文字。\n- 为什么做：问某段时间的数字很常见，业务用户看不懂那段代码；另外有一类「或」条件原来被念错了意思，这次一并改正。\n- 出错会怎样：最多是说明文字不准，数字和权限都没有改动，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nIn the \"How this was computed\" block (`lowerCondition` and `lowerSourceFilter` in `AnswerSource.tsx`):\n\n- Several operators in one condition become an AND of that field's conditions.\n- `$gte` with `$lte` becomes the `$between` row the block already draws, so it reads as a preset where both bounds are that preset's own (`datePresetOf`, unchanged), and as a range otherwise. The contract defines `$between` as `$gte` and `$lte`, whole last day included (`date-range-presets.ts`, `calendar-day.ts`), so the meaning is the same.\n- `$gt` and `$lt` never join a range or a preset.\n- A member of an `$or` must be exactly one row. Otherwise the whole filter is shown as sent. An `$or` with one member reads as that member.\n\n| Filter | Before | Now |\n|:---|:---|:---|\n| `{ close_date: { $gte: \"{quarter_start}\", $lte: \"{today}\" } }` | JSON | Close Date Between {quarter_start} – Today |\n| `{ close_date: { $gte: \"{quarter_start}\", $lte: \"{quarter_end}\" }, stage: \"closed_won\" }` | JSON | Close Date This quarter / AND Stage Equals closed_won |\n| `{ close_date: { $gte: \"{quarter_start}\", $lt: \"{next_quarter_start}\" } }` | JSON | Close Date Greater than or equal {quarter_start} / AND Close Date Less than {next_quarter_start} |\n| `{ $or: [{ close_date: { $gte, $lte of this quarter } }, { stage: \"closed_won\" }] }` | JSON | Close Date This quarter / OR Stage Equals closed_won |\n| `{ $or: [{ stage: \"closed_won\", region: \"EMEA\" }, { close_date: \"{today}\" }] }` | Stage Equals closed_won / OR Region Equals EMEA / OR Close Date Equals Today (**wrong**) | JSON, as sent |\n| `{ $or: [{}, { stage: \"open\" }] }` | stage Equals open (**wrong**: the first member matches every record) | JSON, as sent |\n\n**The `$or` defect was real on `main`**, seen in the browser and in the tests: \"a and b, or c\" read as \"a or b or c\". This PR shows such a filter as sent. Drawing it as a group would need a layout the block does not have; a wrong sentence is worse than JSON.\n\n**The server's own windows.** The analytics service lowers a date window to `$gte` with `$lte` on a date column, and for a resolved preset on any other column to `$gte` with `$lt` of the period's end (`dateRangeWindowBounds`). It does that after `provenance` is composed: the window is served in `dateRanges` and `runtimeFilter` is the caller's own filter. So `$gte` with `$lt` reaches this block only when the caller wrote it. It is drawn as two conditions, and no preset is guessed from it.\n\n`$not`, nested groups, field references and unknown operators stay as sent. No locale key is added. The passage on filters in `plugin-chatbot.mdx` says what is now true; nothing else on that page is touched.\n\n## Tests\n\n- `@object-ui/plugin-chatbot` suite: 101 files, 1078 passed. Type-check, its test program included, and eslint on the two files: exit 0.\n- 20 new cases in `ChatbotEnhanced.answerSource-dataset-33734.test.tsx`. The object-query form is in the same file, through the same table, so both kinds of answer are held to the same sentences. The sentence cases each run in en and zh.\n\n| Taken out | Failing cases |\n|:---|:---|\n| the whole change (`AnswerSource.tsx` of `main`) | 16 of 20 |\n| `$gte` with `$lte` as one range | 8 |\n| several operators as an AND | 5 |\n| the one-row rule inside `$or` | 4 |\n| an `$or` of one member read as that member | 1 |\n| `$lt` kept out of a range (mutated to be taken as `$lte`) | 2 |\n\nThe four that pass on `main` are three controls that must stay as sent, and an `$or` member with `$gt` and `$lt`, which `main` also showed as sent; that one is red without the one-row rule.\n\n<details><summary>Derived gates</summary>\n\n`dispatch-gates.mjs --commands` lists 72 commands on `d7802337`. All 72 ran to a verdict; 71 ended 0, `pnpm --dir ui exec vitest run scripts/` (5270 passed) among them. `check-empty-changeset.mjs --correction-only` ended 1: it answers only for a PR that edits an existing changeset. The same script without the flag ended 0.\n\n</details>\n\n## Screenshots\n\n16 pictures at device scale 2, light theme: before and after, en and zh-CN, 1440 and 390 wide, for a metric answer and for an object query. They are in the project files, `seat-39410-12-22/43955/`, named `BEFORE_OR_AFTER-KIND-LOCALE-WIDTH.png`. The six quality points pass: only the text in the Filter row changes, and nothing overflows at 390.\n\nThis was a harness, not the running app: a throwaway page on the console's dev server that mounted the real chat component, stylesheet and locale packs, with hand-written tool answers in the published contract's shape. No server and no model ran. \"Before\" is the same page with `AnswerSource.tsx` of `main`. The page is not in the diff.\n\n## NOT MEASURED\n\n- The whole console against a live server, and what a model sends. Reason: the change is in the drawing of a served answer; PR #43923 drove that path end to end.\n- CI on this head: not read.\n\n## Acceptance notes\n\n- `{quarter_start}` is still drawn as a token: only a token that is a preset's name has words in the locale packs. A quarter-to-date range therefore reads \"Between {quarter_start} – Today\", as `$between` and the date window do. Words for it need new locale keys, which this PR does not add. Card #44206 carries them.\n- An `$or` with a member of several fields goes from a wrong sentence to JSON. Drawing it as a group would be the next step.\n- An object query's fields keep their machine names; its `source` carries no labels.\n\n## Verification\n\nRead first: `lowerCondition` and `lowerSourceFilter` in `AnswerSource.tsx`.\n\nTwo minutes: `cd ui && pnpm exec vitest run packages/plugin-chatbot/src/__tests__/ChatbotEnhanced.answerSource-dataset-33734.test.tsx`; expect 57 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4czANAqvLAFrAuh2RDg\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg -->"
+}

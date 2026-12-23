@@ -1,0 +1,36 @@
+{
+  "number": 44149,
+  "kind": "pull_request",
+  "title": "fix(studio): a refused branch, pattern or JSON schema shows its reason at its own input",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T15:10:17Z",
+  "updated_at": "2026-12-23T19:19:27Z",
+  "closed_at": "2026-12-23T19:19:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T19:19:25Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44149",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"zhuangjianguo\"} -->\n_Requested by **Jerry** · [project thread](https://claude.ai/code/project/chan_01TDs6FKQBEu7hXLqvQLaLep?thread=cmsg_01TDs6FKQBEu7hXLqvQLaLep5aBZ78RxwTp1rqPc8mj4Aw)_\n\nFixes #43492\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:搭建者在 Studio 的校验规则页保存被拒时,条件规则的\"满足时/否则\"内容、格式规则的正则、数据结构规则的定义,哪一格有错,原因就直接写在那一格下面;以前只有页面顶部一句话说是哪条规则。\n- 为什么做:以前得自己在整条规则里找是哪一格写错了。\n- 出错会怎样:最多是原因没显示在格子下或多显示一会儿,顶部的提示照旧;不影响保存和已有数据,可直接撤回。\n- 要你做什么:无\n\n## What changes\n\nIn `ObjectValidationsPanel.tsx`, the regex input and the three JSON inputs (a JSON schema, a conditional rule's \"Then\" and \"Otherwise\") now read the served verdict, on the terms the condition inputs already use.\n\n- **Which finding goes where:** one at `validations.N.regex` or `.schema` is drawn under that input. One anywhere inside `validations.N.then` or `.otherwise` is drawn under that branch's JSON, at any depth, because that textarea is the whole nested rule's only input. A conditional's own `when` stays with the condition editor, so nothing is drawn twice in the panel.\n- **When it goes away:** as soon as the input is edited away from what the server judged.\n- **Paths:** the publish rules write two spellings, by index (`objects[0].validations[1].then.condition`) and by name (`objects.order.validations.outer.then.inner.condition`, `….schema#/properties/at/format`). A refused Save's findings arrive already mapped to the index. A pending draft's read keeps the names, so the panel reads the path with the existing `publishIssuePath`.\n- **Accessibility:** the input is marked invalid and described by the message.\n\nNo publish rule is restated, no text key is added, and `refusedPublishVerdict.ts` and `AutomationsPillar.tsx` are not touched.\n\n## Tests\n\nA new top-level block in `ObjectValidationsPanel.test.tsx`. Its findings are produced by the real publish rules of `@objectstack/lint`, and each path is asserted. Nine places are covered, each for a refused Save and for a pending draft's read: pattern, JSON schema, branch condition (by index, by name), otherwise condition, branch pattern, otherwise schema, and a guard and a condition two branches down.\n\n<details><summary>Readings at a9122f45f4</summary>\n\n- `ObjectValidationsPanel.test.tsx`: 64 passed. With the panel file of main (97e934080c) and the same tests: 27 failed, 37 passed, the 27 being every case of the new block.\n- All `ObjectValidationsPanel.*`, `refusedPublishVerdict` and `DataPillar.validationVerdictHold` tests plus the style ratchet: 19 files, 255 passed.\n- `@object-ui/app-shell` `type-check`: exit 0. eslint on the two files: 0 errors, 1 warning that is on main too.\n- Derived gates run locally: 28 exit 0, `check-empty-changeset --correction-only` answers \"route 0 does not apply\" (this PR adds a changeset and corrects none; the full check is exit 0). `check:query-options-erasure`, `check:type-check-debt` and the self-tests of untouched scripts were not measured here: CI runs them.\n\n</details>\n\n## Screenshots\n\nChecked in Chromium on a throwaway page (not committed) that mounts the real panel with a sample verdict, light theme, at 1280 px and at 390 px: a conditional, a format and a JSON schema rule. The message sits directly under its input, in the look the condition editor uses, and wraps at the narrow width. The panel's fixed rule list makes the page scroll sideways at 390 px; that is unchanged from main. The pictures are not attached (no upload door from this session).\n\n## Acceptance notes\n\n- \"Valid CEL\" was never drawn at a branch: a branch is a JSON textarea with no CEL check. The \"Valid CEL\" one can see is the `when` guard's own, and stays when only a branch is refused. A test pins that it is gone while the guard itself is refused.\n- These inputs show the finding; they do not add a hold. After a refused Save the page already holds the next Save by rule. With a pending draft from an earlier visit, Save goes out and the server refuses it again, as before.\n- Noted, not changed: for a pending draft, a top-level `condition` or `when` finding spelled by rule name (an option label compared in place of its value) is still not shown at the condition editor, since that editor matches the index path. Reading it there would also hold Save, including after the rule is switched off, which the server accepts.\n\nNOT MEASURED: the full Studio against a running server. CI owns the whole UI suite (`vitest run scripts/` included) and the self-tests of scripts this diff does not touch.\n\n## Verification\n\nRead first: `useServerErrorsIn` in `ui/packages/app-shell/src/views/studio-design/ObjectValidationsPanel.tsx`.\n\nRun `pnpm --dir ui exec vitest run packages/app-shell/src/views/studio-design/ObjectValidationsPanel.test.tsx` and expect 64 passing tests.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01TsNV8FLwJ6DXqsuG4p1TNM)_\n"
+}

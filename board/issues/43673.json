@@ -2,8 +2,8 @@
   "number": 43673,
   "kind": "issue",
   "title": "46 more ui test files pay for the first load of the spec API graph inside a 1 s wait (app-shell 45, plugin-detail 1)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:build",
     "domain:ui",
     "finding",
-    "pm:dispatched",
     "priority:p2",
     "tooling"
   ],
@@ -24,9 +23,13 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-23T02:40:40Z",
-  "updated_at": "2026-12-23T13:57:27Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T15:47:05Z",
+  "closed_at": "2026-12-23T15:46:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 6,
   "locked": false,

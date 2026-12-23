@@ -1,0 +1,36 @@
+{
+  "number": 44157,
+  "kind": "issue",
+  "title": "@objectstack/verify: let bootStack run on PostgreSQL, so an app can test two users acting at once",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:devx",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T15:14:37Z",
+  "updated_at": "2026-12-23T18:51:45Z",
+  "closed_at": "2026-12-23T18:49:40Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44157",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\n\nFiling gate: ③ · Source: maintainer (Tesla, 2026-12-23T15:06Z, verbatim: 「平台缺少的能力，通过车队技能给平台l立 issue」)\nGrade: area:build · Feature · Suggested-grade: priority:p2 (triage sets the grade and domain; filed by the seat for the HotERP thread, which wrote the draft)\n\n**What is missing.** `bootStack`'s `databaseDriver` takes `sqlite-wasm` or `memory` (`packages/verify/src/harness.ts`). Both run writers one after another, so a test for overselling is green whether the app is right or wrong.\n\n**Measured** on 19.0.0, 50 in stock and 40 users taking 3 each at once: plain read-then-write on PostgreSQL ships 120; a conditional update ships 48.\n\n**Who needs it.** Any app with a balance, a quota, a seat count or a number that must not be used twice, deployed on PostgreSQL.\n\n**If never done.** Each app starts its built server against a database container and writes its own caller. HotERP is building that now.\n\n**Wanted.** `bootStack(config, { databaseDriver: 'postgres', databaseUrl })`, in a schema of its own that is dropped at `stop()`, refusing a database that is not empty. The in-process handle and its semantics stay the same.\n\n**Acts on it.** An area:build developer; HotERP then replaces its own harness.\n\nDedupe: searched issues, closed included, for \"bootStack postgres\", \"verify PostgreSQL\", \"databaseDriver\". #35523 and #35640 (closed) are about not writing to a declared real database, a boundary this must keep."
+}

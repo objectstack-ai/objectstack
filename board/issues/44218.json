@@ -1,0 +1,35 @@
+{
+  "number": 44218,
+  "kind": "pull_request",
+  "title": "fix(ui): in Arabic, menu rows and confirmations start where the reader starts",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T17:05:13Z",
+  "updated_at": "2026-12-23T18:49:42Z",
+  "closed_at": "2026-12-23T18:49:38Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T18:49:38Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44218",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9EXNpCs3PUj3tDYhr2NFFWb)_\n\nFixes #44066\n\nClause-②: no\nMetadata-protocol: none\nImplemented-by: `claude/project-thread-nihhen`\n\n## 维护者速读\n- 用户能看到什么变化：界面语言是阿拉伯语时，账户菜单和帮助菜单的图标靠到行首，语言菜单的对勾排到行尾；确认框（比如删除记录）的标题和说明从右边开始。\n- 为什么做：上一个 PR #43977 把菜单和弹窗改成从右往左，这几处还写死了左右。\n- 出错会怎样：只影响显示，可以直接撤回；英语界面改前改后截图逐像素相同。\n- 要你做什么：无\n\n## What changes\n\nClass names only, each from a side to an end of the line.\n\n| Place | Before | After |\n|:--|:--|:--|\n| Account and help menu, icon of a row | `mr-2`: the spacing lies on the outer side, the icon stands 8 px in from the row's edge | `me-2`: the icon stands at the edge, the spacing lies toward the label |\n| Language and theme menu, tick | `ml-auto`: the tick stands beside the label | `ms-auto`: the tick stands at the far end of the row |\n| `AlertDialogHeader` | `sm:text-left` | `sm:text-start` |\n| Three bodies of a confirmation: positions, data source delete, lossy object save | text, bullets or bar on the left | at the start of the line |\n\n`alert-dialog.tsx` comes from the shadcn registry, so its edit is a declared patch, in the family #43977 added for `dialog` and `sheet`.\n\nThe theme menu (`ModeToggle`) has no caller in the console today; it is changed with the other three and has no picture.\n\n## Tests\n\n- `dialog-title-line-43896.sweep.test.ts` now reads the header, title and description of confirmations too, in all of `ui/`.\n- `menuRowsReadingDirection-44066.test.ts`: the four menus hold no left or right margin.\n- `shadcn-local-patches.test.ts`: the patch against the registry bytes, and no left or right spelling back in the shipped file.\n\n<details><summary>Local runs</summary>\n\n- Type checks of `app-shell`, `components` and the script programs, and ESLint on the changed files: pass.\n- The tests of the changed files and their neighbours: 286 files, 2,903 tests pass.\n- The derived gates: 42 of 43 run. `check-empty-changeset --correction-only` exits 1, as it does on every PR that is not a correction; the rest pass (one self-test timed out beside the other runs and passed on its own).\n- Not finished here: `vitest run scripts/` was stopped for lack of memory. Its one test file for this change passes; the rest is left to Test UI, with the full suites of both packages.\n\n</details>\n\n## Screenshots\n\nA showcase server, administrator, light theme, Arabic, before and after. Files are in the project folder, `card-44066/shots/`.\n\n- `account`, `language` and `confirm` (delete a record) at 390 and 1280, `help` at 1280.\n- The same screens in English are pixel for pixel the same before and after.\n\n## Acceptance notes\n\n- Below `sm` a confirmation's title is centred, in every language, before and after.\n- The same search finds fixed sides in the rows of other menus and searchable lists: 99 places in 38 files. They are #44164 and are not changed here.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmPe4xgY1VnFPiBvapr\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPe4xgY1VnFPiBvapr -->"
+}

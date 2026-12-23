@@ -1,0 +1,37 @@
+{
+  "number": 43971,
+  "kind": "pull_request",
+  "title": "fix(plugin-sharing, driver-sql): read every stored rule that holds a declared name, and take no row lock for a plan",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T11:22:47Z",
+  "updated_at": "2026-12-23T15:20:57Z",
+  "closed_at": "2026-12-23T15:20:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T15:20:55Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43971",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nRefs #39764\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：正常规模下没有变化。组织数量极多（同名共享规则超过 10 万条）时，某个组织自己停用的共享规则不会再被应用自带的同名规则重新放开；开发者在事务里查看查询计划时，不会再一直等下去。\n- 为什么做：两处都是复审时发现的小缺口，放进本周的数据清扫一起补上。\n- 出错会怎样：规则读取如果中途接不下去，会明确报错，不会悄悄只用一部分数据；平时的读写不受影响。\n- 要你做什么：无。\n\n## What changes\n\nSweep run 16, two rows.\n\n- **Declared sharing rules** (row 7947914802). A declared rule is not served where a stored rule holds its name. The read that looks for those stored rules stopped at 100,000 rows. Past that, the declared rule was served beside the stored one. It now goes through `readEveryRow`, as the read beside it does.\n- **`explain` with `lockRows`** (row 7974378249, first half). `explain` built the locking statement and ran it on a connection of its own. On PostgreSQL, where the plan executes the statement, it waited for the caller's own transaction. It now builds the statement without the lock. `find` is unchanged.\n\nTwo more clean rows stay on the card: the swapped card numbers in the header of `sql-driver-read-statement.ts` (held by #43928) and the dotted table names in `external-datasources.mdx` (held by #43821).\n\n## Tests\n\nRead at `b7975a59`; the last commit, `f29eabbd`, changes one test only, and `sharing-rule.test.ts` was run again at it: 146 passed.\n\n- `sharing-rule.test.ts`: one new case, with 100,001 stored rows of one name and the deciding one last. It reads in pages of 50,000 (0.2 s here), because at 1,000 it timed out on a CI runner. `@objectstack/plugin-sharing`: 98 files, 2074 tests passed, 24 skipped.\n- `sql-driver-42902-explain-statement.test.ts`: `explain` with `lockRows` sends what it sends without it, with no transaction needed; and on a live PostgreSQL 16 it answers while the caller's transaction holds the row. 23 passed on SQLite and PostgreSQL.\n- The `driver-sql` test files that name `explain` or `lockRows`: 23 files, 551 tests passed, on SQLite and PostgreSQL 16. The rest of that package's suite is left to CI.\n- Reverse check, with the two source files put back to `main`: the sharing case fails, and all three new `explain` cases fail, the PostgreSQL one still waiting after 2 seconds.\n- `tsc --noEmit` passes in both packages; eslint has 0 errors.\n- NOT MEASURED: MySQL, SQL Server and Oracle, reason: no server here.\n\n## Acceptance notes\n\n- From 1,000 stored rows with declared names, the read continues in pages ordered by id. Below that it is one query, as before.\n- `explain` with `lockRows` and no transaction used to be refused with 428. It now answers the plan.\n- `lockRows` also makes `find` order a page sorted by a date-time field the plain way. For that one kind of read, `explain` shows the plan of the unlocked statement. Keeping that shape needs an edit in `sql-driver-read-statement.ts`, which #43928 holds.\n\n## Verification\n\nRead first: `declaredRules` in `sharing-rule-service.ts`, then `analyzeQuery` in `sql-driver-query-plan.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-sharing exec vitest run src/sharing-rule.test.ts` and `pnpm --filter @objectstack/driver-sql exec vitest run src/sql-driver-42902-explain-statement.test.ts` pass. Set `OS_TEST_POSTGRES_URL` to run the waiting case.\n\nLocal gates: `dispatch-gates --commands` derives 79. 72 were run and 68 passed. `check-empty-changeset --correction-only` does not apply, because no existing changeset is corrected.\n\n- NOT MEASURED: `check-plugin-teardown-shape --self-test` (no verdict here), `check:dts-closure` (not every package is built here), `check:slot-lookup` (over my 150 s limit), and seven slow gates I did not start. Reason: left to CI.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHBoY9frTXmwEWA627s\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHBoY9frTXmwEWA627s -->\n"
+}

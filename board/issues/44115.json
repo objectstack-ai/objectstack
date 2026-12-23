@@ -13,18 +13,19 @@
   "labels": [
     "area:ai",
     "domain:spec",
+    "enhancement",
     "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
-  "type": null,
+  "type": "Feature",
   "created_at": "2026-12-23T13:31:03Z",
-  "updated_at": "2026-12-23T13:31:03Z",
+  "updated_at": "2026-12-23T15:12:56Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44115",
   "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmQ5kL6mjzDjG5B2Px\n\nFiling gate: ③ — the maintainer's ruling on question 13 of objectstack-ai/cloud#5023 (option B, decision record 7793025292), carried by objectstack-ai/cloud#5885, whose text says of this half: 「控制台如果需要 objectstack 侧的字段或界面，另开一张小卡」 · Source: topic objectstack-ai/cloud#5023\nGrade (proposed): area:ai · Feature → priority:p3, as its cloud half\nIf-never-done: customer-visible — an administrator sees that an AI employee's run was skipped and not that its own monthly credit limit stopped it\nRelated: objectstack-ai/cloud#5885 (the cloud half, being built), #41747 (closed: a newer skip word reads as skipped with no reason)\n\n## What is missing\ncloud#5885 gives each AI employee an optional monthly credit limit. At the limit, a background run is skipped before it starts. `AiAgentRunSkipReasonSchema` (`packages/spec/src/api/ai-agent-run.zod.ts`) has no word for that: `budget_exhausted` is the organization's budget and `agent_run_cap` is the host's cap on a number of runs. Until a word exists, cloud records `agent_credit_limit` and the Studio runs list shows \"skipped\" with no reason.\n\n## Done when\n- `AiAgentRunSkipReasonSchema` holds `agent_credit_limit`: this agent has used the credits an administrator allows it in the current billing period. The batch schema that spreads it (`ai-agent-batch.zod.ts`) follows.\n- `SKIP_KEY` in `ui/packages/app-shell/src/views/metadata-admin/previews/AgentRunsPanel.tsx` maps it, with its sentence in every shipped language (zh: 「已达本月积分上限」).\n- Tests cover the word in both places, and the generated reference is updated.\n\nSize: S.\nReader: the seat that holds the AI-employee topic (zone o1-agent). First act: read the schema and `SKIP_KEY` on current `main`.\nDedupe: searched issues, open and closed, for `AiAgentRunSkipReasonSchema` (5 hits, all closed) and `AgentRunsPanel` (open: the seat post only). None covers this."

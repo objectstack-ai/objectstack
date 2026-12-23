@@ -1,0 +1,37 @@
+{
+  "number": 44145,
+  "kind": "pull_request",
+  "title": "fix(app-shell): a new email template with a locale is published at that locale",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T14:57:18Z",
+  "updated_at": "2026-12-23T17:50:33Z",
+  "closed_at": "2026-12-23T17:50:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T17:50:30Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44145",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D5HZHsurRJB6DhvKKRLrQrr)_\n\nFixes #43566\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n用户能看到什么变化：在应用搭建里新建邮件模板并填写语言，保存后立即生效，列表里能看到；同一个名称可以再建第二种语言。\n为什么做：以前填了语言就提示\"已有这个模板\"，还留下一条发布不了、也删不掉的草稿。\n出错会怎样：同名同语言会在保存前被拒绝；发布没成功时草稿会一并收回；这次改动可以直接撤回。\n要你做什么：无\n\n## What changes\n\nRead first: `doSave` in `ui/packages/app-shell/src/views/metadata-admin/ResourceEditPage.tsx`, then `findTakenIdentifier` in `ui/packages/app-shell/src/views/studio-design/StudioPillarKit.tsx`.\n\n- **The create names its member.** The page took the bundle member from the address, and a create's address has none, while the server stored the draft at the locale in the body. On a create the member is now read once from the body that is sent (`bundleMemberOf`), and that value is used for the publish, the take-back, the re-read, the taken check and the address the page opens. An edit still reads the address.\n- **The taken check compares name and locale** for a type that declares a `bundleMemberField` (`email_template` only). It is an optional argument; every other caller behaves as before.\n- **No locale:** the create names no member, as before. That a template without a locale and one at `en-US` are the same item is known to the server alone. Its create-only save refuses that pair before anything is written, and the page says the same sentence, without the holder's label.\n\n## Tests\n\nHead `71a790557` (main d5e607ef6 merged).\n\n- `ResourceEditPage.bundleMemberCreate-43566.test.tsx`: the real page and client over a server keyed by name and member. Published at its locale and opened there; second language beside the first; same pair refused with no write; refused publish takes back the draft at that locale; no locale as before. 4 passed.\n- `StudioPillarKit.createTaken-39998.test.ts`: the check per member, published and draft.\n- Every test file that uses the taken check, the save-and-publish helper or a create on this page: 45 files, 554 passed, run at `dbfbde224`. After it: a test-only commit, the merge of main, and `71a790557`, which renames the option's key to `memberField` with no change of behaviour (the source scanner `column-identity.ratchet.test.ts` read the old name as a column's). On that content: the two card test files and 99 source scanner and create test files, 1717 passed. `type-check` of `@object-ui/app-shell`: exit 0. eslint on the changed files: exit 0.\n- Ablation, one line each, restored to HEAD: member from the address again, 4 cases fail; the check on names only, 3 fail; no member in the landing address, 2 fail.\n\n## Screenshots\n\nLight theme, Chinese interface, `deviceScaleFactor: 2`, in `/mnt/project-files/seat-39410-12-22/em-build4/43566/`.\n\n| Width | State | File |\n|---|---|---|\n| 1440 / 390 | Before: a first template with a locale \"already exists\" | `before-refused-1440.png` / `before-refused-390.png` |\n| 1440 / 390 | Before: two drafts pending in the overview after two tries | `before-overview-1440.png` / `before-overview-390.png` |\n| 1440 / 390 | After: saved and opened at zh-CN | `after-saved-1440.png` / `after-saved-390.png` |\n| 1440 / 390 | After: listed | `after-list-1440.png` / `after-list-390.png` |\n| 1440 / 390 | After: nothing pending | `after-overview-1440.png` / `after-overview-390.png` |\n| 1440 / 390 | After: the same name in en-US | `after2-second-1440.png` / `after2-second-390.png` |\n| 1440 / 390 | After: both listed | `after2-list-1440.png` / `after2-list-390.png` |\n| 1440 / 390 | After: same name and locale refused | `after2-taken-1440.png` / `after2-taken-390.png` |\n| 1440 / 390 | After: publish refused (the answer was injected in the browser) | `after3-publish-refused-1440.png` / `after3-publish-refused-390.png` |\n| 1440 / 390 | After: nothing pending after that refusal | `after3-overview-1440.png` / `after3-overview-390.png` |\n\nQuality lines: no layout, control, colour or text was added; the pages are the shared form, list and overview as they were, and all six lines read the same before and after.\n\n## Acceptance notes\n\n- Read back from the server after the walk: both languages live, each with its own subject, and no drafts. The refused publish's discard named `member=zh-CN` and answered `reset: true`.\n- The discard door still answers `200` with `reset: false` when nothing is removed. The create no longer gets there by naming the wrong member; reading that answer as a failure belongs to #43370.\n- The refusal sentence names the template and its label, not its language. It is true, and no text was added.\n- The arrows of the item page count names, not languages: with two languages of one name they show \"1 / 1\". Not changed here.\n\n## Verification\n\nTwo minutes: Studio, a package you can write to, All types, Email template, New. Fill the name, a label and the locale `zh-CN`, Save. Expected: the item opens with its locale in the header, the list shows it, and the overview shows no pending count. Do it again with the same name and `en-US`: the list shows both.\n\nVerified on a local build. NOT MEASURED locally: `check-comment-mask-corpus`, reason: over 100 seconds on this machine; and the checker self-tests, the `packages/spec` checks, `check:type-check-debt` and `check:query-options-erasure`, reason: left to CI.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d16eTNWqQc22YHxS2D\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d16eTNWqQc22YHxS2D -->\n"
+}

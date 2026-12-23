@@ -1,0 +1,36 @@
+{
+  "number": 43900,
+  "kind": "issue",
+  "title": "Arabic: the phone's back arrow points forward, and US$ is shown as $US",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T09:20:50Z",
+  "updated_at": "2026-12-23T16:29:19Z",
+  "closed_at": "2026-12-23T16:25:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43900",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt\n\nFiling gate: ① product defect · Source: fleet · L1 review 7986980004 on PR #43882 (card #43850), read again in its screenshots\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui · Type: Bug\nIf-never-done: customer-visible — a person who works in Arabic sees a back button on the phone that points forward, and money written as `$US` where the sign belongs at the end.\nWho benefits: every customer whose people work in Arabic.\nReader: the zone that takes `area:ux` for translated text (ost-UX3), after PR #43882; first step: `ui/packages/app-shell/src/layout/AppHeader.tsx:707`.\nDedupe: searched `rtl select`, `right-to-left`, `Arabic dialog close`, `dir=ltr` (is:issue, open and closed). Nearest: #43838, the arrows of the step form's own Back and Next. #43896 and #43897 are the two larger faults from the same screenshots.\n\n## What happens\n`reach:` the console in Arabic, a list page at 390 px and the form for a new record. Seen in the screenshots of PR #43882, taken on 2026-12-23.\n\n1. **The back arrow in the phone's header points left.** On a right-to-left page back is to the right. The icon is a plain `ChevronLeft` at `AppHeader.tsx:707`, with nothing that turns it (main at c813b5ff16).\n2. **`US$` reads `$US`**, in the list's money column and inside the form's money fields. The formatter answers `US$`, as asked with `Intl.NumberFormat` for `ar` and `ar-SA`; on a right-to-left line the browser moves the last sign to the left, because a `$` has no direction of its own.\n\nNot a fault: the date fields show `YYYY/MM/DD` in the screenshots. The date format for Arabic puts a direction mark after the day and after the month, so the line is read from the right as day, month, year, and typed dates stand in the same order.\n\n## Done when\n- In Arabic the back arrow in the phone's header points right. In a left-to-right language it does not change.\n- In Arabic a money value and a money field show `US$` in that order, on a list, on a record and on a form.\n- Screenshots in Arabic: a list at 390 px and a form at 1280.\n"
+}

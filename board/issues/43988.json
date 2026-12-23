@@ -1,0 +1,37 @@
+{
+  "number": 43988,
+  "kind": "pull_request",
+  "title": "feat(automation)!: a resume signal names the pause it answers",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T11:47:59Z",
+  "updated_at": "2026-12-23T17:47:23Z",
+  "closed_at": "2026-12-23T17:47:21Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T17:47:21Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43988",
+  "body": "Part of GHSA-qc3g-qgwc-mrcf\n\n<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg6ag5uYzxsrY4zk837RYK7z)_\n\nNo card: a security fix the seat ordered\n\nClause-②: yes (narrowing) — `ResumeSignal` takes one more optional key, `correlation`; a resubmit is taken only at a revise window of its step, and is refused `409 INVALID_STATE` at any other pause, or where its flow cannot be read or is not there\nMetadata-protocol: none\nSkills-docs: updated here\n\n## 维护者速读\n\n- 用户能看到什么变化：没有新界面，也没有新接口参数。审批服务每次让流程继续时，都会说明自己回答的是哪一次等待。\n- 为什么做：一个恢复请求只对它回答的那一次等待有效。\n- 旧流程：没有 `approval_revise` 步骤的已存流程，照旧在 `revise` 连线指向的那一步继续，停在别处则同样拒绝；日志会对每个这样的流程提示一次。改流程前请先处理完已退回的请求，改后它们可能只能撤回。\n- 会拒绝什么：流程停在别处、不在这一步的修改窗口时，重新提交会被拒绝（`409 INVALID_STATE`），什么都不记录。\n- 出错会怎样：流程已经停在别处时，这次恢复不生效，流程保持原样，调用方得到 `RESUME_IN_PROGRESS`。\n- 要你做什么：这是一处收窄，需要你批准：重新提交只在修改窗口有效。另外公开类型 `ResumeSignal` 多了一个可选字段 `correlation`。\n\n## What changes\n\n- **`ResumeSignal.correlation`**, optional, in `@objectstack/spec/contracts`: the `correlation` of the pause the signal answers. The engine takes only that pause. At any other pause of the run, or one with no `correlation`, the resume is refused `RESUME_IN_PROGRESS`, nothing is applied and the run stays paused. The empty string names a pause that has no `correlation`. A signal without the member is judged as before.\n- **The approval service names it on every resume it asks for:** the request, for an approve, a reject, a send-back or a recall; the revise window, for a resubmit; the item run, to a batch whose item a recall or a record delete cancelled.\n- **BREAKING: a resubmit is taken only at a revise window of its step.** Where the flow has an `approval_revise` step, a run at any other pause is not resumed: the resubmit is refused `409 INVALID_STATE` and nothing is recorded. It is sent again once the run waits at that window; nothing is converted. `approvals.mdx` says so. Where the flow has such a step but none for this request's approval step, the request is recalled instead; the changeset says that.\n- **A stored flow without an `approval_revise` step is resumed as before** while its run waits at the step its `revise` edge leads to directly, and never at an approval step, a revise window or a step that waits for another run. At any other pause it is refused the same way. The log names such a flow once and says how to change it.\n- **A resubmit whose window cannot be read is not resumed.** Where the flow of its run cannot be read, or is not there, it is refused `409 INVALID_STATE` and nothing is recorded. Where the pause cannot be read, the request stays `returned`, and the resubmit can be sent again. The first one is on the request's timeline by then, so the timeline shows both.\n- A `SuspendedRunStore` of your own returns `correlation` as it was saved; the approval service's resumes depend on it.\n- **A recall says nothing of a batch that no longer waits for the item** (paused elsewhere, or ended). While it still waits for it, or where that cannot be read, `resumeError` says so.\n- The HTTP resume route does not take it: its closed body refuses the key.\n- It gives no authority: a pause only its owning service may resume refuses everyone else, with or without it.\n\nThe engine asks it in `refuseTakenPause` (`run-resume.ts`), of the pause it has loaded and is about to claim.\n\n## Tests\n\n- `resume-answers-one-pause.test.ts`: 8 new, on the engine.\n- `batch-item-recall-resumes-batch.test.ts`: 39 new: what approve, reject, recall, send-back and resubmit, and a batch wake after a recall or a record delete name; a record delete whose wake meets the batch at its next item; when a recall reports the batch and when it does not; a resubmit whose window cannot be read, and one at a pause that is not its window; an approve inside a called flow; and a stored flow without an `approval_revise` step: where its resubmit is taken, when it is taken again, and where it is refused.\n- `approval-service.test.ts`: one expected call now carries the item the wake names.\n\n## Verification\n\n- On `540026612`: `service-automation` 5188 passed (run before the last edit, which touches `plugin-approvals` and docs only); `plugin-approvals` 3520 passed, 9 skipped (four shards each). Type checks, `check:api-surface`, `check:export-origins`, the ADR-0087 gate, the changeset gate, `check:doc-authoring`, both census gates and `check:resume-authority-declared` exit 0.\n- Not run here: the dogfood suite.\n- Read first: `refuseTakenPause` in `packages/services/service-automation/src/run-resume.ts`, and `pauseAnswered` in `packages/plugins/plugin-approvals/src/approval-service/approval-runs.ts`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CYAV6h3zwaE2ZNoanH\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CYAV6h3zwaE2ZNoanH -->\n"
+}

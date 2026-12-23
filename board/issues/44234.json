@@ -1,0 +1,37 @@
+{
+  "number": 44234,
+  "kind": "pull_request",
+  "title": "feat(verify): bootStack runs on PostgreSQL, so an app can test users acting at once",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T17:30:37Z",
+  "updated_at": "2026-12-23T18:49:41Z",
+  "closed_at": "2026-12-23T18:49:38Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T18:49:38Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44234",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoDFaJ3Hnb4wXuf819iBxJgH)_\n\nFixes #44157\n\nClause-②: yes\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：应用开发者的自动测试可以跑在 PostgreSQL 上，能测出\"几十个人同时下单会不会超卖\"；以前这种测试不管对错都显示通过。\n- 为什么做：HotERP 等有库存、额度、名额的应用需要它，现在各家都要自己搭一套。\n- 出错会怎样：只影响测试，不影响线上应用；测试只接受空数据库，填错成真实数据库会被拒绝，不会写入。\n- 要你做什么：无。\n\n## What changes\n\n`bootStack(config, { databaseDriver: 'postgres', databaseUrl })` boots the app's default store on a PostgreSQL server.\n\n- **A schema per boot.** The boot creates `os_verify_` plus a random suffix, hands it to the SQL driver as its search path, and drops it at `stop()` or when the boot fails. A drop that fails is not swallowed: `stop()` rejects, naming the schema and the statement that removes it.\n- **An empty database only.** A database that holds a table, view or sequence outside the system schemas is refused with `RESOURCE_CONFLICT` (409). Other boots' `os_verify_` schemas are exempt, so test files can share one database.\n- **The URL is the only source.** No environment variable names the target. A URL without a host or a database is refused, because `pg` would fill the gap from `PGHOST` or `PGDATABASE`, and an absent port is written in as 5432. `databaseUrl` with another driver, or `databaseFile` beside `postgres`, is refused with `INVALID_REQUEST` (400). No refusal quotes the URL.\n- **Stand-ins stay in memory.** A managed datasource the app declares is still built on `sqlite-wasm`, so the boundary of #35523 and #35640 holds. The knowledge store stays in memory too: handed the URL, it would create a schema `stop()` does not drop.\n\nThe other engines, the default and the in-process handle do not change. `packages/verify/package.json` does not change: `pg` already resolves (see Verification).\n\nRead first: `packages/verify/src/postgres-store.ts` (the emptiness check and the drop), then the `defaultStore:` line in `packages/verify/src/harness.ts`.\n\n## Tests\n\n`packages/verify/src/postgres-store.test.ts`: 9 cases need no server; 5 run only with `OS_TEST_POSTGRES_URL` and create and remove a database of their own there.\n\nMeasured on a local PostgreSQL 16.16, 50 in stock, 40 signed-in users taking 3 each at once over HTTP:\n\n| Action | Served | Shipped | Stock left |\n|---|---|---|---|\n| read, then write | 40 | 120 | 47 |\n| conditional update | 16 | 48 | 2 |\n\n<details><summary>Live run and package suite</summary>\n\n```text\n✓ refuses no databaseUrl / a databaseFile beside it / a databaseUrl on the default driver / on the memory driver\n✓ refuses another protocol / no host / no database / text that is no URL\n✓ names the port itself when the URL leaves it out\n✓ a plain read-then-write oversells 1899ms\n✓ a conditional update serves 16 and leaves 2 2884ms\n✓ gives two live boots a schema each, keeps a declared managed datasource in memory, and drops both 5955ms\n✓ drops the schema of a boot that fails 2456ms\n✓ refuses a database that is not empty, and leaves it as it was 21ms\nTests  14 passed (14)\n\npnpm --filter @objectstack/verify exec vitest run   (no server)\nTest Files  60 passed (60)\nTests  543 passed | 5 skipped (548)\n```\n\n</details>\n\nReverse check: with the stand-in engine set to the default store's (`postgres`), the two-boots case goes red (`expected '_SqlDriver' to contain 'SqliteWasmDriver'`), and with `PGHOST` and `PGDATABASE` set the stand-in created `public.pgs_elsewhere` in the database they name.\n\n## Acceptance notes\n\n- **CI does not run the five live cases yet.** They are named skips without `OS_TEST_POSTGRES_URL`, and this PR leaves the workflows alone. A step in `Temporal Conformance (live PG + MySQL)` after a build of `@objectstack/verify...` would run them: `pnpm --filter @objectstack/verify exec vitest run postgres-store` with that variable set. The role must be allowed to create a database. That step puts the file in the population of `check-temporal-live-filter`, so its import closure must then be on the `temporal_live` list.\n- Known limits: a process that ends without `stop()` leaves its schema behind, a `bootStackOnce` boot nobody stops included; boots on one database take turns while they create tables; an extension that creates a view or table (`pg_stat_statements`, PostGIS) makes a database count as not empty.\n- `skills/**` is not touched. The `objectstack-project` or `objectstack-platform` skill could name the option where it teaches app tests.\n\n## Verification\n\nTwo-minute check: start an empty PostgreSQL, then\n\n```bash\nOS_TEST_POSTGRES_URL=postgres://postgres:test@localhost:5432/postgres pnpm --filter @objectstack/verify exec vitest run postgres-store\n```\n\nExpect 14 passed, and no `verify_test_…` database left on the server.\n\n`pg` in a consumer, measured with published 19.0.0 and an app that installs only `@objectstack/verify`: knex resolves `pg` under pnpm with `hoist=false`, with `auto-install-peers=false`, with both, and under npm.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibxkMqyFujWG4kBEJCD)_\n"
+}

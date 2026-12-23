@@ -1,0 +1,33 @@
+{
+  "number": 44152,
+  "kind": "issue",
+  "title": "Units of measure R2: store the base quantity at write, by unit ratio or by a pack factor the app supplies (ADR-0158 U7 R2)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T15:12:51Z",
+  "updated_at": "2026-12-23T16:55:40Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44152",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\n\nFiling gate: ③ · Source: maintainer (Tesla, 2026-12-23T15:06Z, verbatim: 「平台缺少的能力，通过车队技能给平台l立 issue」)\nGrade: area:data · Feature · Suggested-grade: priority:p2 (triage sets the grade and domain; filed by the seat for the HotERP thread, which wrote the draft)\n\n**What is missing.** ADR-0158 decided R2: a quantity field declares a base-quantity field; the engine converts at write, by the ratio inside one dimension or by a factor the app's own pack table supplies (`factorField`), stores the factor used, and refuses when it has neither. R1 shipped and the topic (#36231) closed as delivered on 2026-12-23. R2 has no card, and 19.0.0 has no such key (`platform-catalog.md`: \"Unit display, totals and conversion: not available\").\n\n**Who needs it.** Every app that buys by the box and issues by the piece. HotERP stage 1 (stock) needs it on each document line, and later stages on order, bill-of-material and work-order lines. Without it each app writes the conversion in hooks, and rounding differs from app to app.\n\n**If never done.** HotERP carries its own conversion, marked `PLATFORM-CANDIDATE`; hotsrm and the next app copy it.\n\n**Behaviour HotERP relies on** (hoterp `docs/stages/01/examples.md`, EX-01-08, 09, 11): 1.5 boxes of 200 = 300 pieces; 1 US gallon at 3.78541 = 3.785 litres in a field of scale 3, each line rounded by itself; a later change of the factor leaves stored rows alone; an app can refuse a line that does not come out whole for a unit counted in whole pieces.\n\n**Acts on it.** An area:data developer; HotERP then drops its own hook.\n\nDedupe: searched issues, closed included, for \"units of measure\", \"unit conversion\", \"base quantity\", \"factorField\". #35339 and #36231 closed, #35468 (Open item 5, belongs to R2) closed as not planned. No R2 card."
+}

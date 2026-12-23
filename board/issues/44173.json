@@ -1,0 +1,36 @@
+{
+  "number": 44173,
+  "kind": "pull_request",
+  "title": "fix(app-shell): offer Edit on a record only where a form can open",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T15:47:43Z",
+  "updated_at": "2026-12-23T17:10:13Z",
+  "closed_at": "2026-12-23T17:10:11Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T17:10:11Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44173",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9QSXMFb6Q8xKM2ovtMTcNyV)_\n\nFixes #43890\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在 Studio 里预览列表页、点开一条记录时，抽屉里不再有点了没反应的「编辑」。收件箱右侧显示的记录也有同样的问题，一起修好。两处的字段仍然可以就地修改；正常的列表页、记录页不变。\n- 为什么做：这两个地方没有编辑表单，按钮却照样画出来，点了什么都不发生，也没有说明。\n- 出错会怎样：只影响「编辑」按钮画不画，权限和数据不变，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nThe record view (`RecordDetailView`) drew Edit whatever its host did with the click. Its `onEdit` is now optional, and without it the view draws nothing that would open the record form: neither the header's Edit nor a field's \"Edit in form\".\n\n- **Studio's preview of a list page.** `InterfaceListPage` passes `onEdit` only when there is a record form to open (`useRecordFormOpener` answers nothing outside an app route), so its drawer offers no Edit there. On the running page nothing changes.\n- **The inbox pane, which the card does not name.** `InboxEmbeddedRecord` passed an empty `onEdit`. In the inbox's Activity feed, a contact's Edit was drawn and enabled, and a click opened nothing. It passes none now. The line above the record still offers \"Open full record\", where Edit opens the form.\n- **A page that draws a child table in its body keeps its Edit**, without a host form too: there Edit turns the page itself into its edit state.\n- **Fields still edit in place** in both places.\n- **Add record in Studio's preview stays drawn**, as PR #43859 left it: the button is what shows the author the switch and its position. The comment in `useRecordFormOpener.ts` said both buttons are drawn there and is corrected.\n\nEvery other host (the object list's drawer, the object data page, the record page) passes `onEdit` as before.\n\n## Checked in a browser\n\nShowcase app, one server, a console built from the base and one from this change, as an administrator, on `main` at `4e40f7a2`.\n\n| Place | Before | After |\n|---|---|---|\n| Studio, page \"Active Projects\", row \"Data Platform\", 1280 px | Edit drawn; a click opens nothing | no Edit; the menu, status control and in-place fields stay |\n| The running page, same row, 1280 px | Edit opens the form | the same |\n| Inbox, Activity feed, a contact, 1280 px and 390 px | Edit drawn and enabled; a click opens nothing | no Edit; the menu and in-place fields stay |\n| Inbox, Activity feed, an expense report in approval, both widths | no Edit; Approve and Reject | the same |\n\n## Screenshots\n\nEnglish, light theme, 2x, in the project folder `/mnt/project-files/card-43890/shots/`.\n\n| Place | Before | After |\n|---|---|---|\n| Studio's preview, the drawer | `before-studio-drawer.png`, clicked: `before-studio-edit-clicked.png` | `after-studio-drawer.png` |\n| The running page, the drawer | `before-running-drawer.png` | `after-running-drawer.png` |\n| The running page, Edit clicked | `before-running-edit-clicked.png` | `after-running-edit-clicked.png` |\n| Inbox, 1280 px | `before-inbox-contact-1280.png` | `after-inbox-contact-1280.png` |\n| Inbox, 390 px | `before-inbox-contact-390.png` | `after-inbox-contact-390.png` |\n\n## Tests\n\n- `RecordDetailView.noFormHost-43890.test.tsx` (new): without `onEdit`, no Edit and no \"Edit in form\", and a field still opens in place; with it, both; a page with a body table keeps Edit and enters its edit state; the inbox pane draws no Edit.\n- `InterfaceListPage.addAndEdit-43732.test.tsx`: one more case, the drawer in Studio's preview.\n- Taking out each part turns its case red: the rule in the record view (3 cases), the exception for body tables (1), the list page's part (1), the inbox's part (1), the \"Edit in form\" part (1).\n- All `RecordDetailView`, `InterfaceListPage`, `ObjectDataPage`, inbox and `PagePreview` test files: 146 files, 1,319 tests, all pass. Type check of app-shell with its tests and ESLint: no errors. These ran on `main` at `97e93408`; after the rebase onto `29fe7b41` the two test files above (20 tests) and ESLint with the new test rules (#43616) ran again and pass.\n\n71 derived local gates exit 0, run on the same change on `main` at `4e40f7a2`. Left to CI: the slow self-tests of tools this change does not touch, and those that need a PR context.\n\n`RecordDetailView.tsx` is also open in #43977. The second to land merges `main`. The new Duplicate entry (#43911) needs no change: it is offered only where the console can open its form.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmPsiz6Pd9zs5eeUbNK\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPsiz6Pd9zs5eeUbNK -->"
+}

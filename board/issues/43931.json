@@ -1,0 +1,37 @@
+{
+  "number": 43931,
+  "kind": "pull_request",
+  "title": "fix(studio): a flow condition the server refuses shows the reason there and is not sent again until it changes",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T10:09:11Z",
+  "updated_at": "2026-12-23T19:18:07Z",
+  "closed_at": "2026-12-23T19:18:04Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T19:18:04Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43931",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"zhuangjianguo\"} -->\n_Requested by **Jerry** · [project thread](https://claude.ai/code/project/chan_01TDs6FKQBEu7hXLqvQLaLep?thread=cmsg_01TDs6FKQBEu7hXLqvQLaLep5aBZ78RxwTp1rqPc8mj4Aw)_\n\nFixes #43487\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:在 Studio 里编辑流程,触发条件或连线条件被服务端拒绝后,原因直接显示在那个条件下面,不再显示「CEL 有效」;条件没改之前再点保存,不会重复提交,并提示是哪个步骤或哪条连线有错误需要修正。\n- 为什么做:搭建流程的人看不到保存被拒的原因,只能反复点保存;权限集和校验规则两页已修好,这次补上流程页。\n- 出错会怎样:只影响流程编辑页的提示和保存按钮,服务端判定没有变化;万一误拦,改一下条件或点取消即可再存,可以直接撤回。\n- 要你做什么:无\n\n## What changes\n\nIt reuses the reader and the hold of #43280. No publish rule is restated in the client.\n\n- **`refusedPublishVerdict.ts`**: `standingRefusal` also follows a flow's start condition (`nodes.N.config.condition` of the start step) and a top-level edge's `condition`. A finding stands while the condition reads as judged and so does what it is judged against: the steps, the variables and the flow's own settings. Labels, descriptions, messages and positions do not count. An edge is followed by its id. A finding at any other place of a flow is not kept.\n- **`AutomationsPillar.tsx`**: keeps the refused publish's findings, gives them to the inspectors and the Problems list, and holds the next Save while they stand. A load, Cancel and a landed Save drop them. While the refusal's own strip is up, no \"Not ready to save\" line is drawn beside it.\n- **`FlowNodeConfigField.tsx`** (the one file outside the claimed three): the start step's condition passes `verdictPath` to the condition builder, which already shows the server's sentence in place of \"Valid CEL\". On a flow whose trigger binds no record the condition is a plain input, and the sentence is drawn under it. The edge inspector already read the verdict and is unchanged.\n- The held Save uses the existing sentence `engine.studio.held.inspectorInvalid` (“{item}” has an error to fix in its inspector). `item` is the start step's name as the canvas shows it; for a connection it is its label, or the flow's label when it has none. `@object-ui/i18n` is not changed.\n\n`publishIssuePath.ts` already reads the flow spellings and is not changed.\n\n## Tests\n\nNew cases are marked `(objectstack#43487)`, in `AutomationsPillar.serverVerdict-26858.test.tsx` (real inspector, requests asserted) and `refusedPublishVerdict.test.ts`.\n\n- Start condition with a record trigger: \"Valid CEL\" before, the sentence and no \"Valid CEL\" after; a second Save sends nothing, nor does one after the step is renamed and moved; a changed text is sent and goes live.\n- Start condition with no record trigger; a changed trigger object sends it again; an edge condition; Cancel, then the same text again is sent.\n- CONTROL: a refusal that names neither place keeps its strip, and a second Save is sent.\n\n<details><summary>Readings at 2a361fa7ef</summary>\n\n- The component file with the three source files as on main (97684d743): 4 failed, 4 passed. The start, plain-input, edge and Cancel cases are the red ones; the first three fail on the missing sentence.\n- With the change, at 3ed56a5a69: the flow page, `refusedPublishVerdict` and `packages/i18n`: 133 files, 2167 passed, 13 skipped. The flow inspectors were run at 2a361fa7e, before the held sentence changed; their code has not changed since.\n- `@object-ui/app-shell` `type-check`, `check:i18n-keys`, `check:i18n-drift` and `check:i18n-dead-keys` at 3ed56a5a69: exit 0.\n- eslint on the touched files: 0 errors, and the same 9 warnings as main in `AutomationsPillar.tsx`.\n- `check-new-cross-file-line-citations`: 0 new.\n\n</details>\n\n## Acceptance notes\n\n- **An edge refusal's strip still says \"the server refused this draft. Details say why.\"** It does not name the connection, because its locator is in `metadataError.ts`, outside this card. The sentence is at the connection and in the Problems list.\n- Any change to another step's settings releases the hold, not only one that binds a name. Which settings bind a name is the server's rule, so the page asks again.\n- A change outside the page, such as making the field required in another tab, does not release it. Editing the condition or Cancel does. The two pages of #43280 behave the same.\n- A pending draft that is refused when the page opens still shows \"Valid CEL\" at the start condition until a Save; the Problems list names it. That is the served draft's verdict, not a refused Save's, and is not changed here.\n- A connection inside a loop or another container is refused without a path, so it keeps today's message.\n- NOT MEASURED: a real browser and server, screenshots, and the whole `ui/scripts` suite (CI runs it).\n\n## Verification\n\nRead first: `flowPathNow` and `flowScopeReading` in `refusedPublishVerdict.ts`, which decide how long the hold lasts; then `flowRefusedHeld` in `AutomationsPillar.tsx`.\n\nTwo minutes: on the showcase, open a flow started by a record change, set its entry condition to `record.amount > 1000` on a field that may be empty, and Save. The reason appears at the condition. Save again: the toast names the start step and says it is not saved, and the network panel shows no request. Write `record.amount != null && record.amount > 1000` and Save: it goes live.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01TsNV8FLwJ6DXqsuG4p1TNM)_\n\n<!-- signed: repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FLwJ6DXqsuG4p1TNM -->\n"
+}

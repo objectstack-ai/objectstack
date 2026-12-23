@@ -15,18 +15,20 @@
     "bug",
     "domain:server",
     "finding",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T07:21:48Z",
-  "updated_at": "2026-12-23T08:23:46Z",
+  "updated_at": "2026-12-23T16:33:37Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43819",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZsnpGrjkKQKqEjTXt\n\nFiling gate: ① product defect with a named location. Source: fleet\nGrade: p3. It needs three nested flows, a variable with the same name in two of them, and a pause in the innermost one. After 19.1.0.\nIf-never-done: customer-visible\n\n## 维护者速读\n- 是什么：调用子流程的步骤没写 `outputVariable` 时，不应改动本流程的任何变量；现在三层嵌套且同名时会改掉。\n- 为什么：中间那层把上一层的变量名也带给了它调用的流程。\n- 影响谁：写多层子流程的应用作者。\n- 要你做什么：无。\n\n## What happens\nFlow A calls flow B at a `subflow` step with `outputVariable: result`. B sets its own variable `result`, then calls flow C at a `subflow` step that names no `outputVariable`. C pauses, is resumed and ends. B's `result` now holds C's output.\n\n| B was | `result` in B after the call |\n|---|---|\n| started directly | its own value |\n| called by A as above | C's output |\n\nMeasured on SQLite, one run each.\n\nLocation: `packages/services/service-automation/src/builtin/subflow-node.ts`. The context of the called run starts as a copy of the caller's. `$parentOutputVariable` is set only when the step names an `outputVariable`, so without one the key of the level above stays in the copy. `buildSubflowResumeSignal` in `engine-subflow-bubble.ts` then reads it as this step's.\n\n## Done when\n- A `subflow` step without `outputVariable` leaves every variable of its own flow as it was, at any depth, with and without a pause in the called flow.\n- The called flow's output is still at `${stepId}.output`, and a step that names an `outputVariable` works as today.\n- Pinned with three nested flows, B started directly and B called by A.\n\nDedupe: searched open and closed issues for \"parentOutputVariable\" and \"subflow outputVariable nested\"; none covers it.\nReader: the area:workflow seat's next batch."

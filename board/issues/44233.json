@@ -1,0 +1,35 @@
+{
+  "number": 44233,
+  "kind": "pull_request",
+  "title": "fix(lint)!: refuse an unguarded read of an optional request member in a read-event hook condition",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T17:30:25Z",
+  "updated_at": "2026-12-23T18:43:39Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44233",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"zhuangjianguo\"} -->\n_Requested by **Jerry** · [project thread](https://claude.ai/code/project/chan_01TDs6FKQBEu7hXLqvQLaLep?thread=cmsg_01TDs6FKQBEu7hXLqvQLaLep5aBZ78RxwTp1rqPc8mj4Aw)_\n\nFixes #43494\n\nClause-②: no (narrowing)\nMetadata-protocol: narrowed\nSkills-docs: follow-up #44237\n\n## 维护者速读\n\n- 用户能看到什么变化:写「读取数据时运行」的钩子,条件里直接比较「本次读取要几行」这类可以不写的内容,以前能发布,现在检查、构建和发布都会拒绝,并给出改法。\n- 为什么做:没写行数的普通读取会让这种条件算不出来,用户打开列表直接报错,而发布时没有任何提醒。\n- 出错会怎样:可能多拦下一个原来能发布的钩子,作者照提示补一句判断即可;已发布的钩子不受影响,可直接撤回。\n- 要你做什么:这是收紧规则,需要你批准;有这种钩子的作者,要在比较前先判断「这一项写了没有」。\n\n## What changes\n\nOn `beforeFind` / `afterFind` a hook `condition` binds the read's request as `record`. It is sparse: a member the read did not set is absent, not null. `record.ast.limit > 1000` therefore faulted with `No such key: limit` and rejected every read without a limit, and no door said so.\n\nThe existing read-event pass now also refuses an unguarded read of an optional request member. Same rule id (`expression-invalid`), same severity (error), same three doors, on a named object and on `object: '*'`. The finding names each read and the guard to add.\n\n- **Which members are optional** is asked of `QuerySchema`: every member of `record.ast` whose schema accepts absence (all but `object`). Anything nested in one is optional too, and so is `record.options` itself.\n- **What counts as a guard:** `has(...)`, `'limit' in record.ast`, `record.ast.?limit.hasValue()`, through `&&`, `||`, `!` and `? :`, in either operand order. An optional read (`record.ast.?limit.orValue(0)`) needs none.\n- **A bare `options` / `ast`** (`options.limit == 5`) is told the guarded spelling, `has(record.options) && …`, so its fix is not refused on the next run.\n- **A hook that also lists a write event** is told as well to move the read event into a hook of its own. Where the named object has no such column, the unknown-field finding stays the only one.\n\n### One point for the reviewer: `has(record.options.limit)` alone is refused\n\n`has(a.b.c)` proves `c` only; it still reads `a.b`. On a read made with no options (`find('t')`) the engine dispatches `options: undefined`, and `has(record.options.limit) && …` was measured to reject that read. So the pass asks for `has(record.options) && has(record.options.limit) && …`. The two existing tests that pinned `record.options.limit == 5` and `has(record.options.limit)` as clean now pin the full guard, and the data skill's eval prose, which calls the short form accepted, is corrected by #44237.\n\n## Tests\n\n<details><summary>Measured through a real `ObjectQL` engine and `wrapDeclarativeHook`, on `beforeFind` and `afterFind`, on a named object and on `*` (same answers)</summary>\n\n| condition | `find('t')` | `find('t', {})` | limit 5 | limit 5000 |\n|:--|:--|:--|:--|:--|\n| `record.ast.limit > 1000` | fault, `limit` | fault, `limit` | skipped | ran |\n| `record.ast.limit != null` | fault, `limit` | fault, `limit` | ran | ran |\n| `has(record.ast.limit) && record.ast.limit > 1000` | skipped | skipped | skipped | ran |\n| `has(record.options.limit) && record.options.limit > 1000` | fault, `options` | skipped | skipped | ran |\n| `has(record.options) && has(record.options.limit) && record.options.limit > 1000` | skipped | skipped | skipped | ran |\n\nNested, on the wrapper alone: `has(record.ast.search.query)` faults with `No such key: search` when `search` is absent; one `has` per step does not. With `ast` itself absent every `record.ast.…` spelling faults except the one with an optional first step, but the engine always sets `ast`.\n\n</details>\n\n<details><summary>Blast radius: no new finding</summary>\n\n- `os validate --json` on `app-crm`, `app-multi-package`, `app-showcase`, `app-starter`, `app-todo`, with and without the new pass: byte-identical output, all valid. `embed-objectql` has no stack config.\n- The platform's own packages: the hooks found in the exports of 132 built entries (91 packages) were linted: no new finding. Four are declarative hooks, none on a read event and none with a condition. A repository-wide `git grep` for `record.ast` / `record.options` finds no hook condition outside docs, skills and tests.\n\n</details>\n\n<details><summary>Package tests and gates</summary>\n\n- At a03037a3f5: `packages/lint` full suite 297 files, 11881 tests passed; `typecheck` exit 0; the 26 derived gates that read the files moved since 5344ddbad8 exit 0. The next lines were read at 5344ddbad8 or before.\n- Derived gates (`dispatch-gates.mjs --commands`, 96 commands): 94 exit 0. About 70 of them were read one merge of `main` earlier; the changeset, ADR-0087, spec-artifact, type-debt and published-files ones were read at 5344ddbad8.\n- `check-empty-changeset.mjs --correction-only` exits 1: it judges a `skip-changeset` correction, and this PR adds a changeset (the plain run exits 0).\n- NOT MEASURED: `check:dual-build-cjs-loads`, reason: `packages/apps/studio` is not built here. Left to CI.\n\n</details>\n\n## Acceptance notes\n\n- `packages/spec` gains one file, the ADR-0087 upgrade-guide entry that a declared narrowing owes. Nothing else there moves.\n- Not followed: a request part bound to another name (`cel.bind(a, record.ast, a.limit > 5)`), and a map key that is not an identifier. Neither is refused.\n- Refused although safe: a guard compared to a literal (`has(x) == true && x > 1`). Drop the `== true`.\n\n## Verification\n\nRead first: `unguardedRequestReads` and `optionalRequestReadIssues` in `packages/lint/src/validate-hook-read-event-reads.ts`. Risk hunk: `provenWhen`, which decides what a guard proves. Each test case also asks the CEL engine the gate uses whether the source faults, so finding and fault are pinned to agree.\n\nAfter building the dependencies, run `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/validate-hook-read-event-reads.test.ts` and expect 104 passing tests.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01TsNV8FLwJ6DXqsuG4p1TNM)_\n\n<!-- signed: repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FLwJ6DXqsuG4p1TNM -->"
+}

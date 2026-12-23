@@ -15,18 +15,20 @@
     "bug",
     "domain:spec",
     "finding",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-jerry-ai"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T21:46:25Z",
-  "updated_at": "2026-12-22T22:19:49Z",
+  "updated_at": "2026-12-23T17:19:53Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43493",
   "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FAsZRwqo5Ma1szcTE\n\nFiling gate: ① finding, class c · Source: fleet (contract review and os-dev report on PR #43229, card #41984)\nType: Bug · area:build · Grade: p3 (the skill's example states the premise; the write is refused, not wrongly saved)\nIf-never-done: customer-visible — a user's save is refused with an \"unevaluable\" message because a field on another record is empty.\nreach: measured with the real lint and engine: `record.amount > record.invoice.amount` under a `conditional` that proves the reference set, `invoice.amount` nullable. The lint has no finding; the write is refused, reason `unevaluable`.\nDedupe: `validation rule reference hop nullable field unevaluable lint`, open and closed: #42113, and #41004 (closed, `requiredWhen` of an extension field).\nReader: the seat that next works the null guard lint.\n\n## 维护者速读\n- 是什么：校验规则拿本记录和关联记录的字段比大小；关联记录那个字段为空时，用户保存会被拒，发布时没有提醒。\n- 影响：写规则的人和 AI；受害的是保存记录的用户。\n- 要你做什么：无。\n\n## Cause\n`fieldOf` in `packages/lint/src/validate-null-guards.ts` reads one segment by design, so a field on the far side of a reference is not judged. The same comparison on the record's own nullable field is refused at publish.\n\n## Acceptance\nAn ordering or arithmetic operator on a nullable field reached through a declared reference is reported as it is for an own field, and names the guard that works. A `required` field, and a guarded read, have no finding. ⛔ If the lint cannot resolve the target object, it stays silent."

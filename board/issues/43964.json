@@ -1,0 +1,37 @@
+{
+  "number": 43964,
+  "kind": "issue",
+  "title": "A lookup filter value under \"in\" cannot be typed as a list: the comma disappears as it is typed",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:ui",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T11:15:29Z",
+  "updated_at": "2026-12-23T19:11:41Z",
+  "closed_at": "2026-12-23T19:10:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43964",
+  "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FAsZRwqo5Ma1szcTE\n\nFiling gate: ① product defect, measured in the browser · Source: fleet (os-dev report on PR #43939, card #43564)\nType: Bug · area:build · Grade: p3\nIf-never-done: customer-visible — a builder cannot type a list filter on a lookup field; pasting the whole list works.\nreach: App Studio, a lookup field's filter with the operator \"in\" or \"not in\". Pre-existing on main.\nDedupe: `lookup filter in operator comma typing`, open and closed: only #43564, which is the empty row.\nReader: the seat that takes area:build `domain:ui` cards, after PR #43939.\n\n## 维护者速读\n- 是什么：查找字段的筛选条件选“属于”时，值要用逗号隔开，但逗号一输入就消失。\n- 影响：搭建者没法逐字输入多个值，只能整段粘贴。\n- 要你做什么：无。\n\n## What happens\nThe box shows `v.join(', ')` of the stored list and writes `split(',')` with the empty parts removed on each key (`valueToText` and `textToValue` in `ui/packages/app-shell/src/views/metadata-admin/inspectors/ObjectFieldInspector.tsx`). So `a,` is stored as `['a']` and shown as `a`.\n\n## Expected\nThe box keeps the text while it is edited and stores the list.\n\n## Fix direction\nKeep the typed text until the box loses focus, as the transition rows do since PR #43938 (`TransitionsField.tsx`). When the filter's field declares options, pick them by label with `OptionValuesSelect`.\n\n## Re-check\nType `a, b` key by key: the box shows it and the draft holds `['a', 'b']`.\n\nSize: S."
+}

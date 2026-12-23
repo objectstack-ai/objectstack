@@ -1,0 +1,33 @@
+{
+  "number": 44186,
+  "kind": "pull_request",
+  "title": "fix(console): the permission-set change log reads the same after an app upgrade",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T16:18:36Z",
+  "updated_at": "2026-12-23T16:41:26Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44186",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nFixes #44016\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员在权限集的「调整记录」里看旧记录，应用升级前后内容不再变化；以前升级后，有的旧记录会丢掉改了什么，或显示从没发生过的方向。\n- 为什么做：属于「管理员能掌控已安装应用的权限」这个专题，这一页是设置里唯一能查到谁改过应用权限的地方。\n- 出错会怎样：只影响这一页的文字，实际权限和存下来的数据都没有动，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nThe log filled a cell that one of the two stored versions lacks with the value of the app installed now, so every upgrade could rewrite old entries. `loggedCellChanges` no longer takes the app's set. An entry is read from the two stored versions alone:\n\n| The cell | The entry reads |\n|---|---|\n| In both versions | the two stored values, as before |\n| First appears: an object permission or a system function | the opposite value, then the value set |\n| First appears: a record scope, an app's visibility or a field | `set to` the value, with no earlier value |\n| First appears as \"not allowed\" on an object, in a version that carries an every-object (`*`) entry | `set to` the value, with no earlier value |\n| Leaves the row (one cell restored) | the stored value, then `app default` |\n\n- **Why the opposite is known.** The adjustment door stores a cell only when it differs from the app's value at that save. An on/off cell that first appears was therefore the other way. A new test in `packages/core` pins that rule.\n- **What is no longer shown.** Restoring one cell does not say \"Gives more\", because the app's value at that moment was never stored. The same goes for the third and fourth rows of the table.\n- **Old entries are corrected too.** The stored versions were always right, so there is no migration.\n\nThe save dialog's own list (`changedCellsBetween`) is unchanged.\n\n## Tests\n\n- `permissionSetAdjustment.test.ts`, `permissionSetAdjustmentLog.test.tsx`, `PermissionSetAdjust.test.tsx`: 80 passed. New cases cover each row of the table, an event that is not the door's save, and the words on the page.\n- `packages/core` `permission-set-adjustment-diff.test.ts`: 46 passed.\n- Type check of `@object-ui/app-shell` and `@objectstack/core`: exit 0.\n- Ablation: with the every-object exception switched off, its case fails. Restored.\n- Live, showcase server with CRM installed at 4.0.0, adjusted, then upgraded to local fixtures 4.1.0 (the app turns account export off) and 4.2.0 (on again). The three entries read the same on all three versions. With the code before this change, the account export entry on 4.1.0 read only 「保存了调整」.\n\nThe live run was at `f6f95b63`. The commit after it changes only the every-object case, which that run does not contain. System functions, field cells and restored versions were not driven live.\n\n## Screenshots\n\nConsole from this branch, Chinese, light theme, the set adjusted three times. Files are in `/mnt/project-files/objectstack-seat-os-yushun/card-44016/`.\n\n- `zh-before-4.1.0-1440.png`: 1440, app at 4.1.0, code before this change.\n- `zh-after-4.1.0-1440.png`: 1440, app at 4.1.0.\n- `zh-after-4.1.0-390.png`: 390, app at 4.1.0.\n- `zh-after-4.2.0-1440.png`: 1440, app at 4.2.0.\n\nOnly words change on this page; its layout does not.\n\n## Acceptance notes\n\n- **Rows older than the door-only rule.** Before 2026-12-20 a generic save could store a cell equal to the app's value, and such a cell would read the wrong way here. No published release contains the row type: it landed on 2026-12-19, after 19.0.0 (2026-12-10). A deployment built from `main` in between cannot be ruled out from here.\n- **An unreadable row that is saved over.** That save can read \"allowed → not allowed\" although the set granted nothing before it. The page cannot tell.\n- The branch was cut from `d5e607ef`. `main` has moved since, with no change under the edited folders when last fetched.\n\n## Verification\n\n- Read first: `loggedCellChanges` in `permissionSetAdjustment.ts`. The risk is the rule for when an earlier value may be shown.\n- Two minutes: `cd ui && pnpm exec vitest run packages/app-shell/src/views/setup/permission-sets/permissionSetAdjustment.test.ts` shows 29 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHCDiSXVjRdmKQWNvEm\n"
+}

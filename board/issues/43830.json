@@ -13,18 +13,20 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:blocked",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-23T07:31:39Z",
-  "updated_at": "2026-12-23T08:24:43Z",
+  "updated_at": "2026-12-23T19:29:05Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43830",
   "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-23): 「第 2 项列表带出关联字段 同意」, then, after a feasibility study, an independent review and a risk assessment, 「立这 6 张卡」\nReader: an objectstack lane with `domain:ui`.\nBlocked-by: #43828\nDedupe: titles searched, closed included: 关联字段, related field column, lookup column list, dotted column, nested projection expand, narrow expand → no card for a related field as a list column. Near: #20802 (closed: the related filter, served), #14282, #7532 and #7589 (closed: dotted names refused at the doors), #42686 and #43151 (open: expand cost of a record page's related lists).\nGrading: area:ux · Feature · priority:p2 (the grade is the director's; the maintainer named none)\n\n## 维护者速读\n商机列表可以加上「所属客户 › 行业」这样的列，在「添加列」里点开「所属客户」就能选。这一列只能看，不能在列表里直接改。没填、没有客户、没有权限这三种空白要能分清。\n\n![商机列表带出「所属客户 › 行业」和「所属客户 › 客户分层」，数据为虚构](https://github.com/objectstack-ai/objectstack/blob/deb94278c9eec67e6cdffac40a21cba0f2f6aacd/related-field-columns.png?raw=true)\n\n## Ask\n1. **Header:** 「所属客户 › 行业」, both labels translated. The column menu offers hide, pin and width. Sort is shown disabled with 「关联字段暂不支持」.\n2. **Cell:** drawn by the related field's own type: select options with their colour and translation, date, percent, and currency in the related record's currency. Read-only: no inline edit, paste or fill.\n3. **Add column:** a lookup opens to its target's fields, and searching finds them under 「关联对象的字段」. Only fields this person may read are offered. Adding and removing is saved the way own columns are, personal views included.\n4. **Blanks that can be told apart:** the related field is empty → the usual empty cell; no related record → the same empty cell as the lookup; the record exists but this person may not read it → 「无权查看」. A person without permission on the related field does not get the column at all.\n5. **A field that no longer exists** (deleted or renamed on the related object): the list still opens; the header marks the column 「字段已不存在」 and it can be removed.\n6. **Refresh:** saving the related record in the console updates the lists that show its fields.\n7. The phone card shows a related column as it shows any other.\n\n## Acceptance (lane-run, readings in the PR body)\n- Playwright on a deal list: add 「所属客户 › 行业」 through the menu, reload, and it is still there, with the options' labels and colours.\n- As an ordinary member, not an administrator: a customer the member cannot read shows 「无权查看」, and a customer field the member cannot read is neither offered nor shown. The response carries neither value.\n- Each blank of Ask 4 and the missing field of Ask 5 has its own case with a screenshot.\n- Edit the customer's industry in its drawer, return to the deal list: the new value is there without a reload.\n- Hosted, on at least 50,000 records with two related columns: median and p90 of the list request over 20 runs, beside the same list without them, plus one run with 10 people reading at once. Post the numbers even when they are good.\n- Phone width: screenshots of the cards.\n\n## Not here\nFilter, export, Studio and the narrower request have their own cards.\n\n## 总监席自己加的（不是维护者原话）\n- 三种空白的区分、「字段已不存在」、刷新和托管环境的数据量测试，来自风险评估，是总监席提的。\n- 「50,000 条、10 人同时使用」这两个数字是总监席定的。"

@@ -1,7 +1,7 @@
 {
   "number": 39520,
   "kind": "issue",
-  "title": "[PM seat] repo:objectstack@os-tesla — ⏳ vacant",
+  "title": "[PM seat] repo:objectstack@os-tesla — 🟢 os-tesla · 由 os-tesla 账户的项目负责 · demo films + topic #44151",
   "state": "open",
   "state_reason": null,
   "draft": null,
@@ -19,12 +19,12 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-04T06:38:23Z",
-  "updated_at": "2026-12-20T14:39:34Z",
+  "updated_at": "2026-12-23T16:14:00Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
   "comments": 61,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39520",
-  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\n⚠️ **Project-seat stub.** This post is the seat **`repo:objectstack@os-tesla`** (the whole-repo lane), 由 os-tesla 账户的项目负责. Only what another account must read lives here; posture and ledger live in the holder's fleet project (姿态台账住项目).\n- Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n- Intake: none. The seat is vacant.\n\n## Current PM — ⏳ vacant\n\n- Clocked out 2026-12-20T14:4xZ on the maintainer's word (Tesla, seat thread via the project coordinator, 2026-12-20 13:17Z), verbatim: 「PR 42354 你用信箱交接给sunhaolin座位跟进到合并，然后你就可以下班了。」\n- Last holder: `os-tesla` · session `session_01L9qiby95aScmsHkapui6q1`. Patrol `trig_01UKE4D6iSvVT5eDJJYV9Bxu` deleted. Mailbox PR #40880 closed.\n- Hand-overs: PR #42354 (#41803, #42395) → repo:objectstack@sunhaolin (knock 7888572375 on #42132; Release 7888558468 on #41803). `area:data` → repo:objectstack@os-yushun (knock 7879740608 on #41619). `area:fleet` → repo:objectstack@os-yushun (knock 7867465111).\n- Released to `pm:queue` at clock-out: #41803 (scope 8 not started; Resume-from for PR A in 7888558468), #40364 (7888586181), #40329 (7888596680).\n- In flight here: none. Stay-behind: none.\n\n## Leases\n\n- none. Zones ot-data, ot-data-b, ot-fleet, ot-package and ot-workflow are closed; L1-a is closed.\n\n## Notes\n\n- Write path: the relay (`post-stamped.mjs`, `label-write.mjs`, `issue-create.mjs`, `fleet-write/dispatch.mjs`, `mailbox-open.mjs`). ⛔ No GitHub MCP writes.\n- Publication: objectstack. A merge to `main` publishes nothing; the release is the Version Packages PR, a human act.\n"
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\n⚠️ **Project-seat stub.** This post is the seat **`repo:objectstack@os-tesla`** (the whole-repo lane), 由 os-tesla 账户的项目负责. Only what another account must read lives here; posture and ledger live in the holder's fleet project (姿态台账住项目).\n- Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n- Intake: only cards the maintainer names. Re-seated 2026-12-23 on 「重新入座」 for #44128 and #44181 (demo films); then 「hoterp立的平台任务，让 objectstack 座位派发」 (16:12Z): the children of topic #44151 (#44152 #44154 #44155 #44157 #44159, and later ones). No other queue cards.\n\n## Current PM — 🟢 os-tesla\n\n- **PM:** `os-tesla` · session `session_01L9qiby95aScmsHkapui6q1` · re-seated 2026-12-23T14:0xZ (previous stand-down 2026-12-20T14:4xZ, seat-offline 7888644483).\n- **Patrol:** `trig_01SqHCfq3LVhZAGdGdy6F7Ma` · `58 * * * *`. **Mailbox:** PR #40880 (reopened).\n- Seat session tier: default judgement tier, effort medium.\n\n## Leases\n\n- none. #44128 is dispatched to a card thread (`mode:thread`); its claim names its files.\n\n## Hot-file serial queue\n\n- none.\n\n## Notes\n\n- Write path: the relay (`post-stamped.mjs`, `label-write.mjs`, `issue-create.mjs`, `fleet-write/dispatch.mjs`, `mailbox-open.mjs`). ⛔ No GitHub MCP writes.\n- Publication: objectstack. A merge to `main` publishes nothing; the release is the Version Packages PR, a human act.\n"
 }

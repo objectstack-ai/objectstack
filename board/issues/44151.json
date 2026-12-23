@@ -1,0 +1,29 @@
+{
+  "number": 44151,
+  "kind": "issue",
+  "title": "Topic: platform capabilities HotERP needs (gaps and defects found while building HotERP as a metadata app)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "pm:epic"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T15:12:13Z",
+  "updated_at": "2026-12-23T16:16:45Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44151",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ③ · Source: maintainer (Tesla, 2026-12-23, HotERP thread, verbatim: 「平台立一个专题卡吧，相关任务都挂在下面。」 and 「平台缺少的能力，通过车队技能给平台l立 issue」; earlier 「你应该按照元数据应用的方式开发对吧，平台缺少的能力应该找平台」)\nKind: topic (`pm:epic`), opened on the maintainer's word. Children are the sub-issues below, and later ones HotERP finds.\n\n## Goal\nHotERP (https://github.com/objectstack-ai/hoterp) is built from metadata alone, through every stage, without the app building capabilities the platform should own. Each missing capability and each defect found goes here as a child card.\n\n## Children (sub-issues)\n1. Units of measure R2: store the base quantity at write (ADR-0158). Needed from stage 1; the app carries its own conversion until then.\n2. An action starts a declared job and shows the starter its progress and result. Needed by stage 5 at the latest; stage 3 costing uses it too.\n3. A job body freezes the whole server while it computes. To be solved before stage 5.\n4. `@objectstack/verify`: `bootStack` on PostgreSQL, so an app can test two users acting at once.\n5. A metadata file its folder's `index.ts` does not export passes every check in silence.\n\nFixed, awaiting a release: a database deadlock now answers 409 `LOCK_CONFLICT` (#42843, closed 2026-12-22, not in 19.0.0). After HotERP upgrades it re-checks that the action route answers the same; a new child card if not.\n\n## Done when\n- Every child has shipped in a version an app can install, or carries a clear \"not doing\" conclusion.\n- HotERP has no `PLATFORM-CANDIDATE` or `PLATFORM-GAP` marker left that points at this topic.\n\nNone of the children blocks HotERP stage 1 today."
+}

@@ -1,0 +1,37 @@
+{
+  "number": 44166,
+  "kind": "pull_request",
+  "title": "docs(skills): objectstack-api says the per-object batch routes check a row's version",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T15:23:48Z",
+  "updated_at": "2026-12-23T16:42:25Z",
+  "closed_at": "2026-12-23T16:42:23Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T16:42:23Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44166",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nFixes #43914\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n接口技能的第 4 条以前说：单对象批量写入不检查每行的版本号。#43910 之后会检查，这句话已经不对，现在改正。\n照技能写批量保存的 AI 和开发者，不会再因为这句话漏传版本号，盖掉别人刚改的数据。\n最坏情况是新文字有歧义，AI 写错调用方式；只改文字和一条评测，可以直接撤回。\n技能目录属于受管文件，需要批准后才能合并。\n\n## What changes\n\nRule 4 of `skills/objectstack-api/SKILL.md` ended: \"The per-object `/batch` and `/updateMany` drop a row's token and write unchecked.\" That has been false since #43910. The rule now says:\n\n- Each row of the per-object `/batch` (`upsert` too) and `/updateMany` may carry its own `expectedVersion`.\n- A stale row is not written, but the HTTP status is `207`, a success status. The conflict is in `results[].errors[0]`, so a client that checks only the status would report a save that did not happen.\n- A `create` row ignores the token. An empty or `null` token is `400`.\n- Bulk routes do not read `If-Match`, and `/deleteMany` takes no token.\n\nWhat it says about `PATCH` and `POST /api/v1/batch` keeps its meaning. No other line of the file changes.\n\nThe file had 2 bytes of room under its size ceiling, so the rule pays for itself: the request example for `POST /api/v1/batch` is gone. These facts did not fit and stay in the API docs: what happens to the rows after a stale one (`atomic`, `continueOnError`), and `details.currentVersion`.\n\nOne case (id 15) is added to `evals/endpoints-auth-routes.json`: a grid saves many rows through `/updateMany` and trusts `response.ok`. No existing case taught the old sentence.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/rest exec vitest run src/per-object-batch-expected-version.test.ts` (build its dependencies first). It runs the behaviour that the rule describes: 31 passed.\n\nRead first: rule 4 in `SKILL.md`, beside `ROW_VERSION_DESCRIPTION` in `packages/spec/src/api/batch.zod.ts`.\n\n## Tests\n\n- The 31 tests above were run at 97e93408. The routes, the schema and the skill files did not change between that commit and this branch's base.\n- `check-skills-token-ratchet`: 8979 bytes, 2240 tokens, ceiling 2240, no row moved.\n- `ui/scripts/check-skill-eval-tokens.mjs`: every token that the new case requires is taught by the skill.\n- `packages/qa/scenarios/test/skill-evals`: 52 passed.\n- NOT MEASURED: the new case against a live model. No model login is available here.\n\n<details><summary>Gates</summary>\n\n`dispatch-gates.mjs --commands` derives 53 commands for this diff, run at fd4d8b57: 51 exited 0. `check-empty-changeset --correction-only` exits 1 because it only asks whether the diff corrects an existing changeset, and this one adds one. NOT MEASURED: `check:dual-build-cjs-loads` (exit 3, the local build is older than this tree), left to CI.\n\n</details>\n\n## Acceptance notes\n\n- #44133 edits rule 2 and eval case 3 of the same two files, with consent in 7997310835. A trial merge with its head ec317ad3 has no conflict and leaves `SKILL.md` at 8979 bytes, inside the ceiling. The one that lands second measures it again.\n- The rule is slightly loose in one corner: a `create` row on the per-object `/batch` ignores an empty string, but refuses a JSON `null`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHBEMcXMqDnAb5JFYY4\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHBEMcXMqDnAb5JFYY4 -->\n"
+}

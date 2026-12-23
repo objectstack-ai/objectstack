@@ -1,0 +1,37 @@
+{
+  "number": 44168,
+  "kind": "pull_request",
+  "title": "fix(app-shell): an action dialog says why it was refused in the words written for the person",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T15:27:43Z",
+  "updated_at": "2026-12-23T16:42:26Z",
+  "closed_at": "2026-12-23T16:42:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T16:42:23Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44168",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi99zrGVngCDRvEU8G8Ay54Se)_\nPart of #44049\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在操作弹窗（比如「安装应用」）里，检查没通过或点确认后被拒，现在直接显示写给用户的那句话，如「需要先安装「入门应用」。」；检查没有填值的可选字段不再显示成空行。\n- 为什么做：以前检查被拒只显示 \"GET … answered 422.\"，点确认被拒时弹窗里是给开发看的英文，用户不知道下一步该做什么。\n- 出错会怎样：只影响弹窗里的提示文字和空字段的显示，提交的内容没有变，撤回代码即可还原。\n- 要你做什么：无\n\n## What changes\n\nAn action can declare a read that its dialog sends before submit (`preflight`). Three things in that dialog did not speak to the person using it.\n\n- **A refused check** printed `GET … answered 422.`, because `readElementApi` dropped the body. It now reads a refused answer that declares JSON and carries its `error.userMessage` on the rejection; the panel shows that sentence alone. Without one, today's text stays. A refused answer that is not JSON is still released unread (#40113).\n- **A refused action** showed `error.message` in the box and `userMessage` in the toast. The box now shows `userMessage` when there is one. The console then raises no toast for it, as it already did when both texts were equal (#43605).\n- **An optional param the check fills** was drawn as an empty locked row. It is now drawn only while it has a value, or while the server's refusal marks it. A required one is drawn as before, since it holds Confirm. What is submitted does not change.\n\nOne order is kept on purpose: a flow's authored `errorMessage` still wins over `userMessage`. `apiActionRefusalResult` now carries the mark only when it is the text shown, so the box and the toast both show the author's words.\n\nRead first, by risk: `refusalSentence` in `useElementApiDataSource.ts`, then `actionRefusalText.ts`.\n\n**Not in this PR:** `visible` reading the check's answer. It needs a new public name in the predicate's scope, so it follows in a second PR and #44049 stays open.\n\n**Two-minute check.** Open an action whose `preflight` endpoint answers 422 with an `error.userMessage`. The panel shows that sentence.\n\n## Tests\n\n- New cases: a refused check with and without a sentence; an optional seed answered null, empty and filled, and a required one while empty (`ActionParamDialog.preflight-31808`); the box shows the marked sentence and no toast repeats it (`ActionParamDialog.refusalOnce-43605`); a mark beside a different diagnostic (`useConsoleActionRuntime.markedRefusalWhole-40210`); what the rejection carries (`readElementApi.refusedBodyReleased-40113`).\n- One existing case of `markedRefusalWhole-40210` now builds its answer through `apiActionRefusalResult`, with the same expectation: the flow's authored text wins.\n- With the four changed source files put back to main, the 6 cases that pin new behaviour fail and the controls pass. Restored, all pass.\n- On `ee1ae773`, based on main `25718a10`: `element-data-source` of `react`, the console-runtime, `ActionParamDialog*`, `app-shell/src/utils` and every other test file that names the changed readers: 156 files passed and 1 skipped, 1,931 tests passed and 8 skipped. Type-check of `react` and `app-shell`, sources and tests: exit 0. eslint on the changed files: 0 errors, with the two test-timing rules on.\n\n<details><summary>Gates</summary>\n\n66 of the 73 commands `dispatch-gates --commands` derives were run. 65 exit 0. `check-empty-changeset --correction-only` answers exit 1: it does not apply, since this change corrects no existing changeset. Also run, exit 0: `check:test-path-roots` of `ui`. NOT MEASURED here and left to CI: the `ui/scripts` tests, the self-test of `check-adr-0087-registration`, `check:query-options-erasure`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:type-check-debt` and `check:skill-examples`.\n\n</details>\n\n\n## Screenshots\n\nIn the project folder `card-44049/shots/`, light theme, Chinese and English, 1440 and 390 wide, `*-before` and `*-after`. The real `ActionParamDialog` in Chromium over a stubbed answer, not a running server.\n\n| | Before | After |\n|---|---|---|\n| The check is refused (`check-*`) | \"This check could not be completed…\" and `GET … answered 422.` | 「需要先安装「入门应用」。」 |\n| A first install, nothing to confirm (`install-*`) | Two empty locked rows | No rows |\n| Confirm is refused (`refused-*`) | The English diagnostic | The same sentence as above |\n\n## Acceptance notes\n\n- On a record page the refused action's toast is still raised beside the box, as before: that page does not hold its toasts. `RecordDetailView.tsx` is claimed by other cards.\n- `skills/objectstack-ui/rules/actions.md` still says a seeded param is drawn read-only, without the optional case. It is a governed file and goes with the second PR.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint on the changed files: 0 errors.\n- [x] 4. One issue, one branch, one pull request.\n- [x] 5. A changeset is included, and both declaration lines are filled in here and in it.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmPYJhCQQ6aynBoeZsJ)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRs1djSg59eH4MHV8Z -->\n"
+}

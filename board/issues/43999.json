@@ -1,0 +1,37 @@
+{
+  "number": 43999,
+  "kind": "pull_request",
+  "title": "fix(platform-objects): the organization record lists Members, Invitations and Teams first on a phone and in the side preview",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T12:00:24Z",
+  "updated_at": "2026-12-23T15:20:58Z",
+  "closed_at": "2026-12-23T15:20:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T15:20:55Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43999",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9QSXMFb6Q8xKM2ovtMTcNyV)_\n\nFixes #43287\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在手机上、或在列表右侧的预览里打开组织，「详情」后面先是成员、邀请、团队。以前是下级组织、文章这类列表，成员要点「更多」才找得到。电脑上的整页不变。\n- 为什么做：几乎每个对象都关联到组织，列表按安装顺序排，最常用的三个被埋在五十多个里面。\n- 出错会怎样：只影响标签的次序和这三个列表显示哪些列。其他列表都还在，谁能看到什么也不变，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n`sys_organization` declares `relatedLists`: `sys_member`, `sys_invitation` and `sys_team`, in the order of the authored desktop page and with its columns, then `'*'`.\n\nA phone and the side preview draw the standard record page, one tab per list that points to the record. With nothing declared, the tabs followed registration order.\n\n- **Why it ends with `'*'`.** A declared list closes the page to its own package's other lists: child organizations, business units, sessions and API keys would have lost their tabs. With `'*'` every list stays, in the order it had. `sys_user` is written the same way.\n- **No new text.** The entries carry no label, so each tab shows the object's own translated name.\n- **The rule that other packages' lists still follow is untouched.**\n\n## Checked in a browser\n\nStarter example on this branch's base and on this change, same database, one organization with three members, one invitation and one team.\n\n| Surface | Before | After |\n|---|---|---|\n| Phone, 390 px | Details, Organizations, Articles, More 51 | Details, Members, Invitations, More 51 (Teams is its first entry) |\n| Side preview, 1440 px | Details, Organizations, Invitations, Teams, More 50 for the platform administrator; Details, Organizations, Business Units, More for the organization administrator | Details, Members, Invitations, Teams, More |\n| Desktop full page, 1440 px | Members, Invitations, Teams | the same: the two screenshots are identical pixel for pixel, for each of the three accounts |\n\nAt 390 px the row holds Details, two lists and More, so Teams is one tap away, first in the menu.\n\n- **Nothing is lost.** Tabs and More entries on the phone, compared by name: 54 before and 54 after for the platform administrator, 26 and 26 for an ordinary member. Apart from the three, they stand in the same order.\n- **What a person may see is the same.** An ordinary member had the Invitations list before and has it now, empty in both: the server returns no invitation to that account. That account still cannot open Setup's organization list.\n- **Row actions on the phone.** The phone's three lists offer what the desktop page offers, as a platform administrator and as an organization administrator, read from the opened menus:\n\n| List | Above the list | On a row |\n|---|---|---|\n| Members | Invite User; Add Member (platform administrator) | Change Role, Remove Member; Make Owner (platform administrator) |\n| Invitations | Invite User | Cancel Invitation, Resend Invitation, Copy Invite Link; Add to Organization Directly (platform administrator) |\n| Teams | Create Team | Edit Team, Add Member, Delete Team |\n\n  The one difference is the small copy button beside the email address in the desktop table, which the phone's cards do not draw. No finding is filed.\n\n## Screenshots\n\nSetup, English, light theme, 2x. Files are in the project folder `/mnt/project-files/card-43287/shots/`:\n\n| Page | Account | Before | After |\n|---|---|---|---|\n| Phone | platform administrator | `platform-phone-before.png` | `platform-phone-after.png` |\n| Phone, More open | platform administrator | `platform-phone-more-before.png` | `platform-phone-more-after.png` |\n| Phone | organization administrator | `orgadmin-phone-before.png` | `orgadmin-phone-after.png` |\n| Phone | ordinary member | `plain-phone-before.png` | `plain-phone-after.png` |\n| Side preview | platform administrator | `platform-preview-before.png` | `platform-preview-after.png` |\n| Side preview | organization administrator | `orgadmin-preview-before.png` | `orgadmin-preview-after.png` |\n| Desktop full page | all three | `*-desktop-before.png` | `*-desktop-after.png` |\n\nThe three lists open on a phone: `platform-phone-list-{member,invitation,team}-after.png`, and `plain-phone-list-*` for the ordinary member.\n\n## Tests\n\n`sys-organization-related-lists.test.ts` holds the declaration to the authored page (same lists, order and columns), to the closing `'*'`, and to each of the three objects having one relationship to the organization, since the entries name the object alone. Taking out `'*'`, changing a column or removing the declaration each turns it red.\n\nRun at this head: `src/identity` and `src/pages` of platform-objects, 73 files, 990 tests, all pass; its type check and ESLint are clean; 95 derived local gates exit 0. `check-plugin-teardown-shape --self-test` exits 3 (not measured): it needs history this shallow clone does not hold.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmPsiz6Pd9zs5eeUbNK\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPsiz6Pd9zs5eeUbNK -->\n"
+}

@@ -2,8 +2,8 @@
   "number": 43826,
   "kind": "issue",
   "title": "Returning from a record to its list waits for the network every time: keep the last rows, show them at once, refresh behind them",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,20 +14,21 @@
     "area:ux",
     "domain:ui",
     "enhancement",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-steve"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-23T07:26:47Z",
-  "updated_at": "2026-12-23T13:35:37Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T17:57:04Z",
+  "closed_at": "2026-12-23T17:31:04Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 6,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43826",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `ui/packages/plugin-list/src/ListView.tsx` (the rows live in `useState([])`, and `fetchData` sets loading and reads again on every mount) and `ui/packages/data-objectstack/src/index.ts` (`find` shares only a request that is still in flight; the held answers beside it are for record pages only); reach: measured by hand on a hosted environment) · Source: maintainer, in the seat's direct chat on 2026-12-23: reported the slow return, read the measurements and the design below with a comparison of other products, and answered 「ok」\nGrade (proposed): area:ux · Feature → priority:p2\nIf-never-done: customer-visible: every return to a list costs at least one network round trip, and several seconds on a bad link\nRelated: #42428 (closed; the other direction: a record opens from the list's row at once), #37029 and #30850 (closed; the list's place is restored on return).\n\n_Measured on 2026-12-23 on a hosted staging environment, server version 19.0.0, HotCRM account list with 9 records. The code was read on `origin/main` 654a8ccb8c._\n\n## What happens\n\n- Opening a record shows its title in about 0.1 s in most runs, because the row is already in hand.\n- Returning keeps nothing: the list was unmounted, so it draws its skeleton and asks for the rows again. Over 21 returns, by the page's own ✕ and by the browser's Back, rows were visible after a median of 1.0 s, 0.5 s at best and 3.6 s at worst.\n- The time is waiting. For the list request the medians were about 0.37 s on the network to the edge, 0.13 s from the edge to the server, and 0.2 s in the server. In the 3.6 s case the server used 0.15 s; the network stalled for 3.2 s. No long task was seen in the page on that return.\n- Control: with the previous answer of the list request handed back at once, rows were visible in 0.07 to 0.08 s (4 runs).\n\n## Expected\n\nReturning to a list shows it at once, as the reader left it. New data replaces it when it arrives.\n\n## Direction\n\nRuled 2026-12-23. Salesforce storable actions and TanStack Query work this way: show what is held, then refresh.\n\n- Hold the last few lists in memory (a small fixed number) for 5 minutes. After that, load as today.\n- Reuse only for the same user, organization and exact request: object, view, filter, sort, search, page and columns. Anything else loads as today.\n- Show the held rows with their total, footer figures and scroll position, with no skeleton, and always send the read behind them. When the answer is the same, change nothing on screen. When it differs, replace the rows without a jump and without losing a selection or an open edit.\n- A record changed in this tab shows its new values at once, and a deleted one is gone, so that old data never flashes after an edit. A change that may move a record in or out of the list, or a new record, is settled by the read behind.\n- A failed read because of the network keeps the rows and says that they could not be refreshed, with a retry. A refusal (401 or 403) drops the held rows and shows the refusal.\n- Memory only, never written to disk. Empty it on sign-out, on a change of organization, and when the user's permissions change.\n- `prefetchedRecordPages` in the adapter is the nearest pattern: a few held answers, dropped on a write. State which layouts are covered. The flat table comes first; grouped lists, boards and calendars read their rows in their own way.\n\nAccepted cost: a change made by someone else appears when the read answers, about a second later, or longer on a stalled link.\n\nNot part of this card: the record page's second `/page` read used 1.0 to 2.3 s of server time in most opens. When a record read was still running, the list read's median server time was 0.30 s against 0.17 s without one. The sample is small, so this is a correlation.\n\n## Re-check\n\n1. Add 2 s of latency. Open a record and return by ✕ and by Back: rows are there at once, at the same scroll position, and one list read goes out.\n2. Edit the name of a record and return: the new name, never the old one. Delete a record and return: it is not there.\n3. Change a record from another session, then return: the old value first, the new one when the read answers.\n4. Change the filter, the view or the sort: no rows of the earlier request appear.\n5. Go offline and return: the rows stay, with the note. Sign out and sign in as another user: nothing of the first user is shown.\n6. Return after more than 5 minutes: loads as today.\n\nSize: M.\nBusiness reason: list, record, back to the list is the most repeated path in daily work, and customers far from the server pay for it on every step.\nReader: the seat that takes area:ux cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `list back navigation refetch rows network round trip`: 6 hits, `keep list mounted when record opens`: 176 hits, `list rows cached return from record instant`: 38 hits; first five titles of each read, none covers this.\n\n**Dedupe words:** back to list slow, list reloads after record close, keep list rows in memory, list cache stale while revalidate, return to list skeleton"

@@ -1,0 +1,37 @@
+{
+  "number": 43973,
+  "kind": "pull_request",
+  "title": "fix(console): a closed or missing public form tells its visitor so, in their language",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T11:25:13Z",
+  "updated_at": "2026-12-23T15:46:03Z",
+  "closed_at": "2026-12-23T15:46:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T15:46:00Z",
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43973",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9JNxwd3s3fRVe69DMLfvQ4w)_\nFixes #43729\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：外部访客打开已关闭或不存在的公开表单链接，以前整页是一段程序代码，现在读到一句自己语言的话：「此表单不存在，或已停止接受提交。」打开后表单才被关闭、再点提交的人读到同一句话，已填的内容还在。\n- 为什么做：读到它的是扫了印刷二维码或点了旧链接的客户，以前他们看到的是代码或英文报错。\n- 出错会怎样：只影响公开表单打不开时的提示页，正常表单照旧；撤回代码即可还原，不动任何数据。\n- 要你做什么：无。\n\n## What changes\n\n- **The published link always lands on the form page.** `GET /forms/SLUG` redirected only a slug the anonymous form door serves; any other got the transport's JSON 404 as the whole page. It now redirects to `/_console/f/SLUG` either way, query string included. The door is still asked first: its `429` is passed on as it answered, with `Retry-After`. Before redirecting a slug the door does not serve, the route lets the rest of the chain answer, so an app that serves a path under `/forms/` itself keeps it.\n- **The page says one sentence to a visitor.** \"This form does not exist or no longer accepts responses.\", in place of \"The URL you followed does not match any view in this app.\" It sits in the panel the thank-you confirmation uses. The signed-in form page (`/forms/NAME` in the Console) keeps the Console's own not-found state.\n- **A submit answered `404` says the same sentence**, in the banner and the toast, never the server's text. What the visitor typed stays on the page.\n- **Ruling F3 of #36444 stands.** A switched-off form and one that never existed get the same redirect, the same `404 FORM_NOT_FOUND` behind it and the same sentence. No new error code; `packages/rest` is not touched.\n- One new text, `publicForm.unavailable`, in the eleven packs. It is the last commit, pushed after the other seats that hold those files agreed. On an earlier head the i18n key gate is red for that reason.\n- The route ledger's note, the forms page of the docs and the two tests that pinned the 404 follow.\n\nRead first, by risk: the `/forms/:slug` route in `packages/cli/src/utils/console.ts`, then `refusalText` and the public not-found branch in `FormPage.tsx`.\n\n**Two-minute check.** On a running showcase, signed out, open `/forms/no-such-form`: the sentence shows, in the browser's language.\n\n## Tests\n\n- `console.public-form-redirect.test.ts`, 35 passed: the redirect when the door answers not-found, 500 or throws; `HEAD`; the query; an app's own route kept; the `429` unchanged. All `src/utils/console*` tests, the ledger's among them: 219 passed.\n- `showcase-public-form-redirect.dogfood.test.ts` on a real boot, 7 passed: unknown, disabled, non-anonymous and walled-posture forms all answer alike, and the form is served again once republished.\n- `FormPage.publicNotFound-27756.test.tsx`: the sentence in zh and en on load and on a 404 submit; controls for a 500 load and a 429 submit. All `FormPage*` tests: 449 passed. `packages/i18n/src/__tests__`: 2,094 passed, 13 skipped.\n- Type checks of `cli`, `dogfood` and the console pass. English pack: 75.9 KB of its 78.7 KB ceiling.\n\n## Screenshots\n\nThe Re-check on a real showcase server, signed out, light theme, before and after, at 1280 and 390, in zh-CN and en. Files are in the project folder, `card-43729/shots/`, named LOCALE-WIDTH-STATE-before or -after; STATE is `off` (switched off), `missing` (never existed) or `late-submit` (switched off after it was opened).\n\n| State | Before | After |\n|:--|:--|:--|\n| `off`, `missing` | `{\"success\":false,\"error\":{\"code\":\"ENDPOINT_NOT_FOUND\",\"message\":\"Not found\"}}` | the sentence, in a panel |\n| `late-submit` | `No public form configured at /forms/contact-us`, on the Chinese page too | the sentence, in the banner and the toast; the answers stay |\n\nOn the same server the link answered `429` with `Retry-After` once over the limit, as before. Quality line: content in a panel, one heading, a size and colours already on this page; the rest of the page is empty because the sentence is all there is to say.\n\n## Acceptance notes\n\n- A form that fails to load for another reason (the server answers 500) was JSON at `/forms/SLUG` too. It now reaches the page, which shows its existing localized line, \"Error loading form\".\n- The link of a closed form now ends on a page served with status 200, where it was a 404. `/_console/f/SLUG` already answered 200 for any slug.\n- Not changed: the English label \"Inquiry\" and field names on the showcase's Chinese page are the example app's own untranslated texts.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmSh4P2gUeVSn3NBATj)_\n"
+}

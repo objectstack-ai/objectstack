@@ -1,0 +1,36 @@
+{
+  "number": 43896,
+  "kind": "issue",
+  "title": "Arabic on a phone: the close button of a dialog covers the start of its title",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T09:19:16Z",
+  "updated_at": "2026-12-23T16:29:20Z",
+  "closed_at": "2026-12-23T16:25:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43896",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt\n\nFiling gate: ① product defect · Source: fleet · dev report 7986377979 on card #43850\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui · Type: Bug\nIf-never-done: customer-visible — a person who works in Arabic on a phone opens the form for a new record and cannot read the start of its title, because the close button lies on it.\nWho benefits: every customer whose people work in Arabic, or in another language written right to left.\nReader: the zone that takes `area:ux` for translated text (ost-UX3), after PR #43882 (#43850); first step: the close button in `ui/packages/components/src/custom/mobile-dialog-content.tsx`.\nDedupe: searched `rtl select`, `right-to-left`, `Arabic dialog close`, `dir=ltr` (is:issue, open and closed). Nearest: #43850 (the page direction for `ar-SA`) and #43838 (the step form). Neither covers dialogs.\n\n## What happens\n`reach:` the console in Arabic (plain `ar`, and `ar-SA` with #43882), a list page at 390 px wide, open the form for a new record. The close button takes x 330 to 374, and the title ends at x 374, so on a right-to-left page the button covers the first letters. Measured in the console on 2026-12-23 by the developer of PR #43882.\n\nCause: the button is placed with `right-4`, a fixed side, where the start of the text is on a right-to-left page. The same class is on main at c813b5ff16 in three places:\n- `ui/packages/components/src/custom/mobile-dialog-content.tsx:157`, the dialog measured\n- `ui/packages/components/src/ui/dialog.tsx:59` and `ui/packages/components/src/ui/sheet.tsx:81`, read in the source, not measured. These two come from the shadcn copy, so the change goes through the declared patch in `ui/scripts/shadcn-local-patches.mjs`.\n\n## Done when\n- In Arabic the close button of a dialog and of a side sheet sits at the end of the title's line and covers no text, at 390 and at 1280 wide.\n- In a left-to-right language nothing moves.\n- Screenshots of the new-record dialog in Arabic at both widths.\n"
+}

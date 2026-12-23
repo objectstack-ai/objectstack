@@ -1,0 +1,34 @@
+{
+  "number": 44026,
+  "kind": "pull_request",
+  "title": "test(runtime): the two tests that keep main red state what the engine does today",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T12:17:43Z",
+  "updated_at": "2026-12-23T14:00:33Z",
+  "closed_at": "2026-12-23T14:00:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T14:00:31Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44026",
+  "body": "Part of #43975\n\nThe card asks to stay open until the test files have passed on `main`, so this pull request does not end it.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感：只改三个自动测试和一段代码注释，产品行为不变。\n- 为什么做：主干的自动测试现在是红的，三个原因都在这里修好；之后，其他改动的结果才看得清。\n- 出错会怎样：最多是测试再次变红，碰到的只有开发者，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nThe three causes of the red `main`, in one pull request, because each fix alone stays red on the other files.\n\n1. **`packages/runtime/src/meta-rollback-deleted-item-package-43600.integration.test.ts`**: the `EXTRA` table, which holds what a type's create seed lacks of a valid body, gets a `doc` row with a `content` text. No assertion changes, and `doc` stays in the list the test runs over.\n2. **`packages/runtime/src/sandbox/body-delete-options-invalid.integration.test.ts`** and the header comment of `packages/lint/src/validate-body-delete-options.ts`: `delete({ id: null, multi: true })` in a sandboxed body was expected to delete every row. The case now states what happens: the engine refuses the call with `INVALID_FILTER`, status 400, and all three rows stay. The lint rule reports exactly what it reported before. This commit (`91b6b25d7f`) is the work of repo:objectstack@os-elon-musk from #43998, merged and not copied; its L1 ACCEPT is 7991847794. This pull request takes the place of #43998.\n\n3. **`packages/runtime/src/meta-delete-disabled-stored-row-43341.http.pin.test.ts`** (red in the 4-hourly run, #44043): the setup of its skill case disables the package for the rollback and enables it again after it. No assertion changes. It still pins that a delete naming no package leaves a disabled package's item stored.\n\n## Why\n\nThree times, two pull requests that were each green alone met on `main`.\n\n- The test of #43895 runs once per type in `PACKAGE_ADDRESSED_HISTORY_META_TYPES`; #43774 added `doc` to that list. `DocSchema` requires `content`, and the body the test saves for a doc had none, so the save in the test's setup was refused before any rollback ran. With a valid body, both doc cases pass on everything the test asserts, so rolling back a deleted doc works as it does for the other types.\n- #43706 added the delete case when that call really did delete every row. #43699 (for #43651) then made the engine refuse a `multi: true` delete whose condition is empty, on purpose. The case is corrected to that decided behaviour and not loosened: it checks which refusal is thrown and that every row is still there.\n\n- The setup of #43904's test leaned on a rollback naming no package to lay a row bound to no package. Since #43895 (#43600) such a rollback goes back into the package that the version records, unless that package is disabled at that moment.\n\n## Tests\n\n`pnpm --filter @objectstack/runtime exec vitest run --project local --maxWorkers=2 src/meta-rollback-deleted-item-package-43600.integration.test.ts`\n\n| Tree | Result |\n|:---|:---|\n| `main` at `11090b801d`, unchanged | 2 failed, 112 passed (114): `doc · environment kernel` and `doc · kernel with no environment`, both with the error above |\n| this branch at `e4b203ed2b` | 114 passed (114) |\n| this branch at `ce6ffe4adf`, the first two test files | 151 passed (151) |\n| this branch at `833f274b27`, the third test file | 1 failed, 1 passed before the change; 2 passed after it |\n| this branch at `833f274b27`, every runtime test file that calls the metadata rollback (25), the three above included | 1432 passed |\n| this branch at `833f274b27`, the same for `metadata-protocol` (44) | 737 passed |\n\nWhat the two doc cases now prove, on both kernels:\n\n- the rollback naming no package answers success, and its receipt names the package the version records;\n- the one stored row, and the new `revert` version, are bound to that package;\n- the read of the single doc and the package's list both serve the restored caption (`label`, which is the key `DocSchema` declares for a doc's title);\n- the audit holds one `rollback` row, `allowed:ok`;\n- the single read and the list answer the same after a restart.\n\n`pnpm --filter @objectstack/runtime typecheck` exits 0, with the debt ledger unchanged. `eslint --no-inline-config` on the file exits 0.\n\n## Acceptance notes\n\n- No changeset. The diff publishes nothing: three files are tests, and the fourth changes a comment only, which is nowhere in the built package. The pull request needs the `skip-changeset` label.\n- The test asserts a doc's caption, not its text. The text of a rolled-back doc is asserted by `packages/runtime/src/meta-rollback-doc-per-package-43568.integration.test.ts`.\n\n## Verification\n\nRead first: the one added line in the `EXTRA` table, then the changed delete case.\n\nTwo-minute check: run the command under *Tests*. Expected: `Tests  114 passed (114)`, with both `doc ·` cases in it. It needs the workspace packages built (`pnpm --filter '@objectstack/runtime^...' build`).\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (No schema touched.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; lint passes on the changed files. The whole-repo `pnpm lint` is CI's run.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset. (Publishes nothing: no changeset.)\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmT64V2xbcJJWwKsmAt\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt -->\n"
+}

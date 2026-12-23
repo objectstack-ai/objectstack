@@ -1,0 +1,32 @@
+{
+  "number": 44198,
+  "kind": "pull_request",
+  "title": "fix(app-shell): readable sentences and one set of access words on Setup's access pages",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T16:37:48Z",
+  "updated_at": "2026-12-23T16:59:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44198",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nRefs #44018\n\n## 维护者速读\n\n- 改了系统设置里几处权限页面的文案和命名：影响清单分组可读、默认可见范围统一用词、重名对象带上应用名、改名后的岗位页面有提示。\n- 为什么做：管理员在确认权限改动前读的就是这些句子，原来的句子读不通，同一个值在两个页面叫法不同。\n- 出错会怎样：只影响显示，不改任何权限判断、接口和保存内容。\n- 要你做什么：无。卡上第五点（添加单项权限后的英文提示）不在这里，等 #43966 之后另开一个 PR，所以这里不关卡。\n\n## What changes\n\nFive of the card's six points, all under `ui/packages/app-shell/src/views/setup`, in Chinese and English.\n\n- **Impact list.** Groups are joined with 「；」 (`; `) and items inside a group keep 「、」 (`, `). `fillSpaced` puts a space where a Chinese character meets a Latin letter or a digit at the edge of a filled value. The value itself is never changed.\n- **Default visibility change.** The sentence 「…因为别的来源仍给着这次去掉的权限」 is not drawn when the change is a `sharing_model` one: it takes no permission from anyone. The server's counts are unchanged.\n- **One vocabulary.** Access Overview and the access check read the three default visibility values from the served access vocabulary, as Upgrade Notices does: 仅负责人 / 所有人可查看 / 所有人可编辑 (Only the owner / Everyone can view / Everyone can edit). Their own two word lists are removed. `controlled_by_parent` has no word in that vocabulary and keeps its own.\n- **Repeated labels.** When two objects share a label, the picker, its answer, the default visibility dialog and its saved and restored messages add the app's name (or the object's API name when the app is the same). The table is unchanged, because it already shows the app under the label.\n- **Renamed position.** The page of the new name shows a banner when a tightening set under the old name was lost (`orphan_tightening_lost` with `renamedTo`), and links to Upgrade Notices.\n\n## Why\n\n#44018 found these in a hand-driven console. Not in this pull request: the author's advice shown after adding one permission, because it needs a file that #43966 is changing.\n\n## Screenshots\n\nNew `examples/app-showcase` database, packages and console from this branch, signed in as the seeded admin. All under `/mnt/project-files/objectstack-seat-os-yushun/card-44018/`.\n\n| State | Desktop 1440, zh-CN | Phone 390, zh-CN | Desktop 1440, en |\n|---|---|---|---|\n| Access Overview | `44018-01-overview-zh-CN-desktop1440.png` | `44018-01-overview-zh-CN-phone390.png` | `44018-01-overview-en-desktopen.png` |\n| Access check, two objects named 业务单元 | `44018-02-can-someone-access-zh-CN-desktop1440.png` | `44018-02-can-someone-access-zh-CN-phone390.png` | `44018-02-can-someone-access-en-desktopen.png` |\n| Default visibility dialog with its impact | `44018-03-default-visibility-zh-CN-desktop1440.png` | `44018-03-default-visibility-zh-CN-phone390.png` | `44018-03-default-visibility-en-desktopen.png` |\n| Saved message | `44018-04-saved-zh-CN-desktop1440.png` | | |\n| Impact list of adding 示例贡献者 to 审计员 | `44018-05-impact-list-zh-CN-desktop1440.png` | `44018-05-impact-list-zh-CN-phone390.png` | `44018-05-impact-list-en-desktopen.png` |\n| Renamed position (staged, see below) | `44018-06-renamed-position-zh-CN-desktop1440.png` | `44018-06-renamed-position-zh-CN-phone390.png` | |\n\nThe renamed position was staged: the browser's answer of `GET /security/access-adjustment-findings` was replaced with one `orphan_tightening_lost` finding. No app upgrade was run for it. The other pictures use the server's own answers.\n\n## Verification\n\n- Vitest, `packages/app-shell/src/views/setup/`: every case passes. The last full run of the folder (56 files, 1109 cases) had 2 failures, both in a new case whose fixture had the wrong shape. After the fix, `accessOverview/` ran again: 5 files, 118 passed.\n- `tsc` over the package's sources and over its tests: clean. ESLint over the changed files: 0 errors.\n- Gates run clean: `check:new-line-citations`, `check:vi-mock-inherit`, `check:i18n-keys`, `check:changeset-claims`, `check:doc-authoring`, `check:test-source-alias`, `check:adr-0087-registration`, `ui-style-ratchet`.\n- Live, zh-CN: 「将能查看、新建、编辑 Expense Line；新建、编辑报销单、字段动物园、发票、Invoice Line；编辑、导出项目、任务」. For the default visibility change the server still counted 1 person as `unchangedStillAllowed` and the sentence was not drawn. Saving and restoring the value both named the app.\n- One existing case changed its subject: \"a position with no notice draws nothing\" used the renamed-to name in its fixture, which pinned the missing banner.\n\nClause-②: no\nMetadata-protocol: none\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH8JzLSFhEEf1QaxLNP\n"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 44177,
+  "kind": "pull_request",
+  "title": "fix(components): the filter's record picker counts the chosen records in the reader's language",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T15:53:22Z",
+  "updated_at": "2026-12-23T17:10:45Z",
+  "closed_at": "2026-12-23T17:10:43Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T17:10:42Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44177",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9K15CtB91tM9uPkim3xaomk)_\n\nFixes #43991\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在列表的高级筛选里，按客户这类关联记录筛选并选中两条以上时，按钮上显示“已选 2 条”，不再是英文“2 selected”。其他语言同样显示各自的文字。\n- 为什么做：每个列表都有这个筛选，非英文用户会看到一句英文；读屏软件也会读出来。\n- 出错会怎样：只影响这一处文字，不影响筛选结果。撤回代码即可还原。\n- 要你做什么：无\n\n## What changes\n\n`LookupValuePicker` in `filter-builder.tsx` built the count in code: `` `${selectedIds.length} selected` ``. It now reads `grid.selectedCount`, the words the list uses to count its selected records, with the plural forms of each language. Every pack has them already, so no pack changes and there is no new key.\n\nThe button that clears the choice carries the same text in its accessible name (since #43936), so it is translated too.\n\nThe three rows of that key are added to the file's fallback table, which a host with no language provider reads.\n\n## Why\n\nA reader in any other language saw an English phrase in the filter of every list.\n\n## Verification\n\n`pnpm --dir ui exec vitest run packages/components/src/__tests__/filter-builder-lookup-count-43991.test.tsx`\n\nOn head `bc3e9edd`, with main `17281cc0`:\n\n- Every `filter-builder` test file of `@object-ui/components`: 30 files, 513 passed. Type-check: exit 0. eslint with main's config on the changed files: 0 errors.\n\n- The new test, 16 cases: every built-in language with two records chosen, on the button and in the accessible name of the clear button; German and Chinese as literal text; Arabic with 3 and 11, which have plural rows of their own; one chosen record is still shown by its name; with no provider the text is English, as before.\n- With the old line put back, 13 of the 16 fail. English, the one-record case and the case with no provider pass, as they should.\n\n**On a real app-crm server, in a browser**, the Contacts list, a filter on Account with \"In\" and two accounts. This was run on the head of #43936 before it merged, with the same change:\n\n| Language | | Before | After |\n|---|---|---|---|\n| Chinese | button | 2 selected | 已选 2 条 |\n| Chinese | clear button, accessible name | 移除 2 selected | 移除 已选 2 条 |\n| English | button | not run | 2 selected |\n\n<details><summary>Gates</summary>\n\n`dispatch-gates --commands` derives 40 commands; they were run on main `bd2873e0`, with the same three files. 34 exit 0. `check-empty-changeset --correction-only` does not apply: this change corrects no existing changeset. Left to CI: `vitest run scripts/` (ui), `check:type-check-debt`, `check:query-options-erasure`, `check:changeset-gate-self-tests` and the self-test of `check-adr-0087-registration`.\n\n</details>\n\n## Screenshots\n\napp-crm, light theme, desktop (1280×800). Files are in the project folder `card-43991/shots/`: `record-picker-count-before-after-zh-CN` (before on the left) and `record-picker-count-after-en-US`.\n\nQuality line: one text changes; no size, colour, spacing or control is touched.\n\n## Acceptance notes\n\nThe rest of `filter-builder.tsx` was looked through for words printed in code:\n\n- Every placeholder, title and accessible name goes through the translation.\n- The English operator labels in the table at the top are not printed. The operator list reads `filterBuilder.operators.*`.\n- A stored relative date that no preset matches is shown as it is stored, for example `{12_months_ago}`. That is on purpose (#29115) and is not a phrase in English.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint on the changed files: 0 errors.\n- [x] 4. One issue, one branch, one pull request.\n- [x] 5. A changeset is included, and both declaration lines are filled in here and in it.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmNrBweuEfmChrD5xQs\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmNrBweuEfmChrD5xQs -->\n"
+}

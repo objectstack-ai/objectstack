@@ -1,0 +1,37 @@
+{
+  "number": 44259,
+  "kind": "pull_request",
+  "title": "fix(service-automation): bound the stored-package reads of a credential index load; docs: the print endpoint row",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T18:13:50Z",
+  "updated_at": "2026-12-23T19:39:57Z",
+  "closed_at": "2026-12-23T19:39:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T19:39:55Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44259",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"huangyiirene\"} -->\n_Requested by **Irene** · [project thread](https://claude.ai/code/project/chan_01TJXtQ1tVD26ecLDZxFS67x?thread=cmsg_01TJXtQ1tVD26ecLDZxFS67xFoyWBrXW8CRkGEZ23BEuVQ)_\n\nRefs #39770\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 部署文档里远程打印浏览器地址那一行改成与程序实际允许的一致；工作流凭据索引加载时对存储的查询改为最多四个同时进行，用户无感。\n- 属于自动化与工作流的周度清理卡，替运维读文档的人和凭据较多的环境解决问题。\n- 文档写错只影响阅读者理解；查询并发写错时凭据会照旧被拒而不是被放过，可直接撤回本次改动。\n- 无\n\n## What changes\n\nThis PR closes two rows of the weekly sweep card, quoted verbatim:\n\n1. `(p3) docs: content/docs/deployment/environment-variables.mdx, the OS_PRINT_BROWSER_ENDPOINT row allows ws:// only on loopback; packages/services/service-print/src/config.ts and print-pages.mdx also allow a private container network shared with the browser (from PR #43498)`\n   - The row now says what `service-print/src/config.ts` says (its \"Credentials on the wire\" header, read as the authority): either `ws://` or `wss://` is accepted (the parser refuses any other scheme), and `ws://` is for two cases only, a browser on loopback or one on a private container network this host shares with it (a compose network, a cluster Service), typically behind a token; `wss://` anywhere else. Same wording as `content/docs/ui/print-pages.mdx`.\n2. `(p3) service-automation: flow-credential-channel.ts can ask the store once for each stored flow that has a credential, all at once, at a load of its index; ask for all names in one read, or bound how many go at once (contract review 7980872148, N1; wait for PR #43711 to merge)`\n   - Route taken: bound how many go at once. `FlowCredentialChannel.loadIndex()` now runs the \"which packages store this flow\" reads through a fixed pool of four readers (module constant `STORING_READS_AT_ONCE`, not exported) instead of one `Promise.all` over every flow. No interface changed: `FlowCredentialOwnership.storedPackagesOf` is untouched, so no host has to grow a many-names read. Same results per flow, still one read per flow per load, and a flow whose read fails is still refused (held, never passed over).\n\nAlso on the card, ticked with no diff: the `approver-holders.ts` `sys_member.role` comment row (comment 7947915068) is already true on `main`, where `approver-holders.ts` lines 527-531 name the list-vs-whole-value difference.\n\nNot in this PR: the six text rows os-bill keeps (comment 8000509299), the zh-Hant row, #34555, the rest of #40784 and the i18n extract row.\n\nRead first (by risk):\n1. `packages/services/service-automation/src/flow-credential-channel.ts`, the `loadIndex()` hunk: the shared `next` cursor of the reader pool.\n2. `packages/services/service-automation/src/flow-credential-channel.test.ts`, the last `describe` (\"a load of the index, beside many flows packages store\").\n\n## Tests\n\n- New top-level `describe` in the existing harness file `flow-credential-channel.test.ts` (the channel's shared harness): twelve credentialed flows that no package holds, a `storedPackagesOf` that counts reads in flight. Asserts twelve asks, at most four in flight (and more than one), and every flow still resolves its credential. A second case: one failing read among nine is still refused, the other eight answer.\n- Ablation (on-disk): the bound set to `Number.POSITIVE_INFINITY` (that is, every read at once, the old shape) reds the pin with `expected 12 to be less than or equal to 4`; restored, green.\n\n<details><summary>Readings</summary>\n\n- `vitest run src/flow-credential-channel.test.ts`: 61 passed.\n- `pnpm --filter @objectstack/service-automation typecheck && pnpm --filter @objectstack/service-automation test`: exit 0, 325 files, 5212 tests passed.\n- Derived gate families (`dispatch-gates.mjs --commands`, 104) at `d37a5d48`: 100 exit 0. `check-empty-changeset --correction-only` exit 1 (route not applicable: this PR corrects no changeset). `check:dual-build-cjs-loads` exit 3 in the batch, exit 0 on a lone re-run. NOT MEASURED: `check-plugin-teardown-shape --self-test` and `spec check:skill-examples`, both exit 3 PREREQUISITE (the teardown one names a shallow clone; the same exit 3 on the shared checkout of `main`); CI runs both. `check-nul-bytes` exit 0. `--ran` reconciliation: 104 derived, 104 run.\n\n</details>\n\n## Acceptance notes\n\n- The dispatch asked for the pin in a new test file; it is in the existing harness file as a top-level `describe`, because AGENTS.md puts a new pin for a component that already has a shared harness file into that file.\n\n## Verification\n\n`pnpm --filter @objectstack/service-automation exec vitest run --maxWorkers=2 src/flow-credential-channel.test.ts -t \"a load of the index\"`: expect 2 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01J8VVAjKqwmNS7DrVgBjsJJ\n"
+}

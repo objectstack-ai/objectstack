@@ -1,0 +1,37 @@
+{
+  "number": 43984,
+  "kind": "issue",
+  "title": "18.x release pages tell an app already on 18 to upgrade from 17, which changes flow branching",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:devx",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T11:38:08Z",
+  "updated_at": "2026-12-23T16:59:37Z",
+  "closed_at": "2026-12-23T15:46:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43984",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1XNFPt7WLCqzbdjgj\n\nFiling gate: ① product defect with a named location and a measurement · Source: fleet\nType: Bug · area:build · Grade: p2. An author already on 18 who follows the 18.x upgrade pages with `--write` gets flows that run every matching branch instead of the first, with nothing said at run time.\nIf-never-done: customer-visible\nreach: named real producer: the published pages under `content/docs/releases/v18/`. The effect of the command was measured on #42982 by running the conversion chain; it was not driven through the CLI on a whole project.\nDedupe: searched issues, open and closed: `18-1.mdx migrate from` (18), first titles read. #42982 is the same wrong start in the refusal texts, and PR #43874 fixes it there and on the four hand-written pages. The release pages are release-owned, so they were left out.\nReader: the seat that takes a docs-only PR under `content/docs/releases/`; AGENTS.md keeps those pages out of a code PR.\n\n## 维护者速读\n- 是什么：18.x 各版的发布说明，让已经在 18 版本的应用运行「从 17 开始」的升级命令，其中一页还特地说要保留这个写法。\n- 为什么：这条命令会重做 17 到 18 的改动，把没写模式的判断节点改成「所有成立的分支都走」，流程会多走分支。\n- 影响谁：已经在 18、照着发布说明带写入参数升级的客户。\n- 要你做什么：无。\n\n## What happens\n`flow-decision-mode-inclusive-explicit` was retired after 17.4.0. From a start of 17 the chain takes step 18 whole, and on a `decision` node with no `mode` and two or more conditioned out-edges it writes `config.mode: 'inclusive'`. On an app already on 18 an omitted mode means first match, so the written value changes which branches run. From `18.0`, `18.1` or `18.2` that conversion is not replayed.\n\n## Where (read at `main` 96aa58c7e)\nIn `content/docs/releases/v18/`, each of these speaks to an app crossing a minor inside 18:\n- `18-1.mdx` lines 456, 747, 751 and 754. Line 754 says that `--from 18` replays nothing, \"so keep `--from 17`\". It does not mention `--from 18.0`.\n- `18-2.mdx` lines 418 and 960; `18-3.mdx` 538 and 1068; `18-4.mdx` 510 and 1135; `18-5.mdx` 471 and 762; `18-6.mdx` 474 and 827; `index.mdx` 93 (read this one in its context first).\n- `18-0.mdx` is right: its reader comes from 17.\n\nThe section \"Converted for you by `os migrate meta`\" in `18-1.mdx` also says that nine narrowings carry a conversion. Between the tags `@objectstack/spec@18.0.0` and `18.1.0` the registry gained three conversions: `add-record-enabled-defaulted`, `add-record-mode-form-view-removed` and `turso-config-encryption-key-removed`. The other entries in that table are changes a person makes by hand. The later pages may count the same way; check each.\n\n## Done when\n- Each page names the start of the version its reader comes from (`--from 18.0` for the step to 18.1.0, and so on), and 17 only for an app still on 17.x, in the wording PR #43874 uses.\n- Lines that quote the output of a measured run are measured again with the new start, or say which start they were measured with.\n- The counts of converted changes match the registry."
+}

@@ -1,0 +1,36 @@
+{
+  "number": 44062,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the invitation page answers when joining fails after a provider sign-in",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T12:49:17Z",
+  "updated_at": "2026-12-23T14:50:39Z",
+  "closed_at": "2026-12-23T14:50:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T14:50:33Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44062",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #43301\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：收到邀请的人用第三方账号登录回来，如果邀请已被撤回或过期，页面会写明邀请已失效，并给出「前往组织列表」按钮；以前一直停在「正在加载邀请」。如果邀请还有效，只是这次加入没成功，页面会显示邀请和「接受」按钮。\n- 为什么做：这是新用户见到的第一个页面，停在加载中又没有原因，人会以为系统坏了。\n- 出错会怎样：只影响接受邀请这一页，不改数据，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n`AcceptInvitationPage`: the effect that looks the invitation up now depends on `providerReturn`. It waits while the page redeems the invitation for the session a provider sign-in just opened, and runs when that redemption is refused.\n\n- The redemption is still sent once.\n- After an acceptance, or the \"verify your email\" answer, the lookup does not run, so those two screens are unchanged.\n- No new strings: the page shows the sentence it already has.\n\n## Why\n\nThe effect read `providerReturn` without listing it. A refused redemption cleared the flag, but nothing ran again, so the loading text stayed. Any refusal did this, not only a revoked or expired invitation: a rate limit, a server error or a dropped connection too.\n\n## Tests\n\nRead at `972db2f95`.\n\n- Two new cases in `acceptInvitationOneStep-34257.test.tsx`: both doors refuse, so the page shows the unavailable sentence; and the redemption fails while the invitation is still pending, so the page shows the Accept button. Both assert one redemption. Both failed before the fix, on the loading text.\n- All accept-invitation tests of `app-shell` and the console's route test: 48 passed. `type-check` of `@object-ui/app-shell`: passed. eslint on the two files: 0 errors.\n- **Running app** (showcase on SQLite, Console dev server), signed in as the invited account, opening the invitation link with the marker a provider sign-in comes back with. No real provider was used.\n\n| Invitation | Before | After |\n|:--|:--|:--|\n| Revoked by the admin | \"Loading invitation…\", still there after 10 seconds | \"Invitation unavailable\", the reason, \"Go to organizations\" |\n| Expired (its date moved back in the database) | the same | the same |\n\nIn every run the page sent one redemption, answered 400.\n\n**Gates.** The families `dispatch-gates.mjs` derives passed, among them `check:query-options-erasure`, `check:type-check-debt` and `vitest run scripts/` under `ui` (5270 passed). `check-empty-changeset --correction-only` exits 1 here because no earlier changeset is corrected; the plain run passes.\nNOT MEASURED: `check-adr-0087-registration.mjs --self-test`, reason: stopped at a 200-second limit; the check itself passes.\nNOT MEASURED: `check:changeset-gate-self-tests`, reason: not run here; it tests the gate scripts, which this change does not touch.\n\n## Screenshots\n\nLight theme, from the running app above. The files are handed to the reviewer: `before-` and `after-`, each for `revoked` and `expired`, at 1440 and 390 pixels.\n\n- ① The answer sits in the page's own card: pass.\n- ② Icon, title, reason, then the way out, in reading order: pass.\n- ③ One card, centred, as the page's other states: pass.\n- ④ The existing error state, unchanged: pass.\n- ⑤ The card fits its content at both widths: pass.\n- ⑥ No new type size, colour or frame: pass.\n\n## Acceptance notes\n\n- `AcceptInvitationPage.tsx` is also changed by the open #43716, at other lines. It and `main` both merge cleanly with this branch.\n\n## Verification\n\nRead first: the two effects in `AcceptInvitationPageBody` that name `providerReturn`.\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/app-shell/src/console/organizations/__tests__/acceptInvitationOneStep-34257.test.tsx` passes. By hand: invite an account, revoke the invitation, sign in as that account and open the invitation link with `?via=provider`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH85XDt2nxLUs2Xfq3s\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH85XDt2nxLUs2Xfq3s -->\n"
+}

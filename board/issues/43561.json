@@ -2,8 +2,8 @@
   "number": 43561,
   "kind": "issue",
   "title": "CLI: a command that calls process.exit() itself loses the end of a piped report, and a slow reader cuts off a successful one",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -15,7 +15,6 @@
     "bug",
     "domain:server",
     "finding",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -24,9 +23,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T00:02:56Z",
-  "updated_at": "2026-12-23T12:31:04Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T17:35:15Z",
+  "closed_at": "2026-12-23T15:46:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 4,
   "locked": false,

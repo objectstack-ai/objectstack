@@ -1,0 +1,36 @@
+{
+  "number": 44146,
+  "kind": "pull_request",
+  "title": "docs: record the HotCRM product overview film with one command",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T15:06:54Z",
+  "updated_at": "2026-12-23T16:25:03Z",
+  "closed_at": "2026-12-23T16:25:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T16:25:00Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44146",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoA6zi35ysc6VQVpiX9QZkJK)_\n\nFixes #44128\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感;团队多了一条命令,能从真实运行的 HotCRM 录出一段约 70 秒的英文产品总览视频(4K,带旁白和音乐)。\n- 产品演示视频以前要手工录,界面一改就过时;现在每次发版后可以重新录一遍。\n- 只有录视频的人会碰到:界面或文字和脚本对不上时,命令会停下并说出缺了哪个画面;不进任何产品包,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\nA new directory, `docs/screenshots/product-demo/`, with one command:\n\n```bash\nnode docs/screenshots/product-demo/render-product-demo.mjs --hotcrm ../hotcrm --out /tmp/film\n```\n\nIt boots a throwaway copy of a HotCRM checkout on a new database, staffs the demo organisation, walks the story as the demo sales manager (the approval is clicked and confirmed for real), photographs each screen at three times its size, speaks the narration offline, and composes `hotcrm-overview-en.mp4`. The film itself is not committed, and no `package.json` or lockfile changes.\n\nTwo things differ from the card's Scope, both from the maintainer's review of the first samples on 2026-12-23:\n\n- **English only for now** (「暂时只做英文版」). The storyboard keeps its text per language, so Chinese can be added as data.\n- **3840 x 2160 at 60 fps** instead of 1080p, because the 1080p sample did not look sharp.\n\nRead first: `render-product-demo.mjs` (what is downloaded, booted and cleaned up), `capture.mjs` (what must be on each screen), `README.md`.\n\n## Why\n\nA film recorded by hand goes stale with every UI change. This one is recorded again with one command, and it shows only screens that the run observed. It follows the honesty rule of `docs/screenshots/render-readme-demo.mjs`.\n\n## Tests\n\n- **Full run, fresh database:** the command recorded all ten screens, then wrote a 71.5 s film, 3840 x 2160, 60 fps, with sound at −15.2 LUFS integrated and −1.5 dB peak. Extracted frames were looked at, the first one included (it is not blank). That run was one commit-in-progress earlier than this head.\n- **What changed after that run:** a last encoding pass for file size, and clean-up on exit. The pass ran through `compose.py` at a reduced size, and with the same settings on the full 4K film (194 MB down to 91 MB). A full run at this head is under way; its result goes on the card with the report.\n- **Missing label:** a copy with one wrong label stopped with exit code 5 and `[en] screen \"overview\": the \"Revenue Trendline\" chart is not on /_console/apps/app.objectstack.hotcrm/dashboard/executive_dashboard`. No film was written, and the server and the work directory were gone afterwards.\n- **Stopped half way:** SIGTERM ends the run with exit code 130 and leaves no process and no work directory.\n- **Gates at this head:** ESLint with `--no-inline-config` on the directory, `check:doc-authoring`, `check:doc-anchors`, `check:scripts-symbol-anchors` and `check:empty-changeset` pass.\n- **Changeset gate:** the diff adds no changeset, and nothing in it is part of a published package, so the pull request carries `skip-changeset`.\n\n## Acceptance notes\n\n- The npm tarballs (speech model, voice, title font) are pinned by version and sha512. The Python packages are pinned by version in `requirements.txt`; what those packages pull in is not pinned. Licences are listed in the README.\n- `phonemizer` and `espeak-ng` are GPL-3.0. They run as tools in a local environment and are not distributed with this repository or the film.\n- The demo data shows \"Dev Admin\" as the submitter and names \"HubSpot\" in an account note. Both come from HotCRM's seed.\n- No automated check runs the recorder: a run needs a HotCRM checkout, a browser and several minutes.\n- Loudness is measured, but nobody has judged the voice and the score by ear in this pull request.\n\n## Verification\n\nTwo-minute check: run the command with a wrong label in `storyboard.json` (for example `\"trend\": \"Revenue Trendline\"`). It stops with exit code 5 and names the screen and the label, and writes no film.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; the lint config passes on the new directory with inline disables off.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. Nothing here publishes, so there is no changeset (`skip-changeset`); both declaration lines are filled in above.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, apart from the maintainer's summary and quotes.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibyrkbBbPy3shBSA2Mp)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibyrkbBbPy3shBSA2Mp\n"
+}

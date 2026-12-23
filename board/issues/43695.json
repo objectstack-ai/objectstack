@@ -1,0 +1,37 @@
+{
+  "number": 43695,
+  "kind": "issue",
+  "title": "Console: a modal action started from the navigation, the command palette, the account menu or a dashboard opens another package's page of the same name",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:ui",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T03:30:59Z",
+  "updated_at": "2026-12-23T16:41:56Z",
+  "closed_at": "2026-12-23T16:16:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 11,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43695",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzf4RJNY3FszGBKdJSZ\n\nFiling gate: ① (named landing: `ui/packages/core/src/actions/ActionRunner.ts` and `ui/packages/app-shell/src/console/ConsoleShell.tsx`; reach: the navigation case measured in a browser, the others read) · Source: fleet (left by the build of #43601, PR #43689)\nGrade: area:package · Bug · Impeded (the wrong page opens in the dialog, nothing is written) · people who use two installed apps that ship a page of one name → priority:p3\nIf-never-done: customer-visible — a menu entry that should open one app's page opens the other app's page of the same name\n\n## Problem\nPR #43689 makes a `type: 'modal'` action open the page of its own package when it is pressed on a list, a row, a selection, a record header or a page. Four places still read the page by its bare name:\n\n| Place | Why | Read or run |\n|:--|:--|:--|\n| Navigation action | `ActionRunner.executeModal` hands the target over without the action | run: in one of two apps it opens the other app's page |\n| Command palette, account menu | the same path | read |\n| Dashboard action | goes through `DashboardView.tsx` | read |\n| The label of a navigation entry that names a page (`useNavTargetLabel.ts`) | the entry carries no package | read |\n\n## Expected\nEach opens, or names, the page of the package that ships the action or the entry.\n\n## Where the fix goes\n`modalActionPackage.ts` (new in PR #43689) holds the rule. Either `executeModal` passes the action on, or `ConsoleShell` registers its own `modal` handler. `ActionRunner.ts` is held by #41478 and `DashboardView.tsx` by #42831, so this waits for them, or takes the `ConsoleShell` way.\n\n## Done when\n- Two packages each ship a page `X` and a navigation action that opens it: each opens its own, in both install orders.\n- The same for the palette, the account menu and a dashboard action.\n- With one package nothing changes, and no extra request is sent.\n\nBusiness reason: two installed apps must not show each other's screens.\nReader: the seat that claims the next `area:package` card, after PR #43689.\nRelated: #43601, PR #43689, #43302.\nDedupe: REST search, is:issue, open and closed, for `modal action page package bundle`, `useActionModal getItem page package`: #43601 only.\n\n**Dedupe words:** ActionRunner executeModal navigation action command palette modal page bare name package ConsoleShell"
+}

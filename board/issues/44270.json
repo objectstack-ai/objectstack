@@ -1,0 +1,36 @@
+{
+  "number": 44270,
+  "kind": "pull_request",
+  "title": "docs(changeset): the page create form note no longer says that tabs and wizards are unchanged",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xs",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T18:28:32Z",
+  "updated_at": "2026-12-23T19:18:07Z",
+  "closed_at": "2026-12-23T19:18:04Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T19:18:04Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44270",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi96MjnMCdQTLVjjSwcdse6ay)_\n\nPart of #43891\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: none\nChangeset-correction: .changeset/43805-page-create-form-clears.md — it says that a page's create forms laid out as tabs or as a wizard are unchanged; #44199 changed both, and the two notes go out in one release\n\n## 维护者速读\n\n- 用户能看到什么变化：没有。只改一条还没发布的更新说明。\n- 为什么做：#43805 的更新说明写着“分标签页、分步骤的表单不变”，而 #43891 已经改了这两种表单，同一次发布里两条说明会互相矛盾。\n- 出错会怎样：只影响更新说明的文字，可直接撤回。\n- 要你做什么：无\n\n## What changes\n\nOne clause in the pending changeset of #43805. \"…are unchanged, and so are forms laid out as tabs, as a wizard, or with child rows\" becomes \"…are unchanged, and so are forms with child rows\". The changeset of #43891 describes what tabs and wizards do now. No code, no test and no other file changes.\n\nL1 raised this as S1 on #44199 (8000824544).\n\n## Verification\n\n`check-empty-changeset --base origin/main` names the note as changed, and passes with the `Changeset-correction:` line above. Nothing else reads this file before the release.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran.\n- [x] 4. One issue, one branch, one pull request.\n- [x] 5. No new changeset: this corrects a pending one, declared above.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmQERgBEavmRq3AxFTV\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmQERgBEavmRq3AxFTV -->\n"
+}

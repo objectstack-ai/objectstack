@@ -1,0 +1,40 @@
+{
+  "number": 43894,
+  "kind": "pull_request",
+  "title": "fix(spec,rest,metadata-protocol,service-datasource,service-settings)!: five doors refuse a mistake they answered 200 to",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "protocol:data",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T09:14:49Z",
+  "updated_at": "2026-12-23T16:41:43Z",
+  "closed_at": "2026-12-23T16:41:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T16:41:41Z",
+  "comments": 10,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43894",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg8rbJb2BX7VUcfvPiucAvYr)_\n\nRefs #42847\n\nClause-②: yes (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no page under `skills/**` teaches the answers these five doors gave before\n\n## 维护者速读\n\n- **用户能看到什么变化**：五个接口以前收到写错的请求也答「成功」，实际没有照做，或答了另一个问题。现在会明确拒绝，并说出是哪一项、该怎么改。另外，切换同名规则或队列时的冲突提示，不再建议一个行不通的办法。\n- **为什么做**：19.1.0 发版测试收集到的小缺陷。例如分析查询的时区拼错会按 UTC 统计，数字看着正常其实不对。\n- **出错会怎样**：依赖旧行为的脚本会收到 400 或 422，改掉那一项即可。没有开关恢复旧行为。已经存下的数据照旧能读。\n- **要你做什么**：这是收窄接口，需要契约复审和维护者批准后合并。\n\n## What changes\n\nEach of these requests answered 200 and did something other than what it said.\n\n- `GET` and `POST /api/v1/security/explain`: a key the request does not have, and an empty `recordId`, answer `400 VALIDATION_FAILED`. They were dropped.\n- `PATCH /api/v1/datasources/:name`: another `name`, `origin` or `external.credentialsRef` than the datasource holds answers `400 DATASOURCE_ADMIN_ERROR` with `details.reason: 'not_editable'`. Sending back the stored value is still accepted. The message never repeats the reference.\n- Analytics queries and dataset selections: a `timezone` that is no IANA time zone answers `400 VALIDATION_FAILED`. It was read as UTC.\n- `PUT /api/settings/:namespace`: a blank string on a `select`, `radio` or `multiselect` setting answers `400 SETTINGS_VALIDATION` unless the setting offers a blank option. `null` clears, as before.\n- `PUT /api/v1/security/permission-sets/:name/adjustment`: a grant added on an object nothing defines answers `422 INVALID_METADATA`, as an ordinary permission-set save does, on a dry run too. A grant the stored adjustment already carries is kept.\n- The `409` for switching a queue, sharing rule or assignment rule that two packages declare said to address it by its package, which that door refuses. It now says to rename one of them, or to disable a package that declares it.\n\n## Measured\n\nEach line was reproduced on main `0a6e7948` before the change.\n\n## Tests\n\nNew cases sit beside each door's existing tests: `security-routes.test.ts`, `analytics-dataset-selection-door.test.ts`, `analytics.test.ts`, `datasource-refusal-reasons.test.ts`, `settings-routes.test.ts`, `permission-set-adjustment-door.http.pin.test.ts`, `catalog-activation-package-scoped.test.ts`. Two existing tests pinned the old answer and now pin the new one: `ai.manifest.test.ts` (a blank provider was stored) and `datasource-credentials-ref-own-reference.test.ts`. A third, `memory-analytics-date-range-timezone.test.ts`, parsed an unknown zone through the query schema and expected UTC; it now hands that query over unparsed, and still pins that the service falls back and does not throw.\n\n## Acceptance notes\n\n- The callers of `/security/explain` in this repository (console, client SDK) send only the five keys, and leave `recordId` out when it is empty.\n- `dropped-refinements.baseline.json` gains `timezone`: the published JSON schema cannot carry the time zone check, so only the server and the Zod schema hold it.\n- `permissions/explain.mdx` says what the explain door refuses now.\n- The card's import line (`includeColumns` naming a column the table lacks) moves to the next pull request, because another card holds that file now.\n\n## Verification\n\nOn main `429374e3` plus this change:\n\n- `service-settings`: 1,789 passed. `service-datasource`: 1,398 passed, 1 skipped. The security, analytics and datasource files of `rest`: 704 passed, 22 skipped. The analytics files of `spec`: 160 passed. The activation and adjustment files of `runtime`: 201 passed. The permission-extension file of `objectql`: 10 passed.\n- `tsc` on the seven packages touched and `eslint` on the changed files: clean.\n- 87 repository checks derived for these paths: all pass, except `check-empty-changeset --correction-only`, which does not apply.\n\nThen moved onto `8c58197b` to pick up #43775, which edits `ai.manifest.test.ts` too. CI does not run the Test Core shards on a draft, so these ran here on that base:\n\n- Whole packages: `rest` 10,670 passed, `runtime` 19,555, `metadata-protocol` 25,081, `metadata-core` 1,283, `service-analytics` 6,606, `service-settings` 1,791, `client` 880.\n- Parts: `spec` (data, api, security, shared, ui) 18,558; the protocol files of `objectql` 1,411; the explain and adjustment files of `plugin-security` 941; the datasource, settings and security files of `cli` 231; the analytics files of `driver-memory` 253; the 58 `dogfood` files that call these doors 676.\n- The `driver-memory` case above was the one failure found here. CI then found one more on `6f4f7c55`: the header of `dropped-refinements.baseline.json` still counted 1,301 sites for a body of 1,305. That file is edited by hand by design and has no generator. The count is corrected, and the `scripts` tests of `spec` pass: 1,685 passed, 1 skipped.\n\nThe other packages did not run here. MySQL and PostgreSQL were not run: no line here depends on the database.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZjH6j2yuPU8YbZNpG\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CZjH6j2yuPU8YbZNpG -->\n"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 44144,
+  "kind": "pull_request",
+  "title": "fix(components): a dialog that starts with a record header opens with no tip over its title",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T14:54:16Z",
+  "updated_at": "2026-12-23T17:10:13Z",
+  "closed_at": "2026-12-23T17:10:11Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T17:10:11Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44144",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9A2JMq8PTAUKYS6uxUqz92x)_\nFixes #43962\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在记录页点按钮打开一个弹窗页面时，标题上不再盖着「复制记录编号」的提示；按一次 Esc 就能关掉弹窗，以前要按两次。\n- 为什么做：弹窗一打开就有一块提示挡住标题，第一次按 Esc 又像没反应。\n- 出错会怎样：只影响记录标题旁几个小按钮的提示何时出现，不影响数据；可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nA dialog focuses its first control when it opens. In a page that starts with a record header that is the copy-id button, and its tip opened on that focus.\n\n`RecordTitleChip.tsx`: the four tips of the record's title (copy-id button, the two forms of the star, the object label's note) now stay closed when the focus comes from outside the dialog they stand in. That is the dialog's own first focus. A person's Tab moves the focus from one control of the dialog to the next, so it still opens the tip, and so does the pointer.\n\nThe cure is here and not in the dialogs, because the focus itself is right: it starts inside the dialog, and a form whose first control is a field still puts it there. It covers every overlay without touching one.\n\n## Tests\n\n- New `record-title-chip.dialogFocus-43962.test.tsx`, 15 cases. Without the change 7 fail. The other 8 are controls (Tab opens the tip in a dialog and on a page, a field that comes first takes the focus) and the alert dialog and bottom drawer, which never showed the fault.\n- The 107 test files of `components`, `plugin-detail` and `app-shell` that name the title chip, the page header or the copy button: 1,616 tests pass.\n- `type-check` of `@object-ui/components` (sources and tests) exits 0; eslint reports no error on the changed files.\n\n<details><summary>Gates run locally</summary>\n\n38 of the 40 derived commands were run on this change before its rebase onto the current main; 37 exit 0. After the rebase two changeset gates, the ADR-0087 registration, eslint and the chip's 3 test files (23 tests) were run again and pass.\n\n- `check-empty-changeset --correction-only` answers that it does not apply: it is for a pull request that corrects an existing changeset, and this one does not.\n- NOT MEASURED, left to CI: `check:type-check-debt` and `vitest run scripts/` under `ui/`.\n\n</details>\n\n## Screenshots\n\nShowcase app, light theme, English, with a temporary action, page and buttons that are not part of this pull request. Files are in the project folder `/mnt/project-files/card-43962/shots/`:\n\n| Dialog just opened | Window | Before | After |\n|---|---|---|---|\n| By an action on the record | 1280 by 800 | `desktop-Handover_guide-before.png` | `desktop-Handover_guide-after.png` |\n| By an action on the record | 390 by 844 | `phone-Handover_guide-before.png` | `phone-Handover_guide-after.png` |\n| Dialog component on the page | 1280 by 800 | `desktop-Open_dialog-before.png` | `desktop-Open_dialog-after.png` |\n| The same, opened with Enter | 1280 by 800 | `desktop-keyboard-Open_dialog-before.png` | `desktop-keyboard-Open_dialog-after.png` |\n| Sheet component on the page | 1280 by 800 | `desktop-Open_sheet-before.png` | `desktop-Open_sheet-after.png` |\n\nRead from the running page, the same in all five rows:\n\n| | Before | After |\n|---|---|---|\n| Focus when the dialog opens | copy-id button | copy-id button |\n| Tip when the dialog opens | \"Copy record ID\" | none |\n| Dialogs left after one Escape | 1 | 0 |\n| Tip after Tab and back with Shift and Tab | \"Copy record ID\" | \"Copy record ID\" |\n\nInterface quality: nothing is drawn, moved or resized; one tip no longer appears. All six lines hold as before.\n\n## Acceptance notes\n\n- In a dialog that does not hold the focus inside it, a person who tabs from the page straight onto the copy-id button does not see its tip, because that focus comes from outside too. The next Tab back to it does show it.\n- The bottom drawer (the `drawer` component) never takes the focus when it opens, so Tab walks the page behind it. That is the same before and after this change, was measured here and is card #44072; it is not cured here.\n\n## Verification\n\nOn a record page with an action that opens a page with a header, press the action. Expect no tip over the title. Press Escape once: the dialog closes. Open it again, press Tab, then Shift and Tab: the tip \"Copy record ID\" shows.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmPZtggq21n9zi2nP9S)_\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPZtggq21n9zi2nP9S -->\n"
+}

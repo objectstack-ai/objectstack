@@ -1,0 +1,31 @@
+{
+  "number": 44244,
+  "kind": "issue",
+  "title": "driver-turso: a short write transaction on the remote arm, not opened to callers yet",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T17:44:37Z",
+  "updated_at": "2026-12-23T19:18:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44244",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQ9wxcGhsJQGURK7nb\n\nFiling gate: ③ · Source: topic #32500. The maintainer (hotlong) chose 「批准，立卡开工」 on the decision card 「批准按这份设计开工并立卡？」 on 2026-12-23T17:37Z, for the design document 「设计：托管环境的业务单据事务（Turso）」 and its ten-task list.\nType: Feature · area:cloud\n\n## Problem\nOn a hosted environment a master-detail save that fails halfway leaves half a document, and an action that must change an order, stock and a ledger together cannot. The remote arm of `@objectstack/driver-turso` has no transaction at all.\n\n## Expected\nThe remote arm can run a short write transaction. Nothing is opened to callers in this card.\n\n- One `client.transaction('write')` per unit. Every statement issued inside it goes through it, including the driver's own reads, key pre-reads and autonumber counters. The prototype showed what a leak does: a counter left outside waits for its own transaction until it times out.\n- The driver's member roster says for each member: runs in the unit, or is refused in it. DDL is refused.\n- The autonumber table exists before the unit begins, so a rollback cannot take it away under a warm cache.\n- Hard cap 5 s from the moment the lock is held, a warning above 1 s. Waiting for the lock is not counted.\n- After an error, the cap, or an expiry on the server, the handle is dead and every later statement on it is refused locally. `@libsql/client` 0.18 reports the abort once and then runs later statements on their own, so the driver must hold this itself.\n- An unknown COMMIT outcome is reported as unknown, never as rolled back.\n- `transactionsUnsupported` keeps its value. The new declaration is off.\n\n## Acceptance\n- A test per roster member; a test that counts statements outside the unit and finds none.\n- Against a local libSQL server: header, lines, stock and roll-up all vanish when the last step fails; 20 buyers of 8 units end with 8 orders and stock 0; a unit killed by the server cannot write afterwards; a dropped COMMIT reply reads \"unknown\".\n- Sign-in, cascade delete, recycle-bin restore, publish and `POST /batch` behave as today.\n\n## Files\n`packages/drivers/driver-turso/src/remote-transport.ts` (`sendStatement`, `sendBatch`), `packages/drivers/driver-turso/src/turso-driver.ts`. Prototype: maintainer's design document; the scripts are with this seat.\n\nBlocked-by: #44239\n\nDedupe: #32481 (the question, now answered), #18063 and #18116 (closed; the Knex routes).\nReader: the entry-point card of this topic, filed when this one lands."
+}

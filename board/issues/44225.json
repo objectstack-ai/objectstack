@@ -1,0 +1,33 @@
+{
+  "number": 44225,
+  "kind": "issue",
+  "title": "i18n: a package written in a third language is compared with the deployment's source language, so its readers get the author's text instead of the English translation",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:spec",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T17:16:52Z",
+  "updated_at": "2026-12-23T19:23:01Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44225",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt\n\nFiling gate: ① product defect · Source: fleet · L1's note N1 on PR #44205 (8001745333)\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:spec · Type: Bug\nIf-never-done: customer-visible, rarely — in a deployment that runs a package written in another language than the deployment's own, a reader gets the author's language although an English translation is there.\nWho benefits: people who use an installed package that was written in a third language, such as a Japanese package in a Chinese deployment.\nReader: the seat that takes `area:ux` for translated text.\nDedupe: searched `package source locale fallback deployment` (open and closed). #43800 and #43803 are the neighbours; neither covers this.\n\n## What happens\n`itemTranslateOptions` in `packages/spec/src/system/item-translate-options.ts` asks for the package's own language only to tell whether the package declares one. When it does, `deploymentTranslateOptions` compares the reader with the DEPLOYMENT's source language. So in a `zh-CN` deployment, a package written in Japanese that declares `ja` and ships only an English bundle gives a `zh-CN` reader the Japanese text, not the English. With #44205 a `zh-TW` reader gets the same. Read in the code, not yet run.\n\n## Done when\n- The source language compared is the one the item's own package declares (`getPackageSourceLocale(owner)`), and the deployment's only when the package names none.\n- The console's flow labels follow the same rule: `GET /i18n/locales` answers one `sourceLocale` for all flows today.\n- A test with a package in a third language, for a reader of the deployment's language and for a regional reader.\n"
+}

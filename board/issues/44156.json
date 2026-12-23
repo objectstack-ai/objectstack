@@ -1,0 +1,32 @@
+{
+  "number": 44156,
+  "kind": "issue",
+  "title": "An action's by-name read and the list disagree on a row of no package beside a disabled package's row, so the bare save cannot follow either",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T15:14:28Z",
+  "updated_at": "2026-12-23T16:18:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44156",
+  "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ② QA finding with a named location · Source: contract review 7995238671 (S3) and its delta 7997769175 on PR #44117 (#42953), and the card thread's measurement on that branch · Parent: objectstack-ai/cloud#5023\nDedupe: searched open issues for `action keyed address disabled package row of no package`: none. #43855 is the customization pair; #42953 closes the same state for other types.\nIf-never-done: wrong-data — a bare save of an `action` can rewrite a row the list hides, or a refusal there would block a row the read serves; which one depends on hydration order.\n\n## Reach\nreach: measured by the #42953 card thread on its branch (real engine and registry, not committed); code read at PR #44117 head `cf60e754`.\n- State: `action` with a row of no package and D's row (D disabled) at object `task`, and E (enabled) holding the name at `invoice` (a row, or shipping it in code with no row). The body names `task`.\n- The publish-mode save naming no package writes the row of no package in both hydration orders. The list leaves that row out in both. The by-name read serves it when it was hydrated before D's, and withholds it otherwise.\n- `packages/metadata-protocol/src/protocol-save.ts`: `disabledSaveAddressRefusal` is handed the name's address (candidates across objects), not `packagelessActionKeyedAddress`; `packagelessRowWithheldHolder` (`protocol-withheld-row-holder.ts`) judges at the action's key.\n\n## What\nFirst make the read and the list agree for this state (by the key's holders, ruling 6893582352: a disabled package is not a holder), then have the save follow them at the key. A refusal of a save that succeeds today is `Clause-②: no (narrowing)`.\n\n## Done when\nFor both hydration orders and both forms of E (row, code), the read, the list and the bare save agree, pinned in `packages/objectql/src/disabled-package-draft-write-doors.test.ts`."
+}

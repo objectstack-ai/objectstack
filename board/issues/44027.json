@@ -1,0 +1,37 @@
+{
+  "number": 44027,
+  "kind": "pull_request",
+  "title": "fix(studio): a refused publish no longer shows a \"Saved\" toast beside the refusal",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T12:17:59Z",
+  "updated_at": "2026-12-23T14:49:41Z",
+  "closed_at": "2026-12-23T14:49:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T14:49:39Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44027",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg8jzcK6gRhBCYD9Y5KFrqQR)_\n\nPart of #43060. One caller is left: the on/off switch of a flow in Studio (`AutomationsPillar.tsx`, `toggleEnabled`). Other claims hold that file, so this change does not touch it, and the card stays open for it.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在 Studio 里保存或新建时，如果发布被拒，只显示被拒的原因，不再同时弹出「已保存」。发布成功时，每条提示只出现一次，写「已发布」。\n- 为什么做：保存分两步，先存草稿再发布；草稿带回的提示抢在发布结果之前弹出，和「没有保存」互相矛盾。\n- 出错会怎样：最坏是一条建议性提示没显示或多显示一次；保存、发布和数据都不受影响，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nA save that goes live at once writes a draft, then publishes it. The draft's answer can carry advisory findings, and they were toasted as \"Saved\" before the publish answered. #42941 fixed this for Setup and the metadata item page. This change covers the callers that go through `publishSavedItem`.\n\n`publishSavedItem` alone cannot fix it: every caller writes the draft, which raises the toast, before it calls `publishSavedItem`. So the hold has to open before the draft write.\n\n- **Studio's Save** (`studioSaveBar.tsx`). One press can write several items. The coordinator now runs each buffer's save inside a new `withAdvisoriesHeldPerItem`, and `publishSavedItem` settles its own item: dropped on a refusal, told as \"Published\" when it lands. This covers the object and its extension (`DataPillar`), the sharing defaults (`PackageOwdOverviewPanel`), hooks (`objectHooksBuffer`), actions (`pairObjectActions`), permission sets (`PermissionMatrixEditor`) and the flow editor's Save (`AutomationsPillar.doSave`). The hooks, actions and flow editor files needed no edit.\n- **The save sent again from a confirm** does not go through the coordinator, so its three sites open the same hold: the destructive-change confirms in `DataPillar.tsx` and `PermissionMatrixEditor.tsx`, and the prerequisite confirm in `PackageOwdOverviewPanel.tsx`.\n- **Creates of one item** use the existing `withHeldSaveAdvisories`: the new-app step (`newAppDoor.ts`), the console's create-app page (`ConsoleCreateAppPage.tsx`), and Studio's new object and new flow (`MetadataListCreateDialog.tsx`).\n- An item that was drafted and never published keeps its \"Saved\" toast, told when the save ends.\n- The `HeldAdvisories` note in `saveAdvisoryToast.ts` names every kind of caller.\n\nNo caller is exempt: each one writes a draft first.\n\n## Tests\n\n- New cases for every group above: refused shows no advisory toast, landed tells each finding once as \"Published\". They sit in the existing suites, with one shared helper (`__tests__/draftAdvisory-43060.ts`).\n- Ablation: with the seven call-site files put back to `main`, all 17 new caller cases fail. The new-app case fails with `Saved — the authoring check raised 1 advisory finding(s)`, which reproduces the card on current `main`.\n- 114 suites that touch the changed modules: 886 tests passed. `ui/scripts`: 5270 passed, 2 skipped. After that run two suites gained warm-up imports only, and those two were run again: 11 passed. Lines in `studioSaveBar.tsx` and its suite were then moved, with no change of behaviour, so this merges cleanly beside #44007; that suite was run again: passed.\n- `tsc` for `@object-ui/app-shell`, sources and tests: exit 0. ESLint on the changed files: 0 errors.\n\n## Verification\n\nOn `examples/app-showcase` with the Console dev server: a permission set in a writable package, tick Create, Save. Studio does not offer a record scope this environment cannot enforce, so the draft request was rewritten in flight (`\"readScope\":\"own\"` to `\"unit\"`).\n\n- The wire: draft `PUT` 200 with one `hierarchy-scope-capability-required` finding, publish `POST` 422, draft `DELETE` 200.\n- Before: two toasts, \"Not saved: Visit rep\" and \"Saved — the authoring check raised 1 advisory finding\".\n- After: only \"Not saved: Visit rep\".\n\n## Acceptance notes\n\n- That rule is the only finding a draft write carries today, and it is about permission sets. So on a real server only the permission-set save reaches this defect. The other callers are proven against a client whose draft answer carries a finding.\n- When the forced save of a permission set is refused, its confirm dialog stays open over the refusal. `main` does the same; not changed here.\n- The comment on `mode` in `data-objectstack/src/metadata-client.ts` still says a draft save raises no findings. That is no longer true; the file is outside this card's surface.\n\n## Screenshots\n\nLight theme, English, deviceScaleFactor 2 on desktop. The relay cannot upload images, so they are in the project files:\n\nPublish refused:\n\n- `/mnt/project-files/card-43060/before-desktop.png` and `after-desktop.png`: 1440 wide.\n- `/mnt/project-files/card-43060/before-phone.png` and `after-phone.png`: 390 wide.\n\nPublish landed, with this change:\n\n- `/mnt/project-files/card-43060/published-desktop.png`: 1440 wide.\n- `/mnt/project-files/card-43060/published-phone.png`: 390 wide.\n\nBoth show the finding once, as \"Published — the authoring check raised 1 advisory finding\", beside the usual \"Saved, live now: Visit rep\". This server refuses the only scope that raises a finding on a draft, so an example finding was added in flight to the draft save's answer, over an otherwise normal save: draft `PUT` 200, publish `POST` 200.\n\nNothing new is drawn. The change removes a toast that contradicted the refusal.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran. ESLint ran on the changed files; the full `pnpm lint` is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [ ] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (See the local runs above.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CasLK35DRYBp9rG3ec\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CasLK35DRYBp9rG3ec -->\n"
+}

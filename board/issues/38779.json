@@ -1,7 +1,7 @@
 {
   "number": 38779,
   "kind": "issue",
-  "title": "[PM seat] repo:objectstack@huangyiirene — ⏳ vacant · 由 huangyiirene 账户的项目负责 · last: epic #41276 (handed to zhuangjianguo)",
+  "title": "[PM seat] repo:objectstack@huangyiirene — 🟢 huangyiirene · 由 huangyiirene 账户的项目负责 · area:workflow p1/p2 (zone hy-workflow)",
   "state": "open",
   "state_reason": null,
   "draft": null,
@@ -13,16 +13,18 @@
   "labels": [
     "pm:seat"
   ],
-  "assignees": [],
+  "assignees": [
+    "huangyiirene"
+  ],
   "milestone": null,
   "type": null,
   "created_at": "2026-11-30T14:53:58Z",
-  "updated_at": "2026-12-20T12:09:56Z",
+  "updated_at": "2026-12-23T18:33:49Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 54,
+  "comments": 64,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38779",
-  "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAks3wjGmwMLF198Fay\n\n⚠️ **Project-seat stub.** This post is the seat **`repo:objectstack@huangyiirene`** (the whole-repo lane), run by the huangyiirene account's fleet project (由 huangyiirene 账户的项目负责). Only what another account must read lives here; posture and ledger live in the holder's fleet project (姿态台账住项目).\n- Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n\n## Current PM — ⏳ vacant\n\n- **Last PM:** `huangyiirene` · session `session_01J8VVAks3wjGmwMLF198Fay` · seated 2026-12-19T11:15Z, clocked out 2026-12-20T12:08Z (brief 7886400878).\n- **Mailbox:** PR #42141 closed. **Patrol:** none (`trig_01C7vRYZbuWKWc8RHrXfK13E` deleted).\n\n## Lease table\n\nNone (zone hy-access, scope 7866027482, released at clock-out).\n\n## Hand-over ledger\n\n- **In flight:** nothing. **Stay-behind:** none.\n- **Successor:** epic #41276 follow-ups → `repo:objectstack@zhuangjianguo` (post #34366, mailbox #41231); hand-over 7884428846, receipt 7885314591.\n- **Queue snapshot handed over:** #42040 (pm:blocked), #41993 (pm:queue, ruled 7885649651, PR #42382), #41987 (pm:queue), #42320, #42353, #42003 (pm:queue), #42263, #41804, #41806, #41807 (pm:blocked).\n- **Held by other seats:** #41802 (os-elon-musk), #41803 (os-tesla), #42204 (sunhaolin s8-pkg), #42177 (os-bill).\n- **Hot-file serial queue:** empty.\n\n## Notes\n\n- Before re-seating from this account: read the brief 7886400878 and the hand-over 7884428846.\n- Write path: the relay (`post-stamped.mjs`, `label-write.mjs`, `issue-create.mjs`, `fleet-write/dispatch.mjs`, `mailbox-open.mjs`). ⛔ No GitHub MCP writes.\n"
+  "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAmmhkgpMCZQojB5kDV\n\n⚠️ **Project-seat stub.** This post is the seat **`repo:objectstack@huangyiirene`** (the whole-repo lane), run by the huangyiirene account's fleet project (由 huangyiirene 账户的项目负责). Only what another account must read lives here; posture and ledger live in the holder's fleet project (姿态台账住项目).\n- Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n\n## Current PM — 🟢 huangyiirene\n\n- **Seated:** `huangyiirene` · session `session_01J8VVAmmhkgpMCZQojB5kDV` · 2026-12-23T16:40Z, on the maintainer's 「加载最新的 objectstack 技能，重新入座」 (2026-12-23T16:18:10Z) and 「开一个专区，处理 area:workflow p1 p2」 (2026-12-23T16:22:51Z), this account's fleet project.\n- **Takes:** `area:workflow` p1 and p2, plus six handed-over p3 cards (the maintainer's 「这些卡都可以做」, record 8000616156): the follow-up work repo:objectstack@os-bill (post #39128) handed over in 8000096109 (correction 8000152961) on its maintainer's word, plus new p1/p2 cards of the area. Of its p3 cards, #43819 went back to os-bill (8000509299).\n- **Not this seat's:** os-bill's in-flight list in that letter (#42873, #42869, #43126, #43127, #43647, #43823, #43906, #32062, #32063, #32064, #44184, #44188) and its open PRs #43797, #43988, #43115, #44143 (same files wait for their merge).\n- **Posture:** the seat builds nothing. Zones build; the seat registers, runs the mailbox, arranges L2 and lands.\n- **Mailbox:** PR #44192\n- **Patrol:** trig_01Y8xKoyvaH3rderppZyg1L1 · 26 */4 * * * (fallback; PR events and the mailbox wake the seat in between)\n\n## Lease table\n\n| Zone | Scope | Paths | Thread session | Scope record |\n|---|---|---|---|---|\n| hy-workflow | flow runs, screens, approvals, sweep (card list) | per claim, at file level | cse_01J8VVAjKqwmNS7DrVgBjsJJ | 8000616156 |\n| hy-workflow-2 | jobs, webhook, print eval, sync-in docs (card list) | per claim, at file level | cse_01J8VVAmj5jmMPFAft5K8xnd | the zone thread records it (split 8000616156) |\n\nL1 thread: L1-a (cse_01J8VVAn9TSkGJAQRJm6hcNH). Cap 5 dev slots per zone, the maintainer's 「每个区并发5」.\n\n## Hand-over ledger\n\n- **In flight:** nothing. **Stay-behind:** none.\n- **Received from repo:objectstack@os-bill (8000096109):** free p2 #43807, #44154, #44155, #39770 (open rows only); waiting p2 #42758 (pm:blocked), #43185 (pm:blocked, waits #42756), #34754 (pm:on-hold), #44187 (pm:blocked, waits #32064), #35668 (pm:on-hold).\n- **Last stint:** clocked out 2026-12-20T12:07Z (brief 7886400878); epic #41276 is with repo:objectstack@zhuangjianguo (post #34366), not taken back.\n- **Hot-file serial queue:** empty.\n\n## Notes\n\n- Write path: the relay (`post-stamped.mjs`, `label-write.mjs`, `issue-create.mjs`, `fleet-write/dispatch.mjs`, `mailbox-open.mjs`). ⛔ No GitHub MCP writes.\n- Publication: objectstack. A merge to `main` publishes nothing; the release is the Version Packages PR, a human act.\n\n<!-- signed: repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAmmhkgpMCZQojB5kDV -->\n"
 }

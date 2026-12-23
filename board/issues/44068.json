@@ -1,0 +1,37 @@
+{
+  "number": 44068,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): a deleted object or picklist extension rolls back into the package its version records",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T12:55:59Z",
+  "updated_at": "2026-12-23T18:30:33Z",
+  "closed_at": "2026-12-23T18:30:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T18:30:30Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44068",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBFfkK6RocCg6Lo3nMdHaG4f)_\n\nFixes #43919\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：给应用的对象加了字段、或给选项列表加了选项之后误删，现在可以恢复到以前保存的版本，恢复后立即生效，不用重启。\n- 为什么做：以前怎么操作都恢复不了，系统一边说要写明软件包，一边又说不能写，管理员只能手工重做一遍。\n- 出错会怎样：最坏是恢复到了不该恢复的软件包，但只会放回那个版本自己记录的软件包；可以直接撤回。\n- 要您做什么：无。\n\n## What changes\n\nA deleted `object_extension` or `picklist_extension` can be rolled back (`POST /api/v1/meta/TYPE/NAME/rollback`). The request names no package; the extension goes back into the package its version records, and the field or the picklist value is served at once and after a restart.\n\nWhile that package cannot take it, the rollback is refused, names the package and the remedy, and writes nothing. No new error code.\n\n| Rollback | Before | After |\n|---|---|---|\n| Deleted, no package named | `400` (\"save it into the writable package\") | restored into the recorded package |\n| The package is not installed, or read-only | `400`, the same sentence | `422 WRITABLE_PACKAGE_REQUIRED` |\n| The package is disabled | `400`, the same | `409 RESOURCE_CONFLICT`; works once it is enabled |\n| The package dropped its dependency on the app | `400`, \"names none\" | `400` with the real reason |\n| Two packages held the name, both deleted | `400` | each version into its own package only |\n| Two packages hold the name now | `409` | `409` |\n| One holder left, the other package's version | `404` | `404` |\n| The version records no package | `400` | `400` |\n| The request names `package` | `400` | `400` |\n\nMeasured in process on both kernels, for both types.\n\n## Why\n\nPR #43895 restores a deleted item into its recorded package only after the body also passes a restore into no package. An extension is always a package's item, so it can never pass that step, and for these types the step protects nothing. For them the recorded package is now the one place the version is restored into.\n\n`Clause-②` is `yes`, unlike PR #43895: a request that was always refused is now accepted. What the ruling on #40349 and #39698 refuse stays refused.\n\nTwo older cases pinned the defect (\"with no holder left … 400\") and now pin the restore: `meta-object-extension-item.test.ts` and `meta-picklist-extension-item.test.ts`.\n\n## Verification\n\nAt b88a6a005e; the head adds one word in the changeset.\n\n- New `meta-rollback-deleted-extension-43919.integration.test.ts`: 36 passed. Against a build without the change, 28 fail and 8 pass; the 8 are the unchanged answers. 8 new unit cases.\n- `packages/metadata-protocol`, whole suite: 25,103 passed. `packages/objectql`, 29 related files: 547 passed.\n- `packages/runtime`, 19 related files: 654 passed, 2 failed. Both are the `doc` cases of the #43600 test, which are red on `main` too (#43975).\n- Type checks and eslint: exit 0. 74 derived gates: 70 exit 0. `check-empty-changeset --correction-only` does not apply. `check:dual-build-cjs-loads`, `check:type-check-debt` and `check:changeset-gate-self-tests` as one command were not measured; CI runs them.\n\nNot measured: the rollback over HTTP, the dogfood suites, PostgreSQL and MySQL.\n\n## Acceptance notes\n\n- `position_extension` and `permission_extension` are not changed. Only Setup writes them (ADR-0168 D3.2), and a rollback of them is refused, live or deleted. The sentence of that refusal tells the reader to save into the pair, which a general save refuses too. Not filed.\n- PR #43943 edits another function of `protocol-package-commits.ts`. Whoever lands second merges `main`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhuNRZRpXzNdc87inw\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw -->"
+}

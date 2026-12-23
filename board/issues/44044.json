@@ -1,0 +1,39 @@
+{
+  "number": 44044,
+  "kind": "pull_request",
+  "title": "fix(driver-turso)!: a Turso datasource keeps its schemaMode, so a listed id reaches its own row",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T12:32:27Z",
+  "updated_at": "2026-12-23T17:42:19Z",
+  "closed_at": "2026-12-23T17:42:17Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T17:42:17Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44044",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nFixes #43794\n\nClause-②: yes (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no key, value or schema an author writes changes; the datasource's `schemaMode` was always accepted, and the docs already say ObjectStack runs no schema change on an external one\n\n## 维护者速读\n\n- 用户会看到什么变化：用本地 Turso 文件接外部表时，很大的整数编号现在按原样列出；按列表给的编号修改或删除，只动那一行。声明为外部的 Turso 数据源不再允许建表、改表、删表，这类调用返回 403。\n- 为什么改：驱动丢掉了数据源的「外部」声明，把它当成自己管理的库，大编号被四舍五入成相邻的编号，删除会删掉隔壁那一行，还显示成功。\n- 出问题会怎样：如果有程序在声明为外部的 Turso 库上调用建表，会从成功变成 403。没有声明或声明为自己管理的数据源不变。撤回这个改动就恢复原样，没有数据或表结构改动。\n- 需要你做什么：这是收紧行为，合并前需要批准。\n\n## What changes\n\n`TursoDriver` now keeps the `schemaMode` its datasource declares, in local, embedded-replica and remote mode.\n\n- `toKnexConfig` passes it to the `SqlDriver` base in all three of its arms, and `TursoDriverConfig` declares it. That alone makes a local or replica file read an integer past 2^53 as its own digits and turns on the base's schema gate.\n- Remote mode overrides the schema doors, so `initObjects`, `syncSchema`, `syncSchemasBatch` and `dropTable` now ask the same gate (`assertSchemaMutable`) before any statement. As in the base, the declared field types are registered first, so a refused object's columns are still read by their types.\n- The type pin between the shared config builder and the driver no longer excludes `schemaMode`, so the key cannot be dropped from the type again unnoticed. A comment in `turso-driver-config.ts` that explained the exclusion is gone. The builder still hands on the raw string a stored row holds, on purpose, so the pin on the value's type leaves that one key out.\n\n## Why\n\nMeasured on main `46a5cbcb` with `schemaMode: 'external'` over a local file whose `bigint` keys are ...992 and ...993:\n\n| | Before | After |\n|---|---|---|\n| list, row ...993 | `id: 9007199254740992` | `id: \"9007199254740993\"` |\n| delete by the listed id | true, removes row ...992 | true, removes row ...993 |\n| `initObjects`, local and remote | creates the table | `403 EXTERNAL_SCHEMA_MODE_VIOLATION` |\n\n`service-datasource` already passed `schemaMode`, trusting the base to honour it. The base never saw it.\n\n## Verification\n\n- `turso-43794-schema-mode.test.ts` (new, 18 tests), the same cases in each of the three modes: list, update and delete by a listed id with the stored rows compared after, `SqlDriver` over the same file as the reference, the four schema doors on `external` and `validate-only`, and `managed` or no `schemaMode` as the control.\n- **Ablation** through `ablation-replace.mjs`, each restored and compared by blob hash: the file arm without `schemaMode`, 8 fail; the remote gate off, 3 fail; the registration before it off, 1 fails.\n- Whole `driver-turso` suite: 2761 passed, 36 skipped.\n- `tsc --noEmit` in `driver-turso`, `service-datasource` and `runtime`, and `eslint` on the changed files: clean. In the CLI, the type check passes and the changed test file passes (74 tests). It now loads the Turso driver at module top, as `check:test-source-alias` asks of an edited file.\n\nThe locally run gates are in the `os-dev-report` comment on the issue.\n\n## Acceptance notes\n\n- The engine skips objects that have an `external` binding before it reaches the schema doors. A booted app meets the refusal only for an object without one on an external Turso datasource, which `SqlDriver` refuses too. I read that path; I did not drive it through a booted app.\n- The replica cases run on the replica's own file with a stand-in for the sync client. Nothing was synced from a real Turso server.\n- An external local or replica file now answers an integer past 2^53 as text, where it answered a rounded number. Smaller integers are still numbers.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (No schema touched.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; `eslint` is clean on the changed files, the full lint is CI's.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [ ] 8. Title, body and comments are in English. (English, except the four-line maintainer summary the fleet asks for.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (The full build and lint are left to CI.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH9mLPMqhpi4apxBZtc\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH9mLPMqhpi4apxBZtc -->"
+}

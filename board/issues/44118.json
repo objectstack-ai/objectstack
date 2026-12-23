@@ -1,0 +1,33 @@
+{
+  "number": 44118,
+  "kind": "pull_request",
+  "title": "docs(skills): data and UI skills match the transfer, direct-grant, cascade and record-mode rules",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T13:38:04Z",
+  "updated_at": "2026-12-23T16:27:41Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44118",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #42755\nFixes #42920\nFixes #43656\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 改了什么：给 AI 和开发者看的数据技能有两处写错、两处漏写，这里改正；一道评测题会把正确答案判错，也改了；架构决策 ADR-0058、ADR-0066 各补一条带日期的说明，记录已经裁定并上线的行为。\n- 为什么做：产品行为在前几个 PR 里已经变了，按旧文字写出来的权限配置会多写条件，或者授权时被拒绝。\n- 出错会怎样：只影响说明文字和一道评测题，不影响产品行为。撤回即可还原。\n- 要你做什么：批准这个 PR（技能和架构决策文件需要维护者批准）。\n\n## What changes\n\n| Where | Was | Now |\n|---|---|---|\n| `objectstack-data` `rules/security.md`, row-level security | a Modify All holder needs a matching `using` to hand on a row they did not create | a row they own can be handed on, whoever created it, with no `using` match and no `allowTransfer`; a row only a share or the queue gives them still needs `allowTransfer` (#42719) |\n| same file, assigning a set | `valid_from` / `valid_until` are optional | a direct grant needs a future `valid_until` and a `reason`, except in a seed or a new account's starting set (#42880) |\n| `rules/relationships.md`, Change Owner | `os validate` and lint refuse a cascade that can never run | `os validate`, `os build`, `os lint` and a Studio or MCP save refuse it, judged within the package and its dependencies; `os explain` has the rule ids (#42895) |\n| `objectstack-ui` `rules/dashboards.md` | an object save that leaves a record-currency total ungrouped is refused | an object extension save too (#43103) |\n| `validating-metadata.mdx` §6 and one v19 upgrade entry | the extension refusal covers \"a field it adds\" | it also covers a field the package's own object declares and its extension declares again |\n| ADR-0058 D4, ADR-0066 step 3 | call the Modify All transfer an open question | one dated note each, with pointers in the three amended bullets; the old text stays |\n\nThe ruling the ADR notes cite is 7879726543 on #40217, 「都按你的推荐」 (sunhaolin, 2026-12-20).\n\n**Eval case 36.** The three forbidden `extend: 'sys_user'` spellings go, and `defineObjectExtension(` now satisfies the group that asked for a lookup, so an answer that takes only the code route passes. What a wrong answer writes, `badge_number__c`, is forbidden in code only, so an answer may still name it in prose. Graded with the repository's own grader: the lookup answer and the code-route answer pass; three wrong answers fail (the item saved from the pair, the code form with `__c` after a correct refusal, and the code form with `__c` offered as the right route).\n\n## What was cut to pay for it\n\nNo token ceiling moves: security.md 5844 of 5844, relationships.md 4346 of 4346, dashboards.md 6273 of 6273.\n\n| Cut | Still said by |\n|---|---|\n| \"may `POST /api/v1/data/sys_user_permission_set`\" is now \"may grant\" | the first sentence of the same section names the table |\n| \"so transferring away a row they did not create needs a matching `using`\" | false for an owned row; for the others, \"Their other updates still get the stand-in\" |\n| \"to a parent in the stack\" is now \"to a parent\" | the scope is said once, before the three shapes |\n\nThe rest is wording (\"plain\", \"on insert\", \"silently\", \"too\").\n\n## Acceptance notes\n\n- `skills/objectstack-automation/SKILL.md` teaches a flow that grants a permission set as its user, and does not say that the grant needs `valid_until` and `reason`. Outside these cards; reported to the owning seat.\n- Not written, for lack of room: a conflict stored before the save does not block that save, and turning Change Owner off on a parent is refused while a stored child cascades to it. Both are in `os explain` and `content/docs/api/data-api.mdx`.\n\n## Verification\n\nRead first: `skills/objectstack-data/rules/security.md`, the sentence that starts \"Rows they own get none\", against `content/docs/permissions/rls.mdx`.\n\n- Spec `src/migrations` tests and the scenario runner's `test/skill-evals`: pass. `check:skill-examples`: pass.\n- `dispatch-gates --commands` derives 121 commands. Those run here exit 0, except `check-empty-changeset --correction-only`, which answers that it does not apply.\n- NOT MEASURED here, left to CI: `check:query-options-erasure` (timed out), the self-tests of `check-adr-0087-registration` (timed out) and `check-plugin-teardown-shape` (shallow clone), `check:changeset-gate-self-tests`, `check:dts-closure`, `check:dual-build-cjs-loads`, `check:lean-entry-closure`, `check:sourcemap-no-sources-content`, the `release-rehearsal-clone` and `snapshot-next` self-tests, and the CLI test `migrate-meta-engine-guidance.test.ts`.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic (one sentence of an upgrade note changes).\n- [x] 2. Every name I added uses the casing for its kind (none added).\n- [ ] 3. No formatter ran; `pnpm lint` is left to CI.\n- [ ] 4. Three cards in one pull request: one approver and the same skill files, as the claims say.\n- [x] 5. A changeset is included, and both declaration lines are filled in here and in it.\n- [x] 6. `packages/spec` touched: no committed generated artifact changes (its checks pass).\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH7rzef2W4S2yuyUTNV\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH7rzef2W4S2yuyUTNV -->\n"
+}

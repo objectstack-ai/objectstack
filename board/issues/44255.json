@@ -1,0 +1,33 @@
+{
+  "number": 44255,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): a package may save its own item under a name a stack of another namespace uses",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T18:02:45Z",
+  "updated_at": "2026-12-23T18:17:29Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44255",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBFfkK6RocCg6Lo3nMdHaG4f)_\n\nFixes #44079\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：管理员在自己的包里新建流程、页面、操作等项目时，不会再因为另一个命名空间的整套应用自己用了同名项目而被拒绝。\n- 为什么做：命名空间不同本来就允许同名，这里少读了整套应用声明的命名空间，误当成要改别人的项目。\n- 出错会怎样：两边各有一个同名项目后，读取或删除时如果不说明是哪个包，会提示冲突并列出两个包，和普通包之间的做法一致。可以直接撤回。\n- 要您做什么：无。\n\n## What changes\n\nA stack of several packages can hold items at its own top level. They register under the stack's id, which has no package record, so the seal read that holder as one with no namespace and refused every other package the name.\n\n- `protocol-own-package-item.ts`: the seal takes a holder's namespace from its package record and, for an id with no record, from what the stack declares. A record always wins.\n- `registry.ts`, `registry-bare-names.ts`: one small public reader, `residualOwnerNamespaceOf(id)`, over the namespace PR #43861 records. It is optional for the protocol, so an older engine answers as before.\n- `permission` keeps today's answer, as the install does. So do `email_template`, `dashboard` and `report`, which the seal never judges.\n\n**Refused now, accepted before.** Once both items are served, the name has two holders. A read that names no package answers `409` and lists both; it used to give the stack's item. A delete that names no package is refused; for `skill`, `page` and `dataset` it used to remove the other package's row. Both are the answers given beside an ordinary package. For a name that both already held, this can only be met where the row was saved before the stack shipped the name.\n\n## Why\n\nMeasured on a real kernel, with and without an environment id, for `skill`, `agent`, `flow`, `action`, `page`, `webhook`, `mapping` and `dataset`:\n\n| Case | Before | After |\n|---|---|---|\n| Another namespace saves a name the stack holds | `403 NOT_OVERRIDABLE` | saved, each item in its own package, also after a restart |\n| A row saved before the stack shipped the name, after a restart | the stack's item is served in its place | both are served |\n| A writer of the stack's namespace, or with none; a stack with none; the stack's customization package; a dependent, for types that can be customized; a permission set | refused | refused |\n\n## Verification\n\n- New integration test: 126 cases; with the fix off 48 fail. New unit test: 6 cases; with the fix off 2 fail.\n- Whole suites of metadata-protocol (25101) and objectql (15947); related files of runtime (5478), plugin-security (896), service-automation (164) and rest (157); 7 dogfood files (99). No failures.\n- Type checks, eslint on the changed files and 75 of 81 derived gates exit 0. `check-empty-changeset --correction-only` does not apply. Not measured locally, left to CI: `check:dual-build-cjs-loads`, `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:type-check-debt`.\n- Not measured: the REST door itself; the tests call the protocol.\n\n## Notes for the review\n\n- `email_template` and `dashboard`: beside a stack's own item, a save or a delete that names no package still reaches another package's row. Unchanged here.\n- `registry.ts` was at its line ceiling; two docblocks were shortened to make room.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhuNRZRpXzNdc87inw\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw -->"
+}

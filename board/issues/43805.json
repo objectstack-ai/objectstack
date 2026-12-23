@@ -2,8 +2,8 @@
   "number": 43805,
   "kind": "issue",
   "title": "A create form placed on a page is cleared after it saves, and links to the new record",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,21 @@
     "area:ux",
     "domain:ui",
     "enhancement",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-23T07:06:59Z",
-  "updated_at": "2026-12-23T07:27:53Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T15:48:49Z",
+  "closed_at": "2026-12-23T15:46:04Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43805",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `ui/packages/plugin-form/src/ObjectForm.tsx` (`resetOnSubmit` is true only for `submitBehavior.kind === 'continue'` or `resetOnSuccess`); reach: measured by hand in the running console) · Source: maintainer, in the seat's direct chat on 2026-12-23, after the design and the mockups were discussed: 「都按建议，立卡」\nGrade (proposed): area:ux · Feature → priority:p2\nIf-never-done: wrong-data: a second click stores the same record again\nRelated: none covers this.\n\n_Measured on 2026-12-22 and 2026-12-23, local build of `main` 69ac64eb76, Chinese interface. The code was read on `origin/main` b9259687ad._\n\n## What happens\n\n- A page with a create form (\"快速报修\", quick repair request). Fill in the subject and press Create. A toast says it was created.\n- The form keeps all its values and the button stays enabled. A second click creates a second, identical record. Measured.\n- The toast has no link, so the user cannot open what they just made.\n\n## Expected\n\nAfter a save the form is empty again with its default values, and a line in the form says \"已创建「…」 查看\" (\"Created … View\") with a link to the record.\n\n## Direction\n\nRuled 2026-12-23 on the mockup: After the save: https://raw.githubusercontent.com/objectstack-ai/objectstack/275300b5701e7224985f687b152a73a84efd0646/design-20261223/form-after-submit.jpg.\n- Only a create form that sits in a page and has neither `submitBehavior` nor `resetOnSuccess` declared. A declared one keeps its meaning, `resetOnSuccess: false` included.\n- Dialogs, drawers, edit forms and public forms are unchanged.\n- The line stays until the user starts the next entry. A user who may not read the record gets the line without the link.\n- A failed save keeps every value.\n\n## Re-check\n\nSubmit twice in a row by double click and by a second click after the save: one record. The link opens it. Refuse a save with a validation: the values stay. A form with `submitBehavior` of each kind behaves as before.\n\nSize: S.\nBusiness reason: quick entry on a home page is the first thing small teams build, and it now makes duplicates.\nReader: the seat that takes area:ux cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `page create form not cleared after submit duplicate record`: 158 hits, first five titles read, none covers this.\n\n**Dedupe words:** page form not cleared after create, duplicate submit object-form, resetOnSuccess default, created toast link"

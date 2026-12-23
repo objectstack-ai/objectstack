@@ -1,0 +1,31 @@
+{
+  "number": 44154,
+  "kind": "issue",
+  "title": "Let an action start a declared job, and show its progress and result to the person who started it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "pm:on-hold",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T15:13:27Z",
+  "updated_at": "2026-12-23T17:42:19Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44154",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\n\nFiling gate: ③ · Source: maintainer (Tesla, 2026-12-23T15:06Z, verbatim: 「平台缺少的能力，通过车队技能给平台l立 issue」)\nGrade: area:workflow · Feature · Suggested-grade: priority:p2 (triage sets the grade and domain; filed by the seat for the HotERP thread, which wrote the draft)\n\n**What is missing.** Work that needs more than an action's 30 s belongs in a `job`. A job runs on `cron`, `interval` or `once` only. `IJobService.trigger(name, data)` exists in code, and metadata has no way to reach it: no action type, no REST route, no flow node. The person who pressed a button also has nothing that shows running, finished or failed.\n\n**Who needs it.** Someone who wants the answer now: \"calculate requirements\", \"recalculate cost\", \"generate this month's statements\". HotERP needs it in stage 5 at the latest (requirements planning over 30,000 items), and in stage 3 for costing.\n\n**If never done.** An app writes a request row and lets an interval job look for it every minute, then builds its own status screen.\n\n**Wanted.** (1) An action that starts a job of its own package with its params, under the action's `requiredPermissions`. (2) One running instance per job and organization, the second press told so. (3) Progress and result readable by the starter, with a notice when it ends. (4) A clear refusal when `OS_AUTOMATION_SCHEDULED_WORK_ENABLED` is off, or a decision that a manual start does not depend on it.\n\n**Acts on it.** An area:workflow seat, design first.\n\nDedupe: searched issues, closed included, for \"job trigger button\", \"run job on demand\", \"action starts a job\", \"job manual run\". #27356 (closed) mentions run-now for scheduled flows, not jobs. #32406 (closed) fixed how a manual `trigger()` is recorded."
+}

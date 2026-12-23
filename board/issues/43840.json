@@ -1,0 +1,38 @@
+{
+  "number": 43840,
+  "kind": "pull_request",
+  "title": "ci(fleet-write): deploy the recording service from main, and run its self-test in CI",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "ci/cd",
+    "dependencies",
+    "documentation",
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T07:42:27Z",
+  "updated_at": "2026-12-23T15:46:05Z",
+  "closed_at": "2026-12-23T15:46:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T15:46:03Z",
+  "comments": 15,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43840",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DW6yk2431jPXGYy6vNmSAoz)_\n\nRefs #43325\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感：给车队的记录服务加上部署流程，它仍然只记录写入请求，不替任何人写。\n- 属于“让写入不再等测试机”这项工作的第一步：上线后先记几天，再和现有通道核对有没有漏收、重复或迟到。\n- 出错时最坏是部署失败、记录中断，不影响任何写入；在 App 设置页关掉 webhook 即可停用。\n- 请先建好只允许主分支使用的环境并填好三个值，再合并，合并后会自动部署一次；合并也表示你同意把这个部署流程列入“改动必须由你批准”的清单。\n\n## What changes\n\n- **`.github/workflows/fleet-write-service-deploy.yml` (new).** Deploys the recording service by hand, and on a change on `main` to any file its bundle holds; a self-test case pins that. A second task, `compare`, reads the records and puts the comparison's report into the run's summary. No `pull_request` trigger; any ref but `main` is refused.\n- **`cloudflare.mjs` (new)** does the work: build, create the database on the first run, apply the table, upload the Worker together with its webhook secret, then check that the live service answers with this checkout's source. A missing setting is named and nothing is sent. No setting is printed.\n- **The self-test runs in CI:** a `check:pm-fleet-write-service` script and one step in `lint.yml`. PR #43747 left this owed.\n- **`check-governed-merges.mjs`:** one row, and the self-test lines that list the rows.\n- **`README.md`:** where each setting goes, and the deploy and compare steps.\n\nNo App key, no write to GitHub. The `compare` job has `actions: read`, for the relay's run list; everything else is `contents: read`.\n\n## Before the merge\n\nIn this repository's settings, an environment `fleet-write-service` **limited to the branch `main`**, holding the secrets `CLOUDFLARE_API_TOKEN` and `OS_FLEET_WEBHOOK_SECRET` and the variable `CLOUDFLARE_ACCOUNT_ID` (the existing cloud account, chosen by the maintainer on 2026-12-23; the token is a new one, made for this service). Merged without them, the first run is red and names what is missing; nothing else is affected.\n\n## Tests\n\nHead `b0ce10a7`.\n\n- `pnpm check:pm-fleet-write-service`: 67 cases pass across 9 batteries, 15 of them new: the order of the deploy, a first and a later run, the wait for the live answer, a missing setting, and no setting in any printed line.\n- wrangler 4.173.1, the pinned version, run for real by `cloudflare.mjs` against a local stand-in for Cloudflare's API: database created, table applied, Worker uploaded with the D1 binding and the secret, address read back, records read by a query. Nothing was sent to Cloudflare itself.\n- Derived checks (`dispatch-gates.mjs --commands`, 71), run on the first version of this change before it was put on today's `main`: 63 exit 0. At this head the self-test, `check:pm-governed-merges` (1069 assertions), `check:workflow-status-functions`, `check:workflow-step-name-quoting`, `check-workflow-context-availability.mjs` and `check-self-test-wired.mjs` pass. The other 8 are NOT MEASURED here and CI owns them: four need built packages; `check:type-check-debt`, `check:pm-dispatch-gates` and `check-self-test-workflow-commands.mjs` ran out of time on this box; `check:fetch-history` has one failing case because this container's git refuses the `file` transport.\n\n## Acceptance notes\n\n- **One row is added to `WORKFLOW_TIER_H_FILES`, and that needs the maintainer's yes.** `check-governed-merges.mjs` calls a row a ruling-sized edit. With it, every later edit to the deploy workflow is Tier H by path, as `docs-deploy.yml` already is; without it such an edit could be read as Tier S. If it is not wanted, the row comes out and nothing else changes (claim amendment 7983522367).\n- **The `compare` task goes beyond \"deploy\".** A seat container cannot reach Cloudflare, so the comparison has no other way to run. Its job gets the Cloudflare token for one reading step.\n- Each task has its own concurrency group, so starting a comparison cannot drop a deploy that is waiting.\n- The trigger's one-level patterns (`scripts/*.mjs`, `scripts/pm/*.mjs`) are wider than the bundle's 65 files. An exact list would turn this check red on an unrelated pull request that adds an import. The price is some deploys that change nothing.\n- Re-running an old deploy uploads that run's older commit; the workflow's comment says to start a new one instead. A later change to a column of the table needs its own migration.\n- The records name target repositories, so the `compare` job never uploads them as an artifact.\n- `npx` fetches wrangler at an exact version; its own dependencies are not locked. `docs-deploy.yml` does the same with its tool.\n\n## Verification\n\nRead first, by risk:\n\n1. `.github/workflows/fleet-write-service-deploy.yml`: triggers, permissions, which step gets which setting.\n2. `scripts/pm/fleet-write-service/cloudflare.mjs`: what is sent, and that no value is printed.\n\nTwo-minute check: `pnpm check:pm-fleet-write-service`. Expect `67 cases pass across 9 batteries`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4czDXBLzpvmvdcsK3gs\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czDXBLzpvmvdcsK3gs -->"
+}

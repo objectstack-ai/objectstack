@@ -14,18 +14,20 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-yushun"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T12:10:58Z",
-  "updated_at": "2026-12-23T13:23:34Z",
+  "updated_at": "2026-12-23T17:06:36Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44011",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `ui/packages/app-shell/src/views/setup/positions/AddPermissionSetDialog.tsx`, the `onAdd` of the single-permission dialog; reach: walked by hand in the running console) · Source: the console check of phase 2 for the last acceptance line of #41807, made for the maintainer on 2026-12-23\nGrade (proposed): area:ux · Bug → priority:p2\nIf-never-done: customer-visible — on a new system an administrator who adds one permission to a position is asked a developer's question, and the answer decides where the grant lives and with which package it is switched off or deleted\nRelated: #41800 (closed: the dialog); #41276 (the topic; the design's scenario S11); #41807\n\n_Measured on 2026-12-23 at main 11090b801d: examples/app-showcase as code, CRM installed as a package at 4.0.0 and upgraded with local fixtures to 4.1.0 and 4.2.0, new SQLite database, Chinese interface. Access was read back with each person's own session._\n\n## What happens\n\n- New system, nobody has created a position or permission set in Setup yet. 岗位 → 销售经理 → 能做什么 → 添加权限 → 商机, 查看, 全组织 → 添加.\n- A second dialog opens over the first: 「这个销售经理 · 补充权限放进哪个软件包？」. It lists 「CRM (minimal example) (custom)」, 「ObjectStack Showcase (custom)」 and 「新建软件包…」. 组织定制 is not in the list, and 继续 is off until one is picked.\n- With the first entry picked, the set `position_crm_sales_manager_extra` is stored in `com.example.crm.custom`. Picking the Showcase entry would tie a CRM position's grant to the Showcase pair.\n- Cause, read in the code: the dialog uses `com.objectstack.organization-customization` only when that package is already listed and writable, and otherwise calls `ask(…)`. The new-position and new-permission-set dialogs beside it call `organizationCustomizationLanding(…)`, which creates the package when it is missing. So the question appears only until the first position or set of one's own exists.\n\n## Expected\n\nNo question. The supplemental set goes to 组织定制 (`com.objectstack.organization-customization`) also when that package does not exist yet, as the design says for S11 and as the two sibling dialogs do. A set that already exists stays in its package.\n\n## Direction\n\nUse `organizationCustomizationLanding` here too and show its `read-only` and `refused` answers in the dialog as `PositionFormDialog.tsx` does. Remove the package question from this path. Add a test on a system without the package.\n\n## Re-check\n\n`git grep -n \"await ask({ typeLabel: setLabel })\" origin/main -- ui/packages/app-shell/src/views/setup/positions` still finds the call.\n\nSize: S.\nBusiness reason: the ruling for this topic is that an administrator changes access in place and never works by package.\nReader: the seat that takes area:ux cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `supplemental permission package`: 6 hits, first titles read, none covers this.\n\n**Dedupe words:** single permission, 补充权限, usePackageCreateAsk, organizationCustomizationLanding, S11"

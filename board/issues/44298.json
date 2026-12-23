@@ -1,0 +1,32 @@
+{
+  "number": 44298,
+  "kind": "pull_request",
+  "title": "fix(studio): object and picklist extensions offer no New that cannot be saved",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T19:16:45Z",
+  "updated_at": "2026-12-23T19:17:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44298",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D5w8NE3v39Z7DnXEE8PMQM4)_\n\nFixes #43585\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n在应用搭建里打开「对象扩展」或「共享选项集扩展」列表，不再有点了也存不下来的「新建」，改为一句话说明去哪里做，并带链接直达对象或选项列表；保存被拒且问题不在表单上时，提示会逐条说出是哪几项。\n这两种扩展的新建表单从来不问要扩展哪一个，所以每次保存都失败，提示又只有一个数字。\n只改界面，已有扩展照常打开、保存、删除；出问题可以直接撤回。\n无\n\n## What changes\n\n- `extensionDoor.tsx` (new) holds the two types made on another item's page. Where New would be offered, their list now says where one is made and links to the objects or picklists of the same package, of the base when a `.custom` package is open, and across every package when the open one has nothing to extend. Behind the customization wall it says who can instead.\n- Their create address opens the list. It is their registered `CreatePage`, so every route is covered. In Studio's area a read-only base no longer creates its `.custom` package on the way.\n- `validationSummary.ts` (new): a save refused for several problems still says how many, then names each problem no field shows, one to a line. The item page and the embedded item editor use it. With every problem drawn on a field, the text is as before.\n- Four new texts in English and Chinese.\n\nDoors checked in the running app: the header and empty-state New of the list, `/new` on a base, its pair and the cross-package leg, and the two old Setup addresses. By the code, the directory tiles, the Studio menu, the overview and the palette open the list and offer no create. Position and permission set adjustments had no New in Studio already, and are unchanged.\n\nThe card names \"Customize\" on a read-only object. No button with that name is on an object's page today: the page is edited directly, and \"Add field\" is its first control. The sentence uses that name.\n\nFirst files to read: `extensionDoor.tsx`, then `writesHere` in `ResourceListPage.tsx`, then `validationSummary.ts`.\n\n## Tests\n\n- New `StudioMetadataArea.extensionDoor-43585.test.tsx`, through the area's real routes: both types with rows (base and pair) and empty, the link arriving, the create address on three legs with no pair asked for, the wall, and a control type that keeps New and its form.\n- New cases in the refusal suites of the item page and the embedded editor: two problems off the form are both named, one drawn and one not, and all drawn.\n- `StudioMetadataArea.setupWritten-42003.test.tsx`: its control said `object_extension` offers New; the control is now `object`.\n- At bd68eb624c: app-shell and i18n type-check exit 0; 37 files, 342 tests passed in the area, list, refusal, embedded editor and language pack suites. Before the merge of `main`: 262 files, 4303 tests passed, every test file that names these types or shares a changed function.\n- Running app, read back from the server: \"Add field\" on `showcase_task` stored `region__c` in the pair's object extension, and \"Add option\" on `showcase_lead_source` stored `webinar__c` in the pair's picklist extension, before and after the change.\n\n## Screenshots\n\nChinese, light, showcase app, under `/mnt/project-files/seat-39410-12-22/em-build3/43585/`. Each at 1440 and 390, `before-` and `after-`:\n\n- `object-empty`, `picklist-empty`: the list with no row.\n- `object-rows`, `picklist-rows`: the list with a row.\n- `object-new`, `picklist-new`: the `/new` address. Before: the form with only a name, after a refused save. After: the list.\n- `summary`: a save with two problems whose fields are not on the form. Before: a count. After: both named.\n- `summary-drawn`: two problems, both drawn on their fields: the same before and after.\n\nQuality lines: 1 to 6 pass. The sentence stands in the empty state or in a bordered note above the table, at 14 and 12 px, and wraps at 390.\n\n## Acceptance notes\n\n- On a type the page also checks in the browser, a problem off the form is named both in the red box and in the banner under it, as a single such problem already is.\n- Problem lines name the raw key (`extend`) where the type gives the field no label.\n- An extension's own page in a `.custom` package still wears the \"Can be added\" badge. That is true through the pages the list points to.\n- `ResourceEditPage.tsx` also gains one state and one prop on the error box, so that the names are not folded behind \"More\".\n\n## Verification\n\nTwo-minute check: in Studio open the showcase package, then Advanced, Object Extension. Expect no New, one sentence, and \"View objects\" opening the package's objects. Add `/new` to the address: the same list.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cwitgLAG3ZRiFKB7za)_\n"
+}

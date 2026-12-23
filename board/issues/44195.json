@@ -1,0 +1,37 @@
+{
+  "number": 44195,
+  "kind": "pull_request",
+  "title": "fix(app-shell): a menu entry added in another language raises no false \"matches nothing\" warning",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T16:30:38Z",
+  "updated_at": "2026-12-23T18:39:39Z",
+  "closed_at": "2026-12-23T18:39:37Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T18:39:36Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44195",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D5w8NE3v39Z7DnXEE8PMQM4)_\n\nFixes #43966\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n搭建者在设计模式里用中文给英文应用加菜单项或分组，保存后不再弹出“翻译找不到对象”的警告；以前每次都弹。\n名称一直保存正确，只是警告是假的，会让人以为没保存好；这次只去掉假的那条。\n真正多余的菜单翻译照样提醒；菜单没保存成功时只显示失败原因，不再说“已发布”。出问题可以直接撤回。\n无\n\n## What changes\n\nA menu save publishes the menu's translation first and the menu after it (#36504; the order stays). For an added entry the server answers the first publish with `translation-target-unknown`, about a key the second publish makes true a moment later, and the console showed it.\n\n- `withHeldSaveAdvisories` takes an optional `step`: the item is published before the save is over. Both doors' findings then wait for the end of the save. The findings the landed save made untrue are dropped, the others are told once.\n- `writeAppMenu` uses it. A finding is dropped only when its rule is `translation-target-unknown` and its `path` ends in `.apps.APP.navigation.ID` for an entry of the menu this save publishes, at any depth. The match is on `path`, the contract's machine field, never on prose.\n- When the menu is refused, the held findings are dropped and the refusal alone is shown. This is the existing rule of the hold. Before, \"Published\" could stand beside \"not saved\".\n- A save that holds only names writes no menu; nothing is held there.\n\n`withExpectedAdvisory` is untouched: it drops one finding by rule alone, which cannot tell an added key from a real orphan.\n\n## Tests\n\n`designModeMenuSave-43966.test.ts` (new) runs the save against a fake server that judges keys as the gate does: one entry, several at once with a nested one, through one door and both, a real orphan beside an added entry (told, alone and once), a refused menu, and a names-only save as a control. Two cases were added to `saveAdvisoryToast.test.ts`.\n\n<details><summary>Readings</summary>\n\n- Hold taken out of `writeAppMenu`: 5 failed, 2 passed (the rule-id pin and the control). With it: 7 passed.\n- At 232efd48: the new file, `saveAdvisoryToast`, `designModeMenuSave-36363` and `designModeMenuCreate-36364`: 4 files, 120 tests passed. One commit earlier, with the other menu suites: 9 files, 233 tests passed; only the new test file's types changed since.\n- `@object-ui/app-shell` type-check exit 0; ESLint on the changed files: 0 errors.\n- Browser, showcase app (source language English), a real admin in design mode, Chinese interface. The server answers the translation's publish with the finding before and after the change; the toast is gone after it. The draft door raised none.\n\n</details>\n\n## Screenshots\n\nLight theme, Chinese, under `/mnt/project-files/seat-39410-12-22/em-build3/43966/`. Phones do not offer design mode, so the 390 images are the same page narrowed right after the save.\n\n| State | 1440 | 390 |\n|---|---|---|\n| Before: group added in Chinese, false warning | `before-1440.png` | `before-390.png` |\n| After: no warning, the name in Chinese in the menu | `after-1440.png` | `after-390.png`, `after-menu-390.png` |\n| After: a real orphan beside an added group, still warned, alone | `orphan-1440.png` | `orphan-390.png` |\n| After: the menu's publish refused (the refusal is simulated in the browser), only the refusal shown | `refused-1440.png` | not offered on a phone |\n\nQuality lines, all images read: ① to ⑤ pass or do not apply, no layout changes. ⑥ the diff adds no text size, colour or title. No new interface text.\n\n## Acceptance notes\n\n- After a refused menu save the translation is already published. Saving again writes the same entries. If the builder cancels instead, the name stays in the translation item and is warned about on the next menu save, as before.\n- A new object or report that joins the app menu (`newObjectJoinsAppMenu.ts`) writes no translation, so it never raised this warning.\n- The server sends no user sentence for this rule, so a real orphan is still told in the English developer text. Not changed here.\n- NOT MEASURED locally, left to CI (time budget): the ADR-0087 self-test, `check:changeset-gate-self-tests`, the comment-mask corpus, `check:query-options-erasure`, `check:type-check-debt`, the `ui` script tests except `one-authority-per-exported-name`.\n\n## Verification\n\nRead first: `writeAppMenu` in `designModeMenuSave.ts`, then `release` in `saveAdvisoryToast.ts`; the risk is the `resolves` match.\n\nTwo-minute check: in Chinese, open an app whose source language is English, enter design mode, add a group with a Chinese name, save. Expect no warning and the name in the menu.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cwitgLAG3ZRiFKB7za)_\n"
+}

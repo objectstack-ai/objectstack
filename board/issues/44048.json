@@ -1,0 +1,36 @@
+{
+  "number": 44048,
+  "kind": "pull_request",
+  "title": "fix(console): the actions of an app can be reached on a phone in Setup, Applications",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T12:36:25Z",
+  "updated_at": "2026-12-23T14:49:59Z",
+  "closed_at": "2026-12-23T14:49:57Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T14:49:57Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44048",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9A2JMq8PTAUKYS6uxUqz92x)_\nFixes #43883\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在手机上打开「设置 → 应用」，每个应用的五个按钮（打开、编辑、停用、设为默认、删除）现在排在名称下面一行，都能点到；以前它们画在屏幕右边之外，也滑不过去。\n- 为什么做：手机上完全无法管理应用；某个应用的说明特别长时，电脑上也会这样。\n- 出错会怎样：只影响这一页的排版，不影响数据；可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nThe app list was a grid with no column limit, so its one column grew to the longest description and took the five actions of every card past the right edge, where nothing scrolls to them.\n\n- The column is limited to the page (`grid-cols-1`), at every width.\n- Below 640 px a card draws its actions on a second line, 44 px each, the touch height the other phone pages use. The card's checkbox and the bulk Enable and Disable buttons get the same tap area.\n- From 640 px up the actions stay beside the name at the size they had.\n\n## Tests\n\n- New `AppManagementPage.phoneWidth-43883.test.tsx`, 6 cases, on the real page with a default app, a disabled app and one with a long name and description. Without the change all 6 fail. jsdom has no layout, so the cases pin the classes; the geometry is the browser reading below.\n- All 8 test files of the page: 82 tests pass. `type-check` of `@object-ui/console` exits 0, eslint reports no error on the changed files.\n\n<details><summary>Gates run locally</summary>\n\n37 of the 39 derived commands were run and 36 exit 0. `check:query-options-erasure` was read at `c68d8be0`; the other 36 on the same change before its rebase onto `86fe3b84`. After the rebase two changeset gates, the ADR-0087 registration and the page's 8 test files were run again and pass.\n\n- `check-empty-changeset --correction-only` answers that it does not apply: it is for a pull request that corrects an existing changeset, and this one does not.\n- NOT MEASURED, left to CI: `check:type-check-debt` and `vitest run scripts/` under `ui/`.\n\n</details>\n\n## Screenshots\n\nShowcase app, light theme, English, with two extra apps: one disabled, one with a 70-character name and a 340-character description. Files are in the project folder `/mnt/project-files/card-43883/shots/`:\n\n| Apps in the list | Window | Before | After |\n|---|---|---|---|\n| Ordinary descriptions, one app disabled | 390 by 844 | `390-before-usual.png` | `390-after-usual.png` |\n| The same, and the long one | 390 by 844 | `390-before.png` | `390-after.png` |\n| Ordinary descriptions, one app disabled | 1280 by 800 | `1280-before-usual.png` | `1280-after-usual.png` (the same bytes) |\n| The same, and the long one | 1280 by 800 | `1280-before.png` | `1280-after.png` |\n\nRead from the running page at 390 px, ordinary descriptions:\n\n| | Before | After |\n|---|---|---|\n| Card, left to right edge | 16 to 617 | 16 to 374 |\n| The five actions, left to right edge | 384 to 600 | 121 to 357 |\n| Size of an action | 40 by 40 | 44 by 44 |\n\nAfter the change all five actions of all six apps are inside the window at 320, 390, 640 and 1280 px, the long one included.\n\nInterface quality, read off the after shots: ① each app is a card; ② its actions are in that card; ③ the list is card blocks; ④ Active, Inactive and Default are badges; ⑤ no large empty area at 1280 px; ⑥ no text size or colour changed, one page title. All six hold.\n\n## Acceptance notes\n\n- At 1280 px the page changes in one case only: a description long enough to push the actions out there too. It is now cut with an ellipsis, as the page always meant it to be.\n- Other pages of Setup at 390 px: 28 were opened (settings, access, audit, packages, connectors, public forms and others) and no control was cut off. The organization's Members and Invitations pages and AI approvals were not opened, and lists that are empty in the demo data show nothing to judge.\n- The search results page has the same unlimited grid in code. It has no buttons beside the text and is not in Setup, so it is left out.\n\n## Verification\n\nOpen Setup, Applications in a 390 px wide window. Expect the five buttons under each app's name, inside the screen; tap each. At 1280 px expect them beside the name, as before.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmPZtggq21n9zi2nP9S)_\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPZtggq21n9zi2nP9S -->\n"
+}

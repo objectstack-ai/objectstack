@@ -1,0 +1,38 @@
+{
+  "number": 44137,
+  "kind": "pull_request",
+  "title": "test(dogfood): an install keeps accepting a grant the target already holds on an object gone since",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/m",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T14:43:14Z",
+  "updated_at": "2026-12-23T18:45:25Z",
+  "closed_at": "2026-12-23T18:45:22Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T18:45:22Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44137",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBFfkK6RocCg6Lo3nMdHaG4f)_\n\nFixes #43814\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：没有，行为不变。\n- 为什么做：把「组织定制」包装进另一个环境时，如果对方同名权限集原来就对某个对象授过权，即使那个应用已经卸载，这份授权也照收。以前只是读代码得知，现在实测过，并记进架构记录。\n- 出错会怎样：只有测试、注释和一段记录，不影响运行，可以直接撤回。\n- 要您做什么：里面有架构记录（ADR-0146）的一段补充说明，需要您合并。保留现状是座位的决定，不是您的裁定，记录里写明了这一点；如果您不同意，请直接说。\n\n## What changes\n- A dogfood test runs the card's sequence through `POST /api/v1/marketplace/install-local` on a booted server and pins the answers.\n- The headers of `marketplace-install-local-organization-check.ts` and of its test no longer say that every other grant on a missing object is refused. They name the save door's rule for a grant that the published set of the same name already holds. Comments only.\n- ADR-0146 gains an add-only note under merge question 19, and its line in the amendment list.\n\nNo behaviour changes. No changeset: the built `index.js`, `index.cjs` and both `.d.ts` files of `@objectstack/cloud-connection` are byte-identical before and after, and only the source maps' line offsets move. So this pull request takes `skip-changeset`.\n\n## Why\nThe ADR's note of 2026-12-23 said this case was read in the rule and not run through the install, and left open whether it should be accepted. The seat's answer on the card (comment 7989867356) keeps today's behaviour: the install answers as a save of the same set does, and an administrator of the target put the grant there. That is the seat's answer, not a ruling of the maintainer, and the note says so.\n\n## Verification\nMeasured on a booted CRM example with the install door mounted:\n\n| Step | Answer |\n|---|---|\n| The target's package holds a published set granting read on an app's object; the app is uninstalled | the object is gone, the set kept its grant |\n| A file whose set of that name grants read and edit on that object is installed | `200`, the set has the grant the file gives |\n| A set the target does not hold, granting on the same object | `422 INVALID_METADATA`, listed with the object, nothing written |\n| The held set with a grant on a second missing object | `422`, listing the second object only |\n| The save door asked the same questions directly | the same answers |\n| A holder reads or edits while the object is absent | `404 OBJECT_NOT_FOUND` |\n| The app is installed again | the holder reads and edits; create and delete stay refused; a user without the set is refused |\n\n- Tests at `1b91f98f3f`: the new file 8 of 8; with its neighbour 20 of 20; two suites of cloud-connection 52; two suites of metadata-protocol 44.\n- Proof that the pin can fail: with the held-grant line of `unknownGrantObjectSaveRefusal` taken out and metadata-protocol rebuilt, 5 of the 8 fail. Restored and rebuilt, 8 pass.\n- Gates: both `tsc` runs of cloud-connection, `tsc` of dogfood, eslint on the changed files, and 69 of the 70 derived gates exit 0.\n- Not measured: `check:dual-build-cjs-loads` (it needs packages outside this build) and the whole dogfood suite.\n\nTwo-minute check: `pnpm --filter @objectstack/dogfood exec vitest run --maxWorkers=1 test/organization-customization-held-grant-43814.dogfood.test.ts` shows 8 passed. Read the ADR note first; it is the only governed text.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhuNRZRpXzNdc87inw\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw -->"
+}

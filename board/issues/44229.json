@@ -1,0 +1,38 @@
+{
+  "number": 44229,
+  "kind": "pull_request",
+  "title": "feat(fleet-write-service): pass the mode at deploy, and drop the hourly gate",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "ci/cd",
+    "documentation",
+    "pm:awaiting-merge",
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T17:26:35Z",
+  "updated_at": "2026-12-23T19:13:09Z",
+  "closed_at": "2026-12-23T19:13:07Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T19:13:07Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44229",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DW6yk2431jPXGYy6vNmSAoz)_\n\nRefs #43325\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感：给常驻写入服务接上“只记录 / 代写”的开关。开关没人设，合并后它仍然只记录，现有写入通道照旧。\n- 去掉了服务自己设的“每小时最多 450 条”（GitHub 公开的说法是 500）：按 12 月 23 日的真实数据，这条线会让它在最忙的两小时里停工 74 分钟，而当天写到 964 次也没有被 GitHub 拒绝过。\n- 被 GitHub 拒绝时立刻停下来等，这一条保留。\n- 真正打开代写仍要维护者另外批准，这个 PR 不带钥匙，也不打开任何东西。\n- 出错时最坏是服务停止记录，不影响写入；可以直接回退。\n\n## What changes\n\nSecond pull request of step 2, after #44172. Claim amendment 8000231805; the hourly count was agreed with the seat afterwards.\n\n- **The deploy step hands over three more values:** the environment variable `FLEET_WRITE_SERVICE_MODE` (absent means `record`), the organization variable `OS_FLEET_APP_ID`, and the job's own token as `GH_TOKEN`, with `checks: read`. The token reads whether the live service is writing, so that it is asked to finish the stroke in hand before it is replaced. `wrangler` gets neither that token nor the webhook secret. The App key does not pass through the workflow. ⛔ Writing is turned off by setting the environment's variable to `record`, never by deleting it: GitHub falls back to a variable of that name in the repository or the organization.\n- **The hourly count no longer decides anything** (`pace.mjs`, `writer.mjs`). The status names it as a reading, so that a refusal can be compared with it. What still holds: 1 s between writes, 60 content-creating requests a minute with the relay's counted, and a stop as soon as GitHub asks for one. During a stop longer than a minute the service says that it is not writing.\n- **Two notes from the review of #44172** (8000090963): an answer GitHub never takes, for example because the key was deleted, is let go after 6 hours; strokes that age out during a back-off make no call each.\n\n### Why the hourly count goes\n\nRead from the logs of all 2,430 finished `fleet-write.yml` runs created 2026-12-23 11:00Z to 16:00Z:\n\n| Busiest 60 minutes | Landed |\n|---|---|\n| every write request | 964 |\n| new or edited text | 598 |\n| new text only | 503 |\n\nGitHub refused none of them for a limit. Replayed on these runs, the cap of 450 would have closed the service for 24 minutes in the hour from 12Z and 50 minutes in the hour from 13Z, and sent 361 strokes back to the relay, which writes with the same App.\n\nThis does not show that GitHub has no hourly limit on new text: the peak only just reached 500. Once the service writes, a peak hour can hold more than today, because fewer strokes are lost to the wait for a runner. The guard there is the back-off after a refusal, and that belongs in the switch approval.\n\n## Tests\n\nHead `e5326ac6`.\n\n- `fleet-write-service/self-test.mjs`: 159 cases across 16 batteries. Each new behaviour was taken out by hand, and the self-test failed each time: the three workflow values, the token kept from `wrangler` and sent to GitHub alone, the 6 hours, the back-off hold, the hourly gate put back, the minute limit, and the status during a back-off.\n- `fleet-write/dispatch.mjs` 490 cases, `execute.mjs` 514, `write-pace.mjs` 120: all pass. eslint is clean.\n\n<details><summary>Derived checks: dispatch-gates.mjs --commands, 78 families</summary>\n\n- 75 exit 0 at head `e4f3a91f`, on `main` `2fab5b51`. The commit after it changes comments, the README and one self-test case; for it the service's self-test and eslint ran again.\n- NOT MEASURED: `check:i18n-coverage` (exit 3, needs a full build), `check:pm-dispatch-gates` (stopped at 200 s, no case failed by then), `check-self-test-workflow-commands.mjs` (its child `check-adr-0087-registration.mjs --self-test` hit ETIMEDOUT, as on #44172). CI owns these three.\n</details>\n\n## Acceptance notes\n\n- **The merge deploys**, and the service stays in the mode `record`. It lands outside the comparison window of 2026-12-24, 02:00Z to 14:00Z.\n- **Not measured:** whether making a check run counts toward the 500 an hour. The relay makes none, and GitHub's pages do not say. It can be read during a partial start, which is part of the switch approval.\n- **Not in this PR:** the key, the switch, `rest-channel.md`, and any change to `fleet-write.yml`.\n\n## Verification\n\nRead first, by risk:\n\n1. `.github/workflows/fleet-write-service-deploy.yml`: the deploy job's permissions and the three values.\n2. `scripts/pm/fleet-write-service/pace.mjs` and `canWrite` in `writer.mjs`.\n3. `answerFinished` in `writer.mjs`.\n\nTwo-minute check: `node scripts/pm/fleet-write-service/self-test.mjs --self-test`. Expect `159 cases pass across 16 batteries`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4czDXBLzpvmvdcsK3gs\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czDXBLzpvmvdcsK3gs -->\n"
+}

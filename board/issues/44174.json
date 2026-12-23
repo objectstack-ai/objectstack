@@ -1,0 +1,36 @@
+{
+  "number": 44174,
+  "kind": "pull_request",
+  "title": "fix(app-shell): Studio's related lists and their preview follow the record page's order",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T15:47:51Z",
+  "updated_at": "2026-12-23T17:07:41Z",
+  "closed_at": "2026-12-23T17:07:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T17:07:39Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44174",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9Mf6YbVy2zmcXVJCG2g3XKb)_\n\nFixes #44045\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：Studio 的对象设置里，相关列表的顺序和「记录页顺序」预览，与真正的记录页一致：字段分组放进正文的列表排在最前，并且预览里有它的页签。以前预览漏掉这些页签，顺序也不对。设计模式里编排页签时，打开时的顺序也与记录页一致；以前打开就是错的顺序，改个名字一保存，页签就被挪了位置。\n- 为什么做：管理员照着预览排页签，看到的却和记录页不一样。\n- 出错会怎样：只影响设置页的显示和设计模式里页签的初始顺序，不会自动改任何已有配置；能直接撤回。\n- 要你做什么：无\n\n## What changes\n\n- `RelatedListsEditor.tsx` builds the preview's tabs with the record page's own tab builder (`buildDefaultTabs`) instead of a ranking of its own, so a list a field group places has its tab wherever the page draws one, at the place its `relatedLists` entry gives it.\n- The lists no entry names, and the add picker, stand in the page's order: placed lists first, then the others, each part in registration order.\n- `recordTabsConfigModel.ts` already asked that builder which lists sit in a field tab. That call is now the exported `recordPageTabItems`, and both read it.\n- The record page's tabs editor (design mode) opens on the page's order, for an object of a writable package (`initialRecordTabsDraft`) and of an installed one (`initialInstalledTabsDraft`). It opened with the placed lists after the others, so saving a rename also moved them.\n\n`RecordDetailView.tsx` is not changed. No text is added.\n\nMeasured on a running showcase server, the Account object with its `relatedLists` taken out of the example (a scratch edit, not in this pull request):\n\n| | Tabs |\n|:--|:--|\n| Record page | Invoices, Projects, Contacts, Field Zoo (2), Activity |\n| Preview before | Contact, Field Zoo (2), Approvals, Activity |\n| Preview after | Invoice, Project, Contact, Field Zoo (2), Approvals, Activity |\n\nIn the same run the tabs editor opened as Contacts, Field Zoo (2), Invoices, Projects before, and as Invoices, Projects, Contacts, Field Zoo (2) after.\n\nThe preview always shows Approvals; a record page draws that tab once its record has a request, as before.\n\n## Tests\n\n- New file, 16 cases. Nine draw the settings panel and the real `RecordDetailView` over the same object and compare the preview's tabs, and those of both opening drafts of the tabs editor, with the page's: no `relatedLists`, `[]`, `['*']`, a placed list named, `'*'` between entries, no placed list named, built-in tabs between lists, a list drawn in a field tab, nothing placed.\n- With `main`'s settings editor 12 of them fail; with `main`'s order in the tabs editor 5 fail (4 for the installed package's draft alone). With the order changed in `RecordDetailView` alone 4 fail, so the two cannot part unseen.\n- Every test file that names the settings panel, the settings editor or the tabs editor: 34 files, 265 passed. `type-check` of `@object-ui/app-shell`: exit 0. eslint on the changed files: 0 errors.\n\n<details><summary>Gates</summary>\n\n40 derived commands. The 35 quick ones ran locally on main `854e8cb6`, the changeset and test ones again after the tabs editor change (the touched tests and eslint ran on `c876b205` too): 34 pass, and `check-empty-changeset --correction-only` answers exit 1, because this pull request corrects no older changeset (the plain run passes). `check:eager-closure` passes. The five slow ones (`ui/scripts` tests, type-check debt, the changeset and ADR-0087 self-tests, query-options erasure) are read from the checks of this pull request.\n\n</details>\n\n## Screenshots\n\nIn the project folder `objectstack-seat-os-steve/card-44045/`, 1280 px, each in `-en` and `-zh`: `before` and `after` (the object settings), `record-page` (the same object's record page), `tabs-editor-before` and `tabs-editor-after` (design mode).\n\n## Acceptance notes\n\n- The hint above the list still says \"registration order\" only. PR #43992 rewrites that sentence, so it is left alone here.\n- The tabs editor is the same defect on a second surface; the seat's zone put it in this card (claim 7998621813).\n- An order already saved from the tabs editor stays as it was saved.\n\n## Verification\n\n`pnpm --dir ui exec vitest run packages/app-shell/src/views/studio-design/RelatedListsEditor.recordPageOrder-44045.test.tsx` passes.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint on the changed source files reports 0 errors, the full `pnpm lint` is CI's.\n- [x] 4. One issue, one branch, one pull request at a time: this branch's earlier pull requests have merged.\n- [x] 5. A changeset is included, and both declaration lines are filled in here and in it.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmR32s8HQLqpeBJkNiD\n"
+}

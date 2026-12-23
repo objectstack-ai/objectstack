@@ -1,0 +1,37 @@
+{
+  "number": 44211,
+  "kind": "pull_request",
+  "title": "fix(app-shell): on a phone, a search result with a long name stays inside the screen, with its type badge",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T16:52:12Z",
+  "updated_at": "2026-12-23T18:28:10Z",
+  "closed_at": "2026-12-23T18:28:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T18:28:08Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44211",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9A2fD3gzQjdRB3u7J42fDEf)_\n\nFixes #44003\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 手机上搜索时，名字很长的结果不再撑出屏幕；每条结果后面的类型标签（对象、仪表盘等）都看得到，长名字用省略号截短。\n- 为什么做：只要一条结果的名字很长，同组所有结果的标签都会跑到屏幕外。\n- 出错会怎样：只影响搜索页结果卡片的宽度，可以直接撤回。电脑上和原来完全一样。\n- 要你做什么：无\n\n## What changes\n\nIn `SearchResultsPage.tsx` the two lists of results, the records found and the menu entries, get `grid-cols-1`: one column as wide as the page.\n\n## Why\n\nThe lists were grids without a column. Such a grid makes its one column as wide as its longest text, because a shortened line still counts at its full length there. The card read this in the code; it does happen. On the real page in Chromium at 390 px:\n\n| Longest text | Cards before | Badges before | After |\n|---|---|---|---|\n| Name of a menu entry, 92 letters | 757 px | 370 px off the screen, a short neighbour's too | cards 358 px, badges inside |\n| One word of 87 letters | 752 px | 365 px off | the same |\n| Arabic name | 763 px | off the screen | the same |\n| Description of an entry | 661 px | 274 px off | the same |\n| Title of a record found | 688 px | records have none; the text ran off the screen | the same |\n\nThe card names the description. A menu entry has no `description` key in `packages/spec`, so in practice it is the entry's name that does it.\n\n## Tests\n\n- New `e2e/search-results-phone-44003.spec.ts`, Chromium, 390 px: 5 passed. With a long name, a long description, one long word and Arabic, each card, name and badge stays inside the screen, in both lists. The four fail on the old code, and the fifth takes the column limit away and requires the badges to leave the screen.\n- New `SearchResultsPage.phoneWidth-44003.test.tsx` holds the class on the real page for a record, an object and a dashboard. All three cases fail on the old code. All tests of the page: 56 passed.\n- `type-check` of `@object-ui/app-shell` and of the e2e specs: exit 0. ESLint on the changed files: 0 errors.\n\n## Screenshots\n\nThe real page from this branch's source, stubbed data source, light theme. Files are in the seat's project folder `objectstack-seat-os-steve/card-44003/`, each as `before-` and `after-`: `label-en-390`, `label-word-en-390`, `label-ar-390`, `desc-en-390`, `record-en-390`, `record-ar-390`, and `label-en-1280`, `record-en-1280`, where the two files of a pair are the same byte for byte.\n\nInterface check: no text, colour, size, badge or card is added.\n\n## Acceptance notes\n\n- `Clause-②: no`: no export, prop, text key or schema changes.\n- Seen on the same page and not touched: in Arabic the magnifier stands at the left edge of the search box, where the text ends, and the arrow of \"Back\" points left, into the word.\n- Not measured here, left to CI: the self-test of `check-adr-0087-registration.mjs`, `check-comment-mask-corpus.mjs`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt` and the `ui` `scripts/` suite.\n\n## Verification\n\n`pnpm --dir ui exec vitest run packages/app-shell/src/views/__tests__/SearchResultsPage.phoneWidth-44003.test.tsx`: expect 3 passed. Or give a menu entry a very long name, open `/apps/<app>/search` on a phone: its card ends inside the screen with the badge \"object\".\n\n<details><summary>Local gates</summary>\n\nDerived by `dispatch-gates.mjs --commands` (40 commands), run at `364cb967`: 33 exit 0, 6 left to CI as listed above. `check-empty-changeset.mjs --correction-only` exits 1 and does not apply: no existing changeset is changed.\n\n</details>\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran. ESLint ran on the changed files; the full run is CI's.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The four-line maintainer summary is Chinese by rule.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (Apart from the full lint and test runs, which are CI's.)\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmPADQKrn7Mk3iurx7t)_\n"
+}

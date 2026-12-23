@@ -1,0 +1,33 @@
+{
+  "number": 44201,
+  "kind": "issue",
+  "title": "Add an internal skill that says when and how to record the product demo films",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:devx",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T16:40:41Z",
+  "updated_at": "2026-12-23T19:05:39Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44201",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ③ · Source: maintainer (Tesla, 2026-12-23T16:39Z, verbatim: 「技能没有保存到 objectstack 仓库吗」)\nGrade: area:build · Task · Suggested-grade: priority:p3 (triage sets the grade and domain)\n\n**What is missing.** The recording scripts and their README are on `main` (`docs/screenshots/product-demo/`, PR #44146). The skill that tells an agent when to use them lives in one person's own account, so nobody else's agent finds it.\n\n**Scope.** One new file, `.claude/skills/product-demo-video/SKILL.md`: a repo-internal playbook with the marker AGENTS.md requires of that folder, that says when to record or re-record a film and points at the README. ⛔ It repeats nothing the README says, and it never enters the published `skills/` folder.\n\n**Order.** After #44181, because it names that card's `platform` film.\n\nBlocked-by: #44181\n\n**Acceptance.** An agent in a fresh clone, asked to record the demo film, is offered this skill and reaches the README from it. The gates over `.claude/skills/**` pass.\n\n**Acts on it.** The demo-video card thread of this seat.\n\nDedupe: searched issues, closed included, for \"product-demo-video\", \"demo video skill\", \"recording skill\". None."
+}

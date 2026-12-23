@@ -1,0 +1,36 @@
+{
+  "number": 44128,
+  "kind": "issue",
+  "title": "Scripted recorder for the HotCRM 60-second product overview video (en, zh): one command from a fresh database to two MP4s",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:devx",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T14:00:29Z",
+  "updated_at": "2026-12-23T16:27:40Z",
+  "closed_at": "2026-12-23T16:25:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44128",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ③ maintainer-dispatched · Source: maintainer — Tesla, decision tap in the project's demo-video thread, 2026-12-23 13:33Z: 「脚本化录制,先做 hotcrm 总览」; then 13:55Z 「重新入座」 to seat this card.\nGrade: area:build · Task · priority:p3 · size L.\n\n## Why (business)\nA product overview video is how a prospect first sees the product run. Recorded by hand, it goes stale with every UI change and cannot be redone in another language. A script that boots HotCRM on seed data and records the same storyboard makes the video reproducible, re-recordable after each release, and honest: it only shows screens the run actually observed.\n\n## Who acts\nThe seat dispatches it to the demo-video card thread of this project (it holds the working sample), `mode:thread`. Repository: objectstack — hotcrm's AGENTS.md puts tooling in the platform.\n\n## Scope\nTurn the working sample into one command that:\n1. boots hotcrm on its seed data (plus the demo-staff step) in a fresh database, once per language (en, zh);\n2. captures the storyboard at device scale 2;\n3. synthesizes narration offline (no API key);\n4. writes one 1080p MP4 per language with captions.\n\nReuse `docs/screenshots/render-readme-demo.mjs` and its honesty rule: refuse when a screen is not what the run observed.\n\nInput: the sample scripts and two sample MP4s in the project's shared files (`product-demo-video/scripts/`, `hotcrm-overview-en.mp4`, `hotcrm-overview-zh.mp4`). The storyboard's wording, voices and shots may still change after the maintainer reviews the samples; the tool does not depend on them.\n\n## Done when\n- One command writes both videos from a fresh database.\n- A missing screen or label fails loudly and names it; nothing is faked.\n- The voice models' licences are recorded next to the tool (sample: MeloTTS zh, MIT; Kokoro en, Apache-2.0).\n- The command and its prerequisites are documented where the tool lives.\n\n## Dedupe\nSearched `repo:objectstack-ai/objectstack is:issue` on 2026-12-23 14:0xZ for \"demo video\", 演示视频, 录屏, \"product video\", \"render-readme-demo\", \"narration\": 12 / 8 / 197 / 37 / 48 / 78 hits, none on this subject. Nearest, both closed and different: #22232 (README demo GIF, rendered by a committed script) and #11534 (README hero video link)."
+}

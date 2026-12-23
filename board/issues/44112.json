@@ -1,0 +1,39 @@
+{
+  "number": 44112,
+  "kind": "pull_request",
+  "title": "fix(service-datasource)!: an external import never changes what an existing object reads",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T13:19:34Z",
+  "updated_at": "2026-12-23T16:57:58Z",
+  "closed_at": "2026-12-23T16:57:55Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T16:57:55Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44112",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #44000\n\nClause-②: yes (narrowing)\nMetadata-protocol: none\nSkills-docs: updated here\n\n## 维护者速读\n为什么做：从外部数据库导入表时，对象名取自表名，不带 schema。以前如果这个名字已经有对象，系统仍然提示“已创建”，实际把已有对象改成读另一张表；如果已有的是平台自己的普通对象，它原来的记录就读不出来了。\n用户能看到什么变化：现在导入前先看这个名字：已有对象读的就是这张表，照常导入；否则拒绝，说明它现在读哪张表，并提示换一个对象名（`name`）。\n出错会怎样：以前能成功的这类导入现在返回 400。已经被改错的旧对象不会自动恢复，校验也报不出来，变更说明里写了怎么自查。\n要你做什么：这是收窄，需要批准后才能合并；契约审核由席位安排，还没有做。\n\n## What changes\n\n`importObject` saved the drafted definition under the object name without reading what held it, and the metadata door replaces the definition of an existing item. The dialog in Setup, the Studio Tables tab, `POST /api/v1/datasources/:name/external/tables/:remote/import` and the MCP tool `import_object` all go through this method.\n\nIt now reads the object that holds the name, after the draft and before anything is saved:\n\n- no such object: imported, as before;\n- same datasource and same listed table: imported, as before;\n- same datasource, and a binding that fits the imported table without settling it (no schema stated while several schemas have the table, or a schema in both `remoteName` and `remoteSchema`): refused as below, with `details.tableUnresolved: true`. The message says that the binding does not tell which table it reads, and the hint gives the `external` to save so that the same import is accepted;\n- anything else: `400 EXTERNAL_IMPORT_ERROR`, new `details.reason` `object_name_taken`. The message names the table and datasource the object reads, or says that it is not an external object, and gives the `name` way out. The hint names `PUT /api/v1/meta/object/NAME` for a rebind on purpose.\n\n\"Same table\" is decided on the listing, not on the two bindings as text, so a schema that is stated once and left out once, or spelled in another case on SQL Server or MySQL, is still the same table. `findBoundTable` is not used for this: where the bound table is not listed it falls back to a table of the same name in another schema, which is the mistake this change stops.\n\nMeasured on `main` before the change, with the real import service, the real `saveMetaItem` and in-memory SQLite. Each second import answered \"created\":\n\n| Second import | What was left |\n| --- | --- |\n| `Sales.Customers` after `dbo.Customers` | one object, reading `Sales` |\n| `customers` of a second datasource | one object, reading the second datasource |\n| `order_lines` after `OrderLines` | one object, reading `order_lines` |\n| `customers` over a managed object `customers` | the object became external, and reading it failed |\n\n**Read first:** `assertImportKeepsBinding` and `readsImportedTable` in `packages/services/service-datasource/src/external-datasource-service.ts`.\n\n**Two-minute check:** `pnpm --filter @objectstack/service-datasource exec vitest run src/__tests__/external-import-object-name-taken.test.ts` prints 20 passed (build the package's dependencies first).\n\n## Tests\n\n- `external-import-object-name-taken.test.ts` in service-datasource, 20 cases: the refusals above, a taken `name` given by the caller, a binding that does not settle its table with the way out followed, and the same table again on SQL Server, PostgreSQL, MySQL and SQLite listings.\n- `external-import-object-name-taken.test.ts` in rest, 2 cases: the real service behind the real route and HTTP server.\n- Ablations on the first commit: without the check, 9 + 1 cases fail; with `findBoundTable` as the lookup, 3; without the datasource comparison, 3; comparing the bindings as text, 5. On the second: an unsettled binding taken as the same table, 2; taken as another table, 2; without the comparison to the imported entry, 6. Restored, all pass.\n\n## Acceptance notes\n\n- `main` accepted an import of the same table over an unsettled binding, and over an object whose table is not listed any more. Both are refused now. The changeset lists each with its fix.\n- Table names are matched exactly, while schemas ignore case on SQL Server and MySQL. A binding written by hand as `customers` over a listed `Customers` is refused as another table, although a server that ignores case reads the same one. An import copies the listing's spelling. By reading, not measured.\n- Where the listing states no schema (SQLite), a table is matched by name alone, so an import may replace the `remoteSchema` an object states. That is the standing rule for such listings, not new here. By reading, not measured.\n- For a binding that states a schema in both `remoteName` and `remoteSchema`, the hint gives the binding to save without the condition the message states: only if the object reads that table. Left for the next push or a follow-up.\n- The docs page describes the refusal of an unsettled binding and does not name its key, `details.tableUnresolved`. Same.\n- Not covered: two imports of the same name at the same moment. The check and the save are not one transaction.\n- An object that an earlier import already pointed at another table is not changed. It agrees with that table, so validation can't report it. The changeset says how to look for such objects.\n- The listings in the tests are supplied in the shapes the SQL driver gives. No live SQL Server, PostgreSQL or MySQL was used.\n- The sync dialog in Setup still picks tables by bare name. That is #43211.\n\n## Verification\n\n- service-datasource: 1421 passed, 1 skipped. rest, files matching `external`: 86 passed. runtime, files matching `federation`: 17 passed. dogfood import, validate and federation-read files: 33 passed.\n- The two ways out were followed with the real metadata door: a refused import left the managed object and its record readable, and a save through the door then rebound an external object.\n- Typecheck of service-datasource and rest, and eslint on the changed files: clean.\n- Derived gates: 103 of 105 pass. Most ran before the branch moved to the current main; those that read the diff, the docs or built packages were run again after it, and the 29 that read this source, the docs or the changeset once more on the second commit. `check-plugin-teardown-shape --self-test` could not run in this shallow clone. `check-empty-changeset --correction-only` answers \"does not apply\", which is its answer for a PR that corrects no existing changeset.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01MonzHC3RaTTsoUcYw6i9WJ)_\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN -->\n"
+}

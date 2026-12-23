@@ -1,0 +1,32 @@
+{
+  "number": 44269,
+  "kind": "issue",
+  "title": "lint: a validation rule on an own nullable field is refused although the enclosing `conditional` already tests it for null",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:spec",
+    "finding",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T18:21:37Z",
+  "updated_at": "2026-12-23T19:19:31Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44269",
+  "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FLwJ6DXqsuG4p1TNM\n\nFiling gate: out-of-scope finding of #43493, confirmed by reading in contract review 8003690300 on PR #44226 · Source: fleet\nType: Bug · area:build · Suggested-grade: p3 · Parent: #43493\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open conditional when own field null guard` — none.\nIf-never-done: a correct rule is refused at `os validate`, `os build` and publish; the author repeats the null test inside `then` to get past it.\n\n## What happens\nA `conditional` rule with `when: record.a != null` and `then: record.a > 1` is refused as `expression-invalid`. The engine skips the rule while `a` is empty, so it never faults. For a field of the referenced record the lint accepts the same shape since PR #44226.\n\n## Where\n`packages/lint/src/validate-expressions.ts`: the validation-rule site calls `checkNullGuards` with an empty scope, while the related-field check beside it passes `enclosingGuardKeys(...)`.\n\n## Not measured\nRead in the code by the developer and the reviewer; not run through a public door.\n\n## Done when\nAn own nullable field that an enclosing `when` proves non-null (`then` on true, `otherwise` on false) has no finding; an unproven one still has. This accepts more than today, so it owes a contract review."
+}

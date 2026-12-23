@@ -1,0 +1,36 @@
+{
+  "number": 44271,
+  "kind": "pull_request",
+  "title": "fix(report): a custom period with only one date filters by that date",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T18:29:24Z",
+  "updated_at": "2026-12-23T19:32:12Z",
+  "closed_at": "2026-12-23T19:32:09Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T19:32:09Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44271",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao5E9A5mjCY3hQkmydH1MVbT)_\n\nFixes #44212\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：看报表的人在自定义日期里只填结束日期或只填开始日期，数字会按这一个日期算；以前页面照样显示全部日期的数字，也不提示。\n- 为什么做：财务和业务常看「截至某天」的数，以前看到的其实是全部数据，容易拿错数。\n- 出错会怎样：读不到日期对应的字段时，报表显示错误，不再显示没过滤的数字；只改了报表页面，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nA report's custom period with only one date now filters by that date: an end alone keeps everything up to and including that day, a start alone everything from that day on.\n\n- One end is sent as a `runtimeFilter` (`$lte` or `$gte`) on the object field behind the report's date dimension. The table, totals, chart, cross-tab, export and drill-down all take it from the same place.\n- Both ends stay the `timeDimensions` window they were. No dates sends nothing, as before.\n- The field is read from the dataset definition, and only while one end is set. If that read fails, or the dimension names no field, the report draws its existing error state with the reason. It never draws unfiltered numbers.\n- \"Compare with previous period\" still needs both dates.\n\nNo new metadata key and no server change.\n\n## Why\n\nA `dateRange` needs exactly two bounds, so the renderer dropped a period with one. The chip read \"… – 2026-10-24\" over the numbers of all dates, with nothing to say so.\n\nThe filter names the object field, not the dimension: the drill-down list queries the object, and a filter keyed by the dimension's name returned no rows in the live check.\n\n## Tests\n\n- `DatasetReportRenderer.dateRange-25873.test.tsx`: 24 of 24 pass. With the two source files put back to `main`, 10 of them fail. They cover only an end, only a start, both, none, a cross-tab, drill-down (including a month bucket that the end cuts), the compare switch, a dimension named like another field, a dimension with no field, and a failed read.\n- The whole `packages/plugin-report` suite: 41 files, 451 passed, 7 skipped. Its type check passes, tests included.\n- Live, on the showcase app with a real server. The app ships no report with a period, so a temporary package added one, \"Invoices by status\", over the shipped invoice dataset:\n\n| Period | Before | After |\n|---|---|---|\n| Only an end, 2026-10-24 | 12 invoices, $7,486 (all of them) | 5 invoices, $3,121 |\n| Only a start, 2026-09-14 | 12 invoices | 8 invoices, $6,788 |\n| Both, 2026-09-14 to 2026-10-24 | 3 invoices | 3 invoices |\n\n- Live, on a date-time field: an end of 2026-01-15 keeps 22:30 that day and leaves out 00:00 the next day, the same as the two-date window, with the query run in UTC and in Asia/Shanghai.\n\n## Screenshots\n\nShowcase app, light theme, English. The files are in the project folder `/mnt/project-files/card-44212/`.\n\n| State | 1280 | 390 |\n|---|---|---|\n| Only an end date, before | `before-end.png` | n/a |\n| Only an end date, after | `after-end.png` | `after-phone.png` |\n| Drill-down from \"Sent\", after: 2 records, \"Issued On ≤ Oct 24, 2026\" | `after-drill.png` | n/a |\n\nUI quality: ①–⑥ hold. The numbers change; no layout, text, color or type size does.\n\n## Acceptance notes\n\nKnown limits:\n\n- \"Open in list\" on the drill-down holds one value per field and operator. For a month bucket that an open **start** cuts, that list opens from the first of the month. The drill-down itself is exact.\n- A server that sends no drill metadata uses the host's own fallback, as with any `runtimeFilter`.\n- The text of a failed read is technical and not translated.\n\nDocs that say nothing about one date, not edited here: in `content/docs/ui/reports.mdx`, \"Period and export\", \"All time names no window, so nothing is compared.\" and the sentence that every query runs inside the chosen window. The description of `ReportSchema.dateRange` in `packages/spec/src/ui/report.zod.ts` names a custom pick only as `[start, end]`.\n\nLeft to CI: `check:type-check-debt`.\n\n## Verification\n\nRead first: `reportOpenEndedFilter` and `useReportDateDimension` in `ui/packages/plugin-report/src/ReportDateRange.tsx`, then `scopeFilter` in `DatasetReportRenderer.tsx`. The risk is a table drawn without the date.\n\nTwo minutes, after a build: `pnpm --dir ui exec vitest run packages/plugin-report/src/__tests__/DatasetReportRenderer.dateRange-25873.test.tsx`. Expect 24 passed. By hand, on any report with a period: choose Custom and fill only \"To\"; the totals drop to the records up to that day.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; ESLint passes on the changed files.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English (the maintainer summary is Chinese by rule).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibxkmQMYfA3QZL1Sdb5\n"
+}

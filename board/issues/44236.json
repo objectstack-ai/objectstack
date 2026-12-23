@@ -1,0 +1,36 @@
+{
+  "number": 44236,
+  "kind": "pull_request",
+  "title": "fix(plugin-chatbot): the notice under an answer that ended on its allowance keeps only its button",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T17:40:12Z",
+  "updated_at": "2026-12-23T19:13:06Z",
+  "closed_at": "2026-12-23T19:13:04Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T19:13:04Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44236",
+  "body": "Fixes #44160\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：聊天答案因为 AI 额度不够而提前结束时，答案下面不再出现「AI 积分已用完」的黄色提示框，只留「充值积分」或「升级方案」按钮；不知道下一步该做什么时，什么都不显示。\n- 为什么做：答案里已经写清楚还剩多少、哪天重置，下面的提示却一律说用完了，两句话互相矛盾。\n- 出错会怎样：最多是按钮不够醒目；额度和扣费都没有改动，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\n`CreditExhaustedTurnNotice` draws no title, no text and no icon. It is now a plain row above the composer with its one button at the end. The button is unchanged: label rules, action, test id and classes.\n\n- With no button to draw (`action` is null, or the host passes no `onUpgrade`) it renders nothing, so no empty bar is left.\n- **Shape:** the warning-coloured box is gone, because a box that holds only a button reads as broken. The outer row keeps the padding, border and background tokens of the notices beside it.\n- **Screen readers:** `role=\"status\"` is dropped. The answer sits in the conversation's `role=\"log\"`, which announces what happened; a live region holding only a button would announce a label out of context. The button keeps its native role and its name.\n- The doc comment above the component says why there is no sentence.\n\n## Why\n\nThe server writes the exact sentence into the answer, in the person's language, with the date. The notice under it said \"AI credits used up\" in every case, which is wrong when something is left, or when the environment counts a weekly allowance.\n\n## Tests\n\n- `@object-ui/plugin-chatbot` suite: 101 files, 1062 passed. Type-check, its test program included: exit 0. eslint on the two files: 0 errors, and one warning on a function this PR does not touch.\n- The changed describe block has 8 cases: top-up and upgrade in en and zh (the row's text is exactly the button's label, and a click calls the host once), the server's own label, no next step, a host with no `onUpgrade`, and the control.\n\n| Taken out | Failing cases |\n|:---|:---|\n| the whole change (`composerNotices.tsx` of `main`) | 7 of 8; the eighth is the control |\n| the \"draw nothing\" guard (mutated to an empty row) | 2 |\n\n<details><summary>Derived gates</summary>\n\n`dispatch-gates.mjs --commands` lists 40 commands on `099a498ce52`. All 40 ran to a verdict; 39 ended 0, `pnpm --dir ui exec vitest run scripts/` (5275 passed) among them. `check:query-options-erasure` hit my time limit while three gates ran side by side, and ended 0 when run alone. `check-empty-changeset.mjs --correction-only` ended 1: it answers only for a PR that edits an existing changeset. The same script without the flag ended 0.\n\n</details>\n\n## Screenshots\n\n36 pictures at device scale 2, light theme, in the project files, `seat-39410-12-22/44160/`. 24 are named `BEFORE_OR_AFTER-ACTION-LOCALE-WIDTH.png`: before and after; `topUp`, `upgrade`, `null`; en and zh-CN; 1440 and 390 wide; on the plain surface the console uses. 12 more, `after-…-card.png`, show the same states on the card surface. In every picture the answer says that something is left.\n\nSelf-check: the button sits right above the composer it belongs to, lined up with its edge; with `null` the row takes 0 px; nothing overflows at 390.\n\nThis was a harness, not the running app: a throwaway page on the console's dev server that mounted the real chat component, stylesheet and locale packs, with a scripted `turnEnd.reason` of `credit_exhausted` and an answer written by hand. No server and no model ran. \"Before\" is the same page with `composerNotices.tsx` of `main`. The page is not in the diff.\n\n## NOT MEASURED\n\n- A hosted environment whose allowance really runs out. Reason: it needs the server half of the credits work.\n- A real screen reader. Reason: none here; the choice above is reasoned from the roles.\n- Dark theme. Reason: not photographed; every class was already in use in this file.\n- CI on this head: not read.\n\n## Acceptance notes\n\n- `chatbotQuota.turnCreditExhausted` is now used by nothing. It stays in the locale packs, whose files other cards hold; card #44206 edits every pack and can remove it. No gate refuses it: `check:i18n-dead-keys` lists it as confirmed dead, but that script is report-only and in no workflow. `chatbotQuota.limitTitle` is still used by the composer's quota card, which is unchanged.\n- The unreleased changeset `41633-console-ai-credit-balance.md` still calls this \"a fixed notice\". It is another card's note and is left as it is; this PR's changeset says what replaced it.\n- The button's amber text on white (`text-warning`) is about 2.1:1, under the 4.5:1 of WCAG AA. It was so before; the button was to stay unchanged, so this PR leaves it.\n\n## Verification\n\nRead first: `CreditExhaustedTurnNotice` in `composerNotices.tsx`.\n\nTwo minutes: `cd ui && pnpm exec vitest run packages/plugin-chatbot/src/__tests__/ChatbotEnhanced.quotaResetPromise-7587.test.tsx`; expect 18 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4czANAqvLAFrAuh2RDg\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg -->\n"
+}

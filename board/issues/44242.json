@@ -1,0 +1,33 @@
+{
+  "number": 44242,
+  "kind": "issue",
+  "title": "docs(adr): amend ADR-0119: short write transactions on remote Turso, three callers, 5 s cap",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud",
+    "domain:skills",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "hotlong"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T17:43:44Z",
+  "updated_at": "2026-12-23T18:20:02Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44242",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQ9wxcGhsJQGURK7nb\n\nFiling gate: ③ · Source: topic #32500. The maintainer (hotlong) chose 「批准，立卡开工」 on the decision card 「批准按这份设计开工并立卡？」 on 2026-12-23T17:37Z, for the design document 「设计：托管环境的业务单据事务（Turso）」 and its ten-task list.\nType: Task · area:cloud\n\n## Problem\nADR-0119 says an atomic request is real or refused, and remote Turso refuses every one with 501. The maintainer has now approved short transactions there. The record must state the rules before anything opens, because the ruling of 2026-11-18 (6968662323 on #32481) capped them at about 1 s and put publish first.\n\n## Decision to record\n1. A remote Turso driver may run a **short write transaction**. It takes the write lock at the start, so every other write to that database waits until it ends. Reads do not wait.\n2. Only three callers get it: `POST /batch`, `batchData` with `atomic: true`, and `ctx.api.transaction`. They read a separate declaration (working name `supports.shortTransactions`). `transactionsUnsupported` keeps its value and its meaning for every other caller: sign-in, cascade delete, recycle-bin restore, publish and revert.\n3. Hard cap: 5 s from the moment the lock is held; a warning above 1 s. Over the cap the unit is rolled back and refused.\n4. A unit that ended for any reason (error, cap, expiry on the server) is dead. A later statement on it is refused. It never runs outside the unit.\n5. A refusal of an oversized or conflicting unit is never 404, 405 or 501, because the console reads those as \"no batch here\" and saves row by row.\n6. A lost reply to COMMIT is settled by a receipt row, checked with a write, because a write waits for the first transaction to end and a read does not.\n7. It is switched on per environment, after the opening bar in the topic is met on real Turso.\n8. Business documents come before publish and revert, which stay paused.\n\n## Acceptance\n- An amendment to `docs/adr/0119-*.md` states the eight points and what each replaces.\n- ADR-0067's remote-Turso caveat still reads true (publish and revert unchanged).\n- Governed file: the maintainer merges.\n\nDedupe: searched \"turso transaction\", \"atomic batch\", open and closed; #32481 and #32500 are the only live records.\nReader: this topic's cards for the driver, the entry points and the receipts."
+}
