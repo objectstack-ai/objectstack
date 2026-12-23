@@ -155,9 +155,10 @@ export const OWNING_BUSINESS_UNIT_FIELD_DEF: Readonly<Record<string, unknown>> =
   label: 'Owning Business Unit',
   required: false,
   // `restrict`, not the lookup default `set_null`: a unit that owns records is
-  // not deleted (`409 DELETE_RESTRICTED`, naming the object and the count).
-  // Under `set_null` the delete answered 200 and emptied the owning unit of
-  // every record that named it. A unit no longer in use is switched off.
+  // not deleted (`409 DELETE_RESTRICTED`, naming the object, and the count only
+  // to a caller whose own read returns those rows). Under `set_null` the delete
+  // answered 200 and emptied the owning unit of every record that named it. A
+  // unit no longer in use is switched off.
   deleteBehavior: 'restrict',
   hidden: true,
   readonly: true,

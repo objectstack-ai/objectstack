@@ -43,10 +43,18 @@
  * fails part-way leaves two primary memberships and an error, and the next
  * write that names one of them settles it.
  *
+ * ## Whose read judges the unit
+ *
+ * The door reads in the caller's scope first ({@link unitTheWriterReads},
+ * inside the write's transaction). A unit that read does not return is left to
+ * the engine's own reference check (`engine-referential-integrity.ts`,
+ * `reference_not_found`). A system writer's scope is every unit, or every unit
+ * of the organization its context names.
+ *
  * ## The organization of a membership
  *
  * The column is stamped below the hooks, so a new row's organization is read
- * from the payload, else the session, else the unit's own row. Only stored
+ * from the payload, else the session, else the unit as read above. Only stored
  * memberships of the SAME organization are compared, and only those are ever
  * switched off.
  *
@@ -55,7 +63,8 @@
  * transactions that each name another department primary can both land.
  */
 
-import { validationFailure } from '@objectstack/types';
+import { renderValidationMessage } from '@objectstack/spec/system';
+import { resolveThrownHttpError, validationFailure } from '@objectstack/types';
 
 export const BU_MEMBER_WRITE_RULES_PACKAGE = 'plugin-sharing:bu-member-write-rules';
 
@@ -143,7 +152,7 @@ function claimPrimary(ctx: any, userId: string, claim: PrimaryClaim): boolean {
     if (other.named) {
       throw refuse(
         'is_primary',
-        `This change would give user '${userId}' two primary business units. A person has one: ` +
+        'This change would give one person two primary business units. A person has at most one in an organization: ' +
           'turn on Primary Assignment for a single business unit of each person.',
       );
     }
@@ -156,7 +165,15 @@ function claimPrimary(ctx: any, userId: string, claim: PrimaryClaim): boolean {
   return true;
 }
 
-/** The person's stored primary memberships in one organization. */
+/**
+ * The person's stored primary memberships in one organization, read as the
+ * system: the flag of the row being written has to be true of the store.
+ *
+ * The organization is compared here, not in the query: the column is injected,
+ * so a lean composition registers the object without it and a filter on it
+ * would be refused there, and an unstamped membership is compared with the
+ * unstamped ones. The set is one person's primary memberships, a handful.
+ */
 async function primaryMembershipsIn(
   engine: WriteRulesEngine,
   ctx: any,
@@ -170,20 +187,69 @@ async function primaryMembershipsIn(
   return (Array.isArray(rows) ? rows : []).filter((r) => isRecord(r) && idOf(r.organization_id) === organizationId);
 }
 
-async function readUnit(engine: WriteRulesEngine, ctx: any, unitId: string): Promise<Row | null> {
-  const rows = await engine.find(BUSINESS_UNIT_OBJECT, { where: { id: unitId }, limit: 1, context: systemContext(ctx) });
-  return Array.isArray(rows) && isRecord(rows[0]) ? rows[0] : null;
+/**
+ * The unit as the writer reads it: through the hook's `api`, which carries the
+ * write's own execution context, a system one included. `null` = that read
+ * returns no such unit, a refusal of the read included. A read that failed
+ * throws, so it refuses the write instead of passing for an answer.
+ */
+async function unitTheWriterReads(ctx: any, unitId: string): Promise<Row | null> {
+  try {
+    const row = await ctx.api.object(BUSINESS_UNIT_OBJECT).findOne({ where: { id: unitId } });
+    return isRecord(row) ? row : null;
+  } catch (err) {
+    if (resolveThrownHttpError(err).status < 500) return null;
+    throw err;
+  }
 }
 
-/** A write that would place somebody in a unit that is switched off. */
-function assertUnitActive(unit: Row | null, unitId: string): void {
-  if (!unit || !isFalse(unit.active)) return; // a missing unit is the reference check's to refuse
-  const name = typeof unit.name === 'string' && unit.name !== '' ? unit.name : unitId;
-  throw refuse(
-    'business_unit_id',
-    `Business unit '${name}' is switched off, so nobody can be added to it. ` +
-      'Choose an active business unit, or switch this one on first.',
-  );
+/** A write that would place somebody in a unit that is switched off. `unit` is {@link unitTheWriterReads}'s answer. */
+async function assertUnitActive(engine: WriteRulesEngine, ctx: any, unit: Row | null, unitId: string): Promise<void> {
+  if (!unit) return; // the reference check's to refuse
+  if (isFalse(unit.active)) {
+    const name = typeof unit.name === 'string' && unit.name !== '' ? `Business unit '${unit.name}'` : 'This business unit';
+    throw refuse(
+      'business_unit_id',
+      `${name} is switched off, so nobody can be added to it. ` +
+        'Choose an active business unit, or switch this one on first.',
+    );
+  }
+  if (isTrue(unit.active)) return;
+  // The writer's read served no switch: the stored one decides.
+  const [stored] = await engine.find(BUSINESS_UNIT_OBJECT, { where: { id: unitId }, limit: 1, context: systemContext(ctx) });
+  if (isFalse(stored?.active)) {
+    throw refuse('business_unit_id', 'Nobody can be added to this business unit. Choose another one.');
+  }
+}
+
+/**
+ * The answer for a unit the write does not name anew, when a membership is
+ * handed to another person: the reference check judges only what a payload
+ * adds, so a unit the writer's read does not return is answered here, in that
+ * check's own words.
+ */
+function unknownUnit(ctx: any, data: Row, unitId: string): Error {
+  const label = 'Business Unit';
+  const named = has(data, 'business_unit_id');
+  const message = named
+    ? renderValidationMessage(
+      {
+        messageKey: 'reference_not_found',
+        label,
+        field: 'business_unit_id',
+        params: { target: BUSINESS_UNIT_OBJECT, value: unitId },
+      },
+      { locale: ctx?.session?.locale },
+    )
+    : `${label}: the business unit of this membership was not found`;
+  return validationFailure(message, [{
+    field: 'business_unit_id',
+    code: 'reference_not_found',
+    message,
+    label,
+    constraint: { target: BUSINESS_UNIT_OBJECT },
+    ...(named ? { value: unitId } : {}),
+  }]);
 }
 
 function assertPeriod(row: Row): void {
@@ -206,8 +272,8 @@ async function beforeInsert(engine: WriteRulesEngine, ctx: any): Promise<void> {
   assertPeriod(data);
 
   const unitId = idOf(data.business_unit_id);
-  const unit = unitId === null ? null : await readUnit(engine, ctx, unitId);
-  if (unitId !== null) assertUnitActive(unit, unitId);
+  const unit = unitId === null ? null : await unitTheWriterReads(ctx, unitId);
+  if (unitId !== null) await assertUnitActive(engine, ctx, unit, unitId);
 
   const userId = idOf(data.user_id);
   if (userId === null) return;
@@ -238,7 +304,9 @@ async function beforeUpdate(engine: WriteRulesEngine, ctx: any): Promise<void> {
 
   const unitId = idOf(row.business_unit_id);
   if (unitId !== null && (changed('business_unit_id') || changed('user_id'))) {
-    assertUnitActive(await readUnit(engine, ctx, unitId), unitId);
+    const unit = await unitTheWriterReads(ctx, unitId);
+    if (!unit && !changed('business_unit_id')) throw unknownUnit(ctx, data, unitId);
+    await assertUnitActive(engine, ctx, unit, unitId);
   }
 
   const userId = idOf(row.user_id);

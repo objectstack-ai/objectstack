@@ -4,12 +4,14 @@
  * Department membership and unit deletion, through the doors an administrator
  * uses: the data API the Setup pages call.
  *
- *  - A person has one primary department. A second one added with only the
+ *  - A person has at most one primary department in an organization. A second one added with only the
  *    person and the unit (what "Add to business unit" on the user page sends)
  *    leaves the first primary; turning the flag on for the second moves it. The
  *    first one is sent as the create form sends it: the untouched checkbox as
  *    `false`.
- *  - Nobody is added to a unit that is switched off.
+ *  - Nobody is added to a unit that is switched off. The unit is judged on what
+ *    the writer reads, so with two organizations a unit outside the writer's
+ *    reach answers as an unknown one (the second block below).
  *  - A unit with members, or that owns records, is not deleted; switching it
  *    off works and leaves both in place.
  *
@@ -104,5 +106,77 @@ describe('department membership rules and unit deletion over HTTP', () => {
       expect((await call('PATCH', `${UNIT}/${id}`, { active: false })).status).toBe(200);
     }
     expect(await owning()).toBe(ownerId);
+  });
+});
+
+describe('membership writes in one of two organizations over HTTP', () => {
+  const ORG_ADMIN = 'bu-member-org-admin@verify.test';
+  const OTHER_ADMIN = 'bu-member-other-admin@verify.test';
+  let stack: VerifyStack;
+  let ql: any;
+  let token: string;
+  let personId: string;
+  let orgId: string;
+  const units: Record<'own' | 'ownClosed' | 'far' | 'farClosed', string> = { own: '', ownClosed: '', far: '', farClosed: '' };
+
+  const call = async (method: string, path: string, body: unknown) => {
+    const res = await stack.apiAs(token, method, path, body);
+    return { status: res.status, text: await res.text() };
+  };
+  const organization = async (tok: string, slug: string): Promise<string> => {
+    const made = await stack.apiAs(tok, 'POST', '/auth/organization/create', { name: slug, slug });
+    expect(made.status, await made.clone().text()).toBe(200);
+    const id = String(((await made.json()) as { id: string }).id);
+    const active = await stack.apiAs(tok, 'POST', '/auth/organization/set-active', { organizationId: id });
+    expect(active.status, await active.clone().text()).toBe(200);
+    return id;
+  };
+  const unit = async (organizationId: string, name: string, active: boolean): Promise<string> =>
+    String((await ql.insert('sys_business_unit', { name, kind: 'department', active, organization_id: organizationId }, { context: { ...SYS, tenantId: organizationId } })).id);
+
+  beforeAll(async () => {
+    stack = await bootShowcase({ multiTenant: 'posture-only' });
+    ql = await stack.kernel.getServiceAsync('objectql');
+    token = await stack.signUp(ORG_ADMIN);
+    orgId = await organization(token, 'bu-rules-one');
+    const other = await organization(await stack.signUp(OTHER_ADMIN), 'bu-rules-two');
+    personId = String((await ql.findOne('sys_user', { where: { email: ORG_ADMIN }, context: SYS })).id);
+    units.own = await unit(orgId, 'Own Open', true);
+    units.ownClosed = await unit(orgId, 'Own Closed', false);
+    units.far = await unit(other, 'Far Open', true);
+    units.farClosed = await unit(other, 'Far Closed', false);
+  }, 180_000);
+
+  afterAll(async () => { await stack?.stop?.(); });
+
+  it("a unit outside the writer's reach answers as an unknown one, on create and on edit", async () => {
+    const mine = await call('POST', MEMBER, { user_id: personId, business_unit_id: units.own });
+    expect(mine.status, mine.text).toBe(201);
+    const [member] = await ql.find('sys_business_unit_member', { where: { user_id: personId }, context: SYS });
+    const doors: Record<string, (unitId: string) => Promise<{ status: number; text: string }>> = {
+      create: (unitId) => call('POST', MEMBER, { user_id: personId, business_unit_id: unitId }),
+      edit: (unitId) => call('PATCH', `${MEMBER}/${member.id}`, { business_unit_id: unitId }),
+    };
+    for (const [door, write] of Object.entries(doors)) {
+      const answers = [];
+      for (const unitId of ['no_such_unit', units.far, units.farClosed]) {
+        const a = await write(unitId);
+        answers.push({ status: a.status, text: a.text.replaceAll(unitId, 'SENT') });
+      }
+      expect(answers[0].status, `${door}: ${answers[0].text}`).toBe(400);
+      expect(answers[0].text).toContain('reference_not_found');
+      expect(answers[1], door).toEqual(answers[0]);
+      expect(answers[2], door).toEqual(answers[0]);
+    }
+    const stored = await ql.find('sys_business_unit_member', { where: { user_id: personId }, context: SYS });
+    expect(stored.map((r: any) => r.business_unit_id)).toEqual([units.own]);
+  });
+
+  it('a switched-off unit in reach keeps its clear refusal, and so does one a system writer names', async () => {
+    const res = await call('POST', MEMBER, { user_id: personId, business_unit_id: units.ownClosed });
+    expect(res.status, res.text).toBe(400);
+    expect(res.text).toContain('Own Closed');
+    await expect(ql.insert('sys_business_unit_member', { user_id: personId, business_unit_id: units.farClosed }, { context: SYS }))
+      .rejects.toThrow("'Far Closed' is switched off");
   });
 });

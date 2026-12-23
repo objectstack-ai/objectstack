@@ -29,6 +29,10 @@
  *     default, deleting the unit answered 200 and emptied the owning unit of
  *     every record that named it.
  *
+ * The refusal names the object that holds the rows. It gives their count only
+ * to a caller whose own read returns those rows; the counts below are a system
+ * caller's.
+ *
  * Measured on a REAL engine (ObjectQL + SqlDriver over in-memory SQLite)
  * carrying the SHIPPED objects, because the position refusal is the engine's
  * referential pass reading the built declaration and the invitation refusal is
@@ -275,7 +279,7 @@ describe('a business unit holding a pending invitation refuses its delete (real 
 });
 
 describe('a business unit with members, or that owns records, refuses its delete (real engine, shipped objects)', () => {
-  it('members: 409 DELETE_RESTRICTED naming the membership and the count, and nothing is removed', async () => {
+  it('members: 409 DELETE_RESTRICTED naming the membership, with the count for a system caller, and nothing is removed', async () => {
     const engine = await boot();
     for (const id of ['m1', 'm2']) {
       await engine.insert(
@@ -293,7 +297,7 @@ describe('a business unit with members, or that owns records, refuses its delete
     expect(await anchorOf(engine, 'sys_business_unit_member', 'm1')).toBe('bu_plant');
   });
 
-  it('owned records: 409 DELETE_RESTRICTED naming their object and the count, and the owning unit stays', async () => {
+  it('owned records: 409 DELETE_RESTRICTED naming their object, with the count for a system caller, and the owning unit stays', async () => {
     const engine = await boot();
     const owningUnit = async (id: string) =>
       ((await engine.findOne('crm_contract', { where: { id }, context: SYS })) as any)?.owning_business_unit_id ?? null;

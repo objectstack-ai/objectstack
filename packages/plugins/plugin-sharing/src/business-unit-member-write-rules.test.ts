@@ -27,12 +27,13 @@ const BU = 'sys_business_unit';
 
 const openEngines: ObjectQL[] = [];
 afterEach(async () => {
+  vi.unstubAllEnvs();
   while (openEngines.length) {
     try { await openEngines.pop()?.destroy(); } catch { /* noop */ }
   }
 });
 
-/** Users u1, u2; units east, south, west (on), closed (off) in ORG; `far` in OTHER_ORG. */
+/** Users u1, u2; units east, south, west (on), closed (off) in ORG; far (on), far_closed (off) in OTHER_ORG. */
 async function boot(opts: { rules?: boolean } = {}): Promise<ObjectQL> {
   const driver = new SqlDriver({
     client: 'better-sqlite3',
@@ -53,6 +54,7 @@ async function boot(opts: { rules?: boolean } = {}): Promise<ObjectQL> {
   for (const id of ['u1', 'u2']) await engine.insert('sys_user', { id, name: id, email: `${id}@example.com` }, { context: SYS });
   for (const [id, org, active] of [
     ['east', ORG, true], ['south', ORG, true], ['west', ORG, true], ['closed', ORG, false], ['far', OTHER_ORG, true],
+    ['far_closed', OTHER_ORG, false],
   ] as const) {
     await engine.insert(BU, { id, name: `Unit ${id}`, kind: 'department', active, organization_id: org }, { context: SYS });
   }
@@ -60,7 +62,7 @@ async function boot(opts: { rules?: boolean } = {}): Promise<ObjectQL> {
 }
 
 const row = (id: string, unit: string, extra: Record<string, unknown> = {}) =>
-  ({ id, user_id: 'u1', business_unit_id: unit, organization_id: unit === 'far' ? OTHER_ORG : ORG, ...extra });
+  ({ id, user_id: 'u1', business_unit_id: unit, organization_id: unit.startsWith('far') ? OTHER_ORG : ORG, ...extra });
 const add = (engine: ObjectQL, id: string, unit: string, extra: Record<string, unknown> = {}) =>
   engine.insert(MEMBER, row(id, unit, extra), { context: SYS });
 const patch = (engine: ObjectQL, id: string, data: Record<string, unknown>) =>
@@ -256,6 +258,118 @@ describe('nobody is placed in a unit that is switched off', () => {
     await patch(engine, 'm1', { business_unit_id: 'south' });
     await engine.delete(MEMBER, { where: { id: 'm2' }, context: SYS } as any);
     expect(await flags(engine)).toEqual({ m1: true });
+  });
+});
+
+describe('the unit is judged on what the writer reads', () => {
+  /** An administrator of ORG, and a clerk whose reads of units a middleware decides. */
+  const ADMIN = { userId: 'u2', tenantId: ORG, positions: [], permissions: [] } as any;
+  const CLERK = { ...ADMIN, userId: 'u1' } as any;
+  const UNKNOWN = 'no_such_unit';
+
+  /** Everything a refused writer is answered, with the id they sent spelled out of it. */
+  async function answer(write: Promise<unknown>, sent: string): Promise<Record<string, unknown>> {
+    const err: any = await write.then(() => { throw new Error(`the write naming '${sent}' landed`); }, (e) => e);
+    const { status, code } = resolveThrownHttpError(err);
+    return JSON.parse(JSON.stringify({ status, code, name: err.name, message: err.message, fields: err.fields }).replaceAll(sent, 'SENT'));
+  }
+  const own = (id: string, unit: string, extra: Record<string, unknown> = {}) => ({ id, user_id: 'u1', business_unit_id: unit, ...extra });
+  const units = (engine: ObjectQL, decide: (opCtx: any, next: () => Promise<void>) => Promise<void>) =>
+    engine.registerMiddleware(
+      (opCtx: any, next: () => Promise<void>) => (opCtx.context?.userId === CLERK.userId && !opCtx.context.isSystem ? decide(opCtx, next) : next()),
+      { object: BU },
+    );
+  const noRead = async () => { throw Object.assign(new Error('no read'), { code: 'PERMISSION_DENIED', status: 403 }); };
+
+  it("a unit outside the writer's reach answers as an unknown one, on every write that names it", async () => {
+    vi.stubEnv('OS_TENANCY_POSTURE', 'isolated');
+    const engine = await boot();
+    await engine.insert(MEMBER, own('m1', 'east'), { context: ADMIN });
+    const writes: Record<string, (unit: string) => Promise<unknown>> = {
+      create: (unit) => engine.insert(MEMBER, own('m2', unit), { context: ADMIN }),
+      'create as primary': (unit) => engine.insert(MEMBER, own('m2', unit, { is_primary: true }), { context: ADMIN }),
+      'batch create': (unit) => engine.insert(MEMBER, [own('m2', 'south'), own('m3', unit)], { context: ADMIN }),
+      move: (unit) => engine.update(MEMBER, { id: 'm1', business_unit_id: unit }, { context: ADMIN } as any),
+      'move and hand over': (unit) => engine.update(MEMBER, { id: 'm1', business_unit_id: unit, user_id: 'u2' }, { context: ADMIN } as any),
+      'filtered move': (unit) =>
+        engine.update(MEMBER, { business_unit_id: unit }, { where: { user_id: 'u1' }, multi: true, context: ADMIN } as any),
+    };
+    // The engine's own answer, from an engine that carries no rules.
+    const bare = await boot({ rules: false });
+    const expected = await answer(bare.insert(MEMBER, own('m2', UNKNOWN), { context: ADMIN }), UNKNOWN);
+    expect(expected).toMatchObject({ status: 400, code: 'VALIDATION_FAILED', fields: [{ field: 'business_unit_id', code: 'reference_not_found' }] });
+    for (const [name, write] of Object.entries(writes)) {
+      for (const unit of ['far_closed', 'far', UNKNOWN]) expect(await answer(write(unit), unit), `${name}: ${unit}`).toEqual(expected);
+    }
+    expect(await flags(engine)).toEqual({ m1: true });
+  });
+
+  it('a switched-off unit in reach keeps its clear refusal', async () => {
+    const engine = await boot();
+    const err = await engine.insert(MEMBER, own('m1', 'closed'), { context: ADMIN }).catch((e) => e);
+    expectRefusal(err, 'business_unit_id');
+    expect(err.message).toContain("Business unit 'Unit closed' is switched off");
+  });
+
+  it('a system writer keeps the refusal in every organization', async () => {
+    const engine = await boot();
+    for (const unit of ['closed', 'far_closed']) {
+      const err = await add(engine, 'm1', unit).catch((e) => e);
+      expectRefusal(err, 'business_unit_id');
+      expect(err.message).toContain(`'Unit ${unit}' is switched off`);
+    }
+    const bound = { isSystem: true, tenantId: ORG } as any;
+    expectRefusal(await engine.insert(MEMBER, own('m1', 'closed'), { context: bound }).catch((e) => e), 'business_unit_id');
+    await add(engine, 'm1', 'far');
+  });
+
+  it('a writer who reads no units places nobody: naming one, or handing a membership over, answers the same for each', async () => {
+    const engine = await boot();
+    await add(engine, 'on', 'east');
+    await add(engine, 'off', 'south');
+    await engine.update(BU, { id: 'south', active: false }, { context: SYS } as any);
+    units(engine, noRead);
+    const create = (unit: string) => answer(engine.insert(MEMBER, own('m1', unit), { context: CLERK }), unit);
+    expect(await create('closed')).toEqual(await create(UNKNOWN));
+    expect(await create('east')).toEqual(await create(UNKNOWN));
+
+    const hand = (id: string, data: Record<string, unknown>, sent: string) =>
+      answer(engine.update(MEMBER, { id, user_id: 'u2', ...data }, { context: CLERK } as any), sent);
+    expect(await hand('off', { business_unit_id: 'south' }, 'south')).toEqual(await create(UNKNOWN));
+    expect(await hand('on', { business_unit_id: 'east' }, 'east')).toEqual(await create(UNKNOWN));
+    const unnamed = await hand('off', {}, 'south');
+    expect(unnamed).toMatchObject({ status: 400, fields: [{ field: 'business_unit_id', code: 'reference_not_found' }] });
+    expect(await hand('on', {}, 'east')).toEqual(unnamed);
+
+    // Every other edit of a membership stays theirs.
+    await engine.update(MEMBER, { id: 'off', function_in_business_unit: 'lead' }, { context: CLERK } as any);
+    const rows = (await engine.find(MEMBER, { where: {}, context: SYS })) as any[];
+    expect(rows.map((r) => [r.id, r.user_id]).sort()).toEqual([['off', 'u1'], ['on', 'u1']]);
+  });
+
+  it('a unit served without its switch: the stored one decides, and the refusal says no more than was served', async () => {
+    const engine = await boot();
+    units(engine, async (opCtx, next) => {
+      await next();
+      for (const r of [opCtx.result].flat()) if (r) { delete r.active; delete r.name; }
+    });
+    await engine.insert(MEMBER, own('m1', 'east'), { context: CLERK });
+    const err = await engine.insert(MEMBER, own('m2', 'closed'), { context: CLERK }).catch((e) => e);
+    expectRefusal(err, 'business_unit_id');
+    expect(err.message).not.toMatch(/closed|switched|active/);
+    expect(await flags(engine)).toEqual({ m1: true });
+  });
+
+  it('a read of the unit that fails refuses the write', async () => {
+    const engine = await boot();
+    let failed = false;
+    units(engine, async (_opCtx, next) => {
+      if (failed) return next();
+      failed = true;
+      throw new Error('the connection dropped');
+    });
+    await expect(engine.insert(MEMBER, own('m1', 'closed'), { context: CLERK })).rejects.toThrow('the connection dropped');
+    expect(await flags(engine)).toEqual({});
   });
 });
 
