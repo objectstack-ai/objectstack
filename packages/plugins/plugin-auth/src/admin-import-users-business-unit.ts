@@ -376,7 +376,7 @@ export function businessUnitPass(
           counts.alreadyAssigned++;
           if (outcome.primary && row.error === undefined) {
             row.error = `This user already belongs to business unit "${outcome.businessUnit}", but it could not be made `
-              + `their primary unit: ${detail} The rest of this row landed.`;
+              + `their primary unit: ${detail} This user landed.`;
           }
         } else {
           counts[outcome.outcome === 'unreadable' ? 'unresolved' : outcome.outcome]++;
