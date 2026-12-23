@@ -214,12 +214,14 @@ describe('object-master-detail-form (edit) re-reads its lines on the data-invali
     await waitFor(() => expect(shown('Line')).toEqual(['first (renamed)', 'second']));
     expect(inputsOf('Line')[0], 'the grid was remounted by the re-read').toBe(firstInput);
 
-    // The baseline moved with the rows: a save with no edit writes no line.
+    // The baseline moved with the rows: a save writes the edited line alone.
     state.hold = false;
+    await settle(() => fireEvent.change(inputsOf('Line')[1], { target: { value: 'second edited' } }));
     await settle(() => fireEvent.click(saveButton()));
     await waitFor(() => expect(dataSource.batchTransaction).toHaveBeenCalledTimes(1));
-    const ops = dataSource.batchTransaction.mock.calls[0][0] as Array<{ object: string }>;
-    expect(ops.filter((op) => op.object === 'po_line'), 'the re-read left its rows unsaved against the old baseline').toEqual([]);
+    expect(dataSource.batchTransaction.mock.calls[0][0], 'the re-read left its rows unsaved against the old baseline').toEqual([
+      { object: 'po_line', action: 'update', id: 'l2', data: { label: 'second edited' } },
+    ]);
   });
 
   it('a change to the child object re-reads the lines once; an unrelated object does not', async () => {

@@ -47,7 +47,8 @@ import {
   Card,
   CardContent,
 } from '@object-ui/components';
-import { useObjectTranslation } from '@object-ui/i18n';
+import { formatDate } from '@object-ui/core';
+import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import {
   linkArrival,
@@ -82,7 +83,8 @@ function ProviderTile({ name }: { name: string }) {
 }
 
 export function LinkedAccountsPage() {
-  const { t, language } = useObjectTranslation();
+  const { t } = useObjectTranslation();
+  const displayLocale = useDisplayLocale();
   const { user, getAuthConfig, listLinkedAccounts, unlinkAccount, linkSocialAccount, signOut } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
@@ -203,12 +205,12 @@ export function LinkedAccountsPage() {
     }
   };
 
-  const linkedOn = (account: LinkedAccount) => {
-    const date = account.createdAt ? new Date(account.createdAt) : null;
-    return date && !Number.isNaN(date.getTime())
-      ? t('linkedAccounts.linkedOn', { date: date.toLocaleDateString(language) })
+  const linkedOn = ({ createdAt }: LinkedAccount) =>
+    createdAt && !Number.isNaN(new Date(createdAt).getTime())
+      ? t('linkedAccounts.linkedOn', {
+          date: formatDate(createdAt, undefined, { locale: displayLocale, alwaysShowYear: true }),
+        })
       : t('linkedAccounts.linked');
-  };
 
   return (
     <ConsoleColumnPage {...frame} data-testid="linked-accounts-page">

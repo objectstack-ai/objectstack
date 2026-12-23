@@ -2761,6 +2761,7 @@ const pt = {
       },
     },
     initializing: "Abrindo seu console…",
+    wakingEnvironment: "Ativando seu ambiente… A primeira abertura pode levar cerca de meio minuto.",
     skipToContent: "Pular para o conteúdo",
     breadcrumb: {
       system: "Sistema",
@@ -2920,6 +2921,10 @@ const pt = {
     error: {
       connectionFailed: "Não é possível conectar ao servidor",
       checkServer: "Verifique sua conexão de rede ou se o backend está em execução.",
+      notAnswering: "Após {{seconds}} segundos de espera, o ambiente ainda não responde.",
+      notAnsweringStatus: "Após {{seconds}} segundos de espera, o ambiente ainda não responde (HTTP {{status}}).",
+      refusedStatus: "O servidor recusou a solicitação (HTTP {{status}}).",
+      unreadable: "Não foi possível ler a resposta do servidor.",
     },
     actions: {
       retry: "Tentar novamente",
@@ -3488,6 +3493,7 @@ const pt = {
       forcedPasswordChangeDescription: "Um administrador definiu uma senha temporária para você. Escolha uma nova senha sua para continuar.",
       forcedPasswordChangeNewPasswordLabel: "Nova senha",
       forcedPasswordChangeConfirmPasswordLabel: "Confirmar nova senha",
+      forcedPasswordChangeSignOutOthersLabel: "Desconectar outros dispositivos",
       forcedPasswordChangeRuleText: "Use pelo menos {min} caracteres.",
       forcedPasswordChangeSubmitButton: "Alterar senha e continuar",
       forcedPasswordChangeSubmittingButton: "Atualizando…",
@@ -3535,6 +3541,9 @@ const pt = {
       atLeast: "Use pelo menos {{min}} caracteres.",
       tooShort: "Esta senha é muito curta. Use pelo menos {{min}} caracteres.",
       tooLong: "Esta senha é muito longa. Use no máximo {{max}} caracteres.",
+    },
+    passwordChange: {
+      signOutOthers: "Desconectar outros dispositivos",
     },
     register: {
       title: "Criar uma conta",

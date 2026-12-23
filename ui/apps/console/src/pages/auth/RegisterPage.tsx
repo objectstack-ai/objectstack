@@ -51,7 +51,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuth, RegisterForm, AuthFormHeader, AUTH_LINK_CLASS } from '@object-ui/auth';
+import { useAuth, RegisterForm, AuthFormHeader, AUTH_LINK_CLASS, isInAppPath } from '@object-ui/auth';
 import type { AuthPublicConfig } from '@object-ui/auth';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { Card } from '@object-ui/components';
@@ -80,10 +80,6 @@ import { VERIFICATION_SENT_PARAM } from './verifyEmailPromptQuery';
 import { withConsoleBase } from '../../utils/consoleBase';
 import { ServerUnreachable } from './LoginPage';
 import { AuthFooter, RegisterConsent, readLegalLinks } from './AuthFooter';
-
-function isSafeRedirect(target: string | null): target is string {
-  return !!target && target.startsWith('/') && !target.startsWith('//');
-}
 
 function RouterLink(props: { href: string; className?: string; children: React.ReactNode }) {
   return (
@@ -318,7 +314,7 @@ export function RegisterPage() {
         return;
       }
       if (organizations.length === 0) {
-        window.location.assign(withConsoleBase(isSafeRedirect(redirect) ? redirect : '/'));
+        window.location.assign(withConsoleBase(isInAppPath(redirect) ? redirect : '/'));
         return;
       }
       window.location.assign(withConsoleBase('/organizations'));
@@ -326,7 +322,7 @@ export function RegisterPage() {
     }
 
     if (autoSelectingOrg) return;
-    window.location.assign(withConsoleBase(isSafeRedirect(redirect) ? redirect : '/'));
+    window.location.assign(withConsoleBase(isInAppPath(redirect) ? redirect : '/'));
   }, [
     user,
     activeOrganization,

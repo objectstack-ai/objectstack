@@ -330,6 +330,27 @@ export function loadedRecordFor(
   return snapshot.record;
 }
 
+/** The payloads {@link dirtyEditPayload} answered in full because nothing differed. */
+const unchangedEditPayloads = new WeakSet<object>();
+
+/**
+ * Whether `payload` is the full payload {@link dirtyEditPayload} answers when
+ * NOTHING differs from the record the form read (objectstack#43205).
+ *
+ * A single-record save sends that payload as its one request. A host that
+ * batches the record with other writes must not: its save has other work to
+ * do, and the payload is the whole record as first read, so writing it resets
+ * every field another session has changed since. The host asks this, on the
+ * very object its `submitHandler` was handed, and leaves the record out.
+ *
+ * Only a diff against a record that was read says "unchanged". A payload with
+ * no snapshot behind it (a create, a caller-supplied record) answers `false`,
+ * so it is sent.
+ */
+export function isUnchangedEditPayload(payload: unknown): boolean {
+  return typeof payload === 'object' && payload !== null && unchangedEditPayloads.has(payload);
+}
+
 /**
  * The payload an EDIT save writes: only the fields that differ from the record
  * the form loaded (objectui#10156).
@@ -348,7 +369,9 @@ export function loadedRecordFor(
  *   the request it has always been: the same write, the same OCC guard and a
  *   real server record for `onSuccess`. Emitting no request instead would
  *   report success for a save no server saw, and that is the one outcome a
- *   wrong baseline must never be able to produce.
+ *   wrong baseline must never be able to produce. A host that writes this
+ *   record inside a larger batch reads the case with
+ *   {@link isUnchangedEditPayload} (objectstack#43205).
  *
  * ## The owner (objectui#12205)
  *
@@ -382,7 +405,9 @@ export function dirtyEditPayload(
   const loaded = loadedRecordFor(snapshot, target);
   if (!loaded) return payload;
   const changed = { ...changedFields(payload, loaded), ...changedOwner(owner, loaded) };
-  return Object.keys(changed).length > 0 ? changed : payload;
+  if (Object.keys(changed).length > 0) return changed;
+  unchangedEditPayloads.add(payload);
+  return payload;
 }
 
 /**
