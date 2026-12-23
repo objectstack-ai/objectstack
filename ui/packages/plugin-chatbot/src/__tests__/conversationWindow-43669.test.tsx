@@ -12,7 +12,8 @@
  * event stream) and the real `<ChatbotEnhanced>`.
  *
  * One window per conversation, and the newest turn that ran decides it. The
- * host's read of the conversation counts until a later turn says otherwise.
+ * host's read of the conversation counts until a later turn says otherwise, and
+ * again once a read holds that turn's end.
  */
 import '@testing-library/jest-dom/vitest';
 import { useLayoutEffect } from 'react';
@@ -90,6 +91,11 @@ const read = (firstMessageId?: unknown, extra: Partial<ConversationRead> = {}): 
   ...(firstMessageId === undefined ? {} : { conversationWindow: { firstMessageId } }),
   ...extra,
 });
+/** A turn as the store holds it: the person's message, and the answer with the turn's end, or with none yet. */
+const rowsOf = (turnId: string, end?: Record<string, unknown>) => [
+  { id: `${turnId}-u`, role: 'user', turnId },
+  { id: `${turnId}-a`, role: 'assistant', turnId, turnEnd: end ? turnEnd({ turnId, ...end }).data : null },
+];
 
 /** The hook's last answer, for a test to act on. */
 const held = {} as { chat: ReturnType<typeof useObjectChat> };
@@ -206,7 +212,7 @@ describe('a live turn (objectstack#43669)', () => {
     turns = [{ first: [windowPart({ firstMessageId: 'r3' })], breaks: true }];
     await ask('Third question');
     expect(under()).toBe('Second question');
-    update({ history: HISTORY, conversationRead: read() });
+    update({ history: HISTORY, conversationRead: read(undefined, { messages: rowsOf(idOf('Third question'), {}) }) });
     expect(under()).toBeNull();
   });
 
@@ -228,7 +234,7 @@ describe('a live turn (objectstack#43669)', () => {
       { id: 'r7', role: 'user', turnId },
       { id: 'r8', role: 'assistant', turnId },
       { id: 'r9', role: 'tool', turnId },
-      { id: 'r10', role: 'assistant', turnId },
+      { id: 'r10', role: 'assistant', turnId, turnEnd: turnEnd({ turnId }).data },
     ];
     for (const [row, text] of [['r7', 'Third question'], ['r8', 'Answer 1'], ['r9', 'Answer 1'], ['r10', 'Answer 1']]) {
       update({ history: HISTORY, conversationRead: read(row, { messages }) });
@@ -247,6 +253,76 @@ describe('a live turn (objectstack#43669)', () => {
     await ask('Third question');
     expect(sent[0].messages).toHaveLength(3);
     for (const message of sent[0].messages) expect(message).not.toHaveProperty('rowIds');
+  });
+});
+
+describe('a read whose store is behind the stream (objectstack#43669)', () => {
+  /** The third turn cut history down to the second answer; `turn` says how its stream went on. */
+  async function thirdTurn(turn: Turn, conversationRead?: ConversationRead) {
+    const view = show({ history: HISTORY, conversationRead });
+    turns = [{ first: [windowPart({ firstMessageId: 'r4' })], ...turn }];
+    await ask('Third question');
+    return { turnId: idOf('Third question'), next: (r: ConversationRead) => view.update({ history: HISTORY, conversationRead: r }) };
+  }
+
+  it.each([
+    ['does not name the turn', () => []],
+    ['holds the turn without its end', (id: string) => rowsOf(id)],
+    ['holds an end of the turn that the contract refuses', (id: string) => rowsOf(id, { extra: 1 })],
+    ['holds another turn to its end', () => rowsOf('client-2', {})],
+  ])('a stream that broke off with no turn end: a read that %s leaves the line, and one that holds its end decides', async (_what, rows) => {
+    const { turnId, next } = await thirdTurn({ breaks: true });
+    for (const earlier of ['r2', undefined]) {
+      next(read(earlier, { messages: rows(turnId) }));
+      expect(under()).toBe('Second answer');
+    }
+    next(read('r3', { messages: rowsOf(turnId, {}) }));
+    expect(under()).toBe('Second question');
+  });
+
+  it('a turn that cut nothing: a later read that still has the old window does not bring the line back', async () => {
+    const early = read('r3', { readAt: Date.now() - 1000 });
+    const { update } = show({ history: HISTORY, conversationRead: early });
+    turns = [{ last: [turnEnd()] }];
+    await ask('Third question');
+    update({ history: HISTORY, conversationRead: read('r3', { messages: rowsOf('client-2', {}) }) });
+    expect(under()).toBeNull();
+    // The store has the turn now, and another tab may have cut since: the read decides again.
+    update({ history: HISTORY, conversationRead: read('r3', { messages: rowsOf(idOf('Third question'), {}) }) });
+    expect(under()).toBe('Second question');
+  });
+
+  it('rows that name no turn: the stream\'s word stays, until the next turn says it anew', async () => {
+    const { next } = await thirdTurn({ breaks: true });
+    next(read('r3', { messages: [{ id: 'r9', role: 'user' }, { id: 'r10', role: 'assistant', turnId: null, turnEnd: turnEnd().data }] }));
+    expect(under()).toBe('Second answer');
+    turns.push({ last: [turnEnd()] });
+    await ask('Fourth question');
+    expect(under()).toBeNull();
+  });
+
+  it('a turn that is never stored to its end: the end of a turn sent after it lets the read decide', async () => {
+    const { turnId, next } = await thirdTurn({ breaks: true });
+    turns.push({ breaks: true });
+    await ask('Fourth question');
+    expect(under()).toBe('Second answer');
+    next(read('r3', { messages: [...rowsOf(turnId), ...rowsOf(idOf('Fourth question'), {})] }));
+    expect(under()).toBe('Second question');
+  });
+
+  it('a resumed turn has an end from before: only a new one lets the read decide', async () => {
+    const before = { turnId: 'client-2', reason: 'time_limit', wrapUp: true, resumable: true, resumesLeft: 2 };
+    const history: typeof HISTORY = [...HISTORY.slice(0, 3), { ...HISTORY[3], turnEnd: turnEnd(before).data }];
+    const { update } = show({ history });
+    turns = [{ first: [windowPart({ firstMessageId: 'r4' })], breaks: true }];
+    act(() => held.chat.resumeTurn?.('client-2'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await waitFor(() => expect(held.chat.isLoading).toBe(false));
+    expect(sent[0]).toMatchObject({ resume: { turnId: 'client-2' } });
+    update({ history, conversationRead: read('r2', { messages: rowsOf('client-2', before) }) });
+    expect(under()).toContain('Second answer');
+    update({ history, conversationRead: read('r2', { messages: rowsOf('client-2', { ...before, resumesLeft: 1 }) }) });
+    expect(under()).toBe('First answer');
   });
 });
 

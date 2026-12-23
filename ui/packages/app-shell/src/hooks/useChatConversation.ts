@@ -364,6 +364,7 @@ function messageCacheKey(conversationId: string): string {
  */
 export function purgeChatCaches(): void {
   conversationReads.clear();
+  conversationReadListeners.forEach((listener) => listener());
   try {
     const doomed: string[] = [];
     for (let i = 0; i < localStorage.length; i += 1) {
@@ -598,7 +599,7 @@ export interface ServerConversation {
 /** What the last read of a conversation said about its window (`ConversationRead` of `@object-ui/plugin-chatbot`). */
 interface HeldConversationRead {
   conversationWindow?: unknown;
-  messages?: ReadonlyArray<Pick<ServerMessage, 'id' | 'role' | 'turnId'>>;
+  messages?: ReadonlyArray<Pick<ServerMessage, 'id' | 'role' | 'turnId' | 'turnEnd'>>;
   readAt: number;
 }
 
@@ -610,16 +611,15 @@ interface HeldConversationRead {
 const conversationReads = new Map<string, HeldConversationRead>();
 const conversationReadListeners = new Set<() => void>();
 
-function holdConversationRead(id: string, readAt: number, conversation: ServerConversation | null): void {
+function holdConversationRead(id: string, readAt: number, { conversationWindow, messages }: ServerConversation): void {
   const held = conversationReads.get(id);
   // Two reads can cross: the one sent last is the newer.
   if (held && held.readAt > readAt) return;
-  const { conversationWindow, messages } = conversation ?? {};
   conversationReads.set(id, {
     readAt,
-    ...(conversationWindow === undefined
-      ? {}
-      : { conversationWindow, messages: messages?.map(({ id: rowId, role, turnId }) => ({ id: rowId, role, turnId })) }),
+    conversationWindow,
+    // Kept with no window too: their turn ends say whether the store has the turn that just ran.
+    messages: messages?.map(({ id: rowId, role, turnId, turnEnd }) => ({ id: rowId, role, turnId, turnEnd })),
   });
   conversationReadListeners.forEach((listener) => listener());
 }

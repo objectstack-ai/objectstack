@@ -19,7 +19,7 @@ import '@testing-library/jest-dom/vitest';
 // here so collection pays that transform, not a clocked case (check-test-source-alias).
 import '@object-ui/plugin-grid';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import React from 'react';
 import { CONVERSATION_WINDOW_PART_TYPE, ConversationWindowSchema, TURN_END_PART_TYPE } from '@objectstack/spec/ai';
@@ -70,7 +70,7 @@ const ROWS: Row[] = [
 
 /** The stub AI service: what it stores, and what the next turn does. */
 let store: { messages: Row[]; conversationWindow?: unknown };
-let turn: (body: { turnId: string; messages: Array<{ id: string }> }) => { parts: unknown[]; breaks?: boolean };
+let turn: (body: { turnId: string; messages: Array<{ id: string }>; resume?: { turnId: string } }) => { parts: unknown[]; breaks?: boolean; runsOn?: boolean };
 let reads: number;
 
 const enc = new TextEncoder();
@@ -97,11 +97,13 @@ beforeEach(() => {
       return json({ id: 'conv-1', ...store });
     }
     if (url.endsWith('/agents/ask/chat')) {
-      const { parts, breaks } = turn(JSON.parse(String(init?.body)));
+      const { parts, breaks, runsOn } = turn(JSON.parse(String(init?.body)));
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
-          for (const chunk of [{ type: 'start' }, ...parts, ...(breaks ? [] : [{ type: 'finish' }])]) controller.enqueue(sse(chunk));
-          if (breaks) setTimeout(() => controller.error(new Error('connection lost')), 5);
+          for (const chunk of [{ type: 'start' }, ...parts, ...(breaks || runsOn ? [] : [{ type: 'finish' }])]) controller.enqueue(sse(chunk));
+          // Still running: only the person's Stop ends it.
+          if (runsOn) init?.signal?.addEventListener('abort', () => controller.error(new DOMException('stopped', 'AbortError')));
+          else if (breaks) setTimeout(() => controller.error(new Error('connection lost')), 5);
           else controller.close();
         },
       });
@@ -157,6 +159,14 @@ async function ask(words: string, answer = 'Third answer') {
   fireEvent.keyDown(box, { key: 'Enter' });
   await screen.findByText(answer);
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop response' })).toBeNull());
+}
+/** Press Stop on the running turn, and wait until the first look at the store is in. */
+async function stopAndLook() {
+  const before = reads;
+  fireEvent.click(await screen.findByRole('button', { name: 'Stop response' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop response' })).toBeNull());
+  await waitFor(() => expect(reads).toBe(before + 1));
+  await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
 }
 /** The words under the line; null with no line. More than one line fails. */
 function under(): string | null {
@@ -226,13 +236,14 @@ describe('the read of the conversation (objectstack#43669)', () => {
   });
 });
 
+/** What the store holds once the third turn ran: its end is on its last message. */
+const stored = (turnId: string, end: Row = {}): Row[] => [
+  ...ROWS,
+  { id: 'r9', role: 'user', content: 'Third question', turnId },
+  { id: 'r10', role: 'assistant', content: 'Third answer', turnId, turnEnd: turnEnd(turnId, end).data },
+];
+
 describe('a turn, live and then reloaded (objectstack#43669)', () => {
-  /** What the store holds once the third turn ran. */
-  const stored = (turnId: string): Row[] => [
-    ...ROWS,
-    { id: 'r9', role: 'user', content: 'Third question', turnId },
-    { id: 'r10', role: 'assistant', content: 'Third answer', turnId },
-  ];
 
   it.each([
     ['the id its client sent', 'r4'],
@@ -304,5 +315,81 @@ describe('a turn, live and then reloaded (objectstack#43669)', () => {
     view.rerender(page('ask:other'));
     await waitFor(() => expect(reads).toBe(before + 1));
     await waitFor(() => expect(under()).toBe('Third question'));
+  });
+});
+
+describe('a read whose store is behind the stream (objectstack#43669)', () => {
+  /** A turn that cuts history down to `r4`, says so, and is still answering; `onSent` is what the store does meanwhile. */
+  const cutting = (onSent: (turnId: string) => void = () => {}) => {
+    const sent = { turnId: '' };
+    turn = ({ turnId }) => {
+      sent.turnId = turnId;
+      onSent(turnId);
+      return { parts: [windowPart('r4'), { type: 'text-start', id: 'x' }, { type: 'text-delta', id: 'x', delta: 'Third ans' }], runsOn: true };
+    };
+    return sent;
+  };
+  const askOnly = (words: string) => {
+    const box = screen.getByRole('textbox');
+    fireEvent.change(box, { target: { value: words } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+  };
+
+  it.each([
+    ['an earlier window', { firstMessageId: 'r3' }],
+    ['no window', undefined],
+  ])('Stop, and the first look still holds %s: the line stays, and the read that holds the stopped end decides', async (_what, conversationWindow) => {
+    store.conversationWindow = conversationWindow;
+    const view = await open();
+    const sent = cutting();
+    askOnly('Third question');
+    await screen.findByText('Third ans');
+    expect(under()).toContain('Second answer');
+    await stopAndLook();
+    expect(under()).toContain('Second answer');
+    // The person's message is stored first; the turn's end is not there yet.
+    store.messages = [...ROWS, { id: 'r9', role: 'user', content: 'Third question', turnId: sent.turnId }];
+    view.rerender(page('ask:other'));
+    await waitFor(() => expect(reads).toBe(3));
+    await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    expect(under()).toContain('Second answer');
+    // Now it is, on the person's own message, and beside it the turn's window.
+    store = {
+      messages: [...ROWS, { id: 'r9', role: 'user', content: 'Third question', turnId: sent.turnId, turnEnd: turnEnd(sent.turnId, { stopped: true }).data }],
+      conversationWindow: { firstMessageId: 'r9' },
+    };
+    view.rerender(page('ask'));
+    await waitFor(() => expect(under()).toContain('Third question'));
+  });
+
+  it.each([
+    ['another window', { firstMessageId: 'r2' }, 'First answer'],
+    ['no window', undefined, null],
+  ])('Stop, and the store already holds the stopped turn with %s: the read decides at once', async (_what, conversationWindow, words) => {
+    await open();
+    cutting((turnId) => {
+      store = { messages: stored(turnId, { stopped: true }), conversationWindow };
+    });
+    askOnly('Third question');
+    await screen.findByText('Third ans');
+    await stopAndLook();
+    if (words === null) expect(under()).toBeNull();
+    else expect(under()).toContain(words);
+  });
+
+  it('a new turn, and a remount, end the wait', async () => {
+    store.conversationWindow = { firstMessageId: 'r3' };
+    await open();
+    cutting();
+    askOnly('Third question');
+    await screen.findByText('Third ans');
+    await stopAndLook();
+    expect(under()).toContain('Second answer');
+    turn = ({ turnId }) => ({ parts: [windowPart('r2'), ...text('Fourth answer'), turnEnd(turnId)] });
+    await ask('Fourth question', 'Fourth answer');
+    expect(under()).toContain('First answer');
+    cleanup();
+    await open();
+    expect(under()).toContain('Second question');
   });
 });

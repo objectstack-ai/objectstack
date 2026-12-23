@@ -14,19 +14,22 @@
  * A conversation has ONE window, and the newest turn that ran decides it, so it
  * is held for the conversation, never on a message. Two sources say it: a turn's
  * stream (the `data-conversation-window` part and the turn end) and the host's
- * read of the conversation ({@link ConversationRead}). {@link windowInForce}
- * picks the newer one, and {@link markWindowStart} puts it on one message.
+ * read of the conversation ({@link ConversationRead}). The store can be behind
+ * the stream, most of all after a Stop, so {@link windowInForce} keeps what the
+ * stream said until a read holds that turn's end, and {@link markWindowStart}
+ * puts the window on one message.
  */
 import * as React from 'react';
 import { cn } from '@object-ui/components';
 import { useSafeTranslate } from '@object-ui/i18n';
-import type { ConversationWindow } from '@objectstack/spec/ai';
+import type { ConversationWindow, TurnEndParsed } from '@objectstack/spec/ai';
 import {
   CONVERSATION_WINDOW_PART_TYPE,
   ConversationWindowSchema,
   TURN_END_PART_TYPE,
   TurnEndSchema,
 } from '@objectstack/spec/ai';
+import { extractTurnEnd } from '../mapMessages';
 import type { ChatbotEnhancedMessage } from './types';
 
 /**
@@ -38,13 +41,22 @@ export interface ConversationRead {
   /** The answer's `conversationWindow`, as it came. It is parsed here on its own, so a bad one costs the line only. */
   conversationWindow?: unknown;
   /**
-   * The answer's stored rows. They find the drawn message when the window
-   * names a row by the store's id and the thread still holds the message under
-   * the id this client gave it.
+   * The answer's stored rows. Their `turnEnd` says which turns the store holds
+   * to the end: after a turn streamed here said its window, a read without that
+   * turn's end does not replace it. They also find the drawn message when the
+   * window names a row by the store's id and the thread still holds the message
+   * under the id this client gave it.
    */
-  messages?: ReadonlyArray<{ id?: string; role?: string; turnId?: string | null }>;
+  messages?: ReadonlyArray<{ id?: string; role?: string; turnId?: string | null; turnEnd?: unknown }>;
   /** `Date.now()` when the read was SENT: a read sent before a turn said its window is older than that turn. */
   readAt: number;
+}
+
+/** The turn a chat request runs. */
+export interface SentTurn {
+  turnId: string | null;
+  /** The turn end the thread ended on as it was sent. A resume runs that same turn on, and gives it a new end. */
+  lastEnd?: TurnEndParsed;
 }
 
 /** What the turns streamed in this chat last said about the window. */
@@ -54,6 +66,8 @@ export interface StreamedWindow {
   at: number;
   /** The last request said its window and has sent no turn end yet. */
   open: boolean;
+  /** The turn that said it, then the turns sent since, which said nothing. */
+  turns: readonly SentTurn[];
 }
 
 /** The window, or `undefined` for none and for one the schema refuses. */
@@ -73,47 +87,69 @@ export function afterStreamedPart(
   said: StreamedWindow | null,
   part: { type: string; data?: unknown },
   now: number,
+  turn: SentTurn,
 ): StreamedWindow | null {
   if (part.type === CONVERSATION_WINDOW_PART_TYPE) {
-    return { window: parseWindow(part.data), at: now, open: true };
+    return { window: parseWindow(part.data), at: now, open: true, turns: [turn] };
   }
   if (part.type !== TURN_END_PART_TYPE) return said;
   const end = TurnEndSchema.safeParse(part.data);
   if (!end.success) return said;
   if (said?.open) return { ...said, at: now, open: false };
-  return end.data.stopped ? said : { window: undefined, at: now, open: false };
+  return end.data.stopped ? said : { window: undefined, at: now, open: false, turns: [turn] };
 }
 
 /** Holds {@link StreamedWindow} for one chat. */
 export function useStreamedWindow(): {
   said: StreamedWindow | null;
-  /** Call as each request is sent: the turn before it has said what it will say. */
-  recordSent: () => void;
+  /** Call as each request is sent, with its turn: the turn before it has said what it will say. */
+  recordSent: (turn: SentTurn) => void;
   /** Pass as `useChat({ onData })`, which hears the live stream only, never a restored message. */
   onData: (part: { type: string; data?: unknown }) => void;
 } {
   const [said, setSaid] = React.useState<StreamedWindow | null>(null);
-  const recordSent = React.useCallback(
-    () => setSaid((prev) => (prev?.open ? { ...prev, open: false } : prev)),
-    [],
-  );
+  const sentRef = React.useRef<SentTurn>({ turnId: null });
+  const recordSent = React.useCallback((turn: SentTurn) => {
+    sentRef.current = turn;
+    setSaid((prev) => prev && { ...prev, open: false, turns: [...prev.turns, turn] });
+  }, []);
   const onData = React.useCallback((part: { type: string; data?: unknown }) => {
     const now = Date.now();
-    setSaid((prev) => afterStreamedPart(prev, part, now));
+    const turn = sentRef.current;
+    setSaid((prev) => afterStreamedPart(prev, part, now, turn));
   }, []);
   return { said, recordSent, onData };
 }
 
 /**
- * The window that counts now: the stream's while the turn that said it is still
- * running, or when the conversation was not read since; otherwise the read's.
+ * Whether a read holds a turn to its end, stopped or not: one of the turn's
+ * rows carries the end, and it is not the one the turn had before this request ran
+ * it on. A row of the turn alone says less: the person's message is stored
+ * when the turn starts. Read as a reload reads it, through `extractTurnEnd`.
+ */
+function holdsTurnEnd(rows: ConversationRead['messages'], { turnId, lastEnd }: SentTurn): boolean {
+  if (!turnId) return false;
+  const ends = (rows ?? [])
+    .filter((row) => row.turnId === turnId && row.turnEnd)
+    .map((row) => ({ type: TURN_END_PART_TYPE, data: row.turnEnd }));
+  const end = extractTurnEnd(ends);
+  return end !== undefined && JSON.stringify(end) !== JSON.stringify(lastEnd);
+}
+
+/**
+ * The window that counts now. What a turn streamed here said stands until the
+ * conversation was read since and that read holds the end of that turn, or of
+ * one sent after it; then the read decides. A read that never does (its rows
+ * name no turn, or carry no turn end) leaves the stream's word, the newest one
+ * there is, until the next turn says it anew or the chat is mounted again.
  */
 export function windowInForce(
   said: StreamedWindow | null,
   read: ConversationRead | undefined,
-  isLoading: boolean,
 ): { window: ConversationWindow | undefined; rows?: ConversationRead['messages'] } {
-  if (said && (!read || (said.open && isLoading) || read.readAt < said.at)) return { window: said.window };
+  if (said && (!read || read.readAt < said.at || !said.turns.some((turn) => holdsTurnEnd(read.messages, turn)))) {
+    return { window: said.window };
+  }
   return { window: parseWindow(read?.conversationWindow), rows: read?.messages };
 }
 

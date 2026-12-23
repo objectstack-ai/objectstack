@@ -13,7 +13,7 @@ import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
 import { generateUniqueId } from './utils';
 import { emitAiUsageRefresh } from './aiUsageEvents';
-import { assignTurnIds, storedAnswerParts, uiMessagesToChatMessages } from './mapMessages';
+import { assignTurnIds, extractTurnEnd, storedAnswerParts, uiMessagesToChatMessages } from './mapMessages';
 import { resumeAddressesLastAnswer, resumeTurnRequest } from './resumeTurn';
 import { inFlightTurnOf, markStoppedTurns, requestTurnStop, turnStopUrl, type InFlightTurn } from './stopTurn';
 import { toRuntimeRole, toRuntimeTimestamp } from './chatMessageAdapter';
@@ -26,7 +26,7 @@ import {
   windowInForce,
   type ConversationRead,
 } from './chat/conversationWindow';
-import { useReportStoppedTurn, useStoppedTurn, type StoppedTurn } from './chat/stoppedTurn';
+import { sentTurnOf, useReportStoppedTurn, useStoppedTurn, type StoppedTurn } from './chat/stoppedTurn';
 import type { SeamChatMessage, SeamToolInvocation } from './chatMessageAdapter';
 
 /**
@@ -253,7 +253,8 @@ export interface UseObjectChatOptions {
    * (`GET /api/v1/ai/conversations/:id`), a new one after each read. It says
    * from which message on the assistant sees the conversation
    * (`AiConversationSchema.conversationWindow`), until a later turn's stream
-   * says it anew. Without it the stream alone says it. The message is marked
+   * says it anew; what that turn said then stands until a read holds the turn's
+   * end. Without it the stream alone says it. The message is marked
    * `windowStart`, and `<ChatbotEnhanced>` draws a line above it.
    */
   conversationRead?: ConversationRead;
@@ -1004,7 +1005,10 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
         // objectstack#40245 — this client can take a round's text back.
         (req.body as Record<string, unknown>).streamRounds = true;
         stoppedTurn.recordSent(req.body);
-        recordWindowTurn();
+        recordWindowTurn({
+          turnId: sentTurnOf(req.body),
+          lastEnd: extractTurnEnd(messages[messages.length - 1]?.parts ?? []),
+        });
         // ADR-0028: always send the CURRENTLY selected model (see modelRef above)
         // so a mid-session picker switch routes, despite the cached transport.
         if (modelRef.current) (req.body as Record<string, unknown>).model = modelRef.current;
@@ -1161,7 +1165,7 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
       ),
       stoppedTurnIds,
     ),
-    windowInForce(streamedWindow, conversationRead, isLoading),
+    windowInForce(streamedWindow, conversationRead),
     rowIds,
   ).map((m, idx) => ({
     ...m,
