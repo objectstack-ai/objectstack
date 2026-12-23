@@ -2,8 +2,8 @@
   "number": 43565,
   "kind": "issue",
   "title": "A list page cannot be configured in Studio: columns, filters and actions stay disabled as \"no object bound\"",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:build",
     "bug",
     "domain:ui",
-    "pm:queue",
     "priority:p1"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-jerry-ai"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T00:05:09Z",
-  "updated_at": "2026-12-23T00:29:07Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T07:33:24Z",
+  "closed_at": "2026-12-23T07:31:50Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43565",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `ui/packages/app-shell/src/views/metadata-admin/inspectors/PageDefaultInspector.tsx` (its `SchemaForm` gets no widget context, so no object fields reach the pickers); reach: Studio, measured by hand) · Source: fleet\nGrade (proposed): area:build · Bug → priority:p2\nIf-never-done: daily-path-broken — a shipped page type has no working editor\n\n_Measured in the browser on 2026-12-22, local build of `main` 95d9711108, Chinese interface, a package made for the test. A landing that states a mechanism was read in the code (`origin/main` 0302694258); one that does not is where the claimer starts reading._\n\n## What happens\n\n- Page designer, a List / Interface page with a source object set. Columns, sort, user filters (dropdown and tabs) and actions all read \"no object bound / bind a source object first\" and are disabled.\n- Reloading, or choosing another object, changes nothing. The canvas beside it renders that object's records, so the source is bound.\n\n## Expected\n\nWith a source object set, the column, filter and action editors offer that object's fields and actions.\n\n## Fix direction\n\nPass the source object's fields through the widget context, as the view inspector already does (`ViewVariantInspector.tsx`).\n\n## Re-check\n\nOpen a list page with a source object: Columns offers the object's fields, and a chosen column shows in the canvas.\n\nSize: S.\nBusiness reason: an author can create a list page and then configure nothing on it except by hand-writing JSON.\nReader: the seat that takes area:build cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `PageDefaultInspector interfaceConfig columns no object bound`: 0 hits, first five titles read, none covers this. The full Studio walk-through was also searched as a set on 2026-12-22.\n\n**Dedupe words:** interfaceConfig columns disabled, bind a source object first, PageDefaultInspector widgetContext"

@@ -1,0 +1,35 @@
+{
+  "number": 43657,
+  "kind": "pull_request",
+  "title": "fix(runtime)!: an AI service account runs a script or body action only where its author opted it into AI",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "security",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T02:18:15Z",
+  "updated_at": "2026-12-23T05:26:55Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43657",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsGZzWTBb5k3udPUJHbA9Gpo)_\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — `skills/objectstack-ai/SKILL.md` already teaches that an action reaches AI only when it declares `ai: { exposed: true, description }`\n\n**Hold: lands only after 19.1.0 is released.**\n\n## 维护者速读\n\n- **用户能看到什么变化**：登记为 AI 服务账号的调用方，只能运行作者声明\"开放给 AI\"的带代码按钮；没有开放的会被拒绝，并告诉作者该加哪一行声明。\n- **为什么做**：按维护者 2026-12-23 的决定，\"AI 能运行什么\"由按钮作者的一个开关决定。\n- **出错会怎样**：只影响用 AI 服务账号调用按钮的集成，普通用户和个人密钥不变；给按钮补一行声明即可恢复，也可以直接撤回。\n- **要你做什么**：19.1.0 发布之后批准，由安全席位合并。\n\n## What changes\n\n- **The rule.** An AI service account runs an action whose code runs on the server (`type: 'script'`, a `target` handler or an inline `body`, or no declared `type`) only where the action declares `ai.exposed: true`. Otherwise the call is refused with `403 PERMISSION_DENIED`, naming the declaration to add, before any record is read.\n- **What an author does.** To open an action to an AI service account, declare `ai: { exposed: true, description: … }` on it, with a description of at least 40 characters, and publish the app.\n- **Who the rule is about.** The AI service account alone. For a person, a person's key, an agent acting for a person and the system principal nothing changes. A flow that runs as the user, an `api` action and an `operation: 'update'` action run as the account, so the rule is not about them.\n- **The sub-flow step's refusal gives fixes that work at a step.** When an AI service account's run meets a child that runs as the system, the text says to declare the child `runAs: 'user'` or to put the elevated steps in the entry flow. Code and status are unchanged.\n- **Docs**: the `script` and posture rows of `content/docs/ui/actions.mdx`, and `content/docs/ai/actions-as-tools.mdx`. One upgrade entry in `packages/spec` states the same rule.\n\n## Why\n\nADR-0151 Non-goals: no elevated run on an account's own say. A flow that runs as the system and an action body are asked the same question.\n\n## Tests\n\n- `packages/runtime/src/action-dispatch.test.ts`, 9 new cases: three forms of a script action, refused without the opt-in (nothing run, no record read, no invocation row) and run with it; controls for the other callers, for what runs as the account, and for a client-side action's own `400`.\n- `packages/services/service-automation/src/subflow-required-permissions.test.ts`: the step's refusal, for `autolaunched` children.\n\n## Acceptance notes\n\n- Declared as a narrowing, for one kind of caller. No key, export, error code or status is added or changed.\n- ADR-0087: `not-required`. Nothing stored has to be rewritten.\n- A call the tool-record door opened is still answered by that door's own derivation (ADR-0109 A10).\n- ADR-0151's Non-goals name flows only. A dated note there would be its own `docs/adr` pull request.\n- Open pull request #42756 edits `action-dispatch.ts` and `actions.mdx` in other places.\n\n## Verification\n\nRead first: the exposure gate in `admitResolvedAction`, `packages/runtime/src/action-dispatch.ts`, then `AI_ACCOUNT_ELEVATED_CHILD_REFUSAL` in `packages/services/service-automation/src/child-flow-start-admission.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/runtime exec vitest run src/action-dispatch.test.ts`, expected 56 passed.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; the full lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request. (No issue: work assigned directly.)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: one upgrade entry's text; its registry file is generated at build and not committed.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, but for the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcVRtGQ7Q9BNNc47vAB\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcVRtGQ7Q9BNNc47vAB -->\n"
+}

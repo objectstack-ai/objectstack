@@ -1,0 +1,36 @@
+{
+  "number": 43694,
+  "kind": "pull_request",
+  "title": "fix(ui): both ends of a date or time range can be read in the advanced filter",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T03:30:49Z",
+  "updated_at": "2026-12-23T06:20:20Z",
+  "closed_at": "2026-12-23T06:20:17Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T06:20:17Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43694",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9YHkrLVk8eCtvenHiXhcvrz)_\nFixes #43559\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在高级筛选里给日期选自定义时间段时，开始和结束两个日期都能完整看到、直接修改；时间字段的第二个框也不再压住删除按钮。\n- 为什么做：以前两个框挤在一个小格子里，只剩图标，选好的日期完全看不见，用的人不知道自己筛的是哪几天。\n- 出错会怎样：只影响这两个输入框的位置，不影响筛选结果和已保存的筛选，撤回代码即可还原。\n- 要你做什么：无\n\n## What changes\n\nThe two boxes of a range shared one cell of the filter row, about 170px at 1280. A date box needs 78px for its icons and padding alone, so no room was left for text. Wrapping inside that cell is not enough, because one date and time needs about 225px.\n\n- A custom range on a date or date-time field takes a line of the row's whole width, under the field, the operator and the choice \"Custom…\", which stay where they are.\n- The line wraps by the room there is, as in #43555: side by side where both boxes fit, else one under the other. The platform's date box has no width of its own, so it asks for 15rem, which holds the longest date and time beside its icons. A native input is sized by its own content.\n- **A time range is included.** The card names date and date-time. A time range is drawn by the same lines of code and had a defect of its own there: its second box ran 41px past the panel and covered the button that removes the row. The rule is one function, `takesOwnLine`.\n\nA single date, a relative window such as \"This week\", a number range and every other operator are drawn as before.\n\n| Room for text in each box, and the text | Before, 1280 | After, 1280 | Before, 390 | After, 390 |\n|---|---|---|---|---|\n| Date-time, `12/23/2026, 10:30 AM` = 146px | **0px** | 175px, one line | **0px** | 185px, two lines |\n| Date, `12/23/2026` = 76px | **0px** | 175px, one line | **0px** | 185px, two lines |\n| Time, second box | **past the panel by 41px, over the remove button** | inside, one line | **past the screen by 76px** | inside, one line |\n\nMeasured in Chromium in English and in Chinese, with the same room in both.\n\nThis stands beside #42965, which changes a button inside `MultiValueInput` in the same file. That component is not touched here.\n\n## Tests\n\nOn `c96bb5cd`, one commit on main `5dc4db3a`. The two later commits, `631b5d1c` and the head `6e6b04ed`, only merge main, with no conflict; CI runs the suites on the head.\n\n- `filter-builder-range-width-43559.test.tsx`, 9 cases: the full-width line for date, date-time and time, the wrap, the boxes' own size with native inputs and with a host's date widget, the choice that stays in its cell, and the number range and single date that do not move. jsdom lays nothing out, so the widths above come from the browser run.\n- Five parts undone one by one, all red:\n\n| Undone | Failed |\n|---|---|\n| A time range on its own line | 1 |\n| A custom date range on its own line | 2 |\n| The line wraps | 3 |\n| A native input is sized by its content | 3 |\n| The date widget asks for its room | 1 |\n\n- The filter builder's own tests, the sharing-rule criteria field and the list filter panel: 622 passed, 6 skipped. 75 more test files that use the filter builder, in `app-shell`, `plugin-list` and `fields`: 1481 passed.\n- `tsc` on `components` with its tests: exit 0. eslint on the changed files: 0 errors.\n\n<details><summary>Gates</summary>\n\nThe 39 commands `dispatch-gates --commands` derives: 38 pass. `check-empty-changeset --correction-only` answers that it does not apply: this change corrects no existing changeset.\n\nThese gates, the browser run and the 1481 tests ran on the same commit over main `4b8ffc91`. After the move to `5dc4db3a` the filter builder's tests (486), `tsc` and eslint ran again.\n\n</details>\n\n## Screenshots\n\nShowcase example, light theme, one real server, with the console built from the base and from this branch, English and Chinese. At 1280×800 it is the advanced filter of the Field Zoo list. At 390×844 it is the criteria of a new sharing rule in Setup, because the phone's list filter does not offer the advanced filter.\n\nFiles are in the project folder `objectstack-seat-os-steve/card-43559/`, named `before-` or `after-`, then `datetime`, `date` or `time`, then `en` or `zh`, then the width.\n\nQuality line: only the place and width of the two boxes changed. No colour, text or control changed.\n\n## Acceptance notes\n\n- Where the boxes stand one under the other, the dash between them ends the first line, so the first box is 11px shorter.\n- Seen in the run and the same on the base: one date-time bound (\"After\", Custom) stays in its narrow cell and is cut, with 39px of room for 146px of text at 390.\n\n## Verification\n\n`pnpm --dir ui exec vitest run packages/components/src/__tests__/filter-builder-range-width-43559.test.tsx`\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint on the changed files: 0 errors.\n- [x] 4. One issue, one branch, one pull request.\n- [x] 5. A changeset is included, and both declaration lines are filled in here and in it.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmSBjGLiVG3xEnTPNm5)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmSBjGLiVG3xEnTPNm5 -->\n"
+}

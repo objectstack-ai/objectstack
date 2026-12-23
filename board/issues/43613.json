@@ -1,0 +1,35 @@
+{
+  "number": 43613,
+  "kind": "pull_request",
+  "title": "test(app-shell): wait for the switched language before reading it in the locale test",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T00:51:00Z",
+  "updated_at": "2026-12-23T04:19:14Z",
+  "closed_at": "2026-12-23T04:19:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T04:19:12Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43613",
+  "body": "Fixes #43491\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n1. 用户无感：只改一个测试文件，产品代码不变。\n2. 为所有在合并队列里排队的作者解决：切换界面语言的测试偶尔误红，会把无关的改动挤出队列。\n3. 出错时只影响这个测试本身，可直接撤回。\n4. 要你做什么：无。\n\n## What changes\n\nOne file, `ui/packages/app-shell/src/hooks/__tests__/userLocale-10059.test.tsx`. Same 24 cases, no skip, retry or longer time limit.\n\n- **The failed-write case** waits for the switched language on screen after the error toast, instead of reading it at once. It then lets everything the failure set off run out and reads again: the screen, and the device slot, which is written at the switch itself. The wait alone could pass on the moment before a roll-back.\n- **A `columnApplied` helper** replaces the bare wait for `findOne` to have been *called* in four cases. It also waits for the answer to have been read and acted on.\n- **One module-top import** of `@objectstack/formula/eval-permissions`. `check:test-source-alias` judges only files a change edits, and it asks for this in this one.\n\n## The order, read in the source\n\nA click awaits the language change, then sends the write, then fires the toast when the write fails. The language change itself only asks React for a render. Separately, the first read of the user's column lands whenever it lands, and when it lands after the click it puts the column's language back.\n\nTwo orders were therefore open, and each one, delayed locally, gives the message of job 153916148828 (`expected 'en' to be 'de'`, line 199):\n\n| Step delayed | Where | Before | After |\n|:--|:--|:--|:--|\n| the language change reaching the screen, 120 ms | the i18n provider's `setLanguage` | red | green |\n| the first read of the column, 20 ms | the fake adapter's `findOne` | red | green |\n\nThe job's log does not say which of the two happened there. The unmodified file did not go red by itself in 7 runs under CPU load. The card names the first order only; waiting for the language alone would have left the second one open.\n\n## Every case, read for the same order\n\n| Case | Verdict |\n|:--|:--|\n| seeds the UI from the column | fine: waits for the language; the device slot it reads next is written before the render it waited for |\n| leaves the device value alone | **fixed**: read right after `findOne` was called, so it also held for a reader that would have moved the language |\n| follows the column | **fixed**: same read, before its own notification |\n| stores the switch on the server | **fixed**: clicked while the first read was open; both checks after the click already wait |\n| reports a failed write loudly | **fixed**: the case of the card |\n| stays device-only for a visitor | fine: waits for the language; goes red when a signed-out pick is made to write |\n| renders the offered variant, end to end | fine: one wait on the language itself |\n| the 17 other `pickRenderableLocale` cases | fine: synchronous |\n\n## Tests\n\nRan on `3536c74094`, whole file each time. The changes to product code were local and are not in this pull request.\n\n| Run | Before | After |\n|:--|:--|:--|\n| no delay | 24 passed | 24 passed, and 20 of 20 runs in a row |\n| screen delayed 120 ms | 1 failed | 24 passed |\n| first read delayed 20 ms | 1 failed | 24 passed |\n| hook rolls the language back on a failed write, before the toast | 1 failed | 1 failed |\n| the same, after the toast | 1 failed | 1 failed |\n| the same, after the toast, screen delayed 120 ms | not run | 1 failed, at the second read, 3 of 3 runs |\n| hook applies `ja` for an unset column | **24 passed** | 2 failed (`leaves the device value alone`, `follows the column`) |\n\n## Acceptance notes\n\n- Seen in the hook, not changed here: a language picked while the first read of the column is still open is put back when that read lands. With a 100 ms read and a 200 ms write that succeeds, the screen showed `en`, `de`, `en` (about 60 ms after the click), `de` (about 330 ms after it). It ends right. This is a jsdom reading with fakes, not a browser one.\n\n## Verification\n\n- `pnpm --dir ui exec vitest run packages/app-shell/src/hooks/__tests__/userLocale-10059.test.tsx`: expect 24 passed.\n\n<details><summary>Gates run locally</summary>\n\n- app-shell type-check, both programs: exit 0. `tsc -p tsconfig.test.json` again on the final commit: exit 0.\n- `eslint` on the file: 0 errors, 5 warnings, none of them new.\n- `node scripts/pm/dispatch-gates.mjs --commands`: 27 commands. 25 ran and exit 0. After the last two commits, the ones that read this file were run again: exit 0.\n- `pnpm --dir ui exec vitest run scripts/`: 175 files passed.\n- NOT MEASURED: `pnpm check:query-options-erasure`, reason: stopped at 200 s, after its self-test passed.\n- NOT MEASURED: `pnpm check:type-check-debt`, reason: a whole-repository type-check, left to CI.\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4czANAqvLAFrAuh2RDg)_\n"
+}

@@ -1,0 +1,33 @@
+{
+  "number": 43768,
+  "kind": "pull_request",
+  "title": "fix(plugin-approvals)!: an approval that falls to the organization's administrators stays with the administrators",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T05:53:15Z",
+  "updated_at": "2026-12-23T07:04:24Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43768",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs8iKugW4bFzpjfN3YukPgcY)_\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: updated here\n\n**Not before 19.1.0.** This pull request stays a draft until 19.1.0 is released.\n\n## 维护者速读\n\n- **用户能看到什么变化:** 审批步骤找不到审批人时,单子会转给本组织的管理员。改后这张单子始终由管理员们处理,不随某位管理员个人的休假代理转走。直接点名某个人的审批,以及点名某个人做备用审批人,仍然按这个人的休假代理走。\n- **为什么做:** 这张单子是发给「管理员」这个身份的,不是发给某个人的,和按岗位、按团队派单的规则保持一致。维护者已选「收紧」。\n- **出错会怎样:** 只影响新开的、落到管理员手里的单子。如果唯一的管理员正在休假,单子会等他处理,或由他转交给别人。已经开着的单子不变。\n- **要你做什么:** 等 19.1.0 发布后,看过再批准合并。\n\n## What changes\n\n- The slate a request opens on when its step names no one, the organization's administrators, keeps every administrator, as a group-routed approver (`position`, `team`, `department`) does. An administrator's own out-of-office delegation does not move their slot.\n- A slot that names a person follows that person's out-of-office delegation, as before. That holds for `approvers` and for `fallbackApprovers`.\n- The one call site is the administrators' slate in `approval-service.ts`. It still goes through `expandApprovers`, which takes an option (`slotsFollowDelegation`, `true` when omitted) for a slate addressed to a role.\n- `content/docs/automation/approvals.mdx`, \"When a slate names no one\", states the rule and the ways to have someone else decide.\n- Requests already open keep the approvers they have. No configuration key is added.\n\n## Why\n\nThe administrators' slate is addressed to a role. A role's slate keeps its whole membership everywhere else in the approval service, and now here too.\n\n## Tests\n\n`admin-rescue-named-slate.integration.test.ts`: the case on administrators and out-of-office delegation states the new rule, with two controls under the same live delegation (a person named by the step, a person named by `fallbackApprovers`). The cases after it that open on the same slate read both administrators.\n\n## Acceptance notes\n\n- Red before, green after: with the call site as on main, 5 of the file's 40 cases fail; with the change, 40 pass.\n- `admin-rescue-note.ts` changes in one doc comment only.\n- No migration: no stored row is rewritten, and no key, accepted value or export changes.\n\n## Verification\n\nAt `f0c86e63`:\n\n- the whole `@objectstack/plugin-approvals` suite: 184 files, 3,481 passed, 9 skipped;\n- `pnpm typecheck` in the package: exit 0;\n- 93 of the 107 gates derived for this diff: exit 0. `check-empty-changeset --correction-only` exits 1 because no changeset is corrected here. The other 13 are NOT MEASURED locally (slow self-tests and gates that need a wider build) and are left to CI;\n- the dogfood suites: NOT MEASURED locally, left to CI.\n\n## Human Minimum\n\n- [ ] 19.1.0 is released\n- [ ] Contract-tier review of the narrowing\n- [ ] Dogfood battery green on the landing head\n- [ ] Maintainer approval\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcSCchx7YNNhSVCNJzM\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcSCchx7YNNhSVCNJzM -->\n"
+}

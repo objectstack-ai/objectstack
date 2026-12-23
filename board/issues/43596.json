@@ -2,8 +2,8 @@
   "number": 43596,
   "kind": "issue",
   "title": "A book's \"Resolved tree\" shows its groups as empty although documents are in them, and its link is a 404",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-23T00:19:34Z",
-  "updated_at": "2026-12-23T01:29:04Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T06:29:29Z",
+  "closed_at": "2026-12-23T06:29:29Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43596",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `ui/packages/app-shell/src/views/metadata-admin/previews/BookPreview.tsx` (`treeUrl` is `/meta/book/…/tree` with no `/api/v1`; the group cards never read the tree); reach: Studio, measured by hand) · Source: fleet\nGrade (proposed): area:build · Bug → priority:p2\nIf-never-done: wrong-data — the panel says empty for a filled group\n\n_Measured in the browser on 2026-12-22, local build of `main` 95d9711108, Chinese interface, a package made for the test. A landing that states a mechanism was read in the code (`origin/main` 0302694258); one that does not is where the claimer starts reading._\n\n## What happens\n\n- Put a doc into a book's group. The doc page says \"Appears in: that book › that group\". The book page's \"Resolved tree\" still says the group matches no document.\n- The panel renders the declaration only; the server's tree endpoint returns the doc.\n- The \"Resolved tree ↗\" link opens a 404.\n\n## Expected\n\nThe panel shows the documents the server resolves, and the link goes away or opens a readable page.\n\n## Fix direction\n\nRead the tree endpoint through the metadata client and render its members in the group cards.\n\n## Re-check\n\nAdd a doc to a group: the book page lists it.\n\nSize: S.\nBusiness reason: the author reads that the manual is empty and edits what was right.\nReader: the seat that takes area:build cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `BookPreview resolved tree group matches no document`: 1 hits, first five titles read, none covers this. The full Studio walk-through was also searched as a set on 2026-12-22.\n\n**Dedupe words:** BookPreview treeUrl 404, resolved tree empty group"

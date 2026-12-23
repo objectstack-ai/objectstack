@@ -1,0 +1,32 @@
+{
+  "number": 43809,
+  "kind": "issue",
+  "title": "搜索面板（⌘K）直接办事：记录页列出页面上的全部操作和新建任务、备注，列表选中行后列出批量操作；记录页加 E、T、N 单键快捷键",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T07:07:47Z",
+  "updated_at": "2026-12-23T07:37:26Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43809",
+  "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-23): 「⌘K 直接办事 同意」, answering the proposal and mockup below\nReader: an objectstack lane with `domain:ui`.\nDedupe: open cards titled 命令面板, 搜索面板, ⌘K, 快捷键, shortcut → 0; palette → #43695 only (a modal action opens the wrong package's page). Closed and extended here: #36286 (the panel's \"Current page\" group). #1307 (shortcuts an app author can register) stays closed.\nGrading: area:ux · Feature · priority:p2 (the grade is the director's; the maintainer named none)\n\n## 维护者速读\n现在在一条记录上按 ⌘K，「当前页面」里只有收藏和编辑，连页面上的「生成报价单」都找不到；在列表里选中几行后，也没有针对这几行的操作。做完以后，页面上能点的操作在 ⌘K 里都能找到并直接执行，记录页还能用 E、T、N 三个单键。\n\n![⌘K：左边是记录页，右边是列表选中 3 行后](https://github.com/objectstack-ai/objectstack/blob/c15ef9d8e82803442b83776bb667841fa8317e7f/command-panel-actions.png?raw=true)\n\n## Reading (hosted console, HotCRM, 2026-12-23; source on `origin/main` `f95471f5`)\n- A deal with a 「生成报价单」 button: the empty panel offers 添加到收藏 and 编辑. A lead list with rows selected: 添加到收藏 and 添加视图, the same as with none selected.\n- A page publishes a command beside the control that draws it (`ui/packages/app-shell/src/chrome/paletteCommands.ts`), and the panel lists what is published. Only two ids exist: `'add-view' | 'edit-record'`. The publishers are `objectViewTitleSwitcher.tsx:193` and `recordPaletteEdit.tsx:28`.\n- `singleRecordEntries` and the bulk items of `ui/packages/plugin-grid/src/components/SelectionBar.tsx` already hold the selection's actions as one ordered list.\n- `j` / `k` on a record page already skip text fields, menus, grids and dialogs' own keys (`keyEventOwnedByTarget`, `ui/packages/components/src/custom/record-top-bar.tsx`).\n- `sys_task` and `sys_note` already have a create from a record's tab, with the record filled in (`AppContent.tsx:1133`).\n\n## Ask\n1. **Record page.** The group lists every action the header draws, its More menu included, in the header's order: the same label, icon, disabled state and reason, confirmation and parameter dialog. It is published by the page, never worked out a second time in the panel.\n2. **New task and New note** on a record page, for a person who may create one and an object whose records can carry one. The form opens with this record already linked.\n3. **List with rows selected.** The first group is 「已选的 N 条」 with the selection bar's actions, in its order, run on the same rows. Delete still asks. The input shows a chip with the count; on a record page the chip is the record's name.\n4. **Typing filters these rows too**, ahead of search results.\n5. **Single keys on a record page:** `E` edit, `T` new task, `N` new note. Each shows beside its row and in the `?` sheet, and works only while its row is offered and enabled. Same guards as `j` / `k`: no modifier, no text field, no open dialog, no inline edit in progress, only the topmost record.\n\n## Not in this card\n- No single keys on a list: typing on a selected cell edits it.\n- No shortcut key an app author can declare.\n- No \"Ask AI\" row and no merge action.\n\n## Acceptance (lane-run, readings in the PR body)\n- Playwright on a deal: every header and More action is in the empty panel; 生成报价单 opens the same dialog as its button; an action the header hides or disables is absent or disabled in the panel.\n- On a lead list with 3 rows selected: the group names 3, 转化线索 runs on those 3, Delete asks first; clearing the selection removes the group.\n- `T` on a deal opens the task form linked to that deal; a user who may not create tasks sees no row, and `T` does nothing.\n- `E`, `T` and `N` typed in a text field, during an inline edit or with a dialog open only type. With a drawer open over the page they act on the drawer's record.\n- Phone width: the panel lists the same rows and no key hints.\n\n## 总监席自己加的（不是维护者原话）\n- 效果图、E/T/N 三个键、「列表里不加单键」和优先级是总监席提的，维护者看过效果图和说明后同意。\n- 验收条目和「不做」里的 AI、合并两条是总监席写的。"
+}

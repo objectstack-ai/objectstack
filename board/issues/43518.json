@@ -1,0 +1,36 @@
+{
+  "number": 43518,
+  "kind": "issue",
+  "title": "SCIM grant records show a mapping id where the granted permission set should be named, in the title and the Role column",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:server",
+    "finding",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T22:20:36Z",
+  "updated_at": "2026-12-23T06:43:41Z",
+  "closed_at": "2026-12-23T06:42:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43518",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt\n\nFiling gate: ① product defect · Source: fleet · the developer of #43431, who ran the real SCIM producer\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:server · Type: Bug\nIf-never-done: customer-visible — an administrator who opens the list of rights that came from the company directory sees a random id where the right should be named, in the title and in the Role column.\nWho benefits: administrators of customers who provision people over SCIM.\nReader: the zone that takes `area:ux` for Setup and access (ost-UX3); first step: decide how the row names its mapping, in `packages/platform-objects/src/identity/sys-scim-projection-grant.object.ts`.\nDedupe: searched `scim_projection_grant` (is:issue, open and closed): no hits. #43431 named this title but took the value for a role; its `sys_member` half stays there, and this card takes the SCIM half.\n\n## What happens\n`reach:` measured on the server with the real producer (AuthManager, a SCIM bearer, a push of a mapped group); not looked at in the console. The title of the `sys_scim_projection_grant` row reads `QnGAN4QZNtPRE2sk → lilei Example`.\n\nThe column `role` holds the id of the `sys_idp_group_mapping` row that produced the grant. It is declared as plain text with no options, so there is no label to translate. The list's Role column shows the same id. The field's description says \"The role/entitlement projected onto the user\", which is not what is stored.\n\n## Done when\n- The title and the Role column name what was granted (the mapping's permission set), and never an id, in en and zh-CN.\n- A test runs the real producer and pins the title for it.\n- The field's description says what the column holds.\n\n## Direction, not decided\nDeclare `role` as a reference to `sys_idp_group_mapping`, whose title is its `permission_set`. Three points need an answer first:\n- **Deleting a mapping.** A required reference blocks the delete unless a delete behaviour is declared. Removing a mapping must keep working, and a grant left behind needs a readable title.\n- **Who can read it.** The mapping needs `manage_platform_settings`, and a person can read their own grants. For that person the title must still say something.\n- **Other values.** Check whether every producer (group, entitlement, attribute) stores a mapping id in this column. The table's columns mirror `@better-auth/scim`, and a parity test holds them."
+}

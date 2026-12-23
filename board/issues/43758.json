@@ -1,0 +1,34 @@
+{
+  "number": 43758,
+  "kind": "issue",
+  "title": "顶部栏统一成 48 高，侧栏第一行和它同高、分隔线连成一条（列表页、栏式页面、记录页、评论面板）",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T05:46:26Z",
+  "updated_at": "2026-12-23T07:34:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43758",
+  "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-23). He asked 「对照右侧浏览器 attio 的界面，核心界面顶部栏高度和左侧菜单顶部栏的样式，对照 objectstack，提出优化改建意见。」, was shown the measurements and two mockups (44 and 48), and answered 「改成 48，立卡」\nReader: the objectstack lane that holds `ui/packages/app-shell/src/layout` (domain:ui), one PR.\nDedupe: `repo:objectstack-ai/objectstack 页面栏 48` → 14, `PageHeader height` → 3, `侧栏 第一行` → 19 (closed included). #35548 set the 44px bar, #36112 built the sidebar head; both closed. No open card changes either height.\nGrading: area:ux · Feature · priority:p2 (the grade is the director's; the maintainer named none)\n\n## 维护者速读\n左侧栏第一行和右边顶部栏现在各高各的：右边 44、有分隔线；左边没有线，应用名比右边标题低约 2 像素。维护者定了 48，左右同高、分隔线连成一条。搜索和通知按钮一起收成 28 高。\n\n![目标和现状](https://github.com/objectstack-ai/objectstack/blob/c9a52b8f6f9d92d1677e9340a50f25275d604341/top-bar-48.png?raw=true)\n\nThe mockup also draws the menu rows at 28px. That part is **not** in this card: the maintainer has not decided it.\n\n## Reading (hosted console, desktop 1415 px wide, dark theme, 2026-12-22; sources on `origin/main` `ba971d93`)\n\n| Place | Now | Source |\n|---|---|---|\n| Page bar, list and column posture | 44 with its line | `layout/PageHeader.tsx:322` (`h-11`) |\n| List skeleton bar | 44 | `skeletons/SkeletonGrid.tsx:40` |\n| Record page, first row | 40, then a 48 title row | `ui/packages/components/src/custom/record-top-bar.tsx` (`sm:h-10`; its one-row form is `sm:h-11`) |\n| Comments panel headers | 44 | `plugin-detail/src/comments/CommentsPanel.tsx:194`, `ViewCommentsPanel.tsx:229` |\n| Sidebar head | 80, two 32px rows, no line; app name centred at y 24, page title at y 21.5 | `layout/UnifiedSidebar.tsx:932` |\n| Search / bell | 32 / 32, the bell has no border, search text 12px | `UnifiedSidebar.tsx:950-968`, `layout/InboxPopover.tsx:585` |\n\nAttio, same window: 48 plus a 1px line on the list, record, home and reports pages; its workspace row is the same height with a continuous line; search and inbox are 28px, both bordered.\n\n## Ask (from 768px up)\n1. **One height, 48px including its bottom line**, declared once and read by every bar in the table. A page and its skeleton keep the same height.\n2. **Sidebar head, row one**: that same height, with a bottom line that meets the page bar's line. The app name, the collapse button and the page title share one centre line.\n3. **Sidebar head, row two**: search and bell 28px high, both bordered, radius 8; search text 14px. At 28px today's 「9+」 badge covers the bell (visible in the mockup), so make the badge smaller or a dot; the count stays in the accessible name.\n4. **ADR-0167** says the bar stays 44px in its Provenance, D3 and \"Decided here\" point 6. Amend those sentences to 48px and cite this ruling, in the same PR.\n5. The collapsed sidebar's expand button and the slide-out sidebar follow the same line.\n\n## Not in this card\n- The list's 40px view bar, the record page's title row, the menu rows, phone widths.\n- Dashboards, reports and the approvals inbox (53px today): the next card of this pair.\n- The buttons at the top right, their size and the Ask AI icon: their own card.\n\n## Acceptance (lane-run, readings in the PR body)\n- Playwright at 1440px, on a list page, a list skeleton, a column page, a record page and an open comments panel: each bar is 48px, and the sidebar line and the page line have the same bottom y.\n- The centre y of the app name, the collapse button and the page title differ by at most 0.5px.\n- Search and bell are 28px; with 9+ unread the bell glyph is still visible.\n- Phone width (375px): readings unchanged.\n- Before/after screenshots, light and dark, sidebar open and collapsed. `ui/e2e/list-frame-geometry-35548.spec.ts` pins today's geometry and changes with it.\n\n## 总监席自己加的（不是维护者原话）\n- 48 包含分隔线；记录页只改第一行，标题行不动；评论面板标题栏跟着改。"
+}

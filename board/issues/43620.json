@@ -1,0 +1,37 @@
+{
+  "number": 43620,
+  "kind": "issue",
+  "title": "Language menu: a language picked while the saved one is still loading flips back for a moment",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "lean-close",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T01:11:24Z",
+  "updated_at": "2026-12-23T02:41:52Z",
+  "closed_at": "2026-12-23T02:41:52Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43620",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg\n\nFiling gate: ② finding with a named location · Source: fleet (dev of #43491, PR #43613, report 7974062617)\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui · Type: Bug\nreach: a jsdom probe with fakes over `useSignedInUserLocale`, not measured in a browser.\nIf-never-done: customer-visible, small — on a slow connection, a person who picks a language right after the page opens sees the old language again for a moment.\n\n## 维护者速读\n- 是什么：刚打开页面就切换语言时，界面会先变成新语言，再闪回旧语言，然后才稳定在新语言。\n- 影响：只在网络慢、页面刚打开时出现，最后的语言是对的。\n- 要你做什么：无。\n\n## Problem\n`ui/packages/app-shell/src/hooks/useUserLocale.ts`: the first read of `sys_user.locale` can still be open when the person picks a language. Its answer is older than the pick, and it is applied on top of it. With a 100 ms read and a 200 ms write that succeeds, the screen showed en, de, en (about 60 ms after the click), de (about 330 ms after it).\n\n## Wanted\nAn answer to a read that began before the pick does not undo the pick. The rule that a later successful read decides stays as it is.\n\n## Done when\n- Measured in a browser first, with a delayed read.\n- The language does not go back while the write is open, and a failed write behaves as today.\n\nDedupe: `useSignedInUserLocale`, `language flicker`, `sys_user.locale in-flight read` (is:issue, open and closed), read 2026-12-23: only #43491, which is the test."
+}

@@ -14,18 +14,20 @@
     "area:package",
     "bug",
     "domain:server",
-    "pm:blocked",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-wangyibo"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T00:39:33Z",
-  "updated_at": "2026-12-23T01:26:17Z",
+  "updated_at": "2026-12-23T07:04:05Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43611",
   "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhkDkUU3h86g5eKGHz\n\nFiling gate: ① product defect with a reproduction. Source: fleet. `reach:` `GET /api/v1/meta/doc/NAME?package=ID` over HTTP, measured with the wrong result.\nGrade: area:package · Bug · priority:p3 (proposed) · needs two apps installed on the running server that ship a doc of one name, and a stored doc of that name that belongs to no app\nRelated: #40984\nIf-never-done: customer-visible — a reader who asks for one app's doc gets another text under that app's name\n\n## Problem\n\nTwo installed apps ship a doc of the same name, and the environment has a stored doc of that name that belongs to no app. After a restart, the read that names an app answers the stored doc, stamped as that app's.\n\nMeasured over HTTP on `main` eab69e11 plus PR #43594, on a server booted with `bootStack` over a database file. The apps were installed through `POST /marketplace/install-local`, then the server was restarted on the same file. PR #43594 changes the running server's install only, not this read:\n\n| Where the two apps come from | `?package=A` | `?package=B` | no package |\n|:--|:--|:--|:--|\n| both installed on the running server | **the stored doc, `_packageId` A** | **the stored doc, `_packageId` B** | the stored doc |\n| A in the booted artifact, B installed | A's own | B's own | the stored doc |\n| both in the booted artifact | A's own | B's own | the stored doc |\n\nA list read of docs after the restart changes nothing in this table.\n\n## What it contradicts\n\nThe migration entry `doc-bare-read-environment-entry-first` (`packages/spec/src/migrations/entries/semantic/19.doc-bare-read-environment-entry-first.ts`): \"`GET /api/v1/meta/doc/NAME?package=PACKAGE` (and the in-process reads with packageId) serve that package's own doc, beside the environment's entry or not.\" ADR-0150 D5 says the same of `?package=`.\n\n## Cause (read in the code)\n\n`packages/metadata-protocol/src/protocol-meta-item-reads.ts`, the registry step of the read. It asks the named app's own slot (`getPackageScopedItem`) only when the metadata service held another app's copy of the name (`anotherPackagesCopy`). An app installed on the running server has no copy there, so with both apps installed that way the read falls to `getItem`, which answers the bare slot first, and the stored doc is there.\n\n## Expected\n\n1. A read that names an app answers that app's own doc, wherever the two apps come from, before and after a restart.\n2. The read that names no app still answers the stored doc.\n3. The other package-scoped types that reach the same step are measured with the same table.\n\nWith PR #43594 (open), a stack installed on a running server reaches the same answer at once, where it used to wait for the next list read or restart.\n\nRe-check: `git grep -n \"anotherPackagesCopy\" -- packages/metadata-protocol/src/protocol-meta-item-reads.ts`\nResponsibility: platform code in objectstack (metadata-protocol by-name read) · a reader or a doc page that asks for one app's doc · none until fixed\nDedupe: searched issues, open and closed, for `doc package-less \"?package=\"`, `package= doc stored row answers`, `getItem bare slot first ?package= marketplace`: none on this. #42948 is about a rollback, #38952 (closed) about one holder and the read that names no app, #40488 (closed) about the metadata service's own read."

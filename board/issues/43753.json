@@ -1,0 +1,38 @@
+{
+  "number": 43753,
+  "kind": "pull_request",
+  "title": "test(dogfood): a chain of record-change flows stops at its limit through a delivery queue",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "security",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T05:34:52Z",
+  "updated_at": "2026-12-23T07:11:18Z",
+  "closed_at": "2026-12-23T07:11:16Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T07:11:16Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43753",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsVcfWRG8QZp6D5B6rQXnxhE)_\n\nGHSA-j3rc-vjgv-rcv8\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: none — no skill teaches how a chain is stored; only the platform writes it\n\nThe follow-up of #43617: its contract review (record 7976466294) left two nits, a clause in the docs and a test of the whole chain. One small check of a stored value goes with them.\n\n## 维护者速读\n\n- 给已合并的 #43617 收尾：补一项从头到尾的测试、文档里的一句话，再加一处读取校验。\n- 测试在完整产品里跑：连环触发经过通知，或经过 webhook 投递，都在第 16 次停下，消息和投递记录一条不少。\n- 用户看不到变化，不改数据，可直接撤回。\n- 要你做的事：无。\n\n## What changes\n\n- **Test.** `record-change-chain-delivery.dogfood.test.ts` runs a chain in the assembled product until the limit refuses it, once through inbox notifications and once through webhook deliveries. The run past the limit is recorded, and every message and delivery is stored.\n- **Docs.** The flows page says that a webhook delivery for a record that a run wrote stays in the chain.\n- **Stored value.** `readRecordChangeChain` reads a depth that is not a whole number of at least 1 as no chain. Only the platform writes a stored chain.\n\n## Verification\n\n`pnpm --filter @objectstack/dogfood exec vitest run test/record-change-chain-delivery.dogfood.test.ts` should print 2 cases passed. Both cases fail when the delivery queue does not store the chain (tried locally) and pass on this head. A hook in the test ends a chain that does not stop, so a red run ends too.\n\nAll 99 derived gates ran locally: 97 are green. `check-empty-changeset --correction-only` answers that this pull request corrects no changeset, and `check-plugin-teardown-shape --self-test` needs a commit the shallow clone lacks. The core chain file (7 cases) and the messaging chain file (16 cases) pass.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcU1gheustbNUPiL4LJ\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcU1gheustbNUPiL4LJ -->"
+}

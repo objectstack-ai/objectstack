@@ -2,7 +2,7 @@
   "number": 43538,
   "kind": "pull_request",
   "title": "feat(spec,layout,app-shell): a sidebar entry opens the record its own data source names",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -23,10 +23,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T22:54:40Z",
-  "updated_at": "2026-12-23T01:18:45Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-23T03:33:41Z",
+  "closed_at": "2026-12-23T03:33:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T03:33:39Z",
   "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/43538",

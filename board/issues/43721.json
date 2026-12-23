@@ -1,0 +1,37 @@
+{
+  "number": 43721,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): os migrate names the index MariaDB blocks, and lists none the server cannot build",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T04:46:01Z",
+  "updated_at": "2026-12-23T07:03:19Z",
+  "closed_at": "2026-12-23T07:03:17Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T07:03:17Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43721",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nFixes #43198\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：数据库选型文档写全了每张表在 MySQL、MariaDB 各版本上能防住什么重复；升级检查命令报出的索引名与真正被挡住的那个一致，也不再把服务器建不了的索引反复列为待办。\n- 为什么做：管理员按文档选数据库、按命令输出清理重复数据，两边说法不一致会让人白查。\n- 出错会怎样：改的是文档和检查命令的说法，不改任何数据；最坏情况是报告里的名字或原因写错。\n- 要你做什么：不需要裁决，按正常流程审核即可。\n\n## What changes\n\n- **`os migrate duplicates` on MariaDB 10.3+** reports duplicate rows of `sys_setting` and `sys_notification_preference` under the index they block (`uniq_sys_setting_userless`, `uniq_sys_notification_preference_userless`), with its key and row scope. It named the declared index before. The rows and the listing query are the same.\n- **`os migrate plan`** says `unsupported` for the `sys_metadata_activation` index on MySQL before 8.0.13 and MariaDB before 10.3, instead of listing it as work on every run (row 4).\n- **TiDB** is named as TiDB in the reason, not as an old MySQL (row 3). It stays \"cannot build\".\n- **Comparing two index definitions** leaves string literals as written; case, spaces and casts are dropped only outside them, on MySQL and on PostgreSQL (row 2).\n- **MariaDB under `ANSI_QUOTES`**: the `json_valid` check is recognised in double quotes too, so json columns are no longer listed as a type change (row 5).\n- **`drivers.mdx`** now covers `sys_notification_preference` and `sys_metadata_activation`, and says the grant and connection keys need the same versions. The `sys_setting` text of row 1 was already corrected on `main` by #43349.\n\n## Why\n\nAn operator chooses a database by the drivers page and plans a clean-up by what `os migrate` prints. Those disagreed with each other and with the server.\n\n## Tests\n\n- `partial-index-probe.test.ts`: literals that differ in a space, a letter's case, an introducer-like text or an escape are a different key on MySQL; eleven literals stay distinct on PostgreSQL; the stored spelling of the wanted literal still sends no DDL; TiDB is named.\n- `runtime-indexes-at-schema-sync.test.ts`: all three indexes, on each server that can and cannot build them; other dialects are not asked.\n- `runtime-index-preflight.test.ts`: MariaDB 10.3+ reports the two guards over the same rows; MySQL, MariaDB 10.2 and PostgreSQL report what they did.\n- `schema-sync-indexes.integration.test.ts`: on MariaDB 10.2 the ledger's index is `unsupported` and no work, on a new table and on a standing one.\n- `mariadb-json-column.test.ts`: the catalog read takes both quote styles.\n\n## Verification\n\nLive, by hand, MariaDB 10.11.14:\n\n| Step | Result |\n| :--- | :--- |\n| `os migrate duplicates` (built CLI, `app-todo`), both guards removed and one duplicate pair in each table | both tables `blocked` under the guard's name, key and `user_id IS NULL`; `os migrate plan` prints the same names |\n| `schema-drift.mariadb-json.test.ts` with `ANSI_QUOTES` in the server's `sql_mode` | 4 of 4 pass; with the old query, 4 of 4 fail |\n| the same file in the default mode | 4 of 4 pass |\n\n## Acceptance notes\n\n- NOT MEASURED: no TiDB, MySQL before 8.0.13 or MariaDB before 10.3 was run. Those cases are tests over the version string. TiDB's limit is read from its documentation; a TiDB with `allow-expression-index` on is reported as unable to build although it may be able to.\n- No CI job runs a MariaDB, so the two live rows above are not repeated by CI.\n- `sys_user_permission_set` and `sys_connector_connection` have the same version limit, and the plan still lists theirs as built when other work is applied. Outside this card's rows. carrier: this PR's review.\n- `drivers.mdx` is shared with #43519; whichever lands second merges `main`.\n- `check-empty-changeset.mjs --correction-only` exits 1 here by design: this PR corrects no earlier changeset.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH7yjxQYioXkJyAJxmt\n"
+}

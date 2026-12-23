@@ -1,0 +1,32 @@
+{
+  "number": 43631,
+  "kind": "issue",
+  "title": "A duplicated package starts sending the original's outbound webhooks at once, with no word about it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T01:38:48Z",
+  "updated_at": "2026-12-23T02:20:24Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43631",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufziBFtjgM2tzqRgRyUS\n\nFiling gate: ① (named landing: `packages/metadata-protocol/src/protocol-package-commits.ts` `duplicatePackage`; reach: HTTP `POST /api/v1/packages/:id/duplicate`, the door behind Studio's \"Duplicate as a new package\", measured) · Source: fleet\nGrade (proposed): area:package · Bug → priority:p3\nIf-never-done: customer-visible — a receiving system gets events from a test copy as if they were real\n\n_Measured on 2026-12-23, `main` 4b8ffc912 plus the change of #43598 (which does not touch webhooks), the webhook and messaging plugins on, driven in process with the test tooling._\n\n## What happens\n\n1. A package made in the environment has an object `wha_t` and an outbound webhook on it (`triggers: [create]`, a fixed `url`).\n2. Duplicate the package. The answer is a full success, and the copy holds `whb_t` and `whb_hook` with the same `url`, switched on.\n3. Create a record in the copy's object. The dispatcher enqueues a delivery for `declared:com.dogfood.whb/whb_hook` to the same `url`.\n\nNeither the dialog nor the answer says that the copy is connected to the same receiver.\n\n## Expected\n\nA person who copies an app to change it safely does not send its test records to the live receiving system without knowing. Either the copied webhook arrives switched off and the answer says so, or the answer at least names it.\n\n## Fix direction\n\n#43598 adds an optional `notes[]` to the duplicate's answer, with a stable `code` per kind, and the dialog already draws it. A copied webhook could arrive with `isActive: false` and one note. Whether it is switched off or only named is a product choice for the seat to settle first.\n\n## Re-check\n\nThe three steps above: no delivery is enqueued for the copy until somebody switches its webhook on, and the dialog names the webhook.\n\nSize: S.\nBusiness reason: copying an app before changing it is the safe first move, and it should stay safe for the systems connected to it.\nReader: the seat that takes area:package cards.\nDedupe: searched (REST search, is:issue, open and closed) `duplicate package webhook`: 263 hits, first six titles read; `copied webhook outbound duplicate`: 12 hits, first six titles read. None covers this.\n\n**Dedupe words:** duplicate package outbound webhook, copied webhook same url, duplicatePackage webhook isActive"
+}

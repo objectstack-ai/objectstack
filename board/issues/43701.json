@@ -1,0 +1,37 @@
+{
+  "number": 43701,
+  "kind": "pull_request",
+  "title": "fix(plugin-gantt): a record without dates is listed as undated, and no edit writes a date nobody gave",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T03:41:00Z",
+  "updated_at": "2026-12-23T06:43:55Z",
+  "closed_at": "2026-12-23T06:43:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T06:43:53Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43701",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nPart of #43597\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：任何打开甘特图的人，看到没有日期的记录留在左侧列表里、标为无日期、不画条；以前它被画在今天，还把时间轴和上级任务的条拉长到今天。\n- 为什么做：以前在甘特图里给这种记录改个名、自动排程或拖动上级任务，会把编造的日期存进记录。\n- 出错会怎样：影响甘特图的显示和在图里的编辑，可以直接撤回；以前已经存进去的错误日期不会自动改回来。\n- 要你做什么：无。\n\n## What changes\n\nA gantt needs two dates to draw a bar. For a record that lacks one, `ObjectGantt` put \"now\" in its place, and the chart then drew that value, measured the axis with it and saved it.\n\n- **New `undated.ts`** answers which dates a task really has. Every reader asks it. The exported `GanttTask` type gains one optional key, `ownDate`, which names the one date a half-dated record has.\n- **Drawn:** an undated record keeps its row and gets no bar, diamond or arrow. The list shows the date it has and a dash for the other. The narrow list says \"No date\", from the existing `timeline.bucket.noDate` string, so no locale file changes.\n- **Measured:** the axis, a parent's span, scheduling, the critical path, the resource load and the PNG and PDF exports leave it out. A parent whose children all lack dates keeps its own.\n- **Written:** dragging a parent moves only dates that exist. The row editor opens with an empty input for a missing date and saves only what is filled in. Undo never writes a placeholder.\n\nA record with only one of the two dates also gets no bar, because either guess for the other would be invented. The claim's route rules this.\n\nThis is cause 3 of the card. Cause 1 is #43676. Cause 2, the tree's sort, stays open on the card.\n\n## Tests\n\nRead at `0565c8be`. The commit after it, `27c9d903`, only removes the locale-census exemption for two call sites this change deleted; that census file passes at it (7 tests). `3ca9be6b` only changes the changeset's Clause-② line.\n\n- `packages/plugin-gantt/`: 860 passed, 115 skipped, 0 failed. `type-check` passed. eslint on the changed files: 0 errors.\n- 21 new cases. `ObjectGantt.undated-43597.test.tsx` drives the real `GanttView` and reads what reaches `dataSource.update`; it also passes with `TZ=America/New_York`. `undated.test.ts` covers the helpers and scheduling.\n- Reverse check: with the five source files put back to `d80a12a0`, 16 of the 21 fail.\n- What each edit of an undated record saved, measured on 2026-12-23 with the real component:\n\n| Edit | Before | After |\n|:--|:--|:--|\n| Rename in the row | the name, start 2026-12-23, end 2026-12-22 | the name |\n| Auto-schedule, behind a dated task | start 2030-01-06, end 2030-01-05 | nothing |\n| Drag its parent's bar | start 2026-12-26, end 2026-12-26 | nothing |\n\n- **Running app** (showcase on SQLite, Console dev server): renaming \"Content backlog\" in the gantt sent `{\"title\":\"Content backlog v2\",\"progress\":0}`, with no date.\n- NOT MEASURED in the running app: auto-schedule and the parent drag, reason: the showcase gantt has no dependency or parent field. The PNG and PDF exports have no test of their own for undated rows.\n\nLocal gates: the derived list ran and passed, `ui` `vitest run scripts/` included (5262 passed), except these.\n\n- NOT MEASURED: `check:query-options-erasure`, `check:changeset-gate-self-tests` and the `check-adr-0087-registration` self-test, reason: left to CI as over the local time limit.\n- `check-empty-changeset --correction-only` exits 1; the plain run passes.\n\n## Screenshots\n\nLight theme, English, from the running app above. Files are in the seat's folder, `card-43597/`, handed to the reviewer.\n\n- `43597c-before-desktop1440.png`, `43597c-after-desktop1440.png`: 1440 px, two records without dates, one with a start only, one with an end only.\n- `43597c-after-desktop1440-editing.png`: 1440 px, the row editor on an undated record, both date inputs empty.\n- `43597c-before-phone390-list.png`, `43597c-after-phone390-list.png`: 390 px, task list opened.\n\nQuality line, on what this diff draws:\n\n- ① ② ③ pass: rows stay in the task table, and nothing moves.\n- ④ pass: missing dates use the muted text of the date cells.\n- ⑤ pass: no new empty area; an undated row is as tall as before.\n- ⑥ pass: the dash and \"No date\" take the date cell's existing size and colour. The narrow list's 10 px date line was there before and is not changed.\n\n## Acceptance notes\n\n- Dates already saved by the old behaviour are not repaired. Nothing in the record tells them from real ones.\n- Giving a record its first dates cannot be undone from the toolbar, because undo has no date to go back to. A rename made in the same edit is undone.\n- The row editor still saves progress 0 for a record that has none, as before. Not touched here.\n- Code that renders `GanttView` itself and passes `hasOwnDates: false` on a task without dated children now gets no bar for it. The changeset says so.\n\n## Verification\n\nRead first: `ui/packages/plugin-gantt/src/undated.ts`, then `commitTaskUpdates` and the `rollup` in `GanttView.tsx`; the undo and parent-span rules carry the risk.\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/plugin-gantt/src/ObjectGantt.undated-43597.test.tsx` passes. By hand: open the showcase's Tasks, Schedule (Gantt); \"Content backlog\" and \"Evidence collection\" show dashes and no bar.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHApm3n44WdV456LhYz\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHApm3n44WdV456LhYz -->\n"
+}

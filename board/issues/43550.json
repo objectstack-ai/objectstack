@@ -2,8 +2,8 @@
   "number": 43550,
   "kind": "issue",
   "title": "Pin a non-object pair draft on the three draft doors, and say which holders ADR-0048 means",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -22,9 +22,13 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-22T23:21:31Z",
-  "updated_at": "2026-12-23T01:51:13Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T04:19:14Z",
+  "closed_at": "2026-12-23T04:19:14Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 2,
   "locked": false,

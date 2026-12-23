@@ -1,0 +1,35 @@
+{
+  "number": 43726,
+  "kind": "issue",
+  "title": "ADR-0152: a dated note on what roles.map returns since PR #43698",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:docs",
+    "finding",
+    "lean-close"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T04:48:54Z",
+  "updated_at": "2026-12-23T06:54:27Z",
+  "closed_at": "2026-12-23T06:54:27Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43726",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt\n\nFiling gate: ② review follow-up with a named location · Source: fleet · L1 on PR #43698 (7979041332), card #43518\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:docs · governed (docs/adr)\nIf-never-done: nothing a user sees — a developer who reads ADR-0152 to change the SCIM projection learns that `roles.map` returns mapping ids, and builds on a mechanism that is gone.\nWho benefits: whoever changes the group-to-permission-set projection next.\nReader: the zone that takes `area:ux` for Setup and access (ost-UX3), after PR #43698 has merged; one PR for this alone, because `docs/adr/**` is a governed surface.\nDedupe: searched `ADR-0152 roles.map` (is:issue, open): no card.\n\n## What happens\nADR-0152, \"The mechanism as landed\", says \"`roles.map` returns the ids of the connection's mapping rows that match the pushed group\". PR #43698 makes it return the names of the permission sets those rows give, so that the projection record names what it grants, and takes each grant back to its mapping rows by the group that made it.\n\n## Done when\n- A dated note under that section says what changed, in which PR, and why. The decision of the ADR and its original text stay as they are.\n\nBlocked-by: #43698\n"
+}

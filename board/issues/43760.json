@@ -1,0 +1,32 @@
+{
+  "number": 43760,
+  "kind": "issue",
+  "title": "The upgrade notice leaves out a switched-off action name that is shared with an action on no object",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T05:49:27Z",
+  "updated_at": "2026-12-23T06:40:42Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43760",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgNWzzMmEA7H9vufBb\n\nFiling gate: ① (named landing: `sharedActionSwitches` in `packages/plugins/plugin-security/src/upgrade-impact-report.ts`, line 694; reach: the upgrade notice an administrator gets after a boot) · Source: fleet (os-dev report 7980043625 on #43414, out-of-scope finding 3; review nit N4 on PR #43517)\nGrade (proposed): area:package · Bug · an advisory line is missing; nothing else depends on it → priority:p3\nRelated: #43414, #43524\nIf-never-done: customer-visible — after an upgrade an administrator is not told that one switch stopped two buttons\n\n## What happens\n\nThe report names each switched-off action name that stands on more than one object. It counts only actions attached to objects, so a name shared with an action that names no object is left out, and the administrator is not told that both are off. Read, not measured.\n\n## Expected\n\n1. The list counts an action on no object too, and the notice names it in words an administrator understands.\n2. `docs/qa/platform-checklist/areas/api-backend.json`, the clause on a name declared on two or more objects, says what the door answers after PR #43517: it refuses a name that another owner shares or that main's count already refused, and it switches on any name whose row is off.\n\nSize: S.\nBusiness reason: an upgrade notice that lists what is switched off lists all of it.\nReader: the seat that claims the next card on the upgrade notice.\nDedupe: searched (REST search, is:issue, open and closed) `standalone action same name two objects`, `action overwritten registry same name package`, `global action still runs sys_metadata`, `package-less action row`, `sharedActionSwitches`, `upgrade impact report shared action`; only #43414 and #43524 are near, and both are about the switch itself.\n\n**Dedupe words:** sharedActionSwitches, upgrade impact report, action on no object, activation ambiguity checklist clause"
+}

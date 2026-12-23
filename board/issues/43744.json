@@ -1,0 +1,33 @@
+{
+  "number": 43744,
+  "kind": "issue",
+  "title": "A package's doc address opens an app refusal when the package ships docs and no app",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T05:23:46Z",
+  "updated_at": "2026-12-23T06:33:58Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43744",
+  "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FAsZRwqo5Ma1szcTE\n\nFiling gate: ① finding, class c · Source: fleet (contract review of PR #43661, comment 7979725941, card #43310)\nType: Bug · area:build · Grade: p3 (needs two packages that ship one doc name, one of them without an app the reader can open)\nIf-never-done: customer-visible — a reader who picks a package on the \"Choose a package\" page gets \"App not available\" where the document should be.\nreach: read in the code, not run. `ui/packages/app-shell/src/console/AppContent.tsx` matches the segment after `/apps/` to an app and draws the missing-app page when none matches; the docs routes are children of that container. `docs` is not one of its special routes.\nDedupe: `choose a package docs dead link`, `package address docs app not available`, open and closed: #34070 (closed, built the chooser), #42943 (closed, docs text). Neither covers a package without an app.\nReader: the seat that next works the console's docs routes.\n\n## 维护者速读\n- 是什么：两个包各有一篇同名文档时，页面让读者选包；选到只带文档、没有应用的包，打开的是「应用不可用」，看不到文档。\n- 影响：读文档的人；没有这个应用权限的读者也一样。\n- 要你做什么：无。\n\n## Cause\n`ui/apps/console/src/pages/DocPage.tsx` links every holder to `/apps/PACKAGE/docs/NAME`, and `content/docs/ui/doc-pages.mdx` calls that address the way to one package's doc. The address only opens when the package has an app in the reader's list.\n\n## Acceptance\nEvery package the chooser offers opens its document for a reader who may read it, whether or not the package ships an app the reader can open. The docs page states the address as it then works. ⛔ No change to who may read a document. A test mounts the docs address inside the app container, not beside it."
+}

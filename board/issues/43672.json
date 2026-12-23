@@ -1,0 +1,33 @@
+{
+  "number": 43672,
+  "kind": "issue",
+  "title": "Studio: choosing a record in the Access explain panel lists blank rows when the title field is not `name`",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T02:39:10Z",
+  "updated_at": "2026-12-23T06:46:35Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43672",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg\n\nFiling gate: ② finding with a named location · Source: fleet (dev of #43429, PR #43641)\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui · Type: Bug\nreach: read in the source, not driven in a browser. The same call on an agent's Test run tab was seen blank on a running console (#43429).\nIf-never-done: customer-visible — an administrator who asks \"why can this person not see this record?\" picks from a list of empty rows.\n\n## 维护者速读\n- 是什么：在访问权限的「为什么能看/不能看」面板里选记录，对象的标题字段不叫 `name` 时，弹窗里是空白行。\n- 影响：没法挑记录，只能知道记录 ID 才行。\n- 要你做什么：无。\n\n## Problem\n`ui/packages/app-shell/src/views/metadata-admin/AccessExplainPanel.tsx` opens `RecordPickerDialog` for the object under explanation with `objectName` only. The dialog then shows one column, `name`.\n\n## Change\nGive the dialog the title field and columns by the rule PR #43641 uses (`leadWithNameField`, `deriveLookupColumns`). With a second caller, one shared helper is better than a copy.\n\n## Done when\n- On an object whose title field is not `name`, each row shows the record's title under that field's label.\n- An object with a `name` field looks as today; one without a title field shows the record ID.\n\nBlocked-by: #43429\nDedupe: `AccessExplainPanel record picker`, `RecordPickerDialog name column` (is:issue, open and closed), read 2026-12-23: nearest #43429 (this defect on another tab) and #26805, closed."
+}

@@ -2,8 +2,8 @@
   "number": 42902,
   "kind": "issue",
   "title": "fix(driver-sql): explain shows a different ORDER BY from the one find runs on a Postgres datetime sort",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:data",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -23,9 +22,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T02:29:37Z",
-  "updated_at": "2026-12-23T00:59:17Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T03:32:51Z",
+  "closed_at": "2026-12-23T03:29:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 3,
   "locked": false,

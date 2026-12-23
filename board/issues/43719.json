@@ -1,0 +1,36 @@
+{
+  "number": 43719,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the organizations list writes an invitation's expiry day as the accept page does",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T04:44:35Z",
+  "updated_at": "2026-12-23T06:41:43Z",
+  "closed_at": "2026-12-23T06:41:42Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T06:41:41Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43719",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9Mf6YbVy2zmcXVJCG2g3XKb)_\n\nFixes #43650\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：组织列表里，待处理邀请的到期日和接受邀请页写成一样，例如都是 2026年12月29日；以前列表里写 2026/12/29。\n- 为什么做：同一个邀请的同一天，在相邻两个页面上有两种写法。\n- 出错会怎样：只影响显示，不改任何数据；能直接撤回。\n- 要你做什么：无\n\n## What changes\n\n`OrganizationsPage` wrote a pending invitation's expiry day with `toLocaleDateString()`. It now calls `formatDate` of `@object-ui/core` with the same options as `AcceptInvitationPage` (PR #43563): the display locale, and the year always written.\n\n**The zone does not change.** The `/organizations` route mounts no `LocalizationFetchProvider` (`ui/apps/console/src/App.tsx`), and neither does the accept page's route. The shared formatter therefore gives the browser's day on both, as #43356 decided.\n\n### Measured\n\nThe real console with stubbed answers. The invitation ends at `2026-12-29T17:00:00Z`. The browser is in America/Los_Angeles and the workspace in Asia/Shanghai, where that moment is already 30 December:\n\n| Page | Language | Before | After |\n|:--|:--|:--|:--|\n| Organizations list | en-US | 12/29/2026 | Dec 29, 2026 |\n| Accept page | en-US | Dec 29, 2026 | Dec 29, 2026 |\n| Organizations list | zh-CN | 2026/12/29 | 2026年12月29日 |\n| Accept page | zh-CN | 2026年12月29日 | 2026年12月29日 |\n\n## Tests\n\n- New case, in English and Chinese: one invitation is drawn by the list and then by the accept page, both mounted with no localization as the console mounts them, and both must write the same day. With `main`'s source file put back, both languages fail.\n- The organizations tests and every other test file that reaches the page: 37 files, 359 passed. `type-check` of `@object-ui/app-shell`: exit 0.\n\n<details><summary>Gates</summary>\n\n40 derived commands. The 35 quick ones ran locally: 34 with exit 0. `check-empty-changeset --correction-only` answers exit 1, because this pull request corrects no older changeset; the plain run passes. The five slow ones (`ui/scripts` tests, type-check debt, the changeset and ADR-0087 self-tests, query-options erasure) are read from the checks of this pull request.\n\n`Clause-②: no`: no new export, i18n key or changed signature.\n\n</details>\n\n## Screenshots\n\nLight theme, 1280 and 390 wide, en and zh-CN, before and after: 16 files in the project folder `objectstack-seat-os-steve/card-43650/`, named `{before,after}-{list,accept}-{desktop,phone}-{en,zh}.png`.\n\nOnly the text of the day in the list changes. It fits on its line at 1280 in both languages, and at 390 in Chinese.\n\n## Acceptance notes\n\n- At 390 wide in English the list's row is cut off before the day can be read, with this change (`Expires Dec …`) and without it (`Expires 12/2…`). The row truncates its second line beside the \"View invitation\" button. That is a layout fault of its own and is not changed here.\n\n## Verification\n\n`pnpm --dir ui exec vitest run packages/app-shell/src/console/organizations/__tests__/orgDates.displayLocale-9909.test.tsx` passes, and \"the organizations list and the accept page write it alike\" shows the same day on both pages.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint on the changed source files reports 0 errors, the full `pnpm lint` is CI's.\n- [x] 4. One issue, one branch, one pull request at a time: this branch's earlier pull requests have merged.\n- [x] 5. A changeset is included, and both declaration lines are filled in here and in it.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmR32s8HQLqpeBJkNiD\n"
+}

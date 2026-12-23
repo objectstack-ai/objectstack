@@ -1,0 +1,37 @@
+{
+  "number": 43470,
+  "kind": "pull_request",
+  "title": "fix(cli): a command that fails delivers its whole output to a pipe",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T20:58:11Z",
+  "updated_at": "2026-12-23T02:21:32Z",
+  "closed_at": "2026-12-23T02:21:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T02:21:30Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43470",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"zhuangjianguo\"} -->\n_Requested by **Jerry** · [project thread](https://claude.ai/code/project/chan_01TDs6FKQBEu7hXLqvQLaLep?thread=cmsg_01TDs6FKQBEu7hXLqvQLaLep5aBZ78RxwTp1rqPc8mj4Aw)_\n\nFixes #43298\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:开发者或脚本把命令的长报告接到另一个程序时,命令即使以失败结束,报告也会完整送到;以前会丢掉后半截,而且没有任何提示。\n- 为什么做:开发者升级应用时靠这份报告看还剩哪些地方要手工改,少了一截就会漏改。\n- 出错会怎样:接收方如果一直不读,失败的命令最多多等 10 秒才结束;退出码不变,可以直接撤回。\n- 要你做什么:无\n\n## What changes\n\n`packages/cli/bin/run.js` ends every failed command through `handle()` of `@oclif/core`, which calls `process.exit()`. A write to a pipe is asynchronous, so what the pipe had not taken yet was dropped. The exit `handle()` asks for is now held until stdout and stderr have been taken, and is then made with the same code.\n\n- **Bound.** A reader that takes nothing for 10 seconds is no longer waited for. The wait counts from the last progress, so a slow reader that keeps reading is never cut off.\n- **Closed pipe.** `| head -1` still ends the command at once.\n- **Terminal and file.** Nothing is queued there, so nothing is waited for.\n\n## Tests\n\nNew `packages/cli/test/published-entry-piped-stdout-exit.test.ts`, on the built CLI: `os validate` over a config with 900 errors (a 490 KB report, exit 1). It pins every byte through a slow reader, the exit code with a closed pipe, and exit 2 for an unknown command.\n\n- Without the fix: 53,040 of 490,674 characters arrive, 1 failed and 2 passed. With it: 3 passed.\n- No case asserts a duration. Load can only make the slow-reader case miss the defect, not fail a correct entry.\n\n<details><summary>Cause and reach, measured on the built CLI (1,000,000 bytes, reader starts 2 s late)</summary>\n\n| How the command ends | Before | After | Exit code |\n|:--|:--|:--|:--|\n| `this.exit(1)` | 20,400 | 1,000,000 | 1 |\n| `this.error()` | 29,700 | 1,000,000 | 2 |\n| a thrown error | 28,800 | 1,000,000 | 1 |\n| `process.exit(1)` inside the command | 19,300 | 17,600, not covered | 1 |\n| `process.exitCode = 1`, or success | 1,000,000 | 1,000,000 | 1 / 0 |\n| `this.error()`, report on stderr | 83,300, message lost | 1,000,030, message included | 2 |\n\n- Slow but alive: 4,000,000 bytes in one write, read over 22 s, arrive whole.\n- Closed pipe: ends 50 to 57 ms after the first byte, exit code 1 or 2 as before.\n- A reader that never reads: ends after 10.1 s with the command's own code. It used to end at once. A command that succeeds ends after 10.0 s today, with exit 1 and an oclif \"timed out\" stack.\n\n</details>\n\n## Acceptance notes\n\n- **Not covered: `process.exit()` inside a command.** `os lint` in text mode still loses the end of a long failing report (7,302 of 797,536 bytes arrived with this fix in place).\n- **Seen, not changed: a command that succeeds.** `flush()` of oclif gives a pipe 10 seconds in total. A reader that is slow but still reading loses the rest, and the command exits 1: 1,880,900 of 3,000,000 bytes arrived.\n- **Not covered: `bin/run-dev.js`.** It has the same defect (101,442 bytes of the 490 KB report arrived); it is not published.\n- The 10-second bound is measured by hand, not pinned: the test would have to wait it out.\n- **Widened surface:** `scripts/check-cli-test-child-env.mjs` joined the claimed files, by the seat's decision, for one list entry and its count.\n\n## Verification\n\nRead first: `handleAndDeliver` and `drained` in `packages/cli/bin/run.js`.\n\nAfter building the CLI, run `pnpm --filter @objectstack/cli exec vitest run --maxWorkers=2 test/published-entry-piped-stdout-exit.test.ts` and expect 3 passing tests.\n\n- Green locally: the `published-entry-*` tests, the CLI typecheck, and the derived gates except those named here.\n- `check:cli-test-child-env` and its self-test pass at 9e9a36fe: the new test is on its list of files that spawn `bin/run.js`, which goes from 23 to 24.\n- NOT MEASURED: `check-plugin-teardown-shape --self-test`, reason: its pinned commit is not in this shallow clone.\n- NOT MEASURED: `check-self-test-workflow-commands`, reason: a self-test it runs, in a script this PR does not touch, outlasts its time limit on this machine.\n- NOT MEASURED: `check:pm-dispatch-gates`, reason: it did not finish in 5 minutes on this machine.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01TsNV8FLwJ6DXqsuG4p1TNM)_\n\n<!-- signed: repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FLwJ6DXqsuG4p1TNM -->\n"
+}

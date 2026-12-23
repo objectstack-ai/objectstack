@@ -1,0 +1,32 @@
+{
+  "number": 43794,
+  "kind": "issue",
+  "title": "Turso datasource drops schemaMode, so in local mode a list answers a neighbouring row's bigint id and a delete by it removes the neighbour",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T06:45:27Z",
+  "updated_at": "2026-12-23T07:24:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43794",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① product defect with a named location · Source: fleet (card thread of #43784, measured in its pre-claim reading)\nType: Bug · area:data · Grade: p2 — a delete by the id a list just answered removes a different row, and answers success\nIf-never-done: customer-visible — on a local Turso datasource, deleting the row a list just answered removes its neighbour and answers success.\nreach: public entry (REST list, then delete or update by the listed id) on an external object over a Turso datasource with a `file:` url whose bigint keys pass 2^53. Measured on main 7bf44588 with `TursoDriver({ url: 'file:…', schemaMode: 'external' })`; replica mode read, not measured.\nDedupe (open and closed, issues / PRs): `turso schemaMode`, `turso safe integers`, `turso bigint rounded id`, `turso intMode` — no match. #43784 is the remote face of the same package, another cause.\nBlocked-by: #43784\n\n## 维护者速读\n- 是什么：本地 Turso 数据源上，主键超过 2^53 的大整数编号会被读成相邻那一行的编号；按列表给的编号删除，会删掉另一行并返回成功。\n- 为什么：Turso 驱动建配置时丢了 schemaMode，底层就按托管表读整数，大数被四舍五入。\n- 影响谁：用本地 Turso 文件接外部表、主键是大整数的用户。\n- 要你做什么：无。\n\n## Measured\n\nTable `k(id bigint primary key)` with rows 9007199254740992 and 9007199254740993:\n\n- `find` for row …993 answers `id: 9007199254740992`.\n- `delete` by that answered id returns true and removes row …992. Row …993 stays.\n- `SqlDriver` with the same option answers `\"9007199254740993\"`.\n- The driver's own `schemaMode` reads `managed` in local and remote mode, and `initObjects` created a table on a datasource declared external (the engine skips external objects before this door, so what is lost there is the driver's second check).\n\n## Where\n\n`TursoDriver.toKnexConfig` (`packages/drivers/driver-turso/src/turso-driver.ts`) builds the base config without `schemaMode`. `service-datasource/src/turso-driver-config.ts` passes it, and the `SqlDriver` base reads SQLite integers exactly only when `schemaMode` is not `managed`. Replica mode builds its config in the same method.\n\n## Acceptance\n\n- A Turso datasource keeps the `schemaMode` it is given, in local, remote and replica mode.\n- On a local external table, a list answers each bigint key past 2^53 exactly, and a delete by a listed id removes that row only.\n- Pinned in local mode with the two rows above."
+}

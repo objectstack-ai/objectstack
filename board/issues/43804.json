@@ -1,0 +1,32 @@
+{
+  "number": 43804,
+  "kind": "issue",
+  "title": "A record can be copied from its page: \"Duplicate\" in the More menu opens a filled create form",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:ui",
+    "enhancement",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T07:06:23Z",
+  "updated_at": "2026-12-23T07:35:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43804",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: the record header menu (`ui/packages/app-shell/src/views/RecordDetailView.tsx`) and the create form's `initialValues` (`ui/packages/app-shell/src/hooks/useActionModal.tsx`), with the field rules of `packages/metadata-protocol/src/protocol-data-crud.ts#cloneData`; reach: measured by hand in the running console) · Source: maintainer, in the seat's direct chat on 2026-12-23, after the design and the mockups were discussed: 「都按建议，立卡」\nGrade (proposed): area:data · Feature → priority:p2\nIf-never-done: the declared `enable.clone` switch keeps having no effect in the product, and users retype whole records\nRelated: none open. The server route exists already.\n\n_Measured on 2026-12-22 and 2026-12-23, local build of `main` 69ac64eb76, Chinese interface. The code was read on `origin/main` b9259687ad._\n\n## What happens\n\n- An object has the switch `enable.clone`, on by default, and Studio shows it. The server has `POST /data/:object/:id/clone`.\n- No page offers it. The More menu of a record has refresh, the object's actions, share, change owner and delete. So the switch does nothing that a user can see.\n\n## Expected\n\n\"复制\" (\"Duplicate\") sits in the More menu, above Share. It opens the normal create form with the values filled in, and nothing is saved until the user presses Create.\n\n## Direction\n\nRuled 2026-12-23 on the mockup. Menu: https://raw.githubusercontent.com/objectstack-ai/objectstack/275300b5701e7224985f687b152a73a84efd0646/design-20261223/copy-1-menu.jpg · Form: https://raw.githubusercontent.com/objectstack-ai/objectstack/275300b5701e7224985f687b152a73a84efd0646/design-20261223/copy-2-form.jpg (the blue outline marks the change and is not part of the design).\n- Hidden when `enable.clone` is off or the user may not create.\n- Left empty: autonumber, formula, summary and system fields, and any field declared unique. A field the user may not read is not carried.\n- A status field with a declared initial state or transitions goes back to its initial value. A copy of a finished ticket is a new ticket, not a finished one.\n- Child records and attachments are not copied in this version, and one line at the top of the form says so and names the source record.\n- Share one list of skipped fields with `cloneData`, so that the form and the API agree. `cloneData` does not skip unique fields today: decide there whether it should.\n\n## Re-check\n\nDuplicate a finished ticket that has a number, a unique code and two child rows. The form shows the values, an empty code and the first status. Cancel stores nothing. Create makes one record with a new number and no children. With the switch off, or without the create right, the item is absent.\n\nSize: M.\nBusiness reason: orders, quotes and shifts are often made from the last one, and today people retype them.\nReader: the seat that takes area:data cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `record page duplicate record action enable.clone`: 6 hits, first five titles read, none covers this.\n\n**Dedupe words:** duplicate record button, copy record, clone record console, enable.clone no UI"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 43791,
+  "kind": "issue",
+  "title": "Scenario apps: check the screens a person uses and build them in Chinese, before any is offered to customers",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:devx",
+    "enhancement",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T06:41:33Z",
+  "updated_at": "2026-12-23T07:32:31Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43791",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ③ maintainer-directed. Ruling-ref: the maintainer, 2026-12-22, in the seat's direct chat, verbatim: 「立这 3 张卡」, on the seat's proposal of three cards after a second reading and a live comparison.\nGrade (proposed): area:build · Feature → priority:p2\nIf-never-done: customer-visible: the apps meant for the gallery and the marketplace pass every check while a person cannot comfortably use them.\nRelated: #35134 (publishing gallery apps to the marketplace), #30349 (closed: gallery export).\n\n## Problem\n\nThe scenario library scores an app's structure, data answers, permissions and writes. It does not look at the screens. Measured on 2026-12-22 by installing the verified build `docs/qa/scenarios/builds/order_to_cash.json` with its 619 seed rows on a local server and opening it in a browser with the Chinese interface:\n\n- Every menu entry, list, dashboard and report opened, and the seed loaded whole. That part is good.\n- The toolbar button **New Order With Lines** asks a person to type the order lines as JSON: the action's `lines` parameter is `type: 'json'` and required. It suits an agent. A person cannot use it. The plain \"New Sales Order\" button was not tested.\n- All names are English beside a Chinese interface, for example 「新建Sales Order」. `order_to_cash` and `travel_expense` hold 34 Chinese characters each and `capex_approval` 145. The runner has `--lang zh`, and these builds did not use it.\n- Those three builds have 5 or 6 views each, nearly all plain lists, and no authored page.\n\n## What to do\n\n1. **Screen checks in the run score**, in two parts:\n   - Read from the build, without a browser: no action offered to a person in a toolbar, row or record needs a raw JSON parameter; every menu target exists.\n   - In the browser the exporter already starts for its screenshots: every menu entry opens without an error or an empty screen; the main object's create form can be filled in and saved, its detail lines included; the dashboard's main figures equal the truths the card computes from its seed.\n2. **A Chinese build**: run with `--lang zh`, and check that the labels, options and help texts a user sees are Chinese. If the prompt does not lead to Chinese labels today, fix the prompt first.\n3. **State the new requirements in the build prompt**, as the library's rule \"Build checks trace to the prompt\" asks. An app is not marked down for something it was not told.\n4. **Start with `order_to_cash` alone.** When it passes, run the other six starter cards. Each failure is either a fault of the card or prompt, fixed here, or a fault of the platform or a build skill, reported as a card of its own.\n5. **The gallery exporter exports an app only when the screen checks pass.**\n\nNot in scope: judging looks, a required number of view kinds, and a new merge gate. It is a score of an eval run.\n\n## Done when\n\n`order_to_cash`, built from its Chinese prompt, passes the old score and the new screen checks, and its order with lines is entered through a normal form. The present build fails the new checks and names the JSON parameter and the English labels.\n\nSize: M for `order_to_cash`; the other six cards follow in rounds of the eval seat.\nReader: the seat that takes area:build cards, with the eval seat for the runs.\nDedupe: searched (REST search, is:issue, open and closed) `scenario card browser check usable screens`: 3 hits; `scenario eval --lang zh Chinese build gallery`: 1 hit; `scenario action json parameter lines typed by hand`: 27 hits. First titles read, none covers this."
+}

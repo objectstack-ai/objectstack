@@ -1,0 +1,32 @@
+{
+  "number": 43754,
+  "kind": "issue",
+  "title": "driver-sql: on PostgreSQL a write refused because the external object's `id` has no remote column aborts the caller's transaction",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T05:38:15Z",
+  "updated_at": "2026-12-23T06:37:43Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43754",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYPtzZzwCqDbgB1Ab7\n\nFiling gate: ① product defect with a measurement and a named location · Source: fleet (N1 of the contract review on PR #43511, record 7974008478)\nType: Bug · area:data · Suggested-grade: p3: one mapping shape on external objects, the write is already refused with a 400, and nothing is stored\nIf-never-done: customer-visible — on PostgreSQL the caller's other statements in the same transaction fail after the refusal\nBlocked-by: #43327\nBlocked-by: #43013\nDedupe: searched `no_remote_column`, `external.columnMap`, `aborted transaction columnMap` and `PR #43511`, open and closed: no card names this. Nearest: #31340 and #31342 (both closed), the by-id and upsert statements reading the map.\n\n## 维护者速读\n- 是什么：外部对象的映射把远端 `id` 列给了别的字段时，按 id 修改或删除会被拒绝（400），但拒绝发生在语句发给数据库之后。\n- 为什么要改：在 PostgreSQL 上，出错的语句会让调用方整个事务作废，后面本来没问题的语句也跟着失败。\n- 影响谁：只有这种映射、并且在同一个事务里还做别的事的调用方。什么都不会存错。\n- 要你做什么：无。\n\n## What happens\n\nAn external object whose `external.columnMap` gives the remote `id` column to another field has no column for its own `id`. Since #43511 an update or a delete by id on it answers 400 `INVALID_FIELD` and stores nothing. The driver sends the statement first and turns the database's error into that 400.\n\nMeasured on the driver at main `6e512c9f` (object `x`, map `{ id: 'number' }`):\n\n| Call | Statement sent | After the 400, inside the caller's transaction |\n|---|---|---|\n| `update`, `delete`, `bulkDelete` on PostgreSQL 16 | yes | the next statement fails with `25P02`, \"current transaction is aborted\" |\n| the same on SQLite and MariaDB 10.11 | yes | the next statement runs |\n| `upsert` that carries the `id`, PostgreSQL and SQLite | no | the next statement runs |\n\nOn MariaDB an `upsert` on the conflict key `id` answers 400 `VALIDATION_ERROR`, and its message shows an internal column name: `conflict keys (\"id__no_remote_column\")`.\n\nSQL Server and Oracle were not measured.\n\n## Where\n\n- `packages/drivers/driver-sql/src/sql-driver-sequence-semantics.ts`: `update`, `delete`, `upsert`\n- `packages/drivers/driver-sql/src/sql-driver-bulk-operations.ts`: `bulkDelete`\n- The check and its message exist: `applyWriteColumnMap` in `sql-driver-field-mapping.ts` refuses a written field this way before any statement.\n\nBoth files are edited by #43327 and claimed by #43013.\n\n## Acceptance\n\n- `update`, `delete`, `bulkDelete` and an `upsert` whose conflict key is such a field answer 400 `INVALID_FIELD`, naming the field, with no statement sent. Pinned by counting statements.\n- On PostgreSQL a caller's transaction still runs its next statement after the refusal.\n- No message shows an internal column name.\n- An object whose `id` has a remote column, and every object without a map, sends the same statements as today."
+}

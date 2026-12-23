@@ -1,0 +1,32 @@
+{
+  "number": 43696,
+  "kind": "issue",
+  "title": "os i18n check: two rare child-table headings are still not asked for",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:devx",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T03:31:00Z",
+  "updated_at": "2026-12-23T05:41:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43696",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzf4RJNY3FszGBKdJSZ\n\nFiling gate: ① (named landing: `packages/lint/src/i18n-walk-child-table-headings.ts`; reach: read in the code, not run) · Source: fleet (found by the build and the contract review of PR #43629, card #43379)\nGrade: area:package · Bug · Impeded (a missing translation is not reported; the page shows the source text) · developers who translate an app → priority:p3\nIf-never-done: customer-visible — a heading over a line-item table stays in the source language, and the check that should have said so passed\n\n## Problem\nAfter PR #43629 the check asks for the heading over a child table wherever the page draws it, but for two shapes:\n1. **A form placed on a page.** An `object-master-detail-form` block draws the heading (`ui/packages/plugin-form/src/MasterDetailForm.tsx`) also for an object whose create and edit are closed. The walk reads flow screens for that, not page blocks, so it does not ask.\n2. **Two groups that place the same table.** The page takes the first one. When an extension's anchor puts its own group first, the walk, which computes no positions, asks for the heading of the other group.\n\n## Expected\nThe key asked for is the one the page reads, in both shapes.\n\n## Done when\n- A test holds each shape, and one page block for an object that offers a form anyway asks for the heading once.\n- The change makes a strict check ask for more, so the pull request declares a narrowing and quotes the maintainer's word: the ruling on #43379 (7968801353) is about the same heading, and whether it covers these two shapes is asked first.\n\nBusiness reason: a team that ships an app in several languages finds every untranslated heading before its users do.\nReader: the seat that claims the next `area:package` card, after PR #43629.\nRelated: #43379, PR #43629.\nDedupe: REST search, is:issue, for `i18n check child table heading _sections`: #43379 only.\n\n**Dedupe words:** i18n walk object-master-detail-form page block child table heading anchor placed group first"
+}

@@ -1,0 +1,34 @@
+{
+  "number": 43651,
+  "kind": "issue",
+  "title": "objectql: `delete({ where: undefined, multi: true })` clears the whole table, while `where: { field: undefined }` is refused",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T02:05:46Z",
+  "updated_at": "2026-12-23T07:06:09Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43651",
+  "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8EWcSTv4vDVCQuBnhx\n\nFiling gate: ③ a direct order · Source: zhuangjianguo (Jerry), project thread 「规划平台定制包和内核白名单任务」, 2026-12-23T01:57Z, verbatim: 「同意」. It answers the proposal, put in that thread, to file a card for a `multi: true` write with no condition that changes or deletes the whole table. Checked before filing: leaving the condition out is declared behaviour, so this card carries only the part that is not. ⛔ Not a claim.\nDedupe: searched issues, open and closed, on 2026-12-23: `\"multi: true\" \"no where\"` 94 hits, `\"multi: true\" without where every row` 175, `\"options.multi\" whole table` 13, `\"where: undefined\" multi delete` 29 (first page of each read). #20121 (delivered) refuses a `where` of a wrong type and left `undefined` and `null` out; #4757, #9719 and #9974 (delivered) guard comments and attachments. No card carries this shape.\nGrade: area:data · Bug · p2 — every row of an object is changed by one empty variable · evidence: measured on the commit `origin/main` stood at on 2026-12-23T01:58Z (`38a93276c`)\nIf-never-done: customer-visible — a script reads its condition from a variable that is empty, and every record of the object is deleted or overwritten, with a success answer\nreach: every action body and hook body that passes a variable as `where` to `update` or `delete` with `multi: true`\n\n## 维护者速读\n\n- **是什么**：脚本批量改或批量删时，条件来自一个变量。这个变量恰好是空的，系统就当作「没有条件」，把整张表都改掉或删掉，还回报成功。\n- **为什么是问题**：条件里某个字段的值是空的时候，系统会拒绝，理由是分不清「空」和「没写」。整个条件是空的时候，却直接放行，后果更严重。\n- **影响谁**：写脚本的人和 AI，以及数据被误改的用户。\n- **要你做什么**：现在不用做。完全不写条件、或明确写空条件 `{}`，仍然表示全表，这次不改。\n\n## What happens\n\nMeasured with a real `ObjectQL`, a better-sqlite3 `SqlDriver` and the real `QuickJSScriptRunner`, two rows seeded, system context. Action and hook bodies gave the same answer.\n\n| Call in the body | Answer |\n|:--|:--|\n| `delete({ where: o.filter, multi: true })`, `o.filter` undefined | **both rows deleted** |\n| `delete({ where: null, multi: true })` | **both rows deleted** |\n| `delete({ where: { name: o.missing }, multi: true })` | refused: \"`{ key: undefined }` cannot be told apart from an omitted key, yet the two mean OPPOSITE things\" |\n| `update({ … }, { where: { name: o.missing }, multi: true })` | refused, the same sentence |\n| `delete({ where: { name: { $in: o.ids } }, multi: true })`, `o.ids` undefined | refused |\n| `delete({ multi: true })`, `delete({ where: {}, multi: true })` | both rows deleted; declared, see below |\n| `update({ … }, { multi: true })` | both rows changed; declared, see below |\n\nNot measured: `update` with an undefined or `null` `where`; a caller under row-level permissions; the REST and flow doors. By the same seam, `update` is expected to behave as `delete`.\n\nThe reason the engine gives for refusing the third row applies one level up, where the cost is larger. A script's `delete` goes to the recycle bin by contract (`HookDeleteOptions`); an `update` keeps no earlier value.\n\n## What is declared, and stays\n\n- `multi: true` with no `filter` at all \"is every row, by declaration\" (`packages/spec/src/automation/builtin-node-config.zod.ts`, the `multi` key).\n- `where: {}` is \"a REAL (match-all) query\" (`packages/objectql/src/engine-update.ts`, ruling #9974).\n\n## Suggested shape (⛔ not a ruling)\n\n- On `update` and `delete` with `multi: true`, refuse an options object that **has** the key `where` with the value `undefined` or `null`: `INVALID_FILTER` / 400, naming the two ways out (give a condition, or write `where: {}` for every row).\n- Seam: `lowerWhereFilterArray` in `packages/objectql/src/engine.ts`, beside the shape gate of #20121, for the two write verbs only.\n- First list the in-process callers that pass `where: maybeUndefined` with `multi: true`. If one relies on it, it moves to `where: {}` in the same PR.\n- It narrows what the engine accepts: a `!` title, a changeset, a contract review.\n\n## Acceptance\n\n- The first two rows of the table are refused for `delete` and for `update`, from an action and from a hook, and no row changes.\n- Controls stay as today: no `where` key, `where: {}`, and a condition that matches some rows.\n- The comment and attachment refusals (#4757, #9974) still fire.\n\nSize: S, 1 PR.\n\nRelated: #43406, #20121, #9974, #4757."
+}

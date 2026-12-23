@@ -1,0 +1,36 @@
+{
+  "number": 43678,
+  "kind": "pull_request",
+  "title": "fix(app-shell): Studio's book page lists the documents of each group",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T02:55:38Z",
+  "updated_at": "2026-12-23T06:29:30Z",
+  "closed_at": "2026-12-23T06:29:28Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T06:29:28Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43678",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"zhuangjianguo\"} -->\n_Requested by **Jerry** · [project thread](https://claude.ai/code/project/chan_01TDs6FKQBEu7hXLqvQLaLep?thread=cmsg_01TDs6FKQBEu7hXLqvQLaLep1bPPt6iNRUjTHZjUesLDQ3)_\n\nFixes #43596\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：应用搭建者打开一本文档手册时，每个分组下面会列出真正属于它的文档；以前即使已有文档，页面仍说这个分组匹配不到任何文档，右上角的链接点开是 404，现在链接已去掉。\n- 为什么做：搭建者以为手册是空的，会去改本来正确的内容；这是逐页走查应用搭建时发现的问题。\n- 出错会怎样：只影响搭建界面里文档手册这一页的显示，手册和文档本身不变；可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nThe book page's group cards read only the book's own rules, so a document that names its group was never shown. `BookPreview.tsx` now reads `GET /api/v1/meta/book/NAME/tree` through the same client the docs viewer reads with (`meta.getBookTree`), and draws the entries the server lists in each group.\n\n- **Which version it shows.** The server resolves the published book. The line under \"Resolved tree\" says so. A group whose rule, package or pages were edited, a new group, and a book that was never published show the authored rule with \"Not published yet. The documents are listed after you publish.\"\n- **Never empty by mistake.** While the read is pending each card says \"Loading documents…\". After a failed read the page shows the server's reason and the rules. \"No published document of this package is in this group.\" appears only for a group the answer lists as empty.\n- **The package on the read.** The read names the page's `?package=`; `all` names none. The server then answers with that package's documents only, so a group that takes another package's documents says that they are not listed here.\n- **The link.** \"Resolved tree\" was a link to `/meta/book/NAME/tree`, a 404. It is now the heading of the list.\n- **Texts.** Six rows added and two reworded in the `studio` texts, en and zh. The \"matches nothing unless\" sentence now only says how a document joins the group.\n- On a narrow canvas a document's title keeps its words and its name goes below it.\n\n`ui/scripts/ui-style-baseline.json` goes down by three (two pixel font sizes, one raw status color), as its check requires.\n\n## Tests\n\nNew cases are marked `(objectstack#43596)`: documents placed by their own `group`; the package named on the read; pending; failed; an edited rule; a label edit; a book never published; an answer that cannot tell; no link. The locale suite covers the new sentences in en and zh.\n\n<details><summary>Readings at 3826a2c28</summary>\n\n- `BookPreview`, `adminPreviews.i18n`, `ui-style-ratchet` and `check-i18n-en-drift` suites: 4 files, 146 passed.\n- At a651d2f8b, those two preview suites, the inspector strings suite and all of `@object-ui/i18n`: 119 files, 2271 passed, 13 skipped.\n- `@object-ui/app-shell` `type-check`: exit 0 at a651d2f8b. The commit after it adds one side-effect import to a test and lowers the style baseline.\n- Ablation: with `BookPreview.tsx` from `main` (blob ec997395f), 14 of 64 cases fail. Restored to the `HEAD` blob f6547b6f4.\n- Real server and browser, 1440. Before: \"this group matches nothing unless docs set group\" over a group with two documents, link status 404. After: both documents listed, one kind of request, `GET /api/v1/meta/book/ops_manual/tree?package=com.acme.ops`, 200. After a Save that changes a rule, the tree is read again and the group lists the new match.\n- `NOT MEASURED: pnpm --dir ui exec vitest run scripts/`, reason: the wait for the shared lock was cut off. The two suites that read these files were run.\n\n</details>\n\n## Screenshots\n\nShowcase server and console from this branch, light theme, device scale 2. Files are in `/mnt/project-files/evidence/objectstack-43596/`.\n\n- `before-1440-en.png`: 1440, `main`, two groups with documents shown as matching nothing.\n- `after-1440-en.png`, `after-1440-zh.png`: 1440, groups with documents, an empty group, a group from another package; English and Chinese.\n- `after-390-en.png`, `after-390-zh.png`: 390, the same.\n- `loading-1440-en.png`, `failed-1440-en.png`: 1440, the read held, and answered 500 (both staged in the browser).\n- `edited-1440-en.png`, `saved-1440-en.png`: 1440, a rule edited, then saved.\n- `new-book-1440-en.png`, `saved-draft-1440-en.png`: 1440, a book never published, and a saved draft over a published book.\n\nQuality lines:\n\n- ① Pass: documents are inside their group's card; the heading and its one line are above the cards.\n- ② Pass: no action was added; the broken link is gone.\n- ③ Pass: documents are rows in cards.\n- ④ Pass: state is a muted line, the loading icon, or red text for a failed read.\n- ⑤ Pass: the page's layout is unchanged.\n- ⑥ Pass: added text uses the 12px step and the existing muted and destructive colors. The 10px names, keys and chips were there before and are not changed.\n\nAt 390 the page keeps its desktop split, and says \"App Studio is built for a desktop screen\". That split is not changed here.\n\n## Acceptance notes\n\n- **Limit: another package's documents are not listed.** With `?package=` the endpoint narrows the documents to that package too, so a group whose `package` names another one comes back empty, while the same read without it lists them. The page says so. The server is not changed here; it is in the report for the seat.\n- A document of another package that joins by its own `group` is not listed either, so the empty line speaks of \"this package\" only.\n- The tree endpoint answers a book it does not know as a package's implicit book, so the page does not ask for a book that was never published.\n- The server's \"Uncategorized\" group is not drawn: the page lists the book's own groups.\n\n## Verification\n\nRead first, by risk:\n\n1. `BookPreview.tsx`: `docsOf`, which decides when a group may be called empty.\n2. `BookPreview.tsx`: `useResolvedTree` and `pagePackage`, when and for which package the tree is read.\n\nTwo minutes: in Studio, add a document with `group: start`, then open the book that has a group with the key `start`. The group lists the document. Change that group's Include: the card says that its documents are listed after you publish. Save: the list is back.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\n<!-- signed: repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FAsZRwqo5Ma1szcTE -->\n"
+}

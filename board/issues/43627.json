@@ -1,0 +1,36 @@
+{
+  "number": 43627,
+  "kind": "pull_request",
+  "title": "fix(fields,i18n): a refused picture or file is announced, names the accepted kinds in words, and leaves the avatar button its width",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T01:29:09Z",
+  "updated_at": "2026-12-23T04:05:40Z",
+  "closed_at": "2026-12-23T04:05:38Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T04:05:38Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43627",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9U5t2L1JxQRxS886aL7KGfL)_\n\nFixes #43453\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户看到什么：选的图片或文件被拒时，头像的上传按钮不再突然变宽；提示写“图片”，不再写内部写法；用读屏软件的人在图片和文件字段也能听到被拒的原因。\n- 为什么改：头像被拒的提示上一轮刚补上，验收时发现按钮跳动、文字难懂、读屏听不到这三处，所有填表上传图片或文件的人都会碰到。\n- 万一出错：只影响提示文字和按钮宽度，不影响上传、数据和权限，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\n1. **Avatar field.** The upload button and the message under it share one flex column, so the button stretched to the message's width. The button now keeps its own width (`self-start`). A host's own class still applies after it.\n2. **The wrong-type sentence.** `file-accept-guard.ts` names the any-picture pattern by a word in the reader's language. The avatar, image and file fields share this guard. File endings, exact types and any other pattern are shown as the field declares them. One new key, `fields.file.acceptImages`, is filled in all 11 language packs with the word each pack already uses for pictures.\n3. **Image and file fields.** The row with refused picks and failed uploads is now `role=\"alert\"`, as on the avatar field. Several refusals from one pick are one alert. The file cell of an editable grid gets the same role, because it shares the file field's upload code.\n\n## Why\n\nA person whose picture was refused saw the button jump and read an internal pattern. A person who uses a screen reader was not told of the refusal on the image and file fields.\n\n## Tests\n\n- `AvatarField.fileId-10785.test.tsx`: the button keeps its width class beside a message, and the sentence reads \"images\" or \"图片\".\n- `ImageField.accept-41629.test.tsx`: every shipped language names pictures by a word, alone and in a mixed list; a list of endings and a pattern with no word stay as declared; two refusals of one pick are one alert.\n- `ImageField.uploadFailure.test.tsx`, `complex-widgets.test.tsx`: refused picks, drops and failed uploads are found by the alert role in the image field, the file field and the grid cell.\n- With the four source files put back to `main` and the new tests kept, 23 tests fail. The source was then restored and `git diff HEAD` was empty.\n\nButton width, measured in the showcase app when the message appears:\n\n| Language, page width | Before | After |\n|---|---|---|\n| en, 1280 | 148 → 237 px | 148 → 148 px |\n| en, 390 | 148 → 278 px | 148 → 148 px |\n| zh-CN, 1280 | 113 → 237 px | 113 → 113 px |\n| zh-CN, 390 | 113 → 274 px | 113 → 113 px |\n\n## Screenshots\n\nLight theme, showcase app, new Field Zoo record. Files are in the project folder `/mnt/project-files/card-43453/shots/`, named `FIELD-LANGUAGE-WIDTH-before.png` and `-after.png`, for en and zh-CN at 1280 and 390.\n\n- `avatar-*`: a 5.5 MB picture on the avatar field. The button keeps its width.\n- `image-*`: a text file on the image field. The sentence says \"images\" or \"图片\".\n\nQuality check on the shots: the message sits under its own control, wraps inside its column at both widths, and nothing else moves.\n\n## Acceptance notes\n\n- An exact type such as `application/pdf` is still printed as declared. The card asks for words for pictures only.\n- The chat composer builds its own list of accepted types for the same sentence and still prints the picture pattern there. It is another package and its tests pin the text. Not changed here.\n\n## Verification\n\nFirst read `file-accept-guard.ts` (`acceptEntryLabel`), then the button in `AvatarField.tsx`.\n\nTwo-minute check: in the showcase, open a new Field Zoo record and pick a text file for Avatar. The button stays the same width and the red sentence ends in \"(images)\".\n\n<details><summary>Local runs on head `0417af5f`</summary>\n\n- `ui`: the 38 files that touch the avatar, image, file and grid controls, 821 passed. `packages/i18n` and the call-site key check, 117 files, 2176 passed, 13 skipped. The rest is left to CI.\n- `type-check` of `@object-ui/fields` and `@object-ui/i18n`: exit 0. eslint on the changed files: 0 errors.\n- `dispatch-gates --commands`: 44 derived, 38 run, 37 exit 0. `check-empty-changeset --correction-only` exits 1 because this pull request corrects no existing changeset; the plain form exits 0.\n- NOT MEASURED locally, left to CI because they are too long for this container: `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`, `check-comment-mask-corpus`, `check-adr-0087-registration --self-test`, `pnpm --dir ui exec vitest run scripts/`.\n\n</details>\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; eslint passes on the changed files, the full run is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The four-line maintainer summary is in Chinese, as the fleet asks.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (The full runs are left to CI.)\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmRGiNVTbrtkrVvc9VZ)_\n"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 43755,
+  "kind": "issue",
+  "title": "driver-sql: when `columnMap` spells a column in another case than the remote table, a create on MySQL stores the row and answers 500, and distinct on SQLite answers nulls",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T05:40:51Z",
+  "updated_at": "2026-12-23T06:39:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43755",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYPtzZzwCqDbgB1Ab7\n\nFiling gate: ① product defect with a measurement and a named location · Source: fleet (N2 of the contract review on PR #43511, record 7974008478; N1 and N3 of the L1, record 7974695204)\nType: Bug · area:data · Suggested-grade: p3: only a map spelled in another case than the remote table, and spelling it as the table does avoids both\nIf-never-done: wrong-data — on a table that generates its key, a caller that retries after the 500 stores the record twice\nBlocked-by: #43327\nBlocked-by: #43013\nDedupe: searched `external.columnMap` with `distinct`, `500` and `SQLite`, `sql-driver-distinct.ts` and `PR #43511`, open and closed: no card names this. Nearest: #31340 and #31342 (both closed), which made these doors read the map at all.\n\n## 维护者速读\n- 是什么：外部对象的映射里，列名大小写和远端表不一致时，有两处还不认：MySQL 上新建会存进去却报 500；SQLite 上取去重值会得到空值。\n- 为什么要改：报了 500 却已经存下，调用方一重试就可能存两条。\n- 影响谁：映射大小写写得和远端表不一样的外部对象。写成一样就没有这个问题，变更说明里已经写了这个办法。\n- 要你做什么：无。\n\n## What happens\n\nSQLite, MySQL, SQL Server and Redshift resolve a column name without regard to case. Since #43511 a read, a filter and a write match `external.columnMap` that way there. Two doors still look the column up by the map's own spelling. Both did so before #43511 too.\n\nMeasured on the driver at main `6e512c9f`:\n\n| Door | Remote column, map | Answer |\n|---|---|---|\n| `create` and `bulkCreate` on MariaDB 10.11 | key `code`, map `{ CODE: 'id' }` | 500 `DATABASE_ERROR`, \"could not be read back by the id this driver wrote\". The row is stored. The same with a key the table generates |\n| `create` on MariaDB 10.11 | another column in another case, key spelled exactly | right |\n| `distinct` on SQLite | `region`, map `{ REGION: 'area' }` | `[null, null]` for `EU` and `US` |\n| `distinct` on MariaDB, `create` on SQLite | the same maps | right |\n\nWith the map spelled as the table, all of them are right. The review saw the create answer on MySQL 8.0 too. SQL Server was not measured for these two doors.\n\n## Where\n\n- `packages/drivers/driver-sql/src/sql-driver-distinct.ts`: the values are read back under the column's name as the map spells it\n- `packages/drivers/driver-sql/src/sql-driver-crud.ts`, `readBackInsertedRows`, which `create` and `bulkCreate` (`sql-driver-bulk-operations.ts`) call on a database that returns no rows from an INSERT\n- The one comparison to use: `mappedColumn` and `comparesColumnNamesExactly` in `sql-driver-field-mapping.ts`\n- `content/docs/data-modeling/external-datasources.mdx`, where `external.columnMap` is described\n\nThese files are claimed by #43013, and two of them are edited by #43327.\n\n## Acceptance\n\n- With a map in another case, `create` and `bulkCreate` on MySQL answer the stored record, with a given key and with a generated one.\n- With a map in another case, `distinct` on SQLite answers the stored values.\n- The docs page says how a column name in the map is matched, and names all four databases that ignore case: SQLite, MySQL, SQL Server and Redshift. PostgreSQL and Oracle match exactly.\n- A map spelled as the table, and an object without a map, answer as today."
+}

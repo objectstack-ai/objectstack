@@ -1,0 +1,32 @@
+{
+  "number": 43662,
+  "kind": "issue",
+  "title": "A list read while a delete is being committed keeps the deleted view in the served list for up to 30 seconds",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T02:23:15Z",
+  "updated_at": "2026-12-23T03:20:35Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43662",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgNWzzMmEA7H9vufBb\n\nFiling gate: ① (named landing: `packages/metadata-protocol/src/meta-overlay-cache.ts`, `retireOverlayCacheOnRollback`, \"A commit retires nothing\"; reach: `GET /api/v1/meta/view`) · Source: fleet (os-dev report 7976083301 on #43329, out-of-scope finding 1)\nGrade (proposed): area:data · Bug · Wrong answer for a short time, then right by itself · narrow window (a list read inside another request's open transaction) → priority:p3\nRelated: #43329\nIf-never-done: customer-visible — a view someone just deleted can stay in the list for up to 30 seconds\n\n## What happens\n\nOn an engine whose store answers other connections with committed rows only:\n\n1. A request deletes a stored view. Its statement moves the overlay cache's generation; the transaction is still open.\n2. A second request reads the list. It reads the store, still sees the view, and keeps the rows under the generation the statement had already moved to.\n3. The first request commits. A commit retires nothing, so the kept rows stay valid.\n4. `GET /api/v1/meta/view` lists the deleted view until the entry expires, 30 seconds by default (`OS_METADATA_OVERLAY_CACHE_TTL_MS`). On a kernel whose list read also fills the registry, that read lays the view there again.\n\nNo install or uninstall is involved; #43329 repairs that case only.\n\nMeasured on the real engine and doors over a store double that answers committed rows only, on both kernel shapes. Not measured on PostgreSQL.\n\n## Expected\n\nAfter a delete has answered, no list or by-name read names the deleted item. The same holds for a save: the first read after the answer shows the new body.\n\nLikely repair: a transaction that moved the generation retires the cache when it commits too, as it does when it fails. An idle server and a transaction that wrote no metadata row pay nothing.\n\n## Done when\n\nA test holds the four steps above on both kernel shapes, for a delete and for a save, and the header of the file says what a commit does. One run on PostgreSQL confirms the window.\n\nSize: S.\nBusiness reason: an administrator who deletes a view and looks at the list sees it gone.\nReader: the seat that claims the next card on the metadata caches.\nDedupe: searched (REST search, is:issue, open and closed) `overlay cache commit`, `retireOverlayCacheOnRollback`, `meta-overlay-cache`, `deleted view still listed`, `deleted view listed 30 seconds`; only #43329 is near, and it is about an install or uninstall.\n\n**Dedupe words:** overlay cache commit, retireOverlayCacheOnRollback, deleted view still listed, read committed, meta-overlay-cache"
+}

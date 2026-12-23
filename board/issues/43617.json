@@ -1,0 +1,40 @@
+{
+  "number": 43617,
+  "kind": "pull_request",
+  "title": "fix(service-messaging)!: a queued delivery keeps its place in a chain of record-change flows",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "security",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T00:58:15Z",
+  "updated_at": "2026-12-23T05:02:58Z",
+  "closed_at": "2026-12-23T05:02:56Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T05:02:56Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43617",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsVcfWRG8QZp6D5B6rQXnxhE)_\n\nGHSA-j3rc-vjgv-rcv8\n\nClause-②: yes (narrowing)\nMetadata-protocol: semantic\nSkills-docs: none — no skill teaches how many record-change runs may follow from one write; the flows docs page does, and it is updated here\n\n**BREAKING**: a record-change run that follows from a queued notification or a durable `http` call counts towards the limit on a chain of record-change flows. No authorable key, error code or status is added. `@objectstack/core` gains the exports that carry a chain, and two platform objects gain one hidden nullable column.\n\n## 维护者速读\n\n- 流程发出的通知和对外 HTTP 调用是排队投递的。由这次投递触发的流程，现在和发出它的流程算在同一条连环触发里，一起计入 16 次的上限。\n- 规则只有一条：一条连环触发，不管中间经不经过队列，都按同一个上限计数。\n- 通知、收件箱消息和投递记录照常保存、照常送达，不会因为上限丢失；被拒绝的只是超出上限的那次流程运行，它会留下一条失败记录，写明原因和改法。\n- 只影响一小时内连环触发满 16 次的流程。两张投递表各加一个可空的隐藏列，已在排队的投递不受影响。\n- 要你做的事：复审通过后批准这个 PR。\n\n## What changes\n\n- **The queues.** A delivery row stores the record-change chain it was enqueued in. The dispatcher claims, sends and acknowledges the row inside that chain, so a flow that starts from the inbox message or from the delivery's own row is the next run of the chain. A webhook delivery for a record that a run wrote counts too.\n- **Batches.** A claim still writes a batch at once: one write per place in a chain, and one write for all rows outside every chain. A digest counts from the deepest of its rows.\n- **Redelivery.** A delivery sent again belongs to whoever asked for it, so it is in no chain when a person did.\n- **Where the chain lives.** The async scope and its stored form move from `@objectstack/service-automation` to `@objectstack/core`, because the two services that read it cannot import each other. The limit and its refusal stay in `service-automation`.\n- **Stored data.** `sys_notification_delivery` and `sys_http_delivery` gain `record_change_chain` (json, nullable, hidden). Rows without it are delivered as before.\n- The flows docs page states the rule.\n\nRead first: `packages/core/src/record-change-chain.ts`, then `delivery-record-change-chain.ts` and the two dispatchers in `service-messaging`. The risk is an app whose flows follow one another through notifications more than 16 times within an hour on purpose; it raises `maxRecordChangeChainDepth`.\n\n## Tests\n\n- `record-change-chain.test.ts` (core): the scope, its window, its stored form.\n- `record-change-chain.integration.test.ts` (messaging): the stored chain, the send, the claim and the acknowledgement, for a notification, a digest and an HTTP call, over the real engine and driver.\n- On this head: core chain file 6, trigger package 231, service-messaging 1,333, service-automation 5,007 (two shards), all passed.\n\n## Acceptance notes\n\n- The limit counts depth, not breadth, as before.\n- An outbox of a host's own that does not store the chain keeps working; the changeset says what it should save.\n- This narrows what a run may start, so the dogfood battery is worth running on the landing head.\n\n## Verification\n\n`pnpm --filter @objectstack/service-messaging exec vitest run src/record-change-chain.integration.test.ts` should print 16 cases passed.\n\nDerived gates: 105 of 114 ran locally. 103 are green. `check-empty-changeset --correction-only` answers that this pull request corrects no changeset, and `check-plugin-teardown-shape --self-test` needs a commit the shallow clone lacks. The other nine are left to CI: they need packages that are not built here, or more than my 280 s limit.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcU1gheustbNUPiL4LJ\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcU1gheustbNUPiL4LJ -->"
+}

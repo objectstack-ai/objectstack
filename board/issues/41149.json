@@ -2,8 +2,8 @@
   "number": 41149,
   "kind": "issue",
   "title": "cloud-managed settings: measure whether a platform-managed key row stored before the hide is still in force on hosted environments",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:cloud",
     "domain:server",
     "finding",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -23,9 +22,13 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-13T04:52:08Z",
-  "updated_at": "2026-12-22T22:09:08Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T02:22:30Z",
+  "closed_at": "2026-12-23T02:21:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 6,
   "locked": false,

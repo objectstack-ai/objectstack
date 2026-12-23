@@ -1,0 +1,39 @@
+{
+  "number": 43711,
+  "kind": "pull_request",
+  "title": "fix(service-automation)!: a flow registered in code uses only a stored credential that names no package",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T04:00:01Z",
+  "updated_at": "2026-12-23T07:11:39Z",
+  "closed_at": "2026-12-23T07:11:38Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T07:11:38Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43711",
+  "body": "Clause-②: yes (narrowing) — narrowed: a flow registered in code uses only a stored flow credential that names no package\nMetadata-protocol: none\nSkills-docs: none — no skill teaches where a flow credential is kept\n\n## 维护者速读\n\n- 用户能看到什么变化：在代码里注册、名字不属于任何包的流程，只使用没有写明所属包的已存密钥；包里存的流程照常工作。\n- 为什么做：一个流程密钥只属于一个包的一个流程，这里把这条规则补完整。\n- 出错会怎样：如果这样的流程原来是靠在某个包里保存来设置密钥的，它的 webhook 注册时会被拒绝，带签名的请求会变成不带签名，日志会点名流程和步骤；把密钥写进代码，或把整个流程存进一个包就好。可以直接撤回。\n- 要你做什么：批准这个 PR。\n\n## What changes\n\nA flow registered in code uses only a stored credential that names no package. A flow credential belongs to one flow of one package.\n\n- Which package a flow name belongs to is asked of the registry and, where the registry lists no holder, of the stored flows. A flow a package stores keeps that package's credential.\n- If the stored flows cannot be read, the credential is refused, as every other unreadable credential is. It is never read as \"no credential\", so an `http` step is refused and not sent unsigned.\n- When a stored credential is not used under this rule, one warning names the flow and the step.\n\nThe rule is in `standingForRead` in `flow-credential-channel.ts`. `plugin.ts` hands the channel the logger and a way to look up a registered flow (one line).\n\n## Choices\n\n- Which packages store a flow is kept in memory beside the index of credentials. It is asked only for a flow name with no holder in the registry and a credential that names a package. It is read when the index is loaded (start, ready, metadata reload, metadata change), dropped by a save, publish or delete of that flow, and read again at the next use. A webhook request adds no query.\n- A credential that is not this flow's is answered as \"none here\", not as a refusal: there is nothing to save again on it.\n- A host with no package registry is unchanged. There, a flow is known by its name alone.\n\n## Who has to act\n\nA host that registers a flow in code and set its credential by saving a flow of that name in a package puts the credential in that code, or saves the whole flow in a writable package. A new flow cannot be saved without a package, so the changeset does not offer to save the credential alone.\n\n## Tests\n\n- New cases: 16. 12 on the credential channel over a real SQLite store or through the engine, 4 on a real kernel with a file database and an HTTP receiver.\n- The kernel cases run on a kernel that loads stored flows into its registry and on one that does not: a flow a package stores keeps its webhook, and its `http` request arrives signed.\n- With the source of `main`, 11 of the new cases fail; the others are controls. With the stored flows never asked, 6 fail. With an unreadable store read as \"nothing stored\", 2 fail.\n- `service-automation`: 5064 passed; its typecheck is clean.\n- Dogfood, the four flow credential and webhook files: 33 passed.\n\n## Verification\n\nRead first: `standingForRead` and `readStoring` in `flow-credential-channel.ts`. The risk is there: a flow that has a holder being taken for one that has none.\n\nRun `pnpm --filter @objectstack/service-automation exec vitest run src/flow-credential-channel.test.ts src/flow-slots-per-package.test.ts src/flow-credential-stored-package.integration.test.ts`. Expect 162 passed.\n\n## Acceptance notes\n\n- The warning comes while the kernel boots, for every flow registered by then. An `http` step of a flow registered later is named at the next metadata change or at its first run, whichever is first.\n- The first boot's \"no package holds a flow of this name\" warning is unchanged, so a first boot can say both for one flow.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZHwM8nDNuBQVgsF1B\n"
+}

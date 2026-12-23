@@ -1,0 +1,32 @@
+{
+  "number": 43803,
+  "kind": "issue",
+  "title": "A Traditional Chinese reader of a Simplified Chinese app gets the English translation before the Chinese text",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:spec",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T07:05:48Z",
+  "updated_at": "2026-12-23T07:35:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43803",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `packages/spec/src/system/i18n-resolver.ts#sameLanguageTag` (`zh`, `zh-CN` and `zh-Hans` are one language; `zh-TW` is another) as `localeChain` uses it; reach: measured by hand in the running console) · Source: maintainer, in the seat's direct chat on 2026-12-23, after the design and the mockups were discussed: 「都按建议，立卡」\nGrade (proposed): area:ux · Bug → priority:p3\nIf-never-done: customer-visible: Traditional Chinese readers get English although Chinese text is there\nRelated: #43800 (removes this for apps that declare no source language), #39867 (closed; spellings of one table language).\n\n_Measured on 2026-12-22 and 2026-12-23, local build of `main` 69ac64eb76, Chinese interface. The code was read on `origin/main` b9259687ad._\n\n## What happens\n\n- The source language is Simplified Chinese and an English translation exists. A `zh-TW` reader has no bundle of their own.\n- The chain goes to English before it reaches the authored Chinese text, which this reader can read.\n- Read in code, and measured for an app with no declared source: `zh-TW` answered \"Ticket\" for \"工单\". The case of a declared Chinese source was not run.\n\n## Expected\n\nThe reader gets their own bundle first, then the Chinese text, and English after that.\n\n## Direction\n\nWhen the reader's language and the source language are the same base language in another script or region, treat the authored text as readable and put it before the fallback chain. Keep the two apart for bundles: a `zh-TW` bundle still wins, and nothing is converted between scripts. Check that this is right for the other pairs in the platform table before making it general.\n\n## Re-check\n\nAn app with a declared Simplified Chinese source and an English translation: `zh-TW` reads the Chinese text. With a `zh-TW` bundle present, that bundle answers.\n\nSize: S.\nBusiness reason: companies with staff in Taiwan or Hong Kong run the same Chinese app.\nReader: the seat that takes area:ux cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `zh-TW reader Simplified source falls back to English`: 0 hits, first five titles read, none covers this.\n\n**Dedupe words:** zh-TW fallback, Traditional Chinese reads English, sameLanguageTag zh-Hant zh-Hans"
+}

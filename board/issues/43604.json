@@ -1,0 +1,39 @@
+{
+  "number": 43604,
+  "kind": "pull_request",
+  "title": "fix(driver-sql)!: on MySQL an id that is not a number no longer reaches row 0 or the row its first digits name",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T00:27:39Z",
+  "updated_at": "2026-12-23T05:04:28Z",
+  "closed_at": "2026-12-23T05:04:26Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T05:04:25Z",
+  "comments": 10,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43604",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nFixes #43368\n\nClause-②: yes (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no key, value or schema an author writes changes, and no skill states how an external table's text key is compared; the rule is in `external-datasources.mdx`, updated here\n\n## 维护者速读\n\n- 用户会看到什么变化：接入的外部 MySQL 表，编号列在数据库里是数字、在对象上声明成文本时，用空值、空格、`abc`、`1abc` 这类不是数字的编号去查、改、删，现在返回 400，不读也不写任何行。\n- 为什么改：MySQL 会把这种编号当成 0 或开头的数字，于是查到、改掉甚至删掉第 0 行或第 1 行，还显示成功。\n- 出问题会怎样：原来靠这种写法碰巧查到记录的调用方会收到 400，改发真正的编号即可。编号本来就是文本的表、平台自己的表和其他数据库都不变。撤回这个 PR 就恢复原样，没有数据或表结构改动。\n- 需要你做什么：这是收紧行为，合并前需要批准。\n\n## What changes\n\nOn MySQL, a key text that is not entirely one number is refused with a 400 when the key column of an external table is an integer, a decimal or a float. Nothing is read or written.\n\n- `sql-driver-federated-key-text.ts` holds the rule beside the one for rounded keys, and uses the same two asserts. A filter answers `INVALID_FILTER`; the doors that take or store an id answer `VALIDATION_FAILED`, naming `id`. The refusal has its own wording.\n- It covers `id` and every field that holds a related record's id.\n- MySQL decimals are now read from the catalog too, for this rule only. Any spelling of a number still reaches a decimal key, because MySQL compares one exactly.\n- Spaces around a number are allowed, but only those MySQL skips. A no-break space before `1` makes MySQL read 0, so that text is refused.\n- The column types are read for external objects only. On MySQL most filters carry some text, and without this each of the platform's own tables would have cost a catalog read.\n\n## Why\n\nMySQL reads the number a text starts with, or 0 when it starts with none, and compares that with the number column. Measured on MySQL 8.0.46 through the REST data routes, over a `bigint` key declared as text, with rows 0, 1 and 2:\n\n| Request | Before | Now |\n|---|---|---|\n| GET by `1abc` | 200, row 1 | 400 |\n| GET by `abc` or a space; `?id=` empty | 200, row 0 | 400 |\n| filter on a lookup by `1abc` (also when `id` is declared a number) | 200, the children of row 1 | 400 |\n| `updateMany` or `batch` upsert by a space | row 0 changed, reported as success | refused |\n| PATCH, DELETE by `1abc` | 500 | 400 |\n| PATCH, DELETE by `1abc`, server without strict mode | row 1 changed or removed, 200 | 400 |\n\nDirect driver calls with an empty id also changed and removed row 0.\n\n## Verification\n\n- `sql-driver-43368-key-not-a-number.test.ts`: eleven texts at every door and operator, on live MySQL 8.0 over `bigint`, `decimal(20,0)` and `double` keys, with and without strict mode. Numbers still reach their row, the same texts stay whole keys in a table keyed by text, and the catalog is read once for an external table and never for a managed one. SQLite and PostgreSQL 16 cells pin that no row is reached there either.\n- Whole `driver-sql` suite at `40794c9b`, with live MySQL and PostgreSQL at +08:00 and the process at America/New_York: 7971 passed, 36 skipped, 0 failed.\n- **Ablation:** at `1e2d5208`, with the rule switched off, 13 of the 63 tests in this file and the one for rounded keys fail. Restored.\n- A temporary REST probe (not committed), also at `1e2d5208`: no read or write by an empty text, a space, `abc` or `1abc` reaches a row of a MySQL number key, with or without strict mode.\n- Two tests need no database, so they run on pull requests too: the rule over each number type, and 100,000 digits with a tail judged in linear time.\n- `tsc --noEmit` in `driver-sql`: clean.\n\nThe locally run gates are listed in the `os-dev-report` comment on #43368.\n\n## Review follow-ups\n\nContract review 7974344445 failed `51b396eb` on one must-fix, fixed in `ba570981`:\n\n- **M1.** Confirmed by timing. The number pattern held two digit runs that could touch, so 80,000 digits with a tail took 8.5 s, and any filter on MySQL could carry such a text. The new pattern judges it in under a millisecond and matched the same texts in 960,800 short strings compared.\n- **N1, N2, N3** are fixed: the changeset says when the catalog is asked again, the message for rounded keys no longer says \"starts with\", and the module's table lists the MySQL rule.\n\n- **N4** (from the passing review 7974462551 on `ba570981`) is applied in `40794c9b`: the long-digit test uses 100,000 digits instead of a million.\n\n## Correction of a merged release note\n\nChangeset-correction: .changeset/43599-key-text-own-table-read.md — its last sentence said a table never registered with the driver was already unchecked on every write; only a create and a write by id were, while `updateMany` and `deleteMany` were checked and no longer are.\n\nThe code that note describes came in with the merge of `main` and is unchanged here.\n\n## Acceptance notes\n\n- A filter `parent = ''` over a lookup whose MySQL column is a number is now a 400. Before, it answered the children of row 0. To find records without a parent, compare with `null`.\n- `0x1` is refused on MySQL, which reads it as 0. PostgreSQL 16 reads it as 1, so there it still names row 1.\n- A related id written in a payload is not judged. Only filters on it are.\n- Not measured: MariaDB, and MySQL keys of type `BIT` and `YEAR`, which raw SQL reads the same way. They are not covered.\n- The PATCH and DELETE handlers, called directly with an empty id, answer 500 on SQLite and MySQL alike, on text keys too. That is older than this change and not touched; whether HTTP routing can deliver an empty id was not checked.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (No schema touched.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; the full lint is CI's.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [ ] 8. Title, body and comments are in English. (English, except the four-line maintainer summary the fleet asks for.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (The full build and lint are left to CI.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHC6rCEWbXVsYG4nfVE\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHC6rCEWbXVsYG4nfVE -->\n\n"
+}

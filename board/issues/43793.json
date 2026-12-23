@@ -1,0 +1,32 @@
+{
+  "number": 43793,
+  "kind": "issue",
+  "title": "Keep the equipment repair test app as a repeatable internal fixture, and move the checks that found problems into the platform checklist",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:devx",
+    "pm:queue",
+    "priority:p3",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T06:41:42Z",
+  "updated_at": "2026-12-23T07:33:30Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43793",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ③ maintainer-directed. Ruling-ref: the maintainer, 2026-12-22, in the seat's direct chat, verbatim: 「立这 3 张卡」, on the seat's proposal of three cards after a second reading and a live comparison.\nGrade (proposed): area:ux · Task → priority:p3\nIf-never-done: the only Chinese app that covers every view, chart and page kind is lost, and its findings cannot be measured again after the fixes.\nRelated: #43728 to #43737 (found with it).\n\n## What exists\n\n- A test app 设备报修 (equipment repair), authored in Chinese and saved item by item the way Studio saves it: 5 objects, 15 views, 5 pages, 2 dashboards with 20 chart kinds, 5 reports, 18 flows, a public form, 3 permission sets, 3 positions, 4 personas, about 60 tickets.\n- A list of 282 end-user checks was run against it in a browser on `main` 69ac64eb76: 172 pass, 19 partial, 27 with a problem, 64 not tested.\n- Source, list and results: [evidence branch](https://github.com/objectstack-ai/objectstack/tree/4c5593bc933a320a878a2ca8867b63d3c1a05468/equipment-repair). It is never merged.\n\n## What to do\n\n1. **Keep the app as an internal fixture**, beside the platform checklist and not in `examples/`. It is test material: about half of its flows exist to fail, loop or run every minute. Keep it as the installable package plus what a package does not carry (records, personas). ⛔ Do not convert it to `*.object.ts`: its exported package installs as it is (measured: a renamed copy installed with 5 objects, 15 views, 5 pages, 5 reports and 18 flows, and took a new record), and the showcase already covers the source form.\n2. **Make it repeatable**: one command that installs it on a running local server, creates the same records and personas, and prints the expected figures. Dates are relative to the run day, since they are fixed on 2026-12-22 now. Passwords are generated at run time and never committed.\n3. **Move the checks into the platform checklist** through `checklist-author`: first those that found a problem (`results.tsv`, result `problem`), then the untested ones the checklist does not cover. Compare with the existing items before adding one. Keep the configurations that failed as they are, for example the select filter without options, so that a later run confirms the fix.\n\nNot in scope: a merge gate, or turning the old browser scripts into a suite. They print and do not assert.\n\n## Done when\n\nA second person starts a local server, runs the command, and gets the same figures as in `results.tsv` and `data.mjs`; and every item with result `problem` has a checklist item or a line that says which existing item covers it.\n\nSize: M.\nReader: the seat that takes area:ux cards; its first act is to run `load.mjs` against a local server.\nDedupe: searched (REST search, is:issue, open and closed) `equipment repair Chinese test app fixture browser walkthrough`: 0 hits; `platform checklist Chinese authored app walkthrough items`: 6 hits, titles read, none covers this."
+}

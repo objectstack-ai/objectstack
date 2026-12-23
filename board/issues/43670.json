@@ -1,0 +1,32 @@
+{
+  "number": 43670,
+  "kind": "issue",
+  "title": "An app install does not name the public forms and inbound webhooks the app opens to callers without a sign-in",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "enhancement",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T02:37:56Z",
+  "updated_at": "2026-12-23T03:23:09Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43670",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufziLYkVwCzpZRqea9LM\n\nFiling gate: ① (named landing: `packages/cloud-connection/src/marketplace-install-local-plugin.ts`, the install answer; reach: Setup's marketplace page and `os package install`) · Source: fleet (ruling 7975065574 on #43415)\nGrade (proposed): area:package · Enhancement · an administrator who installs an app that brings a public form or an inbound webhook · the install does not say which addresses it opened → priority:p3\nBlocked-by: #43415\nRelated: #43415\nIf-never-done: customer-visible — an administrator learns from outside that an installed app takes submissions from anyone\n\n## Problem\n\nRuling 7975065574 decides that an install names each address of the app that needs no sign-in, in its answer and in the install record. The second pull request of #43415 does this for the app's API endpoints. An app can open two more kinds of address: a form with an open public link (`/forms/...`), and an inbound webhook. The install says nothing about them.\n\nRead in the code, not measured.\n\n## Expected\n\nThe same list names them, with their kind, in the same places: the install answer, the install record, Setup and Studio, and the CLI.\n\n## Acceptance\n\n- Installing an app that brings one public form and one inbound webhook lists both addresses beside its endpoints. A form whose public link is switched off is not listed.\n- An upgrade that opens a new one lists it.\n- An app that brings none shows no list.\n- First step: measure which inbound webhooks an installed app really serves, and whether they take calls without a sign-in. A kind that does not is not listed, and this card says so.\n\n**Dedupe words:** install lists public forms, install result inbound webhook address, addresses without sign-in form webhook"
+}

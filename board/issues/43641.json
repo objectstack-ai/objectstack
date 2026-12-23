@@ -1,0 +1,36 @@
+{
+  "number": 43641,
+  "kind": "pull_request",
+  "title": "fix(studio): the record picker on an agent's Test run tab shows each record's title",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T01:56:57Z",
+  "updated_at": "2026-12-23T06:02:54Z",
+  "closed_at": "2026-12-23T06:02:52Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T06:02:52Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43641",
+  "body": "Fixes #43429\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员在应用搭建里试运行 AI 员工、点「选择…」时，工单这类对象的每一行都显示标题（例如「三楼打印机连不上无线网」），表头是「主题」，旁边还有状态等几列；以前是一排空白行。\n- 为什么做：替试运行 AI 员工的管理员解决“记录长得一样、只能手工输入记录编号”的问题，属于 AI 员工专题。\n- 出错会怎样：只影响这个选记录的弹窗，不影响运行和写入本身，能直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n\"Choose…\" on an agent's Test run tab opened the record picker with the object's name only, so it drew one column, `name`. The panel now reads the object's definition when the picker opens and hands the dialog a title field and columns, from the shared rules: `leadWithNameField` (`@object-ui/core`) and `deriveLookupColumns` (`@object-ui/fields`). No new title rule, no change to the shared dialog, no catalogue key.\n\n| The object | What the picker shows |\n|---|---|\n| Title field is not `name` | The title first, under that field's label in the reader's language, then up to three more columns |\n| Title field is `name` | As before: one `Name` column |\n| No title field | The record ID first, then up to three more columns |\n| Title is a field this agent writes | The title, then the record ID, then the rest: that title is blank until a run has written it |\n| Definition cannot be read | The title as each record answers it, and the record ID |\n| Definition still loading | The picker is open with a loading line, and no column that would be taken back |\n\n- The fourth row came from the running server: it designates the only text field as `nameField`, and on an object with a date, a score and an \"AI 摘要\" field that is the field the agent fills in.\n- The columns come from the published definition, the one the listed records are served by. For an object never published both reads fail, and the picker shows its own error.\n- The value sent stays the record ID. The request body is unchanged.\n\n## Tests\n\nOn `fb44085502`:\n\n- The agent files in `previews/` and `runPanels.displayZone-42609.test.tsx`: 7 files, 288 passed, 22 skipped, 0 failed. `AgentTestPanel.test.tsx` alone: 102 passed, 11 of them new, one or more per row of the table plus the never-published object.\n- `type-check` for `@object-ui/app-shell`: exit 0. eslint on both files: 0 errors, 6 warnings, none on a new line.\n- Ablation, on the commit before the fourth row was added (10 new cases then), restored each time: the settings no longer passed to the dialog, 8 of the 10 fail, the main case with header `Name` instead of `主题`; the `name` branch off, 1 fails; the title taken without the shared rule, 2 fail.\n\n## Screenshots\n\nLight theme, device scale 2, the Console against a local server with real published objects, agents and records. The AI service is not in this repository, so its answers are stubbed in the browser. Files are in the project folder `/mnt/project-files/seat-39410-12-22/43429/`, each also as `43429-before-…`:\n\n| Picker on | zh-CN 1440 | zh-CN 390 | en 1440 |\n|---|---|---|---|\n| 工单, title field `zhu_ti` | `43429-after-title-zhu_ti-1440.png` | `43429-after-title-zhu_ti-390.png` | `43429-after-title-zhu_ti-1440-en.png` |\n| 设备, title field `name` | `43429-after-named-name-1440.png` | `43429-after-named-name-390.png` | |\n| 点检, titled by the field the agent writes | `43429-after-title-is-written-field-1440.png` | `43429-after-title-is-written-field-390.png` | |\n\nIn the browser a picked row put its ID in the field, and the run request carried `{\"recordId\":\"…\",\"dryRun\":true,\"version\":\"published\"}`. The six quality lines: all pass. On the phone the 点检 table, with four columns, scrolls sideways as every picker table does.\n\n## Acceptance notes\n\n- The header on an object titled by `name` stays the English \"Name\" in a Chinese UI, because the card asks for no change there. Naming it by the field's label is one line (drop the `name` branch) and would also add the extra columns.\n- `AccessExplainPanel.tsx` opens the same dialog for a record of the explained object with the object's name only, so it should show the same blank rows. Read in the source, not driven in a browser; not changed here.\n- Not in a browser: the no-title-field, loading, unreadable and never-published cases. They are covered on the rendered dialog in the tests.\n\n## Verification\n\nRead first: `recordPickerFace` in `AgentTestPanel.tsx`, then `AgentRecordPicker` below it.\n\nTwo-minute check, from `ui/`:\n\n```bash\npnpm exec vitest run --maxWorkers=2 packages/app-shell/src/views/metadata-admin/previews/AgentTestPanel.test.tsx\n```\n\nExpect 102 passed.\n\n<details><summary>Repository gates run locally</summary>\n\n`dispatch-gates --commands` derives 40. 33 exit 0. `check-empty-changeset --correction-only` exits 1, its answer for a pull request that corrects no existing changeset. NOT MEASURED, left to CI: `check-comment-mask-corpus` (stopped at 240 s), `ui` `scripts/` (stopped at 280 s), and `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt` (not started, known to pass the local limit).\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4czANAqvLAFrAuh2RDg"
+}

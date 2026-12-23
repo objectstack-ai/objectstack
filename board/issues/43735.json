@@ -1,0 +1,32 @@
+{
+  "number": 43735,
+  "kind": "issue",
+  "title": "Sorting a list by an option field follows the stored codes, not the order of the options",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:data",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T04:55:00Z",
+  "updated_at": "2026-12-23T05:52:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43735",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: the server's ORDER BY on a select field (it compares the stored value). The exact place was not read; the console sends a plain sort on the field; reach: measured by hand in the running console) · Source: fleet (found in a front-end walk-through; the maintainer ordered in the seat's direct chat on 2026-12-22 that the findings worth reporting be filed after a second reading: 「看哪些值得报的都报」)\nGrade (proposed): area:data · Bug → priority:p3\nIf-never-done: customer-visible: a sort by priority puts the urgent records last\n\n_Measured in the browser on 2026-12-22, local build of `main` 69ac64eb76, Chinese interface. The code was read on `origin/main` 4a648c1271._\n\n## What happens\n\n- Field Priority with the options Low, Normal, High in that order, stored as `low`, `normal`, `high`. A view sorts by Priority, descending.\n- The list shows Normal, Low, High. A reader who sorts by urgency finds the urgent tickets last.\n- Board columns and chart axes use the declared order, so the same field has two orders in one app.\n\n## Expected\n\nSorting by an option field follows the order in which its options are declared. Values no longer among the options come last.\n\n## Fix direction\n\nLet the query layer order such a field by the position of the option, on every supported driver and in the in-memory one. Paging by cursor must use the same order. This changes the order of existing lists, so the changeset states it. If the cost on large tables is a concern, measure it first.\n\n## Re-check\n\nThe view above gives High, Normal, Low, and the same over several pages on each supported database.\n\nSize: M.\nBusiness reason: sorting by priority or stage is among the first things a user does, and the result looks random.\nReader: the seat that takes area:data cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `sort select field by option order`: 290 hits, first five titles read, none covers this.\n\n**Dedupe words:** select sort alphabetical code, order by option position, priority sort wrong order"
+}

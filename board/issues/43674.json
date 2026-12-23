@@ -1,0 +1,37 @@
+{
+  "number": 43674,
+  "kind": "pull_request",
+  "title": "fix(driver-sql): a schema sync reads an unchanged table's columns once on PostgreSQL, not five times",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T02:42:08Z",
+  "updated_at": "2026-12-23T04:57:36Z",
+  "closed_at": "2026-12-23T04:57:34Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T04:57:34Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43674",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #43505\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n用 PostgreSQL 的客户安装、升级、卸载应用，以及启动服务时，等待检查数据表的时间会明显变短：142 张没有变化的表，检查一遍从约 4.8 秒降到约 1.5 秒。\n替在 PostgreSQL 上部署的客户解决：以前同一张表的列信息会重复读五遍，现在只读一遍；MySQL 从六遍降到两遍。\n如果出错，表现会是升级后某个索引没建上，或日志里多出一条不该有的结构差异警告；改动不动已有数据，可以直接撤回。\n无\n\n## What changes\n\nA schema sync reads the columns of a table with nothing to change once on PostgreSQL. It used to read them five times.\n\n- **One read per table.** `initObjects` keeps the columns it read and hands them to the added-column, index and drift checks. `detectTableDrift` and `reconcileAndWarnDrift` take them as a new optional last parameter.\n- **Read again after a change.** A column really added, a declared rename carried, or an empty `_id` table rebuilt clears the kept read, and the next step reads again. The check after a dev auto-reconcile reads fresh, as before. A formula field has no column, so it does not force a second read.\n- **One query instead of two.** On PostgreSQL and MySQL, `introspectColumns` gets the facts and the declared order together (new `ordered-column-facts.ts`). Every other caller of it gains too.\n- **MySQL goes from six reads to two.** The second is the narrow check for old `TIMESTAMP` columns, left as it is. SQLite goes from five `PRAGMA table_info` reads to two.\n\nRead first: `initObjects` in `sql-driver-rotation.ts`, the places where `columns` is set to `undefined`. A missed one would mean a later step works from an old read.\n\n## Why\n\nAn install runs two full passes over every object of the deployment, and an uninstall one. On PostgreSQL most of each pass went into reading the same columns again.\n\n## Tests\n\n142 tables of 22 fields, a pass with nothing to change, databases on the same machine. \"Before\" is `main` at 5e4bbec6:\n\n| Database | Queries before | Queries after | Time before | Time after |\n|---|---|---|---|---|\n| PostgreSQL 16 | 1420 | 855 | 4.8 s | 1.5 to 1.6 s |\n| MySQL 8.0 | 1420 | 855 | 1.9 s | 1.1 s |\n\nNew `sql-driver-43505-noop-sync-reads.test.ts`: 21 tests over SQLite, PostgreSQL 16 and MySQL 8.0, all passing. It pins the number of reads, never the time.\n\n<details><summary>Reverse checks and wider suites</summary>\n\n- Not clearing the read after an added column: 3 tests fail, one per database. Not reading again after a rename: 3 fail. Letting the drift check read for itself: 6 fail.\n- Full driver-sql suite with both live servers, before the merge of `main`: 7951 passed, 38 skipped. One file did not run: `sql-driver-37095-pgvector-extension.test.ts` needs an extension this machine does not have.\n- `driver-turso` 2708 passed and `driver-sqlite-wasm` 774 passed, also before the merge.\n- After the merge of `main` (599333d8): 32 related driver-sql files, 414 passed, 1 skipped; typecheck passes.\n\n</details>\n\n## Acceptance notes\n\n- SQL Server is not in this change: the driver refuses schema sync there (ADR-0015 §4.6), as the card's correction records.\n- An object that declares `renamedFrom` still costs two more reads on every sync. Left out in the claim.\n- On MySQL an index build can add a generated hash column after the read. The drift check skips those columns by name, and a test pins that no drift is reported.\n- The PostgreSQL and MySQL arms of `introspectColumnOrder` have no caller left in the product. The method is protected, so it stays; the new test uses it to check the single query.\n- What is left of a PostgreSQL pass is one `SELECT 1`, one table check and three index reads per table. Not touched.\n- Not measured: the install door end to end, MariaDB, and a database across a network.\n- Other open work edits these files in other places. os-bill agreed on the seat mailbox that each side keeps its own hunks and the second to land merges `main`.\n\n## Verification\n\n```bash\nOS_TEST_MYSQL_URL=mysql://root:root@127.0.0.1:3306/conformance \\\nOS_TEST_POSTGRES_URL=postgres://postgres@127.0.0.1:5432/postgres \\\n  pnpm --filter @objectstack/driver-sql exec vitest run src/sql-driver-43505-noop-sync-reads.test.ts\n```\n\nExpect 21 passed. The live PostgreSQL and MySQL job does not run on the pull request itself; it runs in the merge queue.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; eslint passes on the changed files, and the full `pnpm lint` is left to CI.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary the repository asks for in Chinese.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHBqJJnvgKmetAdx3p2\n"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 43800,
+  "kind": "issue",
+  "title": "A Chinese-authored app shows English to its Chinese readers as soon as one English translation is added",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T07:04:03Z",
+  "updated_at": "2026-12-23T07:27:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43800",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `packages/rest/src/meta-item-read-gate.ts#metaTranslateOptions` (one source language and one fallback for the whole deployment) over `packages/spec/src/system/i18n-resolver.ts#localeChain`, with the invented fallback at `packages/cli/src/commands/serve.ts` (`fallbackLocale || defaultLocale || 'en'`); reach: measured by hand in the running console) · Source: maintainer, in the seat's direct chat on 2026-12-23, after the design and the mockups were discussed: 「都按建议，立卡」\nGrade (proposed): area:ux · Bug → priority:p2\nIf-never-done: customer-visible: a translation meant for some readers replaces the text of all the others\nRelated: #15711 (closed; ruled that a non-default request walks the declared fallback), #33634 (closed; `i18n.sourceLocale`), #36504 (closed; renames in a non-source language).\n\n_Measured on 2026-12-22 and 2026-12-23, local build of `main` 69ac64eb76, Chinese interface. The code was read on `origin/main` b9259687ad._\n\n## What happens\n\n- An app built in Studio in Chinese, with no translation: every reader sees its Chinese labels.\n- Add one English translation for its object and its app. `GET /api/v1/meta/object/<name>` now answers \"Ticket\" in place of \"工单\" for `zh-CN`, `zh-TW`, `ja` and `en` alike. Delete the translation and all four read \"工单\" again. Measured twice.\n- The reason: the deployment has one source language, and it is taken as `en` when nobody declares one. So a `zh-CN` reader walks \"zh bundle, en bundle, authored text\", and the English bundle answers first.\n- A hosted environment answers the same: `GET /api/v1/i18n/locales` gives `sourceLocale: \"en\"` and `fallbackChain: [\"en\"]` there. One value per environment cannot be right, because English platform apps and Chinese customer apps live side by side.\n\n## Expected\n\nAdding a translation changes only what readers of that language see. The Chinese reader keeps the Chinese text.\n\n## Direction\n\nRuled 2026-12-23: when the package that owns an item declares no source language of its own, its labels resolve as \"the reader's own language, then the authored text\". The walk to another language is skipped. The language declared by another app, or assumed for the deployment, does not count as a declaration for this package. A package that declares `i18n` is unchanged, so #15711 stands for it. No setting and no migration: existing customer apps recover on upgrade. Accepted cost: until the follow-up card records a source language, a Japanese reader of such an app reads the Chinese text and not the English translation. Two readers in the Console walk their own chain and must follow: flow labels (`ui/apps/console/src/loadLanguage.ts`) and the second lookup of object and field labels (`fallbackLng` in `ui/packages/i18n/src/i18n.ts`). Search for the copies of the lookup in objectql, approvals, audit and analytics.\n\n## Re-check\n\n(1) The case above: `zh-CN` and `ja` read \"工单\", `en` reads \"Ticket\". (2) HotCRM, authored in English with a partial Chinese pack: unchanged. (3) An app that declares a Chinese source and `fallbackLocale: en`: a French reader still reads English. (4) Switch the interface from English to Chinese without a reload: the same labels as after a reload.\n\nSize: S to M.\nBusiness reason: every customer who builds in Chinese and then adds English for a few colleagues turns the app English for everybody.\nReader: the seat that takes area:ux cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `source locale per package translation fallback authored label`: 204 hits, first five titles read, none covers this.\n\n**Dedupe words:** authored label lost after adding translation, zh reader sees en bundle, localeChain fallbackChain en, sourceLocale per package"
+}

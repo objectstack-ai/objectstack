@@ -2,8 +2,8 @@
   "number": 43505,
   "kind": "issue",
   "title": "driver-sql on PostgreSQL: a schema sync with nothing to change takes 4.6 s for 142 tables, and an install runs two (the columns of each table are read 5 times)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -23,11 +23,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T22:01:50Z",
-  "updated_at": "2026-12-23T01:59:22Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T04:57:36Z",
+  "closed_at": "2026-12-23T04:57:36Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43505",
   "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw\n\nFiling gate: ① (measured on a real PostgreSQL 16; reach: `POST` and `DELETE /api/v1/marketplace/install-local`, and a boot that runs its schema sync) · Source: fleet (measurement asked by seat repo:objectstack@os-wangyibo after #43456)\nGrade: area:data · Bug · Slow · administrators who install, upgrade or uninstall a package on PostgreSQL · measured per pass, the install total is derived → priority:p2 suggested, triage decides\nParent: #34305 (closed, not planned; see \"What is new\")\nIf-never-done: customer-visible — installing any package on a PostgreSQL deployment waits about 9 s for table checks that change nothing\n\n## Problem\n\n`SqlDriver.syncSchema` on a table that already matches its object reads that table's columns from `information_schema.columns` five times. On PostgreSQL that view is slow, about 6 ms a read with no network in between.\n\nOne pass over the 142 storage objects of the showcase with the example CRM installed, nothing to change, on `main` at cb7760f412:\n\n| Database | Time of one pass | Queries |\n|---|---|---|\n| PostgreSQL 16, same machine, over 127.0.0.1 (three no-op passes) | 4725, 4586, 4617 ms | 1420 |\n| sqlite-wasm in memory, what the dogfood tests use | 481 and 617 ms | 2602 |\n\nWhere the 4617 ms of the third PostgreSQL pass go:\n\n| Query | Runs | Per table | Time |\n|---|---|---|---|\n| `select * from information_schema.columns …` (knex `columnInfo()`) | 568 | 4 | 3411 ms |\n| `SELECT column_name FROM information_schema.columns …` | 142 | 1 | 397 ms |\n| index catalog reads | 426 | 3 | 328 ms |\n| `information_schema.tables` | 142 | 1 | 132 ms |\n| `SELECT 1` | 142 | 1 | 51 ms |\n\nSo 82 % of a pass is the same table's columns, read again and again. `packages/drivers/driver-sql/src/sql-driver-rotation.ts` (`initObjects`) holds two of the `columnInfo()` calls; where the others come from was not traced.\n\n## Who waits\n\nAn install runs two full passes over every object of the deployment, an uninstall one (#33835 found the two; the query counts here agree: 5255 for an install, 2543 for an uninstall, on sqlite). That is where the time of the dogfood case in #43456 goes: 1.0 to 1.3 s an install and 0.5 to 0.7 s an uninstall on sqlite, on this machine.\n\nOn PostgreSQL that makes about 9 s for an install and 4.6 s for an uninstall. This total is derived from the passes; the install door itself was not run against PostgreSQL.\n\n## What is new since #34305\n\n#34305 asked to scope the sync to what an install changes. It was closed not planned on 2026-12-08, on these grounds: 844 ms on the showcase, nobody reported it as slow, and the change would touch the install path and flow registration. That figure is sqlite's. On PostgreSQL one pass alone is five times it. And this card asks for neither of those changes: it stays inside the driver.\n\n## Done when\n\n- A sync of an unchanged table reads its columns once on PostgreSQL, and the pass above drops accordingly; the number of catalog reads per unchanged table is pinned, not the time.\n- A table that does need a change (a new column, a declared rename, a retyped column) is altered as today. A read taken before a change is not used after it.\n- The same count is read on MySQL and SQL Server, and improved there if it is as high.\n\n## Not measured\n\nThe install door on PostgreSQL end to end; MySQL, MariaDB and SQL Server; a database across a network, where each of the 1420 queries also pays a round trip; how much of a boot this is.\n\nBusiness reason: a customer on PostgreSQL waits several seconds on each install, upgrade and uninstall, and the wait grows with the number of tables.\nReader: the triage seat, then the claiming area:data seat.\nDedupe: searched (REST search, is:issue, open and closed) `information_schema.columns boot schema sync Postgres`, `syncSchema introspection per table Postgres slow start`, `columnInfo syncSchema`, `initObjects columnInfo repeated reads`, `syncSchemas Postgres install seconds`, `hot install schema sync all tables`. Related: #33835 (measured on sqlite), #34305 (closed), epic #33631 (closed). No open card on it.\n\n**Dedupe words:** syncSchema, columnInfo, information_schema.columns, PostgreSQL, install slow, no-op schema sync"

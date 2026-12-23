@@ -1,0 +1,38 @@
+{
+  "number": 43366,
+  "kind": "issue",
+  "title": "plugin-auth rate-limit-storage-isolation test scans two packages synchronously and can pass its 10 s limit on a busy runner",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:server",
+    "finding",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T16:38:53Z",
+  "updated_at": "2026-12-23T02:01:45Z",
+  "closed_at": "2026-12-23T01:43:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43366",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ④ test that can go red without a defect · Source: fleet · CI on PR #43236 (card #41390), read by its card thread and its L1\nSuggested-grade: priority:p2 · Area: area:devx · Domain: domain:server\nIf-never-done: internal-only — a slow runner turns an unrelated PR red, or puts it out of the merge queue.\nWho benefits: everyone who lands a PR while the runners are busy.\nReader: the seat that takes test flakes; first step: `packages/plugins/plugin-auth/src/rate-limit-storage-isolation.test.ts`.\nDedupe: searched `rate-limit-storage-isolation` (is:issue, open and closed): #10029 (closed) is about its declared inputs, not its time.\n\n## What happens\nThe case \"no cross-package consumer reaches the counter through the package ROOT\" hit its 10 s limit in Test Core (7/14): https://github.com/objectstack-ai/objectstack/actions/runs/51104101358/job/157809501197. It reads all of `packages/runtime/src` and `packages/services/service-sms/src` synchronously. Locally it passes in 1.2 s. PR #43236 touches none of those packages.\n\n## Done when\n- The scan does its reading once, outside the timed case, or reads fewer files, and stays well under the limit on a busy runner.\n- No assertion is weakened and no test is skipped."
+}

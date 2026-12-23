@@ -1,0 +1,37 @@
+{
+  "number": 43654,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): a view deleted or saved while an app is installed or uninstalled keeps what the write left",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T02:12:07Z",
+  "updated_at": "2026-12-23T05:02:58Z",
+  "closed_at": "2026-12-23T05:02:56Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T05:02:56Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43654",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBHpQNJp5p3By6nYa7Nb18k9)_\n\nFixes #43329\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员在应用安装、启用或卸载的那一刻删除一个自定义视图，以前这个视图可能又冒出来，按「环境」运行的服务器要重启才消失；同一刻保存的修改也可能退回旧内容。现在删除的不再出现，保存的保持新内容。\n- 为什么做：这是「安装、卸载之后视图和重启后一致」那项改动审核时留下的四个尾巴，一次补齐。\n- 出错会怎样：最坏是几个视图抢同一个名字时，暂时显示另一个，重启即好；不改任何已保存的数据，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nOne source file, `packages/metadata-protocol/src/protocol-lent-envelope-heal.ts`: the relay that reads the stored views once more after an install, enable or uninstall and lays them in restart order (`relayStoredViews`, from PR #43239).\n\n**How a deleted view came back.** The relay judged a write only by the overlay cache's generation. That moves when the statement runs, not when the transaction commits, and every delete through the metadata door runs in a transaction. A read between the two returns the old row under the new generation, so nothing stopped the relay from laying the row after the delete had taken the entry out. A second way: a container that gives up one of its names has that name healed from the store, and a delete that commits while that heal reads is overtaken by it. That one can happen on the last row.\n\n1. **A deleted view is not served.** The hydrator already reports each removal and registration of a stored view to this file. While a relay is asked for or runs, those reports are kept, and a pass also stops for them, asked before each row and after the last one. The next pass retires the overlay cache first, because that cache holds the rows read ahead of the commit. The pass that ends the relay also takes out an entry that a heal laid from a row deleted meanwhile. The same reports protect a save: its old body is not laid over the new one.\n2. **A cap.** One event reads five times at most (`VIEW_RELAY_READS`). The fifth pass lays every row it read as the doors reported it since: a removed row is left out, a saved one is laid with its new body. So no view deleted through a metadata door stands at the cap. It is said in one `error` line, not again until a relay settles with fewer reads.\n3. **Failures.** Each failure is said once, however they alternate, until a relay succeeds. Two different failures are still two lines, as PR #43239 pinned (an unreadable view does not hide a later store outage).\n4. **The comment** says what the code does.\n\n**Cost.** Nothing where no view is written meanwhile: still one read. A list read that lays the same rows is not counted as a write. A container that gives up a name makes the relay read once more. No timer, and no write is refused or waits.\n\n## Tests\n\n- New `packages/objectql/src/package-install-view-relay-43329.test.ts`, 15 cases: the real engine, registry, transactions and delete and save doors, over a store with read-committed isolation, on a kernel with and without an environment, with the overlay cache on and off. Each case holds a named read or commit; none sleeps.\n- New `packages/metadata-protocol/src/protocol.lent-envelope-heal-43329.test.ts`, 8 cases: the relay alone.\n- Red on the base file: 14 of 15 and 6 of 8. The case that stays green in the first is the control that a plain list read is no write.\n- Ablation, `dist` rebuilt each time, failing cases (objectql / metadata-protocol): removal not reported 8 / 4; save not reported 6 / 2; not asked after the last row 2 / 2; overtaken entry kept 2 / 0; cache not retired 3 / 0; no cap 2 / 2; last pass ignores the reports 2 / 2; cap said at each event 2 / 2; only the last failure remembered 2 / 2; an equal list read counted as a write 1 / 0.\n- `package-uninstall-lent-envelope-heal.test.ts` (PR #43239) is unchanged and green, 136 cases, and reaches the cap in none.\n- `metadata-protocol` suite, before two small edits of the relay: 24,944 passed, 1 failed (the census that every hydrator call is awaited, fixed since; its files were run again and pass). Type check of both packages: exit 0. ESLint on the three files: clean.\n\n## Acceptance notes\n\n- The delete inside an open transaction was measured on a store double that isolates uncommitted writes, as PostgreSQL does; not on PostgreSQL itself.\n- At the cap, two things can still differ from a restart: which of several stored views holds a name they share, and a row written to `sys_metadata` past the metadata doors, which report nothing.\n- Measured, not changed: a view row bound to app A, read before app B that ships its name arrives, keeps A's bare registry entry with the customized body, where a restart has A's own. By-name, list and layered reads equal a restart in all four shapes measured. The card names this shape as not part of it.\n- Measured, not from this change and not fixed here: with no install at all, a list read that runs while a delete's transaction is open is kept by the overlay cache past the commit, so the list goes on showing the deleted view until the entry expires (30 s by default). The commit does not retire that cache (`meta-overlay-cache.ts`).\n\n## Verification\n\nRead first: `layStoredViews`, then `retireRemovedViews` (the one place that takes an entry out).\n\n`pnpm --filter @objectstack/metadata-protocol build && pnpm --filter @objectstack/objectql exec vitest run src/package-install-view-relay-43329.test.ts`: expect `15 passed`. The build matters: that test reads the built protocol.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzgNWzzMmEA7H9vufBb"
+}

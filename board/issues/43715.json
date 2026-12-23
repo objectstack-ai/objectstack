@@ -1,0 +1,36 @@
+{
+  "number": 43715,
+  "kind": "pull_request",
+  "title": "fix(plugin-charts): name a page chart's lookup groups by the related record's title",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T04:12:53Z",
+  "updated_at": "2026-12-23T06:33:46Z",
+  "closed_at": "2026-12-23T06:33:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T06:33:44Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43715",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9K15CtB91tM9uPkim3xaomk)_\n\nFixes #43621\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：页面上直接统计某个对象的图表，按“联系人”“客户”这类关联字段分组时显示名字，不再显示一串编号。分组多达几百上千个时也一样。\n- 为什么做：看图表的人认不出编号是谁。上一个 PR（#43603）修了走数据集的图表，这是剩下的另一种。\n- 出错会怎样：只影响这类图表坐标轴上的文字，不改数据，点柱子筛选仍用原来的编号。撤回代码即可还原。\n- 要你做什么：无\n\n## What changes\n\nA chart on a page can be bound to an object (`objectName` with `aggregate`) and not to a dataset. The console then names a lookup's groups itself, in `resolveGroupByLabels`. Two things were wrong there.\n\n- **The title came from a short list of its own:** the lookup's `displayField`, then `name`, `label`, `title`, then the id. An object titled by a formula, such as app-crm's contact, has none of these, so the axis showed ids. It now asks core's `referencedRecordTitle`, which list groups, kanban lanes and filters use: the lookup's `displayField` first, then the related object's `nameField`, then the title derived from its fields.\n- **Every id went into one request's address.** Above about 600 groups the server refuses that with HTTP 431, and the chart showed ids for any lookup, also one with a plain name. The names are now read 200 records at a time. A read that fails leaves ids on its own groups only.\n\nOne result to know about: an object that declares a `nameField` and also has a `name` field is now labelled by its `nameField`, as on every other screen.\n\nThe related object's definition is read once for each load of the chart, through the data source's cached read. The stored id still travels with each row, so a click filters by the id as before. No new export, option, translation key or member on an exported type.\n\n## Why\n\nA chart on a page showed record ids where people expect names.\n\n## Verification\n\n`pnpm --dir ui exec vitest run packages/plugin-charts/src/ObjectChart.lookupTitle-43621.test.tsx`\n\nOn head `2903e99f`, base `c1b94e0d`:\n\n- `@object-ui/plugin-charts`, whole package: 107 files, 1,400 passed, 9 skipped.\n- Type-check of the package exit 0; eslint on the changed files: 0 errors.\n\nUndoing each part turns the new file red (7 cases):\n\n| Undone | Result |\n|---|---|\n| The shared title ladder | 4 failed, 3 passed |\n| The names are read 200 at a time | 2 failed, 5 passed |\n| A failed read keeps the other names | 1 failed, 6 passed |\n| An unreadable definition still names the groups | 1 failed, 6 passed |\n| The lookup's `displayField` comes first | 1 failed, 6 passed |\n\n**Measured on a real app-crm server** in a browser, `crm_activity` counted by a lookup:\n\n| | Before | After |\n|---|---|---|\n| By `contact` (formula title), 3 groups | `aD_lol_CTi58w0O5`, `z0OWqpwQsXRCG-Cb`, `zkGV3X46p5KW3hNP` | Ada Lovelace, Linus Torvalds, Grace Hopper |\n| By `account` (plain `name`), 3 groups | names | the same names |\n| By `account`, about 1,000 groups | one read, refused with 431, ids on the axis | six reads, all 200, names on the axis |\n| By `contact`, about 1,000 groups | not run | six reads, all 200, names on the axis |\n\n<details><summary>Gates</summary>\n\n`dispatch-gates --commands` derives 39 commands. 37 exit 0. The others:\n\n- `check-empty-changeset --correction-only` answers that it does not apply: this change corrects no existing changeset.\n- `vitest run scripts/` (ui) runs the container out of memory beside other work and is left to CI.\n\n</details>\n\n## Screenshots\n\napp-crm, light theme. The example has no page with a chart, so two pages were added locally for the run. That edit is not in the diff.\n\n| State | Before | After |\n|---|---|---|\n| By contact, desktop (1280×800) | ids on the axis | names on the axis |\n| By contact, phone (iPhone 13) | ids | names, shortened by the chart as before |\n| By account, about 1,000 groups, desktop | ids | names |\n\nFiles are in the project folder `card-43621/shots/`: `before-` and `after-` with `desktop` and `phone`, `many-before-desktop`, `many-after-desktop`.\n\nQuality line: only the text of the labels changes; no size, colour, spacing or control is touched.\n\n## Acceptance notes\n\n- The grouped list reads its header names the same way, with every id in one request (`useServerGrouping.ts` in `plugin-grid`). Measured on app-crm at this head: `crm_activity` grouped by `account` with 703 groups sends one read with all 703 ids (17,667 characters), gets HTTP 431, and the list shows stored ids as the group names; with 3 groups it shows names. It is not fixed here and has a finding card of its own.\n- A chart grouped by a person field (type `user`) still shows the stored user id: `resolveGroupByLabels` sends only `lookup` and `master_detail` fields to the branch that reads names. Drawn on app-crm at this head. It is not fixed here and has a finding card of its own.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint on the changed files: 0 errors.\n- [x] 4. One issue, one branch, one pull request.\n- [x] 5. A changeset is included, and both declaration lines are filled in here and in it.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmNrBweuEfmChrD5xQs\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmNrBweuEfmChrD5xQs -->\n"
+}

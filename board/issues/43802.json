@@ -1,0 +1,32 @@
+{
+  "number": 43802,
+  "kind": "issue",
+  "title": "Renaming a dashboard or a report in a Chinese console changes its name for English readers too",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T07:05:13Z",
+  "updated_at": "2026-12-23T07:34:20Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43802",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: the design-mode save of a dashboard and of a report (`ui/packages/app-shell/src/views/metadata-admin/inspectors/DashboardDefaultInspector.tsx` and `ReportDefaultInspector.tsx` edit `label` in the body, which is stored whole); reach: measured by hand in the running console) · Source: maintainer, in the seat's direct chat on 2026-12-23, after the design and the mockups were discussed: 「都按建议，立卡」\nGrade (proposed): area:ux · Bug → priority:p2\nIf-never-done: customer-visible: a rename in one language overwrites the text of every other\nRelated: #36504 (closed; menu names, the rule to follow), #39470 (closed; field labels, fixed in PR #39548).\n\n_Measured on 2026-12-22 and 2026-12-23, local build of `main` 69ac64eb76, Chinese interface. The code was read on `origin/main` b9259687ad._\n\n## What happens\n\n- An installed app written in English, a Chinese interface. Open the dashboard \"Receivables Aging\" in design mode, change its display name to \"中文新名\" and save.\n- The rename is stored as the label itself: `PUT /api/v1/meta/dashboard/...?package=<app>.custom` with `\"label\":\"中文新名\"`, and no translation is written.\n- `en`, `zh-CN` and `ja` all read \"中文新名\". The report \"Receivables Aging\" does the same.\n- In the same app, a menu name and a field label typed in Chinese are stored as the Chinese translation, and English readers keep the English. So one admin session gives two behaviours.\n\n## Expected\n\nA name typed in a language that is not the app's own is stored as that language's translation. Other readers keep the text they had.\n\n## Direction\n\nReuse what #36504 and #39470 built: the translation goes to the customization pair, and the editor says in which language the new name shows. Cover the dashboard and the report, their descriptions, and the titles of widgets. Then list the other names Studio lets an admin change on an installed package (view, flow, dataset, through \"定制\") and treat each the same, or name why not. Objects of an installed package are locked and need nothing.\n\n## Re-check\n\nThe case above: `en` reads \"Receivables Aging\", `zh-CN` reads the new name. The same edit in an English console changes the label itself, as today. Reset to the package version removes the translation as well.\n\nSize: M.\nBusiness reason: one administrator tidies names in Chinese and English-speaking colleagues lose theirs without notice.\nReader: the seat that takes area:ux cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `Studio label edit non-source language stored as translation override`: 13 hits, first five titles read, none covers this.\n\n**Dedupe words:** dashboard rename non-source language, report label translation pair, design mode label overwrites source, customize pair translation"
+}

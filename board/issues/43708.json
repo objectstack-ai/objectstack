@@ -1,0 +1,36 @@
+{
+  "number": 43708,
+  "kind": "pull_request",
+  "title": "fix(console): item history shows an edit as an edit, and its audit log names people",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T03:50:19Z",
+  "updated_at": "2026-12-23T06:11:44Z",
+  "closed_at": "2026-12-23T06:11:42Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T06:11:42Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43708",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nPart of #43648\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：管理员在 Studio 里看一个条目的历史时，修改显示为“更新”，不再每次都显示“创建”；旁边的审计日志显示操作人的姓名，不再是一串编号。\n- 为什么做：要对改动负责的人，以前从历史里看不出谁改了什么。\n- 出错会怎样：只影响这两个页面怎么显示，不改任何已存的记录，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nTwo display fixes on the History tab of a Studio item.\n\n- **Versions.** A `create` entry is shown as `update` when the entry before it is not a deletion. Each edit of a published item starts a new draft row, and the log records a new row as `create`. Entries already stored read correctly too. The first entry, and an entry after a deletion, still read as created. Opening an entry shows the operation as recorded.\n- **Audit log.** The actor is shown by name through `useHistoryActorNames`, drawn by the same element the Versions tab uses: the id on hover, and an id with no user behind it marked unresolved. `system`, which the audit read answers for a write no user made, is shown as is and never looked up.\n\nWhat stays open on the card: the server still stores `create` for such an edit (`SysMetadataRepository.put`), and the first edit of an item an app ships in code still reads as created. Both belong to the server half, on its own claim.\n\n## Tests\n\nRead at `d9b3d2d46`.\n\n- `item-tools/` and the two time-display suites that render these panels: 15 files, 105 tests passed. `type-check` of `@object-ui/app-shell` passed. eslint on `item-tools/`: 0 errors.\n- New: `ResourceHistoryPage.shownOperation-43648` (3 cases) and `AuditPanel.actorName-43648` (3 cases). Reverse check, with both source files put back to the base: 5 of the 6 fail. The sixth, an item made again after its deletion, holds either way.\n- **Running app** (showcase on SQLite, Console dev server). An email template created, then edited twice, with two publishes. The API returned `create, publish, create, publish, create`:\n\n| Tab | Before | After |\n|:--|:--|:--|\n| Versions, oldest first | Created, Published, Created, Published, Created | Created, Published, Updated, Published, Updated |\n| Audit log, operator | the 32-character user id | Dev Admin |\n\nLocal gates: the derived list ran, `ui` `vitest run scripts/` included (5262 passed). All passed except:\n\n- NOT MEASURED: `check:changeset-gate-self-tests` and the `check-adr-0087-registration` self-test, reason: over the 400 s local limit.\n- `check-empty-changeset --correction-only` exits 1 because this diff corrects no earlier changeset; the plain run passes.\n- All but `check:test-source-alias` ran at `bf684810`. The commit after it only adds one import to each new test file.\n\n## Screenshots\n\nLight theme, Chinese, from the running app above. Files are in the seat's project folder, `card-43648/`, handed to the reviewer.\n\n- `before-history-zh-1440.png`, `after-history-zh-1440.png`: 1440 px, Versions.\n- `before-audit-zh-1440.png`, `after-audit-zh-1440.png`: 1440 px, Audit log.\n- `after-history-zh-390.png`, `after-audit-zh-390.png`: 390 px. Studio itself says there that it is built for a desktop screen.\n\nQuality line:\n\n- ① Content sits in entry cards and a table: pass.\n- ② Rollback sits on its own entry, Refresh on the log: pass, unchanged.\n- ③ The audit log is a table, the versions are card blocks: pass.\n- ④ Operation and outcome are badges: pass.\n- ⑤ No large empty area beside the content at 1440 px: pass.\n- ⑥ No new size or colour; the page title is single: pass. The badges and the table head keep their existing 10 px text, not touched here.\n\n## Acceptance notes\n\n- The label stays the existing word for `update` (更新; the raw value in English). The card says \"Edited\"; no new string was added.\n- At 390 px the audit table is wider than the screen: its lock column is squeezed and its note column needs a sideways scroll. It was so before; a name is shorter than an id.\n- The branch was not merged with `main` before opening; `item-tools/` is unchanged there since the base.\n\n## Verification\n\nRead first: `shownOp` in `ui/packages/app-shell/src/views/item-tools/ResourceHistoryPage.tsx`.\n\nTwo-minute check: in Studio, create an email template, publish it, edit it and save. History shows one Created and one Updated entry, and the Audit log shows your name.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHBZ6V7qL7xp8rn7mas\n"
+}

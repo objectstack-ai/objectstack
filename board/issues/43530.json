@@ -1,0 +1,38 @@
+{
+  "number": 43530,
+  "kind": "pull_request",
+  "title": "fix(cloud-connection): install the organization customization package whole or not at all",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T22:34:22Z",
+  "updated_at": "2026-12-23T04:19:15Z",
+  "closed_at": "2026-12-23T04:19:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T04:19:12Z",
+  "comments": 11,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43530",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBChWmh1uXZjdWgNAS8cXnWW)_\n\nPart of #42515\n\nClause-②: yes (widening)\nMetadata-protocol: none\nRuling-ref: 7968260606 on #42515, 「先整体检查,系统自带授权照收」 (E1 + E2)\n\n## 维护者速读\n\n- 改之前:把公司的岗位和权限集搬到另一个环境,遇到第一个装不了的就停,前面的已经写进去,报错只说这一个;原样环境之间连系统自带权限集的副本也装不了。改之后:先整体检查,有装不了的就一条不写,一次列全每个装不了的岗位、权限集和缺的对象,并给出两条出路;系统自带权限集本来就有的授权照收。\n- 例外:目标环境原来没有这个组织定制包时,被拒的安装会留下一个空包(它不能卸载),报错里会写明。\n- 如果错了:最坏是多收了一条指向不存在对象的授权,范围只限目标环境里系统自带权限集已有的那些对象;环境里自己建的或改过的权限集不会放宽它。\n- 要做的:无需操作,评审通过后由座位合并。\n\n## What changes\n\n`POST /api/v1/marketplace/install-local` with the organization customization package.\n\n**Checked whole, before the first write.** `installOrganizationCustomization` asks the save door about every item before it writes one. If any is refused, the answer is one `422 INVALID_METADATA`:\n\n- `details.refused[]` holds `type`, `name`, `path`, the save's own `code` and `message`, and for a permission set `missingObjects[]`, every object it grants on that this environment does not have;\n- the message names every refused item and both ways out: install the app those objects belong to and install again, or take the named sets, or those grants, out of the file;\n- an item refused for a reason of its own that also lacks objects gets both: the way out for the objects, and \"Correct the other named problems in the file\";\n- it says \"Nothing was installed or written\". When the ensure door had to create the package for this install, it says instead that no position and no permission set was written, and that an empty package was created and stays.\n\n`details.written` / `notWritten` remain only for a write that fails after the check passed.\n\n**The judge is the save door.** `judgeMetaItemSave` (new, `@objectstack/metadata-protocol`) runs the save door's own body over a repository whose `put` stops the run. Every refusal of that body comes before its write, so the verdict has the save's status, code and message, and a refusal added to the save later is covered with no change here. `refuseRestoredBodyTheSaveDoorRefuses` was measured first and let 11 of 16 save refusals through, the one for a name people already hold included. The judge refuses a type with a credential channel, because that channel stores before the write.\n\n**The platform's own grants are accepted.** The check and the saves state `inheritedGrantObjects` (existing, server-only): the objects granted on by permission sets a package of the platform's own namespace ships in the target. Each set is read as its package ships it, so nothing made in the environment adds a name: not a set authored there, not an adjustment or stored edit of a platform set. A grant on any other missing object is still refused. With no security catalog bound, nothing extra is accepted.\n\n**Documentation and gates.** `content/docs/deployment/cli.mdx` no longer says that items written before a refused one stay, and `content/docs/permissions/positions.mdx` no longer says that the import stops at the first held name. `check-durability-degradation-log-level.mjs` gains one entry: the judge's catch hands the save's failure to its caller. `engine-double-contract.pinned.json` gains the generated rows for the judge's test.\n\n## Tests\n\n- `protocol-save-judge.test.ts` (new, 17): each refusal is asked of the judge and then of the real `saveMetaItem`, and the two answers are compared; nothing in `sys_metadata`, its history or the registry; the full missing-object list; an accepted item is then really written; the overlay indexes are ensured once for all judged items. A malformed grant on a missing object is told apart from the missing object itself.\n- `marketplace-install-local-organization-check.test.ts` (new, 4): which sets add to the accepted objects, and that one made or changed in the environment never does. Removing either guard on the holder turns it red.\n- `marketplace-install-local-customization-pair-install.test.ts`: a new describe for the answer, its closing sentence included; the \"refused mid-way\" case is now the failure after a passed check.\n- `organization-customization-export-reinstall.dogfood.test.ts`: the case pinned as observed is replaced by the ruled answer on two booted servers. App absent: rows 1, 2 and 4, and a held position name listed beside a missing object. App present: rows 7 and 8, both 200. Every install runs in the file's `beforeAll`, which has a limit of its own (900 s).\n\n## Acceptance notes\n\n- A refused item leaves one `denied` row in `sys_metadata_audit`, as a refused save does.\n- An item with two problems shows the save door's first one; its missing objects are always listed whole.\n- Items are judged against what is stored, not against each other. None of the save's gates for these two types reads another item of the file.\n- Not built, reported only: the branch for an app's own customization package can also end partly written when the pair existed before.\n- The ADR-0146 note for merge question 19 follows in its own pull request. Three published texts that this change makes out of date go with it, because each needs its own approval: the import sentences in `.changeset/new-position-starts-with-no-holders.md` and `.changeset/40333-organization-customization-type-gate.md`, and the upgrade entry `19.new-position-or-set-under-a-held-name-refused.ts`.\n\n## Verification\n\nLocal runs of the code at `4c4912e7e` (`main` merged):\n\n- `protocol-save-judge.test.ts` 17 passed; the two `cloud-connection` files 52 passed; the dogfood file 12 passed after a rebuild. Typecheck of the two packages and ESLint on the changed files: clean.\n- Ablation (at `8e32decea`; the function has not changed since): with either holder guard of `platformGrantObjects` removed, the pin that a set made in the environment adds nothing fails.\n\nOf the 131 gates `dispatch-gates.mjs` derived, 127 passed at `8393db1b3` with nothing found. Four measured nothing here and are left to CI: `check:type-check-debt` was not run, the self-test of `check-plugin-teardown-shape` exits 3, and `check-self-test-workflow-commands` and `check:pm-dispatch-gates` ran out of time on this machine. The gates that read what changed since were run again at `4c4912e7e` and pass.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhvQBNvV9BvNJQHi2P\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhvQBNvV9BvNJQHi2P -->\n"
+}

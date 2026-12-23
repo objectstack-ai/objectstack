@@ -1,0 +1,36 @@
+{
+  "number": 43770,
+  "kind": "pull_request",
+  "title": "fix(plugin-form): a stale save of a record page's line grid asks before it overwrites",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T05:54:49Z",
+  "updated_at": "2026-12-23T06:57:13Z",
+  "closed_at": "2026-12-23T06:57:11Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T06:57:11Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43770",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi91Ku5ATykQqPL5iU3mKpSr8)_\n\nFixes #43203\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：两个人在记录页的明细表里改了同一行，后保存的人会看到「保存冲突」，可以选「继续编辑」或「覆盖」。\n- 为什么做：以前后保存的人直接成功，先保存的人填的值被悄悄盖掉，双方都不知道。\n- 出错会怎样：最坏是多弹一次「保存冲突」，选「覆盖」就能照常保存；没有版本信息的数据仍按原来的方式保存。\n- 要你做什么：不需要做决定，审核通过后按正常流程合并。\n\n## What changes\n\nThe record page's line grid (`record:line_items`) sent its batch with no version. It now saves through `saveBatchWithOcc` and draws the same conflict dialog as the record form. `occSave.tsx` is used as it stands.\n\n- Every line update and delete carries the version of the row as the grid read it, or the version the grid's own last save returned.\n- The `totalField` total carries the version of the page's record when that record is the grid's parent. When it is not, the grid has read no parent, so that one write goes unchecked, as before.\n- **Keep editing** writes nothing, skips the reload and leaves the edited lines in place. **Overwrite** sends the batch again against the version the refusal named. With two stale lines it asks about each in turn.\n- With no total to write, the batch is built with no parent operation, instead of building one and cutting it off.\n\n## Why\n\nSee the card: the second of two people editing one line got a success message, and the first person's value was gone.\n\n## Tests\n\nNew `LineItemsPanel.staleSave-43203.test.tsx`, over a stored parent and lines that follow the server's batch rules:\n\n- Two sessions edit one line: the second save opens the dialog, the first value stays, and Overwrite sends the version the refusal named.\n- Keep editing writes nothing, reloads nothing and keeps the edited line.\n- A removed line that another session changed opens the dialog instead of being deleted.\n- A second save after a failed reload sends the version the first save returned.\n- The total carries the page record's version, and carries none when the page's record is not the parent.\n\nNo existing test changed.\n\n## Screenshots\n\nReal console on the showcase app. The files are in the project folder `objectstack-seat-os-steve/card-43203/`:\n\n| File | Width, theme | State |\n|---|---|---|\n| `1280-light-main-before.png` | 1280, light | `main`: the stale save goes through, no dialog |\n| `1280-light-conflict.png` | 1280, light | this change: the dialog over a project's Tasks grid (two lines) |\n| `1280-light-after-keep-editing.png` | 1280, light | after Keep editing: the edited value is still there and Save is on |\n| `390-light-conflict.png` | 390, light | the dialog on a phone |\n\nA phone draws the default record page, which has no line grid, so the phone shot uses an app page holding the same grid. That page was put in the browser's answer for the shot only and is not in this pull request.\n\nUI quality lines: the dialog is the shared one, unchanged, and the grid's own layout does not change, so lines 1 to 6 have nothing new to judge.\n\n## Acceptance notes\n\n- The record page's own edit mode saves without a version too. That is #43692, not this pull request.\n\n## Verification\n\n- With `LineItemsPanel.tsx` put back to `main`, 5 of the 6 new tests fail. The sixth pins what does not change.\n- Real app (showcase, a project's Tasks grid): session A opens the page, session B changes the first task's estimate, A changes the same cell and saves.\n  - On `main`, 2 of 2 runs: 200, no dialog, B's value is gone.\n  - With this change, 4 of 4 runs answer 409 and open the dialog, with B's value still stored. Keep editing (1 run) keeps A's draft on screen; Overwrite (2 runs) stores A's value.\n  - These runs were made on the head of #43619 before it merged. The files under `ui/packages/plugin-form/src` are the same on this branch.\n- 146 tests in the 23 line-grid and save-conflict test files pass on this branch.\n- The package type check (sources and tests) passes, after rebuilding its dependencies on this base.\n- Gates: 41 derived from the diff, 37 run here, 36 pass. `check-empty-changeset --correction-only` exits 1, which is its \"this is not a correction-only change\" answer; the workflow reads it as a condition. The `ui/scripts` tests were killed once for lack of memory and pass when run in two parts. Four slow ones are left to CI: `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure` and the self-test of `check-adr-0087-registration`.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (`packages/spec` is not touched.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; ESLint on the changed files reports 0 errors. The whole-repository `pnpm lint` is left to CI.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The four lines for the maintainer are in Chinese, as the fleet's rules ask.)\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmNpsJoQd3BFDyyRh7d)_\n"
+}

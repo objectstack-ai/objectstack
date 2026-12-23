@@ -1,0 +1,36 @@
+{
+  "number": 43453,
+  "kind": "issue",
+  "title": "Picture and file fields: a refused file stretches the avatar button, names the type as image/*, and is not announced to a screen reader",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T20:12:13Z",
+  "updated_at": "2026-12-23T04:12:02Z",
+  "closed_at": "2026-12-23T04:05:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43453",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt\n\nFiling gate: ① product defect · Source: fleet · L1 read of PR #43436 (comment 7965808088, cards #43352 and #43353) and its developer\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui · Type: Bug\nIf-never-done: customer-visible — a person whose picture or file is refused sees a button that jumps in width and a type written as `image/*`, and a person who uses a screen reader is not told of the refusal on the image and file fields.\nWho benefits: everyone who fills in a form with a picture or file field.\nReader: the zone that takes `area:ux` for shared fields and copy (ost-UX3), after PR #43436 has merged (same file); first step: the button and the message row in `ui/packages/fields/src/widgets/AvatarField.tsx`.\nDedupe: searched `not an accepted file type` and `upload button stretches message image field` (is:issue, open and closed); no card covers these.\n\n## What happens\n1. `reach:` an avatar field, pick a file that is too large. The upload button stretches to the width of the message under it, because both sit in one flex column. A failed upload has always done this. Seen in the pictures of PR #43436.\n2. `reach:` a picture field, pick a file of another type. The sentence names the accepted type as `image/*`, an internal pattern. Avatar, image and file fields share it.\n3. `reach:` the image and file fields with a screen reader. The refusal and the failed upload have no `role=\"alert\"`, so they are not announced. The avatar field has it since PR #43436. Read in the code.\n\n## Done when\n- The button keeps its own width while a message shows, at desktop and phone width.\n- The wrong-type sentence says the accepted kinds in words, in every shipped language, for the common patterns (pictures, and a list of file endings as they are). A field that declares a pattern with no word keeps the pattern.\n- The image and file fields announce their refusals and failed uploads as the avatar field does.\n- A test for each."
+}

@@ -2,9 +2,9 @@
   "number": 43521,
   "kind": "pull_request",
   "title": "fix(driver-sql): os migrate apply on MySQL drops a removed field together with its unique index",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T22:23:17Z",
-  "updated_at": "2026-12-22T23:10:26Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 2,
+  "updated_at": "2026-12-23T07:21:42Z",
+  "closed_at": "2026-12-23T07:21:40Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T07:21:40Z",
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/43521",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #43404\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\nMySQL 上卸载带唯一字段的应用后，管理员运行清理命令一次就能删干净；以前会中途停下，同一张表的其他字段也删不掉。\n替在 MySQL 上部署的客户解决：清理结果现在和 PostgreSQL 一致。\n如果有人自己加的计算列用到了要删的字段，这个字段会保留，日志会写明是哪一列挡住了；改动可以直接撤回。\n无\n\n## What changes\n\n`os migrate apply --allow-destructive` on MySQL now finishes when a removed field sits under a UNIQUE index.\n\n- **Wide unique index.** The driver carries it on a generated hash column, and MySQL refuses to drop a column such a column reads. The field, the hash column and its index now go in one `ALTER TABLE`, so a refusal changes nothing.\n- **Multi-column unique index.** MySQL kept `UNIQUE (a, b)` as `UNIQUE (a)` once `b` was dropped, and valid rows were then refused. The whole index now goes with the field, as on PostgreSQL, and the log line names it.\n- **Order on MySQL.** On a table that loses a column, `drop_index` and `recreate_index` run before `drop_column`. The plan's own index entry is now reported applied. It used to be reported skipped, which made the run exit 1.\n- **What is never dropped on the way.** A generated column is removed only when its name, its exact expression and the index on it prove it is the driver's. Any other one leaves the field in place, and the log line names it.\n- **A refused index rebuild.** If metadata still declares the index over fewer columns and its rebuild is refused, the field it still uses stays, and so does the index.\n- **One refused column no longer stops the others on its table.** This loop is shared, so it changes PostgreSQL too, but only when a statement is refused. With nothing refused, PostgreSQL behaves as before. SQLite is unchanged.\n\nRead first: `mysql-column-drop.ts`, `isDriverHashShadow`. It decides what may be dropped. Then the ordering in `applyMigrationEntriesKeepingDeferral`.\n\n## Why\n\nAn operator who removed an app on MySQL could not finish the clean-up with the command the plan names. With an index declared under its own `name`, every later run stopped at the same place.\n\n## Tests\n\n`sql-driver-43404-mysql-drop-unique-column.test.ts`: 19 live tests, 15 on MySQL 8.0.46 and 4 on PostgreSQL 16, all passing. With `sql-driver-schema-sync.ts` put back to `main`, 16 of the 19 fail. The 3 that still pass are the PostgreSQL cases that pin today's behaviour.\n\n<details><summary>Full driver-sql suite and the command itself</summary>\n\n- Full driver-sql suite with both live servers, before the merge of `main`: 7783 passed, 6 files failed. Five of the six expect a MySQL server outside UTC and pass once the server is set to `+08:00`. The sixth, `sql-driver-37095-pgvector-extension.test.ts`, needs the pgvector extension, which this machine does not have.\n- After the merge of `main`: this test file, the hash column clean-up file and the schema drift file, 49 passed.\n- The card's steps through the CLI on MySQL 8.0.46, with fields `qa_u` and `qa_x` added to `sys_user` and then removed. With a named index and with a generated name, `os migrate apply --allow-destructive --yes` exits 0 in one run, and both fields, the hash column and its index are gone.\n\n</details>\n\n## Acceptance notes\n\n- Acceptance line 2 was corrected in the claim. A generated column the driver did not make is listed in the plan as an orphan of its own, and `--allow-destructive` still drops it through that entry. It is never dropped as a side effect of another column.\n- MariaDB 11.4 builds no hash column for these indexes, so the hash-column path does not come up there through the driver. A hash column with a NULL-safe digest, built by hand there, was not removed: the field stayed and the entry was skipped. The multi-column case passes on MariaDB.\n- A field read by a functional index is still refused by MySQL itself, as before. Not changed here and not tested.\n- #43351 edits another function in `sql-driver-schema-sync.ts`. Whichever lands second merges `main`.\n\n## Verification\n\n```bash\nOS_TEST_MYSQL_URL=mysql://root:root@127.0.0.1:3306/conformance \\\nOS_TEST_POSTGRES_URL=postgres://postgres@127.0.0.1:5432/postgres \\\n  pnpm --filter @objectstack/driver-sql exec vitest run src/sql-driver-43404-mysql-drop-unique-column.test.ts\n```\n\nExpect 19 passed. The live job does not run on the pull request itself; it runs in the merge queue.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` is left to CI.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary the repository asks for in Chinese.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHA96KikdmbzV4nZGjS\n"

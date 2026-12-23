@@ -2,8 +2,8 @@
   "number": 43601,
   "kind": "issue",
   "title": "Console: a modal action that names a page opens another package's page of the same name",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:package",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T00:24:43Z",
-  "updated_at": "2026-12-23T01:45:49Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T07:35:01Z",
+  "closed_at": "2026-12-23T06:56:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43601",
   "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzf4RJNY3FszGBKdJSZ\n\nFiling gate: ① (named landing: `ui/packages/app-shell/src/hooks/useActionModal.tsx`; reach: the console's modal actions, read in the code, not run) · Source: fleet (found by the build and the review of PR #43459, card #43302)\nGrade: area:package · Bug · Impeded (the wrong page opens in the dialog, nothing is written) · people who use two installed apps that ship a page of one name → priority:p3\nIf-never-done: customer-visible — a button that should open one app's page opens the other app's page of the same name\n\n## Problem\nA `type: 'modal'` action names a page by its bare name. The console reads that page with no package: `getItem('page', targetName)` (`useActionModal.tsx:226`). When two installed packages ship a page of that name and the open app ships none, the app's bundle holds the page that the console draws as a record page for the app. The modal opens that one, also when the action belongs to the other package. Without the bundle the read is refused, because several packages hold the name.\n\nThe console has what it needs in part of the cases: `getItem` takes `{ packageId }` (`react/src/context/AppShellContext.tsx:85`), and `servedPackageId` reads the package of an item. `useConsoleActionRuntime.tsx:1050` and `RecordDetailView.tsx:2307` hold the action but pass on only its target. `ActionRunner.ts:3110` hands over only the target.\n\n## Expected\nA modal action opens the page of its own package when that package ships one, in whichever app it is pressed.\n\n## Settle first\n- An action written inside an object carries no `_packageId`; the package of the object stands in. Measured on the engine.\n- `?package=` is exact. An action that targets a page of a package it depends on would be refused, so the read needs a fallback to the bare name, or `?callerPackage=`, which the server takes for `dataset` only today.\n\n## Done when\n- Two packages each ship a page `X` and an action that opens it: each action opens its own, in both install orders and in an app of a third package.\n- An action whose target is in a dependency still opens it.\n- An action in a single-package set-up reads as today.\n- The label of a navigation entry (`useNavTargetLabel.ts:292`) reads a page the same way: fixed here, or named as left.\n\nBusiness reason: two installed apps must not show each other's screens.\nReader: the seat that claims the next `area:package` card.\nRelated: #43302, PR #43459 (its acceptance notes name this gap), #43107 (the same rule for record pages).\nDedupe: REST search, is:issue, open and closed, for `modal action page package bundle`, `useActionModal getItem page package`: no card on it.\n\n**Dedupe words:** modal action target page bare name another package useActionModal getItem packageId bundle"

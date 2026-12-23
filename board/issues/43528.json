@@ -2,7 +2,7 @@
   "number": 43528,
   "kind": "pull_request",
   "title": "fix(service-analytics): a report over an external table finds the related record when the client answers the lookup as text",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -22,10 +22,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T22:33:38Z",
-  "updated_at": "2026-12-23T01:35:43Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-23T03:44:51Z",
+  "closed_at": "2026-12-23T03:44:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T03:44:49Z",
   "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/43528",

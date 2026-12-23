@@ -1,0 +1,36 @@
+{
+  "number": 43702,
+  "kind": "pull_request",
+  "title": "test(app-shell): five unit test files pass whatever ran before them in the worker",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/m",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T03:46:02Z",
+  "updated_at": "2026-12-23T06:20:20Z",
+  "closed_at": "2026-12-23T06:20:17Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T06:20:17Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43702",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"zhuangjianguo\"} -->\n_Requested by **Jerry** · [project thread](https://claude.ai/code/project/chan_01TDs6FKQBEu7hXLqvQLaLep?thread=cmsg_01TDs6FKQBEu7hXLqvQLaLep1bPPt6iNRUjTHZjUesLDQ3)_\n\nFixes #43606\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感，只改五个单元测试文件。\n- 为什么做：这五个测试是否通过，以前取决于同一进程里先跑了哪个文件，会让无关的改动误红、白跑一轮检查；现在无论先跑什么结果都一样。\n- 出错会怎样：只影响检查本身，产品没有变化，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nThe `unit` project of `ui/vitest.config.mts` shares one module graph per worker (`isolate: false`). Five test files mock a module and imported the code under test statically. When an earlier file had already loaded that code, the test got the cached copy bound to the real dependency, and its mock was never asked. The cause and the fix are those of PR #43583.\n\n- Each file now calls `vi.resetModules()` and imports the code under test after it, at module scope, so no test or hook timeout covers the load.\n- Each file resets the modules again when it ends. Otherwise the copy bound to the mock stayed in the worker, and a later file got the mock.\n- Three files also load, at module scope, the `@objectstack/*` packages that their code imports on demand. `check:test-source-alias` asks this of a test file once a change edits it. The load comes after the reset, because the reset would drop an earlier one.\n- `designModeMenuCreate-36364.test.ts` takes every module of the workspace app it calls from the one fresh graph. The create shares module state with the advisory listener and with the romanizer, so a mix of old and new copies would not be the same product.\n- The header of `newObjectJoinsAppMenu.report-39530.test.ts` told authors not to load the join from another file because of this gap. That sentence is gone, as it is no longer true.\n\nThe assertions are unchanged. No product file and no vitest config changed.\n\n## Tests\n\nThrowaway files ran in one worker with each test, in a fixed order. \"Other first\" is a file that loads the test's imports without the mock. \"Next file\" runs after the test and asserts that the code reaches the real dependency. The rig is not committed.\n\n| File | Before, other first | After, both orders | Next file, before | Next file, after |\n|:--|:--|:--|:--|:--|\n| `provisionEnvironment.test.ts` | 8 of 8 fail | 8 pass | gets the mock, fails | real module |\n| `designModeHeaderPinsSave-36366.test.ts` | 2 of 16 fail | 16 pass | gets the mock, fails | real module |\n| `designModeMenuSave-36363.test.ts` | 2 of 47 fail | 47 pass | gets the mock, fails | real module |\n| `designModeMenuCreate-36364.test.ts` | 1 of 24 fail | 24 pass | gets the mock, fails | real module |\n| `newObjectJoinsAppMenu.report-39530.test.ts` | 1 of 11 fails | 11 pass | gets the mock, fails | real module |\n\nThe card's totals (9, 17, 48, 25, 12) are one higher in each row; the numbers of failing cases are the same.\n\nAblations: one product behaviour broken for each file, then restored (blob equal to HEAD).\n\n| File | Broken | Result |\n|:--|:--|:--|\n| `provisionEnvironment.test.ts` | a 403 no longer counts as \"already provisioned\" | 1 case red |\n| `designModeHeaderPinsSave-36366.test.ts` | a landed save no longer announces itself | 2 red |\n| `designModeMenuSave-36363.test.ts` | a landed menu publish no longer announces itself | 1 red |\n| `designModeMenuCreate-36364.test.ts` | a refused menu no longer removes the new dashboard | 2 red |\n| `newObjectJoinsAppMenu.report-39530.test.ts` | doors that throw are thrown on, not answered as a failed join | 1 red |\n\nThe ablations ran before the commit that adds the module-scope package loads; the five files were green again after it.\n\n## Acceptance notes\n\n- One run of all `app-shell` `unit` files in one worker had 2 failures, both in `permission-set-clone.test.ts`. That is #43485, which PR #43583 fixes. A later run in another order was green.\n- `designModeMenuCreate-36364.test.ts` asserts that a refused menu is announced. `writeAppMenu` announces it too, so that assertion alone does not pin the announcement in `saveAppMenuWithNewItem`. Not changed here.\n\n## Verification\n\n<details><summary>Readings at 759d978357</summary>\n\n- The five files: 106 passed.\n- All `unit` files of `app-shell`, one worker: 517 files passed, 1 skipped.\n- `ui` `scripts/` suite, 2 shards: 175 files passed, 2 skipped.\n- `@object-ui/app-shell` `type-check`: exit 0. eslint on the five files: exit 0.\n- The 27 gates `dispatch-gates --commands` derives: all exit 0.\n- `overlap-check`: clean.\n\n</details>\n\nRead first: `designModeMenuCreate-36364.test.ts`, the imports after the reset; it is the one file that takes several modules from the fresh graph.\n\nTwo minutes: `pnpm --dir ui exec vitest run packages/app-shell/src/layout/__tests__/designModeMenuCreate-36364.test.ts` prints 24 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\n<!-- signed: repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FAsZRwqo5Ma1szcTE -->"
+}

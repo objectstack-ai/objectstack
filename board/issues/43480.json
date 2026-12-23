@@ -1,0 +1,36 @@
+{
+  "number": 43480,
+  "kind": "issue",
+  "title": "Setup, Access Overview: the default visibility dialog runs two English sentences together (\"This is a widening.After the widening\")",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T21:29:53Z",
+  "updated_at": "2026-12-23T06:43:29Z",
+  "closed_at": "2026-12-23T06:31:40Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43480",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmT1vSNeraYJDvUWAR3\n\nFiling gate: ① product defect (wrong text on screen) · Source: fleet · seen in the screenshots of PR #43450 (card #43407)\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui · size XS\nIf-never-done: customer-visible, cosmetic — in English the red warning an administrator reads before widening access has no space between its first two sentences.\nWho benefits: administrators who set who can see an object's records, in English.\nReader: the seat that takes `area:ux`; first step: the `owd-consequence` paragraph of `DefaultVisibilityDialog` in `ui/packages/app-shell/src/views/setup/accessOverview/AccessOverviewPage.tsx`, after PR #43450 has merged, because it moves the same lines. It may fit the weekly sweep #39768.\nDedupe: searched `\"This is a widening\"`, `owd.widening`, `widening missing space`, `DefaultVisibilityDialog`, `default visibility dialog space sentence` (is:issue, open and closed). No card names this.\n\n## What happens\n`reach:` Setup, Access Overview, press Change on an object whose default is \"Everyone can see\", choose \"Everyone can see and edit\", console in English. The red box reads:\n\n> **This is a widening.**After the widening, every member who can edit \"Announcement\" edits all of its records; …\n\nThe bold `owd.widening` and the sentences after it are rendered side by side with nothing between them. The same happens for every widening. It was there before #43450. Chinese reads correctly without a space (「这是放宽。」 and the next sentence), so a space for every language would add one there.\n\n## Done when\n- In English a space stands between \"This is a widening.\" and the sentence after it.\n- In Chinese no space is added there."
+}

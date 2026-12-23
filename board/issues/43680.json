@@ -1,0 +1,38 @@
+{
+  "number": 43680,
+  "kind": "pull_request",
+  "title": "fix(service-analytics): every analytics door asks the caller's read admission first",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "security",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T03:00:16Z",
+  "updated_at": "2026-12-23T07:06:20Z",
+  "closed_at": "2026-12-23T07:06:18Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T07:06:18Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43680",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsHuYj2R7e5tu7q966eabEAV)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- **用户能看到什么变化**：对某个对象没有读取权限的人做分析查询时，一律先得到「没有权限」的答复；有权限的人，查询结果和填错字段时的提示都和以前一样。\n- **为什么做**：分析查询的每个入口都应当先按提问人的权限判断，再处理查询内容。\n- **出错会怎样**：影响的是分析查询、看 SQL 和数据集查询这三个入口；没有数据结构变化，可以直接撤回。\n- **要你做什么**：无。\n\n## What changes\n\n- **The read admission is asked first at every analytics door.** `query`, `generateSql` and `queryDataset` (the draft preview included) ask the caller's read admission for every object the request names, before a member is judged or a dataset is compiled. Related objects reached through a relationship path and objects a dataset includes are asked about too.\n- **The order is exposure, then read admission, then everything about the request's members.** A caller who may not read one of the objects gets `403 PERMISSION_DENIED`; an admission that cannot be decided answers `503 SERVICE_UNAVAILABLE`.\n- **`query` and `generateSql` ask about each object once per call.** What the door admitted is handed on, and the later check asks only about the rest. `queryDataset` asks at its door and again for each query it runs.\n- **The draft preview asks about the same objects a live query names**, before its own checks on the request's members.\n\n## Tests\n\n- `read-admission-gate.test.ts`: a new block pins the order over both strategies and the three doors (the draft preview too), for the base object, for a related or included one, for an authored cube's declared join, and for an admission that cannot be decided. It also counts the admission questions per object at `query` and `generateSql`. Controls: a caller who may read the objects keeps today's answers, and an unknown name answers `404 CUBE_NOT_FOUND` to every caller.\n- `withheld-extension-field-40959.test.ts`: the pins for a caller not admitted to the object now expect the read admission's own `403`. The pins for every admitted caller are unchanged. A new direct test covers the object half of the disclosure question.\n\n## Acceptance notes\n\n- An admitted caller's answers are unchanged, with one difference in order: a request with two faults, one of them a related object the caller may not read or that is not exposed, now answers with that object's refusal first.\n- No error code, response shape or schema is new.\n- #43528 changes other files of this package. #43603 has merged, and this branch holds it.\n\n## Verification\n\nRead first: `assertNamedObjectsAdmitted` and `assertDatasetObjectsAdmitted` in `packages/services/service-analytics/src/analytics-service.ts`, then their three call sites, and `assertRelatedObjectsAdmitted`, which the draft preview shares.\n\nTwo-minute check, expected all green: `pnpm --filter @objectstack/service-analytics exec vitest run src/__tests__/read-admission-gate.test.ts src/__tests__/withheld-extension-field-40959.test.ts`\n\n- `@objectstack/service-analytics`: at 3d7dfb85, with `main` merged in, the whole suite passed (241 files, 6,602 tests, 460 skipped), `typecheck` passed, and eslint passed on the touched files.\n- Analytics tests of the callers, at c2361146: `packages/rest` 650 passed, `packages/runtime` 100 passed, `packages/mcp` 43 passed, `packages/qa/dogfood` 309 passed (17 files).\n- Derived gates, at c2361146: 77. 71 exit 0. `check-empty-changeset --correction-only` exits 1 because it does not apply: this PR adds a changeset. NOT MEASURED locally, CI runs them: `check:dual-build-cjs-loads` (needs every package built), and `check-comment-mask-corpus`, `check:query-options-erasure`, `check:changeset-gate-self-tests` and `check-adr-0087-registration --self-test` (over the local time limit).\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; eslint passed on the touched files, the full lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request. (No issue: work assigned directly.)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, but for the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcRbJw3VjsPZdtWmzbt\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcRbJw3VjsPZdtWmzbt -->"
+}

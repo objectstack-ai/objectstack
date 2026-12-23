@@ -1,0 +1,33 @@
+{
+  "number": 43745,
+  "kind": "issue",
+  "title": "A book group that takes another package's documents lists none when the tree read names a package",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:server",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T05:23:47Z",
+  "updated_at": "2026-12-23T06:34:08Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43745",
+  "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FAsZRwqo5Ma1szcTE\n\nFiling gate: ① finding, class b · Source: fleet (os-dev report on PR #43678, card #43596)\nType: Bug · area:build · Grade: p3 (a declared key that one read ignores; the read without `?package=` answers it)\nIf-never-done: customer-visible — a manual that gathers another package's documents shows that group empty wherever the page names its own package.\nreach: read in the code and seen on a real server while #43596 was built: `GET /api/v1/meta/book/NAME/tree?package=P` answers 0 entries for a group with `package: OTHER`.\nDedupe: `book tree package cross-package group`, open and closed: #43596 (the Studio page), #27091 (closed, the uncategorized group). Neither covers the narrowed read.\nReader: the seat that next works the metadata read routes.\n\n## 维护者速读\n- 是什么：手册的一个分组可以声明收录另一个包的文档；但读取时只要带上本包的名字，这个分组就是空的。\n- 影响：搭建手册的人和读者会以为没有文档。\n- 要你做什么：无。\n\n## Cause\n`BookGroupSchema.package` in `packages/spec/src/system/book.zod.ts` scopes a group's rule to a package, cross-package included. `createMetaBookTreeAnswer` in `packages/rest/src/meta-item-read-gate.ts` passes the request's package to both list reads, the books and the documents, so the other package's documents are gone before the rule runs. The package on the read is there to pick the book.\n\n## Acceptance\nThe tree of one book is the same with and without the package on the read, as long as both name the same book: a group that names another package lists its documents. Every audience gate on a document still runs. Tests cover a cross-package `include`, a pinned page of another package, and the default rule that stays in the book's own package. The Studio page's sentence for such a group (PR #43678) is removed once the server answers it."
+}

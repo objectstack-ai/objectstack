@@ -1,0 +1,33 @@
+{
+  "number": 43778,
+  "kind": "pull_request",
+  "title": "ci: push runs on main run one at a time and cover every merge since the last one",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "ci/cd",
+    "documentation",
+    "size/l",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T06:16:41Z",
+  "updated_at": "2026-12-23T06:18:29Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43778",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"zhuangjianguo\"} -->\n_Requested by **Jerry** · [project thread](https://claude.ai/code/project/chan_01TDs6FKQBEu7hXLqvQLaLep?thread=cmsg_01TDs6FKQBEu7hXLqvQLaLepGXcwEYDMLeZmwbt8Fwn8Mn)_\n\nNo card: this is the maintainer's order of 2026-12-23 in the project thread (「同意」, to \"合并后的主干检查合着跑，同时只跑一个，只留最新一个等待\"). It has no `Fixes` line.\n\n**Governed surface, Tier H.** The diff touches `.github/workflows/**`. It stays a draft; landing is the maintainer's.\n\n## What changes\n\nPush runs of `CI` and `Lint & Type Check` on `main` run one at a time, and the run that starts covers every merge since the last push run that ran.\n\n- **Concurrency key** (`ci.yml`, `lint.yml`). The first attempt of every push run shares one group (`...-push-main`). `cancel-in-progress` is false on push, so the run in progress always finishes. GitHub keeps one waiting run and replaces it when a newer push arrives. A re-run (`github.run_attempt` past 1) keys on its own commit, as every push did before.\n- **Push base** (`scheduled-full-run.mjs --push-base`, HALF 5). A push run no longer diffs from `github.event.before`, the previous push, which may now be one no run tested. It diffs from the nearest first-parent ancestor whose push run of `ci.yml` completed with `success` or `failure`. The `filter` job resolves it once and three readers take it: the paths filter (`base:` input), Test Core's affected set (plan and shards), and the queue probe (`--before`). No base means run everything: the filter step is skipped, Test Core takes the full list, the probe answers NOT COVERED.\n- **The gate** (`--check-concurrency`). It used to red when two pushes shared a group. It now reds when two first push attempts do not share one, when a push re-run shares the pushes' group, when `cancel-in-progress` is not false on push and true elsewhere, and when `ci.yml` reads `github.event.before` again or drops one of the base's readers. The expression evaluator gained `==`, `!=` and `&&`.\n- **The red reader** (`main-push-red.mjs`). A row names every pull request in the run's range, not one push's, and says where the range starts when it holds more than one commit.\n- `QUEUE_VERDICT_COMMIT_CAP` goes from 20 to 50, because one run now covers several pushes.\n- The ui scheduling pin names the paths filter's new `base` input.\n\n## Why\n\nMeasured on `objectstack-ai/objectstack`, `main`:\n\n| Reading | Value |\n|---|---|\n| Pull requests merged on 2026-12-22 | 333 (97 on 12-15 and on 12-21) |\n| Push runs of `CI` that day | 182 |\n| Runner minutes per push run | about 414 in `CI`, 117 in `Lint & Type Check` (mean of 8 green runs, 12-23 00:00Z to 03:00Z) |\n| Jobs at 2026-12-23 04:55Z | 451 running, 313 waiting, all `ubuntu-latest`; a job started 6 to 10 minutes late |\n\nPush runs were about a fifth of the day's runner minutes. A run takes 30 to 45 minutes, so one at a time is at most about 45 runs a day against 182. My estimate is 60,000 to 70,000 runner minutes a day saved, about 13 % of the total. It is an estimate: a coalesced run tests the union of several merges' packages, so each run costs more than one of today's.\n\n**This reverses #25373, on purpose.** That change gave every pushed commit its own group because under a shared key 31 of 40 push runs died and their merges had no Test Core verdict. The shared key alone would do that again. The push base is the half that was missing: a replaced push is tested by the next run.\n\n## What gets worse\n\n- A red on `main` is read later. A push that lands just after a run started waits for that run before its own tests begin.\n- One run covers several merges, so a red names several pull requests.\n- A `cancelled` push run on a commit of `main` becomes normal.\n- If a person re-runs all jobs of a run the group had replaced, that re-run tests only its own push. That is today's behaviour.\n- When more than 50 commits pile up behind one run, the queue probe answers NOT COVERED and that run does the whole battery.\n\n## Verification\n\n- `node scripts/ci/scheduled-full-run.mjs --self-test`: OK. The concurrency battery has 41 cases and the new push-base battery 13, including the replaced-push case, every failed read answering the empty base, and each reader cut out of the real `ci.yml`.\n- `node scripts/ci/scheduled-full-run.mjs --check-concurrency`: OK on both files.\n- `node scripts/ci/main-push-red.mjs --self-test`: 15 cases.\n- `bash scripts/ci/select-shard-packages.selftest.sh`: 36 cases.\n- The 49 root `check:*` scripts that read a workflow file: 46 pass. `check:pm-dispatch-gates`, `check:changeset-gate-self-tests` and `check:type-check-debt` did not finish inside my 400 second limit locally, so I have no result for those three.\n- `dorny/paths-filter` at the pinned commit: `src/main.ts` takes a sha in `base` as the commit to diff from on a push. I read the source; I did not run it.\n- Not verified: the concurrency behaviour itself. Nothing short of a push to `main` exercises it. The first runs after the merge are the test: the `Push base` line in the `filter` job's summary should name a commit more than one back whenever a push was replaced.\n\nBefore and after medians of the affected jobs (advisory): not measurable before the merge. `filter` gains two push-only steps, a Node setup and two API reads.\n\nClause-②: no\nMetadata-protocol: none\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01TsNV8EdebwWy1vFNtKp8Wq)_\n"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 43765,
+  "kind": "pull_request",
+  "title": "test(cli): three more heavy command suites spawn the built CLI",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/m",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T05:51:51Z",
+  "updated_at": "2026-12-23T06:56:54Z",
+  "closed_at": "2026-12-23T06:56:52Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T06:56:52Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43765",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DS6dzD9miXYias3Urxtvzwh)_\n\nPart of #36646\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感，改的只是命令行的测试文件和一份检查名单，产品代码一行没动。\n- 为什么做：合并队列里最慢的一批检查就是命令行测试，这三个文件的本机耗时从约 403 秒降到约 248 秒，接着上一批做。\n- 出错会怎样：最坏是某个命令行测试误报，合并要重跑一次；可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nThe three files that part 1 (PR #43495) held back now spawn the shipped entry (`bin/run.js`) wherever a child does not need the source loader. No case is removed, skipped or weakened, no spawn is dropped, and no assertion changes.\n\n- `serve-config-boot-residual`: 16 of 17 children. The one boot without `--dev` keeps the source entry, whose `NODE_ENV=development` seeds the admin it signs in as.\n- `artifact-flag-precedence`: the three `os dev` boots. The seven `os start` boots keep the source entry, because they read the development posture.\n- `stack-conversion-record-door`: all 24 children.\n- `scripts/check-cli-test-child-env.mjs`: the three files join the list its self-test pins (24 to 27). The logic is unchanged.\n- That gate cannot follow an entry chosen into a variable first. Both files that choose one now choose it inside the spawn's argv, where the scan reads it, so no built-entry spawn here is outside the gate.\n\nTwo notes from the part 1 review:\n\n- The budget of `audit/verify` is 90, from its slowest CI reading (70.0 s x 1.25), and the header names that reading.\n- The comment at `OS_TELEMETRY_DB: '0'` in `data-commands.absent-database` now says what is true: no boot has a default telemetry sibling, and `0` keeps a path exported by the runner away from the child.\n\nLocal seconds, best of three each, vitest's own `tests` figure:\n\n| File | Before | After | Ratio |\n|:---|---:|---:|---:|\n| `artifact-flag-precedence` | 178.9 | 138.6 | 0.77 |\n| `serve-config-boot-residual` | 142.1 | 65.3 | 0.46 |\n| `stack-conversion-record-door` | 81.6 | 44.1 | 0.54 |\n| Sum | 402.6 | 248.0 | 0.62 |\n\nThat is 155 s here. With part 1's 297 s the local total is about 450 file-seconds. The effect in CI is not measured yet.\n\n## Tests\n\n- Each of the three files: 3 runs alone, 1 with four busy loops on 4 cores and 1 after merging `main`, all green (10, 14 and 22 tests).\n- The gate's self-test is red without the three list entries (the population case fails) and green with them (152 cases).\n- CLI typecheck, eslint on the changed files, and the slice and spawn pin tests pass. The whole CLI suite was not run locally.\n\n<details><summary>Every reading</summary>\n\n| File | Before | After | CPU loaded | After merging `main` |\n|:---|:---|:---|---:|---:|\n| `artifact-flag-precedence` | 178.9 / 193.5 / 185.8 | 138.6 / 146.1 / 168.0 | 216.1 | 168.3 |\n| `serve-config-boot-residual` | 152.6 / 142.1 / 148.2 | 65.3 / 84.3 / 77.6 | 149.4 | 82.0 |\n| `stack-conversion-record-door` | 102.7 / 84.6 / 81.6 | 44.1 / 61.8 / 53.6 | 103.3 | 58.8 |\n\nThe machine's own speed drifted by up to 40% between runs, so read the ratios.\n\n</details>\n\n<details><summary>Ablations: the guarded behaviour broken once per file, old and new version run against it</summary>\n\nThe mutated package was rebuilt, the marker was in `dist/` before the runs and absent after the restore, and the source blob matched HEAD again. The mutations are this part's own, on the tree before the merge of `main`, which touches none of the three files.\n\n| File | What was broken | Old file | New file |\n|:---|:---|:---|:---|\n| `serve-config-boot-residual` | a config boot does not register the stack's unowned top level | 4 failed, 10 passed | the same 4 |\n| `artifact-flag-precedence` | `--artifact` is ignored | 7 failed, 3 passed | the same 7 |\n| `stack-conversion-record-door` | the producer's conversion record is not read off the default export | 8 failed, 14 passed | the same 8 |\n\nIn `artifact-flag-precedence`, two of the seven are `os dev` boots, so the switched children catch the defect too.\n\n</details>\n\n## Acceptance notes\n\n- **The new budgets of the three files** (220, 160, 90) still rest on part 1's ratios, as their headers say. They have no CI reading of this shape yet. The ratios measured here are close to them or better.\n- **`audit/verify` on `main` has gained two cases since the 70.0 s reading**, with no new spawn. The header no longer states a test count.\n- **A defect that exists only in the source entry's loader no longer shows in the switched children.** They are about the commands' answers; other suites still boot the source entry.\n\n## Verification\n\nRead first: `boot` in `artifact-flag-precedence.integration.test.ts` and `bootServe` in `serve-config-boot-residual.integration.test.ts`. The choice of entry per child is where a posture difference would hide.\n\nTwo-minute check, in a built checkout: `pnpm --filter @objectstack/cli exec vitest run --maxWorkers=1 test/stack-conversion-record-door.test.ts`. Expect 22 passed.\n\n<details><summary>Gates at 93ecef0b</summary>\n\n78 families derived by `dispatch-gates.mjs --commands`: 76 run, all exit 0, reconciled with `--ran`. `overlap-check.mjs`: merges cleanly with `main`.\n\n- NOT MEASURED: `node scripts/check-self-test-workflow-commands.mjs`, reason: the `check-adr-0087-registration` self-test it runs timed out on this machine, twice.\n- NOT MEASURED: `pnpm check:pm-dispatch-gates`, reason: it did not finish in 585 s here.\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cw9WExYqxQwREcUeCC)_\n"
+}

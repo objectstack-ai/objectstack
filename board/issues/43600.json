@@ -14,19 +14,21 @@
     "area:package",
     "bug",
     "domain:server",
-    "pm:blocked",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-wangyibo"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T00:24:33Z",
-  "updated_at": "2026-12-23T01:24:12Z",
+  "updated_at": "2026-12-23T07:11:41Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43600",
-  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzf4RJNY3FszGBKdJSZ\n\nFiling gate: ① (named landing: `packages/metadata-protocol`, the rollback door; reach: measured over HTTP on a live `os dev` for `skill` and `dataset`) · Source: fleet (measured for #43341)\nGrade: area:package · Bug · Impeded (the restored item belongs to no package; the package does not get it back) · an administrator who undoes a delete → priority:p3\nIf-never-done: customer-visible — an item restored after a delete is no longer part of its package, so exporting, disabling or uninstalling the package leaves it out\n\n## Problem\n1. Save `X` into the writable package `fin` (`PUT /api/v1/meta/skill/X?package=fin`), then delete it there.\n2. `POST /api/v1/meta/skill/X/rollback` with `{\"toVersion\": 1}` and no package.\n3. It answers 200, and the item is stored bound to no package.\n\nA create that names no package is refused with `422 WRITABLE_PACKAGE_REQUIRED`, because an item should belong to a package. The rollback of a name with no row does the same thing and is not asked. The history row it restores knows the package.\n\nThis is one of the two ways a running server reaches the state of #43341, where a later delete removes the item of a disabled package.\n\n## Expected\nThe version comes back in the package it was deleted from, or the request is refused and names `?package=`.\n\n## Settle first\nRestoring into the package of the history row changes nothing that is refused today. A refusal is a narrowing and needs the maintainer's word.\n\n## Done when\n- After the three steps the item is in `fin` again, or nothing is stored and the answer says what to add to the request.\n- An item that never had a package rolls back as today.\n- The rollback that names the package works as today.\n\nBusiness reason: undoing a delete must give back what was deleted.\nReader: the seat that claims the next `area:package` card. #42948 (PR #43178) changes the same door for a name that still has a row, and lands first.\nRelated: #43341, #42948, #42953.\nDedupe: REST search, is:issue, open and closed, for `rollback WRITABLE_PACKAGE_REQUIRED`, `rollback deleted item no package`: near hit #42948 (a name that still has a row); none on this.\n\n**Dedupe words:** rollback deleted item package-less row WRITABLE_PACKAGE_REQUIRED history package restore"
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzf4RJNY3FszGBKdJSZ\n\nFiling gate: ① (named landing: `packages/metadata-protocol`, the rollback door; reach: measured over HTTP on a live `os dev` for `skill` and `dataset`) · Source: fleet (measured for #43341)\nGrade: area:package · Bug · Impeded (the restored item belongs to no package; the package does not get it back) · an administrator who undoes a delete → priority:p3\nIf-never-done: customer-visible — an item restored after a delete is no longer part of its package, so exporting, disabling or uninstalling the package leaves it out\n\n## Problem\n1. Save `X` into the writable package `fin` (`PUT /api/v1/meta/skill/X?package=fin`), then delete it there.\n2. `POST /api/v1/meta/skill/X/rollback` with `{\"toVersion\": 1}` and no package.\n3. It answers 200, and the item is stored bound to no package.\n\nA create that names no package is refused with `422 WRITABLE_PACKAGE_REQUIRED`, because an item should belong to a package. The rollback of a name with no row does the same thing and is not asked. The history row it restores knows the package.\n\nThis is one of the two ways a running server reaches the state of #43341, where a later delete removes the item of a disabled package.\n\n## Expected\nThe version comes back in the package it was deleted from.\n\n## Settled\nThe rollback restores into the package of the history row. It refuses nothing that is accepted today, so there is nothing to ask (triage, 7974840917).\n\n## Done when\n- After the three steps the item is in `fin` again.\n- An item that never had a package rolls back as today.\n- The rollback that names the package works as today.\n\nBusiness reason: undoing a delete must give back what was deleted.\nReader: the seat that claims the next `area:package` card. #42948 (PR #43178) changes the same door for a name that still has a row, and lands first.\nRelated: #43341, #42948, #42953.\nDedupe: REST search, is:issue, open and closed, for `rollback WRITABLE_PACKAGE_REQUIRED`, `rollback deleted item no package`: near hit #42948 (a name that still has a row); none on this.\n\n**Dedupe words:** rollback deleted item package-less row WRITABLE_PACKAGE_REQUIRED history package restore"
 }

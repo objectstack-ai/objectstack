@@ -1,0 +1,36 @@
+{
+  "number": 43720,
+  "kind": "pull_request",
+  "title": "fix(ui): API tab example gives a picklist-bound select a real option code",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T04:44:36Z",
+  "updated_at": "2026-12-23T06:11:27Z",
+  "closed_at": "2026-12-23T06:11:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T06:11:25Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43720",
+  "body": "Part of #42846 (line 1 only: \"API tab: the example body for a select bound to a picklist shows `\"string\"`, and the copied create answers 400\"). The other lines of that batch card stay open and unclaimed by this PR.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:在 Studio 对象的 API 页签里,引用共享选项列表的下拉字段,示例请求体现在显示该列表的第一个真实选项,复制出的创建请求可以直接成功。\n- 为什么做:这是 19.1.0 发布验收中发现的小缺陷,复制的示例请求会被服务器拒绝。\n- 出错会怎样:最坏只是示例体里该字段显示一个占位文字,不影响任何数据或保存,可直接撤回。\n- 要你做什么:无\n\n## What changes\n\n`ObjectApiPanel.tsx` builds the API tab's example create body from the object's authored draft. A choice field bound to a shared list (`picklist: NAME`) carries no `options` in the authored form (the buffer is the stored draft or `overlay ?? code`; only the served read resolves the list's options), so `firstOptionCode` found nothing and the sample fell through to `\"string\"`. The server then refuses the copied create with 400 `VALIDATION_FAILED` (`invalid_option_picklist`).\n\nNow:\n- a shown choice field that names a picklist and has no inline option makes the panel read that list once (`client.get('picklist', NAME)` through `useMetadataClient`, the same client the field inspector's picklist roster uses) and the sample is its first option code (an array of one for multi-option types);\n- while the list is unread, or if the read fails or the list has no option, the sample is a placeholder naming the list in the cURL token's angle-bracket form, never an invented value;\n- a field with inline options (including a served bound field that carries the resolved options) is unchanged and causes no read;\n- `tags` and an option field with neither options nor picklist keep the free-form `\"string\"`.\n\nFiles to read first:\n1. `ui/packages/app-shell/src/views/studio-design/ObjectApiPanel.tsx` — `optionSampleFor`, `usePicklistCodes`, and the two-pass `buildExampleBody` in the component.\n2. `ui/packages/app-shell/src/views/studio-design/ObjectApiPanel.picklistExample-42846.test.tsx` — the pin.\n\nTwo-minute verification: `cd ui && pnpm exec vitest run --maxWorkers=2 packages/app-shell/src/views/studio-design/ObjectApiPanel.picklistExample-42846.test.tsx` — expect 5 passed.\n\n## Tests\n\n<details><summary>New pin, fix tree vs base tree</summary>\n\nFix tree (with the 11803 precedent suite): `Test Files 2 passed (2) · Tests 18 passed (18)`.\n\nBase `ObjectApiPanel.tsx` (restored from the merge base, test kept): `Tests 3 failed | 2 passed (5)` — `expected 'string' to be 'website'`, `expected [ 'string' ] to deeply equal [ 'website' ]`, and no picklist read made. The two inline/served-options cases are green on both trees (they pin \"unchanged\").\n</details>\n\n<details><summary>Ablation</summary>\n\nOn disk, `optionSampleFor` made to return `\"string\"` for a bound field instead of the read code: `Tests 3 failed | 2 passed (5)`, the same three cases. File restored from HEAD; `git hash-object` equals `HEAD:` blob.\n</details>\n\n<details><summary>Neighbouring suites and type-check</summary>\n\n- `ObjectApiPanel*`, `DataPillar.advancedKeepsName-11794`, `DataPillar.flatTabs-12450`, `DataPillar.copilotDraftMarks-12725` (the DataPillar suites that open the API tab): `Test Files 5 passed (5) · Tests 42 passed (42)`.\n- `@object-ui/app-shell` `type-check` (both `tsc --noEmit` and `tsc -p tsconfig.test.json`): exit 0, 0 errors.\n</details>\n\n## Screenshots and live check\n\nOne boot at head 08afd8d981: the built Console (`pnpm console:build`, not the Vite dev server) served by the showcase (`objectstack dev --ui --seed-admin`, private port, fresh file DB), signed in as admin. The object is QA record #42827 F4's shape: a text field `title` and a select `src` bound to `picklist: showcase_lead_source`, saved into `com.example.showcase.custom` (the custom package requires its namespace prefix, so the name is `showcase_custom_qs_api`, not the record's `qs_api`). Path: Studio, the object, More, API. 1280 wide, deviceScaleFactor 2.\n\n| Tree | Example body shown | POST of that body, as copied, to `/api/v1/data/showcase_custom_qs_api` |\n|:---|:---|:---|\n| Fix (08afd8d981) | `\"title\": \"string\"`, `\"src\": \"web\"` | **201**, record created (`object: showcase_custom_qs_api`, an id returned) |\n| Base (22f3915586 `ObjectApiPanel.tsx`, Console rebuilt, same server process) | `\"title\": \"string\"`, `\"src\": \"string\"` | **400** `VALIDATION_FAILED`, field `src` code `invalid_option`: \"Src must be one of the values of picklist \"showcase_lead_source\": web, referral, partner, trade_show\" |\n\n`web` is the first option code of `showcase_lead_source` as served (`GET /api/v1/meta/picklist/showcase_lead_source`: web, referral, partner; the showcase extension adds trade_show), so the panel shows the list's real first code.\n\nScreenshots, on the seat's project mount (`objectstack-seat-os-steve/card-42846/`): `api-tab-fix-08afd8d981-1280.png` and `api-tab-base-22f3915586-1280.png`, both 2560x1800.\n\n## Acceptance notes\n\n- Both halves are now driven live (Screenshots and live check above): the copied fix body answers 201 and the base body answers 400 `invalid_option`. The fix pins the value the body shows; the acceptance of that value is the server's existing picklist check.\n- `GET /meta/picklist/NAME` serves the owning list only, not other packages' extensions; the first code of the owning list is always an accepted value.\n\n## Verification\n\nLocal derived gate subset at head 08afd8d981: 39 derived, 39 run (`dispatch-gates --ran` reconciled); 38 exit 0, and `check-empty-changeset --correction-only` exit 1, which is its \"not a correction-only PR\" answer (CI falls through to the full changeset check). CI owns the rest.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmR4dbfZ4aKgeMjU4Rh)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmR4dbfZ4aKgeMjU4Rh\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmR4dbfZ4aKgeMjU4Rh -->\n"
+}

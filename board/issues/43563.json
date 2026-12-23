@@ -2,7 +2,7 @@
   "number": 43563,
   "kind": "pull_request",
   "title": "fix(app-shell): marketplace versions and linked accounts print days in the workspace's zone",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -21,10 +21,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-23T00:04:29Z",
-  "updated_at": "2026-12-23T02:00:26Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-23T03:58:32Z",
+  "closed_at": "2026-12-23T03:58:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T03:58:31Z",
   "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/43563",

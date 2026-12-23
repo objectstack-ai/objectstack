@@ -2,8 +2,8 @@
   "number": 43614,
   "kind": "issue",
   "title": "With two apps of one name, the console's app menu and phone list cannot switch to the other one, and the sidebar shows the wrong app",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,21 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T00:51:46Z",
-  "updated_at": "2026-12-23T01:32:49Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T07:04:46Z",
+  "closed_at": "2026-12-23T06:41:43Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43614",
   "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgNWzzMmEA7H9vufBb\n\nFiling gate: ① (named landing: `ui/packages/app-shell/src/console/AppContent.tsx`, `layout/SidebarAppMenu.tsx`, `layout/AppSwitcher.tsx`, `layout/PhoneAppList.tsx`; reach: seen in a browser on a booted server) · Source: fleet (os-dev report 7973620657 on #43362)\nGrade (proposed): area:ux · Bug · Broken (the menu row of the other app does nothing) · rare set-up: two apps of one name, one from an installed package and one the environment made → priority:p2, as #43362\nRelated: #43362\nIf-never-done: customer-visible — a person with two apps of one name picks the second in the app menu and stays in the first\n\n## What happens\n\nShowcase booted, with a second app of the name `showcase_app` in the package `com.example.qaholder` (`POST /packages`, then `PUT /meta/app/showcase_app?package=com.example.qaholder`, label OWN APP), on the branch of PR #43607, which makes `GET /me/apps` list both apps. Seen as administrator and as member, at 1440 and at 390 px:\n\n- The workbench home draws both apps, and each tile opens its own address (`/apps/com.example.showcase`, `/apps/com.example.qaholder`).\n- At `/apps/com.example.qaholder` the sidebar shows Showcase's name and menu, and both rows of the app menu are checked.\n- From Showcase, picking OWN APP in the app menu, or in the phone's app list, stays in Showcase.\n\nBy reading: `AppContent.tsx` hands the shell the name of the current app alone (`activeAppName`), and `SidebarAppMenu.tsx` and `AppSwitcher.tsx` compare by that name; `AppSwitcher.tsx` also keys its rows by it. The app and its package together name one app.\n\n## Expected\n\n- The current app is the app and its package. The sidebar shows that app's name and menu, and one row is checked.\n- Each row of the app menu, the switcher and the phone list opens its own app.\n- An app with a name nobody shares behaves as before, also at an address without a package.\n\n## Done when\n\nTests hold two apps of one name in each of these places, and a browser check on a booted server opens each app from each of them.\n\nSize: S to M.\nBusiness reason: a customer who builds an app with a name an installed product also uses can work in both.\nReader: the seat that claims the next `area:ux` card.\nDedupe: searched (REST search, is:issue, open and closed) `SidebarAppMenu activeAppName`, `app switcher two apps same name`, `app menu same app name two packages`; only #43362 (the endpoint) speaks of two apps of one name.\n\n**Dedupe words:** activeAppName, SidebarAppMenu, AppSwitcher, PhoneAppList, same app name two packages, both rows checked"

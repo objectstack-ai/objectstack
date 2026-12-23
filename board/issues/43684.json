@@ -1,0 +1,36 @@
+{
+  "number": 43684,
+  "kind": "pull_request",
+  "title": "fix(console): a list page with no source view takes no filter from a view",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T03:13:52Z",
+  "updated_at": "2026-12-23T06:57:13Z",
+  "closed_at": "2026-12-23T06:57:11Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T06:57:11Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43684",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #43642\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：列表页没有指定来源视图时，会列出当前用户有权看到的全部记录；以前会悄悄套用对象默认视图的筛选，只列出一部分。\n- 为什么做：业务人员会把这份不完整的列表当成全部记录来做决定。\n- 出错会怎样：只影响列表页显示哪些记录，不动任何数据，可以直接撤回。原来靠这个行为缩小范围的页面会多出记录，需要在页面自己的筛选里写上条件，更新说明里写了做法。\n- 要你做什么：无。\n\n## What changes\n\nA `list` page whose `interfaceConfig` names no `sourceView` picks one of the object's views (its default view, else the first list view) for display defaults. `InterfaceListPage` also merged that view's `filter` into the page's own `filterBy`.\n\n- With no `sourceView`, no view's `filter` reaches the list, including one that arrives later, when a view served without columns is hydrated.\n- The picked view's `userFilters` are not taken either: their `defaultValues` can narrow a list as it opens, and ADR-0047 (2026-11-02 amendment) gives a page no quick filters until its author configures them.\n- Unchanged: columns, sort and the other display settings are still borrowed, and a page that names a `sourceView` still gets that view's filter and quick filters.\n\n**Behaviour change, declared in the changeset:** a page that relied on the fallback shows more records, and loses the borrowed quick-filter chips. The remedy is the page's own `filterBy` and `userFilters`.\n\n## Why\n\nThe spec says a page defines its own columns, sort and filter, and Studio's help text says it inherits no view. The page did otherwise.\n\n## Tests\n\nRead at `dba3f7df`, except the running app, read at `04e2a6f9`; the commit between them only adds a module-top import to the new test. The 27-file run was also at `04e2a6f9`; the new file was re-run at `dba3f7df`.\n\n- New file `InterfaceListPage.noSourceViewFilter-43642.test.tsx`, 5 cases. With the fix not yet applied, 4 failed; the fifth is the control for a named `sourceView`, which holds either way.\n- All `InterfaceListPage` and `PageView` tests of app-shell: 27 files, 187 tests passed. `type-check` of `@object-ui/app-shell` passed. eslint on both files: 0 errors.\n- **Running app** (showcase on SQLite, Console dev server, signed in as the admin). For the reading only, the project object's default view got the filter `budget > 100000` and two list pages were added; neither is in this diff. The object holds 5 projects.\n\n| Page | Before | After |\n|:--|:--|:--|\n| No `sourceView`, no filter | filter sent: 3 records | no filter sent: 5 records |\n| Names the view (control) | not read | filter sent: 3 records |\n| Active Projects, its own `filterBy` (neighbour) | not read | only its own filter sent: 4 records |\n\nLocal gates: the derived list ran and passed, `ui` `vitest run scripts/` included (5262 passed), except these.\n\n- NOT MEASURED: `check:query-options-erasure`, `check:changeset-gate-self-tests` and the `check-adr-0087-registration` self-test, reason: over the local time limit.\n- `check-empty-changeset --correction-only` exits 1 because this diff corrects no earlier changeset; the plain run passes.\n\n## Screenshots\n\nLight theme, Chinese interface, from the running app above. Files are in the seat's project folder, `card-43642/`, handed to the reviewer.\n\n- `before-noview-1440.png`, `after-noview-1440.png`: 1440 px, the page with no source view, 3 then 5 records.\n- `before-noview-390.png`, `after-noview-390.png`: 390 px, the same page.\n- `after-namedview-1440.png`: 1440 px, the page that names the view, still filtered.\n- `after-neighbour-active-1440.png`: 1440 px, a page with its own filter and quick filters.\n\nQuality lines, judged on the shots:\n\n- ① Content sits in the list's own table or cards: pass.\n- ② Actions sit in the list toolbar: pass.\n- ③ Table on the desktop, cards on the phone: pass.\n- ④ Status and health are badges: pass.\n- ⑤ The table fills the width; the space under it is the five-record fixture: pass.\n- ⑥ Type, colours and frame are not touched by this diff: pass.\n\n## Acceptance notes\n\n- The card says nothing on the page shows that a filter is in force. On this base the desktop toolbar does show the borrowed filter as a locked chip (`before-noview-1440.png`); the phone shows nothing (`before-noview-390.png`). Either way the page took a filter its author never wrote.\n\n## Verification\n\nRead first: `namesView` in the `schema` memo of `ui/packages/app-shell/src/views/InterfaceListPage.tsx`.\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/app-shell/src/views/InterfaceListPage.noSourceViewFilter` passes. By hand: give an object's default view a filter, then open a list page on that object with no source view; its count equals the object's.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH9mCwUk1EJpMWLjJDV\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH9mCwUk1EJpMWLjJDV -->\n"
+}

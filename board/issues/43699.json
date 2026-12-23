@@ -1,0 +1,34 @@
+{
+  "number": 43699,
+  "kind": "pull_request",
+  "title": "fix(objectql)!: a multi update or delete whose condition is undefined or null is refused instead of reaching every row",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T03:36:51Z",
+  "updated_at": "2026-12-23T07:00:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43699",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nFixes #43651\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — every page and skill that shows a `multi: true` write gives it a condition, and none says what an unset one does, so no taught form changes; the refusal itself names the fix\n\n## 维护者速读\n\n- 用户会看到什么变化：脚本批量改或批量删时，如果条件来自一个空变量，现在直接报错（400），一行都不动。以前会把整张表改掉或删掉，还显示成功。\n- 为什么改：一个空变量就能清空整张表，而且修改后的旧值找不回来。\n- 出问题会怎样：原来靠传空条件表示“全表”的脚本会收到报错，改成写 `where: {}` 或干脆不写条件即可。撤回这个 PR 就恢复原样，没有数据或表结构改动。\n- 需要你做什么：这是收紧行为，合并前需要批准。\n\n## What changes\n\n`update` and `delete` with `multi: true` refuse a condition that is present but `undefined` or `null`, with `INVALID_FILTER` / 400, before any hook or driver runs. The message names both ways out: give a condition, or write `where: {}` for every row.\n\n- The rule is in a new module, `null-where-multi-write.ts`, called once by each verb.\n- An unset key is refused the same way when the verb does not know it and the call has no condition, such as `delete({ id: undefined, multi: true })`. This is the second form reported on the card (comment 7977100908). With a value, that key was already refused.\n- For that form to be refused from an action or hook body too, `quickjs-runner.ts` now passes an unset top-level key on to the engine when an `update` or `delete` gives no condition. It used to drop the key on the way, so the engine saw only `{ multi: true }`. Nothing else about the crossing changes.\n- It covers the `filter` spelling too, which the card did not name. The engine drops an empty `filter` key when it folds it into `where`, so the check runs before that fold and not in `lowerWhereFilterArray`, the place the card suggested.\n- If one spelling is empty and the other has a condition, the condition is used, as before.\n\n## Why\n\nMeasured before the change with a real `ObjectQL`, a better-sqlite3 `SqlDriver` and the real `QuickJSScriptRunner`, two rows. Action and hook bodies gave the same result. The `id` row for `delete` is the card comment's measurement; for `update` it follows from the same code and its refusal is tested.\n\n| Options, all with `multi: true` | Before | Now |\n|---|---|---|\n| `where: undefined`, `where: null` | every row deleted or updated, success | 400, no row changes |\n| `filter: undefined`, `filter: null` | every row deleted or updated, success | 400, no row changes |\n| `id: undefined`, `id: null` as an option, no condition | every row deleted or updated, success | 400, no row changes |\n| no condition key, `where: {}`, `where: []` | every row | unchanged |\n| `where: undefined` with an `id` in the update payload | that one row | unchanged |\n\n## Verification\n\n- `engine-unscoped-multi-write-dispatch.test.ts`: each empty form on both verbs, with no driver call and no row changed, and the controls above.\n- `empty-where-multi-write.integration.test.ts` (new, `packages/runtime`): the same from action and hook bodies on SQLite.\n- On the current head: the first file passes (65 tests), and all of `packages/runtime/src/sandbox` passes (641, 2 skipped).\n- **Ablation**, on the first version of this PR (`48cbb24b`): with both calls switched off, 12 of the 53 tests the first file then had fail. Restored.\n- `objectql` suite, also on `48cbb24b`: 15,626 of 15,627 passed. One test in `package-uninstall-lent-envelope-heal.test.ts` hit its 5 s limit while two halves ran side by side; the file passed alone, 136 of 136.\n- `attachment-access-hooks.test.ts` and `comment-access-hooks.test.ts` pass in full. `tsc` is clean in `objectql` and `runtime`.\n\nThe locally run gates are listed in the `os-dev-report` comment on #43651.\n\n## Acceptance notes\n\n- **Six existing tests change**, all passing `where: null`. Two pinned that a hook sees it. Four expected the attachment and comment guards to refuse it; the engine now refuses first, so the caller gets `INVALID_FILTER` / 400 instead of their 403. With no condition key at all, both guards refuse as before.\n- **Two rows of `body-update-fields-as-options.integration.test.ts` change.** They passed `note: null` beside `multi: true` with no condition, which is now refused. They now say `where: {}`, so they still test how the engine takes a bare id.\n- A known option left empty (`context: undefined`), and any empty key beside a condition that has a value, are not judged.\n- **`where: []` still reaches every row.** The engine documents it as \"no filter\", so it is left alone here.\n- **In-process callers:** a search of `packages` and `examples` found none that relies on the old answer. Flow `update_record` and `delete_record` nodes send `{}` when no filter is set, so they are unaffected. Other repositories were not checked.\n- Not measured: a caller under row-level permissions, and the HTTP door. The check does not read who the caller is.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (No schema touched.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; eslint is clean on the changed files, the full lint is CI's.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [ ] 8. Title, body and comments are in English. (English, except the four-line maintainer summary the fleet asks for.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (The full build and lint are left to CI.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHBv1q51QNbHSmpbxoH\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHBv1q51QNbHSmpbxoH -->"
+}

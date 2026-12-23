@@ -1,0 +1,37 @@
+{
+  "number": 43698,
+  "kind": "pull_request",
+  "title": "fix(identity): a SCIM projection grant record names the permission set it granted",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T03:31:37Z",
+  "updated_at": "2026-12-23T06:42:02Z",
+  "closed_at": "2026-12-23T06:42:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T06:42:00Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43698",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9Y8oQhpUdtz4u7b9AE1UKVx)_\n\nFixes #43518\n\nClause-②: no\nMetadata-protocol: none\n\n> **Read this as a security path.** The change edits how a SCIM grant is taken back to the group mapping behind it (`grantMappingIds` in `packages/plugins/plugin-auth/src/scim-group-projection.ts`), which decides the permission sets a directory push gives and removes.\n\n## 维护者速读\n\n- 用户能看到什么变化：在「SCIM 投影授权」的列表和记录标题里，原来是一串随机编号，现在显示权限集的名称，例如「showcase_contributor → 李雷」；栏名也从「角色」改为「权限集」。\n- 为什么做：管理员看不出公司目录同步给了谁什么权限。\n- 出错会怎样：最坏是目录同步给错或漏给权限；测试覆盖了删除映射、两个组映射同一权限集、不同连接用同名组等情况，结果与改之前一致。\n- 要你做什么：无。\n\n## What changes\n\nbetter-auth asks our projection for an opaque role slug per group and stores it in `sys_scim_projection_grant.role`. The slug was the id of the `sys_idp_group_mapping` row; it is now the name of the permission set that row gives, the way `sys_user_permission_set` names its set (ADR-0131 D4).\n\n- `roles.map` answers set names, only for mappings that may grant. `roles.exists` is asked per set.\n- `reconcileUser` finds the mappings of each desired grant by the group's own connection, the group's key and the set. The connection is read from the stored group, so another connection's mapping of the same group and set never grants in that connection's organization. The group match matters inside one connection too: after its credential moved to another organization, it can hold mappings of one set for both. The boundary check before each insert is unchanged.\n- At boot, records that still hold a mapping id are renamed when the mapping exists. It repeats safely, changes no grant and never fails the boot.\n- The field is labelled \"Permission Set\" and its description says what it holds, in all 11 languages. The title formula and the stored column are unchanged, so the parity test with `@better-auth/scim` holds.\n\n## The card's three points\n\nEach was run on the real producer.\n\n1. **Deleting a mapping.** It works as before. With SCIM on, the record and the grant go together. With SCIM switched off, both stay, as today, and the record still names the set. Making the field a reference was tried: the delete is then refused (\"still referenced by 1 SCIM Projection Grant record(s)\"), and with a cascade the record disappears while the person keeps the permission set.\n2. **Who can read it.** The name is on the record, so nobody needs to read the mapping, and access to the mapping is unchanged.\n3. **Other values.** The installed `@better-auth/scim` 1.7.29 writes this table in one place, with source kind `group` only. No entitlement or attribute producer exists.\n\n## Upgrade and rollback\n\nThe vendor asks `roles.map` afresh on every reconcile and compares stored records by `grant_key`; it never hands a stored `role` back. I ran the previous version of the projection over a record that already held a name: another member joined, the user changed, the domain was re-projected. The person's grant was never deleted. A new test pins this, so a vendor release that changes it fails.\n\n- A rollback, or an older server during a rolling deploy, writes the mapping id into the records it touches. The title shows the id until this version boots again.\n- One leftover: a record whose mapping was deleted while SCIM was switched off keeps its id, because nothing stored says which set it was.\n\n## Tests\n\n- `scim-group-projection.test.ts`: 44 passed. It drives a real SCIM bearer through the real vendor plugin, on a real engine and SQLite.\n- Ablation, one change at a time, each restored: slug back to the mapping id, 11 failed; mappings of every connection, the cross-connection case failed; without the group match, the moved-connection case failed (the first group's member also got the set in the second organization); without the set check, 1 failed; without admission in `roles.map`, 1 failed; boot step unwired, 1 failed.\n- The SCIM, SSO, mapping, parity and auth-plugin tests of plugin-auth: 46 files, 1418 passed, run before the last edits to the new tests and to the boot step. Whole `@objectstack/platform-objects` suite: 3399 passed. Type checks of both packages pass.\n\n## Screenshots\n\nSetup, showcase app, 1440 px wide, light theme, as an administrator. Two people were provisioned over SCIM in two mapped groups. The old source made and showed the data; the new source then booted on the same database, so the \"after\" shots also show the boot step. Files are in the project folder `/mnt/project-files/card-43518/shots/`.\n\n| | Before | After |\n|---|---|---|\n| List, English | `before-list-en.png` | `after-list-en.png` |\n| List, zh-CN | `before-list-zh-CN.png` | `after-list-zh-CN.png` |\n| Record of 李雷, English | `before-record-en.png` | `after-record-en.png` |\n| Record of 李雷, zh-CN | `before-record-zh-CN.png` | `after-record-zh-CN.png` |\n\nOnly words change; the layout is the same.\n\n## Acceptance notes\n\n- The set is shown by its name (`showcase_contributor`), as on the user permission set records, not by its label.\n- The list's Source ID column still shows the id of the SCIM group. The card does not ask for it.\n- ADR-0152, \"The mechanism as landed\", still says `roles.map` returns the ids of the mapping rows. It is a dated reading, and an ADR is a governed file, so its dated note is a card of its own, #43726.\n- The tenant audit census counts one more write in plugin-auth, the boot step's, so its generated page changes.\n\n## Verification\n\nRead first: `grantMappingIds` and `roles.map` in `packages/plugins/plugin-auth/src/scim-group-projection.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-auth exec vitest run src/scim-group-projection.test.ts`. Expect 44 passed.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPAMLmMjCiqTXVxWC3 -->\n"
+}

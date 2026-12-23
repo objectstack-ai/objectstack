@@ -1,0 +1,35 @@
+{
+  "number": 43660,
+  "kind": "pull_request",
+  "title": "test(plugin-designer,plugin-detail): load the answer schemas before the cases run",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T02:22:21Z",
+  "updated_at": "2026-12-23T04:36:20Z",
+  "closed_at": "2026-12-23T04:36:18Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T04:36:18Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43660",
+  "body": "Fixes #43188\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n1. 用户无感：只改十七个自动测试文件，产品代码一行没动。\n2. 对象与字段设计器、记录阶段菜单的这些测试在机器慢时会误报，把无关的改动踢出合并队列；上一个改动修了公开表单的四个，这里修完同一张卡剩下的十七个。\n3. 出错只影响这些测试本身，用户碰不到，可以直接撤回。\n4. 无。\n\n## What changes\n\n`MetadataClient.layered()` and the record stage menu both read a server answer with a `specApiSchemas` module they load through `import()`, which brings in the `@objectstack/spec/api` graph. In a test file, the first case that waited on that answer paid the first load inside its 1 s wait. On a slow runner the load alone can pass the second. `RecordStageMenu-35891` put a pull request out of the merge queue that way (job 158002227891, stopped at 1073 ms).\n\n- **Sixteen files in `ui/packages/plugin-designer/src/`** make one real `layered()` read at module scope, where no test or hook timeout applies. This is the recipe PR #43110 used for `MetadataFieldsPage.specKeyReference.test.tsx`.\n- **`ui/packages/plugin-detail/src/__tests__/RecordStageMenu-35891.test.tsx`** imports `../specApiSchemas` after the component, the recipe PR #43479 used for the `FormPage` files.\n\nNo wait, timeout, retry, skip or assertion changes. No file calls `vi.resetModules`, and none mocks the data client, so nothing defeats the preload.\n\n`MetadataObjectsPage.lookupKeying` needs one more line: its server double starts empty, and `layered()` answers a 404 before it loads the schemas. The preload therefore serves one throwaway object first, which the file's `beforeEach` clears.\n\n## Tests\n\nThe delay was a top-level `await` of a timer appended to each package's `specApiSchemas.ts` (3 s for the data client, 1.5 s for plugin-detail), so it is paid once per test file, on the module's first load. It was removed after the runs and is in no commit. The cells are passed / failed. The delay runs were on `4b8ffc912b`, before the rebase; the 17 files were run again without the delay on this head: all green.\n\n| Run | plugin-designer, whole package (55 files) + RecordStageMenu |\n|---|---|\n| before, with the delay | **483 / 41**, 17 files red: exactly the 17 this pull request edits |\n| after, with the delay | **524 / 0** |\n| after, no delay | **524 / 0**, the same case names file by file |\n\n| File | before, delay | after, delay |\n|---|---|---|\n| MetadataFieldsPage.carriedThroughReference-8896 | 4 / 3 | 7 / 0 |\n| MetadataFieldsPage.externalIdRoundTrip-26674 | 0 / 2 | 2 / 0 |\n| MetadataFieldsPage.fieldHistory-36290 | 1 / 3 | 4 / 0 |\n| MetadataFieldsPage.fieldsMapKeying | 9 / 3 | 12 / 0 |\n| MetadataFieldsPage.picklistServedOptions-11692 | 0 / 1 | 1 / 0 |\n| MetadataFieldsPage.refusalIssues-11302 | 6 / 3 | 9 / 0 |\n| MetadataFieldsPage.retiredFormula | 7 / 3 | 10 / 0 |\n| MetadataFieldsPage.retiredIndexed | 0 / 3 | 3 / 0 |\n| MetadataFieldsPage.saveEnvelope | 2 / 3 | 5 / 0 |\n| MetadataFieldsPage.specKeySystem | 4 / 3 | 7 / 0 |\n| MetadataFieldsPage.storedChoiceWithoutOptions-11253 | 0 / 2 | 2 / 0 |\n| MetadataFieldsPage.storedTypePreserved | 8 / 3 | 11 / 0 |\n| MetadataObjectsPage.lookupKeying | 11 / 1 | 12 / 0 |\n| MetadataObjectsPage.picklistServedOptions-11692 | 0 / 1 | 1 / 0 |\n| MetadataObjectsPage.specKeyGroup | 6 / 3 | 9 / 0 |\n| MetadataPages.authoredBase-30786 | 7 / 3 | 10 / 0 |\n| RecordStageMenu-35891 | 29 / 1 | 30 / 0 |\n| control, unmodified: app-shell ResourceEditPage.layersUnsaved-11799 | not run | **8 / 1** |\n| control, unmodified: plugin-detail record-path.stageChange-28199 | not run | **27 / 1** |\n\nThe two controls stay red in the run where the 17 are green, one for each delay, so both delays were live there. Both controls are green without it.\n\n## Acceptance notes\n\n- Other test files have the same exposure and are not touched here. With a 1.5 s delay, 45 files in `ui/packages/app-shell` and `record-path.stageChange-28199` in `plugin-detail` go red; all 46 are green without it. The list is in the developer's report on the card.\n- Tests only, nothing published, so `skip-changeset`.\n\n## Verification\n\nRead first: `MetadataObjectsPage.lookupKeying.test.tsx`, the one preload that also seeds the server double.\n\nTwo-minute check, after the `@objectstack/*` packages are built: `pnpm --dir ui exec vitest run packages/plugin-designer/src/MetadataFieldsPage.retiredIndexed.test.tsx` gives 3 passed. Append `await new Promise((resolve) => setTimeout(resolve, 3000));` to `ui/packages/data-objectstack/src/specApiSchemas.ts` and it still gives 3; remove the preload as well and all three go red.\n\n<details><summary>Local gates at 65a6bae609</summary>\n\n- `turbo run type-check` for `@object-ui/plugin-designer` and `@object-ui/plugin-detail`: green; `tsc --listFilesOnly` lists all 17 files.\n- eslint on the 17 files, with each package's config and with the root config (`--no-inline-config`): 0 errors; 8 `no-explicit-any` warnings on lines this pull request does not touch.\n- 25 of the 27 gate commands `dispatch-gates.mjs --commands` derives: exit 0, `check:test-source-alias` included.\n- NOT MEASURED locally, left to CI: `check:query-options-erasure` (its self-test passed, the scan did not finish in 285 s) and `check:type-check-debt` (whole workspace, not started).\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4czANAqvLAFrAuh2RDg)_\n"
+}

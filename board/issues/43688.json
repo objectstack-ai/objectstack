@@ -1,0 +1,33 @@
+{
+  "number": 43688,
+  "kind": "issue",
+  "title": "Changing the product on a saved line keeps the old product's price",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "finding",
+    "pm:on-hold",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T03:18:47Z",
+  "updated_at": "2026-12-23T05:37:42Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43688",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ① named landing: `ui/packages/fields/src/widgets/lookupAutofill.ts`, `grid-field/GridFieldWidget.tsx`, `LookupField.tsx` · Source: fleet (os-dev report 7977635494 on #43252, PR #43685)\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui · Type: Feature\nIf-never-done: customer-visible — a person who changes the product on a saved order line keeps the old product's price, and has to notice and correct it.\nRelated: #43252\n\n## What happens\nA saved line holds a price that a pick filled before it was saved. The person picks another product. The price stays, because after the save nothing tells a price that the pick filled from a price that a person typed. PR #43685 makes this one rule for the line grid and for `lookupAutofill` in the record form, and says it in the docs: a stored value stays.\n\n## A better answer, if wanted\nWhile the old record is known, a saved cell that still equals its value can be read as filled by the earlier pick, and follow the new product. The old record is in the cell only after its label has loaded, so the pick needs a read it can wait for. It also changes the contract of `lookupAutofill`, which says that a stored value stays.\n\n## Done when\n- The rule for a saved line is chosen: keep it, or follow the new record while the cell still equals the old one's value.\n- If it changes, a test holds both cases (equal to the old value, edited by a person), in the line grid and in the record form, and the docs say it.\n\nDedupe: searched `saved line price product change lookupAutofill` (open and closed): #43252 covers typed text only."
+}

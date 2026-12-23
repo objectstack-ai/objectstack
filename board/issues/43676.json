@@ -1,0 +1,36 @@
+{
+  "number": 43676,
+  "kind": "pull_request",
+  "title": "fix(plugin-view): the gantt, tree and timesheet previews show the records the view's filter admits",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T02:46:26Z",
+  "updated_at": "2026-12-23T04:57:36Z",
+  "closed_at": "2026-12-23T04:57:34Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T04:57:34Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43676",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nPart of #43597\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：管理员在 Studio 预览甘特图、树形或工时表视图时，只看到视图筛选出来的记录，甘特图还按视图的排序排列；以前会列出全部记录，而且不排序。\n- 为什么做：同一个视图换成表格看是对的，换成甘特图或树形就多出别的记录，容易让人以为筛选没生效。\n- 出错会怎样：只影响 Studio 预览里显示哪些记录，不动任何数据，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n`ObjectView` builds the view node itself when its host passes no `renderListView`, which is how Studio previews a view. The gantt, the tree and the timesheet query for themselves from that node, and the node carried neither the view's filter nor its sort.\n\n- The gantt, tree and timesheet nodes now carry the filter, and the gantt node also the sort. The precedence is the one the board, calendar and timeline already use: the named view, then the host `views` entry, then `table.filter` / `table.sort`.\n- The sort is held by structure, because `ObjectGantt` re-reads when the array's identity changes.\n\nThis is cause 1 of the card. Two causes remain on it, each for its own claim:\n\n- **Tree sort.** `object-tree` declares no `sort` key and `ObjectTree` reads none, so this change does not put one on the node. A tree is still unsorted, in Studio and in the console.\n- **A gantt record with no dates is drawn on today.**\n\nThe card names `ListView` as the landing. `ListView` already hands on the filter; the gap was in `ObjectView`.\n\n## Tests\n\nRead at `c756afdc`.\n\n- `packages/plugin-view/` and the `ViewPreview` tests of app-shell: 74 files, 790 tests passed. `type-check` of `@object-ui/plugin-view` passed. eslint on both changed files: 0 errors.\n- New block `ObjectView.selfQueryingNodes-43597` in the shared harness file, 15 cases: filter on each of the three nodes from each source, precedence, no filter when none is declared, the gantt's sort, no `sort` on the tree and timesheet nodes, stable identity across an equal rebuild.\n- Reverse check: with `ObjectView.tsx` put back to `38a93276`, 11 of the 15 fail; the other 4 are the \"none declared\" and \"no `sort` key\" cases, which hold either way.\n- **Running app** (showcase on SQLite, Console dev server), views saved through the metadata API and opened in Studio:\n\n| View | Query before | Query after |\n|:--|:--|:--|\n| Gantt, `estimate_hours > 20`, `estimate_hours desc` | no filter, no sort: 10 tasks | filter and sort sent: 4 tasks, in order |\n| Tree, `headcount > 6` | no filter: 9 units | filter sent: 4 units |\n| Grid, same filter and sort as the gantt (control) | 4 tasks, in order | 4 tasks, in order |\n\n- NOT MEASURED: the timesheet in the running app, reason: covered by the unit cases only.\n\nLocal gates: the derived list ran and passed, `ui` `vitest run scripts/` included (5262 passed), except these.\n\n- NOT MEASURED: `check:query-options-erasure`, `check:changeset-gate-self-tests` and the `check-adr-0087-registration` self-test, reason: over the local time limit.\n- `check-empty-changeset --correction-only` exits 1 because this diff corrects no earlier changeset; the plain run passes.\n\n## Screenshots\n\nLight theme, English, from the running app above. Files are in the seat's project folder, `card-43597/`, handed to the reviewer.\n\n- `before-big_gantt-1440.png`, `after-big_gantt-1440.png`: 1440 px, the filtered gantt before and after.\n- `before-big_tree-1440.png`, `after-big_tree-1440.png`: 1440 px, the filtered tree before and after.\n- `after-big_grid-1440.png`: 1440 px, the grid with the gantt's filter and sort, for comparison.\n- `after-big_gantt-390.png`, `after-big_tree-390.png`: 390 px. Studio itself says there that it is built for a desktop screen.\n\nQuality line: no block, text, colour or layout changes, only which records are drawn; items ① to ⑥ are as before.\n\n## Acceptance notes\n\n- In a filtered tree, a unit whose parent the filter leaves out is drawn at the top level. That is how `ObjectTree` already draws it in the console.\n\n## Verification\n\nRead first: the `selfQueryFilter` / `selfQuerySort` pair and the three `case` branches in `ui/packages/plugin-view/src/ObjectView.tsx`.\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/plugin-view/src/__tests__/ObjectView.harness.test.tsx` passes. By hand: in Studio, open a gantt view that has a filter; it lists the records the grid lists.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH7jLHaUkaYYE8dSs59\n"
+}

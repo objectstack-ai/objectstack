@@ -1,0 +1,36 @@
+{
+  "number": 43738,
+  "kind": "pull_request",
+  "title": "fix(app-shell): a permission set's people counts and delete confirmation say they cover this organization only",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T04:58:25Z",
+  "updated_at": "2026-12-23T06:46:50Z",
+  "closed_at": "2026-12-23T06:46:48Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T06:46:48Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43738",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9NMVWuX2xauy3KfkfqPa3fz)_\n\nFixes #43413\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 环境里有多个组织时，权限集页面会写明「人数只算本组织」；删除确认框会说明，其他组织里只要还有人持有，就不会删除。\n- 替管理员解决：以前页面说「没有岗位或个人在用」，其实只数了本组织，其他组织可能有人在用。\n- 只改提示文字，不改删除规则；只有一个组织的环境和以前完全一样。有问题可以直接撤回。\n- 无\n\n## What changes\n\nA permission set belongs to the whole environment; the people its Setup page counts are the active organization's. The page now says so in an environment with several organizations:\n\n- **Delete confirmation.** \"No position uses it, and nobody in this organization holds it. People are counted in this organization only: while anyone in another organization holds it, it is not deleted.\" A set held here says how many people \"in this organization\" hold it, followed by the same second sentence. A set that a position uses keeps the text it has today: that text counts nobody.\n- **Usage numbers.** The line under the title ends with \"people counted in this organization only\", the Usage tab opens with one sentence about the scope, and the save bar's people count names this organization.\n- English and Chinese, the two languages these copy files carry.\n\n**How the page knows.** It reads `features.multiOrgEnabled` from the served auth config, which the server derives from the tenancy posture in force. Only a served `false` (or a host without sign-in) gives the one-organization words. While the answer is not known, or its read failed, the page shows the scoped words: they are also true with one organization, while \"nobody uses it\" is not true with several.\n\n**Nothing about another organization is shown.** The sentence about other organizations is fixed text. The page reads nothing about their people, and the text is the same whether or not anyone there holds the set.\n\n## Why\n\nReproduced on the showcase with two organizations, before #43089: a person held the set in the second organization only, the page in the first said \"No position or person uses it.\", the delete succeeded, and that person lost the permissions.\n\n#43089 has since closed the harm: the server refuses to delete a set that anyone in any organization holds. The page's words stayed wrong. It still said nobody uses the set and then showed a refusal, and its counts still named no scope. This pull request changes those words, and the confirmation says what #43089 now does.\n\n## Screenshots\n\nShowcase on a live local server, this branch, light theme, 1280 and 390 px wide, in the project folder `/mnt/project-files/card-43413/shots/`:\n\n| | One organization | Two organizations |\n|:--|:--|:--|\n| Delete confirmation | `one-org-delete-{en,zh-CN}-{1280,390}.png` | `two-orgs-delete-{en,zh-CN}-{1280,390}.png` |\n| Usage numbers | `one-org-usage-{en,zh-CN}-{1280,390}.png` | `two-orgs-usage-{en,zh-CN}-{1280,390}.png` |\n\nIn the two-organization delete shots the set is held by one person in the other organization.\n\n## Tests\n\n- `vitest run` over all of `views/setup`, main merged in: 56 files, 1071 tests pass.\n- New `permissionSetOrgScope.test.tsx`, 17 tests: several organizations, not known (no answer yet, or a failed read), and one organization, whose text is pinned to what the page says today.\n- App-shell source and test programs type-check: exit 0. eslint on the folder: 0 errors.\n- Live, two organizations, a holder only in the other one: the confirmed delete answers 409 and the set stays, as the sentence says.\n\n## Acceptance notes\n\n- Seen live, from #43089, not changed here: the platform operator can read another organization's assignments but not remove them. After the refusal the dialog offers \"Remove 1 and delete\"; pressing it answers 403, removes nothing and keeps the set. The offer is a dead end for rows of another organization.\n- Read in the code only, not changed here: the save and restore-all dialogs of an adjusted app set (`permissionSetAdjustmentUi.tsx`) and the People column of the permission-set list also count one organization without saying so.\n- Under the isolated posture only the platform operator can delete a permission set (an organization's own administrator gets 403), so that is who reads this confirmation there.\n\n## Verification\n\n- Read first: `organizationScope.ts`, then `deleteReach` in `permissionSetDeleteCopy.ts`.\n- One minute: in an environment with two organizations, open a permission set of your own that nobody here holds, More, Delete. Expect the two sentences above.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (no formatter ran; eslint on the folder has 0 errors; the full run is CI's)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (full suites are left to CI)\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmRYZNHtZ9pUVBycq4p)_\n"
+}

@@ -2,8 +2,8 @@
   "number": 43298,
   "kind": "issue",
   "title": "os CLI: a command that exits 1 can lose the end of a long report when its output goes to a pipe",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:build",
     "bug",
     "domain:devx",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -23,9 +22,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T14:53:13Z",
-  "updated_at": "2026-12-22T22:06:52Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T02:52:54Z",
+  "closed_at": "2026-12-23T02:21:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 3,
   "locked": false,

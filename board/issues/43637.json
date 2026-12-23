@@ -1,0 +1,37 @@
+{
+  "number": 43637,
+  "kind": "pull_request",
+  "title": "fix(auth): the set-owner door's refusals reach the person in their language",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T01:52:04Z",
+  "updated_at": "2026-12-23T04:32:13Z",
+  "closed_at": "2026-12-23T04:32:11Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T04:32:11Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43637",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DCbCYxpR8jaeJASQjDQW5vL)_\n\nFixes #42931\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在控制台给 AI 服务账号设置责任人被拒绝时，看到的是自己语言的说明，不再是带用户编号的英文。\n- 为什么做：恢复账号的按钮早已这样做，设置责任人的按钮漏了，非英文用户看不懂为什么被拒。\n- 出错会怎样：最多是某种语言的说明不够顺，拒绝的判断没有变，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nThe door behind **Set Accountable Owner** (`POST /api/v1/auth/service-account/set-owner`) now adds a `userMessage` to four refusals, in the 11 languages the resume door already covers. The status, `code`, English `message` and `fields` do not change.\n\n| Refusal | Status | `userMessage` in English |\n|---|---|---|\n| The person is not a member of the organization | 400 | The person you named is not a member of this AI service account's organization. Name a new accountable owner who is. |\n| The person is disabled | 400 | The account of the person you named is disabled. Name a new accountable owner whose account is active. |\n| The account is retired | 409 | This AI service account was retired and belongs to no organization, so its accountable owner cannot be set. |\n| The caller is not an administrator | 403 | Only an administrator of this AI service account's organization, or a platform administrator, can set its accountable owner. |\n\nBoth doors now use one helper to pick the language. The resume door's sentences are unchanged. The retire and resume doors answer as before.\n\nFirst file to read: `service-account-lifecycle.ts`, the four `setOwnerRefusal` calls.\n\n## Why\n\nAn administrator who uses the Console in Chinese and names a person the server turns down read English with a raw user id in it.\n\n**How the text reaches the toast** (read in the code, not seen live). The server's action route passes the caller's language on and relays the refusal whole. The Console's reader (`ui/packages/app-shell/src/utils/flowResponse.ts`, `apiActionRefusalResult`) takes `error.userMessage` first, and the action runner (`ui/packages/core/src/actions/ActionRunner.ts`) shows it in place of `error`. This button sets no error text of its own that would win over it. Existing tests pin the reader and the toast for a `type: 'api'` action in general (`flowLaunch.preDispatchRefusal-36390.test.tsx`); none names this button.\n\n## Verification\n\n- `pnpm --filter @objectstack/plugin-auth exec vitest run --maxWorkers=2 src/service-account-lifecycle.test.ts`: 50 passed, 6 of them new. Two neighbouring suites that use this door also pass.\n- The new cases check each refusal in each language: its own sentence, no user id, no route, and the code, status, message and fields kept. An unknown language and no language fall back to English. A success carries no text.\n- With the wrapper removed from the retired refusal, exactly that case turns red; restored, all 50 pass.\n- Type check of `@objectstack/plugin-auth` and eslint on the two files pass.\n- Of the 77 repository gates derived for this diff, 68 pass locally. Six were stopped by my own time limit, two need a full build, and one applies only to changeset corrections. CI runs them.\n\n## Acceptance notes\n\n- **Not verified live.** This container has no built Console, so nobody has looked at the toast in a browser.\n- The translations were written to match the resume door's terms and the button's label; no native speaker has read them.\n- Other refusals of this door still answer in English only: no person given, an unknown account, and another AI service account named as owner. The card does not list them.\n- Published code changes, so this carries a `patch` changeset for `@objectstack/plugin-auth`.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint passes on the two changed files (the full `pnpm lint` is left to CI).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done, except the full `pnpm lint`, which is left to CI.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cxBkCoaTRthzDr8jzs\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxBkCoaTRthzDr8jzs -->"
+}

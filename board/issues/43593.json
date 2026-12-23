@@ -1,0 +1,34 @@
+{
+  "number": 43593,
+  "kind": "issue",
+  "title": "After a package is disabled and enabled again, Studio's menu keeps its counts and types missing until a full reload",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T00:18:21Z",
+  "updated_at": "2026-12-23T04:44:27Z",
+  "closed_at": "2026-12-23T04:38:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43593",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: Studio's package state after `ui/packages/app-shell/src/views/metadata-admin/packageActions.tsx#setPackageEnabled` (the package list is forgotten; the metadata lists and counts behind the menu are not); reach: Studio, measured by hand) · Source: fleet\nGrade (proposed): area:package · Bug → priority:p2\nIf-never-done: annoyance — reads as lost content until a reload\n\n_Measured in the browser on 2026-12-22, local build of `main` 95d9711108, Chinese interface, a package made for the test. A landing that states a mechanism was read in the code (`origin/main` 0302694258); one that does not is where the claimer starts reading._\n\n## What happens\n\n- Studio, package overview: Disable, then Enable. The package reads enabled again.\n- The left menu has no counts, the advanced types that hold items are gone from it, \"Open app\" and the pending count are gone too. In-app navigation does not bring them back; a full reload does.\n\n## Expected\n\nAfter Enable the menu and the overview read as they did before Disable.\n\n## Fix direction\n\nDrop the metadata and summary reads together with the package list when the enabled state changes.\n\n## Re-check\n\nDisable and enable a package with at least one flow: counts, types and \"Open app\" return without a reload.\n\nSize: S.\nBusiness reason: the administrator concludes that disabling destroyed the content.\nReader: the seat that takes area:package cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `Studio disable enable package menu counts stale`: 61 hits, first five titles read, none covers this. The full Studio walk-through was also searched as a set on 2026-12-22.\n\n**Dedupe words:** package enable stale menu counts, Studio advanced types vanish after disable"
+}

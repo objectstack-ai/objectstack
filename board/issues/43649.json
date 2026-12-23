@@ -1,0 +1,31 @@
+{
+  "number": 43649,
+  "kind": "issue",
+  "title": "feat(objectql,runtime): a script can create or update one record by a declared unique key — `ctx.api.object(X).upsert`",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:on-hold",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T02:04:30Z",
+  "updated_at": "2026-12-23T02:19:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43649",
+  "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8EWcSTv4vDVCQuBnhx\n\nFiling gate: ③ a direct order · Source: zhuangjianguo (Jerry), project thread 「规划平台定制包和内核白名单任务」, 2026-12-23T01:57Z, verbatim: 「同意」. It answers the proposal put to him in that thread on #43406: refuse the three write methods now, and file `upsert` as a p3 card of its own, to be built later. ⛔ Not a claim.\nDedupe: searched issues, open and closed, on 2026-12-23: `first-class upsert engine` 34 hits, `upsert matchFields ctx.api hook action body` 4, `\"findOne\" then insert race hook duplicate upsert` 7, open `upsert script` 10 (first page of each read). #43406 (open) refuses the call; #41614 (delivered) settled the REST batch door. No card builds it for scripts.\nGrade: area:data · Feature · p3 · no named customer; no call in `examples/`, `apps/`, `skills/` or `packages/create-objectstack` · evidence: read at `origin/main` `5e4bbec6`; the failure measured there\nIf-never-done: customer-visible — two people save at the same moment and a hook's own \"look it up, else create it\" makes a duplicate row, or fails one person's save\nRestart-when: an issue in this repository links this card and names an app's hook or action that must create or update a record and cannot use batch `matchFields`, import or a mapping's `upsertKey` (read: the `cross-referenced` events on this card's timeline)\n\n## 维护者速读\n\n- **是什么**：让操作脚本和钩子能一步完成「有这条就更新，没有就新建」。\n- **为什么**：例如每张订单生效后，给「客户 × 月份」的统计行加一笔，没有就新建。今天只能自己先查再写，两个人同时保存时，可能多出重复行，或者其中一人保存失败。\n- **为什么现在不做**：没有客户点名，仓库的示例里也没有一处调用。批量接口、导入和同步映射已经有这个能力。\n- **要你做什么**：现在不用做。出现真实需求后再启动，先定下面六个问题。\n\n## Why\n\n`update` and `delete` with `multi: true` already cover the bulk writes, so #43406 refuses `updateMany` and `deleteMany` for good. `upsert` is different: no form a script can write today does the same in one call. #43406 points authors to `findOne`, then `update` or `insert`. That form races:\n\n- With no unique key on the match field, two writers both find nothing and both insert: a silent duplicate.\n- With a unique key, the second writer is refused as a duplicate. In a hook, that refusal fails the user's own save. On PostgreSQL and on a MongoDB replica set, catching it does not help, because the failed statement has aborted the unit (`content/docs/automation/hooks.mdx`, \"a statement that fails at the database aborts the whole unit\").\n\nBuilding it as the batch door does (look up, then choose the arm) gives one set of rules and fewer author mistakes. It does **not** by itself remove the race. The design must say which of the two it promises.\n\n## What other platforms do\n\n- Salesforce Apex: a separate `upsert`, matched on the record ID or a declared external ID field; several matches are an error. https://developer.salesforce.com/docs/platform/apex-dev/references/apex-dev/langcon-apex-dml-examples-upsert.html\n- Dataverse: a separate `Upsert`, matched on the primary key or an alternate key; it runs Create or Update and says which in `RecordCreated`. https://learn.microsoft.com/en-us/power-apps/developer/data-platform/use-upsert-insert-update-record\n- ServiceNow: `GlideQuery.insertOrUpdate`. https://www.servicenow.com/docs/r/ja-JP/zurich/api-reference/server-api-reference/GlideQueryGlobalAPI.html\n\n## To settle before any code\n\nStarting point, not a ruling: `upsert(data, { matchFields })`, the name and shape of the batch door (#41614, PR #41663), on the shared matcher (`packages/core/src/utils/match-key.ts`).\n\n1. Must the match fields be declared unique, as the batch door requires?\n2. Create permission on the insert arm and edit permission on the update arm; which hooks run on each.\n3. A `runAs: 'system'` hook sees every row, so \"a row the caller cannot see counts as absent\" reads differently there. What does organization scope do?\n4. How the answer says created or updated.\n5. How it sits beside the by-id not-found refusal. The removed engine flag left this condition (`ENGINE_UPDATE_UPSERT_REMOVED`, `packages/spec/src/data/data-engine.zod.ts`, #8057).\n6. What happens under concurrency, inside and outside a transaction, and on a datasource with no transactions.\n\n## Acceptance\n\n- From an action and from a hook, on the real sandbox runner: an absent key creates one row, a present key updates that row, and the answer says which.\n- Negative: match fields matching several rows, or not declared unique, are refused and nothing is written.\n- Negative: a caller without the permission of the chosen arm is refused.\n- Two concurrent calls on one key behave as the design states, pinned on SQLite and PostgreSQL.\n- The refusal of `.upsert(` from #43406 is lifted in the same release, and the skill, the docs and the lint texts teach the new form.\n\nSize: L, 2 to 3 PRs (an estimate; the nearest precedent, PR #41663, was +1469 −393 in 29 files). Security review: required.\n\nRelated: #43406, #41614, #8057, #38630."
+}

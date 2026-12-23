@@ -1,0 +1,36 @@
+{
+  "number": 43621,
+  "kind": "issue",
+  "title": "A page chart bound to an object and grouped by a lookup shows stored ids: formula titles are never read, and above about 600 groups the name read is refused (431)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T01:11:28Z",
+  "updated_at": "2026-12-23T06:36:13Z",
+  "closed_at": "2026-12-23T06:33:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43621",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmNrBweuEfmChrD5xQs\n\nFiling gate: ① product defect, reproduced · Source: fleet · found by the card thread of #43461 (PR #43603), not fixed there\n\n## What a person sees\n\nA chart placed on a page and bound to an object (`object-chart` with `objectName` and `aggregate`), grouped by a lookup, shows stored record ids where the names should be. There are two cases:\n\n1. **The related object's title is a formula.** On a real app-crm server, `crm_activity` counted by `contact` draws bars named `5bZHHveIh3GR5r8S`, `h2LMaCgA1oQSeZxs` and `tZjjxZZyv5WwB-y4`. The contacts are Ada Lovelace, Linus Torvalds and Grace Hopper.\n2. **The chart has many groups, whatever the title is.** The names are read in one request that lists every id in the address. A request of that shape sent straight to the server is answered for 600 ids of 16 characters and refused with HTTP 431 for 700. The chart itself sent such a request for 2,003 groups and got the 431. The code then keeps the ids; that last step is read from the code.\n\n## Where\n\n`resolveGroupByLabels` in `ui/packages/plugin-charts/src/ObjectChart.tsx`.\n\n- It reads the name from the lookup field's `displayField`, then `name`, `label`, `title`, then the id. It never asks for the related object's `nameField` or for the title by the spec's rule.\n- It sends `$filter: { id: { $in: ids } }` with every id at once, and its `catch` returns the rows unlabelled.\n\nCharts bound to a dataset do not use this path. The server labels those, and PR #43603 fixes them.\n\n## Fix idea\n\nTake the title field by the spec's rule (ADR-0079), as `displayFieldOf` in `ui/packages/plugin-dashboard/src/filterOptionQuery.ts` does after PR #43603, with the field's own `displayField` still first. Read the names in chunks. The rows already come from `POST /api/v1/analytics/query`, so labels made by the server are the other way.\n\nreach: public door, the console. Case 1 was drawn in a browser on app-crm; the page with the chart was added locally for the run.\nBusiness reason: whoever reads such a chart cannot tell which bar is which contact or customer.\nIf-never-done: customer-visible — a chart on a page shows record ids where people expect names.\nSuggested grade: priority:p2 for case 1, as #43461; area:ux, Bug, size S. Fits zone ost-UX4.\nReader: zone ost-UX4 dispatches it after PR #43603 lands.\nDedupe: searched resolveGroupByLabels, ObjectChart lookup, object-chart lookup id, 431 filter, ObjectChart nameField, open and closed. The one match is #43461, whose fix is in other files and which PR #43603 closes.\n\nStamped 2026-12-23T01:07Z."
+}

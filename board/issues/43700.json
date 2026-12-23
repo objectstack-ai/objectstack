@@ -1,0 +1,37 @@
+{
+  "number": 43700,
+  "kind": "pull_request",
+  "title": "fix(platform-objects): Set Active is no longer offered on the organization that is already active",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T03:38:41Z",
+  "updated_at": "2026-12-23T06:46:50Z",
+  "closed_at": "2026-12-23T06:46:48Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T06:46:48Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43700",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9QEM4GY6RFLKqfhZwo9MYSD)_\nFixes #41502\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员打开自己正在使用的组织时，头部不再出现「设为当前」按钮；打开别的组织时它照常在。\n- 为什么做：这个按钮在当前组织上点了没有任何反应，是个死按钮。\n- 出错会怎样：最坏是某个组织页上少一个或多一个按钮，切换组织还可以用左下角的菜单；可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\n`set_active_organization` on `sys_organization` declared no visibility rule, so the record page of the active organization offered it, where the call changes nothing. It now declares one: the record's id differs from `current_user.organizationId`, which the console has bound since #42330. The rule belongs to the action (location `record`), so a list row that offers it follows the same rule. The `multiOrgEnabled` gate is still ANDed after it, and with no active organization (`null`) every organization is offered the button.\n\nHiding it freed one of the three inline header slots, and the red **Leave Organization** button moved into it. The object's own comment says that action belongs in the `⋯` menu, which its `order` alone no longer guaranteed. It is now declared for that menu with `component: 'action:menu'`, as `delete_my_account` is, so it stays where it was.\n\n`org-change-slug-bound-action.dogfood.test.ts` used Set Active as its example of an action gated by `multiOrgEnabled` alone. That is no longer true, so it now checks the shared term only.\n\n## Tests\n\nAt head `65a26b92`:\n\n- `packages/platform-objects`, `platform-objects.test.ts` and all of `src/identity`: 61 files, 1043 passed; 1060 passed again after merging `origin/main` into `b1054f90`. Type check passes.\n- Dogfood, `org-record-admin-reach` and `org-change-slug-bound-action`: 15 passed. The first now judges every action for an owner, an admin and a member on both the active and another organization.\n- Ablation: without the new `visible`, 3 tests fail (two verdicts and the pinned predicate); without `component: 'action:menu'`, 1 fails; both restored, 189 of 189 pass.\n- Derived gate list, 72 commands: 67 exit 0. `check-empty-changeset --correction-only` exits 1 because this PR corrects no earlier changeset; the plain form exits 0.\n- NOT MEASURED: `check:query-options-erasure`, `check:changeset-gate-self-tests` and `check-adr-0087-registration --self-test`, reason: each ran past 400 s in this container; left to CI. NOT MEASURED: `check:dual-build-cjs-loads`, reason: it needs a full workspace build; left to CI.\n\nLive check, showcase app with isolated organizations: on another organization, Set Active switches to it and the button then disappears without a reload.\n\n## Screenshots\n\nLight theme, two organizations, Default Organization active. In the project folder `/mnt/project-files/card-41502/shots/`:\n\n- 1280 px, active organization: `active-org-en-before.png`, `active-org-en-after.png`, `active-org-zh-CN-before.png`, `active-org-zh-CN-after.png`. Set Active is gone.\n- 1280 px, another organization: `other-org-en-after.png`, `other-org-zh-CN-after.png`. Set Active is there.\n- 1280 px, active organization, `⋯` open: `active-org-menu-desktop-en-after.png`. Leave Organization is in the menu.\n- 390 px: `active-org-phone-en-after.png`, `active-org-phone-zh-CN-after.png`, `other-org-phone-en-after.png`, `other-org-phone-zh-CN-after.png`, and `active-org-menu-phone-en-after.png` with the `⋯` open.\n\nQuality line: all six points hold for what this diff draws, which is one button fewer. No new text or style.\n\n## Acceptance notes\n\n- The no-active-organization case is pinned by a unit test only: the console sends such a person to the organization picker, so the record page cannot be opened in that state.\n- On a 390 px screen the freed slot goes to Rename Organization, whose English label is cut to \"Rename Organiz…\". That button already existed; the cut comes from the phone action bar's width.\n\n## Verification\n\nRead first: `packages/platform-objects/src/identity/sys-organization.object.ts`, the `visible` on `set_active_organization` and the `component` on `leave_organization`.\n\nTwo-minute check: `pnpm --filter @objectstack/platform-objects exec vitest run src/identity/action-state-visibility.test.ts src/identity/sys-organization-invite-action.test.ts`. Expect both files to pass.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmSG4DYk1ZkM6fnmj4b -->"
+}

@@ -1,0 +1,33 @@
+{
+  "number": 43757,
+  "kind": "pull_request",
+  "title": "docs(adr): ADR-0168 notes the organization administrator in the unreadable-position rule",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T05:46:25Z",
+  "updated_at": "2026-12-23T07:34:38Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43757",
+  "body": "Clause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- **用户能看到什么变化**：用户无感，这次只补设计文档。写进去的规则已经上线：客户对某个岗位的调整读不出来时，组织管理员和委派管理员都不能分配或移除这个岗位，系统会说明是哪条调整。\n- **为什么做**：替后面的开发者解决一处文档没写全的地方，原文只写了委派管理员。\n- **出错会怎样**：文字写错会误导后续开发，不影响运行中的系统，可以直接撤回。\n- **要你做什么**：现在不用做；契约复审通过后，再请你批准。\n\n## What changes\n\nOne file, `docs/adr/0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md`, 6 lines added, none changed or removed:\n\n1. **Under D4.7:** one dated note says whose assignment writes the delegated-administration gate refuses while the adjustment of a position (`position_extension`) cannot be read, with which answer, and who is not affected.\n2. **In the header block:** the matching `Amended 2026-12-23` line.\n\nNo decision changes, and no existing sentence is reworded.\n\n## Why\n\nWork assigned directly; there is no linked issue. The D4.7 row speaks of a delegate. #43504 (`6e512c9f3b`) states the rule for an organization administrator too, and its contract review asked for this note as a follow-up (nit N2 of the review record).\n\n## Tests\n\nNone: no code changes.\n\n## Verification\n\n- Each clause was read against `main` at `6e512c9f`, in `packages/plugins/plugin-security/src/delegated-admin-gate.ts`: `authorize`, `organizationAdminFailure`, `positionBoundaryFailure`, `setsCarriedByPosition`, `setsBoundToPosition`, `assertAssignmentWrite`, `assertSelfDelegation` and `describeDelegableScope`. The status and the code are in `packages/core/src/security/authz-store-unavailable.ts`.\n- `dispatch-gates.mjs --commands` derived 20 commands. All 20 ran on `63b9c78f0d` and exit 0.\n- Two-minute check: `git diff --numstat origin/main...HEAD` shows 6 added and 0 deleted lines in one file.\n\n## Acceptance notes\n\n- Read first: the \"Refused\" bullet of the new note under D4.7. It also names a holder who passes the position on as a delegation of duty, because that write asks the same function which sets the position distributes.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (No code.)\n- [x] 2. Every name I added uses the casing for its kind. (None added.)\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; the full lint is left to CI.)\n- [x] 4. One order, one branch off an up-to-date `main`, one pull request.\n- [x] 5. Nothing publishes, so there is no changeset; both declaration lines are filled in.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to generated docs, changelogs or release notes.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcTuFEoMrmVbsHAUSXj\n"
+}

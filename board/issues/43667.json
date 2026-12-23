@@ -1,0 +1,36 @@
+{
+  "number": 43667,
+  "kind": "pull_request",
+  "title": "docs(self-hosting): the browser-print fallback also covers a print browser that went away",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-bob"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T02:29:57Z",
+  "updated_at": "2026-12-23T04:41:32Z",
+  "closed_at": "2026-12-23T04:41:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T04:41:30Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43667",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bob\"} -->\n_Requested by **bob** · [project thread](https://claude.ai/code/project/chan_013Ae3mTPsPLvKnjVpJF7Hgc?thread=cmsg_013Ae3mTPsPLvKnjVpJF7Hgc7oowr16786brL298fAEiTo)_\n\nFixes #43652\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：自部署文档的「打印」一节写明，打印用的浏览器中途断开（重启、换镜像、崩溃）时，打印按钮同样退回浏览器自带打印，浏览器恢复后下一次打印即恢复，无需重启；产品行为不变。\n- 为什么做：打印浏览器断开后改为返回“暂不可用”的修复已合入，文档仍只写了“没配置或启动时没应答”两种情形，属于打印功能的收尾补文。\n- 出错会怎样：只改一段文档，读者最多读到不准确的一句话，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n`content/docs/deployment/self-hosting.mdx`, section \"Printing\", the paragraph \"Without an engine the app still prints, from the browser.\":\n\n- the fallback condition now also names a print browser that answered before and has gone away since (a restart, an image update, a crash);\n- one added sentence: a browser that did not answer is tried again on the next print, so the PDF comes back, with no restart, once the browser answers again.\n\nNo other edits.\n\n## Why\n\nThe paragraph predates the change that makes a render whose browser cannot be opened answer `SERVICE_UNAVAILABLE` / 503. On `main` (38a93276cfe), `packages/services/service-print/src/print-service.ts`:\n\n- the render's catch reads the driver's `PrintEngineUnreachableError` by type, records it as the engine's last probe (`recordUnreachable`) and answers 503 with the `status()` reason;\n- step 2 re-probes an engine whose last probe failed (`lastProbe.ok === false`, every other service composed) after the record check, so the next print brings the engine back to `ready` with no restart. The same re-probe covers a browser that did not answer at startup, which is why the added sentence says \"did not answer\" and covers both cases.\n\n`chromium-driver.ts` (section \"A browser that cannot be opened is an unavailable engine, not a failed print\") names the cases: the remote endpoint refuses or drops the connection, the local executable cannot be launched, or the open's own handshake runs out of time. The console falls back on that 503 as the linked page's table already says (\"the engine does not answer\").\n\n## Tests\n\nDocs only: no code, no changeset (`skip-changeset`: nothing under any package's `files[]` changes).\n\n## Acceptance notes\n\n- The card also asked to check `content/docs/ui/print-pages.mdx` (\"When nothing can print to a file\"). Its 503 row reads \"no engine is configured or the engine does not answer\", which already covers a browser that went away, so it is left as is (it was also outside this dispatch's file surface).\n\n## Verification\n\nRead the \"Printing\" section of `content/docs/deployment/self-hosting.mdx`: the \"Without an engine\" paragraph names the went-away case and the retry on the next print.\n\n<details><summary>Local docs gates at 5e9a4a5d9b7 (46 derived families, all exit 0)</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 46 families for this diff; all 46 ran locally on head `5e9a4a5d9b7`, each exit 0, after building the `@objectstack/lint` and client closures that four of them read. Reconciliation: `dispatch-gates --ran: 46 derived famil(ies) accounted for — 46 run, 0 NOT-MEASURED (a DERIVED zero — all 46 recorded an exit code and none of them is 3 or 99).` Among them: `check:doc-authoring`, `check:doc-anchors`, `check:doc-route-spelling --advisory`, `check:docs-transcript-drift`, `@objectstack/spec check:docs` (262 generated files in sync), `check:nul-bytes`. Repo-wide scans and the type-check lanes are CI's.\n\n</details>\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (n/a, docs only)\n- [x] 2. Every name I added uses the casing for its kind. (n/a)\n- [x] 3. No formatter ran; `pnpm lint` passes. (CI runs it)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset. (publishes nothing)\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (n/a)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_012dn2AdUkNYaBQYasLKz9sV)_\n"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 43742,
+  "kind": "issue",
+  "title": "Rolling back a view, form, datasource, seed, translation, position or external catalog can write another package's version",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T05:00:15Z",
+  "updated_at": "2026-12-23T06:07:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43742",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufziLYkVwCzpZRqea9LM\n\nFiling gate: ① (named landing: `packages/spec/src/api/package-slotted-meta-types.ts`, the list `PACKAGE_ADDRESSED_HISTORY_META_TYPES` that PR #43178 adds; reach: the rollback door, which Studio's History tab calls) · Source: fleet (os-dev of #43568)\nGrade (proposed): area:package · Bug · a workspace where two packages hold one item name, for example after a package is duplicated · a rollback writes the other package's content live → priority:p2, the grade of #42948 and #43568\nBlocked-by: #43568\nRelated: #42948, #43568, #43378\nIf-never-done: wrong-data — an administrator restores an old version of one package's view and gets the other package's\n\n## Problem\n\nA version of these seven types records no package: `view`, `form`, `datasource`, `seed`, `translation`, `position`, `external_catalog`. Two packages can each store an item of one name. A rollback can then write one package's version over the other package's item.\n\nMeasured on the head of PR #43178, two packages saving one name through the save door:\n\n- all seven: two stored rows, versions with no package, and a rollback that names no package answers success;\n- `translation`, `position` and `external_catalog`: rolling package A's item back to a version of package B's deleted item wrote B's content into A. The other four were not taken this far.\n\nNot affected: `action`, `agent`, `ai_context`, `connector`, `dataset`, `email_template`, `flow`, `knowledge_source`, `mapping`, `permission`, `skill`, `tool`, `webhook`, the seven types of PR #43178, and `doc` once #43568 lands. `object` and `capability` cannot be held twice.\n\n## Expected\n\nAs for the types above: a rollback can write only the package's own versions, and one that names no package is refused where two packages hold the name.\n\n## Fix direction\n\nCheck for each type the three conditions written above the list, then add it. A type that fails one says which, and stays out until that is fixed. It is a narrowing with an ADR-0087 entry, on the pattern of #43568.\n\n## Acceptance\n\n- For each type added, the test of #43568 runs with it: before, the wrong content is written; after, 404 or 409 and nothing is written.\n- With one holder, a rollback works as today, older versions included.\n\n**Dedupe words:** rollback per package view form datasource, rollback writes other package version, PACKAGE_ADDRESSED_HISTORY_META_TYPES remaining types\n"
+}

@@ -1,0 +1,33 @@
+{
+  "number": 43693,
+  "kind": "issue",
+  "title": "The per-object /batch and /updateMany drop a row's expectedVersion and overwrite the record, answering success",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T03:30:46Z",
+  "updated_at": "2026-12-23T05:38:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43693",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ① reproduced · named landing: `packages/spec/src/api/batch.zod.ts` (`BatchRecordSchema`, `UpdateManyRecordSchema`), and `batchData` / `updateManyData`, which never read the key · Source: fleet (thread of #43088, measured on main `22f39155`)\nSuggested-grade: priority:p2 · Area: as triage sees fit · Type: Bug\nIf-never-done: customer-visible — a caller who sends the version token on these two routes believes the write is protected, and another person's edit is replaced without a word.\nRelated: #42729 (added the check to the cross-object batch), #43088\n\n## What happens\nMeasured through the real REST route with ObjectQL and SQLite, on a row whose token was stale:\n\n| Request | Answer |\n|:--|:--|\n| `POST /api/v1/batch`, `update` with a stale `expectedVersion` | 409 `CONCURRENT_UPDATE` with `failedOperation`; the row is unchanged |\n| `POST /api/v1/data/{object}/batch`, `operation: 'update'`, a stale `expectedVersion` beside `id` and `data` | 200, `success: true`; the row is overwritten and the answer does not mention the token |\n| `POST /api/v1/data/{object}/updateMany`, the same row | 200; the row is overwritten |\n\nThe two record schemas have no such key and strip unknown ones.\n\n## Expected\nThe token is never dropped silently. Either the route checks it for each row, as the cross-object batch does, or it refuses it with a 400 that names the key.\n\n## Done when\n- One of the two answers is chosen, and tests hold it on both routes with a stale and a current token.\n- The last sentence of rule 4 in `skills/objectstack-api/SKILL.md` (#43088) is corrected with it.\n\nDedupe: searched `updateMany expectedVersion` and `BatchRecordSchema expectedVersion` (open and closed)."
+}

@@ -1,0 +1,39 @@
+{
+  "number": 43671,
+  "kind": "pull_request",
+  "title": "fix(service-settings)!: a recorded default currency refuses every change while its record stands",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T02:38:50Z",
+  "updated_at": "2026-12-23T07:21:06Z",
+  "closed_at": "2026-12-23T07:21:04Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T07:21:04Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43671",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #42881\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no skill or docs page teaches when the home currency can change; the settings page and the refusal state it\nRuling-ref: 7957706910 on this card, 2026-12-22T13:59:29Z, 「记录过币种就永远不许改」; amended by 7968256517\nChangeset-correction: .changeset/41036-home-currency-boot-refusal.md — it said a new home currency saved in Settings drops the record; this change refuses that save, so the sentence would be published false\n\n## 维护者速读\n- 用户能看到什么变化：卸载了用本位币的应用但留下数据后，设置页的默认币种会写明真实的锁定原因，保存别的币种会被拒绝；以前页面写着被环境变量锁定，接口却能改成功。\n- 为什么做：已经换算好的金额不能被换上错误的币种。\n- 出错会怎样：管理员改不了默认币种；这次改动不动任何已存数据，可以直接撤回。\n- 要你做什么：这是收紧保存规则，需要 os-zhuang 批准。\n\n## What changes\n\n**BREAKING:** while the database holds a record of an organization's home currency, a change or a clear of `localization.currency` is refused with `400 SETTINGS_VALIDATION`, whether or not anything registered still uses the currency. Before, such a save was accepted and dropped the record.\n\n- **Save.** The write predicate also reads the record. The new refusal carries `constraint: { lockedBy: 'recorded' }`. While something uses the currency the refusal is `in_use`, as before. Saving the value in force again still passes.\n- **Page.** The live-status banner states the same reason, in the 11 settings languages. The Console already draws its lock chip from that banner, so the row no longer shows \"Locked by env\". Only a comment and a test change under `ui/`.\n- **Way out.** The in-use banner said an object's amount stops holding the lock once the app no longer declares it. With a record that is not enough, so it now says to uninstall the app together with its data.\n- **ADR-0144 D4** gets a note for the wider lock condition, with an amendment clause on the status line and a dated line beside the Consequences bullet it qualifies.\n- The two automatic ends of a record stay as confirmed.\n\nADR-0087: not required; the reason is in the changeset.\n\n## Tests\n\nThe later commit `829c3c10` changes only the ADR; its seven ADR and text gates pass. The rest was read at `a2f84ac6` unless said otherwise.\n\n- `@objectstack/service-settings`: 92 files, 1776 tests passed; `typecheck` passed.\n- Console, the two currency-lock test files: 18 passed.\n- New cases: data kept after an uninstall, before and after a restart; an object that stops declaring its home amount; a change and a clear with only a record left; the same value saved again; another organization's record; a record that cannot be read. The old test that pinned the accepted save now pins the refusal. Both automatic ends keep their tests.\n- **Running server, SQLite.** The showcase app recorded USD. Its exchange rates were deleted and the CRM app, which declares no home amount, was started on the same database. The page read `USD`, locked, with the new reason. Saving `EUR` and clearing were refused with that reason, in English and in Chinese. Saving `USD` answered 200.\n\nLocal gates: the derived list ran, except these.\n\n- NOT MEASURED: `check:query-options-erasure`, `check:changeset-gate-self-tests`, `ui` `vitest run scripts/`, reason: over the local time limit.\n- NOT MEASURED: `check:type-check-debt`, reason: not run locally.\n- NOT MEASURED: `check:dual-build-cjs-loads` and the `check-plugin-teardown-shape` self-test, reason: they need a full build and a deeper clone.\n- `check-empty-changeset` was red before this body existed. It reads the `Changeset-correction` line above.\n\n## Screenshots\n\nTaken on the running server above, light theme, with only the record left: 1440 px in Chinese and English, 390 px in Chinese. The text fits at each width. They are handed to the reviewer with this pull request.\n\n## Acceptance notes\n\n- **DELIBERATE CORRECTION** of `.changeset/41036-home-currency-boot-refusal.md`, the bullet \"The lift\".\n  - Before: \"A record is dropped when the change that ends its use is made with nothing using the currency: the organization's last exchange rate deleted, or a new home currency saved in Settings, which the lock allows only then.\"\n  - After: \"A record is dropped when the change that ends its use is made with nothing using the currency: the organization's last exchange rate deleted. Saving another currency in Settings does not drop it: while a record stands, that save is refused.\"\n- With only a record left, the row's chip still reads \"Locked while in use\", and the note under the field points at the banner for \"what uses this value\". The banner gives the real reason. Rewording the chip touches the Console locale packs, which other open claims hold.\n\n## Verification\n\nRead first: `localizationCurrencyWritePredicate` and `localizationCurrencyLiveStatus` in `packages/services/service-settings/src/localization-currency-lock.ts` (the narrowing), then the changed cases in `localization-currency-record.test.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/service-settings exec vitest run src/localization-currency-record.test.ts` passes.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHBBYD1RTgyL3YJUnPq\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHBBYD1RTgyL3YJUnPq -->"
+}

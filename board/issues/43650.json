@@ -1,0 +1,36 @@
+{
+  "number": 43650,
+  "kind": "issue",
+  "title": "Organizations: an invitation's expiry day is written differently in the list and on the accept page",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T02:04:50Z",
+  "updated_at": "2026-12-23T06:43:35Z",
+  "closed_at": "2026-12-23T06:41:43Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43650",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt\n\nFiling gate: ① product defect (one date written in two ways) · Source: fleet · L1's note on PR #43563 (7975662816)\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui · Type: Bug · size XS\nIf-never-done: customer-visible, cosmetic — an invited person reads the expiry day of one invitation as `2026/12/29` in their list of organizations and as `2026年12月29日` on the page that accepts it.\nWho benefits: people who are invited to an organization.\nReader: the zone that takes `area:ux` for organizations and access (ost-UX3); it fits the weekly sweep #39768. First step: `ui/packages/app-shell/src/console/organizations/OrganizationsPage.tsx`, the pending invitations (line 339 on main).\nDedupe: searched `OrganizationsPage expires date` (is:issue, open): no hit. #43356 covers the time zone of these pages, not how the day is written.\n\n## What happens\n`reach:` read in the code, not looked at in the console. The pending invitations on the Organizations page write the expiry day with `toLocaleDateString(displayLocale)`. PR #43563 moves the accept-invitation page to the shared `formatDate`, so after it merges the same day is written differently on the two pages.\n\n## Done when\n- Both pages write the expiry day of one invitation the same way, with the year.\n- The day stays the browser's on both pages, as #43356 decided for pages that open before a workspace is known. If the Organizations page does know a workspace zone, say so on the card before changing it."
+}

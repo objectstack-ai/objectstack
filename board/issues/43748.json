@@ -1,0 +1,34 @@
+{
+  "number": 43748,
+  "kind": "issue",
+  "title": "CI on main: while one push run is going, let only the newest waiting one start",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "pm:dispatched",
+    "priority:p1",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T05:30:18Z",
+  "updated_at": "2026-12-23T06:58:05Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43748",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nIf-never-done: `nothing — kept: maintainer-directed — 「取消 main 的重复检查，草稿不跑核心和界面测试。 这个在处理吗」`\n\nFiling gate: ③ the maintainer asked for this change on 2026-12-23: 「取消 main 的重复检查，草稿不跑核心和界面测试。 这个在处理吗」 · Source: maintainer, on this seat's analysis of the same day\n\n## 维护者速读\n- 是什么：main 的检查改成「合并着跑」。一次在跑时，后面的先等，跑完只跑最新的那一次，它已经包含前面的改动。\n- 为什么：队列每合入约 2 个 PR，main 就完整跑一次，每次约 50 个任务、400 多分钟机器时间，占了约三成机器。\n- 代价：main 变红时要排查的 PR 更多，最多约 25 个；最晚约 75 分钟后才发现（都是估计值）。\n- 要你做什么：改的是工作流文件，合并时批准。\n\n## What happens\n\n`concurrency` in `ci.yml` and `lint.yml` groups a push by its commit, so every push to `main` runs in full. Measured on 2026-12-23:\n\n- 03:00Z to 03:30Z: pushes used 32 % of all machine minutes. One push run of `CI` costs 414 minutes, against 118 for a group of the merge queue.\n- 04:11Z: 15 push runs of `CI` were open at once, because pull requests merge faster than a run ends.\n- 05:00Z: a job on `main` waited 8.4 minutes for a machine at the median, a job of the merge queue 6.2. Most writes of the relay died of the same wait.\n\n## Wanted\n\nOne push run of `CI` on `main` at a time. When it ends, the newest waiting push starts and the older waiting ones are dropped. ⛔ Never cancel a run that has started. The same for `Lint & Type Check`.\n\nGitHub does this with one shared group and `cancel-in-progress: false`: it keeps one running and one waiting run.\n\n## What it breaks, and must be changed with it\n\n1. **The gate.** `scripts/ci/scheduled-full-run.mjs --check-concurrency` refuses two pushes in one group, on purpose (#25373): a dropped run would leave its merge untested. Item 2 is the answer to that reason, so both change together.\n2. **What `Test Core` tests.** It tests the packages changed since `github.event.before`. It must compare with the last commit whose push run finished, or the dropped merges are never tested. When that commit cannot be read, run everything.\n3. **The red card.** `scripts/ci/main-push-red.mjs` names one push in each row. It must name the range since the last finished run, and its pull requests.\n4. **The borrowed verdict.** `queue-verdict` must cover every merge of that range, not only those of the last push.\n5. **The release check.** `full-battery` in `release.yml` reads the newest finished run at or before the version commit, and a cancelled run has no verdict. Confirm that a dropped run does not hold a release back or let one through.\n\n## Done when\n\n- With three pushes in a row, the second is dropped, the third runs, and `Test Core` in it tests the packages of the second too. A test pins the choice of the base.\n- A red run names every pull request of its range on the card.\n- Over one working day, `main` has at most one `CI` push run going and one waiting, and its share of machine minutes is posted here beside the 32 % above.\n- #43502 says how this counts in its trial.\n\nGrade: `priority:p1`, set by this seat: the wait for machines holds up the merge queue and the writes of every seat today · `area:fleet` · `domain:devx` · Task · size M. Tier H (`.github/workflows/**`).\n\nRelated: #43502 (the trial that moved both suites to `main`), #43281 (drafts), #43325 (the relay).\n\nDedupe: searched titles of open and closed issues on 2026-12-23 for `push run main newest waiting concurrency`, `coalesce push runs main` and `concurrency main push superseded run`. None found.\n\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1M9bC5mwm4bBZ9iiM -->\n"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 43690,
+  "kind": "pull_request",
+  "title": "fix(console): unticking Modify All on a permission set in Setup takes back what the tick turned on",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T03:21:47Z",
+  "updated_at": "2026-12-23T06:26:37Z",
+  "closed_at": "2026-12-23T06:26:35Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T06:26:35Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43690",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nPart of #43643\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：管理员在「设置 → 权限集」里误勾「修改全部」再取消，这一行会回到勾选前的样子，页面也不再提示有未保存的修改；以前「查看全部」和「删除」会留在勾上的状态，记录范围也变成「全部」。\n- 为什么做：管理员改正一次手误，保存后反而多给了权限，而且没有任何提示。\n- 出错会怎样：只影响管理员编辑权限集时的勾选联动，保存前都能看到，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n`withObjectFlag` in Setup's permission set model now remembers what a Modify All tick changed on the row (View All, Read, Delete and Modify All itself, each with its earlier value, a left-out key included) and puts it back when Modify All goes off. The memory sits on the row under a symbol key, as the dropped record depths already do, so the saved body and the unsaved mark never see it.\n\n- It goes back whichever box turns Modify All off: its own, View All or Delete.\n- A box that was on before the tick stays on. So does a box the administrator ticks in between, together with the Read it needs.\n- A Modify All that was already saved unticks alone, as before: the page does not know what the row had earlier.\n\nThe part left on the card: Studio's permission matrix (`PermissionMatrixEditor.tsx`) has its own rules for the same box. Read in source, unticking there leaves Edit on and does not bring the record depths back. That file is held by #43280, so it follows in a second PR.\n\n## Tests\n\nRead at `96b02ef7`.\n\n- `packages/app-shell/src/views/setup/permission-sets`: the folder's 10 files ran with 208 of 209 passing. The one failure was an older assertion that expected `modifyAllRecords: false` where the row now gets its left-out key back. It now compares with the starting row, and `permissionSetsModel.test.ts` passes 21 of 21.\n- The pinned \"View All stays on\" case is changed, as the card's ruling asks.\n- `type-check` of `@object-ui/app-shell` passed before that one assertion was edited; CI reads the final head. eslint on both files: 0 errors.\n- Reverse check: with the model put back to `main`, 9 of the 21 fail.\n- **Running app** (showcase on SQLite, Console dev server), a set with Read and \"own records\" on Account, Modify All ticked and unticked:\n\n| | View All | Delete | Record scope | Save bar |\n|:--|:--|:--|:--|:--|\n| Start | off | off | own | none |\n| Unticked, before this change | on | on | all | unsaved changes |\n| Unticked, after this change | off | off | own | none |\n\nLocal gates that ran and passed: `check-adr-0087-registration`, `check-changeset-no-major`, `check-empty-changeset`, `check-closing-keyword-parity`, `check-sdui-manifest`, `check:nul-bytes`, `check:adr-anchors`, `check:closed-ceremony-text`, `check:gitlink-declared`, `check:watch-hint-literal`, `check:skill-identifier-liveness`, `check:published-files`, `check:type-check-coverage`, `check:undeclared-dep-imports`, `check:test-source-alias`, `check:cross-package-test-inputs`, `check:engine-double-contract`.\n\n- NOT MEASURED: `check:changeset-gate-self-tests`, reason: over the local time limit. The rest of the derived list was not run here and is left to CI.\n\n## Screenshots\n\nLight theme, Chinese, from the running app above. Files are in the seat's project folder, `card-43643/`, handed to the reviewer.\n\n- `after-1440-1-start.png`, `after-1440-2-ticked.png`, `after-1440-3-unticked.png`: 1440 px, the three states with this change.\n- `before-1440-3-unticked.png`: 1440 px, the same untick on `main`.\n- `after-390-1-start.png`, `after-390-2-ticked.png`, `after-390-3-unticked.png`: 390 px, the same three states. The table scrolls sideways there, as it did.\n\nQuality line: no block, text, colour or layout changes, only which boxes are on.\n① The table is in its bordered block. ② The boxes sit on the row they act on, Save and Discard in the bar. ③ A table, two rows. ④ The set's source is a badge. ⑤ The width is filled; the space below is a short list's. ⑥ One page title; no type size or colour is touched.\n\n## Acceptance notes\n\n- Unticking Read while Modify All is on writes `allowDelete: false` beside Modify All, which the schema refuses. It was so before and is unchanged here; the seat files it as its own card.\n\n## Verification\n\nRead first: `withObjectFlag` and the block under `FLAGS_BEFORE_MODIFY_ALL` in `permissionSetsModel.ts`. The riskiest part is `keepAsOwnGrant`, which decides what counts as the administrator's own grant.\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/app-shell/src/views/setup/permission-sets/permissionSetsModel.test.ts` passes. By hand: Setup, Permission Sets, a set of your own with \"own records\" and no Delete; tick and untick Modify All. The row equals the start and no save bar shows.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHBoY9frTXmwEWA627s\n"
+}

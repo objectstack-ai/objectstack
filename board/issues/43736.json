@@ -1,0 +1,32 @@
+{
+  "number": 43736,
+  "kind": "issue",
+  "title": "A page opened in a dialog from a record draws its header into the record's bar behind the dialog",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T04:55:34Z",
+  "updated_at": "2026-12-23T05:53:17Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43736",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `ui/packages/components/src/renderers/layout/containers.tsx` (`drawsInBar`: a page header under a record context draws into the host's bar) and `ui/packages/app-shell/src/views/RecordDetailView.tsx` (`modalElement` is rendered inside that bar's scope); reach: measured by hand in the running console) · Source: fleet (found in a front-end walk-through; the maintainer ordered in the seat's direct chat on 2026-12-22 that the findings worth reporting be filed after a second reading: 「看哪些值得报的都报」)\nGrade (proposed): area:ux · Bug → priority:p3\nIf-never-done: customer-visible: a doubled header behind every such dialog\nRelated: #43601 (the same kind of action opening another package's page; another cause).\n\n_Measured in the browser on 2026-12-22, local build of `main` 69ac64eb76, Chinese interface. The code was read on `origin/main` 4a648c1271._\n\n## What happens\n\n- A record page with an action that opens a page in a dialog; that page has a page header.\n- While the dialog is open, the record's top bar shows two titles, two status tags and two Edit buttons, squeezed together. Closing the dialog restores it. Measured twice.\n\n## Expected\n\nThe page's header is drawn inside the dialog and the record's bar does not change.\n\n## Fix direction\n\nClose the bar's context around the dialog, so that the header finds no bar to draw into. The record drawer has a bar of its own and must keep it. Setting `recordChrome: false` on the page's header avoids it today.\n\n## Re-check\n\nOpen the dialog from a record page and from a record drawer: one title in the bar before, during and after.\n\nSize: S.\nBusiness reason: the page behind looks broken while a user reads instructions or fills in a page.\nReader: the seat that takes area:ux cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `modal page header drawn in record top bar`: 25 hits, first five titles read, none covers this.\n\n**Dedupe words:** modal page header portal record bar, two titles dialog page action, RecordHeaderBarContext modal"
+}

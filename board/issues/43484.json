@@ -2,8 +2,8 @@
   "number": 43484,
   "kind": "issue",
   "title": "Queue flake: two dogfood files leave a slow step on the default limit (upgrade-18x-harness, wall-declared-webhook-deployment-wide)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:build",
     "domain:server",
-    "pm:dispatched",
     "priority:p1",
     "tooling"
   ],
@@ -23,9 +22,13 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-22T21:44:24Z",
-  "updated_at": "2026-12-23T00:01:44Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T03:02:19Z",
+  "closed_at": "2026-12-23T03:00:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 3,
   "locked": false,

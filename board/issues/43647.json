@@ -1,0 +1,32 @@
+{
+  "number": 43647,
+  "kind": "issue",
+  "title": "A flow variable named in Chinese or with a space saves and publishes, but no text slot can read it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:spec",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T02:01:44Z",
+  "updated_at": "2026-12-23T02:18:31Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43647",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `packages/spec/src/automation/flow.zod.ts#FlowVariableSchema` (`flowBoundVariableNameSchema` refuses only a leading `$`) against `packages/formula/src/template-engine.ts` (a `{{ }}` hole takes only a plain field path); reach: measured by hand in the running console) · Source: fleet (found in a walk-through; the maintainer chose it for filing in the seat's direct chat on 2026-12-22)\nGrade (proposed): area:workflow · Bug → priority:p2\nIf-never-done: customer-visible — the flow cannot use the variable its author declared\n\n_Measured in the browser on 2026-12-22, local build of `main` 95d9711108, Chinese interface. The cause was read on `origin/main` 38a93276cf._\n\n## What happens\n\n- Flow designer, Variables: a variable named `金额` or `a b` is accepted with no message.\n- Reading it as the schema's own description says (`{{ name }}`) fails. Measured on the template engine: `{{ ab }}` gives the value; `{{ a b }}` and `{{ 金额 }}` give `invalid template hole … holes are a field path with an optional formatter`.\n- That message arrives far from the variable and does not say that the name is the problem.\n\n## Expected\n\nA name that cannot be read is refused where it is declared, with the reason and an example. The same holds for a flow file under `os validate`.\n\n## Fix direction\n\nGive a declared variable's name the grammar the hole reads, and derive one from the other so that they cannot drift. The same function judges the other binding keys (output, iterator, index, screen field name): check each. This narrows what is accepted, so the changeset declares it. In the designer, say beside the field which characters are allowed.\n\n## Re-check\n\nDeclare `金额` and `a b`: both are refused at once in the designer and by `os validate`, naming the variable. `amount` works end to end.\n\nSize: S.\nBusiness reason: a Chinese-speaking author names variables in Chinese, and the flow then fails for a reason nothing names.\nReader: the seat that takes area:workflow cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `flow variable name space template hole`: 21 hits, first five titles read, none covers this.\n\n**Dedupe words:** flow variable name Chinese space, invalid template hole variable, flowBoundVariableNameSchema"
+}

@@ -1,0 +1,31 @@
+{
+  "number": 43797,
+  "kind": "pull_request",
+  "title": "fix(approvals): a late outcome of an approval does not change a record that a newer approval has closed",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T06:49:41Z",
+  "updated_at": "2026-12-23T07:00:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43797",
+  "body": "Part of GHSA-546h-76r4-xf4g.\n\n<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgELz6RfbiDAGrATJtW21vE6)_\n\nNo card: a small fix the seat ordered.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：一条记录先后走过两次审批时，前一次审批迟到的结果，不再改动后一次审批已经结束的记录。\n- 为什么做：审批交叠时的规则写在设计记录 ADR-0019，迟到的结果也照它做。\n- 出错会怎样：记录可能停在错误的状态或值上，需要人工改一次；可以直接撤回，不涉及数据迁移。\n- 要你做什么：无。\n\n## What changes\n\nA late outcome of an approval does not change a record that a newer approval has closed (ADR-0019, the Notes in R2 and at the end of R8). Nothing changes for a record with one approval.\n\nFirst read: `leftToOtherApprovals` in `approval-service.ts`, then its callers.\n\n## Tests\n\n- `approval-late-outcome.integration.test.ts` (new): the rule, on the real kernel, engine and automation service over a file SQLite.\n- `approval-overlapping-restore.integration.test.ts`: its seeded random orders cover late outcomes too.\n\n## Acceptance notes\n\n- Cost: a late outcome reads the record's requests once more.\n- `approvals.mdx`: one sentence.\n\n## Verification\n\n- Whole package `@objectstack/plugin-approvals`: 185 files, 3494 passed, 9 skipped (they need a PostgreSQL server).\n- `typecheck` and `eslint` on the changed files: green.\n- Gates from `dispatch-gates`: 85 commands ran here on this head, all pass. The self-tests of the gates and the changeset correction probe are left to CI.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CbQeiXvGK9Ykjnhn8J\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CbQeiXvGK9Ykjnhn8J -->\n"
+}

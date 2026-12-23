@@ -2,9 +2,9 @@
   "number": 43635,
   "kind": "pull_request",
   "title": "test(rest): pin a non-object pair draft on the three draft doors, and name the holders ADR-0048 counts",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -12,6 +12,7 @@
   },
   "labels": [
     "documentation",
+    "pm:awaiting-merge",
     "size/s",
     "skip-changeset",
     "tests"
@@ -22,11 +23,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-23T01:51:12Z",
-  "updated_at": "2026-12-23T01:56:51Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-12-23T05:42:10Z",
+  "closed_at": "2026-12-23T04:19:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T04:19:12Z",
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/43635",
   "body": "Fixes #43550\n\n## What changes\n\nTests and one ADR status line. No product code changes.\n\n- `packages/rest/src/meta-disabled-package-doors.test.ts`: eight cases, over the real `SchemaRegistry`, for a `view` and a `job` whose draft sits in the enabled customization pair (`<base>.custom`) of a disabled base. Each case asks the strict draft read, the draft preview and the layered read's draft layer, naming no package.\n\n| Arrangement | Every door |\n|---|---|\n| the disabled base is the name's only holder, the pair holds the only draft | no pending draft (`404 NO_DRAFT`, no item, `null`); served before the disable and after the re-enable |\n| an enabled package holds a draft too | `409 RESOURCE_CONFLICT` naming both |\n| two enabled packages also ship the name | the pair's draft |\n| the base holds only a draft of the name | the pair's draft |\n\n- `docs/adr/0048-cross-package-metadata-collision.md`, the 2026-12-22 entry of the status line: it now says the holders are the registry's (a package that ships the name or whose own published row of it the registry holds, not one that holds only a draft), which rule belongs to which type class, and when ADR-0150 hides a package-unbound draft. No decision changes.\n\nThe ADR text was written at the mandated tier on the seat side and applied unedited.\n\n## Why\n\nThe rule for a non-`object` pair draft was held only by reading: a change to `withheldByDisable`'s pair arm could have served that draft with no draft-door test turning red. Read as \"draft holders\", the ADR sentence also mispredicted the last row of the table.\n\n## Verification\n\n- `meta-disabled-package-doors.test.ts`: 110 passed on this head, with `main` at f96c4ae7 merged in and the dependencies rebuilt.\n- Removing the pair arm turns both \"only holder\" cases red. Changing \"every holder is disabled\" to \"any\" turns both \"two enabled packages\" cases red. Run before that merge; the source was restored and the file rerun green.\n- Before that merge, `@objectstack/rest` typecheck (test layer included) passed, and so did 53 of the 55 gates derived for the test file. The other two could not run here and are left to CI: `check:dual-build-cjs-loads` needs every package built, and `check-plugin-teardown-shape --self-test` needs full git history.\n- On this head: the seven gates the ADR path adds, `check:adr-anchors`, `check:doc-authoring`, `check:issue-citations` and eslint on the test file pass. The full `rest` suite was not run.\n\nClause-②: no\nMetadata-protocol: none\n\nNo changeset: nothing published changes.\n\n## Acceptance notes\n\n- `docs/adr/**` is a governed path, so this stays a draft for review and landing by its tier.\n- `job` stands beside `view` rather than `doc`: a `doc` two enabled packages ship answers `409` naming them before any draft is reached.\n- Possible follow-up, not changed here: ADR-0150's 2026-12-18 note says a package-less row is hidden \"while every package that holds the name is disabled\". Measured on the draft doors for `doc`, `action` and `position`, a package-unbound draft is hidden only when a disabled package ships the name, and is served where that package holds it only by its published row.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (Not touched.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran. eslint passes on the test file; the whole is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset. (Nothing publishes.)\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (Full suites are left to CI.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5Dmiggqeimc2pqwAeot\n"

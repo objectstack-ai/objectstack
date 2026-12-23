@@ -2,8 +2,8 @@
   "number": 43606,
   "kind": "issue",
   "title": "Flake: five more unit test files of app-shell miss their module mock when an earlier file in the worker loaded the module",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -23,11 +23,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-23T00:29:39Z",
-  "updated_at": "2026-12-23T01:29:36Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T06:20:19Z",
+  "closed_at": "2026-12-23T06:20:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43606",
   "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FAsZRwqo5Ma1szcTE\n\nFiling gate: ③ maintainer-directed 「每个测试失败都应该派  p1 任务吧？」 (his words as quoted on #43476) · Source: fleet (os-dev sweep on #43485, PR #43583)\nType: Task · area:build · Grade: p1 (a red test that is no defect of the pull request it stops)\nIf-never-done: nothing — kept: maintainer-directed, as above.\nDedupe: `provisionEnvironment`, `designModeHeaderPinsSave-36366`, `designModeMenuSave-36363`, `isolate mock`: #43485 only, whose surface is another directory.\nReader: the seat that takes the next area:build p1 card.\n\n## 维护者速读\n- 是什么：还有五个界面单元测试，结果取决于同一进程里先跑了哪个文件，会让无关的改动误红。\n- 影响：产品没有问题，只是白跑检查。\n- 要你做什么：无。\n\n## Reading\nEach file was run in one worker after a throwaway file that loads the modules it imports. Paths are under `ui/packages/app-shell/src/`.\n\n| File | Cases that fail |\n|:--|:--|\n| `console/organizations/__tests__/provisionEnvironment.test.ts` | 8 of 9 |\n| `layout/__tests__/designModeHeaderPinsSave-36366.test.ts` | 2 of 17 |\n| `layout/__tests__/designModeMenuSave-36363.test.ts` | 2 of 48 |\n| `layout/__tests__/designModeMenuCreate-36364.test.ts` | 1 of 25 |\n| `views/studio-design/newObjectJoinsAppMenu.report-39530.test.ts` | 1 of 12 |\n\nThe other 17 files of the `unit` project that mock a module, outside `views/metadata-admin/`, stay green.\n\n## Cause\nThe `unit` project runs `isolate: false`. A static import returns the copy an earlier file loaded, bound to the real module, and the mock is never asked.\n\n## Done when\n- Each file passes whatever ran before it, by the form of PR #43583: `vi.resetModules()`, the import after it at module scope, and a reset when the file ends.\n- Each is shown red before the fix with the throwaway file first. ⛔ No assertion is loosened, nothing is skipped.\n\nSize S."

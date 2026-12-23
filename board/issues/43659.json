@@ -1,0 +1,36 @@
+{
+  "number": 43659,
+  "kind": "pull_request",
+  "title": "fix(studio): refresh the menu and overview when a package is disabled or enabled",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T02:21:34Z",
+  "updated_at": "2026-12-23T04:38:12Z",
+  "closed_at": "2026-12-23T04:38:10Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T04:38:10Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43659",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBFfkK6RocCg6Lo3nMdHaG4f)_\n\nFixes #43593\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在 Studio 里停用软件包再启用，左侧菜单的数量和类型、「打开应用」和待发布数量会马上恢复，不用刷新整个页面。\n- 为什么做：以前启用之后这些会一直空着，看起来像停用把内容删掉了。内容其实一直都在。\n- 出错会怎样：只多了一次重新读取，不写任何数据；可以直接撤回。\n- 要您做什么：无。\n\n## What changes\n\n`StudioPackageMenu.tsx`: after a disable or an enable the menu sends the metadata-refresh pulse (`emitMetadataRefresh()`), after the `objectui:packages-changed` announcement it already made. One line of behaviour.\n\n## Why\n\nThe left menu's counts and types, the package's apps and the pending count are read again on that pulse only. While a package is disabled the server serves nothing of it. The drafts check that runs every 30 s, or on tab focus, sees its count change, sends the pulse, and everything is read again as empty. Enable sent no pulse, so it stayed empty. A quick disable and enable shows no bug, and a package with drafts recovers at the next 30 s check.\n\n## Verification\n\nIn the real app (showcase backend, console, Chromium), with a package holding an object, an app, a flow, an action and one draft:\n\n| | Before | After |\n|---|---|---|\n| 3 s after Enable (disabled for 34 s) | counts, action type, \"Open app\" and pending all missing | all four back |\n| Navigate away and back | still missing | all present |\n\n- `StudioPackageMenu-37139.test.tsx`, two new cases: 56 passed. With only the new line removed, those 2 fail and 54 pass.\n- `@object-ui/app-shell` type-check and eslint on the changed files: exit 0. The gates derived for these paths passed before `main` was merged in; `check:changeset-gate-self-tests` was run as its three parts.\n- Unsaved work: read in the code, not tested. The menu is drawn only on the overview page, which replaces the editors, and leaving an editor asks about unsaved edits first. Every publish already sends the same pulse.\n\nNot run: full suites, a browser run on a package without drafts. No screenshots: nothing is drawn differently, the same elements are filled sooner.\n\n## Acceptance notes\n\nDelete in the same menu also sends only `objectui:packages-changed`. Studio leaves the package afterwards and reads afresh for the next one, so this pull leaves it alone.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhuNRZRpXzNdc87inw\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw -->\n"
+}

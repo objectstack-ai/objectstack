@@ -2,7 +2,7 @@
   "number": 43498,
   "kind": "pull_request",
   "title": "docs(deployment): add the OS_PRINT_BROWSER_TOKEN row to the Printing table",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -21,11 +21,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T21:55:58Z",
-  "updated_at": "2026-12-23T00:20:09Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 3,
+  "updated_at": "2026-12-23T03:10:23Z",
+  "closed_at": "2026-12-23T03:10:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T03:10:20Z",
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/43498",
   "body": "Fixes #43240\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：自己部署、用远程浏览器打印的运维人员，在环境变量文档的「打印」表里能查到远程浏览器令牌这一项；用户界面无变化。\n- 为什么做：打印专题的文档欠账，同一张表列了远程浏览器地址却漏了它的令牌。\n- 出错会怎样：只是文档，写错了运维会配错令牌，打印会停用，启动日志会指出要改的配置；可直接撤回。\n- 要你做什么：无\n\n## What changes\n\nAdds one row, `OS_PRINT_BROWSER_TOKEN`, to the Printing table in `content/docs/deployment/environment-variables.mdx`, directly under `OS_PRINT_BROWSER_ENDPOINT`. No other line changes.\n\n## Why\n\nThe table listed the remote browser's endpoint and not the token a header-authenticating browser needs. `print-pages.mdx` and `self-hosting.mdx` already name it; the new row agrees with both.\n\n## Tests\n\nDocs only; no code changed, no test added.\n\n<details><summary>Each claim and its source on main (95d97111, under <code>packages/services/service-print/src/</code>)</summary>\n\n- Remote placement only, option `browserToken`: `config.ts` lines 73-79 and 264.\n- The token itself, without a `Bearer ` prefix: `config.ts` lines 75-76; `chromium-driver.ts` line 282 adds the prefix.\n- Sent on every connection, the startup probe and each print: `chromium-driver.ts` `open()` (lines 276-285), called by `probe()` and `renderPdf()`.\n- Never logged: `config.ts` lines 48-49; `chromium-driver.ts` `placementSecrets()` (line 264) redacts engine errors, and `print-service.ts` lines 387-409 redacts the probe reason again.\n- Refused without an endpoint, or beside a local executable: `config.ts` lines 165-181 (`misconfigured`); with all three set, lines 187-197 refuse the two placements.\n</details>\n\n## Acceptance notes\n\n- The neighbouring `OS_PRINT_BROWSER_ENDPOINT` row says `ws://` only on loopback. `config.ts` lines 36-40 and `print-pages.mdx` also allow it on a private container network shared with the browser. Left as is: outside this card's one row.\n- Publishes nothing (`content/docs/**` only), so there is no changeset. The `skip-changeset` label is not set by this PR's author run; the owning seat applies it.\n\n## Verification\n\nTwo minutes: open `/docs/deployment/environment-variables#printing` (`pnpm docs:dev`) and expect the token row between the browser endpoint and the console URL.\n\n<details><summary>Local gates on 6482b10b</summary>\n\n`node scripts/pm/dispatch-gates.mjs --ran`: 45 derived, 44 run (each exit 0), 1 NOT-MEASURED, 0 UNRUN.\nNOT MEASURED: `@objectstack/spec check:skill-examples`, reason: exit 3 PREREQUISITE NOT MET (unbuilt packages); no skill touched, left to CI. `pnpm lint` was not run locally; CI owns it.\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZHwM8nDNuBQVgsF1B\n"

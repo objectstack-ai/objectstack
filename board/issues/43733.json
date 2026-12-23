@@ -1,0 +1,32 @@
+{
+  "number": 43733,
+  "kind": "issue",
+  "title": "A dashboard filter on an option field offers only \"All\" unless its options are typed in again",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T04:53:48Z",
+  "updated_at": "2026-12-23T05:49:25Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43733",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `ui/packages/plugin-dashboard/src/filterFieldFacts.ts#settleUntypedFilters` (reads the bound field and supplies Yes / No for a boolean, and supplies nothing for an option field) and `DashboardFilterBar.tsx`; reach: measured by hand in the running console) · Source: fleet (found in a front-end walk-through; the maintainer ordered in the seat's direct chat on 2026-12-22 that the findings worth reporting be filed after a second reading: 「看哪些值得报的都报」)\nGrade (proposed): area:data · Bug → priority:p2\nIf-never-done: customer-visible: the filter is there and cannot be used\n\n_Measured in the browser on 2026-12-22, local build of `main` 69ac64eb76, Chinese interface. The code was read on `origin/main` 4a648c1271._\n\n## What happens\n\n- A dashboard with a select filter bound to the field Status, which has five options. No options are declared on the filter.\n- The drop-down offers \"All\" and nothing else, so the filter cannot be used. Saving and publishing say nothing.\n- A boolean field bound the same way gets its two choices by itself.\n\n## Expected\n\nThe filter offers the bound field's own options, with their labels, translations and order.\n\n## Fix direction\n\nFor a select filter with neither `options` nor `optionsFrom`, take the options from the bound field, as is done for a boolean. When one filter binds fields with different options in several datasets, offer the union. Declared options keep winning.\n\n## Re-check\n\nThe filter above lists the five states, and choosing one filters the bound widgets. A dashboard with declared options is unchanged.\n\nSize: S to M.\nBusiness reason: the field already holds the options; the author has no hint that the filter needs them again, and the reader gets a filter that cannot filter.\nReader: the seat that takes area:data cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `dashboard select filter options from bound field`: 197 hits, first five titles read, none covers this.\n\n**Dedupe words:** dashboard filter only All, select filter empty options, settleUntypedFilters option field"
+}

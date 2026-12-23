@@ -1,0 +1,33 @@
+{
+  "number": 43798,
+  "kind": "issue",
+  "title": "service-automation: one run restored twice at the same moment is restored once",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T06:57:23Z",
+  "updated_at": "2026-12-23T07:33:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43798",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZsnpGrjkKQKqEjTXt\n\nFiling gate: ① product defect with a named location. Source: fleet\nGrade: p3. An operator's call, and a narrow timing. After 19.1.0.\nIf-never-done: customer-visible\n\n## 维护者速读\n- 是什么：同一个运行同时被恢复两次时，只应有一次生效，另一次应回答「已被处理」。\n- 为什么：一个运行只应恢复一次，与部署了几个实例无关。\n- 影响谁：多实例部署里做恢复操作的运维。\n- 要你做什么：无。\n\n## Rule\nA run that is restored twice at the same moment is restored once, in one process or in several. The other restore changes nothing and says so.\n\nLocation: `restoreOneConsumedSuspension` in `packages/services/service-automation/src/consumed-suspension-restore.ts`.\n\n## Done when\n- Two restores of one run in two processes over one database: one answers restored, the other a refusal that names the run, and one pause at most is stored.\n- A restore of a run that was restored and has since ended is judged on what the store holds at that moment.\n- A single restore answers as today.\n- Pinned with two engines on one database file.\n\nDedupe: searched open and closed issues for \"consumed suspension restore\", \"restore suspended run operator\" and \"restoreOneConsumedSuspension\"; none open covers it.\nReader: the area:workflow seat's next batch."
+}

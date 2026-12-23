@@ -1,0 +1,34 @@
+{
+  "number": 43739,
+  "kind": "pull_request",
+  "title": "fix(auth): ending an account's sessions ends every one of them, with the tokens issued in them",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "security",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T04:59:09Z",
+  "updated_at": "2026-12-23T07:35:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43739",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsTAL3s9jRfcQkrbZ19SWpxA)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- **用户能看到什么变化**：退出其他设备、全部退出、改密码、重置密码，以及管理员撤销或封禁账号时，这个账号该结束的登录全部结束，连同外部应用从这些登录拿到的令牌。同时登录数上限按全部有效登录计算。\n- **为什么做**：结束登录的规则对任何账号都应当一致生效，不看账号用了多久、登录过多少次。\n- **出错会怎样**：影响的是结束登录这几处；没有数据结构变化，可以直接撤回。\n- **要你做什么**：无。\n\n## What changes\n\n- **Ending an account's sessions ends every one of them.** Signing out the other sessions, signing out everywhere, a password change that ends the other sessions, a completed password reset, and an administrator's revoke or ban cover every session the account signed in with. The request answers an error when one of those sessions could not be read or ended.\n- **A session that ends takes what was issued in it.** Every access token and refresh token of the session is ended by the rules already in force, and every application holding one that registered a back-channel logout address is told. This holds for the doors above and for an administrator ending one session by its id. A token that could not be revoked, or an application that could not be told, is logged; the request still succeeds.\n- **The concurrent-session limit counts every session in force.** The clean-up after a removed membership leaves ended sessions out of its ceiling, which stays.\n- **Reads that name rows by id name at most 500 at a time.**\n\nSessions the account opened as another user end as before: they are ended, without the token and notice step.\n\n## Tests\n\nOn a real SQL engine (better-sqlite3), through the routes a deployment serves. 20 cases are red with the source at the merge base and green here.\n\n- `password-reset-ends-sessions.test.ts`: six doors, each for an account with a long history and for one with many sessions in force, the ban through the route the plugin mounts; one session with many tokens; an administrator ending one session by its id; the concurrent-session limit after 250 ended sessions. Also pinned: the list of sessions names every one in force, and signing out the other sessions answers 500 when the store refuses the read or a write.\n- `objectql-adapter.test.ts`, `internal-field-readback.test.ts`: what is asked of the store for a read of sessions, and the size of each read by id.\n- `membership-ended-session.test.ts`: ended sessions do not count against the ceiling.\n\n## Acceptance notes\n\n- Six test engines compared a missing column with `null` differently from SQL; they now read it as NULL, as the shared one already did. No assertion in those files changed.\n- `GET /list-sessions` now answers every session in force, because it goes through the same read. So does the list of OAuth applications a person or an organization registered.\n- Deleting an account still erases the records of its ended sessions.\n- `docs/audits/2026-08-tenant-audit-write-call-sites.counts/plugins/plugin-auth.md` is generated: the single-session door no longer writes the row itself, so the package has one write call site less. It was regenerated on the merged tree.\n\n## Verification\n\nRead first: `WHOLE_SET_MODELS` and `findEveryNamed` in `packages/plugins/plugin-auth/src/objectql-adapter.ts`, `withoutRevokedSessions` in `session-tombstone.ts`, then `vendor-endpoint-scope.ts` and its two callers.\n\nTwo-minute check, expected all green: `pnpm --filter @objectstack/plugin-auth exec vitest run src/password-reset-ends-sessions.test.ts src/sys-session-revoke.test.ts src/admin-ban-endpoints.test.ts`\n\n- `@objectstack/plugin-auth`: the whole suite ran in 8 shards (7,463 passed, 10 skipped, 5 failed). The 5 were in `organization-access-policy.test.ts` and `session-of-record.test.ts`, whose test engines are two of the six above; after that correction both files passed (35). `tsc --noEmit` passes.\n- Derived gates: 94, run before the merge of `main`: 89 exit 0. `check-empty-changeset --correction-only` exits 1 because it does not apply: this PR adds a changeset. NOT MEASURED locally, CI runs them: `check:i18n`, `check:dual-build-cjs-loads`, `check:lean-entry-closure` (need more packages built) and `check-plugin-teardown-shape --self-test` (needs a commit this clone lacks).\n- `main` is merged once, for a conflict in the generated count file. On the merged tree: the type check, 17 test files (the changed ones and those `main` moved here, 547 tests) and 13 gates that read these files, all passing.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; the full lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request. (No issue: work assigned directly.)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, but for the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcV25npvJK2TouaVCx3\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcV25npvJK2TouaVCx3 -->\n"
+}

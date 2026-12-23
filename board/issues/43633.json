@@ -1,0 +1,35 @@
+{
+  "number": 43633,
+  "kind": "pull_request",
+  "title": "test(console): record the stub builder's mount in the commit that shows it",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T01:45:35Z",
+  "updated_at": "2026-12-23T04:24:46Z",
+  "closed_at": "2026-12-23T04:24:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T04:24:44Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43633",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DCbCYxpR8jaeJASQjDQW5vL)_\n\nFixes #43558\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：用户无感，只改一个测试文件。\n- 为什么做：这个测试在机器慢时，会在「搭建器装载记录」写上之前就去读它，让无关的改动误红。\n- 出错会怎样：最多是这个测试再次误红，产品不受影响，可直接撤回。\n- 要你做什么：无\n\n## What changes\n\nThe stub builder in `StudioRoute.builderMount-43258.test.tsx` now writes its mount and unmount record in a layout effect instead of a passive effect. One word of code and a comment. No assertion, wait or time limit changes; nothing is skipped or retried.\n\n## Why\n\nReact runs a passive effect in a later task than the commit that puts the page on the screen. The last case waits for the builder's text and then reads the record once, so a slow worker could read it while it was still empty. React runs a layout effect, and its cleanup, inside that same commit. So when a case can see a page's text, that mount and every one before it are already in the record.\n\nA `waitFor` around the assertion would have cured the last case only. In the \"mounts once\" cases it could pass at once, before a late second mount was written. With the record written in the commit, there is no such moment.\n\nHow each case stands:\n\n| Case | Reads the record | Had the order problem |\n|:---|:---|:---|\n| Section page, list, section page, list | mounts, unmounts | Not as a false red: the later moves run inside `act`, which writes the record. But a late second mount could be missed (last row but one of the table below) |\n| Opened on the area first | mounts, unmounts | Same |\n| The area is not the bare package address | no | No, it reads only text and address |\n| Retired pillar address | mounts | Yes, this is the red of the card |\n\n## Verification\n\nCommand, from `ui/`: `pnpm exec vitest run --maxWorkers=2 --reporter=verbose` with the file's path. The changed copies below were temporary and are not in the diff. \"Stall\" holds the CPU for 5 ms right after a 0 ms timer is set, which is what a loaded worker does.\n\n| Temporary change | Old stub | New stub |\n|:---|:---|:---|\n| None | 4 passed | 4 passed, 5 runs in a row |\n| CPU load: 8 busy processes on 4 cores | not run | 4 passed, 5 runs in a row (the load ended during run 4 or 5) |\n| Stall | 1 failed: the retired-address case, `expected [] to deeply equal [ 'crm/metadata' ]`, the error of the card | 4 passed |\n| Record read at the moment the text appears | `[]` | `['crm/metadata']` |\n| Builder mounts on `crm/automations` first, then redirects | 3 failed | 3 failed: `[ 'crm/automations', 'crm/metadata' ]` in the retired-address case |\n| Builder remounts on every page | both \"mounts once\" cases failed | both failed |\n| Stall, and one late remount on the last page | the first \"mounts once\" case **passed**, which is wrong | it failed: `[ 'crm/overview', 'crm/metadata' ]` |\n| Stall, and the builder mounts on `crm/automations` first | 3 failed | 3 failed |\n\nESLint on the file: exit 0. NOT MEASURED: the type check of `@object-ui/console`. Reason: the sibling packages are not built here. Left to CI.\n\nTwo-minute check: run the command above and expect 4 passed.\n\n## Acceptance notes\n\n- `skip-changeset`: the only file is a `*.test.tsx`. The console package ships its built `dist` and `plugin.*`, and no app code imports the test, so nothing published changes.\n- If a future change makes the builder's own screen wait for more code after it is shown, React hides it and the layout cleanup counts that as an unmount. The case then goes red every time, not now and then. No case does that today.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cxBkCoaTRthzDr8jzs\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxBkCoaTRthzDr8jzs -->\n"
+}
