@@ -15,11 +15,15 @@
  *
  * ## What is judged
  *
- * Only the integer column a `rating` is built with, `integer` on PostgreSQL and
- * `int` on MySQL. SQLite keeps a decimal in an integer column, so nothing is
- * reported there. A `real` column under a numeric field is not judged: it is an
- * earlier release's column under a declaration nobody changed, and #16318 ruled
- * that those are left as they are.
+ * The column's present type under the present declaration: `integer` on
+ * PostgreSQL or `int` on MySQL, under a field declared an exact-decimal type.
+ * The driver builds that pair only for a `rating` retyped since, but the table
+ * does not say who built a column, so an integer column made by hand under a
+ * `number` field is widened too: its field declares decimals all the same.
+ *
+ * SQLite keeps a decimal in an integer column, so nothing is reported there. A
+ * `real` column is not judged: it is the column an earlier release built for
+ * the same declaration, and #16318 ruled that those are left as they are.
  */
 
 import type { Knex } from 'knex';

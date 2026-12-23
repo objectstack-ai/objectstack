@@ -52,6 +52,8 @@ describe('diffManagedTable: a decimal-holding field over an integer column (#439
     ['an earlier release\'s `real` column (#16318)', { type: 'number' }, 'real', 'postgres'],
     ['a `bigint` column, which no rating is built with', { type: 'number' }, 'bigint', 'postgres'],
     ['SQLite, which keeps a decimal in an integer column', { type: 'number' }, 'integer', 'sqlite'],
+    ['SQL Server', { type: 'number' }, 'int', 'mssql'],
+    ['Oracle', { type: 'number' }, 'integer', 'oracle'],
   ] as const)('silent: %s', (_what, field, type, dialect) => {
     expect(diff(field, type, dialect)).toEqual([]);
   });
@@ -211,9 +213,10 @@ function declareSuite(cell: DialectCell): void {
     });
 
     it('a widening the database refuses is reported skipped and logged, and the column stays usable', async () => {
-      const one = (type: string) => ({ name: PARENT, fields: { stars: { type } } });
+      const V1 = { name: PARENT, fields: { stars: { type: 'rating', defaultValue: 3 } } };
+      const V2 = { name: PARENT, fields: { stars: { type: 'number', defaultValue: 3.5 } } };
       await drop();
-      await driver.syncSchema(PARENT, one('rating'));
+      await driver.syncSchema(PARENT, V1);
       // A hand-made foreign key on the column: MySQL refuses to change its type.
       // A view over it: PostgreSQL does.
       if (cell.id === 'pg') {
@@ -223,15 +226,23 @@ function declareSuite(cell: DialectCell): void {
         await knex().raw('create table ?? (r int, foreign key (r) references ?? (stars))', [CHILD, PARENT]);
       }
       try {
-        await driver.syncSchema(PARENT, one('number'));
+        await driver.syncSchema(PARENT, V2);
         logged.length = 0;
-        const report = await driver.applyPublishedColumnChanges(one('number'));
-        expect(opsOf(report.skipped)).toEqual([`${OP}:stars`]);
+        const report = await driver.applyPublishedColumnChanges(V2);
+        expect(opsOf(report.skipped)).toContain(`${OP}:stars`);
         expect(logged.some((line) => line.includes('[schema-drift] failed to reconcile') && line.includes(PARENT))).toBe(true);
         expect(((await driver.create(PARENT, { stars: 4 })) as any).stars).toBe(4);
       } finally {
         if (cell.id === 'pg') await knex().raw('drop view if exists os43978_view');
+        else await knex().schema.dropTableIfExists(CHILD);
       }
+
+      // With the obstacle gone, the next publish brings the type and the new default.
+      const next = await driver.applyPublishedColumnChanges(V2);
+      expect(next.skipped).toEqual([]);
+      expect(await driver.detectManagedDrift([V2])).toEqual([]);
+      const { id } = (await driver.create(PARENT, {})) as any;
+      expect(((await driver.findOne(PARENT, { where: { id } } as never)) as any).stars).toBe(3.5);
     });
   });
 }

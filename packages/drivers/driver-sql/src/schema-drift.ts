@@ -1417,9 +1417,7 @@ export function diffManagedTable(args: {
     // ── base type: a decimal-holding field over an integer column (#43978) ──
     // Before the DEFAULT entries of the same column, which are applied in this
     // order: a declared default of 3.5 is not one an integer column can take.
-    const widened = isMultiValueField({ type: String(field.type ?? ''), multiple: field.multiple === true })
-      ? null
-      : widenedIntegerColumn(dialect, field.type, String(col.type));
+    const widened = widenedIntegerColumn(dialect, field.type, String(col.type));
     if (widened !== null) {
       out.push({
         kind: 'type_mismatch',

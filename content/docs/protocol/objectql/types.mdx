@@ -280,8 +280,8 @@ quantity:
   declared numbers — the column is the fixed pair above whatever the field
   declares.
   ⚠️ **New columns only.** A table created before this keeps its `REAL`/`FLOAT`
-  columns and their values. One existing column is retyped: the integer column of
-  a field that was a `rating` (see ‡ in [Type Conversion Matrix](#type-conversion-matrix)).
+  columns and their values. One existing column is retyped: an integer column
+  under a field of this type, such as one that was a `rating` (see ‡ in [Type Conversion Matrix](#type-conversion-matrix)).
 - MongoDB: `Number`
 
 **Use cases:**
@@ -1340,10 +1340,12 @@ three producers no longer disagree; before it they emitted `REAL`,
 Nothing retypes a `REAL`/`FLOAT` column, plans a migration, or reports drift over
 the difference — a table created before this keeps those columns, and a new numeric
 field added to it gets an exact-decimal column beside them.
-The exception is a `rating` field changed to an exact-decimal type: on PostgreSQL
-and MySQL its integer column is widened when the change is published, and
-`os migrate plan` / `os migrate apply` list and repair one left behind
-(`widen_integer_to_numeric`).
+The exception is an integer column (`INTEGER` on PostgreSQL, `INT` on MySQL) under
+a field declared an exact-decimal type, which is what a `rating` field changed to
+`number` leaves. Publishing the object widens it, and so does `os migrate apply`;
+`os migrate plan` lists it (`widen_integer_to_numeric`). The check reads the column
+and the declaration as they are now, so an integer column made by hand is widened
+too.
 On SQLite the exact-decimal members compile to the same `float` column the
 driver emitted before (knex's SQLite `decimal` compiler is the literal `float`),
 so SQLite keeps REAL affinity and gains no exactness; `rating` moves to INTEGER
