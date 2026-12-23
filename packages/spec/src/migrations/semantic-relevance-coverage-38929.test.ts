@@ -386,6 +386,7 @@ const VALIDATION = [
   'validation-condition-option-label-refused',
   'validation-rule-message-template-holes',
   'validation-rule-nullable-reference-hop-refused',
+  'validation-rule-nullable-related-field-operand-refused',
   'validation-rule-required-when-injected-column-null-guard',
   'insert-previous-read-the-null-guard-leaves-refused',
   'injected-lookup-hop-judged',
