@@ -73,6 +73,7 @@ import { useMetadata } from '@object-ui/react';
 import type { I18nLabel } from '@objectstack/spec/ui';
 import { findByName } from '../../hooks/useNavTargetLabel.js';
 import { readObjectsByName } from '../../hooks/useObjectPresence.js';
+import { withAdvisoriesHeldPerItem } from '../../providers/saveAdvisoryToast.js';
 import { navItemLabelText } from '../metadata-admin/previews/navItemLabel.js';
 import { readFields } from '../metadata-admin/previews/object-fields-io.js';
 import { t, tFormat, type SupportedLocale } from '../metadata-admin/i18n.js';
@@ -827,7 +828,7 @@ export function PackageOwdOverviewPanel({
   // The prerequisite's confirm saves again, forced on the rows that carry one;
   // it is the author's answer to the top bar's Save, so it reports as Save does.
   const confirmPrereq = React.useCallback(async () => {
-    const result = await doSave(true);
+    const result = await withAdvisoriesHeldPerItem(() => doSave(true));
     if (result.kind === 'saved') {
       toast.success(tFormat('engine.studio.save.done', locale, { items: t('engine.studio.owd.title', locale) }), {
         id: STUDIO_SAVE_TOAST_ID,

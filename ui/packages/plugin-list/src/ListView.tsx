@@ -37,6 +37,7 @@ import {
   PHONE_CHIP_ACTIVE,
   type ListPhonePanels,
 } from './phone/PhoneListPanels';
+import { lowerMultiValueMembership, multiValueFieldNames } from './multiValueMembership';
 import { UserFilters, countedFilterFields, defaultUserFilterConditions, type UserFiltersHandle } from './UserFilters';
 import { useUserFilterCounts } from './userFilterCounts';
 import { ConditionChipRow, SortPanel } from './conditions/ListConditionControls';
@@ -67,7 +68,7 @@ import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
 import type { DataTableSchema, DependsOnInput, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
-import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNodeSafely, FilterOperatorError, columnIdentity, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
+import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLocale, pickLocalized, recordCurrencyField, recordCurrencyReadField } from '@object-ui/i18n';
 // Two resolvers, two vocabularies — the repo spells the distinction into the
 // NAMES (objectui#4167). `resolveInlineI18nLabel` is the spec's own
@@ -478,7 +479,11 @@ export interface ListViewProps {
   initialFilters?: FilterBuilderRowGroup;
   /** Initial search term to restore at mount (same one-shot semantics as `initialFilters`). */
   initialSearchTerm?: string;
-  /** Called when the user asks for a new record (toolbar "+ New" and the empty-state CTA). */
+  /**
+   * Called when the user asks for a new record (the Add record button and the
+   * empty state's). Without it the list draws neither, whatever the view's
+   * `addRecord` says (objectstack#43732): a button with nothing behind it.
+   */
   onAddRecord?: () => void;
   /**
    * objectstack#36370 — the board's settings, changed in 视图设置 or in a
@@ -1230,6 +1235,9 @@ export function normalizeFilters(filters: any[]): any[] {
  * the merged node, whichever of the sources carried it, since the data door
  * refuses the name and with it the whole list. Empty outside the preview,
  * where the node is exactly what it was.
+ *
+ * `multiValued` (objectstack#43856): the fields that hold several values, on
+ * which "is any of" is asked as membership (`multiValueMembership.ts`).
  */
 export function buildEffectiveFilter(
   baseFilter: unknown,
@@ -1237,8 +1245,9 @@ export function buildEffectiveFilter(
   userFilterConditions: any[],
   queueSittingConditions: ReadonlyArray<QueueSittingCondition> = NO_QUEUE_SITTING_CONDITIONS,
   draftOnly: ReadonlySet<string> = NO_DRAFT_ONLY_FIELDS,
+  multiValued: ReadonlySet<string> = NO_MULTI_VALUE_FIELDS,
 ): any[] | Record<string, any> | undefined {
-  const merged = mergeEffectiveFilterSources(baseFilter, currentFilters, userFilterConditions, queueSittingConditions);
+  const merged = mergeEffectiveFilterSources(baseFilter, currentFilters, userFilterConditions, queueSittingConditions, multiValued);
   if (draftOnly.size === 0) return merged;
   return omitFilterFieldsNamed(merged, draftOnly, new Set()) as any[] | Record<string, any> | undefined;
 }
@@ -1248,14 +1257,15 @@ function mergeEffectiveFilterSources(
   currentFilters: FilterBuilderRowGroup,
   userFilterConditions: any[],
   queueSittingConditions: ReadonlyArray<QueueSittingCondition>,
+  multiValued: ReadonlySet<string> = NO_MULTI_VALUE_FIELDS,
 ): any[] | Record<string, any> | undefined {
-  const userFilter = convertFilterGroupToAST(currentFilters);
+  const userFilter = convertFilterGroupToAST(currentFilters, multiValued);
   return mergeFilterNodes(
-    baseFilter,
+    lowerMultiValueMembership(toFilterNode(baseFilter), multiValued),
     userFilter.length > 0 ? userFilter : undefined,
     // Normalize the per-field conditions (expands `in` into an `or` of `=`),
     // each of which is already its own node.
-    ...normalizeFilters(userFilterConditions),
+    ...normalizeFilters(lowerMultiValueMembership(userFilterConditions, multiValued)),
     // The "In a queue" toggle (objectstack ADR-0142 D3), AND-ed like the rest.
     ...queueSittingConditions.map((c) => [...c]),
   );
@@ -1433,7 +1443,7 @@ export function appliedFilterGroup(group: FilterBuilderRowGroup): FilterBuilderR
   return kept.length === rows.length ? group : { ...group, conditions: kept };
 }
 
-export function convertFilterGroupToAST(group: FilterBuilderRowGroup): any[] {
+export function convertFilterGroupToAST(group: FilterBuilderRowGroup, multiValued: ReadonlySet<string> = NO_MULTI_VALUE_FIELDS): any[] {
   if (!group || !group.conditions || group.conditions.length === 0) return [];
 
   const conditions = group.conditions
@@ -1504,7 +1514,7 @@ export function convertFilterGroupToAST(group: FilterBuilderRowGroup): any[] {
     });
 
   // Normalize in/not-in conditions for backend compatibility
-  const normalized = normalizeFilters(conditions);
+  const normalized = normalizeFilters(lowerMultiValueMembership(conditions, multiValued));
   if (normalized.length === 0) return [];
   if (normalized.length === 1) return normalized[0];
   
@@ -2120,6 +2130,8 @@ function describeRefusedPageSize(
  */
 const DRAFT_ONLY_FIELD_KEY = '_draftOnly';
 const NO_DRAFT_ONLY_FIELDS: ReadonlySet<string> = new Set<string>();
+/** No field that holds several values is known (yet). */
+const NO_MULTI_VALUE_FIELDS: ReadonlySet<string> = new Set<string>();
 const NO_DRAFT_ONLY_QUERY_DROPS: readonly string[] = [];
 
 /** The names `objectDef` marks {@link DRAFT_ONLY_FIELD_KEY}, in either field-map shape. */
@@ -2727,6 +2739,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     if (draftOnlyFields.size === 0) return withheldFields;
     return new Set([...draftOnlyFields, ...withheldFields]);
   }, [draftOnlyFields, withheldFields]);
+  // objectstack#43856 — the fields that hold several values, where "is any of"
+  // is asked as membership. Every read of the filter waits for the definition.
+  const multiValuedFields = React.useMemo(() => multiValueFieldNames(objectDef?.fields), [objectDef?.fields]);
 
   /**
    * objectstack#34807 — the view's `searchableFields` as every query this list
@@ -2760,6 +2775,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     [objectDef],
   );
 
+  // A boolean, so the memo below does not follow the handler's identity.
+  const hostAddsRecord = !!props.onAddRecord;
+
   // Resolve toolbar visibility flags: userActions overrides showX flags
   const toolbarFlags = React.useMemo(() => {
     // Every toolbar toggle reads from `userActions` (#2890). The legacy bare
@@ -2786,7 +2804,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     // predicate harvest below was fixed for (objectui#5398, the sibling of
     // objectui#5240). Pinned by `__tests__/ListView.userActionsCollision.test.tsx`.
     const ua = schema.userActions as Record<string, boolean | undefined> | undefined;
-    const addRecordEnabled = schema.addRecord?.enabled === true && ua?.addRecordForm !== false;
+    // objectstack#43732 — no host handler, no button: see `onAddRecord`.
+    const addRecordEnabled = hostAddsRecord && schema.addRecord?.enabled === true && ua?.addRecordForm !== false;
     const addRecordPlacement = resolveAddRecordPlacement(schema.addRecord?.position);
     return {
       // Not offered on `tree` or `chart`: see `searchlessViewOnScreen`.
@@ -2805,17 +2824,16 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       // keeps Filter, Sort, Display and Search. `compactToolbar: false` is the
       // way back to one toolbar button per control.
       compactToolbar: schema.compactToolbar !== false,
-      // Position-independent switch (empty-state CTA) + the two placement
-      // slots. `position: 'both'` renders both buttons — it used to collapse
-      // to `top` through a binary ternary (#2941).
-      showAddRecord: addRecordEnabled,
       // objectstack#27520 row 17 — the empty-state Create, read apart from
-      // the inline add-record slots: withheld only by an explicit opt-out.
-      emptyStateAddRecord: schema.addRecord?.enabled !== false && ua?.addRecordForm !== false,
+      // the inline add-record slots: offered with a host create path unless
+      // the author opts out.
+      emptyStateAddRecord: hostAddsRecord && schema.addRecord?.enabled !== false && ua?.addRecordForm !== false,
+      // The two placement slots. `position: 'both'` renders both buttons — it
+      // used to collapse to `top` through a binary ternary (#2941).
       showAddRecordTop: addRecordEnabled && addRecordPlacement.top,
       showAddRecordBottom: addRecordEnabled && addRecordPlacement.bottom,
     };
-  }, [schema.userActions, schema.compactToolbar, schema.addRecord, datasetChartOnScreen, searchlessViewOnScreen, searchlessObject]);
+  }, [schema.userActions, schema.compactToolbar, schema.addRecord, hostAddsRecord, datasetChartOnScreen, searchlessViewOnScreen, searchlessObject]);
 
   // What the user typed, or what the host restored at mount.
   const [searchInput, setSearchInput] = React.useState(() => initialSearchTerm ?? '');
@@ -3373,7 +3391,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // (`listEffectiveFilter.ts`): the node the fetch sends, on every layout.
   useListEffectiveFilterReport(
     onEffectiveFilterChange,
-    () => buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields),
+    () => buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields, multiValuedFields),
     objectDefLoaded,
   );
 
@@ -4453,7 +4471,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       try {
         // Construct filter — shared with the export path so the file a user
         // downloads is built from the same three sources as the rows on screen.
-        const finalFilter = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields);
+        const finalFilter = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields, multiValuedFields);
 
         // Convert sort to query format
         // Use array format to ensure order is preserved (Object keys are not guaranteed ordered)
@@ -4497,9 +4515,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // under its draft label) but never asked for: the data door knows
           // only the published object and refuses the whole query for it.
           // objectstack#34901 — nor is one a disabled package withholds.
+          //
+          // A column of the related record (`<lookup>.<field>`) asks for its
+          // lookup, which `expandFields` resolves; the read check below then
+          // judges the lookup.
+          const requestedCols = columnRequestFields(rawCols, objectDef?.fields);
           const servedCols = queryDropFields.size > 0
-            ? rawCols.filter(c => !refersToDraftOnlyField(c, queryDropFields))
-            : rawCols;
+            ? requestedCols.filter(c => !refersToDraftOnlyField(c, queryDropFields))
+            : requestedCols;
           const cols = (perms?.isLoaded && schema.objectName)
             ? servedCols.filter(c => perms.checkField(schema.objectName!, c, 'read'))
             : servedCols;
@@ -5415,12 +5438,6 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     if (searchInput) handleSearchChange('');
   }, [currentFilters, onFilterChange, searchInput, handleSearchChange]);
 
-  // objectstack#27520 row 17 — see `toolbarFlags.emptyStateAddRecord`.
-  // A view that declares the inline block keeps its empty-state Create as
-  // before; a host-supplied create path now offers it too.
-  const emptyStateOffersCreate =
-    toolbarFlags.showAddRecord || (toolbarFlags.emptyStateAddRecord && !!props.onAddRecord);
-
   // --- NavigationConfig support ---
   // No assertion, deliberately. `schema.navigation` is the spec-derived
   // `ListViewSchema['navigation']` and the hook's `NavigationConfig` is now the
@@ -5506,7 +5523,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     // FLS: drop columns the current user cannot read.
     if (perms?.isLoaded && schema.objectName) {
       fields = fields.filter((f: any) => {
-        const fieldName = columnIdentity(f);
+        // A column of the related record is readable only when its lookup is.
+        const fieldName = columnRequestField(f, objectDef?.fields) ?? columnIdentity(f);
         if (!fieldName) return true;
         return perms.checkField(schema.objectName!, fieldName, 'read');
       });
@@ -5538,7 +5556,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     }
     
     return fields;
-  }, [schema.columns, schema.objectName, hiddenFields, schema.fieldOrder, perms, withheldFields]);
+  }, [schema.columns, schema.objectName, hiddenFields, schema.fieldOrder, perms, withheldFields, objectDef]);
 
   /**
    * Did the AUTHOR declare a column projection at all? (objectui#6598)
@@ -5652,7 +5670,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   let selfQueryFilter: unknown = authoredFilter;
   if (currentView === 'gantt' || currentView === 'tree' || currentView === 'chart' || currentView === 'timesheet' || gridOwnsGroupedFetch || kanbanLanesPaged || kanbanLaneStatisticHosted) {
     try {
-      const value = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields);
+      const value = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields, multiValuedFields);
       const key = JSON.stringify(value ?? null);
       const cached = selfQueryFilterRef.current;
       if (cached && cached.key === key) {
@@ -6772,9 +6790,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       && exportConfig?.streaming !== false;
     if (serverEligible) {
       // A draft-only column (objectstack#34807) is drawn empty, never asked for.
-      const fields = (effectiveFields
-        .map((f: any) => columnIdentity(f))
-        .filter(Boolean) as string[])
+      // The export door serves no field of a related record, and one such
+      // name fails the whole file, so the file carries the lookup in its place.
+      const fields = columnRequestFields(effectiveFields, objectDef?.fields)
         .filter((f) => !refersToDraftOnlyField(f, queryDropFields));
 
       // The rows on screen were asked for with `serverSort`, so the file is too:
@@ -6796,7 +6814,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // file, no message. Here it lands in the catch below, which names it
           // in the toolbar the way the data fetch's own `try` names it in the
           // load-error panel — and nothing is exported unfiltered.
-          const finalFilter = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields);
+          const finalFilter = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields, multiValuedFields);
           const blob = await dataSource!.exportDownload!(schema.objectName!, {
             format: format as 'csv' | 'xlsx' | 'json',
             fields: fields.length ? fields : undefined,
@@ -7222,7 +7240,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     onPersonalizationChangeRef.current?.(personalizationKey ? (personalizationKey.split(',') as ListPersonalizationPart[]) : []);
   }, [personalizationKey]);
   const toolbarFiltersKey = onToolbarFiltersChange
-    ? JSON.stringify({ conditions: [...(chipsChanged ? userFilterConditions : []), ...appliedQueueSittingConditions], chipsChanged })
+    ? JSON.stringify({ conditions: [...(chipsChanged ? lowerMultiValueMembership(userFilterConditions, multiValuedFields) : []), ...appliedQueueSittingConditions], chipsChanged })
     : null;
   const onToolbarFiltersChangeRef = React.useRef(onToolbarFiltersChange);
   React.useEffect(() => {
@@ -7435,6 +7453,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       appliedUserFilterConditions.filter((condition) => !Array.isArray(condition) || condition[0] !== field),
       appliedQueueSittingConditions,
       queryDropFields,
+      multiValuedFields,
     ),
     search: searchTerm,
     searchFields: searchFieldsSent,
@@ -8100,7 +8119,25 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             filterCount={toolbarFlags.showFilters ? (appliedPanelFilters.conditions ?? []).length : null}
             onOpenSort={() => setPhonePanel('sort')}
             onOpenFilter={() => setPhonePanel('filter')}
-            trailing={toolbarTrailing ? toolbarTrailing(phoneSearch, {}) : phoneSearch}
+            trailing={(
+              <>
+                {toolbarTrailing ? toolbarTrailing(phoneSearch, {}) : phoneSearch}
+                {/* objectstack#43732 — Add record (top position), as a chip. */}
+                {toolbarFlags.showAddRecordTop && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className={cn(PHONE_CHIP, 'text-muted-foreground')}
+                    data-testid="add-record-button"
+                    aria-label={t('list.addRecord')}
+                    title={t('list.addRecord')}
+                    onClick={() => props.onAddRecord?.()}
+                  >
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                )}
+              </>
+            )}
             end={conditionRowEnd}
           />
           {((filterElements && userFilterBarShown) || (queueFilterOffered && !datasetChartOnScreen)) && (
@@ -9047,7 +9084,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             // an inline `addRecord` block for an empty list to say how to
             // start; an author's explicit `addRecord: { enabled: false }`, or
             // `userActions.addRecordForm: false`, still withholds it.
-            onAddRecord={emptyStateOffersCreate ? () => props.onAddRecord?.() : undefined}
+            onAddRecord={toolbarFlags.emptyStateAddRecord ? () => props.onAddRecord?.() : undefined}
             // objectstack#27520 row 7 — the search persists across
             // navigation, so a user can come back to a list their own search
             // emptied: the empty state offers the way out.

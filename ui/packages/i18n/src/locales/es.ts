@@ -281,6 +281,11 @@ const es = {
     unsavedChanges: "Tiene cambios sin guardar. ¿Está seguro de que desea salir?",
     stepOf: "Paso {{current}} de {{total}}",
     createTitle: "Crear {{object}}",
+    duplicateTitle: "Duplicar {{object}}",
+    duplicateNotice: "Copiado de «{{record}}». No se guarda nada hasta que pulse «{{button}}».",
+    duplicateRestarted: "{{field}} vuelve a «{{value}}».",
+    duplicateNotCopied: "No se copia: {{items}}.",
+    duplicateReadFailed: "No se pudo leer este registro, por lo que no se duplicó",
     editTitle: "Editar {{object}}",
     viewTitle: "Ver {{object}}",
     createTargetOrg: "Se crea en {{org}}",
@@ -2866,6 +2871,16 @@ const es = {
       transferRefused: 'El traspaso fue rechazado: {{message}}',
       report: 'Traspasados: {{updated}}, sin mover: {{failed}}, todavía asignados: {{remaining}}.',
       failure: '{{object}} {{id}}: {{message}}',
+      agent: {
+        title: 'Registros que tiene esta cuenta de servicio de IA',
+        loading: 'Contando los registros que tiene esta cuenta de servicio de IA…',
+        countFailed: 'No se pudieron contar los registros que tiene esta cuenta de servicio de IA: {{message}}',
+        noClient: 'Aquí no se pueden contar los registros que tiene esta cuenta de servicio de IA.',
+        summary: 'Registros que usted puede leer: {{total}}. En propiedad: {{owned}}, asignados: {{assigned}}.',
+        none: 'Esta cuenta de servicio de IA no tiene registros que usted pueda leer.',
+        truncated: 'No se contaron todos los campos de usuario; esta cuenta de servicio de IA puede tener más.',
+        report: 'Traspasados: {{updated}}, sin mover: {{failed}}, todavía asignados: {{remaining}}.',
+      },
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {

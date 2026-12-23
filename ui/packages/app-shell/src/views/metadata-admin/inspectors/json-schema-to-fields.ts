@@ -261,7 +261,7 @@ function schemaType(node: JsonSchemaNode): string | undefined {
  * Build `{ value, label }` options from a string enum, minus any member the
  * schema marks deprecated ({@link JsonSchemaNode.xEnumDeprecated}).
  */
-function enumOptions(values: unknown[], deprecated?: unknown[]): Array<{ value: string; label: string }> {
+export function enumOptions(values: unknown[], deprecated?: unknown[]): Array<{ value: string; label: string }> {
   const skip = new Set((deprecated ?? []).filter((v): v is string => typeof v === 'string'));
   return values
     .filter((v): v is string => typeof v === 'string')
@@ -383,6 +383,7 @@ function columnsFor(item: JsonSchemaNode, depth = 0): FlowConfigColumn[] {
 
     let kind: FlowConfigColumn['kind'];
     let options: Array<{ value: string; label: string }> | undefined;
+    let deprecated: string[] | undefined;
     // A reference annotation wins over the plain scalar mapping — the column is
     // a typed reference and gets a picker (static or polymorphic via kindFrom).
     const ref = refOf(prop);
@@ -391,6 +392,7 @@ function columnsFor(item: JsonSchemaNode, depth = 0): FlowConfigColumn[] {
     } else if (Array.isArray(prop.enum)) {
       kind = 'select';
       options = enumOptions(prop.enum, prop.xEnumDeprecated);
+      deprecated = prop.xEnumDeprecated?.filter((v): v is string => typeof v === 'string');
     } else if (t === 'boolean') {
       kind = 'boolean';
     } else if (scalarField(prop)?.kind === 'number') {
@@ -410,6 +412,7 @@ function columnsFor(item: JsonSchemaNode, depth = 0): FlowConfigColumn[] {
       label: prop.title || humanizeKey(key),
       kind,
       ...(options ? { options } : {}),
+      ...(deprecated ? { deprecated } : {}),
       ...(ref ? { ref } : {}),
       // A description is prose, not an example value: it is the column's help.
       ...(prop.description ? { help: prop.description } : {}),

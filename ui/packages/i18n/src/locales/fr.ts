@@ -276,6 +276,11 @@ const fr = {
     unsavedChanges: "Vous avez des modifications non enregistrées. Voulez-vous vraiment quitter ?",
     stepOf: "Étape {{current}} sur {{total}}",
     createTitle: "Créer {{object}}",
+    duplicateTitle: "Dupliquer {{object}}",
+    duplicateNotice: "Copié depuis « {{record}} ». Rien n'est enregistré avant d'appuyer sur « {{button}} ».",
+    duplicateRestarted: "{{field}} revient à « {{value}} ».",
+    duplicateNotCopied: "Non copié : {{items}}.",
+    duplicateReadFailed: "Impossible de lire cet enregistrement : il n'a pas été dupliqué",
     editTitle: "Modifier {{object}}",
     viewTitle: "Afficher {{object}}",
     createTargetOrg: "Création dans {{org}}",
@@ -2862,6 +2867,16 @@ const fr = {
       transferRefused: 'Le transfert a été refusé : {{message}}',
       report: 'Transférés : {{updated}}, non déplacés : {{failed}}, encore détenus : {{remaining}}.',
       failure: '{{object}} {{id}} : {{message}}',
+      agent: {
+        title: 'Enregistrements détenus par ce compte de service IA',
+        loading: 'Décompte des enregistrements détenus par ce compte de service IA…',
+        countFailed: 'Impossible de compter les enregistrements détenus par ce compte de service IA : {{message}}',
+        noClient: 'Les enregistrements détenus par ce compte de service IA ne peuvent pas être comptés ici.',
+        summary: 'Enregistrements que vous pouvez lire : {{total}}. En propriété : {{owned}}, assignés : {{assigned}}.',
+        none: 'Ce compte de service IA ne détient aucun enregistrement que vous pouvez lire.',
+        truncated: 'Tous les champs utilisateur n’ont pas été comptés ; ce compte de service IA peut en détenir davantage.',
+        report: 'Transférés : {{updated}}, non déplacés : {{failed}}, encore détenus : {{remaining}}.',
+      },
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {

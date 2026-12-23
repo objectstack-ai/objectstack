@@ -108,7 +108,7 @@ describe('a route with no group gets the entry at its corner (objectstack#37858)
     const fallback = screen.getByTestId('shell-assistant-fallback');
     const button = within(fallback).getByTestId('topbar-ai-assistant');
     expect(button).toHaveAccessibleName('Ask AI');
-    expect(button.className.split(/\s+/)).toEqual(expect.arrayContaining(['absolute', 'end-2', 'top-2']));
+    expect(button.className.split(/\s+/)).toEqual(expect.arrayContaining(['absolute', 'end-2', 'top-2.5']));
     expect(screen.getAllByTestId('topbar-ai-assistant')).toHaveLength(1);
   });
 
