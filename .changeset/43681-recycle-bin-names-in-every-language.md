@@ -2,7 +2,7 @@
 '@objectstack/platform-objects': patch
 ---
 
-fix(platform-objects): the names of the last three untranslated system objects read in the reader's language
+fix(platform-objects): the lifecycle state, recycle bin and seed key objects read in the reader's language
 
 Clause-②: no
 Metadata-protocol: none
