@@ -19,6 +19,11 @@ import '@testing-library/jest-dom/vitest';
 // AiChatPage reads a dropped spreadsheet through `import('@object-ui/plugin-grid')`; load it
 // here so collection pays that transform, not a clocked case (check-test-source-alias).
 import '@object-ui/plugin-grid';
+// The other dynamic imports this page reaches, paid at collection for the same reason.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
@@ -200,7 +205,7 @@ describe('AppAskPage home box takes the composer\'s attachments (objectstack#392
     expect(notice).toHaveTextContent('setup.exe');
     // The chat takes images and spreadsheets only: a PDF is refused too.
     expect(notice).toHaveTextContent('policy.pdf');
-    expect(notice).toHaveTextContent('image/*, .txt, .csv, .tsv, .xlsx, .xlsm');
+    expect(notice).toHaveTextContent('(images, .txt, .csv, .tsv, .xlsx, .xlsm)');
     expect(screen.queryByText('policy.pdf', { selector: 'span' })).toBeNull();
     expect(notice).not.toHaveTextContent('photo.jpg');
     expect(screen.queryByText('setup.exe', { selector: 'span' })).toBeNull();
