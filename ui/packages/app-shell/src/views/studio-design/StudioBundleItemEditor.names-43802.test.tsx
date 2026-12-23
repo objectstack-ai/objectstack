@@ -32,13 +32,21 @@ const srv = vi.hoisted(() => ({
   /** Drafts published and discarded, in order. */
   went: [] as string[],
   refuse: '' as string,
+  /** Holds the call it names (`publish translation`, `save dataset`) open until released. */
+  gate: null as { readonly call: string; readonly open: Promise<void> } | null,
 }));
+const passGate = vi.hoisted(() => async (call: string) => {
+  if (srv.gate?.call === call) await srv.gate.open;
+});
 const METRICS = { name: 'metrics', label: 'Metrics', object: 'task', measures: [{ name: 'count', label: 'Tasks', aggregate: 'count' }] };
 const METRICS_ZH = { ...METRICS, label: '指标', measures: [{ ...METRICS.measures[0], label: '任务数' }] };
 
 const mockClient = vi.hoisted(() => ({
-  list: vi.fn(async () => []),
-  listDrafts: vi.fn(async () => []),
+  // Published rows only, as the door serves them.
+  list: vi.fn(async (type: string) => [...srv.live].filter(([key]) => key.startsWith(`${type}/`)).map(([, body]) => body)),
+  listDrafts: vi.fn(async (opts: { type?: string } = {}) =>
+    [...srv.drafts.keys()].map((key) => key.split('/')).filter(([type]) => !opts.type || type === opts.type).map(([type, name]) => ({ type, name })),
+  ),
   get: vi.fn(async (): Promise<unknown> => null),
   getDraft: vi.fn(async (type: string, name: string) => {
     const item = srv.drafts.get(`${type}/${name}`);
@@ -47,6 +55,7 @@ const mockClient = vi.hoisted(() => ({
   layered: vi.fn(async (_type: string, _name: string, _opts?: unknown): Promise<unknown> => null),
   save: vi.fn(async (type: string, name: string, body: Record<string, unknown>, opts: Record<string, unknown>) => {
     if (srv.refuse === type) throw new Error('refused');
+    await passGate(`save ${type}`);
     srv.saves.push({ item: `${type}/${name}`, body: structuredClone(body), opts: { ...opts } });
     srv.drafts.set(`${type}/${name}`, structuredClone(body));
     return { success: true, version: `v${srv.saves.length + 1}`, state: 'draft' };
@@ -55,14 +64,16 @@ const mockClient = vi.hoisted(() => ({
   history: vi.fn(async () => ({ events: [] })),
   publish: vi.fn(async (type: string, name: string, _opts?: Record<string, unknown>) => {
     if (srv.refuse === `publish ${type}`) throw new Error('refused');
+    await passGate(`publish ${type}`);
     srv.live.set(`${type}/${name}`, srv.drafts.get(`${type}/${name}`)!);
     srv.drafts.delete(`${type}/${name}`);
     srv.went.push(`publish ${type}/${name}`);
     return { success: true, version: 'live' };
   }),
-  reset: vi.fn(async (type: string, name: string, _opts?: Record<string, unknown>) => {
-    srv.drafts.delete(`${type}/${name}`);
-    srv.went.push(`discard ${type}/${name}`);
+  reset: vi.fn(async (type: string, name: string, opts?: Record<string, unknown>) => {
+    if (opts?.state === 'draft') srv.drafts.delete(`${type}/${name}`);
+    else srv.live.delete(`${type}/${name}`);
+    srv.went.push(`${opts?.state === 'draft' ? 'discard' : 'remove'} ${type}/${name}`);
     return { success: true };
   }),
 }));
@@ -103,6 +114,7 @@ beforeEach(() => {
   srv.saves.length = 0;
   srv.went.length = 0;
   srv.refuse = '';
+  srv.gate = null;
   mockClient.get.mockImplementation(async () => structuredClone(METRICS_ZH));
   mockClient.layered.mockImplementation(async (type, name) => {
     const code = type === 'dataset' ? structuredClone(METRICS) : null;
@@ -120,6 +132,7 @@ afterEach(() => {
 
 function Host({ language, readOnly, onDraftSaved }: { language: string; readOnly: boolean; onDraftSaved: (saved?: { type: string; name: string }) => void }) {
   const [pairId, setPairId] = React.useState<string | null>(null);
+  const [name, setName] = React.useState('metrics');
   const customization = {
     base: BASE,
     baseLabel: 'HotCRM',
@@ -134,10 +147,11 @@ function Host({ language, readOnly, onDraftSaved }: { language: string; readOnly
   } as unknown as StudioBaseCustomization;
   return (
     <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }} persistLanguage={false}>
+      <button onClick={() => setName('metrics_two')}>next item</button>
       <StudioBundleItemEditor
         packageId={BASE}
         type="dataset"
-        name="metrics"
+        name={name}
         readOnly={readOnly}
         customization={readOnly ? customization : null}
         basePath={`/studio/${BASE}/metadata`}
@@ -266,6 +280,105 @@ describe('published or discarded on the item’s own page', () => {
     await waitFor(() => expect(screen.queryByTestId('studio-item-draft')).toBeNull(), { timeout: 5000 });
     await waitFor(() => expect(screen.getByTestId('measure')).toHaveTextContent('任务数'));
     await waitFor(() => expect(box().value).toBe('指标'));
+  });
+});
+
+describe('moved to the next item while it runs', () => {
+  const OTHER = 'metrics_two_dataset_zh_cn';
+  const renamed = async () => {
+    // The next item's own draft: nothing done here may touch it.
+    srv.drafts.set(`translation/${OTHER}`, { name: OTHER, locale: 'zh-CN', datasets: { metrics_two: { label: '另一个' } } });
+    await open();
+    type('任务数据');
+    await saved(2);
+    await waitFor(() => expect(screen.getByTestId('studio-item-draft-publish')).toBeEnabled());
+  };
+  const hold = (call: string) => {
+    let release!: () => void;
+    srv.gate = { call, open: new Promise<void>((done) => { release = done; }) };
+    return release;
+  };
+  const moveOn = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'next item' }));
+    await waitFor(() => expect(box().value).toBe('另一个'), { timeout: 5000 });
+  };
+
+  it('Publish still publishes the item after its translation', async () => {
+    await renamed();
+    const release = hold('publish translation');
+    fireEvent.click(screen.getByTestId('studio-item-draft-publish'));
+    await waitFor(() => expect(mockClient.publish).toHaveBeenLastCalledWith('translation', TRANSLATION, expect.anything()));
+    await moveOn();
+    release();
+    await waitFor(() => expect(srv.went).toEqual([`publish translation/${TRANSLATION}`, 'publish dataset/metrics']));
+    expect(mockClient.publish.mock.calls.at(-1)![2]).toMatchObject({ packageId: PAIR, draftVersion: 'v3' });
+    expect([...srv.drafts.keys()]).toEqual([`translation/${OTHER}`]);
+    expect(screen.getByTestId('studio-item-draft')).toBeInTheDocument();
+  });
+
+  it('Discard drops the drafts of the item it was asked for, the one a running save writes included', async () => {
+    await renamed();
+    const release = hold('save translation');
+    mockClient.save.mockClear();
+    type('任务指标');
+    await waitFor(() => expect(mockClient.save).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    fireEvent.click(screen.getByTestId('studio-item-draft-discard'));
+    fireEvent.click(await screen.findByTestId('studio-item-draft-confirm-discard'));
+    await moveOn();
+    expect(srv.went).toEqual([]);
+    release();
+    await waitFor(() => expect(srv.went).toEqual([`discard translation/${TRANSLATION}`, 'discard dataset/metrics']));
+    expect([...srv.drafts.keys()]).toEqual([`translation/${OTHER}`]);
+    expect(box().value).toBe('另一个');
+    expect(screen.getByTestId('studio-item-draft')).toBeInTheDocument();
+  });
+});
+
+describe('Restore', () => {
+  const JAPANESE = 'metrics_dataset_ja';
+  const restore = async () => {
+    await waitFor(() => expect(screen.getByTestId('studio-override-chip')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('studio-override-chip'));
+    await waitFor(() => expect(screen.getByTestId('studio-override-restore')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('studio-override-restore'));
+    fireEvent.click(await screen.findByTestId('studio-restore-original-confirm'));
+  };
+  /** Another language's name of the item, another item's, and one somebody named themselves. */
+  const others = (into: Map<string, Doc>) => {
+    into.set(`translation/${JAPANESE}`, { name: JAPANESE, locale: 'ja', datasets: { metrics: { label: '指標' } } });
+    into.set('translation/metrics_dataset_two_dataset_ja', { name: 'metrics_dataset_two_dataset_ja', locale: 'ja' });
+    into.set('translation/crm_zh', { name: 'crm_zh', locale: 'zh-CN' });
+  };
+  const LEFT = ['translation/metrics_dataset_two_dataset_ja', 'translation/crm_zh'];
+
+  it('before the first publish drops the names typed, in every language', async () => {
+    await open();
+    others(srv.drafts);
+    type('任务数据');
+    await saved(2);
+    await restore();
+    await waitFor(() => expect([...srv.drafts.keys()]).toEqual(LEFT));
+    await waitFor(() => expect(box().value).toBe('指标'), { timeout: 5000 });
+    await waitFor(() => expect(screen.queryByTestId('studio-item-draft')).toBeNull());
+    // Nothing of them was live, so no published row was asked away.
+    expect(srv.went.filter((call) => call.startsWith('remove translation/'))).toEqual([]);
+  });
+
+  it('after it removes the published ones, and a draft over one', async () => {
+    await open();
+    others(srv.live);
+    type('任务数据');
+    await saved(2);
+    fireEvent.click(screen.getByTestId('studio-item-draft-publish'));
+    await waitFor(() => expect(srv.went).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByTestId('studio-item-draft')).toBeNull());
+    type('任务指标');
+    await saved(3);
+    await restore();
+    await waitFor(() => expect(srv.went.at(-1)).toBe('remove dataset/metrics'));
+    expect([...srv.drafts.keys()]).toEqual([]);
+    expect([...srv.live.keys()]).toEqual(LEFT);
+    await waitFor(() => expect(box().value).toBe('指标'), { timeout: 5000 });
   });
 });
 

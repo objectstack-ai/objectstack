@@ -110,7 +110,7 @@ import { loadItemTexts, useItemTexts } from './useItemTexts.js';
 import { StudioTranslationTable } from './StudioTranslationTable.js';
 import { readAuthoredDraft } from './authoredDraft.js';
 import { publishedPinOfLayers } from './studioSaveBar.js';
-import { useStudioItemDraft, type ItemSaveOutcome } from './StudioItemDraftStrip.js';
+import { useStudioItemDraft, type ItemDrafts, type ItemSaveOutcome } from './StudioItemDraftStrip.js';
 import { ResourceDetailHeader } from '../metadata-admin/ResourceDetailHeader.js';
 import { ItemToolTabPanel, ItemToolTabStrip, offeredItemToolTabs, useItemToolTab } from '../item-tools/ItemToolTabs.js';
 import { useCanAuthorMetadata, useCanReadAuthoringTrail } from '../../hooks/useCanAuthorMetadata.js';
@@ -430,12 +430,11 @@ export function StudioBundleItemEditor({
   React.useEffect(() => {
     if (!dirty && !saving) setTextLanguage(sessionLanguage);
   }, [sessionLanguage, dirty, saving]);
-  // The stored document as last read or saved: a save of names alone leaves it as it is.
-  const storedRef = React.useRef('');
-  // Whether a draft of the item itself is pending: a name typed in another language has a draft of its own.
-  const itemDraftedRef = React.useRef(false);
-  // The package the buffer's draft read was asked at: the address its pin describes.
-  const readAtRef = React.useRef<string | null>(null);
+  // What the last load opened, one object per load: a save started on it writes
+  // here and not on the item opened next. `packageId`: where the buffer's draft
+  // read was asked, the address its pin describes. `stored`: the document as
+  // last read or saved, which a save of names alone leaves as it is.
+  const openedRef = React.useRef<ItemDrafts & { stored: string }>({ packageId: null, item: false, beside: null, stored: '' });
 
   React.useEffect(() => {
     let cancelled = false;
@@ -517,10 +516,8 @@ export function StudioBundleItemEditor({
         if (cancelled) return;
       }
       setDraft(body ?? baseline);
-      storedRef.current = JSON.stringify(body ?? baseline);
       setLoadedFor(target);
       setHasDraft(!!body || !!names?.drafted);
-      itemDraftedRef.current = !!body;
       setDirty(false);
       // A read-only base's own version stays behind its pair's draft.
       setNeverPublished(
@@ -531,7 +528,12 @@ export function StudioBundleItemEditor({
         recordPublished(type, name, readAt, publishedPin);
       } else forget();
       installTexts(names);
-      readAtRef.current = readAt;
+      openedRef.current = {
+        packageId: readAt,
+        item: !!body,
+        beside: names?.drafted ? { type: 'translation', name: names.item.name } : null,
+        stored: JSON.stringify(body ?? baseline),
+      };
     })().catch((e: unknown) => {
       if (!cancelled) setLoadError(plainRefusal(e));
     });
@@ -595,6 +597,7 @@ export function StudioBundleItemEditor({
 
   const doSave = React.useCallback(
     async (sent: DraftSend): Promise<ItemSaveOutcome> => {
+      const opened = openedRef.current;
       setSaving(true);
       setError(null);
       try {
@@ -619,10 +622,10 @@ export function StudioBundleItemEditor({
           // Read at another package (the base, before its pair was listed):
           // the pair is taken to hold no draft of this member, so one there is
           // a conflict the author is asked about, never overwritten.
-          if (readAtRef.current !== pair) {
+          if (opened.packageId !== pair) {
             recordRead(type, name, pair, { ifNoneMatch: '*' });
             recordPublished(type, name, pair, { ifNoneMatch: '*' });
-            readAtRef.current = pair;
+            opened.packageId = pair;
           }
           entering = !inPairRef.current;
           at = pair;
@@ -634,10 +637,11 @@ export function StudioBundleItemEditor({
           const named = await saveTexts(pair);
           if (named === 'reloaded') return 'stopped';
           if (named) {
-            setHasDraft(true);
+            opened.beside = { type: 'translation', name: named.name };
+            if (openedRef.current === opened) setHasDraft(true);
             onDraftSaved?.({ type: 'translation', name: named.name });
           }
-          if (!entering && JSON.stringify(draft) === storedRef.current) {
+          if (!entering && JSON.stringify(draft) === opened.stored) {
             const unmoved = sent.unmoved();
             if (unmoved) setDirty(false);
             return unmoved ? 'clean' : 'moved';
@@ -645,11 +649,11 @@ export function StudioBundleItemEditor({
         }
         const outcome = await guard.save(type, name, body, { mode: 'draft', packageId: at, surface: 'studio' });
         if (outcome === 'reloaded') return 'stopped';
-        storedRef.current = JSON.stringify(draft);
-        itemDraftedRef.current = true;
+        opened.stored = JSON.stringify(draft);
+        opened.item = true;
         // The badge reads the declaration the server now serves.
         if (entering) setServedNonce((n) => n + 1);
-        setHasDraft(true);
+        if (openedRef.current === opened) setHasDraft(true);
         const unmoved = sent.unmoved();
         if (unmoved) setDirty(false);
         onDraftSaved?.({ type, name });
@@ -702,18 +706,14 @@ export function StudioBundleItemEditor({
     label,
     locale,
     neverPublished,
-    packageOf: () => readAtRef.current,
+    drafts: () => openedRef.current,
     bodyOf: () => savedBody(draft),
     saveNow: async () => {
       if (!dirty) return 'clean';
       const claim = autosave.sending(snapshot);
       return claim ? doSave(claim) : 'stopped';
     },
-    itemDrafted: () => itemDraftedRef.current,
-    beside: texts.pending,
-    onBesidePublished: texts.published,
     onPublished: () => {
-      itemDraftedRef.current = false;
       setHasDraft(false);
       setNeverPublished(false);
       setServedNonce((n) => n + 1);

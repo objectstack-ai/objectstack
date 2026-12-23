@@ -22,6 +22,10 @@
  * edited in place. A part added in the edit is stored as typed: it has no text
  * another reader could lose. A part given another key keeps its names: the
  * texts follow it, since the shipped translations are found by the old key.
+ *
+ * A view keeps a copy of its name in its settings, and the designer's Name box
+ * falls back to that copy when the name is empty. The panes are handed the
+ * shown name in the copy too, and an edit puts the stored copy back.
  */
 
 import {
@@ -99,10 +103,34 @@ export function readItemTexts(
   return { shown, own, edits: new Map() };
 }
 
+/** Where a view's settings, and the copy of its name in them, stand. */
+const VIEW_SETTINGS = ['config', 'list'] as const;
+const NAME = textKey(['label']);
+
 /** `stored` with the texts this language reads in place, for the editor's panes. */
 export function shownItem(type: string, stored: ItemBody, texts: ItemTextState): ItemBody {
   if (!isTextItemType(type) || texts.shown.size === 0) return stored;
-  return mapItemTexts(type, stored, (path, value) => (isPlain(value) ? (texts.shown.get(textKey(path)) ?? value) : value));
+  let next = mapItemTexts(type, stored, (path, value) => (isPlain(value) ? (texts.shown.get(textKey(path)) ?? value) : value));
+  const name = texts.shown.get(NAME);
+  if (type !== 'view' || name === undefined || !isPlain(stored.label)) return next;
+  for (const key of VIEW_SETTINGS) {
+    const settings = stored[key];
+    if (isRecord(settings) && typeof settings.label === 'string') next = { ...next, [key]: { ...settings, label: name } };
+  }
+  return next;
+}
+
+/** `body`, taken from an edit of {@link shownItem}, with the stored copies of a view's name back in its settings. */
+function withStoredCopies(body: ItemBody, stored: ItemBody): ItemBody {
+  let next = body;
+  for (const key of VIEW_SETTINGS) {
+    const settings = body[key];
+    if (!isRecord(settings)) continue;
+    const had = stored[key];
+    const { label: _shown, ...rest } = settings;
+    next = { ...next, [key]: isRecord(had) && 'label' in had ? { ...rest, label: had.label } : rest };
+  }
+  return next;
 }
 
 /** Per list, the new key of each part of `next` whose key alone was changed, with the key it had. */
@@ -163,18 +191,10 @@ export function editShownItem(
     edits.set(key, { path, text: typed.trim() ? typed : null });
     return held.value;
   };
-  let body = mapItemTexts(type, next, take);
-  // A view keeps a copy of its name in its settings, written with it: the copy follows the stored name.
-  if (type === 'view' && body.label !== next.label) {
-    for (const key of ['config', 'list'] as const) {
-      const settings = body[key];
-      const had = stored[key];
-      if (!isRecord(settings) || settings.label !== next.label) continue;
-      const { label: _typed, ...rest } = settings;
-      body = { ...body, [key]: isRecord(had) && 'label' in had ? { ...rest, label: had.label } : rest };
-    }
-  }
-  return { stored: body, texts: { shown, own: texts.own, edits } };
+  const body = mapItemTexts(type, next, take);
+  // The name is this language's: its copy in the settings is as well, and the stored one stays.
+  const copied = type === 'view' && shown.has(NAME) && isPlain(next.label);
+  return { stored: copied ? withStoredCopies(body, stored) : body, texts: { shown, own: texts.own, edits } };
 }
 
 /**

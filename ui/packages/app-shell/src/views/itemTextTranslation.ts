@@ -32,6 +32,7 @@
  */
 
 import * as React from 'react';
+import { extractDraftBody } from '@object-ui/data-objectstack';
 import { clearLocalized, pickLocalized, useObjectTranslation } from '@object-ui/i18n';
 import type { I18nLabel } from '@objectstack/spec/ui';
 import {
@@ -260,14 +261,17 @@ export function stagedTextLanguage(
 /** The doors {@link removeItemTexts} asks. */
 export interface ItemTextRestoreClient {
   list(type: string, options: { packageId: string }): Promise<unknown[]>;
+  listDrafts(options: { packageId: string; type: string }): Promise<ReadonlyArray<{ readonly name: string }>>;
+  getDraft(type: string, name: string, options: { packageId: string }): Promise<unknown>;
   reset(type: string, name: string, options: { state?: 'draft'; packageId: string }): Promise<unknown>;
 }
 
 /**
  * Remove every translation the design mode ({@link writeItemTexts}) or
- * Studio's Customize editor (`studio-design/useItemTextBuffer.ts`) wrote of the
+ * Studio's Customize editor (`studio-design/useItemTexts.ts`) wrote of the
  * item in the customization package `pair`: Restore brings back the shipped
- * names too.
+ * names too. Studio's are drafts until they are published, and the list of a
+ * type serves published rows only, so the pending drafts are asked for as well.
  * Matched by the item name each language is written under, so a translation
  * somebody made there under another name stays.
  */
@@ -276,12 +280,28 @@ export async function removeItemTexts(
   item: { readonly type: string; readonly name: string },
   pair: string,
 ): Promise<void> {
-  if (!isTextItemType(item.type)) return;
-  for (const row of await client.list('translation', { packageId: pair })) {
-    if (!isRecord(row) || typeof row.name !== 'string' || typeof row.locale !== 'string') continue;
-    if (row.name !== translationItemName(item.name, item.type, row.locale)) continue;
-    await client.reset('translation', row.name, { state: 'draft', packageId: pair });
-    await client.reset('translation', row.name, { packageId: pair });
+  const { name: owner, type } = item;
+  if (!isTextItemType(type)) return;
+  const isItsOwn = (row: unknown): row is { name: string } =>
+    isRecord(row) &&
+    typeof row.name === 'string' &&
+    typeof row.locale === 'string' &&
+    row.name === translationItemName(owner, type, row.locale);
+  const [rows, drafts] = await Promise.all([
+    client.list('translation', { packageId: pair }),
+    client.listDrafts({ packageId: pair, type: 'translation' }),
+  ]);
+  const live = new Set(rows.filter(isItsOwn).map((row) => row.name));
+  // The list of drafts names no language, so a likely one is read for its own.
+  const written = translationItemName(owner, type, 'x').slice(0, -1);
+  for (const { name } of drafts) {
+    if (live.has(name) || !name.startsWith(written)) continue;
+    const draft = extractDraftBody(await client.getDraft('translation', name, { packageId: pair }));
+    if (isItsOwn(isRecord(draft) ? { ...draft, name } : null)) await client.reset('translation', name, { state: 'draft', packageId: pair });
+  }
+  for (const name of live) {
+    await client.reset('translation', name, { state: 'draft', packageId: pair });
+    await client.reset('translation', name, { packageId: pair });
   }
 }
 

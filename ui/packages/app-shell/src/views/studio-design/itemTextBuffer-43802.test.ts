@@ -124,6 +124,34 @@ describe('which edit is a translation', () => {
     expect(edits(next.texts)).toEqual({ label: '大看板' });
   });
 
+  it('a view’s emptied name stays empty in the settings too, and the next one typed starts from nothing', () => {
+    /** As the designer's Name box reads it (`ViewVariantInspector`) and writes it. */
+    const box = (doc: Doc) => doc.label || (doc.config as Doc).label || '';
+    const typed = (label: string) => (doc: Doc) => ({ ...doc, label, config: { ...(doc.config as Doc), label } });
+    const texts = read('view', VIEW, { ...VIEW, label: '看板' });
+    expect(shownItem('view', VIEW, texts)).toEqual({ ...VIEW, label: '看板', config: { type: 'kanban', label: '看板' } });
+    const emptied = edit('view', VIEW, texts, typed(''));
+    expect(emptied.stored).toEqual(VIEW);
+    expect(edits(emptied.texts)).toEqual({ label: null });
+    expect(box(shownItem('view', VIEW, emptied.texts))).toBe('');
+    const next = edit('view', VIEW, emptied.texts, typed('新'));
+    expect(next.stored).toEqual(VIEW);
+    expect(box(shownItem('view', VIEW, next.texts))).toBe('新');
+    // The stored text itself typed as this language's name.
+    const same = edit('view', VIEW, texts, typed('Board'));
+    expect(same.stored).toEqual(VIEW);
+    expect(edits(same.texts)).toEqual({ label: 'Board' });
+  });
+
+  it('an edit of a view’s settings alone stores no shown name in them', () => {
+    const next = edit('view', VIEW, read('view', VIEW, { ...VIEW, label: '看板' }), (doc) => ({
+      ...doc,
+      config: { ...(doc.config as Doc), type: 'grid' },
+    }));
+    expect(next.stored).toEqual({ ...VIEW, config: { type: 'grid', label: 'Board' } });
+    expect(edits(next.texts)).toEqual({});
+  });
+
   it('CONTROL: a type whose names have no such translation is edited as it stands', () => {
     const flow = { name: 'escalate', label: 'Escalate' };
     const next = edit('flow', flow, read('flow', flow, { ...flow, label: '升级' }), (doc) => ({ ...doc, label: '上报' }));

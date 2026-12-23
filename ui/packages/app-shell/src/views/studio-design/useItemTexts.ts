@@ -48,7 +48,7 @@ export interface LoadedItemTexts {
   readonly source: boolean;
   /** The translation item the edits go to: its name, its body as read, and where the item's texts stand in it. */
   readonly item: { readonly name: string; readonly body: ItemBody; readonly node: TextPath };
-  /** Whether a draft of it is pending. */
+  /** Whether a draft of it was pending at the read. */
   readonly drafted: boolean;
   /** The package its draft was last read or saved in, and the pin of the read. */
   readonly at: string | null;
@@ -128,10 +128,6 @@ export interface ItemTexts {
   readonly unsaved: ReadonlyArray<readonly [string, string | null]>;
   /** Save them as a draft in `pair`. The item's name when one was written, `null` when nothing was, `'reloaded'` when the author chose the saved version. */
   readonly save: (pair: string) => Promise<{ readonly name: string } | 'reloaded' | null>;
-  /** The translation item whose draft is pending, or `null`. */
-  readonly pending: () => { readonly type: 'translation'; readonly name: string } | null;
-  /** That draft went live. */
-  readonly published: () => void;
   /** The line saying in which language a typed name shows, or `null` where it changes the text itself. */
   readonly note: string | null;
 }
@@ -207,7 +203,7 @@ export function useItemTexts(options: {
         ...latest,
         state: { ...latest.state, own: new Set([...latest.state.own, ...sent.keys()]), edits: left },
         item: { ...latest.item, body: next ?? body },
-        ...(next ? { drafted: true, at: pair } : {}),
+        ...(next ? { at: pair } : {}),
       };
       now.current = { ...now.current, loaded: settled };
       setLoaded(settled);
@@ -215,17 +211,6 @@ export function useItemTexts(options: {
     },
     [recordPublished, recordRead, saveDraft],
   );
-  const pending = React.useCallback<ItemTexts['pending']>(() => {
-    const held = now.current.loaded;
-    return held?.drafted ? { type: 'translation', name: held.item.name } : null;
-  }, []);
-  const published = React.useCallback(() => {
-    const held = now.current.loaded;
-    if (!held) return;
-    const live = { ...held, drafted: false };
-    now.current = { ...now.current, loaded: live };
-    setLoaded(live);
-  }, []);
 
   const install = React.useCallback(
     (next: LoadedItemTexts | null) => {
@@ -246,8 +231,6 @@ export function useItemTexts(options: {
     replace,
     unsaved: React.useMemo(() => [...(state?.edits ?? [])].map(([key, { text }]) => [key, text] as const), [state]),
     save,
-    pending,
-    published,
     note:
       loaded && (!loaded.source || loaded.state.shown.size > 0)
         ? tFormat('designer.field.translatedIn', locale, { language: languageName(loaded.locale, language ?? loaded.language) })
