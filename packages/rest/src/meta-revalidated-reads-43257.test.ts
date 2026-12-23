@@ -281,10 +281,10 @@ async function browser() {
 }
 
 describe('[#43257] a browser that confirms its copy is always shown what a fresh read answers', () => {
-    const OPENED: ReadonlyArray<readonly [string, Record<string, string>, string?]> = [
-        ['the list', {}],
-        ['the list of one package', { package: 'com.probe' }],
-        ['the list with drafts over it (?preview=draft)', { preview: 'draft' }],
+    const OPENED: ReadonlyArray<readonly [string, Record<string, string>, string | undefined]> = [
+        ['the list', {}, undefined],
+        ['the list of one package', { package: 'com.probe' }, undefined],
+        ['the list with drafts over it (?preview=draft)', { preview: 'draft' }, undefined],
         ['the item', {}, 'task_grid'],
         ['the item with its draft over it (?preview=draft)', { preview: 'draft' }, 'task_grid'],
         ['the item\'s draft (?state=draft)', { state: 'draft' }, 'task_grid'],
