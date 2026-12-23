@@ -808,7 +808,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.pageBlock.field.grid.columns': '列数',
   'engine.inspector.pageBlock.field.grid.gap': '间距',
   'engine.inspector.pageBlock.field.element:text.content': '内容',
-  'engine.inspector.pageBlock.placeholder.element:text.content': '文本…',
+  'engine.inspector.pageBlock.placeholder.element:text.content': '文本、**加粗**、*斜体*、[链接](/page)',
   'engine.inspector.pageBlock.field.element:text.variant': '样式',
   'engine.inspector.pageBlock.option.variant.h1': '标题 1',
   'engine.inspector.pageBlock.option.variant.h2': '标题 2',

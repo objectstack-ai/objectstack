@@ -258,9 +258,35 @@ describe('a click on a value edits that field alone (objectstack#36475)', () => 
     });
     expect(hint.getAttribute('role')).toBe('alert');
     expect(hint.textContent).toBe('Name is required');
+    expect(hint.className).toContain('text-destructive');
     expect((editorOf('name')!.querySelector('input') as HTMLInputElement).value).toBe('');
     expect(reread).not.toHaveBeenCalled();
     expect(saveBar()).toBeNull();
+  });
+
+  it('a save the starting environment did not execute stays open and says it was not submitted, as a warning (#43218)', async () => {
+    const { dataSource } = setup(async () => {
+      throw Object.assign(new Error('The environment is starting.'), {
+        httpStatus: 503,
+        retryable: true,
+        retryAfterSeconds: 15,
+      });
+    });
+    fireEvent.click(screen.getByText('Acme'));
+    await waitFor(() => expect(editorOf('name')).not.toBeNull());
+    fireEvent.change(editorOf('name')!.querySelector('input') as HTMLInputElement, { target: { value: 'Acme 2' } });
+    clickElsewhere();
+    const hint = await waitFor(() => {
+      const el = editorOf('name')?.querySelector('[data-inline-field-hint="name"]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(hint.textContent).toContain('this save was not submitted');
+    // It saves by itself: there is no Save button to point at.
+    expect(hint.textContent).toContain('Try again in a moment.');
+    expect(hint.className).toContain('text-warning-subtle-foreground');
+    expect((editorOf('name')!.querySelector('input') as HTMLInputElement).value).toBe('Acme 2');
+    expect(dataSource.update).toHaveBeenCalledTimes(1);
   });
 
   it('control: the header’s Edit still turns every field into an input under one save bar', async () => {

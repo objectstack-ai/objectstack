@@ -223,6 +223,8 @@ const zh = {
     noPermissionToEdit: '您没有编辑{{object}}的权限，字段均为只读。',
     noPermissionToEditRecord: '您没有编辑此记录的权限，字段均为只读。',
     submitFailed: '保存失败，请重试。',
+    environmentStarting: '环境正在唤醒，这次保存没有提交。你填写的内容都还在，请稍后再点「{{button}}」。',
+    environmentStartingNoButton: '环境正在唤醒，这次保存没有提交。你填写的内容还在，请稍后再试。',
     noPermissionToOpenRecord: '您没有权限查看这条记录。',
     recordNotFoundOrHidden: '这条记录不存在，或者您没有权限查看它。',
     openRecordFailed: '无法打开这条记录，请重试。',
@@ -4935,6 +4937,7 @@ const zh = {
     redirectPending: '正在跳转…',
     loading: '正在加载表单…',
     requiredFields: '必填项：{{fields}}',
+    unavailable: '此表单不存在，或已停止接受提交。',
   },
   effectiveAccess: {
     title: '实际生效的权限集',

@@ -295,6 +295,11 @@ const en = {
     // allows it: sharing, ownership or row-level security (objectstack#27138).
     noPermissionToEditRecord: "You don't have permission to edit this record. The fields are read-only.",
     submitFailed: 'Could not save. Please try again.',
+    // A save answered "environment starting, not executed" (objectstack#43218):
+    // nothing was written and the form keeps every value. The second line is
+    // for a surface that saves an edit by itself and draws no Save button.
+    environmentStarting: 'The environment is starting up, so this save was not submitted. Everything you entered is still here. Click "{{button}}" again in a moment.',
+    environmentStartingNoButton: 'The environment is starting up, so this save was not submitted. What you entered is still here. Try again in a moment.',
     // The banner an edit form shows when its record read is refused: a
     // denial, a not-found (which row-level security answers for a hidden row,
     // so the line never tells the two apart), and any other failure.
@@ -5661,6 +5666,10 @@ const en = {
     // (objectui#11071). `{{fields}}` is the empty rows' labels joined with a
     // comma; the colon, its spacing and the order are the pack's.
     requiredFields: 'Required: {{fields}}',
+    // The whole of what a visitor reads when a public form is missing or
+    // switched off, on opening it and on a submit it no longer takes. One
+    // sentence for both: the server does not tell them apart.
+    unavailable: 'This form does not exist or no longer accepts responses.',
   },
   effectiveAccess: {
     title: 'Effective permission sets',
