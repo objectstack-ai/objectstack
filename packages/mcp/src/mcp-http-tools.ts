@@ -5596,7 +5596,7 @@ export function registerActionTools(
       // action's own body, are what refuse a call on a record's state.
       description:
         'List the AI-exposed business actions your permissions allow, with what run_action needs. A name on ' +
-        'several objects gets a row each: pass its face as actionName. A row with unavailable would be ' +
+        'several objects gets a row each: pass its face as actionName. A row with unavailable is ' +
         'refused: tell the user unavailable.reason instead of calling it. A visible / disabled condition only ' +
         'hides or greys its button: run_action does not check it, so if displayOnlyConditions names one, read ' +
         'the record first. Validations (describe_object), hooks or the action itself refuse a record\'s state.',
