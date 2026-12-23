@@ -33,6 +33,11 @@
  * (`validateApiEndpointDeclarations` with the package's own namespace, and
  * `validateAnonymousElevatedFlows`). One that fails is left out and named; the
  * rest of the package is served.
+ *
+ * An endpoint that needs no sign-in (`authRequired: false`) is judged by the
+ * same functions and served like the others. Whoever installs the app is told:
+ * the install door asks this index which of them it serves
+ * (`marketplace-install-local-open-addresses.ts`, `@objectstack/cloud-connection`).
  */
 
 import {
@@ -98,23 +103,6 @@ export function endpointPackageRegistryFor(manager: object): EndpointPackageRegi
 }
 
 /**
- * THE one place that keeps an installed app's no-sign-in endpoint closed.
- *
- * Whether installing an app may open an address to callers without a sign-in is
- * an open product question. Until it is answered such an endpoint is not served.
- * A server's own endpoint is not asked. The answer changes this line.
- */
-function heldClosed(claim: EndpointClaim): boolean {
-  return claim.installed && claim.endpoint.authRequired === false;
-}
-
-const HELD_CLOSED_REASON =
-  'it needs no sign-in (`authRequired: false`), and this release does not open such an address for an app '
-  + 'installed on a running server. Nothing is wrong with the app or with this server, and there is no setting '
-  + 'to change: the platform has not decided yet how an administrator is asked first. The address opens when '
-  + 'the app is part of what the server boots with.';
-
-/**
  * The endpoints of every enabled package the registry records, judged, without
  * the ones whose slot is in `held` (the metadata service has them).
  */
@@ -169,9 +157,8 @@ export function readPackageEndpoints(
     }
 
     endpoints.forEach((endpoint, index) => {
-      const claim: EndpointClaim = { endpoint, packageId, installed };
-      const reason = failures.get(index) ?? (heldClosed(claim) ? HELD_CLOSED_REASON : undefined);
-      if (reason === undefined) claims.push(claim);
+      const reason = failures.get(index);
+      if (reason === undefined) claims.push({ endpoint, packageId, installed });
       else leaveOut(endpoint.name, reason);
     });
   }

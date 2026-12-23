@@ -19,7 +19,7 @@
  * shape and its `sm` breakpoint are app-shell's `PageHeader.oneRow-12423` pins.
  *
  * Since ADR-0167 D1 / D3 (objectstack#41436) the page is a column page: the
- * header above is its 44px bar, whose name is plain text, and the page's one
+ * header above is its 48px bar, whose name is plain text, and the page's one
  * `h1` is the title first in the centred column (`ConsoleColumnPage`). The
  * pins below are that frame's.
  */

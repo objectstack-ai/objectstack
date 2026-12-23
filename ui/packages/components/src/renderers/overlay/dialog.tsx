@@ -18,6 +18,7 @@ import {
   DialogDescription
 } from '../../ui';
 import { renderChildren, renderNodeSlot, renderTriggerSlot } from '../../lib/utils';
+import { RecordHeaderBarContext } from '../layout/record-header-bar-context';
 
 ComponentRegistry.register('dialog', 
   ({ schema, className, ...props }: { schema: DialogSchema; className?: string; [key: string]: unknown }) => (
@@ -28,7 +29,10 @@ ComponentRegistry.register('dialog',
           {schema.title && <DialogTitle>{schema.title}</DialogTitle>}
           {schema.description && <DialogDescription>{schema.description}</DialogDescription>}
         </DialogHeader>
-        {renderChildren(schema.content)}
+        {/* Over the record, not in its bar: a page header here draws its own row (objectstack#43736). */}
+        <RecordHeaderBarContext.Provider value={null}>
+          {renderChildren(schema.content)}
+        </RecordHeaderBarContext.Provider>
 {/* ⛔ No `&&` guard on a node slot (objectui#9162): `&&` evaluates to the
             slot, so a legal authored `footer: 0` painted the character "0" —
             and it short-circuits, so `renderChildren`'s own falsy leg never

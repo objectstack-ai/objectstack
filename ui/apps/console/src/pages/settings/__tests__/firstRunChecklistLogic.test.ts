@@ -33,6 +33,12 @@ import {
   markStoodAside,
   stoodAsideRecordKey,
   wasStoodAside,
+  KEPT_ANSWER_TTL_MS,
+  answersRecordKey,
+  forgetAnswers,
+  forgetAnswersOfSource,
+  keepAnswer,
+  keptAnswers,
   type ChecklistStorage,
 } from '../firstRunChecklistLogic';
 import type { ResolvedSettingValue, SettingsManifest, Specifier } from '../types';
@@ -300,6 +306,101 @@ describe('"not shown" is a per-device answer, per workspace, user and capability
   });
 });
 
+describe('kept answers: per device, workspace, user and capability set, each with its own age (objectstack#42699)', () => {
+  function memory(): ChecklistStorage & { data: Map<string, string> } {
+    const data = new Map<string, string>();
+    return { data, getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v) };
+  }
+  const HELD = 'setup.access\nsetup.write';
+  const T0 = Date.UTC(2026, 11, 23, 2, 0, 0);
+  const KEY = answersRecordKey('org_1', 'u_admin');
+
+  it('keys the record on both ids, apart from the other records', () => {
+    expect(KEY).toBe('os:first-run-checklist-answers:org_1:u_admin');
+    expect(new Set([KEY, dismissRecordKey('org_1', 'u_admin'), notShownRecordKey('org_1', 'u_admin'), stoodAsideRecordKey('org_1', 'u_admin')]).size).toBe(4);
+  });
+
+  it('each answer ages on its own, and forgetting one leaves the others', () => {
+    const storage = memory();
+    keepAnswer(storage, KEY, HELD, 'assistant', { connected: true }, T0);
+    keepAnswer(storage, KEY, HELD, 'colleagues', { invited: false, actions: [] }, T0 + 1000);
+    expect(keptAnswers(storage, KEY, HELD, T0 + 1000)).toEqual({
+      assistant: { connected: true },
+      colleagues: { invited: false, actions: [] },
+    });
+    expect(keptAnswers(storage, KEY, HELD, T0 + KEPT_ANSWER_TTL_MS)).toEqual({ colleagues: { invited: false, actions: [] } });
+    expect(keptAnswers(storage, KEY, HELD, T0)).toEqual({ assistant: { connected: true } });
+    forgetAnswers(storage, KEY, ['colleagues']);
+    expect(keptAnswers(storage, KEY, HELD, T0 + 1000)).toEqual({ assistant: { connected: true } });
+  });
+
+  it.each([
+    ['sys_invitation', ['assistant']],
+    ['sys_api_key', ['colleagues']],
+    ['*', []],
+    ['deal', ['assistant', 'colleagues']],
+  ])('a write to %s leaves %j, in every record this device holds', (objectName, left) => {
+    const data = memory().data;
+    const storage: ChecklistStorage = {
+      getItem: (k) => data.get(k) ?? null,
+      setItem: (k, v) => void data.set(k, v),
+      key: (i) => [...data.keys()][i] ?? null,
+      get length() {
+        return data.size;
+      },
+    };
+    const keys = [KEY, answersRecordKey('org_2', 'u_two')];
+    data.set('os:something-else', 'not json');
+    for (const key of keys) {
+      keepAnswer(storage, key, HELD, 'assistant', { connected: true }, T0);
+      keepAnswer(storage, key, HELD, 'colleagues', { invited: true, actions: [] }, T0);
+    }
+    forgetAnswersOfSource(storage, objectName);
+    for (const key of keys) expect(Object.keys(keptAnswers(storage, key, HELD, T0)).sort()).toEqual(left);
+    expect(data.get('os:something-else')).toBe('not json');
+  });
+
+  it('a created first record has no age; one not created ages as the others do', () => {
+    const storage = memory();
+    keepAnswer(storage, KEY, HELD, 'firstRecord', { objects: 'deal', created: false }, T0);
+    expect(keptAnswers(storage, KEY, HELD, T0 + KEPT_ANSWER_TTL_MS)).toEqual({});
+    keepAnswer(storage, KEY, HELD, 'firstRecord', { objects: 'deal', created: true }, T0);
+    expect(keptAnswers(storage, KEY, HELD, T0 + 1000 * KEPT_ANSWER_TTL_MS)).toEqual({ firstRecord: { objects: 'deal', created: true } });
+  });
+
+  it('another capability set is answered nothing, and its first answer replaces the record', () => {
+    const storage = memory();
+    keepAnswer(storage, KEY, HELD, 'assistant', { connected: true }, T0);
+    expect(keptAnswers(storage, KEY, 'setup.access', T0)).toEqual({});
+    keepAnswer(storage, KEY, 'setup.access', 'colleagues', { invited: true, actions: [] }, T0);
+    expect(keptAnswers(storage, KEY, HELD, T0)).toEqual({});
+    expect(keptAnswers(storage, KEY, 'setup.access', T0)).toEqual({ colleagues: { invited: true, actions: [] } });
+  });
+
+  it('storage that cannot be read, or a record that does not parse, is answered nothing', () => {
+    const broken: ChecklistStorage = {
+      getItem: () => {
+        throw new Error('denied');
+      },
+      setItem: () => {
+        throw new Error('denied');
+      },
+    };
+    expect(keptAnswers(broken, KEY, HELD, T0)).toEqual({});
+    expect(keptAnswers(undefined, KEY, HELD, T0)).toEqual({});
+    expect(keepAnswer(broken, KEY, HELD, 'assistant', { connected: true }, T0)).toBe(false);
+    expect(() => forgetAnswers(broken, KEY, ['assistant'])).not.toThrow();
+    const storage = memory();
+    for (const raw of ['not json', 'null', JSON.stringify({ held: HELD }), JSON.stringify({ held: HELD, parts: { assistant: { at: 'x', answer: { connected: true } } } })]) {
+      storage.data.set(KEY, raw);
+      expect(keptAnswers(storage, KEY, HELD, T0)).toEqual({});
+    }
+    // And is written over by the next answer.
+    storage.data.set(KEY, 'not json');
+    expect(keepAnswer(storage, KEY, HELD, 'assistant', { connected: true }, T0)).toBe(true);
+    expect(keptAnswers(storage, KEY, HELD, T0)).toEqual({ assistant: { connected: true } });
+  });
+});
 describe('"stood aside" is a per-device record, per workspace, user and capability set, with no expiry (objectstack#42130)', () => {
   function memory(): ChecklistStorage & { data: Map<string, string> } {
     const data = new Map<string, string>();

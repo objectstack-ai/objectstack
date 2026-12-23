@@ -129,6 +129,7 @@ A write-path strip event: caller-supplied fields legally dropped from the payloa
 | **id** | `string` | optional | Record ID (required for update/delete) |
 | **data** | `Record<string, any>` | optional | Record data (required for create/update/upsert) |
 | **externalId** | `never` | optional | [REMOVED] `records[].externalId` was removed from the batch request in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — it was never read: an upsert row carrying it was matched by `id` alone, so a second send of the same key was refused as a duplicate instead of updating the record. Delete the key, and name the fields that identify the record once, on the request: `matchFields: ['erp_ref']` beside `operation: 'upsert'`, with each row carrying that field's value in its `data`. |
+| **expectedVersion** | `string` | optional | The optimistic concurrency token of this row's record (typically the `updated_at` value the client read), the same token `expectedVersion` / `If-Match` carries on the single-record door, compared the same way and in the write itself. It is judged when the row is reached, so it also conflicts with a write an earlier row of the same request made to that record. A token that does not match fails the row with `errors[0].code` CONCURRENT_UPDATE (`httpStatus` 409, the version it met in `details.currentVersion` where it is known) and the record is not written; the other rows follow `options.atomic` and `options.continueOnError` as for any failed row. An empty or blank token, or a value that is not a string (a JSON null included), is refused 400 before any row runs. On an upsert it is compared when the row matches a record; a row that matches none is created, with nothing to compare. A create ignores the token, an empty one included, but a value that is not a string is refused there too. Optional: omit to write without the check. |
 
 
 ---
@@ -140,7 +141,7 @@ A write-path strip event: caller-supplied fields legally dropped from the payloa
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **operation** | `Enum<'create' \| 'update' \| 'upsert' \| 'delete'>` | ✅ | Type of batch operation |
-| **records** | `{ id?: string; data?: Record<string, any> }[]` | ✅ | Array of records to process (server caps the count — see batch.maxBatchSize) |
+| **records** | `{ id?: string; data?: Record<string, any>; expectedVersion?: string }[]` | ✅ | Array of records to process (server caps the count — see batch.maxBatchSize) |
 | **options** | `{ atomic?: boolean; returnRecords?: boolean; continueOnError?: boolean }` | optional | Batch operation options |
 | **matchFields** | `string[] \| string[][]` | optional | Upsert only: the fields that identify an existing record, so a row is matched by its own values instead of by `id` (an ERP reference, an email, a code). The import's shape: one key set (`['erp_ref']`), or an ordered list of key sets (`[['erp_ref'], ['email']]`), where each row is matched by the first set whose fields are all non-blank in its `data`, and only by that set. The read check comes before match planning: a caller with no read access to the object gets one `403 PERMISSION_DENIED` for the request, before any row and before the key is checked against the object, and nothing is written. The lookup runs as the caller: a record the caller cannot read is not a match, so that row is created (on a unique key it then gets the duplicate refusal a plain create gets); a key field the caller cannot read is refused with `400 INVALID_REQUEST` before any row, and one it reads only masked fails the row. One match updates it, no match creates the row, two or more fail the row with `AMBIGUOUS_MATCH`. A row whose value for a key field is an object or an array fails with `NON_SCALAR_MATCH_KEY`: it is never matched and never created. So does a row matched by a number field whose value the field cannot hold exactly (an integer past 2^53, or a decimal with more digits than a double carries), with `INEXACT_MATCH_KEY`: rounded, it would match another record. So does a row matched by any other field sent a JSON number past 2^53. A decimal sent as a JSON number has lost those digits before it arrives, so it is matched as the number it reads as: send long numbers as strings. Rows of one request that carry the same key fail with `DUPLICATE_MATCH_KEY` and none of them is written: under `continueOnError` each such row fails, otherwise the first one fails, naming the others, and the run stops there. A row blank on every key set fails with `BLANK_MATCH_KEY`, with one key set too (the import creates such a row). Each key set must be declared unique on the object (a unique field, or exactly the fields of a unique index), or the request is refused with `400 INVALID_REQUEST` before any row; the import does not require this. Only within the caller's organization. A key naming a field that holds a list or a structured value is refused with `400 INVALID_REQUEST` before any row. Refused with any other `operation`, and on a row that also carries `id`. Absent: upsert matches by `id`, as before. |
 
@@ -151,6 +152,7 @@ A write-path strip event: caller-supplied fields legally dropped from the payloa
 | **id** | `string` | optional | Record ID (required for update/delete) |
 | **data** | `Record<string, any>` | optional | Record data (required for create/update/upsert) |
 | **externalId** | `never` | optional | [REMOVED] `records[].externalId` was removed from the batch request in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — it was never read: an upsert row carrying it was matched by `id` alone, so a second send of the same key was refused as a duplicate instead of updating the record. Delete the key, and name the fields that identify the record once, on the request: `matchFields: ['erp_ref']` beside `operation: 'upsert'`, with each row carrying that field's value in its `data`. |
+| **expectedVersion** | `string` | optional | The optimistic concurrency token of this row's record (typically the `updated_at` value the client read), the same token `expectedVersion` / `If-Match` carries on the single-record door, compared the same way and in the write itself. It is judged when the row is reached, so it also conflicts with a write an earlier row of the same request made to that record. A token that does not match fails the row with `errors[0].code` CONCURRENT_UPDATE (`httpStatus` 409, the version it met in `details.currentVersion` where it is known) and the record is not written; the other rows follow `options.atomic` and `options.continueOnError` as for any failed row. An empty or blank token, or a value that is not a string (a JSON null included), is refused 400 before any row runs. On an upsert it is compared when the row matches a record; a row that matches none is created, with nothing to compare. A create ignores the token, an empty one included, but a value that is not a string is refused there too. Optional: omit to write without the check. |
 
 ### Nested Shape: `BatchUpdateRequest.options`
 
@@ -345,6 +347,7 @@ Type: `string[][]`
 | :--- | :--- | :--- | :--- |
 | **id** | `string` | ✅ | Record ID |
 | **data** | `Record<string, any>` | ✅ | Fields to update |
+| **expectedVersion** | `string` | optional | The optimistic concurrency token of this row's record (typically the `updated_at` value the client read), the same token `expectedVersion` / `If-Match` carries on the single-record door, compared the same way and in the write itself. It is judged when the row is reached, so it also conflicts with a write an earlier row of the same request made to that record. A token that does not match fails the row with `errors[0].code` CONCURRENT_UPDATE (`httpStatus` 409, the version it met in `details.currentVersion` where it is known) and the record is not written; the other rows follow `options.atomic` and `options.continueOnError` as for any failed row. An empty or blank token, or a value that is not a string (a JSON null included), is refused 400 before any row runs. Optional: omit to write without the check. |
 
 
 ---
@@ -355,7 +358,7 @@ Type: `string[][]`
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **records** | `{ id: string; data: Record<string, any> }[]` | ✅ | Array of records to update (server caps the count — see batch.maxBatchSize) |
+| **records** | `{ id: string; data: Record<string, any>; expectedVersion?: string }[]` | ✅ | Array of records to update (server caps the count — see batch.maxBatchSize) |
 | **options** | `{ atomic?: boolean; returnRecords?: boolean; continueOnError?: boolean }` | optional | Update options |
 
 ### Nested Shape: `UpdateManyRequest.records[number]`
@@ -364,6 +367,7 @@ Type: `string[][]`
 | :--- | :--- | :--- | :--- |
 | **id** | `string` | ✅ | Record ID |
 | **data** | `Record<string, any>` | ✅ | Fields to update |
+| **expectedVersion** | `string` | optional | The optimistic concurrency token of this row's record (typically the `updated_at` value the client read), the same token `expectedVersion` / `If-Match` carries on the single-record door, compared the same way and in the write itself. It is judged when the row is reached, so it also conflicts with a write an earlier row of the same request made to that record. A token that does not match fails the row with `errors[0].code` CONCURRENT_UPDATE (`httpStatus` 409, the version it met in `details.currentVersion` where it is known) and the record is not written; the other rows follow `options.atomic` and `options.continueOnError` as for any failed row. An empty or blank token, or a value that is not a string (a JSON null included), is refused 400 before any row runs. Optional: omit to write without the check. |
 
 ### Nested Shape: `UpdateManyRequest.options`
 

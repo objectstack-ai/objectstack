@@ -157,7 +157,6 @@ const RUNNER_SLOTS: Readonly<Record<string, Disposition>> = {
   ),
   'screen.fields[].name': noReader('the field name — the address of `fields.<field_name>`, and the variable the value binds'),
   'screen.fields[].label': keyed('screens.NODE.fields.FIELD.label'),
-  'screen.fields[].type': noReader('a widget token'),
   'screen.fields[].options[].value': noReader('the stored value — and the option\'s address as text, `options.<value>`'),
   'screen.fields[].options[].label': keyed('screens.NODE.fields.FIELD.options.VALUE', 'the select item'),
   'screen.fields[].defaultValue': noReader(

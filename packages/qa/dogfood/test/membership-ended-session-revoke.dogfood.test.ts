@@ -22,6 +22,9 @@
  * directly proves nothing about whether the route crosses it. The census on
  * #15784 measured which writers reach the seam; this file proves the one the
  * card names arrives there and produces the ruled outcome.
+ *
+ * W4 drives the same event's other half: the person's API keys of that
+ * organization are revoked, so adding them back does not bring the keys back.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -199,5 +202,47 @@ describe('#15784: a membership that ends takes the session\'s claim on that orga
     // claim follows it.
     expect(row.revoked_at ?? null).toBeNull();
     expect(String(row.active_organization_id)).toBe(partnerOrgId);
+  }, 180_000);
+
+  // ── W4: the person's API keys of that organization are revoked ───────────
+
+  it.each(['remove-member', 'leave'])('%s revokes the key; added back, the old key stays refused and a new one works', async (door) => {
+    const keyed = await fixture(`keyed-${door}`, orgId);
+    const mint = async (token: string): Promise<{ id: string; key: string }> => {
+      const res = await stack.apiAs(token, 'POST', '/keys', { name: `m43876 ${door}` });
+      expect(res.status, await res.clone().text()).toBe(201);
+      return ((await res.json()) as { data: { id: string; key: string } }).data;
+    };
+    const answer = async (key: string): Promise<{ status: number; code?: string }> => {
+      const res = await stack.api('/data/showcase_task?$top=1', { headers: { 'x-api-key': key } });
+      const body = (await res.json()) as { error?: { code?: string }; code?: string };
+      return { status: res.status, code: body.error?.code ?? body.code };
+    };
+    const REVOKED = { status: 403, code: 'API_KEY_REVOKED' };
+    // A position the person holds directly: kept, and applied again on return.
+    const position = await ql.insert(
+      'sys_user_position', { user_id: keyed.userId, position: 'showcase_contributor', organization_id: orgId }, { context: SYSTEM_CTX },
+    );
+
+    const old = await mint(keyed.token);
+    expect((await answer(old.key)).status, 'the key works while its owner is a member').toBe(200);
+
+    const res = door === 'leave'
+      ? await stack.apiAs(keyed.token, 'POST', '/auth/organization/leave', { organizationId: orgId })
+      : await removeMember(keyed.memberId, orgId);
+    expect(res.status, await res.clone().text()).toBe(200);
+    const [row] = await findRows(ql, 'sys_api_key', { id: old.id }, 1);
+    expect(row).toMatchObject({ revoked: true, revoked_reason: MEMBERSHIP_ENDED_REVOKE_REASON });
+    expect(await answer(old.key)).toEqual(REVOKED);
+
+    const added = await stack.apiAs(adminToken, 'POST', '/auth/organization/add-member', {
+      userId: keyed.userId, organizationId: orgId, role: 'member',
+    });
+    expect(added.status, await added.clone().text()).toBe(200);
+    expect(await answer(old.key), 'a return re-arms no key').toEqual(REVOKED);
+    expect(await findRows(ql, 'sys_user_position', { id: position.id }, 1), 'the position was kept').toHaveLength(1);
+
+    const again = await stack.signIn(`m15784.keyed-${door}@example.com`, 'Member!Pass123');
+    expect((await answer((await mint(again)).key)).status, 'a new key works').toBe(200);
   }, 180_000);
 });
