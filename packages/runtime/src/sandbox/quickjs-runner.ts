@@ -1938,9 +1938,9 @@ function isPlainData(value: object): boolean {
  *   holds is still written at each place that holds it.
  * - **BigInt**: `JSON.stringify` throws outright; we coerce to a string.
  *
- * Known limit: a class instance found under another class instance counts as
- * such a link, so when two instances share a third, the second is written
- * without it. No driver this platform ships reads a record as a class instance.
+ * Known limit: any class instance found under another class instance is written
+ * once, whether or not it is a live host object. No driver this platform ships
+ * reads a record as a class instance.
  */
 export function safeJsonStringify(v: unknown): string {
   const path: object[] = [];

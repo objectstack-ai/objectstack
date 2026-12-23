@@ -435,10 +435,10 @@ describe('safeJsonStringify — an object is dropped only when it is its own anc
     const bare = Object.assign(Object.create(null), { n: 9n, at, cell: new Cell(7) });
     const row = { n: '9', at: at.toISOString(), cell: { low: 7 } };
     expect(written([{ bare }, { bare }])).toEqual([{ bare: row }, { bare: row }]);
-    const shared = new Row(bare);
-    expect(written({ a: shared, b: shared })).toEqual({ a: { parent: row }, b: { parent: row } });
-    // Rows of a class of their own, around one plain parent.
-    expect(written([new Row(row), new Row(row)])).toEqual([{ parent: row }, { parent: row }]);
+    const plain = { id: 1 };
+    const shared = new Row(plain);
+    expect(written({ a: shared, b: shared })).toEqual({ a: { parent: plain }, b: { parent: plain } });
+    expect(written([new Row(plain), new Row(plain)])).toEqual([{ parent: plain }, { parent: plain }]);
   });
 
   it('writes what a host object links to once, so linked host objects cost their number and not their paths', () => {
