@@ -201,6 +201,38 @@ With none, the console draws its built-in mark.
   may see. Every console load waits for the answer: cache a remote lookup and
   bound its wait.
 
+## Saved Branding per request
+
+The name, logo and colour saved in **Setup → Branding** are read from the
+kernel the plugin is mounted on. When one plugin serves many environments and
+each saves its Branding on a kernel of its own, name that kernel's services per
+request:
+
+```ts
+new RuntimeConfigPlugin({
+  resolveBrandingServices: (c) => {
+    const kernel = runningKernelFor(c.req.header('host')); // your own lookup
+    return kernel && {
+      settings: kernel.getService('settings'),
+      logoDoor: kernel.getService('settings.branding-logo-door'),
+    };
+  },
+})
+```
+
+- **Never the host's own.** With the option given, the mounting kernel's saved
+  Branding is not read. `undefined`, no `settings`, or a throw means nothing is
+  saved for this request, and the deployment's branding is served.
+- **The rest is unchanged.** A saved value comes first, then
+  `resolveDefaultLogoUrl` for the logo, then the deployment's own. A settings
+  service that does not list the `branding` namespace serves nothing saved.
+- **An uploaded logo** is served by `GET /api/v1/branding/logo` on the
+  environment's own hostname. Mount that door on each environment's kernel with
+  `registerBrandingLogoDoor` and `brandingLogoDoorOptions` from
+  `@objectstack/service-settings`.
+- **Bound the wait.** The route is anonymous and every console load waits for
+  the answer. A throw and a failed read are each logged once per process.
+
 ## Boundary (open mechanism, closed intelligence)
 
 This package is **mechanism**: proxying a catalog, installing into the local
