@@ -44,6 +44,17 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       ban_reason: {
         label: "停權原因"
       },
+      ban_cause: {
+        label: "停權起因",
+        help: "平台停用此使用者的原因（由平台停用時記錄）。AI 服務帳號已暫停：此帳號被暫停，暫停時填寫的說明（如有）記在停權原因中。負責人已離開組織、負責人已被目錄停用、負責人已被管理員停權：此帳號因其負責人而被暫停。已被目錄停用：組織的目錄（SCIM）停用或刪除了此使用者。由管理員停權時此項為空，原因見停權原因。",
+        options: {
+          service_account_suspended: "AI 服務帳號已暫停",
+          owner_left: "負責人已離開組織",
+          owner_deactivated: "負責人已被目錄停用",
+          owner_banned: "負責人已被管理員停權",
+          scim_deactivated: "已被目錄停用"
+        }
+      },
       ban_expires: {
         label: "停權到期時間",
         help: "設定後，到達該時間會自動解除停權。"
@@ -719,7 +730,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "標題",
-        help: "記錄標題：正在驗證的識別碼（讀取時計算）"
+        help: "記錄標題：驗證的到期時間（識別碼與驗證權杖兩欄為內部欄位，從不用作標題）"
       },
       created_at: {
         label: "建立時間"
@@ -2712,9 +2723,13 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "編輯群組 claim",
         params: {
           groupsClaim: {
-            label: "群組 claim",
-            helpText: "攜帶使用者所屬群組的 OIDC claim 或 SAML 屬性。每次登入都會授予對應到這些群組的權限集。留空即移除：此提供者將不再對應任何群組。",
+            label: "新的群組 claim",
+            helpText: "攜帶使用者所屬群組的 OIDC claim 或 SAML 屬性。每次登入都會授予對應到這些群組的權限集。留空則保留已儲存的值。",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "移除群組 claim",
+            helpText: "此提供者隨後不再對應任何群組，每位使用者下次登入時，會移除此提供者先前依據群組授予的權限集。啟用此項時，請將「新的群組 claim」留空。"
           }
         },
         resultDialog: {
@@ -2723,6 +2738,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "完成",
           fields: {
             groupsClaim: "群組 claim"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "已儲存的群組 claim"
           }
         }
       },

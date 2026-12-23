@@ -92,7 +92,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       preview_state: {
         label: "حالة المعاينة (JSON)",
-        help: "نتيجة معاينة Office: جاهزة أو فاشلة، ورمز الفشل، وإصدار المحوّل، ووقت التسجيل"
+        help: "حالة معاينة Office: قيد الإنشاء أو جاهزة أو فاشلة، ورمز الفشل، وإصدار المحوّل، ووقت التسجيل"
       },
       metadata: {
         label: "البيانات الوصفية (JSON)"

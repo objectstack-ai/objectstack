@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
-import { I18nProvider } from '@object-ui/i18n';
+import { I18nProvider, LocalizationProvider } from '@object-ui/i18n';
 import { RecordAttachmentsPanel } from '../RecordAttachmentsPanel';
 
 /**
@@ -1191,7 +1191,7 @@ describe('RecordAttachmentsPanel — the name opens the in-page preview (objects
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes('/preview/url')) {
-        return new Response(JSON.stringify({ success: true, data: { url: '/api/v1/storage/_local/raw/copy-f3' } }), {
+        return new Response(JSON.stringify({ success: true, data: { status: 'ready', url: '/api/v1/storage/_local/raw/copy-f3' } }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -1208,6 +1208,29 @@ describe('RecordAttachmentsPanel — the name opens the in-page preview (objects
     expect(openSpy).not.toHaveBeenCalledWith(expect.stringContaining('copy-f3'), expect.anything(), expect.anything());
   });
 
+  it('while the preview door makes the copy, the panel asks again and then frames it (objectstack#42570)', async () => {
+    let asked = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (!String(input).includes('/preview/url')) return signed('f3');
+      asked += 1;
+      return asked === 1
+        ? new Response(
+            JSON.stringify({ success: true, data: { status: 'generating', retryAfterSeconds: 0.05, giveUpAfterSeconds: 40 } }),
+            { status: 202, headers: { 'Content-Type': 'application/json' } },
+          )
+        : new Response(
+            JSON.stringify({ success: true, data: { status: 'ready', url: '/api/v1/storage/_local/raw/copy-f3' } }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+    });
+    setup(makeDataSource({ find: vi.fn(async () => ROWS) }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'memo.docx' }));
+    const dialog = await screen.findByTestId('file-preview-dialog');
+    await waitFor(() => expect(dialog.querySelector('iframe')?.getAttribute('src')).toContain('/api/v1/storage/_local/raw/copy-f3'));
+    expect(asked).toBe(2);
+  });
+
   it('a workbook the preview door cut to its first rows says so above the copy (objectstack#42573)', async () => {
     const book = {
       ...ROW,
@@ -1222,7 +1245,7 @@ describe('RecordAttachmentsPanel — the name opens the in-page preview (objects
         return new Response(
           JSON.stringify({
             success: true,
-            data: { url: '/api/v1/storage/_local/raw/copy-f4', truncation: { maxSheetRows: 1000, maxWorkbookRows: 10000 } },
+            data: { status: 'ready', url: '/api/v1/storage/_local/raw/copy-f4', truncation: { maxSheetRows: 1000, maxWorkbookRows: 10000 } },
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
@@ -1596,5 +1619,28 @@ describe('RecordAttachmentsPanel — the upload states (objectstack#39274)', () 
     expect(completed).toEqual([]);
     expect(toastSuccess).not.toHaveBeenCalled();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+// The browser is in UTC, the zone the suite runs in; the workspace is in Shanghai.
+describe('RecordAttachmentsPanel — the upload day in the workspace zone (objectstack#43356)', () => {
+  it('moves to the workspace’s day when the zone arrives; a value that is not a time stays empty', async () => {
+    const dataSource = makeDataSource({
+      find: vi.fn(async () => [
+        { ...ROW, created_at: '2020-12-31T21:04:05.000Z' },
+        { ...ROW, id: 'a2', file_name: 'notes.pdf', created_at: 'some day' },
+      ]),
+    });
+    const panel = (timezone: string | undefined) => (
+      <LocalizationProvider value={{ locale: 'en-US', timezone }}>
+        <RecordAttachmentsPanel objectName="att_case" recordId="r1" dataSource={dataSource as any} currentUserId="me" />
+      </LocalizationProvider>
+    );
+    const view = render(panel(undefined));
+    const row = async (name: string) => (await screen.findByText(name)).closest('li');
+    expect(await row('report.pdf')).toHaveTextContent('Dec 31, 2020');
+    view.rerender(panel('Asia/Shanghai'));
+    expect(await row('report.pdf')).toHaveTextContent('Jan 1, 2021');
+    expect(await row('notes.pdf')).not.toHaveTextContent(/some day|Invalid|—/);
   });
 });

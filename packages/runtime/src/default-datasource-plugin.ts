@@ -5,6 +5,7 @@ import type { IDataEngine, IMetadataService } from '@objectstack/spec/contracts'
 import {
   DatasourceConnectionService,
   createDefaultDatasourceDriverFactory,
+  resolveDatasourceEnvCredentialsSwitch,
   type ConnectableDatasource,
   type IDatasourceDriverFactory,
 } from '@objectstack/service-datasource';
@@ -102,6 +103,20 @@ export interface DefaultDatasourcePluginOptions {
    * expect that retry to report `skipped-unsupported` rather than reattempt.
    */
   factory?: IDatasourceDriverFactory;
+  /**
+   * The code-declared datasource this `default` was resolved from: the target
+   * of the project's `datasourceMapping` default rule, as the shared database
+   * resolution answered it (`ResolvedProjectDatabaseUrl.credentialDatasource`).
+   *
+   * Such a `default` IS that datasource, so its connect reads that
+   * datasource's credential slot (`OS_DATASOURCE_<NAME>_PASSWORD`) under the
+   * slot's own rules: only while the host switch
+   * `OS_DATASOURCE_ENV_CREDENTIALS` is `on`, the value handed to the driver as
+   * the connection's `secret` and never placed in {@link DefaultDatasourceDefinition.config}.
+   * ⛔ Never set for a `default` whose URL an operator named (`OS_DATABASE_URL`,
+   * `--database`): that URL brings its own credentials.
+   */
+  credentialDatasource?: string;
 }
 
 export class DefaultDatasourcePlugin implements Plugin {
@@ -119,6 +134,7 @@ export class DefaultDatasourcePlugin implements Plugin {
   private readonly dev?: boolean;
   private readonly sqliteAbsentFile?: SqliteAbsentFileMode;
   private readonly factory?: IDatasourceDriverFactory;
+  private readonly credentialDatasource?: string;
   /** The init()-time local connection service — held for destroy()'s teardown. */
   private connection?: DatasourceConnectionService;
 
@@ -127,6 +143,7 @@ export class DefaultDatasourcePlugin implements Plugin {
     this.dev = opts.dev;
     this.sqliteAbsentFile = opts.sqliteAbsentFile;
     this.factory = opts.factory;
+    this.credentialDatasource = opts.credentialDatasource;
   }
 
   private record(): ConnectableDatasource {
@@ -149,6 +166,14 @@ export class DefaultDatasourcePlugin implements Plugin {
     // the connect's outcome, `start()` still lists `default` as code below.
     contributeCodeDatasourceNames(ctx, ['default']);
 
+    // The credential slot of the datasource this `default` was declared as.
+    // Same switch and same derivation as every other code datasource; the
+    // provenance answer is this one name, because the resolution read it from
+    // the project's own compiled declaration. The switch is read only when
+    // there is such a name, so no other boot gains a reason to refuse.
+    const credentialDatasource = this.credentialDatasource;
+    const readsEnvCredential = credentialDatasource !== undefined && resolveDatasourceEnvCredentialsSwitch();
+
     const connection = new DatasourceConnectionService({
       factory: () => this.factory ?? createDefaultDatasourceDriverFactory({
         dev: this.dev,
@@ -165,6 +190,14 @@ export class DefaultDatasourcePlugin implements Plugin {
       // service's minimal Logger shape; the nominal types come from different
       // packages.
       logger: ctx.logger as unknown as ConstructorParameters<typeof DatasourceConnectionService>[0]['logger'],
+      ...(readsEnvCredential
+        ? {
+            envCredentials: {
+              isCodeDatasource: (name: string) => name === credentialDatasource,
+              read: (variable: string) => process.env[variable],
+            },
+          }
+        : {}),
     });
     this.connection = connection;
 
@@ -173,6 +206,7 @@ export class DefaultDatasourcePlugin implements Plugin {
     // same DEGRADED BOOT banner when the operator overrides.
     const result = await connection.connect(this.record(), {
       asDefault: true,
+      ...(credentialDatasource !== undefined ? { credentialDatasource } : {}),
       context: { origin: 'code', trigger: 'declared-auto' },
     });
     if (result.status === 'skipped-no-infra') {
@@ -225,6 +259,7 @@ export class DefaultDatasourcePlugin implements Plugin {
       if (typeof shared?.connect === 'function') {
         const result = await shared.connect(this.record(), {
           asDefault: true,
+          ...(this.credentialDatasource !== undefined ? { credentialDatasource: this.credentialDatasource } : {}),
           context: { origin: 'code', trigger: 'declared-auto' },
         });
         if (result.status === 'skipped-policy') {

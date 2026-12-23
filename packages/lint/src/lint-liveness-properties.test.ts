@@ -158,14 +158,8 @@ describe('lintLivenessProperties', () => {
     expect(ruleOf(findings, 'nodes.outputSchema')).toBeUndefined();
   });
 
-  /**
-   * A stack authoring a drilled row the shipped ledger still holds `planned` +
-   * `authorWarn` (a mapping's `connectorSource.paging`): the control that
-   * the walk below reaches a planned row at all. It held an app navigation
-   * entry's `dataSource` until #39904 flipped that row `live` with its
-   * console reader.
-   */
-  const PLANNED_CONNECTOR_PAGING = {
+  /** A mapping that declares `connectorSource.paging`, a drilled row the shipped ledger holds `live`. */
+  const CONNECTOR_PAGING = {
     mappings: [{
       name: 'crm_account_pull',
       label: 'Account pull',
@@ -177,7 +171,32 @@ describe('lintLivenessProperties', () => {
     }],
   };
 
-  /** The fixture that control held before #39904: an app navigation entry that declares `dataSource`. */
+  /**
+   * The control of the silent pins below: the walk reaches a drilled row that is
+   * `planned` + `authorWarn`. No drilled row of the shipped ledgers is one since
+   * the pull's page reader made `connectorSource.paging` live (#32062), so the
+   * control plants that verdict in a copy of the shipped ledgers and lints the
+   * same stack through it.
+   */
+  const expectPlannedDrilledRowWarns = () => {
+    const dir = ledgerDirWith((d) => {
+      const ledger = JSON.parse(readFileSync(join(d, 'mapping.json'), 'utf8'));
+      const paging = ledger.props.connectorSource.children.paging;
+      Object.assign(paging, { status: 'planned', authorWarn: true, authorHint: 'synthetic: planned only in a test ledger directory' });
+      writeLedger(d, 'mapping', ledger);
+    });
+    expect(ruleOf(lintLivenessPropertiesFromLedgerDir(dir, CONNECTOR_PAGING), 'connectorSource.paging')).toBe('liveness-planned-property');
+  };
+
+  // ADR-0153 D2 declared `connectorSource.paging` before the pull read it
+  // (`planned` + `authorWarn`). The pull's page reader reads it now (#32062), so
+  // authoring it draws nothing.
+  it('no longer warns on a mapping that declares `connectorSource.paging` — live since the pull reads every page (#32062)', () => {
+    expect(lintLivenessProperties(CONNECTOR_PAGING)).toEqual([]);
+    expectPlannedDrilledRowWarns();
+  });
+
+  /** The fixture the control held before #39904: an app navigation entry that declares `dataSource`. */
   const NAV_DATA_SOURCE = {
     apps: [{
       name: 'crm',
@@ -195,7 +214,7 @@ describe('lintLivenessProperties', () => {
     expect(ruleOf(findings, 'navigation.dataSource')).toBeUndefined();
     expect(findings.filter((f) => f.message.includes('dataSource'))).toEqual([]);
     // CONTROL: the same walk still warns on a drilled `planned` + authorWarn row.
-    expect(ruleOf(lintLivenessProperties(PLANNED_CONNECTOR_PAGING), 'connectorSource.paging')).toBe('liveness-planned-property');
+    expectPlannedDrilledRowWarns();
   });
 
   // #29442 declared `flow.variables[].objectName` before any start door read
@@ -222,9 +241,9 @@ describe('lintLivenessProperties', () => {
       expect(ruleOf(findings, `variables.${key}`), key).toBeUndefined();
     }
     // CONTROL: the same walk still warns on a drilled `planned` + authorWarn
-    // row elsewhere in the shipped ledger, so the silence above is this row's
+    // row, so the silence above is this row's
     // verdict, not a walk that reaches nothing.
-    expect(ruleOf(lintLivenessProperties(PLANNED_CONNECTOR_PAGING), 'connectorSource.paging')).toBe('liveness-planned-property');
+    expectPlannedDrilledRowWarns();
   });
 
   // #30259 declared `action.params[].widget` before any reader (`planned` +
@@ -249,9 +268,9 @@ describe('lintLivenessProperties', () => {
       expect(ruleOf(findings, `params.${key}`), key).toBeUndefined();
     }
     // CONTROL: the same walk still warns on a drilled `planned` + authorWarn
-    // row elsewhere in the shipped ledger, so the silence above is the
+    // row, so the silence above is the
     // widget row's verdict, not a walk that reaches nothing.
-    expect(ruleOf(lintLivenessProperties(PLANNED_CONNECTOR_PAGING), 'connectorSource.paging')).toBe('liveness-planned-property');
+    expectPlannedDrilledRowWarns();
   });
 
   it('warns on an experimental prop with no authorWarn of its own (tool.outputSchema)', () => {

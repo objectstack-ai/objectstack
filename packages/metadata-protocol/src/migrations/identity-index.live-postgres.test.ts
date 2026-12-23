@@ -72,6 +72,7 @@ import {
 import { ensureOverlayIndex } from '../protocol-overlay-index.js';
 import { currentLiveMysqlDatabase } from './live-mysql-database.testkit.js';
 import type { IndexExec } from './partial-index-probe.js';
+import { readRuntimeIndexStanding } from './runtime-indexes-at-schema-sync.js';
 
 const PG_URL = process.env.OS_TEST_POSTGRES_URL;
 const EXPECT_LIVE = process.env.OS_EXPECT_LIVE_DIALECT_MATRIX === '1';
@@ -190,9 +191,12 @@ describe.skipIf(!PG_URL)('#26630 identity indexes on a LIVE PostgreSQL', () => {
 
         it('replaces the declared CONSTRAINT with the NULL-safe index, quietly, and it refuses the duplicate', async () => {
             const logger = quietLogger();
+            // [#42938] What `os migrate plan` asks: the constraint holds the name, not the key.
+            expect(await readRuntimeIndexStanding(exec, SYS_SETTING_TABLE, 'pg')).toEqual({ verdict: 'missing' });
             const result = await ensureSysSettingIdentityIndex(exec, logger, { client: 'pg' });
 
             expect(result).toEqual({ status: 'created' });
+            expect(await readRuntimeIndexStanding(exec, SYS_SETTING_TABLE, 'pg')).toEqual({ verdict: 'stands' });
             expect(logger.error).not.toHaveBeenCalled();
             expect(logger.warn).not.toHaveBeenCalled();
             // The constraint is gone and the name now holds the NULL-safe key.

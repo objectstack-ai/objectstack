@@ -167,6 +167,25 @@ A credential *rotation* still produces a row — the raw values are compared for
 detection before masking is applied — so the audit trail of a secret change survives
 without the secret itself reaching the ledger.
 
+**Every audited write leaves its row, whatever its size.** Where the store's text column has an
+end (MySQL's `TEXT` holds 65,535 bytes), an `old_value`, `new_value` or `metadata` wider than it
+is stored in a bounded form. The entry stays a JSON object with its field names, and its largest
+values, only as many as needed, are each replaced by a mark that gives the full value's size and
+digest:
+
+```json
+{ "title": "Q3 report", "body": { "$truncated": { "bytes": 90112, "sha256": "9f86d0…" } } }
+```
+
+`bytes` and `sha256` are of the value's UTF-8 text (of its JSON text when it is not a string), so
+a copy held elsewhere can be shown to be the value recorded. A mark is served to the readers the
+field's value is served to. An entry with too many fields to fit even so keeps the ones that do
+and counts the rest in a `$truncated` member of its own (`fields_omitted`); a reader served only
+some of the fields is not served that count. An entry that is not a JSON object is stored as an
+array of one mark: `[{ "$truncated": { "bytes": 90112, "sha256": "9f86d0…" } }]`. Entries on
+PostgreSQL and SQLite, and entries that fit, are stored whole. `os audit verify` reads a bounded
+entry like any other: the seal covers what is stored.
+
 **`ip_address` / `user_agent` are populated on auth events only.** Neither the
 record-level writer nor the record-view writer stamps them: a `create` / `update` /
 `delete` / `read` row records who and what, not from where. Do not read a null client

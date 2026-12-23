@@ -44,6 +44,17 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       ban_reason: {
         label: "Motivo do banimento"
       },
+      ban_cause: {
+        label: "Causa do banimento",
+        help: "Por que a plataforma desativou este usuário, quando foi ela que o fez. Conta de serviço de IA suspensa: a conta foi suspensa, e o motivo do banimento traz as palavras com que foi suspensa, se houver. O responsável saiu da organização, foi desativado pelo diretório ou foi banido por um administrador: a conta foi suspensa por causa do seu responsável. Desativado pelo diretório: o diretório da organização (SCIM) desativou ou excluiu o usuário. Vazio em um banimento feito por um administrador, cujo motivo é o motivo do banimento.",
+        options: {
+          service_account_suspended: "Conta de serviço de IA suspensa",
+          owner_left: "O responsável saiu da organização",
+          owner_deactivated: "O responsável foi desativado pelo diretório",
+          owner_banned: "O responsável foi banido por um administrador",
+          scim_deactivated: "Desativado pelo diretório"
+        }
+      },
       ban_expires: {
         label: "Banimento expira em",
         help: "Quando definido, o banimento é removido automaticamente neste horário."
@@ -719,7 +730,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Título",
-        help: "Título do registro: um rótulo fixo (as colunas de identificador e token são internas e nunca viram título)"
+        help: "Título do registro: quando a verificação expira (as colunas de identificador e token são internas e nunca viram título)"
       },
       created_at: {
         label: "Criado em"
@@ -2712,9 +2723,13 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Editar declaração de grupos",
         params: {
           groupsClaim: {
-            label: "Declaração de grupos",
-            helpText: "A declaração OIDC ou o atributo SAML que contém os grupos do usuário. Cada login concede os conjuntos de permissões mapeados para esses grupos. Deixe em branco para removê-la: o provedor deixa de mapear grupos.",
+            label: "Nova declaração de grupos",
+            helpText: "A declaração OIDC ou o atributo SAML que contém os grupos do usuário. Cada login concede os conjuntos de permissões mapeados para esses grupos. Deixe em branco para manter o valor armazenado.",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "Remover a declaração de grupos",
+            helpText: "O provedor deixa de mapear grupos e, no próximo login de cada usuário, são removidos os conjuntos de permissões que o provedor concedeu a ele com base nos grupos. Deixe \"Nova declaração de grupos\" em branco ao ativar esta opção."
           }
         },
         resultDialog: {
@@ -2723,6 +2738,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "Concluído",
           fields: {
             groupsClaim: "Declaração de grupos"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "Declaração de grupos armazenada"
           }
         }
       },

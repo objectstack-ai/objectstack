@@ -497,6 +497,54 @@ describe('[ADR-0151 D3, ADR-0168 D3.3] the type\'s authoring gate is asked befor
     }, 60_000);
 });
 
+describe('[ADR-0168 D2] a save keeps every stored cell the request leaves alone', () => {
+    type Rig = Awaited<ReturnType<typeof bootAdjustmentRig>>;
+    /** The CRM registered again as `version`, its sales set's account export at `allowExport`. */
+    const ship = (rig: Rig, version: string, allowExport: boolean) => {
+        const manifest = structuredClone((rig.engine.registry as any).getPackage(CRM).manifest);
+        manifest.version = version;
+        manifest.permissions.find((p: any) => p.name === SALES_USER).objects.crm_account.allowExport = allowExport;
+        rig.engine.registerApp(manifest);
+    };
+    const exports = async (rig: Rig, object: string) =>
+        objectPermissionGrants((await rig.served(SALES_USER, CRM))?.objects?.[object] as EffectiveObjectPermission, 'allowExport');
+
+    it('another cell saved under a version that ships the same value: the cell stays stored, and in force under later versions', async () => {
+        const rig = await bootAdjustmentRig();
+        expect((await rig.put(SALES_USER, { permissionSet: s15() })).response?.status).toBe(200);
+        ship(rig, '4.1.0', false);
+
+        const edited = s15();
+        edited.objects.crm_lead.allowExport = false;
+        const both = { crm_account: { allowExport: false }, crm_lead: { allowExport: false } };
+        const dry = await rig.put(SALES_USER, { permissionSet: edited }, ADMIN(), { dryRun: 'true' });
+        expect(dry.response?.body?.data?.extension?.objects, JSON.stringify(dry.response?.body)).toEqual(both);
+        const saved = await rig.put(SALES_USER, { permissionSet: edited });
+        expect(saved.response?.status, JSON.stringify(saved.response?.body)).toBe(200);
+        expect(() => PermissionSetAdjustmentAnswerSchema.parse(saved.response?.body?.data)).not.toThrow();
+        expect(saved.response?.body?.data).toMatchObject({ outcome: 'saved', widened: [] });
+        expect((await rig.rows())[0]!.body).toMatchObject({ basedOn: '4.1.0', objects: both });
+
+        ship(rig, '4.2.0', true);
+        expect(await exports(rig, 'crm_account')).toBe(false);
+        expect(await exports(rig, 'crm_lead')).toBe(false);
+    }, 60_000);
+
+    it('an explicit restore still takes it out: the app\'s whole set deletes the row, and the set in force sent unchanged cleans it up', async () => {
+        for (const restoreAll of [true, false]) {
+            const rig = await bootAdjustmentRig();
+            const two = s15();
+            two.objects.crm_lead.allowExport = false;
+            await rig.put(SALES_USER, { permissionSet: two });
+            ship(rig, '4.1.0', false);
+            const content = restoreAll ? s15() : two; // `s15()` is what 4.1.0 ships
+            const res = await rig.put(SALES_USER, { permissionSet: content, confirmWidening: true });
+            expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(200);
+            expect((await rig.rows()).map((r) => r.body.objects)).toEqual(restoreAll ? [] : [{ crm_lead: { allowExport: false } }]);
+        }
+    }, 60_000);
+});
+
 describe('[#41804] the clearing request removes the row of a set the app no longer ships', () => {
     it('an orphan row is deleted with its note and actor; a dry run writes nothing; with no row the 404 stands', async () => {
         const rig = await bootAdjustmentRig();

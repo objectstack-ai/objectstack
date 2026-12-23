@@ -42,6 +42,7 @@ import type { ValueShapeFieldDef } from '@objectstack/spec/data';
 import { validationFailure, VALIDATION_FAILED_STATUS } from '@objectstack/types';
 import type { SqlDriver } from './sql-driver.js';
 import { indexedKeyColumns } from './schema-drift.js';
+import { lockConflictRefusal } from './sql-driver-lock-conflict.js';
 import { NUMERIC_SCALAR_TYPES, unsupportedFilterError } from './sql-driver-top-level.js';
 
 /** The `SqlDriver` members {@link writeValueRefusal} reads, present on every write facet's host. */
@@ -250,7 +251,9 @@ function columnOfParameter(message: string, n: number): string | 'predicate' | n
 
 /**
  * The refusal a failed write owes its caller, or `undefined` when the error is
- * not a value refusal and must be thrown as it is.
+ * not a value refusal and must be thrown as it is. Every write exit asks here,
+ * so a write that lost to another transaction is answered here too
+ * ({@link lockConflictRefusal}).
  *
  * `rows` are the rows as they were bound (after `formatInput` and the column
  * map); a delete passes none, since it writes no value.
@@ -264,6 +267,8 @@ export function writeValueRefusal(
   const e = error as DialectError | null | undefined;
   if (typeof e?.code !== 'string' || typeof e.message !== 'string') return undefined;
   const { code, message } = e as { code: string; message: string };
+  const conflict = lockConflictRefusal(error);
+  if (conflict) return conflict;
 
   const written = new Set<string>();
   for (const row of rows) for (const column of Object.keys(row ?? {})) written.add(column);

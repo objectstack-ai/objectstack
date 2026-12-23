@@ -40,6 +40,14 @@
  * (`ui/dashboard.zod.ts` `compareTo.offset` is the model; the script node's
  * `config.actionType` is the other member.)
  *
+ * One more shape, for one KIND of text: a semantic ledger entry
+ * (`migrations/entries/semantic/`) is a change no conversion makes, because the
+ * choice is the author's. The house sentence would be false there: the tool has
+ * no mechanical edit to list and nothing to `--write`. Such an entry may say
+ * what the command does list, and it must promise the path: "`os migrate meta
+ * --from <N>` lists each such <X> with the path to edit …". The shape stays RED
+ * in every other file, so a retired key's prescription cannot use it.
+ *
  * [#7030] Widened, not duplicated: `packages/lint/src/validate-expressions.ts`
  * carries one live occurrence of the identical sentence (the lint diagnostic
  * for a script node's retired dispatch keys — same #6856 ruling, same
@@ -156,7 +164,7 @@ const CORPORA: Corpus[] = [
   },
 ];
 
-const MARKER = /(?:Run )?`os migrate meta --from \d+`|This edit left `os migrate meta` with the protocol-\d+\.x conversions/g;
+const MARKER = /(?:Run )?`os migrate meta --from \d+(?:\.\d+){0,2}`|This edit left `os migrate meta` with the protocol-\d+\.x conversions/g;
 
 /**
  * [#25767] The AGED-OUT house form. A tombstone whose conversion aged out
@@ -177,7 +185,7 @@ const POST_FLOOR_AT_MARKER =
  * quote), so a prescription cannot bury the command mid-prose either.
  */
 const HOUSE_AT_MARKER =
-  /^Run `os migrate meta --from \d+` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand\.['"]/;
+  /^Run `os migrate meta --from \d+(?:\.\d+){0,2}` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand\.['"]/;
 
 /**
  * MIXED two-clause shape: clause one names the part of the value the chain
@@ -185,7 +193,14 @@ const HOUSE_AT_MARKER =
  * happens to the rest. Shape, not sites.
  */
 const MIXED_AT_MARKER =
-  /^Run `os migrate meta --from \d+` to list the mechanical edits for the [^;'"]+ case[^;'"]*; `--write` applies the ones it can prove, and [^;'"]+\.['"]/;
+  /^Run `os migrate meta --from \d+(?:\.\d+){0,2}` to list the mechanical edits for the [^;'"]+ case[^;'"]*; `--write` applies the ones it can prove, and [^;'"]+\.['"]/;
+
+/** LISTED shape: a semantic entry's choices, each named with its path. Legal in {@link SEMANTIC_ENTRY} files alone. */
+const LISTED_AT_MARKER =
+  /^`os migrate meta --from \d+(?:\.\d+){0,2}` lists each such [^;'"]+ with the path to edit\b/;
+
+/** A semantic ledger entry, by its place in the spec corpus. */
+const SEMANTIC_ENTRY = /^spec:migrations[\\/]entries[\\/]semantic[\\/]/;
 
 /**
  * [#9529] The withdrawn claim, in every spelling the sweep found. Judged over
@@ -260,7 +275,8 @@ function judgeReconstructed({ merged, segments }: Reconstructed, file: string): 
   for (const m of merged.matchAll(MARKER)) {
     const at = m.index ?? 0;
     const rest = merged.slice(at);
-    const ok = HOUSE_AT_MARKER.test(rest) || MIXED_AT_MARKER.test(rest) || POST_FLOOR_AT_MARKER.test(rest);
+    const ok = HOUSE_AT_MARKER.test(rest) || MIXED_AT_MARKER.test(rest) || POST_FLOOR_AT_MARKER.test(rest)
+      || (SEMANTIC_ENTRY.test(file) && LISTED_AT_MARKER.test(rest));
     judged.push({
       file, line: lineAt(segments, at), excerpt: rest.slice(0, 120).replace(/\n/g, ' '), ok,
     });
@@ -486,6 +502,22 @@ describe('`os migrate meta` sentences are the house sentence, across corpora', (
       const judged = judgeMigrateSentences(src, 'good.zod.ts');
       expect(judged, src).toHaveLength(1);
       expect(judged[0]!.ok, src).toBe(true);
+    }
+  });
+
+  it('accepts a listing with its path in a semantic entry, and nowhere else', () => {
+    const entry = 'spec:migrations/entries/semantic/19.x.ts';
+    const listing = "const s = 'To accept the change, write nothing. `os migrate meta --from 19.0` lists each such grid in the '\n"
+      + "  + 'stack with the path to edit and the column 19.0 summed there; check the column first.';";
+    expect(judgeMigrateSentences(listing, entry).map((j) => j.ok)).toEqual([true]);
+    // The same words in a retired key's prescription leave `--write` out.
+    expect(judgeMigrateSentences(listing, 'spec:data/field.zod.ts').map((j) => j.ok)).toEqual([false]);
+    // An entry is still judged: a listing with no path, and a bare command, stay red.
+    for (const src of [
+      "const s = '`os migrate meta --from 19.0` lists each such grid in the stack.';",
+      "const s = 'Run `os migrate meta --from 19.0`.';",
+    ]) {
+      expect(judgeMigrateSentences(src, entry).map((j) => j.ok), src).toEqual([false]);
     }
   });
 

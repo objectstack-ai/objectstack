@@ -92,7 +92,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       preview_state: {
         label: "Vorschaustatus (JSON)",
-        help: "Ergebnis der Office-Vorschau: bereit oder fehlgeschlagen, der Fehlercode, die Konverterversion und der Zeitpunkt der Aufzeichnung"
+        help: "Status der Office-Vorschau: wird erstellt, bereit oder fehlgeschlagen, der Fehlercode, die Konverterversion und der Zeitpunkt der Aufzeichnung"
       },
       metadata: {
         label: "Metadaten (JSON)"

@@ -14,7 +14,7 @@
  * out of the declaration and is read at CONNECT time from an environment
  * variable whose name the platform derives from the datasource name —
  * `warehouse` reads `OS_DATASOURCE_WAREHOUSE_PASSWORD` — the same pattern as
- * `OS_DATABASE_URL` for `default`.
+ * `OS_DATABASE_URL` for a `default` the operator names.
  *
  * ## The guards, each a ruled condition
  *
@@ -32,6 +32,12 @@
  *    only when {@link DATASOURCE_ENV_CREDENTIALS_SWITCH} is `on`. The
  *    single-artifact CLI host (`os serve` / `os start` / `os dev`) stamps
  *    that default; every other composition leaves it unset, i.e. off.
+ *  - **The `default` datasource only under its declared name.** A `default`
+ *    the host resolved from a code-declared datasource (a `datasourceMapping`
+ *    default rule) is that datasource, so its connect reads the slot of the
+ *    declared name (`credentialDatasource` on `connect()`), under every guard
+ *    here. A `default` whose URL an operator named (`OS_DATABASE_URL`,
+ *    `--database`) never reads one: that URL brings its own credentials.
  *  - **A declared credential wins.** `external.credentialsRef` and
  *    `external.connector` keep precedence and stay fail-closed: a declared
  *    reference that does not resolve never falls back to the environment.

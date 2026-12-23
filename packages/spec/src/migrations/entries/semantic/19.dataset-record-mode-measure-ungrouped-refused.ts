@@ -5,7 +5,7 @@ import type { SemanticMigration } from '../../types.js';
 // [ADR-0144 "At build", ADR-0158 U7 R1] A declared aggregate over a value whose
 // currency or unit is per record is judged where it is declared: the dataset
 // compile (`400 DATASET_INVALID`) and the authoring rules (`os validate`,
-// `os build`, `os lint`, the `dataset` and `object` save doors) refuse a raw measure no
+// `os build`, `os lint`, the `dataset`, `object` and `object_extension` save doors) refuse a raw measure no
 // declared dimension can group, and a derived sum across units. A narrowing of
 // what compiles and saves, not of any key: `DatasetSchema` is unchanged, so no
 // tombstone and no conversion. Sibling of `dataset-dimension-virtual-field-refused`.
@@ -44,7 +44,8 @@ export const entry: SemanticMigration = {
     + 'code or unit field) is refused 422 naming that dataset: add the grouping dimension to the dataset before the '
     + 'object edit, or carry that dimension in the same "Publish all". A dataset that was already ungrouped does '
     + 'not block an unrelated object edit. Every door that publishes the object refuses it: an active save, its '
-    + 'per-item publish, a package\'s "Publish all" and the draft verdict of the object draft',
+    + 'per-item publish, a package\'s "Publish all" and the draft verdict of the object draft. An object extension '
+    + 'that does the same through a field it adds is refused at the same doors',
   acceptanceCriteria:
     '`os validate` reports no `measure-record-mode-ungrouped-refused` and no `measure-derived-unit-mixed-refused`, '
     + 'and every dataset compiles. A dataset on an object whose `amount` is record-currency over `currency_code`, '

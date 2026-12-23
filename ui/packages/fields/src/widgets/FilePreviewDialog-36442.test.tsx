@@ -17,8 +17,8 @@
  * which element carries the file, and which requests went out.
  */
 import React from 'react';
-import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { I18nProvider } from '@object-ui/i18n';
 import { FilePreviewDialog, filePreviewKind, type FilePreviewDialogProps, type FilePreviewItem } from './FilePreviewDialog';
@@ -615,26 +615,142 @@ describe('FilePreviewDialog — Office through the storage preview door (objects
     expect(dialog.querySelector('[data-preview-state="office"]')).not.toBeNull();
   });
 
-  describe('by default, the door\'s redirecting route beside the stable storage endpoint', () => {
-    const file = { id: 'f9', name: 'memo.docx', mimeType: DOCX, url: '/api/v1/storage/files/f9' };
-    const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+  /**
+   * objectstack#42570 — the door never waits for a conversion: it answers
+   * "generating", and the dialog asks again until it is ready, refused, or out
+   * of time.
+   */
+  describe('while the door answers "generating", the dialog asks again', () => {
+    const GENERATING = { status: 'generating' as const, retryAfterSeconds: 2, giveUpAfterSeconds: 5 };
+    const READY = { status: 'ready' as const, url: 'https://s/copy.pdf' };
+    const files = [
+      { id: 'f1', name: 'a.docx', mimeType: DOCX },
+      { id: 'f2', name: 'b.docx', mimeType: DOCX },
+    ];
+    const drawn = () => screen.getByTestId('file-preview-dialog').querySelector('[data-preview-state]')?.getAttribute('data-preview-state');
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
 
-    it('is asked without following its redirect, and a grant frames that route', async () => {
-      const fetchImpl = vi.fn(async () => REDIRECT);
-      renderDialog({ files: [file], fetchImpl });
-      expect(await viewOf()).toBe('office');
-      expect(fetchImpl).toHaveBeenCalledWith('/api/v1/storage/files/f9/preview', expect.objectContaining({ redirect: 'manual' }));
-      expect(frameOf()?.getAttribute('src')).toBe('/api/v1/storage/files/f9/preview');
+    it('generating, then ready: one ask per interval, and the copy is remembered', async () => {
+      const resolvePreviewUrl = vi.fn().mockResolvedValueOnce(GENERATING).mockResolvedValueOnce(GENERATING).mockResolvedValue(READY);
+      renderDialog({ files, resolvePreviewUrl });
+      await pass(0);
+      // Said at once, not after the slow-answer delay.
+      expect(drawn()).toBe('generating');
+      await pass(1999);
+      expect(resolvePreviewUrl).toHaveBeenCalledTimes(1);
+      await pass(1);
+      expect(resolvePreviewUrl).toHaveBeenCalledTimes(2);
+      expect(drawn()).toBe('generating');
+      await pass(2000);
+      expect(drawn()).toBe('office');
+      expect(frameOf()?.getAttribute('src')).toBe('https://s/copy.pdf');
+      await pass(20_000);
+      expect(resolvePreviewUrl).toHaveBeenCalledTimes(3);
     });
 
-    it('on a phone, the new tab points at that redirecting route', async () => {
+    it('generating, then a refusal: its own state, and no further ask', async () => {
+      const resolvePreviewUrl = vi.fn().mockResolvedValueOnce(GENERATING).mockRejectedValue(doorRefusal('PREVIEW_PASSWORD_PROTECTED'));
+      renderDialog({ files, resolvePreviewUrl });
+      await pass(2000);
+      expect(drawn()).toBe('password-protected');
+      await pass(20_000);
+      expect(resolvePreviewUrl).toHaveBeenCalledTimes(2);
+    });
+
+    it('past the time the door gives it: the busy state, whose retry starts over', async () => {
+      const resolvePreviewUrl = vi.fn(async (): Promise<typeof GENERATING | typeof READY> => GENERATING);
+      renderDialog({ files, resolvePreviewUrl });
+      await pass(4999);
+      expect(drawn()).toBe('generating');
+      await pass(1);
+      expect(drawn()).toBe('converter-busy');
+      // 0 s, 2 s, 4 s, and the last one on the ceiling.
+      expect(resolvePreviewUrl).toHaveBeenCalledTimes(4);
+      await pass(20_000);
+      expect(resolvePreviewUrl).toHaveBeenCalledTimes(4);
+
+      resolvePreviewUrl.mockResolvedValue(READY);
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await pass(0);
+      expect(drawn()).toBe('office');
+    });
+
+    it('closing the dialog stops the asking', async () => {
+      const resolvePreviewUrl = vi.fn(async () => GENERATING);
+      const at = (open: boolean) => (
+        <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
+          <FilePreviewDialog files={files} index={0} open={open} onOpenChange={() => {}} resolvePreviewUrl={resolvePreviewUrl} />
+        </I18nProvider>
+      );
+      const { rerender } = render(at(true));
+      await pass(0);
+      rerender(at(false));
+      await pass(20_000);
+      expect(resolvePreviewUrl).toHaveBeenCalledTimes(1);
+    });
+
+    it('moving to another file stops the first one\'s asking, and draws no answer of one for the other', async () => {
+      const resolvePreviewUrl = vi.fn(async (file: FilePreviewItem) => (file.id === 'f1' ? GENERATING : { status: 'ready' as const, url: 'https://s/b.pdf' }));
+      const at = (index: number) => (
+        <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
+          <FilePreviewDialog files={files} index={index} open onOpenChange={() => {}} resolvePreviewUrl={resolvePreviewUrl} />
+        </I18nProvider>
+      );
+      const { rerender } = render(at(0));
+      await pass(0);
+      expect(drawn()).toBe('generating');
+      rerender(at(1));
+      await pass(20_000);
+      expect(frameOf()?.getAttribute('src')).toBe('https://s/b.pdf');
+      expect(resolvePreviewUrl.mock.calls.map(([f]) => f.id)).toEqual(['f1', 'f2']);
+    });
+  });
+
+  describe('by default, the door\'s JSON route beside the stable storage endpoint', () => {
+    const file = { id: 'f9', name: 'memo.docx', mimeType: DOCX, url: '/api/v1/storage/files/f9' };
+    const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+    const ready = (extra = {}) => json(200, { success: true, data: { status: 'ready', url: '/raw/copy-f9', ...extra } });
+
+    it('is asked, and the link it answers is framed', async () => {
+      const fetchImpl = vi.fn(async () => ready());
+      renderDialog({ files: [file], fetchImpl });
+      expect(await viewOf()).toBe('office');
+      expect(fetchImpl).toHaveBeenCalledWith('/api/v1/storage/files/f9/preview/url', expect.anything());
+      expect(frameOf()?.getAttribute('src')).toBe('/raw/copy-f9');
+    });
+
+    it('a cut workbook says so, with no host wiring at all (objectstack#42570)', async () => {
+      renderDialog({ files: [file], fetchImpl: vi.fn(async () => ready({ truncation: { maxSheetRows: 1000, maxWorkbookRows: 10000 } })) });
+      expect(await viewOf()).toBe('office');
+      expect(screen.getByText('Showing the first 1000 rows of each sheet. Download the file for the full content.')).toBeInTheDocument();
+    });
+
+    it('a 202 "generating" is asked again', async () => {
+      const fetchImpl = vi
+        .fn()
+        .mockImplementationOnce(async () => json(202, { success: true, data: { status: 'generating', retryAfterSeconds: 0.02, giveUpAfterSeconds: 40 } }))
+        .mockImplementation(async () => ready());
+      renderDialog({ files: [file], fetchImpl });
+      await waitFor(() => expect(frameOf()?.getAttribute('src')).toBe('/raw/copy-f9'));
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    });
+
+    it('a success with no link in it is a failed load, never a frame without a source', async () => {
+      renderDialog({ files: [file], fetchImpl: vi.fn(async () => json(200, { success: true, data: {} })) });
+      expect(await viewOf()).toBe('error');
+      expect(frameOf()).toBeNull();
+    });
+
+    it('on a phone, the new tab points at the link it answers', async () => {
       vi.stubGlobal('innerWidth', 375);
       const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
-      renderDialog({ files: [file], fetchImpl: vi.fn(async () => REDIRECT) });
+      renderDialog({ files: [file], fetchImpl: vi.fn(async () => ready()) });
       expect(await viewOf()).toBe('pdf-outside');
       const view = screen.getByTestId('file-preview-dialog').querySelector('[data-preview-state="pdf-outside"]') as HTMLElement;
       fireEvent.click(within(view).getByRole('button', { name: 'Open in new tab' }));
-      expect(openSpy).toHaveBeenCalledWith('/api/v1/storage/files/f9/preview', '_blank', 'noopener,noreferrer');
+      expect(openSpy).toHaveBeenCalledWith('/raw/copy-f9', '_blank', 'noopener,noreferrer');
     });
 
     it('a reader the download refuses gets the download\'s refusal', async () => {

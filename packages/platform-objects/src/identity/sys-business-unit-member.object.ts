@@ -58,10 +58,13 @@ export const SysBusinessUnitMember = ObjectSchema.create({
     // its place. Neither lookup is read bare beside its hop (refused,
     // `traversal-bare-and-traversed`). Both lookups are required, and both
     // related `name` columns are required stored text (no second hop).
+    // The two names are joined by ' · ', a mark with no words in it: a formula
+    // literal is no translatable leaf, so the English ' in ' it replaced reached
+    // every locale's record page, lookups and recent items.
     display_title: Field.formula({
       label: 'Title',
       returnType: 'text',
-      expression: F`(isBlank(trim(record.user_id.name)) ? record.user_id.email : record.user_id.name) + ' in ' + record.business_unit_id.name`,
+      expression: F`(isBlank(trim(record.user_id.name)) ? record.user_id.email : record.user_id.name) + ' · ' + record.business_unit_id.name`,
       description: 'Record title: the user and the business unit they are assigned to (computed on read)',
       group: 'Assignment',
     }),

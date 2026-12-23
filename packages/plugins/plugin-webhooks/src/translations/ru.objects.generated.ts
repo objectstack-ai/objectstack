@@ -128,5 +128,13 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         label: "Последние доставки"
       }
     }
+  },
+  sys_http_delivery: {
+    fields: {
+      webhook_id: {
+        label: "Веб-хук",
+        help: "Веб-хук, отправивший эту доставку. Пусто для вызова из процесса и для веб-хука, объявленного в коде: у него нет собственной записи."
+      }
+    }
   }
 };

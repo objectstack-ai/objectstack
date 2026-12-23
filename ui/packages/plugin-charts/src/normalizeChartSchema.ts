@@ -266,7 +266,8 @@ export interface NormalizedSeries {
   /**
    * The aggregate of the measure this series plots — renderer-internal, the
    * dataset answer's `fields[].aggregate` carried by `buildChartSeries`
-   * (objectui#11681). It decides one thing: a value axis whose series all plot
+   * (objectui#11681), or an object-bound chart's own `aggregate.function`,
+   * tagged by `ObjectChart` (`tagObjectAggregateSeries`). It decides one thing: a value axis whose series all plot
    * a count draws whole-number ticks ({@link plotsWholeNumbers}). On the
    * authoring face it is refused by name (`ChartDataSeriesSchema.aggregate`),
    * so an author cannot claim integer ticks for a currency sum.

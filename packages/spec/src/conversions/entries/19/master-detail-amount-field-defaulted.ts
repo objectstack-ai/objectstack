@@ -258,7 +258,7 @@ function loneEmptyIsAbsent(stack: Dict, entry: Dict, parentObject: unknown): boo
  * is reported as a TODO and left for the author.
  *
  * **Retired from the load path from day one**: a live author meets the parse's
- * prescription; stored rows, built artifacts and `os migrate meta --from 18`
+ * prescription; stored rows, built artifacts and `os migrate meta --from 19.0`
  * replay it. Idempotent by construction: a converted entry names
  * `amountField`, which this transform never touches.
  */

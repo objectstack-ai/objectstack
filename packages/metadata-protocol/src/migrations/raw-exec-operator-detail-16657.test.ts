@@ -77,7 +77,7 @@ import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 
 import { backfillOverlayBundleMembers } from './overlay-index.js';
 import { collectRuntimeIndexPreflight } from './runtime-index-preflight.js';
-import { probeThenReplaceIndex, reportRetiredShadowColumn, type IndexExec } from './partial-index-probe.js';
+import { probeThenReplaceIndex, readIndexStanding, reportRetiredShadowColumn, type IndexExec } from './partial-index-probe.js';
 import {
     backfillSeedTenancy,
     buildGlobalCounterProbeSql,
@@ -555,6 +555,18 @@ describe('[#21418] a bound sentinel reaches no carrier at any site in this packa
      * the `verify` leg, the caller's degradation line and the `Error` handed to
      * it, through `ensureSysSettingIdentityIndex` on a `pg` seam.
      */
+    it('partial-index-probe — whether an index already stands, on every dialect with a catalog', async () => {
+        for (const client of ['better-sqlite3', 'pg', 'mysql2']) {
+            const { verdict, detail } = await readIndexStanding(
+                async (sql) => { throw rawStatementFault(`${sql} -- '${SENTINEL}' - catalog is locked`); },
+                { table: 't', indexName: 'i', wantedSql: 'CREATE UNIQUE INDEX IF NOT EXISTS i ON t (k)', client },
+            );
+            expect(verdict, client).toBe('unreadable');
+            expect(detail, client).toContain('catalog is locked');
+            expect(detail, client).not.toContain(SENTINEL);
+        }
+    });
+
     it('partial-index-probe — the PostgreSQL arm, every site and the degradation line it feeds', async () => {
         const refused = (sql: string, diagnostic: string): Error =>
             rawStatementFault(knexDump(`${sql} -- ?`, [SENTINEL], diagnostic));

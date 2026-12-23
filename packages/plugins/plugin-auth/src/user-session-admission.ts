@@ -25,7 +25,7 @@
  *    and the session admitted — and it runs only when the plugin is NOT
  *    mounted, so a kernel with the plugin answers exactly as before (the
  *    vendor still decides there). `enforceBan` is asked lazily, only for a
- *    banned row.
+ *    banned row. The lift clears the ban's cause with it.
  *
  * The row is read once per session: the AI-service-account refusal composed
  * before this one (`readSessionUserRow`) reads these columns with its own and
@@ -142,11 +142,12 @@ export async function refuseInactiveUserSession(
   if (isTrue(row.banned) && (await options.enforceBan())) {
     const expires = row.ban_expires ? new Date(row.ban_expires as string | number | Date) : undefined;
     if (expires && !Number.isNaN(expires.getTime()) && expires.getTime() < Date.now()) {
-      // The vendor lifts an expired ban as it admits the session; so does this.
+      // The vendor lifts an expired ban as it admits the session; so does
+      // this, with the cause it was written with (`user-ban-write.ts`).
       try {
         await engine.update(
           'sys_user',
-          { id: userId, banned: false, ban_reason: null, ban_expires: null, updated_at: new Date() },
+          { id: userId, banned: false, ban_reason: null, ban_cause: null, ban_expires: null, updated_at: new Date() },
           { context: SYSTEM_CTX },
         );
       } catch (cause) {

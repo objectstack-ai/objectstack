@@ -48,7 +48,9 @@
  */
 import { describe, it, expect } from 'vitest';
 
-import { buildExpressionUser } from '../AppContent';
+// The leaf module itself; that `AppContent` re-exports this same function is
+// pinned in `expressionUser.mountSites.ratchet.test.ts`.
+import { buildExpressionUser } from '../../providers/expressionUser';
 
 /**
  * The measured protocol-17 payload (objectui#5424): a permission-set-derived
@@ -91,6 +93,7 @@ describe('objectui#5424 — `buildExpressionUser` stops advertising the retired 
       role: 'user',
       isPlatformAdmin: true,
       positions: ['user', 'platform_admin'],
+      organizationId: null,
     });
   });
 
@@ -133,6 +136,7 @@ describe('objectui#5424 — `buildExpressionUser` stops advertising the retired 
       role: 'guest',
       isPlatformAdmin: false,
       positions: [],
+      organizationId: null,
     });
   });
 });

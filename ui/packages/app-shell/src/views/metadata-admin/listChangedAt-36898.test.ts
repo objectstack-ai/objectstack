@@ -8,6 +8,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { formatDateTime } from '@object-ui/core';
 import { compareChangedAt, formatChangedAt } from './listChangedAt';
 import {
   applyListState,
@@ -85,9 +86,8 @@ describe('the `changed` sort (objectstack#36898)', () => {
 describe('the 「修改时间」 cell text (objectstack#36898)', () => {
   it('an item with a time shows it in the reader\'s locale; one without shows none', () => {
     const at = '2026-11-24T10:15:00.000Z';
-    expect(formatChangedAt(at, 'en-US')).toBe(
-      new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(Date.parse(at)),
-    );
+    // The `datetime` cell's face (objectstack#42972).
+    expect(formatChangedAt(at, 'en-US')).toBe(formatDateTime(at, { style: 'compact', locale: 'en-US' }));
     expect(formatChangedAt(undefined, 'zh-CN')).toBeNull();
     expect(formatChangedAt('garbage', 'zh-CN')).toBeNull();
   });

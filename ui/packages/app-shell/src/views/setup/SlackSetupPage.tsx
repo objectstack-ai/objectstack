@@ -40,6 +40,7 @@ import {
   TableHeader,
   TableRow,
 } from '@object-ui/components';
+import { formatDateTimeStamp } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { SchemaRendererContext } from '@object-ui/react';
@@ -154,8 +155,7 @@ function SlackSetupBody({ apiFetch }: { apiFetch: Fetch }) {
 
   const formatAt = (at: string | null) => {
     if (!at) return '—';
-    const d = new Date(at);
-    return Number.isNaN(d.getTime()) ? at : d.toLocaleString(displayLocale);
+    return Number.isNaN(Date.parse(at)) ? at : formatDateTimeStamp(at, { locale: displayLocale });
   };
 
   const installed = account.state === 'read' ? account.value : null;

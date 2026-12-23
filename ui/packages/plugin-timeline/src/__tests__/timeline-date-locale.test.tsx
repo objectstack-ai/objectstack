@@ -222,7 +222,7 @@ describe('non-date rendering is undisturbed (green both sides)', () => {
   });
 
   it('the `iso` date format is not a locale format and must not become one', () => {
-    // `dateFormat: 'iso'` returns `toISOString().split('T')[0]`. It is a
+    // `dateFormat: 'iso'` prints `YYYY-MM-DD`. It is a
     // machine format by definition; a zh session must still see the ISO day.
     const { container } = renderSession('zh', <TimelineRenderer schema={vertical('iso', AUG_11)} />);
     expect(container.textContent).toContain('2026-08-11');

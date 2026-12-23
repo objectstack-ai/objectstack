@@ -11,7 +11,7 @@
 
 import { lazy, Suspense, useEffect, useMemo, type ReactNode } from 'react';
 import { Route, useParams, useLocation, Navigate } from 'react-router-dom';
-import { AccountMenuSlotProvider, DefaultAppContent, ENVIRONMENT_SCOPE_QUERY, EvalPermissionsAdapterGate, LauncherAppsProvider, LoadingFallback, LoadingScreen, SidebarFooterSlotProvider, holdsSetupAccess, setupMetadataStudioPath, useAdapter, type SidebarFooterSlotPlace } from '@object-ui/app-shell';
+import { AccountMenuSlotProvider, DefaultAppContent, ENVIRONMENT_SCOPE_QUERY, EvalPermissionsAdapterGate, LauncherAppsProvider, LoadingFallback, LoadingScreen, SidebarFooterSlotProvider, holdsSetupAccess, setupMetadataStudioPath, useAdapter, type AppRouteHandle, type SidebarFooterSlotPlace } from '@object-ui/app-shell';
 import { AdapterCtx } from '@object-ui/react';
 import { MePermissionsProvider, ServerReadScope, releaseMePermissionsRequest, startMePermissionsRequest, usePermissions } from '@object-ui/permissions';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
@@ -241,6 +241,15 @@ function SystemLandingRedirect() {
   return <Navigate to="settings" replace />;
 }
 
+/**
+ * The settings pages read their manifests and values from the settings routes,
+ * and none of the metadata lists (`useMetadata().objects` and its siblings), so
+ * their routes wait for none (objectstack#42692). ⛔ A component that starts to
+ * read one of those lists on these pages needs its name here; so do the
+ * components it renders.
+ */
+const NO_METADATA_READS: AppRouteHandle = { metadataReads: [] };
+
 // Exported for `__tests__/AppContent.legacyRedirects.test.tsx`, which mounts
 // this exact fragment in a bare `MemoryRouter` to measure the redirect chain.
 // Transcribing the routes into the test instead would let the copy drift from
@@ -254,8 +263,8 @@ export const systemRoutes = (
     <Route path="system/approvals" element={<Suspense fallback={<LoadingScreen />}><ApprovalsInboxPage /></Suspense>} />
     <Route path="system/ai-approvals" element={<Suspense fallback={<LoadingScreen />}><AiPendingActionsPage /></Suspense>} />
     <Route path="system/audit-log" element={<Suspense fallback={<LoadingScreen />}><AuditLogPage /></Suspense>} />
-    <Route path="system/settings" element={<Suspense fallback={<LoadingScreen />}><SettingsHub /></Suspense>} />
-    <Route path="system/settings/:namespace" element={<Suspense fallback={<LoadingScreen />}><SettingsView /></Suspense>} />
+    <Route path="system/settings" handle={NO_METADATA_READS} element={<Suspense fallback={<LoadingScreen />}><SettingsHub /></Suspense>} />
+    <Route path="system/settings/:namespace" handle={NO_METADATA_READS} element={<Suspense fallback={<LoadingScreen />}><SettingsView /></Suspense>} />
     {/* No bare `developer` route (objectui#10520): the Developer Hub card wall
         retired once all four of its destinations were `developer:*` registry
         keys that framework navigation can name. A `/developer` bookmark falls

@@ -71,7 +71,7 @@
  * paged by id, under the pull's read context; a batch's keys go into the find
  * {@link KEYS_PER_FILTER} at a time, so one `$in` stays far below every SQL
  * dialect's bound-parameter limit however long the batch is (a connector
- * source hands its whole response to one batch).
+ * source hands each response to one batch).
  */
 
 import { SYNC_PROVENANCE_COLUMNS } from '@objectstack/spec/data';
@@ -90,9 +90,9 @@ const [SYNC_SOURCE, SYNC_EXTERNAL_ID, SYNC_PULLED_AT, , SYNC_DELETED_AT] = SYNC_
  * - `unjudged, …`: a full pull that marks nothing by absence, and why — a
  *   NULL watermark on the source (a row whose watermark became NULL would read
  *   as absent), a connector source with no `paging` declared (one response is
- *   not known to be the whole set), a connector source whose declared paging
- *   the pull does not follow yet (it reads one response), or more refused rows
- *   than the exclusion holds.
+ *   not known to be the whole set), or more refused rows than the exclusion
+ *   holds. (Runs recorded before the pull followed pages may also hold
+ *   `unjudged, pages not followed`.)
  */
 export type SyncDeletesNote =
     | 'judged'
@@ -100,7 +100,6 @@ export type SyncDeletesNote =
     | 'ignored'
     | 'unjudged, null watermark'
     | 'unjudged, no paging declared'
-    | 'unjudged, pages not followed'
     | 'unjudged, rows refused';
 
 /** The most refused-row keys the absence mark excludes by name. */

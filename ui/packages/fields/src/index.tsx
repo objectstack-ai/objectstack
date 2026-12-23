@@ -5386,6 +5386,7 @@ export * from './widgets/TextAreaField.js';
 export * from './widgets/RichTextField.js';
 export * from './widgets/LookupField.js';
 export * from './widgets/CapabilityMultiSelectField.js';
+export * from './widgets/AdministratorCapabilityNotice.js';
 export * from './widgets/ObjectRefField.js';
 export { condToMongo, kvToCondition, isMatchAllCriteria, FilterConditionField } from './widgets/FilterConditionField.js';
 export * from './widgets/RecipientPickerField.js';
@@ -5427,7 +5428,7 @@ export type { ImageCropperDialogProps } from './widgets/ImageCropperDialog.js';
 // (objectstack#36442), and the delimited-text reader its CSV view shares with
 // the grid's import wizard.
 export { FilePreviewDialog } from './widgets/FilePreviewDialog.js';
-export type { FilePreviewCopy, FilePreviewDialogProps, FilePreviewItem } from './widgets/FilePreviewDialog.js';
+export type { FilePreviewCopy, FilePreviewDialogProps, FilePreviewGenerating, FilePreviewItem } from './widgets/FilePreviewDialog.js';
 export { decodeSpreadsheetText, parseDelimited } from './widgets/delimitedText.js';
 export * from './widgets/LocationField.js';
 export * from './widgets/FormulaField.js';

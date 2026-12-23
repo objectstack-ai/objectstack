@@ -287,7 +287,7 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
 
 /**
  * What "Import selected" did, table by table, in the order the tables were
- * saved: the object each landed as and how many review notes its draft
+ * saved: the object the server saved each as and how many review notes it
  * carries (the notes themselves are in the single-table dialog), or the
  * refusal, as the server worded it.
  */
@@ -313,7 +313,7 @@ function BatchResults({ results, locale }: { results: RemoteTableImport[]; local
             ) : (
               <>
                 <span className="text-muted-foreground">→</span>
-                <span className="font-mono font-medium">{r.name}</span>
+                <span className="font-mono font-medium break-all">{r.name}</span>
                 {r.review.length > 0 && (
                   <span className="text-amber-700 dark:text-amber-400">
                     (

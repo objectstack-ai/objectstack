@@ -1,0 +1,495 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0153 D2, D3, D6] A connector pull reads every page `paging` declares and
+ * commits once, after the last: over a real SQLite engine and the real
+ * `sys_sync_run` ledger, with the read action answered by an in-memory source
+ * that pages as an API does. The run over a real HTTP server is
+ * `connector-pull.integration.test.ts`.
+ */
+
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { pullConnectorSource, type ConnectorPullDeps } from './connector-pull.js';
+import { ConnectorPullError } from './pull-refusal.js';
+import { installDefaultOrganization } from './default-organization.testkit.js';
+import { ObjectStoreSyncRunLedger, SYNC_RUN_OBJECT } from './sync-run-ledger.js';
+import { SysSyncRun } from './sys-sync-run.object.js';
+
+type Rec = Record<string, unknown>;
+type Query = Record<string, unknown>;
+type Answer = Rec;
+
+const SYS = { isSystem: true };
+const silent = { debug() {}, info() {}, warn() {}, error() {} };
+
+const CONTACT = {
+    name: 'contact',
+    label: 'Contact',
+    managedBy: 'synced',
+    fields: {
+        external_id: { name: 'external_id', label: 'External id', type: 'text' },
+        name: { name: 'name', label: 'Name', type: 'text' },
+        changed_at: { name: 'changed_at', label: 'Changed at', type: 'datetime' },
+        seq: { name: 'seq', label: 'Sequence', type: 'number', scale: 0 },
+        changed_on: { name: 'changed_on', label: 'Changed on', type: 'date' },
+    },
+};
+
+const FIELDS = [
+    { source: 'id', target: 'external_id' },
+    { source: 'name', target: 'name' },
+    { source: 'updated_at', target: 'changed_at' },
+    { source: 'seq', target: 'seq' },
+];
+
+const stamp = (n: number): string => new Date(Date.UTC(2026, 0, 1) + n * 1000).toISOString();
+const rec = (n: number, extra: Rec = {}): Rec => ({ id: `c${n}`, name: `N${n}`, updated_at: stamp(n), seq: n, ...extra });
+const range = (from: number, to: number): Rec[] => Array.from({ length: to - from + 1 }, (_, i) => rec(from + i));
+
+const ok = (body: Rec): Answer => ({ status: 200, ok: true, body });
+const incremental = { watermark: { field: 'updated_at', param: 'since' }, deletePolicy: 'ignore' };
+const BY_PAGE = { style: 'page', param: 'page' };
+const BY_OFFSET = { style: 'offset', param: 'skip' };
+const BY_CURSOR = { style: 'cursor', param: 'after', nextPath: 'body.next' };
+
+/** A source of `rows` that answers `size` at a time, however `query` asks for a page. */
+function paged(rows: () => Rec[], size = 100) {
+    return (query: Query): Answer => {
+        const all = rows();
+        const start = query.page !== undefined ? (Number(query.page) - 1) * size : Number(query.skip ?? query.after ?? 0);
+        const more = start + size < all.length;
+        return ok({ items: all.slice(start, start + size), more, ...(more ? { next: String(start + size) } : {}) });
+    };
+}
+
+async function onEngine(source: Rec, answer: (query: Query, call: number) => Answer, over: { mapping?: Rec; inputSchema?: Rec } = {}) {
+    const ql = new ObjectQL();
+    ql.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
+    await ql.init();
+    ql.registry.registerObject(CONTACT as never);
+    ql.registry.registerObject(SysSyncRun as never);
+    await ql.syncSchemas();
+    await installDefaultOrganization(ql);
+    const mappings = new Map<string, Rec>();
+    const define = (name: string, src: Rec, extra: Rec = {}) => mappings.set(name, {
+        name, targetObject: 'contact', fieldMapping: FIELDS, mode: 'upsert', upsertKey: ['external_id'],
+        connectorSource: { connector: 'crm_api', action: 'list', recordsPath: 'body.items', ...src }, ...extra,
+    });
+    define('crm_contacts', source, over.mapping);
+    const state = { answer };
+    const queries: Query[] = [];
+    const handler = vi.fn(async (input: Rec) => {
+        queries.push({ ...(input.query as Query | undefined) });
+        return state.answer((input.query ?? {}) as Query, queries.length);
+    });
+    const deps: ConnectorPullDeps = {
+        protocol: {
+            async getMetaItem({ type, name }) {
+                const item = type === 'mapping' ? mappings.get(name) : type === 'object' && name === 'contact' ? CONTACT : undefined;
+                return item ? { type, name, item } : undefined;
+            },
+            async findData({ object, query, context }) {
+                const { object: _o, count: _c, ...rest } = (query ?? {}) as Rec;
+                return { object, records: await ql.find(object, { ...rest, context } as never) };
+            },
+            async createData({ object, data, context }) { return ql.insert(object, data, { context } as never); },
+            async updateData({ object, id, data, context }) { return ql.update(object, data, { where: { id }, context } as never); },
+        },
+        registry: {
+            resolveConnectorAction: () => handler as never,
+            getConnectorOrigin: () => 'declarative',
+            getConnectorDegradedReason: () => undefined,
+            getConnectorDescriptors: () => [{
+                name: 'crm_api', label: 'CRM', type: 'api', origin: 'declarative', state: 'ready',
+                actions: [{ key: 'list', label: 'List', inputSchema: over.inputSchema }],
+            }],
+        },
+        providerOf: () => 'rest',
+        logger: silent as never,
+        runs: new ObjectStoreSyncRunLedger(ql as never),
+    };
+    const pull = async (mapping = 'crm_contacts') => {
+        queries.length = 0;
+        const res = await pullConnectorSource(deps, { mapping, context: SYS });
+        if (res.source !== 'connector') throw new Error('a connector pull was expected');
+        return res;
+    };
+    const refused = async (): Promise<ConnectorPullError> => {
+        const err = await pull().then(() => undefined, (e: unknown) => e);
+        expect(err, 'the pull must refuse, not resolve').toBeInstanceOf(ConnectorPullError);
+        return err as ConnectorPullError;
+    };
+    const rows = async (): Promise<Rec[]> => ql.find('contact', { context: SYS } as never) as never;
+    /** Every position any run committed. */
+    const committed = async (): Promise<unknown[]> => {
+        const runs = await ql.find(SYNC_RUN_OBJECT, { where: { watermark_committed: { $null: false } }, context: SYS } as never);
+        return runs.map((r: Rec) => r.watermark_committed);
+    };
+    const ids = async () => (await rows()).map((r) => String(r.external_id)).sort();
+    const marks = async () => (await rows()).filter((r) => r._sync_deleted_at != null).map((r) => String(r.external_id)).sort();
+    return { ql, deps, state, queries, handler, define, pull, refused, rows, ids, marks, committed };
+}
+
+const envelope = (e: ConnectorPullError) => [e.code, e.status, e.reason];
+
+describe('[ADR-0153 D2] a connector pull reads every page', () => {
+    it.each([
+        ['page', BY_PAGE, [{ page: 1 }, { page: 2 }, { page: 3 }, { page: 4 }]],
+        ['page, with a "more pages" marker', { ...BY_PAGE, nextPath: 'body.more' }, [{ page: 1 }, { page: 2 }, { page: 3 }]],
+        ['offset', BY_OFFSET, [{ skip: 0 }, { skip: 100 }, { skip: 200 }, { skip: 250 }]],
+        ['offset, with a "more pages" marker', { ...BY_OFFSET, nextPath: 'body.more' }, [{ skip: 0 }, { skip: 100 }, { skip: 200 }]],
+        ['cursor', BY_CURSOR, [{}, { after: '100' }, { after: '200' }]],
+    ])('%s: a 250-record source paged by 100 lands 250 rows', async (_name, paging, sent) => {
+        const e = await onEngine({ paging }, paged(() => range(1, 250)));
+        const res = await e.pull();
+        expect({ pulled: res.pulled, created: res.summary.created, errors: res.summary.errors }).toEqual({ pulled: 250, created: 250, errors: 0 });
+        expect(await e.rows()).toHaveLength(250);
+        expect(e.queries).toEqual(sent);
+    });
+
+    it('CONTROL: with no paging declared, and under style none, one response is read', async () => {
+        for (const source of [{}, { paging: { style: 'none' } }]) {
+            const e = await onEngine(source, paged(() => range(1, 250)));
+            expect((await e.pull()).pulled).toBe(100);
+            expect(e.queries).toEqual([{}]);
+        }
+    });
+
+    it('the run record adds the counts up over the pages', async () => {
+        const e = await onEngine({ paging: BY_PAGE }, paged(() => range(1, 5), 2));
+        await e.pull();
+        const [run] = await e.ql.find(SYNC_RUN_OBJECT, { context: SYS } as never) as Rec[];
+        expect([run.status, run.read_count, run.created_count, run.updated_count, run.refused_count]).toEqual(['completed', 5, 5, 0, 0]);
+    });
+
+    it('a cursor source goes on past a page with no records while it answers a new cursor', async () => {
+        const e = await onEngine({ paging: BY_CURSOR }, (_q, call) => ok([
+            { items: [rec(1)], next: 'a' }, { items: [], next: 'b' }, { items: [rec(2)], next: null },
+        ][call - 1]!));
+        expect((await e.pull()).pulled).toBe(2);
+        expect(e.queries).toEqual([{}, { after: 'a' }, { after: 'b' }]);
+    });
+
+    it.each([['absent', {}], ['null', { next: null }], ['empty text', { next: '' }], ['false', { next: false }]])(
+        'a next cursor that is %s ends the read', async (_name, end) => {
+            const e = await onEngine({ paging: BY_CURSOR }, () => ok({ items: [rec(1)], ...end }));
+            expect((await e.pull()).pulled).toBe(1);
+            expect(e.handler).toHaveBeenCalledTimes(1);
+        });
+
+    it('a numeric cursor is sent as a number', async () => {
+        const e = await onEngine({ paging: BY_CURSOR }, (_q, call) => ok({ items: [rec(call)], ...(call < 3 ? { next: call * 7 } : {}) }));
+        await e.pull();
+        expect(e.queries).toEqual([{}, { after: 7 }, { after: 14 }]);
+    });
+
+    it('newest first, records inserted while it is read: a last page that holds only records already read is not refused', async () => {
+        const e = await onEngine({ paging: BY_PAGE }, (q) => ok({
+            items: ({ 1: [rec(4), rec(3)], 2: [rec(2), rec(1)], 3: [rec(1)], 4: [] } as Record<number, Rec[]>)[Number(q.page)],
+        }));
+        expect((await e.pull()).summary.errors).toBe(0);
+        expect(await e.ids()).toEqual(['c1', 'c2', 'c3', 'c4']);
+    });
+});
+
+describe('[ADR-0153 D2] one commit, after the last page; the next pull starts from it', () => {
+    it('a paged incremental pull commits the highest value it wrote, and the next one sends it on every page', async () => {
+        const e = await onEngine({ ...incremental, paging: BY_PAGE }, paged(() => range(1, 250)));
+        const first = await e.pull();
+        expect(first.watermark).toEqual({ field: 'updated_at', target: 'changed_at', param: 'since', from: undefined, committed: stamp(250) });
+        expect(e.queries[0]).toEqual({ page: 1 });
+        e.state.answer = paged(() => [rec(3, { updated_at: stamp(300) }), rec(251)], 1);
+        const second = await e.pull();
+        expect(second.watermark?.from).toBe(stamp(250));
+        expect(e.queries).toEqual([1, 2, 3].map((page) => ({ since: stamp(250), page })));
+        expect(await e.committed()).toEqual([stamp(250), stamp(300)]);
+    });
+
+    it('a run stopped on page 2 of a newest-first list commits nothing, and the next run reads from the start and lands every record once', async () => {
+        const newest = () => range(1, 250).reverse();
+        const e = await onEngine({ ...incremental, paging: BY_PAGE }, (q) => (Number(q.page) === 2 ? { status: 503, ok: false } : paged(newest)(q)));
+        const err = await e.refused();
+        expect(envelope(err)).toEqual(['EXTERNAL_SERVICE_ERROR', 502, 'upstream_not_ok']);
+        expect(await e.rows()).toHaveLength(100);
+        expect(await e.committed()).toEqual([]);
+        e.state.answer = paged(newest);
+        const res = await e.pull();
+        expect(e.queries[0]).toEqual({ page: 1 });
+        expect([res.summary.created, res.summary.updated]).toEqual([150, 100]);
+        expect(await e.ids()).toEqual(range(1, 250).map((r) => String(r.id)).sort());
+        expect(await e.committed()).toEqual([stamp(250)]);
+    });
+
+    it('the position never moves back, and a run that wrote no row leaves it', async () => {
+        const e = await onEngine({ ...incremental, paging: BY_PAGE }, paged(() => range(1, 9)));
+        await e.pull();
+        e.state.answer = paged(() => [rec(2)]);
+        const older = await e.pull();
+        expect([older.summary.updated, older.watermark?.committed]).toEqual([1, undefined]);
+        e.state.answer = paged(() => []);
+        expect((await e.pull()).watermark?.committed).toBeUndefined();
+        expect(await e.committed()).toEqual([stamp(9)]);
+        await e.pull();
+        expect(e.queries[0].since).toBe(stamp(9));
+    });
+
+    it('two mappings on one target keep their own positions: neither moves the other', async () => {
+        const e = await onEngine(incremental, () => ok({ items: [rec(500)] }));
+        e.define('crm_east', incremental);
+        await e.pull();
+        e.state.answer = () => ok({ items: [rec(7)] });
+        const east = await e.pull('crm_east');
+        expect(e.queries).toEqual([{}]);
+        expect(east.watermark?.committed).toBe(stamp(7));
+    });
+
+    it('a numeric watermark is sent back as the number it was, which an integer parameter accepts', async () => {
+        const inputSchema = { type: 'object', properties: { query: { type: 'object', properties: { min: { type: 'integer' } } } } };
+        const e = await onEngine({ watermark: { field: 'seq', param: 'min' }, deletePolicy: 'ignore' }, () => ok({ items: range(1, 12) }), { inputSchema });
+        await e.pull();
+        await e.pull();
+        expect(e.queries).toEqual([{ min: 12 }]);
+    });
+
+    it('a position committed from another connector, or into another field, is not this pull\'s', async () => {
+        const e = await onEngine(incremental, () => ok({ items: [rec(5)] }));
+        await e.pull();
+        e.define('crm_contacts', { ...incremental, watermark: { field: 'seq', param: 'since' } });
+        await e.pull();
+        expect(e.queries).toEqual([{}]);
+        e.define('crm_contacts', { ...incremental, connector: 'crm_eu', watermark: { field: 'seq', param: 'since' } });
+        await e.pull();
+        expect(e.queries).toEqual([{}]);
+    });
+
+    it('a position that cannot be stored refuses the pull run_record_unavailable (503)', async () => {
+        const e = await onEngine(incremental, () => ok({ items: [rec(1)] }));
+        e.deps.runs!.commit = async () => { throw new Error('store down'); };
+        expect(envelope(await e.refused())).toEqual(['SERVICE_UNAVAILABLE', 503, 'run_record_unavailable']);
+    });
+});
+
+describe('[ADR-0153 D3] a full paged pull marks deletes only when it read to its last page', () => {
+    it.each([['page', BY_PAGE], ['offset', BY_OFFSET], ['cursor', BY_CURSOR]])(
+        '%s: marks a row deleted at the source, and clears it when it returns; a stopped pull marks nothing', async (_name, paging) => {
+            const all = range(1, 5);
+            const without = all.filter((r) => r.id !== 'c4');
+            const e = await onEngine({ paging }, paged(() => all, 2));
+            expect((await e.pull()).deletes).toEqual({ note: 'judged', marked: 0, cleared: 0 });
+
+            e.state.answer = (q, call) => (call === 2 ? { status: 500, ok: false } : paged(() => without, 2)(q));
+            await e.refused();
+            expect(await e.marks()).toEqual([]);
+
+            e.state.answer = paged(() => without, 2);
+            expect((await e.pull()).deletes).toEqual({ note: 'judged', marked: 1, cleared: 0 });
+            expect(await e.marks()).toEqual(['c4']);
+
+            e.state.answer = paged(() => all, 2);
+            expect((await e.pull()).deletes).toEqual({ note: 'judged', marked: 0, cleared: 1 });
+            expect(await e.marks()).toEqual([]);
+        });
+});
+
+describe('[ADR-0153 D2] a read that would never end is refused, and commits nothing', () => {
+    const NOT_ADVANCING = ['INTEGRATION_ERROR', 502, 'paging_not_advancing'];
+
+    it.each([['the same cursor twice', ['a', 'a']], ['a cursor sent earlier (a, b, a)', ['a', 'b', 'a']]])(
+        '%s is paging_cursor_repeated', async (_name, cursors) => {
+            const e = await onEngine({ ...incremental, paging: BY_CURSOR }, (_q, call) => ok({ items: [rec(call)], next: cursors[(call - 1) % cursors.length] }));
+            expect(envelope(await e.refused())).toEqual(['INTEGRATION_ERROR', 502, 'paging_cursor_repeated']);
+            expect(e.handler).toHaveBeenCalledTimes(cursors.length);
+            expect(await e.committed()).toEqual([]);
+        });
+
+    it.each([['an object', { href: '/x' }], ['true', true]])('%s at nextPath is no cursor: paging_cursor_invalid', async (_name, next) => {
+        const e = await onEngine({ ...incremental, paging: BY_CURSOR }, () => ok({ items: [rec(1)], next }));
+        expect(envelope(await e.refused())).toEqual(['INTEGRATION_ERROR', 502, 'paging_cursor_invalid']);
+        expect(e.handler).toHaveBeenCalledTimes(1);
+        expect(await e.committed()).toEqual([]);
+    });
+
+    it.each([['page', BY_PAGE], ['offset', BY_OFFSET]])('%s: a source that ignores the parameter is refused on its second answer, naming nextPath', async (_name, paging) => {
+        const e = await onEngine({ ...incremental, paging }, () => ok({ items: range(1, 3) }));
+        const err = await e.refused();
+        expect(envelope(err)).toEqual(NOT_ADVANCING);
+        expect(err.message).toContain('paging.nextPath');
+        expect(e.handler).toHaveBeenCalledTimes(2);
+        expect(await e.committed()).toEqual([]);
+    });
+
+    it('cursor: a source that ignores the parameter but mints a new cursor each time is refused on its second answer', async () => {
+        const e = await onEngine({ ...incremental, paging: BY_CURSOR }, (_q, call) => ok({ items: range(1, 3), next: `k${call}` }));
+        const err = await e.refused();
+        expect(envelope(err)).toEqual(NOT_ADVANCING);
+        expect(err.message).not.toContain('nextPath');
+        expect(e.handler).toHaveBeenCalledTimes(2);
+        expect(await e.committed()).toEqual([]);
+    });
+
+    it('cursor: the refusal of a repeated page names the query parameter, not the cursor it was sent', async () => {
+        const e = await onEngine({ paging: BY_CURSOR }, (_q, call) => ok({ items: range(1, 3), next: `cursor-text-${call}` }));
+        const err = await e.refused();
+        expect(envelope(err)).toEqual(NOT_ADVANCING);
+        expect(e.queries[1].after).toBe('cursor-text-1');
+        expect(err.message).not.toContain('cursor-text');
+        expect(err.message).toContain("query parameter 'after'");
+        expect(JSON.stringify(await e.ql.find(SYNC_RUN_OBJECT, { context: SYS } as never))).not.toContain('cursor-text');
+    });
+
+    it('CONTROL: a cursor over a change feed may send a record again, changed in between', async () => {
+        const e = await onEngine({ ...incremental, paging: BY_CURSOR },
+            (_q, call) => ok({ items: [rec(1, { updated_at: stamp(call) })], ...(call < 3 ? { next: `k${call}` } : {}) }));
+        expect((await e.pull()).pulled).toBe(3);
+    });
+
+    it('the pages are compared by match key: a repeated page is seen though another field moved', async () => {
+        const e = await onEngine({ paging: BY_PAGE }, (_q, call) => ok({ items: [rec(1, { name: `read ${call}` })] }));
+        expect(envelope(await e.refused())).toEqual(NOT_ADVANCING);
+    });
+
+    it.each([['page', BY_PAGE], ['offset', BY_OFFSET]])('%s: a page with no records whose marker says there are more is refused', async (_name, paging) => {
+        const e = await onEngine({ ...incremental, paging: { ...paging, nextPath: 'body.more' } }, (_q, call) => ok({ items: call === 1 ? [rec(1)] : [], more: true }));
+        expect(envelope(await e.refused())).toEqual(NOT_ADVANCING);
+        expect(await e.committed()).toEqual([]);
+    });
+});
+
+describe('[ADR-0153 D2] the committed position never passes the instant the read began', () => {
+    afterEach(() => { vi.useRealTimers(); });
+    const T0 = Date.UTC(2026, 5, 1, 10, 0, 0);
+    const minute = (n: number): string => new Date(T0 + n * 60_000).toISOString();
+    const rows = (...changed: Array<[string, number]>): Rec[] => changed.map(([id, n]) => ({ id, name: `${id}@${n}`, updated_at: minute(n), seq: 1000 + n }));
+    /**
+     * Lists by id, one record a page. While page 1 is on its way back, `c1`
+     * (already read) changes at minute 5 and `c2` (not yet read) at minute 8.
+     */
+    function changedWhileRead() {
+        vi.useFakeTimers({ now: T0, toFake: ['Date'] });
+        const source = { rows: rows(['c1', -60], ['c2', -30]) };
+        let changed = false;
+        const answer = (query: Query): Answer => {
+            const since = query.since === undefined ? '' : String(query.since);
+            const all = source.rows.filter((r) => String(r.updated_at) > since);
+            const body = paged(() => all, 1)(query);
+            if (!changed) {
+                changed = true;
+                vi.setSystemTime(T0 + 10 * 60_000);
+                source.rows = rows(['c1', 5], ['c2', 8]);
+            }
+            return body;
+        };
+        return { source, answer };
+    }
+
+    it.each([['cursor', BY_CURSOR], ['page', BY_PAGE], ['offset', BY_OFFSET]])(
+        '%s: a record changed after its page was read is read by the next pull', async (_name, paging) => {
+            const e = await onEngine({ ...incremental, paging }, changedWhileRead().answer);
+            const first = await e.pull();
+            expect((await e.rows()).map((r) => r.name).sort()).toEqual(['c1@-60', 'c2@8']);
+            expect(first.watermark?.committed).toBe(minute(0));
+            await e.pull();
+            expect(e.queries[0].since).toBe(minute(0));
+            expect((await e.rows()).map((r) => r.name).sort()).toEqual(['c1@5', 'c2@8']);
+        });
+
+    it('with no paging: a value past the call commits the instant of the call', async () => {
+        vi.useFakeTimers({ now: T0, toFake: ['Date'] });
+        const e = await onEngine(incremental, () => ok({ items: rows(['c1', -60], ['c2', 3]) }));
+        expect((await e.pull()).watermark?.committed).toBe(minute(0));
+    });
+
+    it('CONTROL: a highest value at or below the start of the read is committed as it is', async () => {
+        vi.useFakeTimers({ now: T0, toFake: ['Date'] });
+        const e = await onEngine(incremental, () => ok({ items: rows(['c1', -60], ['c2', -1]) }));
+        expect((await e.pull()).watermark?.committed).toBe(minute(-1));
+    });
+
+    it('a ceiling at or below the position the run started from commits nothing', async () => {
+        vi.useFakeTimers({ now: T0, toFake: ['Date'] });
+        const e = await onEngine(incremental, () => ok({ items: rows(['c1', 0]) }));
+        expect((await e.pull()).watermark?.committed).toBe(minute(0));
+        e.state.answer = () => ok({ items: rows(['c1', 9]) });
+        const second = await e.pull();
+        expect([second.summary.updated, second.watermark?.committed]).toEqual([1, undefined]);
+        expect(await e.committed()).toEqual([minute(0)]);
+    });
+
+    it('a date target takes the day the read began', async () => {
+        vi.useFakeTimers({ now: T0, toFake: ['Date'] });
+        const e = await onEngine({ watermark: { field: 'day', param: 'since' }, deletePolicy: 'ignore' },
+            () => ok({ items: [{ id: 'c1', day: '2026-05-30' }, { id: 'c2', day: '2026-06-02' }] }),
+            { mapping: { fieldMapping: [{ source: 'id', target: 'external_id' }, { source: 'day', target: 'changed_on' }] } });
+        expect((await e.pull()).watermark?.committed).toBe('2026-06-01');
+    });
+
+    it('a number has no clock to be compared with: the highest value is committed', async () => {
+        const e = await onEngine({ watermark: { field: 'seq', param: 'min' }, deletePolicy: 'ignore', paging: BY_CURSOR }, changedWhileRead().answer);
+        expect((await e.pull()).watermark?.committed).toBe(1008);
+    });
+});
+
+describe('[ADR-0153 D6] source_watermark_missing: a record with no watermark value refuses an incremental pull', () => {
+    it.each([['absent', undefined], ['null', null], ['blank', ' ']])('%s, on page 2: refused before that page is written, nothing committed', async (_name, updated_at) => {
+        const e = await onEngine({ ...incremental, paging: BY_PAGE }, paged(() => [rec(1), rec(2), rec(3), rec(4, { updated_at })], 2));
+        const err = await e.refused();
+        expect(envelope(err)).toEqual(['INTEGRATION_ERROR', 502, 'source_watermark_missing']);
+        expect(await e.ids()).toEqual(['c1', 'c2']);
+        expect(await e.committed()).toEqual([]);
+    });
+
+    it('with no paging declared too', async () => {
+        const e = await onEngine(incremental, () => ok({ items: [rec(1), { id: 'c2' }] }));
+        expect(envelope(await e.refused())).toEqual(['INTEGRATION_ERROR', 502, 'source_watermark_missing']);
+        expect(await e.ids()).toEqual([]);
+    });
+
+    it('CONTROL: a full pull does not judge it', async () => {
+        const e = await onEngine({ paging: BY_PAGE }, paged(() => [rec(1), { id: 'c2' }]));
+        expect((await e.pull()).summary.created).toBe(2);
+    });
+});
+
+describe('a paging declaration no pull could honour is refused before the action is called', () => {
+    it.each([
+        ['page', BY_PAGE], ['offset', BY_OFFSET], ['cursor (sent from page 2 on)', BY_CURSOR],
+    ])('%s: a parameter the action does not declare is input_schema_mismatch (400), naming it', async (_name, paging) => {
+        const inputSchema = { type: 'object', properties: { query: { type: 'object', properties: { limit: { type: 'integer' } } } } };
+        const e = await onEngine({ paging }, paged(() => range(1, 3)), { inputSchema });
+        const err = await e.refused();
+        expect(envelope(err)).toEqual(['VALIDATION_ERROR', 400, 'input_schema_mismatch']);
+        expect(err.message).toContain(`paging parameter '${paging.param}'`);
+        expect(e.handler).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['an unknown style', { style: 'link', param: 'p' }], ['no param', { style: 'page' }],
+        ['a cursor with no nextPath', { style: 'cursor', param: 'after' }], ['no block at all', 'page'],
+    ])('a stored block no parse saw, %s: paging_unhonourable (400)', async (_name, paging) => {
+        const e = await onEngine({ paging }, paged(() => range(1, 3)));
+        expect(envelope(await e.refused())).toEqual(['VALIDATION_ERROR', 400, 'paging_unhonourable']);
+        expect(e.handler).not.toHaveBeenCalled();
+    });
+
+    it('paging.param and watermark.param naming one parameter: paging_unhonourable (400), naming it', async () => {
+        const e = await onEngine({ ...incremental, paging: { ...BY_CURSOR, param: 'since' } }, paged(() => range(1, 3)));
+        const err = await e.refused();
+        expect(envelope(err)).toEqual(['VALIDATION_ERROR', 400, 'paging_unhonourable']);
+        expect(err.message).toContain("'since'");
+        expect(e.handler).not.toHaveBeenCalled();
+    });
+
+    it.each([['paged', { paging: BY_PAGE }], ['incremental', incremental]])(
+        'a stored %s mapping in mode insert would copy every record again: upsert_key_empty (400)', async (_name, source) => {
+            const e = await onEngine(source, paged(() => range(1, 3)), { mapping: { mode: 'insert' } });
+            expect(envelope(await e.refused())).toEqual(['VALIDATION_ERROR', 400, 'upsert_key_empty']);
+            expect(e.handler).not.toHaveBeenCalled();
+        });
+
+    it('an input.query that is no object cannot take the parameter: input_query_not_object (400)', async () => {
+        const e = await onEngine({ paging: BY_PAGE, input: { query: 'limit=5' } }, paged(() => range(1, 3)));
+        expect(envelope(await e.refused())).toEqual(['VALIDATION_ERROR', 400, 'input_query_not_object']);
+    });
+});

@@ -754,12 +754,12 @@ export async function runVerifyDomain(
 // `@better-auth/sso` fills from the provider's own `mapping.extraFields.groups`:
 // the OIDC claim or SAML attribute name. That member is the ONE place the claim
 // is stored — the register door writes it there, and so do the forms: the two
-// register bridges above take it as `mapGroups`, and the two bridges below show
-// and change it on a provider that already exists.
+// register bridges above take it as `mapGroups`, and the bridges below show and
+// change it on a provider that already exists.
 //
 // Neither the record nor the vendor carries it back out: `oidc_config` /
 // `saml_config` are `internal` (stripped from every generic read), and
-// `/sso/get-provider` answers no mapping. So both bridges read the stored blob
+// `/sso/get-provider` answers no mapping. So these bridges read the stored blob
 // themselves, through the system read seam, and answer ONLY the claim name —
 // never another member of the blob (client secret, certificates, endpoints).
 //
@@ -888,7 +888,7 @@ async function readProviderMapping(
   };
 }
 
-/** The two groups-claim bridges' answer: the provider and its stored claim, nothing else. */
+/** Every groups-claim bridge's answer: the provider and its stored claim, nothing else. */
 export interface SsoGroupsClaimResult {
   status: number;
   body: {
@@ -898,17 +898,27 @@ export interface SsoGroupsClaimResult {
   };
 }
 
-/** The body both bridges read: `providerId`, and for the set bridge `groupsClaim`. */
+const groupsClaimRefusal = (status: number, code: string, message: string): SsoGroupsClaimResult => ({
+  status,
+  body: { success: false, error: { code, message } },
+});
+
+/** The body the two POST bridges read: `providerId`, and for the set bridge `groupsClaim` and `removeGroupsClaim`. */
 async function readGroupsClaimBody(
   request: Request,
-): Promise<{ ok: true; providerId: string; groupsClaim: unknown } | { ok: false; refusal: SsoGroupsClaimResult }> {
+): Promise<{ ok: true; providerId: string; groupsClaim: unknown; removeGroupsClaim: unknown } | { ok: false; refusal: SsoGroupsClaimResult }> {
   const read = await readFormBody(request);
   if (!read.ok) return { ok: false, refusal: read.refusal as SsoGroupsClaimResult };
   const providerId = typeof read.body?.providerId === 'string' ? read.body.providerId.trim() : '';
-  if (!providerId) {
-    return { ok: false, refusal: { status: 400, body: { success: false, error: { code: 'INVALID_REQUEST', message: 'Missing required field: providerId' } } } };
-  }
-  return { ok: true, providerId, groupsClaim: read.body?.groupsClaim };
+  if (!providerId) return { ok: false, refusal: groupsClaimRefusal(400, 'INVALID_REQUEST', 'Missing required field: providerId') };
+  return { ok: true, providerId, groupsClaim: read.body?.groupsClaim, removeGroupsClaim: read.body?.removeGroupsClaim };
+}
+
+/** The claim a provider stores now, as every groups-claim bridge answers it. */
+async function answerStoredGroupsClaim(read: SsoProviderConfigReader, providerId: string): Promise<SsoGroupsClaimResult> {
+  const stored = await readProviderMapping(read, providerId);
+  if (!stored.ok) return stored.refusal;
+  return { status: 200, body: { success: true, data: { providerId, groupsClaim: groupsClaimOfMapping(stored.mapping) } } };
 }
 
 /**
@@ -919,18 +929,59 @@ async function readGroupsClaimBody(
 export async function runShowSsoGroupsClaim(request: Request, read: SsoProviderConfigReader): Promise<SsoGroupsClaimResult> {
   const body = await readGroupsClaimBody(request);
   if (!body.ok) return body.refusal;
-  const stored = await readProviderMapping(read, body.providerId);
-  if (!stored.ok) return stored.refusal;
-  return { status: 200, body: { success: true, data: { providerId: body.providerId, groupsClaim: groupsClaimOfMapping(stored.mapping) } } };
+  return answerStoredGroupsClaim(read, body.providerId);
+}
+
+/** The groups-claim read's closed query-parameter set (AGENTS.md route rule 5). */
+export const SSO_GROUPS_CLAIM_QUERY_PARAMS: readonly string[] = ['providerId'];
+
+/**
+ * `GET /admin/sso/groups-claim?providerId=…`: the claim a provider stores now,
+ * for the "Edit Groups Claim" dialog, which shows it before anyone confirms
+ * (its preflight read, and a preflight is sent as `GET` only). The same answer
+ * as {@link runShowSsoGroupsClaim}, and the caller has passed the same
+ * platform-admin gate.
+ *
+ * `queries` is the request's parsed query, every value a list: an unknown
+ * parameter, or a repeated or missing `providerId`, is refused
+ * `400 VALIDATION_ERROR`; an unknown provider `404 RESOURCE_NOT_FOUND`.
+ */
+export async function runReadSsoGroupsClaim(
+  queries: Record<string, readonly string[]>,
+  read: SsoProviderConfigReader,
+): Promise<SsoGroupsClaimResult> {
+  const unknown = unknownQueryParamRefusalMessage(queries, SSO_GROUPS_CLAIM_QUERY_PARAMS);
+  if (unknown !== undefined) return groupsClaimRefusal(400, 'VALIDATION_ERROR', unknown);
+  const ids = queries.providerId ?? [];
+  if (ids.length > 1) return groupsClaimRefusal(400, 'VALIDATION_ERROR', repeatedQueryParamMessage('providerId', ids.length));
+  const providerId = (ids[0] ?? '').trim();
+  if (!providerId) {
+    return groupsClaimRefusal(400, 'VALIDATION_ERROR', 'The "providerId" query parameter is required: the provider whose groups claim is read.');
+  }
+  return answerStoredGroupsClaim(read, providerId);
 }
 
 /**
- * Set or clear a provider's groups claim. Body: `{ providerId, groupsClaim }`;
- * a blank (or absent) `groupsClaim` removes it, after which the provider signs
- * users in exactly as one saved without it. Writes through the vendor's own
- * `/sso/update-provider` (so its provider-access check and plugin-auth's
- * mutation guards run), handing it the stored mapping with only the claim
- * changed. Answers the claim now stored, read back.
+ * Set, keep or remove a provider's groups claim. Body:
+ * `{ providerId, groupsClaim?, removeGroupsClaim? }`.
+ *
+ *   - `groupsClaim` with text sets it.
+ *   - `removeGroupsClaim: true` removes it, after which the provider signs
+ *     users in exactly as one saved without it. With a `groupsClaim` as well,
+ *     the two contradict each other: `400`, nothing written.
+ *   - Neither: the stored claim is kept and nothing is written. An absent
+ *     `groupsClaim` is what the "Edit Groups Claim" dialog posts for a field
+ *     nobody typed in, so absent never removes.
+ *   - `removeGroupsClaim` absent and `groupsClaim` given blank (or `null`)
+ *     removes it: how a caller that predates `removeGroupsClaim` removes the
+ *     claim. The dialog always posts `removeGroupsClaim`, so a field typed in
+ *     and emptied again posts `removeGroupsClaim: false` beside the blank, and
+ *     that keeps the stored claim.
+ *
+ * Writes through the vendor's own `/sso/update-provider` (so its
+ * provider-access check and plugin-auth's mutation guards run), handing it the
+ * stored mapping with only the claim changed. Answers the claim now stored,
+ * read back.
  */
 export async function runSetSsoGroupsClaim(
   handle: AuthRequestHandler,
@@ -941,9 +992,22 @@ export async function runSetSsoGroupsClaim(
   if (!body.ok) return body.refusal;
   const { providerId } = body;
   if (body.groupsClaim !== undefined && body.groupsClaim !== null && typeof body.groupsClaim !== 'string') {
-    return { status: 400, body: { success: false, error: { code: 'INVALID_REQUEST', message: 'groupsClaim must be text: the OIDC claim or SAML attribute name that carries the user\'s groups.' } } };
+    return groupsClaimRefusal(400, 'INVALID_REQUEST', 'groupsClaim must be text: the OIDC claim or SAML attribute name that carries the user\'s groups.');
+  }
+  const remove = body.removeGroupsClaim ?? undefined;
+  if (remove !== undefined && typeof remove !== 'boolean') {
+    return groupsClaimRefusal(400, 'INVALID_REQUEST', 'removeGroupsClaim must be true or false: true removes the stored groups claim.');
   }
   const claim = typeof body.groupsClaim === 'string' ? body.groupsClaim.trim() : '';
+  if (remove === true && claim) {
+    return groupsClaimRefusal(
+      400,
+      'INVALID_REQUEST',
+      `The new groups claim "${claim}" and the removal of the groups claim were sent together, so nothing was changed. Send one of them: a new claim in groupsClaim, or removeGroupsClaim: true.`,
+    );
+  }
+  const removes = remove === true || (remove === undefined && body.groupsClaim !== undefined && !claim);
+  if (!claim && !removes) return answerStoredGroupsClaim(read, providerId);
 
   const stored = await readProviderMapping(read, providerId);
   if (!stored.ok) return stored.refusal;
@@ -966,9 +1030,7 @@ export async function runSetSsoGroupsClaim(
     };
   }
 
-  const saved = await readProviderMapping(read, providerId);
-  if (!saved.ok) return saved.refusal;
-  return { status: 200, body: { success: true, data: { providerId, groupsClaim: groupsClaimOfMapping(saved.mapping) } } };
+  return answerStoredGroupsClaim(read, providerId);
 }
 
 

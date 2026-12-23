@@ -250,10 +250,17 @@ describe('a boot that skipped schema sync never reads as "in sync"', () => {
     const skipped = await run(MigrateApply, ['--json']);
     expect(skipped.payload).toMatchObject({ message: 'in_sync_partial', schemaSync: 'skipped' });
 
-    boot.mockResolvedValueOnce(stackWith([], [], 'deferred').stack);
+    // [#42938] An engine that cannot be reached is an index that could not be read, which is not
+    // "in sync" either; so this kernel answers, with no SQL engine behind any runtime-owned index.
+    const { stack } = stackWith([], [], 'deferred');
+    boot.mockResolvedValueOnce({ ...stack, kernel: { getService: () => undefined } });
     const deferred = await run(MigrateApply, ['--json']);
     expect(deferred.payload.message).toBe('in_sync');
     expect(deferred.payload).not.toHaveProperty('schemaSync');
+
+    boot.mockResolvedValueOnce(stack);
+    const unread = await run(MigrateApply, ['--json']);
+    expect(unread.payload.message).toBe('in_sync_partial');
   }, CASE_TIMEOUT_MS);
 
   it('plan: the JSON carries schemaSync skipped, and the human face says PARTIAL and why', async () => {

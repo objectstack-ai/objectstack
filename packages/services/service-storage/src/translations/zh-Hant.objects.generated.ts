@@ -92,7 +92,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       preview_state: {
         label: "預覽狀態(JSON)",
-        help: "Office 預覽結果：就緒或失敗、失敗代碼、轉換器版本及記錄時間"
+        help: "Office 預覽狀態：產生中、就緒或失敗、失敗代碼、轉換器版本及記錄時間"
       },
       metadata: {
         label: "中繼資料（JSON）"

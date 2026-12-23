@@ -15,7 +15,8 @@
  *
  *   - script        — a CEL FAIL predicate (TRUE ⇒ the write is rejected).
  *   - cross_field   — a CEL predicate plus the participating fields.
- *   - state_machine — a status field + allowed from→to transitions.
+ *   - state_machine — a status field + the states a record may start in +
+ *                     allowed from→to transitions.
  *   - format        — a field + a built-in format or a regex pattern.
  *   - json_schema   — a JSON field validated against a JSON Schema.
  *   - conditional   — a CEL guard + a nested rule applied when it holds.
@@ -66,9 +67,14 @@
  * rule has a condition drops it, and Publish does not wait for it (it was never
  * in the draft, and the line says it is not saved).
  *
+ * A `state_machine` rule also waits for a starting state while the publish door
+ * would refuse it without one (`owesStartingStates` in `stateMachineEntry.ts`).
+ *
  * An EXISTING rule is edited exactly as before, including a type switch, which
  * still seeds the `'false'` placeholder and the first field: a rule already in
- * the draft must stay saveable while it is being reshaped.
+ * the draft must stay saveable while it is being reshaped. The one edit held is
+ * one that would leave it owing a starting state (`useHeldRuleEdits`): the
+ * draft keeps the rule as it was, so the object's other changes still publish.
  *
  * ## Starting points (objectui#11861)
  *
@@ -129,6 +135,8 @@ import { romanizeHan, useWhenRomanizerLands } from '../metadata-admin/romanizeHa
 import { StudioEmptyState, StudioEmptyStateAction } from './StudioEmptyState.js';
 import { customerRuleSuffix } from './pairValidations.js';
 import { ruleTypeBadgeLabel } from './ruleTypeBadge.js';
+import { StartingStatesField } from './StartingStatesField.js';
+import { owesStartingStates, useHeldRuleEdits } from './stateMachineEntry.js';
 
 /** objectstack#39661 — the selection key of a package rule is its name behind this prefix, never a rule name's spelling. */
 const PACKAGE_RULE_KEY = 'package:';
@@ -252,6 +260,7 @@ interface ValidationRuleDraft {
   regex?: string;
   format?: string;
   transitions?: Record<string, string[]>;
+  initialStates?: string[];
   schema?: Record<string, unknown>;
   then?: unknown;
   otherwise?: unknown;
@@ -356,7 +365,7 @@ const GUARDED_TYPES: ReadonlySet<string> = new Set(['script', 'cross_field', 'co
 const FIELD_RULE_TYPES: ReadonlySet<string> = new Set(['state_machine', 'format', 'json_schema']);
 
 /** What a new, not-yet-saved rule still lacks ({@link missingPart}). */
-type MissingPart = 'rule' | 'then' | 'field' | 'message';
+type MissingPart = 'rule' | 'then' | 'field' | 'message' | 'startingStates';
 
 /** The held line's clause and the rule list's not-saved mark, per {@link MissingPart}. */
 const MISSING_WORDING: Readonly<Record<MissingPart, { clause: string; mark: string }>> = {
@@ -364,6 +373,10 @@ const MISSING_WORDING: Readonly<Record<MissingPart, { clause: string; mark: stri
   then: { clause: 'engine.studio.held.needsThenCondition', mark: 'engine.studio.rules.notSaved' },
   field: { clause: 'engine.studio.held.needsRuleField', mark: 'engine.studio.rules.notSavedField' },
   message: { clause: 'engine.studio.held.needsRuleMessage', mark: 'engine.studio.rules.notSavedMessage' },
+  startingStates: {
+    clause: 'engine.studio.held.needsRuleStartingState',
+    mark: 'engine.studio.rules.notSavedStartingState',
+  },
 };
 
 function readRules(input: unknown): ValidationRuleDraft[] {
@@ -494,13 +507,14 @@ function missingGuard(rule: ValidationRuleDraft): 'rule' | 'then' | null {
  * complete for its type: a guarded type's guard ({@link missingGuard}), or a
  * field type's `'field'`, then its `'message'` (objectstack#26731) — each
  * lacking while blank. The spec accepts both blank; the author has simply not
- * said yet which field the rule checks, or what it tells the user.
+ * said yet which field the rule checks, or what it tells the user. A state
+ * machine then waits for its `'startingStates'`, where the publish needs one.
  */
 function missingPart(rule: ValidationRuleDraft): MissingPart | null {
   if (typeof rule.type === 'string' && FIELD_RULE_TYPES.has(rule.type)) {
     if (!(typeof rule.field === 'string' && rule.field.trim())) return 'field';
     if (!(typeof rule.message === 'string' && rule.message.trim())) return 'message';
-    return null;
+    return owesStartingStates(rule) ? 'startingStates' : null;
   }
   return missingGuard(rule);
 }
@@ -884,6 +898,23 @@ function RuleTypeFields({
       return (
         <>
           {fieldSelect(t('engine.studio.rules.statusField', locale), rule.field, (v) => patch({ field: v }))}
+          <StartingStatesField
+            /* Its typed text belongs to this rule's field, not to the next one's. */
+            key={`${rule.name}:${rule.field}`}
+            states={rule.initialStates}
+            options={fields.find((f) => f.name === rule.field)?.options}
+            onCommit={(next) => patch({ initialStates: next })}
+            disabled={disabled}
+            locale={locale}
+          >
+            {missing === 'startingStates' && heldHint}
+            {/* In the draft already, so not held: say what the publish will. */}
+            {!missing && !disabled && owesStartingStates(rule) && (
+              <span data-testid="rule-starting-states-owed" className="mt-1 block text-2xs text-destructive">
+                {t('engine.studio.rules.startingStatesOwed', locale)}
+              </span>
+            )}
+          </StartingStatesField>
           <TransitionsField
             /* Its blank row belongs to this rule, not to the next one opened. */
             key={rule.name}
@@ -1014,6 +1045,8 @@ export function ObjectValidationsPanel({
   // edited here, and NOT in the draft (see "A new rule waits for its condition"
   // in the header). The first edit that gives one its guard writes it.
   const [unsaved, setUnsaved] = React.useState<ValidationRuleDraft[]>([]);
+  // Edits of the draft's own rules kept back until they name a starting state.
+  const { shown: shownRules, held: heldEdits, hold: holdEdit, drop: dropHeldEdit } = useHeldRuleEdits(rules);
   // objectstack#39471 — the package's rules, read-only, and the names they hold.
   const locked = React.useMemo(() => readRules(packageRules), [packageRules]);
   const lockedNames = React.useMemo(() => new Set(locked.map((r) => r.name ?? '')), [locked]);
@@ -1031,7 +1064,7 @@ export function ObjectValidationsPanel({
   // objectstack#39661 — on an installed object every derived name ends in `__c`.
   const suffix = customerRuleSuffix(packageRules !== undefined);
   const [nameTaken, setNameTaken] = React.useState<string | null>(null);
-  const listed = React.useMemo(() => [...locked, ...rules, ...unsaved], [locked, rules, unsaved]);
+  const listed = React.useMemo(() => [...locked, ...shownRules, ...unsaved], [locked, shownRules, unsaved]);
   const [selected, setSelected] = React.useState<string | null>(() => focus?.name ?? null);
   const [focusSeen, setFocusSeen] = React.useState(focus);
   if (focus !== focusSeen) {
@@ -1162,6 +1195,17 @@ export function ObjectValidationsPanel({
 
   const isUnsaved = (name: string | undefined) => unsaved.some((r) => r.name === name);
 
+  /** What a listed rule still lacks before the panel writes it; `null` for one that waits on nothing. */
+  const waitsOn = (r: ValidationRuleDraft): MissingPart | null => {
+    if (isUnsaved(r.name)) return missingPart(r);
+    return heldEdits.get(r.name ?? '') === r ? 'startingStates' : null;
+  };
+  /** The rule list's not-saved mark for `r`, or `null` when it waits on nothing. */
+  const notSavedMark = (r: ValidationRuleDraft): string | null => {
+    const lacks = waitsOn(r);
+    return lacks && t(MISSING_WORDING[lacks].mark, locale);
+  };
+
   /**
    * objectui#11820 — put `next` in place of the unsaved rule named `name`: it
    * stays here while it still lacks a part ({@link missingPart}), and is
@@ -1200,13 +1244,27 @@ export function ObjectValidationsPanel({
       settleUnsaved(name, { ...pending, ...patch });
       return;
     }
-    commit(rules.map((r) => (r.name === name ? { ...r, ...patch } : r)));
+    const stored = rules.find((r) => r.name === name);
+    const held = heldEdits.get(name);
+    if (stored && holdEdit(stored, { ...(held ?? stored), ...patch })) {
+      // The name is the key an edit is held by, so a rename is never held.
+      if (patch.name !== undefined) commit(rules.map((r) => (r === stored ? { ...r, name: patch.name } : r)));
+      return;
+    }
+    dropHeldEdit(name);
+    commit(
+      rules.map((r) => {
+        if (r.name !== name) return r;
+        return { ...(held && r === stored ? held : r), ...patch };
+      }),
+    );
   };
 
   /** Put a new rule in place: written when it lacks nothing, held otherwise (objectui#11820, objectstack#26731). */
   const placeNewRule = (rule: ValidationRuleDraft) => {
     // A new rule may take a name a rename left: its reports are its own.
     if (rule.name) renamedTo.current.delete(rule.name);
+    if (rule.name) dropHeldEdit(rule.name);
     if (rule.name) derivedNames.current.add(rule.name);
     if (missingPart(rule) === null) commit([...rules, rule]);
     else setUnsaved((prev) => [...prev, rule]);
@@ -1236,7 +1294,10 @@ export function ObjectValidationsPanel({
 
   const removeRule = (name: string) => {
     if (isUnsaved(name)) setUnsaved((prev) => prev.filter((r) => r.name !== name));
-    else commit(rules.filter((r) => r.name !== name));
+    else {
+      dropHeldEdit(name);
+      commit(rules.filter((r) => r.name !== name));
+    }
     if (selected === name) setSelected(null);
   };
 
@@ -1246,8 +1307,7 @@ export function ObjectValidationsPanel({
   const selHeld = sel !== null && isHeld(sel);
   const editorDisabled = disabled || selLocked;
   const selType = (typeof sel?.type === 'string' ? sel.type : 'script') as RuleType;
-  const selUnsaved = sel !== null && isUnsaved(sel.name);
-  const selMissing = selUnsaved && sel ? missingPart(sel) : null;
+  const selMissing = sel ? waitsOn(sel) : null;
 
   // The pinyin dictionary is a lazy chunk: a Chinese message typed before it
   // landed left the minted name in place. When it lands, a name this panel
@@ -1264,7 +1324,7 @@ export function ObjectValidationsPanel({
   // type-specific keys — a state_machine's `transitions`, a format's `regex` —
   // don't linger on the new shape) while carrying the shared fields across.
   const changeType = (name: string, nextType: RuleType) => {
-    const cur = [...rules, ...unsaved].find((r) => r.name === name);
+    const cur = [...shownRules, ...unsaved].find((r) => r.name === name);
     if (!cur) return;
     const unsavedRule = isUnsaved(name);
     // An existing rule is reshaped into a VALID skeleton (it is in the draft);
@@ -1287,8 +1347,14 @@ export function ObjectValidationsPanel({
     for (const k of ['label', 'description', 'message', 'severity', 'active', 'events', 'priority'] as const) {
       if (cur[k] !== undefined) (next as Record<string, unknown>)[k] = cur[k];
     }
-    if (unsavedRule) settleUnsaved(name, next);
-    else commit(rules.map((r) => (r.name === name ? next : r)));
+    if (unsavedRule) {
+      settleUnsaved(name, next);
+      return;
+    }
+    const stored = rules.find((r) => r.name === name);
+    if (stored && holdEdit(stored, next)) return;
+    dropHeldEdit(name);
+    commit(rules.map((r) => (r.name === name ? next : r)));
   };
 
   const headerTrigger = (
@@ -1491,9 +1557,9 @@ export function ObjectValidationsPanel({
                     {tFormat('engine.studio.rules.nameTakenByPackage', locale, { name: r.name ?? '' })}
                   </span>
                 )}
-                {isUnsaved(r.name) && (
+                {notSavedMark(r) && (
                   <span data-testid="rule-unsaved" className="block truncate text-[11px] italic text-muted-foreground">
-                    {t(MISSING_WORDING[missingPart(r) ?? 'rule'].mark, locale)}
+                    {notSavedMark(r)}
                   </span>
                 )}
               </span>

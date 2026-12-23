@@ -789,3 +789,100 @@ describe('DashboardWidgetInspector — a filter row stores the field a dimension
     expect(dateBindingRefusals('close_date')).toEqual([]);
   });
 });
+
+/**
+ * objectstack#42096 — each filter row offers the fields its filter's type can
+ * compare, judged on the declared type of the OBJECT FIELD a dimension reads
+ * (`fieldType`), which is what the publish rule reads; the dimension's own
+ * analytics `type` decides only while that type is unknown.
+ */
+describe('DashboardWidgetInspector — a filter row offers the fields its type can compare (objectstack#42096)', () => {
+  const dims = [
+    // No analytics type of its own, over a date field: the Date row offers it.
+    { name: 'signed_on', label: 'Customer Since', field: 'signed_on', fieldType: 'date' },
+    // Declared a date dimension, over a `time` field the rule refuses.
+    { name: 'opens_at', label: 'Opens At', type: 'date', field: 'opens_at', fieldType: 'time' },
+    { name: 'revenue', label: 'Revenue', type: 'number', field: 'revenue', fieldType: 'currency' },
+    // A number analytics type over an autonumber, which holds text.
+    { name: 'ref_no', label: 'Ref No', type: 'number', field: 'ref_no', fieldType: 'autonumber' },
+    { name: 'industry', label: 'Industry', type: 'string', field: 'industry', fieldType: 'select' },
+    { name: 'name', label: 'Name', field: 'name', fieldType: 'text' },
+    { name: 'active', label: 'Active', type: 'boolean', field: 'active', fieldType: 'boolean' },
+    // No field type known: the dimension's own type decides.
+    { name: 'legacy_amount', label: 'Legacy Amount', type: 'number' },
+  ];
+  type FilterType = Parameters<typeof filterBindingFieldOptions>[1]['type'];
+  const values = (type: FilterType) => filterBindingFieldOptions(dims, { type }).map((o) => o.value);
+
+  it('the Date, Number and Text rows offer the fields of their type; a select row offers every one', () => {
+    expect(values('dateRange')).toEqual(['signed_on']);
+    expect(values('date')).toEqual(['signed_on']);
+    expect(values('number')).toEqual(['revenue', 'legacy_amount']);
+    expect(values('text')).toEqual(['ref_no', 'industry', 'name']);
+    expect(values('select')).toEqual(dims.map((d) => d.name));
+  });
+
+  /** The server's verdict on a board whose widget binds a `type` filter to `field`. */
+  const refusals = (type: string, field: string) =>
+    validateWidgetBindings({
+      objects: [{ name: 'crm_account', fields: [
+        { name: 'signed_on', type: 'date' },
+        { name: 'opens_at', type: 'time' },
+        { name: 'revenue', type: 'currency' },
+        { name: 'ref_no', type: 'autonumber' },
+        { name: 'industry', type: 'select' },
+        { name: 'name', type: 'text' },
+        { name: 'active', type: 'boolean' },
+      ] }],
+      datasets: [{
+        name: 'account_metrics', object: 'crm_account',
+        dimensions: [{ name: 'industry', field: 'industry' }],
+        measures: [{ name: 'account_count', aggregate: 'count' }],
+      }],
+      dashboards: [{
+        name: 'accounts',
+        globalFilters: [{ name: 'flt', field: 'name', type: 'select' }, { name: 'typed', field, type }],
+        widgets: [{ id: 'w1', type: 'metric', dataset: 'account_metrics', values: ['account_count'] }],
+      }],
+    }).filter((f) => f.rule === DASHBOARD_FILTER_FIELD_UNKNOWN);
+
+  it('every field a Date, Number or Text row offers draws no finding from the publish rule, and every field it leaves out draws one', () => {
+    const typed = dims.filter((d) => d.fieldType !== undefined);
+    for (const type of ['date', 'number', 'text'] as const) {
+      const offered = new Set(values(type));
+      for (const d of typed) {
+        expect(refusals(type, d.field!), `${type} on ${d.field}`).toHaveLength(offered.has(d.field!) ? 0 : 1);
+      }
+    }
+  });
+
+  beforeEach(() => { semanticsStub.dimensions = dims; });
+  afterEach(() => { semanticsStub.dimensions = semanticsStub.initial; });
+
+  it('the Amount row lists Revenue and not Name; the Search row lists Name and not Revenue', async () => {
+    const user = userEvent.setup();
+    render(
+      <DashboardWidgetInspector
+        {...baseProps}
+        draft={{
+          globalFilters: [
+            { name: 'amount', field: 'revenue', label: 'Amount', type: 'number' },
+            { name: 'search', field: 'name', label: 'Search', type: 'text' },
+          ],
+          widgets: [widget({ dataset: 'sales_pipeline' })],
+        }}
+        selection={{ kind: 'widget', id: 'w1' }}
+        onPatch={vi.fn()}
+      />,
+    );
+    await user.click(within(screen.getByTestId('widget-filter-binding-amount')).getByRole('combobox'));
+    let options = screen.getAllByRole('option').map((o) => o.textContent ?? '');
+    expect(options.some((t) => t.includes('Revenue'))).toBe(true);
+    expect(options.some((t) => t.includes('Name'))).toBe(false);
+    await user.keyboard('{Escape}');
+    await user.click(within(screen.getByTestId('widget-filter-binding-search')).getByRole('combobox'));
+    options = screen.getAllByRole('option').map((o) => o.textContent ?? '');
+    expect(options.some((t) => t.includes('Name'))).toBe(true);
+    expect(options.some((t) => t.includes('Revenue'))).toBe(false);
+  });
+});

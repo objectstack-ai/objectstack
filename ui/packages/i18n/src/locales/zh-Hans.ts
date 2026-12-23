@@ -24,6 +24,7 @@ const zh = {
   // objectui#2600 B5 — 能力选择器的作用域分组标题(能力标签本身来自
   // capability 注册表,这里只本地化分组标题这类 UI 字符串)。
   capability: {
+    administratorNotice: '包含「{{capability}}」：持有人可以更改任何权限集和岗位授予的权限。请只授予您愿意设为管理员的人。',
     group: {
       platform: '平台',
       org: '组织',
@@ -47,7 +48,7 @@ const zh = {
     description: {
       manage_users: '在整个平台创建、编辑和停用用户。',
       manage_org_users: '管理调用者所在组织内的成员。',
-      manage_metadata: '编写并发布对象、视图、流程及其他元数据。',
+      manage_metadata: '编写并发布对象、视图、流程及其他元数据。持有人可以更改任何权限集和岗位授予的权限，请只授予您愿意设为管理员的人。',
       manage_platform_settings: '配置平台全局设置(邮件、存储、AI、许可等)以及仅平台可用的 Setup 页面。',
       setup_access: '进入 Setup 应用。',
       setup_write: '保存租户及 Setup 设置页面的更改。',
@@ -201,6 +202,7 @@ const zh = {
     undone: '已撤销更改',
     undoneOperation: '撤销：{{description}}',
     redoneOperation: '重做：{{description}}',
+    undoConflict: '此记录在该操作之后又被修改，已保留最新的内容。',
   },
   validation: {
     required: '{{field}}不能为空',
@@ -1594,6 +1596,9 @@ const zh = {
     approvalAdminRescueYours: "待你审批 · 未找到审批人",
     approvalAdminRescueStep: "审批中 · {{step}} · 已转交管理员",
     approvalAdminRescue: "审批中 · 已转交管理员",
+    approvalNoApprover: "无人可审批",
+    approvalNoApproverAsk: "无人可审批 · 请联系组织管理员",
+    approvalNoApproverHandOn: "无人可审批 · 请转签",
     approvalPendingNotEditableTooltip: '该记录有待审批的请求',
     approvalProgress: '审批 — 已通过 {{got}} / 共需 {{need}}',
     approvalProgressGroups: '会签 — 已完成 {{got}} / 共 {{need}} 个组',
@@ -3477,8 +3482,11 @@ const zh = {
         invalidOrigin: "本系统不接受从当前页面地址发起的登录。请改用 {{url}} 打开此页面后重试。",
         invalidOriginNoUrl: "本系统不接受从当前页面地址发起的登录。请使用管理员提供的地址打开本系统后重试。",
         accountDisabled: "你的账号已被停用，无法登录。请联系管理员重新启用。",
+        serviceUnavailable: "服务器出现问题，暂时无法登录。请稍后再试；如果问题持续，请联系管理员。",
         passwordTooShort: "该密码短于本系统要求的最小长度。请设置更长的密码，或向管理员询问最小长度要求。",
         passwordTooLong: "该密码超过了本系统允许的长度。请设置更短的密码。",
+        defaultPasswordChoice: "这是仅供开发使用的默认密码，本系统不接受。请设置其他密码。",
+        defaultPasswordSignIn: "这是仅供开发使用的默认密码，不能用于登录本系统。请服务器的维护人员运行命令“os user set-password”设置新密码。",
       },
       // objectui#3546 slice three — phone/OTP sign-in. `{seconds}` is LoginForm's own
       // literal `.replace()` hole, not i18next interpolation: keep the single braces.
@@ -5763,6 +5771,9 @@ const zh = {
     waitingOn: '等待以下审批人',
     adminRescueNotice: "此步骤没有找到指定的审批人，申请已转交本组织管理员处理。原因见下方动态。",
     adminRescueHint: "请补齐此步骤的审批人（例如为岗位指定任职人员），之后的申请才会送到他们手中；这一条可用「转签」交给合适的人处理。",
+    noApproverNotice: "目前没有人能审批此申请。",
+    noApproverAsk: "请联系本组织管理员，把它转签给可以审批的人。",
+    noApproverHandOn: "请用「转签」把它交给可以审批的人；如果没有这样的成员，请先为组织添加一名。",
     approverNameSeparator: '、',
     approverUnstaffed: '{{seat}}（暂无在岗人员）',
     history: '审批动态',

@@ -41,6 +41,8 @@
  * `%PDF`.
  */
 
+import { createHash } from 'node:crypto';
+
 /** The environment variable naming the converter's base URL. */
 export const PREVIEW_CONVERTER_URL_ENV = 'OS_STORAGE_PREVIEW_CONVERTER_URL';
 /** The environment variable naming the converter's Basic Auth username. */
@@ -447,4 +449,20 @@ export async function readConverterVersion(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * objectstack#42570 — what a stored copy was made with, as one short hash: the
+ * converter version and the limits in force (the page cap, and for an `.xlsx`
+ * the two row limits its copy was cut to). Recorded beside a preview outcome,
+ * so a changed limit allows a file one new attempt as a converter upgrade does.
+ */
+export function previewRecipe(
+  converter: Pick<ResolvedPreviewConverter, 'maxPages' | 'maxSheetRows' | 'maxWorkbookRows'>,
+  type: PreviewableType,
+  converterVersion: string,
+): string {
+  const parts: Array<string | number> = [converterVersion, converter.maxPages];
+  if (type.ext === 'xlsx') parts.push(converter.maxSheetRows, converter.maxWorkbookRows);
+  return createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16);
 }

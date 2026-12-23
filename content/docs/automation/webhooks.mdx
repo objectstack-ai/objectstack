@@ -702,6 +702,22 @@ and `durable: true`.
   connection and is judged again. When a host name has several addresses,
   every one is judged first and they are then dialled in turn, so a target
   that answers on only some of them is still reached.
+- **What a redirect is sent.** A redirect within the origin the request was
+  made to (scheme, host and port) keeps every header. From the first redirect
+  to another origin on, for example from `http` to `https` or to a `www.`
+  host, the request carries only the headers that describe it: `Accept`,
+  `Accept-Language`, `Content-Language`, `Content-Type` and `User-Agent`. The
+  configured headers, `X-Objectstack-Signature` and the other `X-Objectstack-*`
+  headers stay with the origin the url names. The body is still sent on: a
+  `307` or `308` repeats the request with its body at the other origin, while a
+  `301`, `302` or `303` turns a `POST` into a `GET` with none.
+- **Set the url to the receiver's final address.** A receiver that refuses the
+  request it gets after such a redirect, with a `401` or `403` for example, ends
+  the delivery: it is `dead` at once and is not retried, and its error names
+  both origins. A receiver that answers `2xx` without checking the signature
+  leaves the delivery `success` with no error; the server log then has one
+  warning per attempt, naming both origins. Correcting the webhook's url helps
+  new deliveries only: a redelivered row goes to the url stored on the row.
 - **The allowlist.** A deployment that needs internal targets lists them in
   `OS_EGRESS_ALLOWED_TARGETS`, comma-separated: exact host names, IP
   addresses, or CIDR blocks with host bits zero and a prefix of at least `/8`

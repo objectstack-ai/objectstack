@@ -119,14 +119,33 @@ function teamMemberPredicate(teamId: string): Record<string, unknown> {
 }
 
 /**
- * The `sys_member` predicate "holders of role `roleName`", scoped to `org` when
- * one is given — ONE spelling for {@link TeamGraphService.expandRoleUsers} and
- * {@link holdsRole}.
+ * The tiers one `sys_member.role` value holds: the column is a comma-separated
+ * list, read as the authorization resolver reads it (`heldPositionNames`,
+ * `@objectstack/core`). Spelled as stored, never mapped to the built-in
+ * identity names.
+ */
+export function membershipRolesOf(role: unknown): string[] {
+  return typeof role === 'string' ? role.split(',').map((r) => r.trim()).filter(Boolean) : [];
+}
+
+/**
+ * The `sys_member` predicate "rows that may hold role `roleName`", scoped to
+ * `org` when one is given — ONE spelling for
+ * {@link TeamGraphService.expandRoleUsers}, {@link holdsRole} and
+ * {@link readRoleHoldings}. The column holds a list, so this is a substring
+ * match that also answers rows naming a longer tier (`admin` in
+ * `delegated_admin`); every reader keeps only the rows {@link holdsRoleRow}
+ * accepts.
  */
 function roleHolderPredicate(roleName: string, org: string | null | undefined): Record<string, unknown> {
-  const filter: Record<string, unknown> = { role: roleName };
+  const filter: Record<string, unknown> = { role: { $contains: roleName } };
   if (org) filter.organization_id = org;
   return filter;
+}
+
+/** Does this `sys_member` row hold `roleName` as one of its tiers? */
+function holdsRoleRow(row: Record<string, unknown>, roleName: string): boolean {
+  return membershipRolesOf(row?.role).includes(roleName);
 }
 
 /**
@@ -273,8 +292,50 @@ async function readRoleHoldersToCompletion(
   const rows = await readMembershipToCompletion(engine, {
     object: 'sys_member',
     where: roleHolderPredicate(roleName, org),
-    fields: ['user_id'],
+    fields: ['user_id', 'role'],
     subject: `the holders of role '${roleName}'${org ? ` in organization '${org}'` : ''}`,
+  });
+  return rows ? userIdsOf(rows.filter((row) => holdsRoleRow(row, roleName))) : [];
+}
+
+/**
+ * Which of `userIds` hold role `roleName`, in which organizations: the
+ * holdings behind {@link TeamGraphService.expandRoleUsers} in every
+ * organization at once, narrowed to the users asked about. For the boot's
+ * recipient check, whose read count must not grow with organizations.
+ *
+ * ⛔ Not exported from the package index.
+ */
+export async function readRoleHoldings(
+  engine: SharingEngine,
+  roleName: string,
+  userIds: readonly string[],
+): Promise<Record<string, unknown>[]> {
+  const rows = await readMembershipToCompletion(engine, {
+    object: 'sys_member',
+    where: { ...roleHolderPredicate(roleName, null), user_id: { $in: [...userIds] } },
+    fields: ['user_id', 'organization_id', 'role'],
+    subject: `the holders of role '${roleName}'`,
+  });
+  return (rows ?? []).filter((row) => holdsRoleRow(row, roleName));
+}
+
+/**
+ * Which of `userIds` are members of `teamId`: {@link TeamGraphService.expandUsers}
+ * narrowed to the users asked about.
+ *
+ * ⛔ Not exported from the package index.
+ */
+export async function readTeamMembersAmong(
+  engine: SharingEngine,
+  teamId: string,
+  userIds: readonly string[],
+): Promise<string[]> {
+  const rows = await readMembershipToCompletion(engine, {
+    object: 'sys_team_member',
+    where: { ...teamMemberPredicate(teamId), user_id: { $in: [...userIds] } },
+    fields: ['user_id'],
+    subject: `the members of team '${teamId}'`,
   });
   return rows ? userIdsOf(rows) : [];
 }
@@ -323,13 +384,16 @@ export async function holdsRole(
   organizationId?: string | null,
 ): Promise<boolean> {
   if (!roleName || !userId) return false;
-  const rows = await probeMembership(engine, {
+  // Read whole, not probed for one row: the first match of the list predicate
+  // may be a membership in another organization that names a longer tier.
+  const rows = await readMembershipToCompletion(engine, {
     object: 'sys_member',
-    filter: { ...roleHolderPredicate(roleName, organizationId), user_id: userId },
-    fields: ['user_id'],
+    where: { ...roleHolderPredicate(roleName, organizationId), user_id: userId },
+    fields: ['user_id', 'role'],
     subject: `whether user '${userId}' holds role '${roleName}'${organizationId ? ` in organization '${organizationId}'` : ''}`,
+    kind: 'check',
   });
-  return rows.some((r: any) => String(r?.user_id ?? '') === userId);
+  return (rows ?? []).some((r) => String(r?.user_id ?? '') === userId && holdsRoleRow(r, roleName));
 }
 
 export class TeamGraphService implements ITeamGraphService {

@@ -17,6 +17,7 @@ import { registerInstalledPlugins } from '../utils/installed-plugins-boot.js';
 import { readInternalArtifactPath, readInternalConfigOutputPath } from '../utils/internal-artifact-channel.js';
 import { readAuthSecretFileChannel } from '../utils/internal-auth-secret-channel.js';
 import { readCeremonyConnectionChannel, readCeremonyDatabaseChannel } from '../utils/internal-ceremony-database-channel.js';
+import { readDefaultDatasourceChannel } from '../utils/internal-default-datasource-channel.js';
 import { compileForDevBoot, devCompilesAtBoot } from '../utils/dev-compile-at-boot.js';
 import { makeDirectorySync } from '../utils/make-directory.js';
 // The precedence's last rung — whether the cwd config takes part — decided by
@@ -3008,6 +3009,9 @@ export default class Serve extends Command {
           const defaultHostInput = {
             requireArtifact: !useEmptyBoot,
             dev: isDev,
+            // [#41907] The supervisor's OS_DATABASE_URL may be the project's
+            // declared default datasource, whose password has its own variable.
+            databaseUrlDatasource: readDefaultDatasourceChannel(process.env),
             // #8368: the already-fetched, already-verified LOCAL copy. Passing
             // it explicitly (rather than re-deriving from the environment) is
             // what stops the loader from fetching the URL a second time — a pin
@@ -3050,6 +3054,13 @@ export default class Serve extends Command {
             // fallback, an exported OS_ARTIFACT_PATH would outrank
             // `os start --artifact ./dist/objectstack.json` in this process.
             ...(supervisorArtifact ? { artifactPath: supervisorArtifact } : {}),
+            // [#41907] As on the artifact-only boot above. Always set, so the
+            // name is this command's and never one the config authored; and
+            // none when the config names its own URL, which outranks the
+            // supervisor's.
+            databaseUrlDatasource: config.standalone?.databaseUrl
+              ? undefined
+              : readDefaultDatasourceChannel(process.env),
           };
           const bootResult = await createStandaloneStack(standaloneInput);
           // #21733 — the `default` database the stack just declared, resolved
@@ -3662,9 +3673,19 @@ export default class Serve extends Command {
              const hostFactory = isTursoDriverId(resolution.driverId)
                ? await loadTursoDriverFactory()
                : undefined;
+             // [#41907] A supervisor's URL may be the project's declared default
+             // datasource; its password is that datasource's variable, read at
+             // connect. An explicit libSQL token keeps precedence.
+             const credentialDatasource = resolution.config.authToken === undefined
+               ? readDefaultDatasourceChannel(process.env)
+               : undefined;
              await kernel.use(new DefaultDatasourcePlugin(
                { driver: resolution.driverId, config: resolution.config },
-               { dev: isDev, ...(hostFactory ? { factory: hostFactory } : {}) },
+               {
+                 dev: isDev,
+                 ...(hostFactory ? { factory: hostFactory } : {}),
+                 ...(credentialDatasource ? { credentialDatasource } : {}),
+               },
              ));
              trackPlugin(resolution.trackName);
              resolvedDriverLabel = resolution.label;
@@ -5220,6 +5241,16 @@ export default class Serve extends Command {
       // plugin is printed by name, and the boot goes on without it unless it
       // may provide the crypto provider: see the function. No installations
       // file, no read. See `../utils/installed-plugins-boot.ts`.
+      //
+      // [#27687] This host boots one operator's artifact, so a code-defined
+      // datasource may read its credential from OS_DATASOURCE_{NAME}_PASSWORD
+      // at connect; an explicit operator value of the switch (`off` included)
+      // wins. Stamped here, ahead of every connect this command makes: the read
+      // of the trusted keys just below opens the project's database (#41907),
+      // and the `default` datasource and the datasource admin plugin read the
+      // switch at their own `init()`.
+      const { DATASOURCE_ENV_CREDENTIALS_SWITCH } = await import('@objectstack/service-datasource');
+      stampDatasourceEnvCredentialsDefault(process.env, DATASOURCE_ENV_CREDENTIALS_SWITCH);
       const installedPluginsBoot = await registerInstalledPlugins({ kernel, track: trackPlugin });
       refuseRefusedInstalledCryptoProviderPlugins(installedPluginsBoot?.refused ?? []);
 
@@ -5890,14 +5921,6 @@ export default class Serve extends Command {
           createDatasourceSecretBinder,
           registerDatasourceAdminRoutes,
         } = adminMod;
-
-        // [#27687] This host boots one operator's artifact, so a code-defined
-        // datasource may read its credential from OS_DATASOURCE_{NAME}_PASSWORD
-        // at connect. Stamped before the admin plugin's `init()` reads the
-        // switch; an explicit operator value (`off` included) wins.
-        if (typeof adminMod.DATASOURCE_ENV_CREDENTIALS_SWITCH === 'string') {
-          stampDatasourceEnvCredentialsDefault(process.env, adminMod.DATASOURCE_ENV_CREDENTIALS_SWITCH);
-        }
 
         if (
           DatasourceAdminServicePlugin &&

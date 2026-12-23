@@ -10,9 +10,10 @@
  * edit that makes a summed field `record`-mode (or re-points its code or unit
  * field) newly breaks the stored datasets that total it ungrouped, and is
  * refused naming them; a dataset that was already ungrouped before the edit
- * is not that write's to answer for. A package's "Publish all" and the
- * package-bound draft verdict refuse it too (see the roster entry in
- * `authoring-rules.ts`).
+ * is not that write's to answer for. An OBJECT EXTENSION write is judged the
+ * same way, on the field its package adds to the object. A package's "Publish
+ * all" and the package-bound draft verdict refuse both too (see the roster
+ * entry in `authoring-rules.ts`).
  *
  * ## `measure-record-mode-ungrouped-refused`
  *
@@ -63,7 +64,14 @@
  * ⛔ The verdicts are the compile leg's, in its words: change one, change both.
  */
 
-import { indexServedObjectGraph, joinablePrefixes, objectsAsServed, recordsOf, resolveFieldPath } from './object-graph.js';
+import {
+  indexServedObjectGraph,
+  joinablePrefixes,
+  objectsAsServed,
+  recordsOf,
+  resolveFieldPath,
+  type StoredObjectExtension,
+} from './object-graph.js';
 
 /** Stable diagnostic id for a raw record-mode measure no declared dimension can group. */
 export const MEASURE_RECORD_MODE_UNGROUPED_REFUSED = 'measure-record-mode-ungrouped-refused';
@@ -117,8 +125,11 @@ function recordModesOf(def: AnyRec): RecordModes {
 }
 
 /** name → record modes, for every field the served object declares, tied fields left out. */
-function fieldIndex(stack: unknown): Map<string, Map<string, RecordModes>> {
-  const { objects, tied } = objectsAsServed(stack);
+function fieldIndex(
+  stack: unknown,
+  stored: readonly StoredObjectExtension[] | undefined,
+): Map<string, Map<string, RecordModes>> {
+  const { objects, tied } = objectsAsServed(stack, stored);
   const index = new Map<string, Map<string, RecordModes>>();
   for (const obj of objects) {
     const name = strName(obj.name);
@@ -142,12 +153,27 @@ const unitWords = (r: ResolvedUnit): string =>
     : 'a value in no record unit (a `fixed` unit, or no unit declared)';
 
 export function validateDatasetRecordModeMeasures(stack: unknown): DatasetRecordModeMeasureFinding[] {
+  return datasetRecordModeMeasureFindings(stack);
+}
+
+/**
+ * {@link validateDatasetRecordModeMeasures} with what the runtime publish door
+ * states beyond the stack: on an `object_extension` write, the target's other
+ * packages' published extensions, folded among the written entry by priority
+ * as the build folds them. The registry entry calls this; it is not on the
+ * package's entries, so the published signature is unchanged.
+ */
+export function datasetRecordModeMeasureFindings(
+  stack: unknown,
+  options: { storedObjectExtensions?: readonly StoredObjectExtension[] } = {},
+): DatasetRecordModeMeasureFinding[] {
   const findings: DatasetRecordModeMeasureFinding[] = [];
   if (!isRec(stack)) return findings;
   const datasets = recordsOf(stack.datasets);
   if (datasets.length === 0) return findings;
-  const index = fieldIndex(stack);
-  const graph = indexServedObjectGraph(stack, { tied: 'drop' });
+  const stored = options.storedObjectExtensions;
+  const index = fieldIndex(stack, stored);
+  const graph = indexServedObjectGraph(stack, { tied: 'drop', ...(stored !== undefined ? { stored } : {}) });
 
   datasets.forEach((ds, di) => {
     const object = strName(ds.object);

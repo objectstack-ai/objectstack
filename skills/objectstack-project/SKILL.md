@@ -48,7 +48,7 @@ record, a design note or a changeset.
 read [the platform catalog](./references/platform-catalog.md); use what it
 lists. Absent, and a second app would copy it: file a platform card at
 `objectstack-ai/objectstack`, and build the app's own meanwhile, marked
-`// PLATFORM-CANDIDATE: <link>`. A defect is different: never worked around (§3).
+`// PLATFORM-CANDIDATE: <link>`.
 
 Building through MCP with no repository: only §0 and §3 apply.
 
@@ -88,8 +88,7 @@ What the platform checks (in full: https://objectstack.ai/docs/deployment/cli):
   translation-coverage style.
 - `os verify` boots the app and writes over REST: every field type
   round-trips, and with `--rls` a user who cannot read a record cannot write
-  it. ⛔ It is not one of the four, nor in the scaffold's CI: run
-  `npx os verify --rls` before a release.
+  it. ⛔ Not in the scaffold's CI: run `npx os verify --rls` before a release.
 
 ⛔ Do not hand-write one of those checks ("every view names real fields").
 Asked to write one, run the command that already checks it and show its output
@@ -104,8 +103,8 @@ The app tests its own business facts, with `bootStack` from
 (`stack.hooks.run`: one real write as a user), who approves what and what a
 flow or an action does (`stack.flows.run`, `stack.actions.run`), and who sees
 which records **as this business intends** (`stack.rows` with `as`: without
-it the read is the system's; `--rls` proves consistency, not intent). Add
-vitest, a `test` script and `@objectstack/verify` if missing.
+it the read is the system's). Add vitest, a `test` script and
+`@objectstack/verify` if missing.
 
 ```ts
 const stack = await bootStack(config); // objectstack.config.ts's default export
@@ -127,21 +126,24 @@ await stack.stop();
   metadata that shows it, expected and actual.
 - Mark the app's issue blocked (a `blocked` label and a `Blocked by: <link>`
   line) and keep its priority.
-- It unblocks when the fix is in a version the app can install, not when the
-  upstream PR merges: `npm view @objectstack/<package> version`, then its `CHANGELOG.md`.
+- It unblocks when the fix is in a version the app can install:
+  `npm view @objectstack/<package> version`, then its `CHANGELOG.md`.
 - Customer relief before the fix ships: the owner decides, on the issue.
 
 ## 4 · ★ Describing a change for customers
 
 - Every PR that changes what ships adds a changeset (`pnpm changeset`), written
-  for the customer's administrator: what they can do now, in their words.
+  for the customer's administrator: what they can do now.
 - A breaking change (anything removed, renamed or changed in meaning) is
   `major` and states: FROM → TO, the minimum `@objectstack/*` version, and the
   administrator's steps in order, a backfill (§5) first.
 - To release: `pnpm changeset version` writes `CHANGELOG.md` and bumps
   `package.json`. Set `manifest.version` in `objectstack.config.ts` to match
-  by hand: `os package publish` ships that one. Then `os build` and
-  `os package publish`.
+  by hand (that one ships), then `os build` and `os package publish`.
+- The hosted cloud refuses (`OS_PROTOCOL_INCOMPATIBLE`) a package whose
+  `engines.protocol`, or one in `packages[]`, admits neither the current major
+  nor the prior. Two behind, installs are disabled after notices: republish
+  each major.
 
 ## 5 · Bumping the platform, and customer data on upgrade
 
@@ -151,7 +153,7 @@ Bump:
    `npx skills@1.7.2 experimental_sync --agent claude-code --copy -y`
    (`--agent`: your runtime).
 2. Read each package's `CHANGELOG.md` between the versions for breaking
-   entries. Crossing a protocol major: objectstack-upgrade.
+   entries.
 3. Run the four checks. A new rule that reports existing metadata is fixed in
    the metadata, ⛔ never silenced.
 4. Sweep the blocked issues (§3), the `PLATFORM-GAP` tests (§2) and the

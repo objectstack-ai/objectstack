@@ -38,6 +38,7 @@ import { isCustomizationPackage } from '@objectstack/spec/kernel';
 import { asObjectDefaultVisibilityWrite } from './protocol-object-default-visibility-judge.js';
 import { asPermissionSetAdjustmentWrite } from './protocol-permission-set-adjustment-judge.js';
 import { asPositionAdjustmentWrite } from './protocol-position-adjustment-judge.js';
+import { asOwnRowRemoval } from './protocol-environment-row-removal.js';
 import type { DeletePackageRequest, DeletePackageResponse, ObjectStackProtocolImplementation, PackageUninstallRecord } from './protocol.js';
 import { canonicalMetaType, captureUninstallDeclared, metadataReadFailureError, packagePersistFailureError, remainingRowsPhrase } from './protocol.js';
 
@@ -294,7 +295,7 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
     for (const row of ordered) {
         const state: 'active' | 'draft' = row.state === 'draft' ? 'draft' : 'active';
         try {
-            await this.deleteMetaItem(withPairUninstallPass(request.packageId, {
+            await this.deleteMetaItem(asOwnRowRemoval(withPairUninstallPass(request.packageId, {
                 type: row.type,
                 name: row.name,
                 state,
@@ -303,10 +304,12 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
                 // package, the delete of a name a second package also
                 // holds was a driver-order pick between the two rows
                 // (and is now refused).
+                // [#42323] …and removes that row alone ({@link asOwnRowRemoval}):
+                // the environment's own row of an item it ships stays.
                 packageId: request.packageId,
                 ...(request.actor ? { actor: request.actor } : {}),
                 ...(dropStorage ? { dropStorage: true } : {}),
-            }));
+            })));
             deleted.push({ type: row.type, name: row.name, state });
         } catch (e: any) {
             // [#8136] NO filter here, deliberately, and this comment is why

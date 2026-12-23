@@ -280,6 +280,50 @@ describe('ActionActivationProjection — absence means ACTIVE', () => {
         expect(second.isEnabled('convert_lead')).toBe(true);
     });
 
+    for (const [first, second] of [[true, false], [false, true]] as const) {
+        it(`two opposite switches sent together (${first ? 'on then off' : 'off then on'}): the row and the projection end on the later one`, async () => {
+            // Commits in call order, answers the first write last: what a
+            // pooled MySQL or Postgres does to two writes in flight.
+            const rows = new InMemoryActionActivationStore();
+            let writes = 0;
+            const projection = new ActionActivationProjection();
+            projection.attach({
+                list: () => rows.list(),
+                setActive: async (row, options) => {
+                    const answersAfter = writes++ === 0 ? 20 : 1;
+                    await rows.setActive(row, options);
+                    await new Promise((resolve) => { setTimeout(resolve, answersAfter); });
+                },
+            });
+
+            await Promise.all([first, second].map((active) =>
+                projection.setActive({ name: 'convert_lead', packageId: 'crm', active })));
+
+            expect(await rows.list()).toEqual([{ name: 'convert_lead', packageId: 'crm', active: second }]);
+            expect(projection.isEnabled('convert_lead')).toBe(second);
+        });
+    }
+
+    it('a switch that fails rejects its own caller only, and the one behind it still lands', async () => {
+        const rows = new InMemoryActionActivationStore();
+        let writes = 0;
+        const projection = new ActionActivationProjection();
+        projection.attach({
+            list: () => rows.list(),
+            setActive: async (row, options) => {
+                if (writes++ === 0) throw new Error('datasource unreachable');
+                await rows.setActive(row, options);
+            },
+        });
+
+        const [failed, landed] = await Promise.allSettled([true, false].map((active) =>
+            projection.setActive({ name: 'convert_lead', packageId: 'crm', active })));
+
+        expect(failed).toMatchObject({ status: 'rejected', reason: { message: 'datasource unreachable' } });
+        expect(landed.status).toBe('fulfilled');
+        expect(projection.isEnabled('convert_lead')).toBe(false);
+    });
+
     it('setActive writes the DURABLE row before the projection, and a failed write changes nothing', async () => {
         const failing: ActionActivationStore = {
             list: async () => [],

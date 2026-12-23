@@ -324,9 +324,9 @@ function reportDegradation(
             `[metadata-protocol] this database cannot build the NULL-safe notification preference index — ` +
                 `'${NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME}' on "${NOTIFICATION_PREFERENCE_TABLE}" stays ` +
                 `NULL-distinct on user_id over (${columns}). The system keeps looking healthy while ${consequence}. ` +
-                'The index needs a functional key part, which this server refused (see the cause below): MySQL ' +
+                'The index needs a functional key part, which this server does not have (see the cause below): MySQL ' +
                 'before 8.0.13 and MariaDB have none, while MySQL 8.0.13 and later build it. Upgrade to MySQL ' +
-                '8.0.13+ (or run on PostgreSQL/SQLite) and restart for the guarantee, and meanwhile watch for ' +
+                '8.0.13+ (or run on PostgreSQL/SQLite) and run "os migrate apply" or restart for the guarantee, and meanwhile watch for ' +
                 `duplicates with: ${duplicateQuery}`,
             detail,
         );
@@ -341,7 +341,7 @@ function reportDegradation(
                 `left in place and the NULL-safe key is NOT enforced, so ${consequence}. Preferences are ` +
                 'admin-authored, so no row is discarded automatically and this migration keeps refusing until an ' +
                 `operator deletes the one that should not apply. List them with: ${duplicateQuery} — or run ` +
-                '"os migrate duplicates" — then restart (ADR-0120 D4).',
+                '"os migrate duplicates" — then run "os migrate apply" or restart (ADR-0120 D4).',
             detail,
         );
         return;
@@ -351,7 +351,7 @@ function reportDegradation(
         logger,
         `[metadata-protocol] could not rebuild '${NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME}' on ` +
             `"${NOTIFICATION_PREFERENCE_TABLE}" as the NULL-safe index; the existing index is unchanged, so ` +
-            `${consequence}, while everything else looks healthy. Fix the cause below and restart.`,
+            `${consequence}, while everything else looks healthy. Fix the cause below, then run "os migrate apply" or restart.`,
         detail,
     );
 }

@@ -47,41 +47,47 @@ export function AssistantPicker({
   labels: Record<ConnectClientId, string>;
 }) {
   const { t } = useObjectTranslation();
+  // objectstack#42693 — the columns follow the card's own width (container
+  // queries), not the window's. A tile needs ~84px to hold its longest
+  // unbreakable name (WorkBuddy, 66px at text-xs) plus padding: six fit from
+  // 34rem, three from 18rem, two below — never a name split into letters.
   return (
-    <div
-      role="radiogroup"
-      aria-label={t('connectAgent.client.title')}
-      className="grid grid-cols-3 gap-2 sm:grid-cols-6"
-    >
-      {CONNECT_CLIENT_IDS.map((id) => {
-        const selected = id === value;
-        return (
-          <button
-            key={id}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            data-client={id}
-            onClick={() => onChange(id)}
-            className={cn(
-              'flex min-w-0 flex-col items-center gap-1.5 rounded-lg border px-2 py-3 text-xs transition-colors',
-              'hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              selected && 'border-primary bg-primary/5 ring-1 ring-primary hover:bg-primary/5',
-            )}
-          >
-            <span
-              aria-hidden="true"
+    <div className="@container" data-testid="assistant-picker">
+      <div
+        role="radiogroup"
+        aria-label={t('connectAgent.client.title')}
+        className="grid grid-cols-2 gap-2 @2xs:grid-cols-3 @min-[34rem]:grid-cols-6"
+      >
+        {CONNECT_CLIENT_IDS.map((id) => {
+          const selected = id === value;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              data-client={id}
+              onClick={() => onChange(id)}
               className={cn(
-                'flex h-8 w-8 items-center justify-center rounded-md bg-muted text-sm font-semibold text-muted-foreground',
-                selected && 'bg-primary/10 text-primary',
+                'flex min-w-0 flex-col items-center gap-1.5 rounded-lg border px-2 py-3 text-xs transition-colors',
+                'hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                selected && 'border-primary bg-primary/5 ring-1 ring-primary hover:bg-primary/5',
               )}
             >
-              {placeholderLetter(labels[id])}
-            </span>
-            <span className="max-w-full break-words text-center font-medium leading-tight">{labels[id]}</span>
-          </button>
-        );
-      })}
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'flex h-8 w-8 items-center justify-center rounded-md bg-muted text-sm font-semibold text-muted-foreground',
+                  selected && 'bg-primary/10 text-primary',
+                )}
+              >
+                {placeholderLetter(labels[id])}
+              </span>
+              <span className="max-w-full break-words text-center font-medium leading-tight">{labels[id]}</span>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -133,7 +139,7 @@ function ClaudeSteps({ mcpUrl, cloudReachable, t }: { mcpUrl: string; cloudReach
       <div
         role="radiogroup"
         aria-label={t('connectAgent.claude.wayLabel')}
-        className="inline-flex rounded-md border bg-muted p-0.5"
+        className="inline-flex max-w-full flex-wrap rounded-md border bg-muted p-0.5"
       >
         {segments.map((s) => (
           <button
@@ -144,7 +150,7 @@ function ClaudeSteps({ mcpUrl, cloudReachable, t }: { mcpUrl: string; cloudReach
             data-struck={s.struck ? 'true' : undefined}
             onClick={() => setWay(s.id)}
             className={cn(
-              'rounded px-3 py-1 text-xs font-medium text-muted-foreground transition-colors',
+              'whitespace-nowrap rounded px-3 py-1 text-xs font-medium text-muted-foreground transition-colors',
               way === s.id && 'bg-background text-foreground shadow-sm',
               s.struck && 'line-through decoration-muted-foreground/70',
             )}
