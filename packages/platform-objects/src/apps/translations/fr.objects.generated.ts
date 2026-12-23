@@ -3617,6 +3617,92 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_identity_email: {
+    label: "E-mail de compte",
+    pluralLabel: "E-mails de compte",
+    description: "Journal des e-mails de compte sortants : e-mails de vérification, de réinitialisation du mot de passe et de connexion concernant une personne, et non une organisation",
+    fields: {
+      id: {
+        label: "ID de l’e-mail"
+      },
+      message_id: {
+        label: "Message-ID",
+        help: "Message-ID RFC-5322 attribué par le transport"
+      },
+      from_address: {
+        label: "De"
+      },
+      to_addresses: {
+        label: "À",
+        help: "Adresses des destinataires séparées par des virgules"
+      },
+      cc_addresses: {
+        label: "Cc"
+      },
+      bcc_addresses: {
+        label: "Cci"
+      },
+      reply_to: {
+        label: "Reply-To"
+      },
+      subject: {
+        label: "Objet"
+      },
+      body_text: {
+        label: "Corps (texte)"
+      },
+      body_html: {
+        label: "Corps (HTML)"
+      },
+      headers_json: {
+        label: "En-têtes (JSON)",
+        help: "En-têtes personnalisés fournis avec le message lors de son envoi, sous forme d’objet JSON nom → valeur. Écrits dans les deux modes d’envoi (ils constituent une preuve d’audit autant qu’une donnée d’envoi). Absents des lignes écrites avant l’existence de cette colonne, qui se relisent comme « aucun en-tête personnalisé ». Jamais renvoyés par le chemin de données générique — les en-têtes sont l’endroit habituel où se trouve un identifiant secret ; les chemins d’envoi les récupèrent via l’accesseur privilégié du moteur."
+      },
+      attachments_json: {
+        label: "Pièces jointes (JSON)",
+        help: "Pièces jointes sous forme de tableau JSON de { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. Un contenu jusqu’au budget de plugin-email (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, 256 Kio bruts au total — environ 350 Ko de base64 au pire) est encodé en base64 dans `inline` ; un contenu plus volumineux est confié à la capacité de stockage de fichiers et l’élément porte `storageKey` à la place, de sorte que la ligne reste bornée dans les deux cas. filename/contentType/size/hash sont des preuves d’audit PERMANENTES ; le contenu hors ligne est un artefact d’envoi, supprimé après un délai de grâce une fois que la ligne a atteint un état final, moment auquel `storageKey` est remplacé par `contentReclaimedAt`."
+      },
+      status: {
+        label: "Statut",
+        help: "État du cycle de vie — queued lorsque le message est soumis pour envoi, avant la première tentative d’envoi",
+        options: {
+          queued: "en file d’attente",
+          sent: "envoyé",
+          logged: "journalisé seulement (non distribué)",
+          failed: "échec"
+        }
+      },
+      error: {
+        label: "Erreur",
+        help: "Pourquoi le message a échoué — une erreur de transport, ou la validation qui l’a rejeté avant l’envoi."
+      },
+      attempt_count: {
+        label: "Tentatives",
+        help: "Nombre de tentatives d’envoi effectuées par le service"
+      },
+      sent_at: {
+        label: "Envoyé le",
+        help: "Renseigné lorsque le statut passe à « sent »"
+      },
+      related_object: {
+        label: "Objet associé",
+        help: "Nom d’objet de l’enregistrement associé (par ex. lead, opportunity)"
+      },
+      related_id: {
+        label: "Enregistrement associé",
+        help: "ID de l’enregistrement dans related_object"
+      },
+      sent_by: {
+        label: "Envoyé par"
+      },
+      created_at: {
+        label: "Créé le"
+      },
+      updated_at: {
+        label: "Mis à jour le"
+      }
+    }
+  },
   sys_email_template: {
     label: "Modèle d’e-mail",
     pluralLabel: "Modèles d’e-mail",
@@ -4656,6 +4742,149 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       updated_at: {
         label: "Mis à jour le"
+      }
+    }
+  },
+  sys_migration_journal: {
+    label: "Entrée du journal de migration",
+    pluralLabel: "Journal de migration",
+    description: "Trace en ajout seul des exécutions de migration : quels lots ont été validés, lesquels ont été compensés et où une exécution interrompue s’est arrêtée.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      run_id: {
+        label: "ID de l’exécution",
+        help: "Identifie une exécution d’un plan. Chaque ligne est unique par (run_id, seq)."
+      },
+      seq: {
+        label: "N° d’ordre",
+        help: "Numéro croissant au sein d’une exécution, à partir de 0. C’est lui qui fait foi pour l’ordre : created_at peut être identique si l’horloge est peu précise et peut dériver, la reprise ne trie donc jamais selon cette valeur."
+      },
+      kind: {
+        label: "Type",
+        help: "Type d’événement. Voir MIGRATION_JOURNAL_KINDS dans @objectstack/spec/system.",
+        options: {
+          run_started: "Exécution démarrée",
+          chunk_started: "Lot démarré",
+          chunk_done: "Lot terminé",
+          compensated: "Compensé",
+          run_done: "Exécution terminée",
+          run_failed: "Échec de l’exécution"
+        }
+      },
+      migration_id: {
+        label: "ID de la migration",
+        help: "La migration nommée à laquelle appartient cette exécution, le cas échéant ; renvoie à sys_migration.id."
+      },
+      plan_hash: {
+        label: "Empreinte du plan",
+        help: "Pour « Exécution démarrée » : empreinte de la structure du plan. Une reprise dont l’empreinte diffère est refusée, car reprendre un plan modifié avec un ancien journal appliquerait des limites de lot que le journal n’a jamais décrites."
+      },
+      chunk_index: {
+        label: "Numéro de lot",
+        help: "Pour « Lot démarré », « Lot terminé » et « Compensé » : le numéro du lot sur l’ensemble de l’exécution."
+      },
+      attempt: {
+        label: "Tentative",
+        help: "Tentative qui a produit cet événement. Une valeur supérieure à 1 signifie qu’un résultat précédent était inconnu et que la fonction de rappel a dû vérifier par la clé naturelle avant de réécrire."
+      },
+      detail: {
+        label: "Détail (JSON)",
+        help: "Contenu JSON : le plan des lots pour « Exécution démarrée », l’erreur pour « Échec de l’exécution » ou une compensation en échec."
+      },
+      created_at: {
+        label: "Créé le",
+        help: "Heure de l’horloge, pour les personnes qui lisent la trace. Elle ne fait jamais foi pour l’ordre : c’est le rôle de seq."
+      }
+    },
+    _views: {
+      recent: {
+        label: "Récentes"
+      }
+    }
+  },
+  sys_metadata_activation: {
+    label: "Activation de métadonnées",
+    pluralLabel: "Activations de métadonnées",
+    description: "Registre d’activation des éléments de métadonnées : une ligne par élément dont l’activation a été modifiée par rapport à la valeur par défaut. Sans ligne, la valeur par défaut s’applique : actif. Les éléments fournis par des packages ainsi que les postes et ensembles d’autorisations créés dans ce système y sont enregistrés.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      metadata_type: {
+        label: "Type de métadonnées",
+        help: "Type de registre de l’élément ('flow', 'action', 'position', 'permission', 'sharing_rule', 'webhook', 'queue', 'assignment_rule', 'agent')."
+      },
+      name: {
+        label: "Nom",
+        help: "Le nom technique de l’élément."
+      },
+      package_id: {
+        label: "Paquet",
+        help: "Le package qui fournit l’élément. Vide si aucun package ne le fournit : l’élément a été créé dans ce système."
+      },
+      active: {
+        label: "Actif",
+        help: "Indique si l’élément est actif dans cette portée."
+      }
+    }
+  },
+  sys_trusted_key: {
+    label: "Clé de confiance",
+    pluralLabel: "Clés de confiance",
+    description: "Clés publiques des éditeurs dont cet environnement accepte la signature sur un artefact de plugin. Clés publiques uniquement ; écrites par `os plugin trust`.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      key_id: {
+        label: "ID de la clé",
+        help: "L’ID de clé indiqué par une signature (`ed25519:KEYID:SIG`, défini avec `os plugin sign --key-id`). Unique dans l’environnement et jamais réutilisé, lignes révoquées comprises."
+      },
+      public_key: {
+        label: "Clé publique",
+        help: "La clé publique Ed25519, au format SPKI PEM. Jamais une clé privée."
+      },
+      fingerprint: {
+        label: "Empreinte",
+        help: "sha256 des octets SPKI DER de la clé : `sha256:` suivi de 64 chiffres hexadécimaux en minuscules."
+      },
+      source: {
+        label: "Source",
+        help: "Provenance de la clé. `local` : ajoutée sur cet hôte avec `os plugin trust add`. `platform` et `cloud` sont réservés aux clés mises en cache depuis la chaîne de signature du marketplace ; rien ne les écrit pour l’instant.",
+        options: {
+          local: "Locale",
+          platform: "Plateforme",
+          cloud: "Nuage"
+        }
+      },
+      status: {
+        label: "Statut",
+        help: "Les clés actives (`active`) vérifient les signatures de plugins ; une clé révoquée (`revoked`) est refusée nommément et n’est jamais réactivée.",
+        options: {
+          active: "Active",
+          revoked: "Révoquée"
+        }
+      },
+      added_by: {
+        label: "Ajoutée par",
+        help: "Qui a ajouté la clé : pour une clé `local`, le compte du système d’exploitation qui a exécuté `os plugin trust add`."
+      },
+      added_at: {
+        label: "Ajoutée le",
+        help: "Date d’ajout de la clé à cet environnement."
+      },
+      created_at: {
+        label: "Créé le"
+      },
+      updated_at: {
+        label: "Mis à jour le"
+      }
+    },
+    _views: {
+      all: {
+        label: "Toutes les clés de confiance"
       }
     }
   },

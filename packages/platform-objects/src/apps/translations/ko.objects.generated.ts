@@ -3617,6 +3617,92 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_identity_email: {
+    label: "계정 이메일",
+    pluralLabel: "계정 이메일",
+    description: "발신 계정 이메일 로그입니다. 조직이 아니라 개인에 관한 인증, 비밀번호 재설정, 로그인 이메일을 담습니다",
+    fields: {
+      id: {
+        label: "이메일 ID"
+      },
+      message_id: {
+        label: "Message-ID",
+        help: "전송 계층이 할당한 RFC-5322 Message-ID"
+      },
+      from_address: {
+        label: "보낸 사람"
+      },
+      to_addresses: {
+        label: "받는 사람",
+        help: "쉼표로 구분한 받는 사람 주소"
+      },
+      cc_addresses: {
+        label: "참조"
+      },
+      bcc_addresses: {
+        label: "숨은 참조"
+      },
+      reply_to: {
+        label: "회신 주소"
+      },
+      subject: {
+        label: "제목"
+      },
+      body_text: {
+        label: "본문(텍스트)"
+      },
+      body_html: {
+        label: "본문(HTML)"
+      },
+      headers_json: {
+        label: "헤더(JSON)",
+        help: "메시지를 보낼 때 함께 제공된 사용자 지정 헤더로, 이름 → 값의 JSON 객체입니다. 두 전송 모드 모두에서 기록됩니다(전송 입력이자 감사 증거). 이 열이 생기기 전에 기록된 행에는 없으며 \"사용자 지정 헤더 없음\"으로 읽힙니다. 일반 데이터 경로로는 반환되지 않습니다. 헤더는 자격 증명이 흔히 들어가는 곳이므로, 전송 경로는 엔진의 권한 있는 접근자로 이를 복구합니다."
+      },
+      attachments_json: {
+        label: "첨부 파일(JSON)",
+        help: "{ filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }의 JSON 배열로 된 첨부 파일입니다. plugin-email 예산(SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, 원본 합계 256 KiB, base64로 최대 약 350 KB)까지의 내용은 `inline`에 base64로 들어가고, 더 큰 내용은 파일 저장소 기능으로 가며 요소에는 대신 `storageKey`가 들어가므로 어느 경우든 행 크기가 제한됩니다. filename/contentType/size/hash는 영구적인 감사 증거입니다. 행 밖의 내용은 전송 산출물이며 행이 최종 상태에 도달한 뒤 유예 기간이 지나면 삭제되고, 그 시점에 `storageKey`는 `contentReclaimedAt`으로 대체됩니다."
+      },
+      status: {
+        label: "상태",
+        help: "수명 주기 상태입니다. 메시지가 전송을 위해 제출되면 첫 전송 시도 전에 queued가 됩니다",
+        options: {
+          queued: "대기 중",
+          sent: "보냄",
+          logged: "기록만 됨 (전달 안 됨)",
+          failed: "실패"
+        }
+      },
+      error: {
+        label: "오류",
+        help: "메시지가 실패한 이유로, 전송 오류이거나 전송 전에 거부한 검증입니다."
+      },
+      attempt_count: {
+        label: "시도 횟수",
+        help: "서비스가 수행한 전송 시도 횟수"
+      },
+      sent_at: {
+        label: "보낸 시각",
+        help: "상태가 \"sent\"로 바뀔 때 설정됩니다"
+      },
+      related_object: {
+        label: "관련 객체",
+        help: "관련 레코드의 객체 이름(예: lead, opportunity)"
+      },
+      related_id: {
+        label: "관련 레코드",
+        help: "related_object 내의 레코드 ID"
+      },
+      sent_by: {
+        label: "보낸 사용자"
+      },
+      created_at: {
+        label: "생성 시각"
+      },
+      updated_at: {
+        label: "수정 시각"
+      }
+    }
+  },
   sys_email_template: {
     label: "이메일 템플릿",
     pluralLabel: "이메일 템플릿",
@@ -4656,6 +4742,149 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       updated_at: {
         label: "수정 시각"
+      }
+    }
+  },
+  sys_migration_journal: {
+    label: "마이그레이션 저널 항목",
+    pluralLabel: "마이그레이션 저널",
+    description: "마이그레이션 실행의 추가 전용 기록입니다. 어떤 청크가 커밋되고 어떤 청크가 보상되었는지, 중단된 실행이 어디에서 멈췄는지 보여 줍니다.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      run_id: {
+        label: "실행 ID",
+        help: "한 계획의 한 번의 실행을 식별합니다. 각 행은 (run_id, seq)로 구분됩니다."
+      },
+      seq: {
+        label: "순번",
+        help: "실행마다 0부터 증가하는 순번입니다. 순서는 이 값으로 정합니다. created_at은 시계 정밀도가 낮으면 같을 수 있고 어긋날 수도 있으므로 복구할 때 정렬 기준으로 쓰지 않습니다."
+      },
+      kind: {
+        label: "종류",
+        help: "이벤트 종류입니다. @objectstack/spec/system의 MIGRATION_JOURNAL_KINDS를 참조하세요.",
+        options: {
+          run_started: "실행 시작",
+          chunk_started: "청크 시작",
+          chunk_done: "청크 완료",
+          compensated: "보상됨",
+          run_done: "실행 완료",
+          run_failed: "실행 실패"
+        }
+      },
+      migration_id: {
+        label: "마이그레이션 ID",
+        help: "이 실행이 속한 이름 있는 마이그레이션입니다(있는 경우). sys_migration.id에 연결됩니다."
+      },
+      plan_hash: {
+        label: "계획 해시",
+        help: "“실행 시작”인 경우: 계획 구조의 해시입니다. 계획 해시가 다르면 재개가 거부됩니다. 변경된 계획을 이전 저널로 재개하면 저널에 기록된 적 없는 청크 경계가 적용되기 때문입니다."
+      },
+      chunk_index: {
+        label: "청크 번호",
+        help: "“청크 시작”, “청크 완료”, “보상됨”인 경우: 실행 전체에서의 청크 번호입니다."
+      },
+      attempt: {
+        label: "시도",
+        help: "이 이벤트를 발생시킨 시도 횟수입니다. 1보다 크면 이전 결과를 알 수 없어, 다시 쓰기 전에 자연 키로 재확인하도록 콜백에 요청했다는 뜻입니다."
+      },
+      detail: {
+        label: "세부 정보(JSON)",
+        help: "JSON 내용입니다. “실행 시작”에서는 청크 계획, “실행 실패” 또는 보상 실패에서는 오류입니다."
+      },
+      created_at: {
+        label: "생성 시각",
+        help: "사람이 기록을 읽을 때 참고하는 실제 시각입니다. 순서는 이 값이 아니라 seq로 정합니다."
+      }
+    },
+    _views: {
+      recent: {
+        label: "최근"
+      }
+    }
+  },
+  sys_metadata_activation: {
+    label: "메타데이터 활성화 상태",
+    pluralLabel: "메타데이터 활성화 상태",
+    description: "메타데이터 항목의 활성화 대장입니다. 활성화 상태를 기본값에서 변경한 항목마다 한 행이 있습니다. 행이 없으면 기본값, 즉 활성입니다. 패키지에 포함된 항목과 이 시스템에서 만든 직위 및 권한 세트가 모두 여기에 기록됩니다.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      metadata_type: {
+        label: "메타데이터 유형",
+        help: "항목의 레지스트리 유형입니다('flow', 'action', 'position', 'permission', 'sharing_rule', 'webhook', 'queue', 'assignment_rule', 'agent')."
+      },
+      name: {
+        label: "이름",
+        help: "항목의 시스템 이름입니다."
+      },
+      package_id: {
+        label: "패키지",
+        help: "항목을 제공하는 패키지입니다. 비어 있으면 제공하는 패키지가 없는, 이 시스템에서 만든 항목입니다."
+      },
+      active: {
+        label: "활성",
+        help: "이 범위에서 항목이 활성화되어 있는지 여부입니다."
+      }
+    }
+  },
+  sys_trusted_key: {
+    label: "신뢰할 수 있는 키",
+    pluralLabel: "신뢰할 수 있는 키",
+    description: "이 환경이 플러그인 아티팩트의 서명을 인정하는 게시자의 공개 키입니다. 공개 키만 저장하며 `os plugin trust`가 기록합니다.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      key_id: {
+        label: "키 ID",
+        help: "서명에 표시된 키 ID입니다(`ed25519:KEYID:SIG`, `os plugin sign --key-id`로 설정). 환경에서 고유하며, 취소된 행을 포함해 재사용되지 않습니다."
+      },
+      public_key: {
+        label: "공개 키",
+        help: "Ed25519 공개 키(SPKI PEM)입니다. 개인 키는 저장하지 않습니다."
+      },
+      fingerprint: {
+        label: "지문",
+        help: "키의 SPKI DER 바이트에 대한 sha256입니다. `sha256:` 뒤에 소문자 16진수 64자리가 옵니다."
+      },
+      source: {
+        label: "출처",
+        help: "키의 출처입니다. `local`은 이 호스트에서 `os plugin trust add`로 추가한 키입니다. `platform`과 `cloud`는 마켓플레이스 서명 체인에서 캐시할 키를 위해 예약되어 있으며 아직 기록하는 기능이 없습니다.",
+        options: {
+          local: "로컬",
+          platform: "플랫폼",
+          cloud: "클라우드"
+        }
+      },
+      status: {
+        label: "상태",
+        help: "활성(`active`) 키는 플러그인 서명을 검증합니다. 취소됨(`revoked`) 키는 이름으로 거부되며 다시 활성화되지 않습니다.",
+        options: {
+          active: "활성",
+          revoked: "취소됨"
+        }
+      },
+      added_by: {
+        label: "추가한 사람",
+        help: "키를 추가한 사람입니다. `local` 키의 경우 `os plugin trust add`를 실행한 운영 체제 계정입니다."
+      },
+      added_at: {
+        label: "추가 시각",
+        help: "이 환경에 키를 추가한 시각입니다."
+      },
+      created_at: {
+        label: "생성 시각"
+      },
+      updated_at: {
+        label: "수정 시각"
+      }
+    },
+    _views: {
+      all: {
+        label: "신뢰할 수 있는 모든 키"
       }
     }
   },
