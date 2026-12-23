@@ -81,7 +81,7 @@ describe('Packages → Import draws protocolCheckSkipped (objectstack#30326)', (
     await importFile('zh');
 
     const line = await screen.findByTestId('protocol-check-skipped');
-    expect(line).toHaveTextContent(/^PSA没有说明它支持哪个平台版本，因此安装时没有检查兼容性/);
+    expect(line).toHaveTextContent(/^PSA 没有说明它支持哪个平台版本，因此安装时没有检查兼容性/);
     expect(screen.queryByText(SERVER_MESSAGE)).not.toBeInTheDocument();
   });
 

@@ -4722,9 +4722,11 @@ any would be refused, the answer is one `422 INVALID_METADATA` that lists each o
 in `details.refused`, with the objects a permission set grants on that the target does
 not have (`missingObjects`), and no item is written. Install the app those objects
 belong to and install the export again, or take the named sets, or those grants, out of
-the file. A grant on a missing object is accepted only when a permission set the
-platform ships in the target grants on it too. The package itself is kept, empty when
-the install created it (it is never uninstalled).
+the file. A grant on a missing object is accepted when a permission set the platform
+ships in the target grants on that object too, or when the target's package already
+holds a published set of the same name that grants on it. Any other such grant is
+refused. The package itself is kept, empty when the install created it (it is never
+uninstalled).
 
 A `404` means the target runtime does not mount `MarketplaceInstallLocalPlugin`
 (from `@objectstack/cloud-connection`). The endpoint is opt-in, so a runtime
