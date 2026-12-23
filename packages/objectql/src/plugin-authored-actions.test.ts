@@ -143,7 +143,7 @@ describe('ObjectQLPlugin.resyncAuthoredActions (#2605)', () => {
 
   it('filters out artifact-shipped actions (registered by AppPlugin) to prevent clobbering', async () => {
     ql.registry.getArtifactItem.mockImplementation((type: string, name: string) =>
-      type === 'action' && name === 'convert_lead' ? { name } : undefined);
+      type === 'action' && name === 'convert_lead' ? { name, objectName: 'showcase_task' } : undefined);
     ql.find.mockImplementation(async (_obj: string, q: AnyRecord) =>
       q?.where?.type === 'action'
         ? [actionRow('authored_action'), actionRow('convert_lead')]
@@ -666,10 +666,13 @@ describe('[#32990] the resync judges artifact-shipped by each holder\'s owner ke
     expect(await run(ql, ON_A)).toBe('ran alpha');
   });
 
-  it('CONTROL — a DISABLED holder registered after another still owns its object: the environment\'s row there binds nothing', async () => {
+  it('[#43917] a DISABLED holder registered after another ships nothing: the environment\'s row on its object runs, never the disabled package\'s body', async () => {
     const D = 'com.acme.delta';
-    const ql = await boot([packageOf(A, ON_A), packageOf(D, ON_ENV)], [storedRow('env-approve', script('env', ON_ENV))], [D]);
-    expect(await run(ql, ON_ENV)).toBe('ran delta');
+    const packages = [packageOf(A, ON_A), packageOf(D, ON_ENV)];
+    const rows = [storedRow('env-approve', script('env', ON_ENV))];
+    expect(await run(await boot(packages, rows, [D]), ON_ENV)).toBe('ran env');
+    // CONTROL — enabled, it owns its object: the row there is its leftover, and binds nothing.
+    expect(await run(await boot(packages, rows), ON_ENV)).toBe('ran delta');
   });
 
   it('CONTROL — a package-less row on an object a holder\'s action owns is that holder\'s customization: the holder\'s body keeps running, in either registration order', async () => {
@@ -680,10 +683,12 @@ describe('[#32990] the resync judges artifact-shipped by each holder\'s owner ke
     }
   });
 
-  it('CONTROL — an object-less action a package ships owns every object: a row on another object binds nothing', async () => {
+  it('[#43917] an object-less action a package ships owns the object-less key alone: the environment\'s row on an object runs there, and one on no object binds nothing', async () => {
     const ql = await boot([packageOf(A, ON_A, { objectLess: true })], [storedRow('env-approve', script('env', ON_ENV))]);
-    expect(await run(ql, ON_ENV)).toBe(`Action 'approve' on object '${ON_ENV}' not found`);
+    expect(await run(ql, ON_ENV)).toBe('ran env');
     expect(await run(ql, 'global')).toBe('ran alpha');
+    const same = await boot([packageOf(A, ON_A, { objectLess: true })], [storedRow('env-approve', script('env'))]);
+    expect(await run(same, 'global')).toBe('ran alpha');
   });
 
   it('the declared override of the holder registered SECOND binds over that holder\'s handler, in either registration order', async () => {
