@@ -36,8 +36,9 @@
  * That row is one sample person, and a rule may be there to decide who may sign
  * up: only the company's addresses, only one sign-in method. So a rule is
  * ignored only when all it reads is the same on every new row: fields that
- * extensions add, with a fixed default or none. One that reads a column of the
- * object, the person signed in or the time is kept, with a warning.
+ * extensions add, with a fixed default or none, and that no `beforeInsert` hook
+ * of their package may fill. One that reads a column of the object, the person
+ * signed in or the time is kept, with a warning.
  *
  * ## When
  *
@@ -632,10 +633,9 @@ export class ExtensionSignUpBoot {
       return [...[...fields].filter((name) => !this.sameOnEveryRow(object, name, entries)).map((name) => `'${name}'`), ...others];
     }
     if (drop.kind !== 'setting') return [];
-    if (drop.setting === 'default') return this.sameOnEveryRow(object, drop.field, entries) ? [] : [`'${drop.field}'`];
-    if (drop.setting !== 'redeclaration') return [];
-    if (WHOLE_KIND.has(code)) return [];
     const again = new Map(fieldEntries(entry.original)).get(drop.field)!;
+    if (drop.setting === 'default') return this.defaultReads(object, drop.field, again, entries);
+    if (drop.setting !== 'redeclaration' || WHOLE_KIND.has(code)) return [];
     const written = SIGN_UP_ROWS[object]?.[drop.field] !== undefined;
     return written || this.defaultReads(object, drop.field, again, entries).length > 0 ? [`'${drop.field}'`] : [];
   }
@@ -644,7 +644,10 @@ export class ExtensionSignUpBoot {
   private sameOnEveryRow(object: string, field: string, entries: readonly Entry[], seen: ReadonlySet<string> = new Set()): boolean {
     // The library may write any column of the object, on one way in or another.
     if (fieldEntries(this.ownerOf(object)).some(([name]) => name === field)) return false;
-    const body = [...entries].reverse().map((entry) => new Map(fieldEntries(entry.original)).get(field)).find((b) => b !== undefined);
+    const declaring = entries.filter((entry) => fieldEntries(entry.original).some(([name]) => name === field));
+    // The preview runs no hook, and one of the package that adds the field may fill it differently for each person.
+    if (declaring.some((entry) => this.beforeInsertHooksOf(entry).some((h) => judgesHook(h, object)))) return false;
+    const body = declaring.length === 0 ? undefined : new Map(fieldEntries(declaring[declaring.length - 1]!.original)).get(field);
     // Not a field at all, so every read of it answers the same; or a column the platform adds and fills.
     if (body === undefined) return !fieldEntries(this.ql.registry.getObject(object)).some(([name]) => name === field);
     return this.defaultReads(object, field, body, entries, seen).length === 0;

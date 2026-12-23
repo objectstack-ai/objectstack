@@ -204,6 +204,24 @@ describe('a rule or a limit that refuses only some people: it is kept, with a wa
     });
   }, 60_000);
 
+  it('only people another package\'s hook lets in may sign up', async () => {
+    const packages = {
+      'com.acme.invites': [{ extend: 'sys_user', fields: { invite_status: { type: 'text', label: 'Invitation' } } }],
+      [APP]: [{ extend: 'sys_user', ...rule("record.invite_status != 'accepted'") }],
+    };
+    const onStart: ServerOptions['onStart'] = (ql) => {
+      ql.registerHook('beforeInsert', async (h: any) => {
+        h.input.data.invite_status = h.input.data.email.startsWith('stranger') ? 'none' : 'accepted';
+      }, { object: 'sys_user', packageId: 'com.acme.invites' });
+    };
+    await on({ packages, onStart }, async (server) => {
+      kept(server, "'acme_rule'");
+      expect(await server.signUp('owner')).toBe(200);
+      expect(await server.signUp('stranger')).not.toBe(200);
+      expect(await server.signUp('friend')).toBe(200);
+    });
+  }, 60_000);
+
   it('the platform\'s name, declared again shorter', async () => {
     const packages = { [APP]: [{ extend: 'sys_user', fields: { name: { type: 'text', label: 'Full name', required: true, maxLength: 6 } } }] };
     await on({ packages }, async (server) => {

@@ -246,6 +246,23 @@ describe('ExtensionSignUpBoot (#42788)', () => {
     });
   });
 
+  it.each<[string, string | undefined, boolean]>([
+    ['of the package that adds the field: kept', 'com.acme.invites', true],
+    ['that names no package: kept', undefined, true],
+    ['of a package that has nothing to do with the field: ignored', 'com.acme.other', false],
+  ])('a rule that reads another package\'s field, with a hook %s', async (_what, hookOf, kept) => {
+    const { ql, judge, served, errors, warnings, extend } = boot({
+      validations: [{ type: 'script', name: 'acme_rule', message: 'No', condition: { dialect: 'cel', source: "record.invite_status != 'accepted'" } }],
+    });
+    extend({ fields: { invite_status: { type: 'text', label: 'Invitation' } } }, 'com.acme.invites');
+    ql.registerHook('beforeInsert', async () => {}, { object: 'sys_user', ...(hookOf ? { packageId: hookOf } : {}) });
+    await judge.settle({ beforeSchemaSync: false });
+    judge.report();
+    expect((served().validations ?? []).map((v: any) => v.name)).toEqual(kept ? ['acme_rule'] : []);
+    expect(errors).toHaveLength(kept ? 0 : 1);
+    expect(warnings).toHaveLength(kept ? 1 : 0);
+  });
+
   it('keeps ignoring what trying found when another package arrives or the same one is registered again', async () => {
     const written = { validations: [{ type: 'script', name: 'acme_all', message: 'No', condition: { dialect: 'cel', source: 'true' } }] };
     const { judge, served, errors, extend } = boot(structuredClone(written));
