@@ -38,7 +38,7 @@ Server-connected create/edit/view form for one object. Config props come from th
 | `showCancel` | `boolean` | binding |  | Show the cancel button. |
 | `showReset` | `boolean` | binding |  | Show the reset button. |
 | `successMessage` | `string` | binding |  | Toast shown after a successful submit. Ignored when `submitBehavior` is set. |
-| `resetOnSuccess` | `boolean` | binding |  | Clear the form after a successful submit instead of keeping the saved values. |
+| `resetOnSuccess` | `boolean` | binding |  | Clear a create form after a successful save, for another entry. Left out, a `mode="create"` form clears as well and shows a line that links to the new record, when it has no `onSuccess`, `submitBehavior` or `navigateOnSuccess` and is not laid out as tabs, as a wizard or with child rows. `false` keeps the saved values. |
 | `mode` | `'create' \| 'edit' \| 'view'` | controlled |  | Create a new record, or edit/view an existing one — drive from React state. |
 | `recordId` | `string \| number` | controlled |  | Which record to load (edit/view). The hook for master/detail. |
 | `onSuccess` | `(record) => void` | callback |  | Called after a successful save with the saved record (e.g. close a panel + reload). |
