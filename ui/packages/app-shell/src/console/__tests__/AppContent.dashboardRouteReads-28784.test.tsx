@@ -120,6 +120,10 @@ import { AppContent } from '../AppContent';
 // The draft preview bar under `AppContent` loads `@objectstack/lint` on first
 // use; paid here, at collection, never inside a clocked test window.
 import '@objectstack/lint';
+// The metadata editors' own dynamic loads, paid here for the same reason.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 // The route's lazy element, loaded at import so the first open does not race its chunk.
 import '../../views/DashboardView';
 import { MetadataProvider } from '../../providers/MetadataProvider';
