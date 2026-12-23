@@ -4888,6 +4888,100 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_lifecycle_state: {
+    label: "수명 주기 상태",
+    pluralLabel: "수명 주기 상태",
+    description: "수명 주기 정리의 시계 상태입니다. 이 데이터 저장소에서 예약된 보존 기간 정리가 마지막으로 완료된 시각을 나타냅니다. 시계마다 한 행입니다.",
+    fields: {
+      id: {
+        label: "시계 ID",
+        help: "정해진 시계 ID입니다. `lifecycle`은 ObjectQL 수명 주기 정리입니다. 시계마다 한 행입니다."
+      },
+      last_swept_at: {
+        label: "마지막 정리 시각",
+        help: "이 데이터 저장소에서 정리가 정책 오류 없이 마지막으로 완료된 시각입니다. 이 프로세스가 빈 상태에서 만든 데이터 저장소라면 비어 있음을 확인한 시각입니다. 그보다 오래된 행이 있을 수 없기 때문입니다."
+      },
+      created_at: {
+        label: "생성 시각"
+      },
+      updated_at: {
+        label: "수정 시각"
+      }
+    }
+  },
+  sys_recycle_bin: {
+    label: "휴지통 항목",
+    pluralLabel: "휴지통",
+    description: "삭제 작업마다 한 항목입니다. 삭제된 행을 영구 삭제 기한까지 보관하여 원래 ID로 복원할 수 있게 합니다.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "항목 ID입니다. 삭제 작업마다 한 항목입니다."
+      },
+      object_name: {
+        label: "객체",
+        help: "삭제 작업의 대상 객체로, 연쇄 삭제 묶음의 기본 레코드가 속한 객체입니다."
+      },
+      record_id: {
+        label: "레코드 ID",
+        help: "삭제 작업의 대상 레코드 ID이며, 복원해도 그대로 유지됩니다."
+      },
+      record_count: {
+        label: "행 수",
+        help: "스냅샷에 담긴 행 수입니다. 기본 레코드와 연쇄 삭제된 세부 레코드를 합한 값입니다."
+      },
+      snapshot: {
+        label: "스냅샷",
+        help: "삭제 시점의 연쇄 삭제 묶음입니다. 기본 레코드가 먼저 오고, 연쇄 순서대로 세부 레코드가 이어지며, 삭제로 비워진 set_null 참조가 더해집니다. 비밀 채널 참조는 제외됩니다."
+      },
+      deleted_by: {
+        label: "삭제한 사람",
+        help: "행을 삭제한 주체입니다. 각 사용자는 자신이 삭제한 항목을 복원합니다."
+      },
+      deleted_at: {
+        label: "삭제 시각",
+        help: "연쇄 탐색 전에 삭제 작업이 시작된 시각입니다. 캡처를 시작한 순간이며, 항목을 기록한 순간이 아닙니다."
+      },
+      retention_days: {
+        label: "보존 기간(일)",
+        help: "삭제 시점에 보존 기간 확인 기능이 알려 준 일수이며, 없으면 구성된 기본값입니다. 양의 정수입니다."
+      },
+      purge_after: {
+        label: "영구 삭제 기한",
+        help: "영구 삭제 기한으로, 삭제할 때 deleted_at에 retention_days를 더해 기록합니다. 그 전에는 어떤 항목도 영구 삭제되지 않습니다."
+      },
+      organization_id: {
+        label: "조직",
+        help: "항목에 담긴 레코드의 조직입니다. 조직을 삭제하면 해당 항목도 삭제됩니다."
+      }
+    }
+  },
+  sys_seed_landed_key: {
+    label: "반영된 시드 키",
+    pluralLabel: "반영된 시드 키",
+    description: "선언된 시드 행 중 이 조직에 반영된 행을 시드 키마다 한 행으로 기록합니다. 행이 없어진 뒤에도 시드를 다시 실행할 때 기록된 키를 다시 삽입하지 않습니다.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      object_name: {
+        label: "객체",
+        help: "키가 속한 시드 대상 객체입니다."
+      },
+      seed_key: {
+        label: "시드 키",
+        help: "시드 행의 자연 키입니다. 데이터세트의 externalId 필드 이름과 행을 찾을 때 쓴 값을 JSON으로 나타냅니다(`[[\"name\",\"Acme\"]]`)."
+      },
+      organization_id: {
+        label: "조직",
+        help: "시드 행이 반영된 조직입니다. 조직을 삭제하면 해당 행도 삭제됩니다."
+      },
+      created_at: {
+        label: "반영 시각",
+        help: "시드 로더가 이 조직에서 이 키를 처음 기록한 시각입니다."
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "환율",
     pluralLabel: "환율",

@@ -107,7 +107,8 @@ import { RowContextMenuItems, SelectionContextMenuItems } from './components/Row
 import { BulkActionDialog } from './components/BulkActionDialog';
 import type { BulkRecordVerdict, BulkResult } from './hooks/useBulkExecutor';
 import type { BulkActionDef } from '@object-ui/types';
-import { type ObjectGridColumnDraft } from './objectGridColumns';
+import { type ObjectGridColumnDraft, normalizeColumns } from './objectGridColumns';
+import { awaitRelatedRecords, relatedRecordRefused, useRelatedColumns } from './relatedColumns';
 import { rowRecordId } from './objectGridLinkCell';
 import { pruneSelectionToRows } from './objectGridSelection';
 import { useGridTranslation } from './objectGridTranslations';
@@ -1887,6 +1888,12 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   const hostOwnWrites = useOwnWrites();
   const localOwnWrites = React.useMemo(createOwnWrites, []);
   const ownWrites = hostOwnWrites ?? localOwnWrites;
+  // The columns that show a field of the related record: their header, their
+  // cell and the reader's right to them (`./relatedColumns`).
+  const { relatedColumn, targets: relatedTargets, lookups: shownRelatedLookups } = useRelatedColumns({
+    dataSource, objectName, fields: objectFields, columns: normalizeColumns(schemaColumns) ?? schemaFields,
+  });
+
   const { invalidationNonce } = useObjectGridRowLoad({
     schema, dataSource, objectName, dataConfig, hasInlineData, perms, refreshKey,
     hostReloadKey: hostedFetch?.reloadKey, hostFindParams, lastFindParamsRef, setData, setLoading, setError, setObjectSchema, setTotalMatching,
@@ -1898,6 +1905,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // selection re-reads on every write, the host list's included: a related
     // list in that list's record drawer shows the outer grid's write too.
     ownWrites: hostCellSelection ? ownWrites : null,
+    relatedTargets,
   });
 
   // objectstack#40991 — the withheld names this grid's own read leaves out (its
@@ -2309,7 +2317,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   const { generateColumns, synthesizeFieldColumn } = useObjectGridGenerateColumns({
     schema, dataSource, data, dataConfig, hasInlineData, objectName, objectSchema, objectFields,
     objectTypesPending, schemaFields, schemaColumns, perms, navigation, executeAction, predicateScope,
-    resolveFieldLabel, translateOptions, uiLanguage, recordLinkAdornment, rowOpensRecord,
+    resolveFieldLabel, translateOptions, uiLanguage, recordLinkAdornment, rowOpensRecord, relatedColumn,
   });
 
   // Formats this grid can actually deliver (objectui#2942): the server stream
@@ -2887,7 +2895,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
    */
   const withOneLineRichText = (col: any) => {
     if (col.wrap === true || typeof col.cell !== 'function') return col;
-    const fieldDef = (objectSchema as any)?.fields?.[col.accessorKey];
+    const fieldDef = (col.cellValue && relatedColumn(col.accessorKey)?.def) || (objectSchema as any)?.fields?.[col.accessorKey];
     const { rendererType } = resolveGridCellRendering(fieldDef);
     if (!rendererType || !(RICH_TEXT_FIELD_TYPES as readonly string[]).includes(rendererType)) return col;
     const cell = col.cell;
@@ -3490,7 +3498,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     shown: Record<string, any> = changes,
     guard?: string,
   ): Promise<{ outcome: 'saved'; result: unknown } | { outcome: 'reloaded' }> => {
-    const releaseOwnWrite = ownWrites.hold(objectName!, id);
+    // A write that points the row at another record answers with that record's
+    // id alone, so the columns reading its fields need the row read again: the
+    // list is not kept from this write.
+    const repointed = Object.keys(changes).filter((field) => shownRelatedLookups.has(field));
+    const releaseOwnWrite = repointed.length > 0 ? () => {} : ownWrites.hold(objectName!, id);
     try {
       let answer: unknown;
       try {
@@ -3507,7 +3519,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       const prev = rowPatchesRef.current;
       const next = new Map(prev);
       const held = prev.get(id);
-      next.set(id, { base: held && held.row === row ? held.base : row, row: mergeSavedRow(row, shown, answer) });
+      const saved = mergeSavedRow(row, shown, answer);
+      awaitRelatedRecords(saved, repointed);
+      next.set(id, { base: held && held.row === row ? held.base : row, row: saved });
       rowPatchesRef.current = next;
       setRowPatches(next);
       noteSavedPlace(id, Object.keys(changes));
@@ -4631,6 +4645,20 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // `phoneCardNameFieldKey`) is titled by its first shown column, an `id`
     // column counting last.
     const nameFieldKey = phoneCardNameFieldKey(objectSchema);
+    // A related column's value stands on the related record, under a name the
+    // object does not declare: the card reads it through the column, and its
+    // type through the related field's own definition.
+    const cardValueOf = (col: ObjectGridColumnDraft, row: any): unknown =>
+      (col.cellValue ? col.cellValue(row) : row[col.accessorKey]);
+    const cardRefused = (col: ObjectGridColumnDraft, row: any): boolean => {
+      const face = col.cellValue ? relatedColumn(col.accessorKey) : null;
+      return face !== null && relatedRecordRefused(row, face);
+    };
+    const cardFieldDefs: Record<string, any> = { ...objectFields };
+    for (const col of displayColumns) {
+      const face = col.cellValue ? relatedColumn(col.accessorKey) : null;
+      if (face?.declared) cardFieldDefs[col.accessorKey] = face.def;
+    }
     // objectstack#40193 — a host's `cardTitleField` titles the card instead.
     const hostTitleKey = phoneCardHostTitleKey(hostCardTitleField, colMap, objectFields);
     const firstColumnTitles = hostTitleKey === undefined && nameFieldKey === undefined;
@@ -4712,8 +4740,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       .filter((c): c is ObjectGridColumnDraft => c !== null && c !== undefined);
     const cardBodyColumns = followsHighlights ? highlightColumns : bodyColumns;
 
-    const isMaskedCardColumn = (key: string) =>
-      isMaskedGridColumn(cardColMap.get(key)?.type, objectFields?.[key]?.type, objectTypesPending);
+    const isMaskedCardColumn = (key: string) => cardColMap.get(key)?.masked === true
+      || isMaskedGridColumn(cardColMap.get(key)?.type, objectFields?.[key]?.type, objectTypesPending);
 
     // objectstack#28484 — a phone's card row is the board's list row: the
     // title, ONE subtitle line and ONE status chip at the right, with no
@@ -4745,7 +4773,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     const drawsAsMoney = (c: ObjectGridColumnDraft): boolean => {
       if (c.type === 'currency') return true;
       if (c.type !== 'formula' && c.type !== 'summary') return false;
-      const def = objectFields?.[c.accessorKey];
+      const def = cardFieldDefs[c.accessorKey];
       return def?.type === c.type && resolveFormulaValueType(def, 0) === 'currency';
     };
     // objectstack#37891 — read from the card body above: with `highlightFields`
@@ -4754,8 +4782,12 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // its total, not the unit price its table happens to show first), and the
     // subtitle takes the next three, in that order, each number, currency and
     // percent part under its field label, so `2 · 10` reads as quantities.
+    //
+    // A related column is never the amount: the slot carries no visible label,
+    // so a customer's yearly revenue there would read as this record's own
+    // amount. It stays a subtitle part, under its label.
     const amountCol = cardBodyColumns.find(
-      (c) => c.accessorKey !== statusKey && drawsAsMoney(c) && !isMaskedCardColumn(c.accessorKey),
+      (c) => c.accessorKey !== statusKey && !c.cellValue && drawsAsMoney(c) && !isMaskedCardColumn(c.accessorKey),
     );
     // objectstack#41200 — a host that asks for every field (`cardShowsEveryField`)
     // gets the whole body, uncut.
@@ -4767,10 +4799,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     const cardColumnLabel = (c: ObjectGridColumnDraft): string | undefined =>
       typeof c.header === 'string' && c.header !== '' ? c.header : undefined;
     const labelsSubtitlePart = (c: ObjectGridColumnDraft): boolean => {
-      if (!followsHighlights) return false;
+      if (!followsHighlights && !c.cellValue) return false;
       if (c.type === 'number' || c.type === 'currency' || c.type === 'percent') return true;
       if (c.type !== 'formula' && c.type !== 'summary') return false;
-      const def = objectFields?.[c.accessorKey];
+      const def = cardFieldDefs[c.accessorKey];
       if (def?.type !== c.type) return false;
       const valueType = resolveFormulaValueType(def, 0);
       return valueType === 'number' || valueType === 'currency' || valueType === 'percent';
@@ -4784,8 +4816,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // card has none of. A cell the host draws is the host's whole face.
     const cardBooleanLabel = (c: ObjectGridColumnDraft): string | undefined =>
       phoneCardPartIsBoolean(c) && !hostCellOf(c.accessorKey) ? cardColumnLabel(c) : undefined;
+    // A related record the reader was not handed is said, not left out.
+    const isEmptyCardColumn = (col: ObjectGridColumnDraft, row: any) =>
+      isEmptyCardValue(cardValueOf(col, row)) && !cardRefused(col, row);
     const cardCell = (col: ObjectGridColumnDraft, row: any): React.ReactNode => {
-      const value = row[col.accessorKey];
+      const value = cardValueOf(col, row);
       return col.cell ? col.cell(value, row) : String(coerceToSafeValue(value) ?? '');
     };
 
@@ -4805,10 +4840,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       // value as a slot (a grey dash in its wide column), so stacked cards
       // keep one column count.
       const subtitle = subtitleColumns.filter(
-        (col) => !isMaskedCardColumn(col.accessorKey) && (followsHighlights || !isEmptyCardValue(row[col.accessorKey])),
+        (col) => !isMaskedCardColumn(col.accessorKey) && (followsHighlights || !isEmptyCardColumn(col, row)),
       );
-      const showStatus = statusCol !== undefined && !isEmptyCardValue(row[statusCol.accessorKey]);
-      const showAmount = amountCol !== undefined && !isEmptyCardValue(row[amountCol.accessorKey]);
+      const showStatus = statusCol !== undefined && !isEmptyCardColumn(statusCol, row);
+      const showAmount = amountCol !== undefined && !isEmptyCardColumn(amountCol, row);
       // With an amount column every card of the list draws the status on the
       // amount line, an empty amount included, so the cards keep one shape.
       const statusOnAmountLine = amountCol !== undefined;
@@ -4948,12 +4983,12 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
                       // A masked name field no column shows has no `cell`
                       // to draw its mask, so the mask is drawn here.
                       : <MaskedCellRenderer value={row[titleKey]} />)
-                  : titleFace?.cell && !(firstColumnTitles && isEmptyCardValue(row[titleKey]))
+                  : titleFace?.cell && !(firstColumnTitles && isEmptyCardColumn(titleFace, row))
                   ? (
                     <PhoneCardTitleFace label={firstColumnTitles ? cardBooleanLabel(titleFace) : undefined}>
                       {(firstColumnTitles
                         ? phoneCardUnlinkedTitle(objectFields?.[titleKey], row[titleKey])
-                          ?? phoneCardPercentPart(titleFace, row[titleKey], objectFields)?.value
+                          ?? (cardRefused(titleFace, row) ? undefined : phoneCardPercentPart(titleFace, cardValueOf(titleFace, row), cardFieldDefs)?.value)
                         : undefined)
                         ?? titleFace.cell(row[titleKey], row)}
                     </PhoneCardTitleFace>
@@ -4973,8 +5008,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
                   spread={followsHighlights}
                   emptyLabel={t('grid.empty')}
                   parts={subtitle.map((col) => {
-                    const empty = isEmptyCardValue(row[col.accessorKey]);
-                    const percent = empty ? undefined : phoneCardPercentPart(col, row[col.accessorKey], objectFields);
+                    const empty = isEmptyCardColumn(col, row);
+                    const percent = empty || cardRefused(col, row) ? undefined : phoneCardPercentPart(col, cardValueOf(col, row), cardFieldDefs);
                     const booleanLabel = cardBooleanLabel(col);
                     const label = booleanLabel ?? subtitlePartLabel(col);
                     return {
@@ -4984,7 +5019,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
                       // leaves unlabelled (text, date, select, lookup).
                       columnLabel: followsHighlights && label === undefined ? cardColumnLabel(col) : undefined,
                       value: empty ? null : percent ? percent.value : cardCell(col, row),
-                      numeric: phoneCardPartIsNumeric(col, objectFields),
+                      numeric: phoneCardPartIsNumeric(col, cardFieldDefs) && !cardRefused(col, row),
                       boolean: booleanLabel !== undefined,
                       zero: percent?.zero,
                       empty: empty || undefined,

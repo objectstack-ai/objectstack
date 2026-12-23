@@ -322,6 +322,9 @@ const de = {
       copy: 'Wert kopieren',
       show: 'QR-Code anzeigen',
       hide: 'QR-Code verbergen',
+      alt: 'QR-Code',
+      tooLong: 'Dieser Wert ist zu lang für einen QR-Code.',
+      failed: 'Der QR-Code konnte nicht gezeichnet werden. Blenden Sie ihn aus und wieder ein, um es erneut zu versuchen.',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {
@@ -792,6 +795,11 @@ const de = {
     yes: "Ja",
     no: "Nein",
     systemFields: "System",
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: "Kein Zugriff",
+      sortUnsupported: "Sortieren nach einem verknüpften Feld wird noch nicht unterstützt",
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`

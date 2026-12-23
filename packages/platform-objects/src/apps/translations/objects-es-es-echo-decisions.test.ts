@@ -227,6 +227,8 @@ const DECISIONS: readonly Decision[] = [
     'sys_migration_journal',
     'sys_metadata_activation',
     'sys_trusted_key',
+    'sys_recycle_bin',
+    'sys_seed_landed_key',
   ].map((object) => echo(`${object}.fields.id.label`, 'ID', BARE_ID)),
 
   // ── #43554: the leaves that arrived since the walk above ────────────────
@@ -305,10 +307,11 @@ describe('#20493 es-ES — the ledger itself (controls before verdicts)', () => 
   // work-calendar objects) were read, and those that stay English are recorded.
   // [#43681] 73 → 80: the account mail log, the migration journal, the package
   // switches and the trusted keys joined the bundles; these leaves stay English.
-  it('is the size it claims: 3 pinned translations and 80 declared echoes, no path twice', () => {
-    expect(DECISIONS.length).toBe(83);
+  // [#43681] 80 → 82: the ids of the recycle bin and the seed marks.
+  it('is the size it claims: 3 pinned translations and 82 declared echoes, no path twice', () => {
+    expect(DECISIONS.length).toBe(85);
     expect(DECISIONS.filter((d) => d.verdict === 'translate').length).toBe(3);
-    expect(DECISIONS.filter((d) => d.verdict === 'echo').length).toBe(80);
+    expect(DECISIONS.filter((d) => d.verdict === 'echo').length).toBe(82);
     expect(new Set(DECISIONS.map((d) => d.path)).size).toBe(DECISIONS.length);
   });
 

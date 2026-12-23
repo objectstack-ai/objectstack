@@ -322,6 +322,9 @@ const ko = {
       copy: '값 복사',
       show: 'QR 코드 표시',
       hide: 'QR 코드 숨기기',
+      alt: 'QR 코드',
+      tooLong: '값이 너무 길어 QR 코드로 만들 수 없습니다.',
+      failed: 'QR 코드를 그리지 못했습니다. 숨겼다가 다시 표시하면 다시 시도합니다.',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {
@@ -792,6 +795,11 @@ const ko = {
     yes: "예",
     no: "아니요",
     systemFields: "시스템",
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: "조회 권한 없음",
+      sortUnsupported: "관련 필드로 정렬하는 기능은 아직 지원되지 않습니다",
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`

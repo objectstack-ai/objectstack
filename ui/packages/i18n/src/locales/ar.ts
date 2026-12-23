@@ -340,6 +340,9 @@ const ar = {
       copy: 'نسخ القيمة',
       show: 'إظهار رمز QR',
       hide: 'إخفاء رمز QR',
+      alt: 'رمز QR',
+      tooLong: 'هذه القيمة أطول من أن تُحوَّل إلى رمز QR.',
+      failed: 'تعذّر رسم رمز QR. أخفِه ثم أظهِره مجددًا لإعادة المحاولة.',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {
@@ -850,6 +853,11 @@ const ar = {
     yes: "نعم",
     no: "لا",
     systemFields: "النظام",
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: "لا صلاحية للعرض",
+      sortUnsupported: "الفرز حسب حقل مرتبط غير مدعوم بعد",
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`

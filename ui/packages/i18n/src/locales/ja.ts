@@ -322,6 +322,9 @@ const ja = {
       copy: '値をコピー',
       show: 'QR コードを表示',
       hide: 'QR コードを非表示',
+      alt: 'QR コード',
+      tooLong: 'この値は長すぎるため、QR コードにできません。',
+      failed: 'QR コードを描画できませんでした。非表示にしてからもう一度表示すると、再試行できます。',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {
@@ -792,6 +795,11 @@ const ja = {
     yes: "はい",
     no: "いいえ",
     systemFields: "システム",
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: "閲覧権限がありません",
+      sortUnsupported: "関連項目での並べ替えはまだサポートされていません",
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`
