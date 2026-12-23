@@ -1976,7 +1976,12 @@ export const CEILINGS = new Map([
   // paragraphs under the `'bulk'` rule). (`main` had moved the file 17274 -> 17276 under the
   // same token count.) 17276 -> 17461 bytes -> 4366 tokens, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(17461 / 4)
-  ['skills/objectstack-data/rules/relationships.md', 4366],
+  // 4366 -> 4346: LOWERED. § Detail-page related lists declares the list's columns on the
+  // parent's `relatedLists` entry (`columns`); the child FK that carried the retired
+  // `relatedListColumns` leaves the example. 17461 -> 17383 bytes; the row follows the
+  // measurement down.
+  //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(17383 / 4)
+  ['skills/objectstack-data/rules/relationships.md', 4346],
   // NEW FILE (#14296 item 1 = A, condition (b)): the entry's Security & Access
   // Control block moved here whole. Pinned at its landed count — no headroom,
   // because a split that arrives with budget is a raise wearing a new path.

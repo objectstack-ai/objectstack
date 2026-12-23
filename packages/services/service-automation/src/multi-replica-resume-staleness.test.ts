@@ -6,7 +6,7 @@
  *
  * ## The defect
  *
- * `SuspensionModule#suspendedRuns` is a per-process map of paused runs, and
+ * `SuspendedRunsModule#suspendedRuns` is a per-process map of paused runs, and
  * `loadSuspendedRunStrict` used to read it FIRST and consult the durable store
  * only on a miss. That is a correct read for exactly one deployment shape: a
  * single process. Put three replicas behind a load balancer over one postgres

@@ -273,6 +273,7 @@ import { QueryPlanFacet } from './sql-driver-query-plan.js';
 import { SchemaSyncSectionFacet } from './sql-driver-schema-sync-section.js';
 // [#29520 codemod] Data-lifecycle rotation (ADR-0057 P2): the methods of the same names below hand the bodies what they read (`RotationHost`).
 import { RotationFacet } from './sql-driver-rotation.js';
+import type { DeclaredValueShape } from './sql-driver-value-refusal.js';
 // [#29520 codemod] Deferred schema DDL (#3917): the methods of the same names below hand the bodies what they read (`DeferredDdlHost`).
 import { DeferredDdlFacet } from './sql-driver-deferred-ddl.js';
 // [#29520 codemod] Managed-schema drift & reconcile (#2186): the methods of the same names below hand the bodies what they read (`ManagedDriftHost`).
@@ -426,10 +427,9 @@ export class SqlDriver implements IDataDriver {
   protected jsonFields: Record<string, string[]> = {};
   /**
    * [#20444] Each field's DECLARED value shape — its `type` and `multiple`, the
-   * slice {@link expandEmptyOperator} reads — per table, filled at the same
-   * three places {@link jsonFields} is ({@link registerManagedObjectMetadata},
-   * {@link registerExternalObject} and the shard alias), from the declaration
-   * and nothing else.
+   * slice {@link expandEmptyOperator} reads — per table, filled where {@link jsonFields}
+   * is, from the declaration and nothing else. [#42834] On a table this driver
+   * builds it also answers the width of the field's column.
    *
    * It is the one input the `$empty` operator needs that no other registry
    * holds: `jsonFields` cannot say it, because a structured JSON type (`json`,
@@ -440,13 +440,11 @@ export class SqlDriver implements IDataDriver {
    * A field declared with no `type` is not recorded, and neither is a column no
    * field declares (`id`, a table built outside this driver's registration), so
    * `$empty` on either is refused ({@link undeclaredEmptyOperatorFieldError})
-   * rather than answered by a guessed row. A declared type the spec does not
-   * list among the text-like or multi-value types — including the
-   * driver-internal aliases an introspected or test object carries (`string`,
-   * `object`, `array`) — takes the row the spec's expansion gives it, which is
-   * null-only.
+   * rather than answered by a guessed row. A declared type the spec lists neither as
+   * text-like nor as multi-value, driver-internal aliases (`string`, `object`,
+   * `array`) included, takes the row the spec's expansion gives it: null-only.
    */
-  protected valueShapeFields: Record<string, Record<string, ValueShapeFieldDef>> = {};
+  protected valueShapeFields: Record<string, Record<string, DeclaredValueShape>> = {};
   /**
    * SINGLE-VALUE file-family columns per table (`image` / `file` / `avatar` /
    * `video` / `audio`), filled at the same two registration sites as
@@ -2925,12 +2923,9 @@ export class SqlDriver implements IDataDriver {
 
   /**
    * [commit 2200f8ec8] Declared as `IDataDriver.update()` declares it: the updated
-   * record, or `null` when no row carries `id` — the un-rotated path answers
-   * `formatOutput(...) || null` and the rotation path answers `null` once
-   * every shard has been probed. The annotation used to be an explicit
-   * `Promise<any>`, which an un-narrowed caller could read fields off with no
-   * compiler complaint; it is the contract's type now, pinned by
-   * `sql-driver-update-declared-null.test.ts`.
+   * record, or `null` when no row carries `id`, rotated or not, never `Promise<any>`
+   * (pinned by `sql-driver-update-declared-null.test.ts`). [#42834] A value the
+   * database will not store is refused `VALIDATION_FAILED` / 400, naming its field.
    */
   update(object: string, id: string | number, data: Record<string, any>, options?: DriverOptions): Promise<Record<string, unknown> | null> {
     // [#29520 codemod] The body moved to `sql-driver-sequence-semantics.ts` (see `SequenceSemanticsHost`).
@@ -6608,13 +6603,13 @@ export class SqlDriver implements IDataDriver {
   }
 
   /**
-   * Coercion-map key for a builder. Coercion maps (date/datetime) are keyed by
-   * OBJECT name, but after the federation change {@link getBuilder} targets the
-   * physical remote table, so a builder reports the remote name. Map it back to
-   * the object name for external objects; identity for managed ones (no reverse
-   * entry). Note datetime coercion is a SQLite-only concern (see
-   * coerceFilterValue), and SQLite external tables are bare-named, so this is
-   * exact where it matters.
+   * Coercion-map key for a builder. Every per-object map is keyed by OBJECT
+   * name, but {@link getBuilder} targets an external object's remote table, and
+   * several objects may be bound to one (#43022). So the builder carries the
+   * object it was opened for (`builder-object.ts`), and that is the key. Without
+   * one, the table is mapped back to the object bound to it last; a managed
+   * object's table has no such entry and is its own key. The fallback serves
+   * builders a caller opened itself.
    */
   protected coercionKey(builder: any): string | null {
     // [#29520 codemod] The body moved to `sql-driver-filter-helpers.ts` (see `FilterHelpersHost`).
@@ -8051,9 +8046,8 @@ export class SqlDriver implements IDataDriver {
    * looking like a fix. `singleRowLookup` is how {@link findOne}'s own
    * `limit: 1` stays out of that reading; see {@link findRows}.
    *
-   * The tie-breaker goes on in the LAST requested key's direction (`asc` when
-   * there is none): determinism holds either way, but a same-direction suffix
-   * is the one a compound index can still walk in a single pass.
+   * The tie-breaker goes on in the LAST requested key's direction (`asc` when there is
+   * none): a compound index can still walk a same-direction suffix in a single pass.
    *
    * When the read is paged, unsorted, and {@link paginationTieBreaker} has no
    * column to offer, this warns once for that object. The behavior is unchanged
@@ -9522,7 +9516,7 @@ export class SqlDriver implements IDataDriver {
       get isOracle() { return driver.isOracle; },
       keepSuppliedUpdatedAt: (...a) => driver.keepSuppliedUpdatedAt(...a),
       get knex() { return driver.knex; },
-      oracleUuidBinding: (...a) => driver.oracleUuidBinding(...a),
+      oracleUuidBinding: (...a) => driver.oracleUuidBinding(...a), get physicalTableByObject() { return driver.physicalTableByObject; }, // [#43023]
       primeMssqlGuidColumns: (...a) => driver.primeMssqlGuidColumns(...a),
       primeOracleRawUuidColumns: (...a) => driver.primeOracleRawUuidColumns(...a),
       readBackInsertedRows: (...a) => driver.readBackInsertedRows(...a),
@@ -9537,6 +9531,7 @@ export class SqlDriver implements IDataDriver {
       updateWithPresumedTimestamp: (...a) => driver.updateWithPresumedTimestamp(...a),
       updatedAtStamp: (...a) => driver.updatedAtStamp(...a),
       updatedAtStampIsPresumed: (...a) => driver.updatedAtStampIsPresumed(...a),
+      get valueShapeFields() { return driver.valueShapeFields; },
     }));
     classHeadHost.install((driver) => ({
       assertDialectEmits: (...a) => driver.assertDialectEmits(...a),
@@ -9598,7 +9593,7 @@ export class SqlDriver implements IDataDriver {
       get knex() { return driver.knex; },
       mapSortField: (...a) => driver.mapSortField(...a),
       oracleUuidBinding: (...a) => driver.oracleUuidBinding(...a),
-      orderKeysFor: (...a) => driver.orderKeysFor(...a),
+      orderKeysFor: (...a) => driver.orderKeysFor(...a), get physicalTableByObject() { return driver.physicalTableByObject; }, // [#43023]
       primeMssqlGuidColumns: (...a) => driver.primeMssqlGuidColumns(...a),
       primeMssqlPagingKey: (...a) => driver.primeMssqlPagingKey(...a),
       primeOracleRawUuidColumns: (...a) => driver.primeOracleRawUuidColumns(...a),
@@ -9614,7 +9609,9 @@ export class SqlDriver implements IDataDriver {
       get sequencesTableReady() { return driver.sequencesTableReady; },
       set sequencesTableReady(v) { driver.sequencesTableReady = v; },
       stampInsertTimestamps: (...a) => driver.stampInsertTimestamps(...a),
+      temporalFieldKind: (...a) => driver.temporalFieldKind(...a),
       unresolvableFilterColumnRefusal: (...a) => driver.unresolvableFilterColumnRefusal(...a),
+      get valueShapeFields() { return driver.valueShapeFields; },
     }));
     databaseHelpersHost.install((driver) => ({
       get config() { return driver.config; },
@@ -9820,7 +9817,7 @@ export class SqlDriver implements IDataDriver {
       get knex() { return driver.knex; },
       mapSortField: (...a) => driver.mapSortField(...a),
       primeMssqlGuidColumns: (...a) => driver.primeMssqlGuidColumns(...a),
-      primeOracleRawUuidColumns: (...a) => driver.primeOracleRawUuidColumns(...a),
+      primeOracleRawUuidColumns: (...a) => driver.primeOracleRawUuidColumns(...a), remoteColumn: (...a) => driver.remoteColumn(...a), // [#42785]
     }));
     rotationHost.install((driver) => ({
       assertSchemaMutable: (...a) => driver.assertSchemaMutable(...a),
@@ -9885,6 +9882,7 @@ export class SqlDriver implements IDataDriver {
       get undeclaredAuditTimestampFields() { return driver.undeclaredAuditTimestampFields; },
       get updatedAtColumnState() { return driver.updatedAtColumnState; },
       get valueShapeFields() { return driver.valueShapeFields; },
+      varcharColumnChars: (...a) => driver.varcharColumnChars(...a),
       warnBuiltinColumnCollisions: (...a) => driver.warnBuiltinColumnCollisions(...a),
     }));
     schemaIntrospectionHost.install((driver) => ({
@@ -9917,6 +9915,7 @@ export class SqlDriver implements IDataDriver {
       get getBuilder() { return driver.getBuilder.bind(driver); },
       injectTenantOnInsert: (...a) => driver.injectTenantOnInsert(...a),
       insertOnlyUpsertColumns: (...a) => driver.insertOnlyUpsertColumns(...a),
+      get isMssql() { return driver.isMssql; },
       get isMysql() { return driver.isMysql; },
       get isOracle() { return driver.isOracle; },
       get isPostgres() { return driver.isPostgres; },
@@ -9950,6 +9949,7 @@ export class SqlDriver implements IDataDriver {
       updatedAtStamp: (...a) => driver.updatedAtStamp(...a),
       updatedAtStampIsPresumed: (...a) => driver.updatedAtStampIsPresumed(...a),
       upsertTenantGuard: (...a) => driver.upsertTenantGuard(...a),
+      get valueShapeFields() { return driver.valueShapeFields; },
     }));
     sqliteSerialisationHost.install((driver) => ({
       get booleanFields() { return driver.booleanFields; },

@@ -26,6 +26,7 @@
 
 import { authoredBuffer, type AuthoredLayers, type MetadataClient } from '@object-ui/data-objectstack';
 import { publishDetailSave } from '../../metadata-admin/detailSaveAtOnce.js';
+import { withHeldSaveAdvisories } from '../../../providers/saveAdvisoryToast.js';
 import { draftReceiptVersion, type DraftPin, loadDraftPinSchemas } from '../../metadata-admin/draftVersionGuard.js';
 import { publishCreated, publishedPinOfLayers } from '../../studio-design/studioSaveBar.js';
 import type { SetDefinition } from './permissionSetsModel.js';
@@ -76,6 +77,14 @@ export async function writeSetLive(
   client: WriteClient,
   target: { name: string; packageId?: string | null; body: Record<string, unknown>; pin?: DraftPin | null; create?: boolean },
 ): Promise<SetWriteOutcome> {
+  // objectstack#42683: the draft's advisories wait for the publish's answer.
+  return withHeldSaveAdvisories({ type: TYPE, name: target.name }, () => writeSetLiveNow(client, target), landedLive);
+}
+
+async function writeSetLiveNow(
+  client: WriteClient,
+  target: Parameters<typeof writeSetLive>[1],
+): Promise<SetWriteOutcome> {
   const { name, body, create = false } = target;
   const packageId = target.packageId ?? undefined;
   let draftVersion: string | undefined;
@@ -120,4 +129,9 @@ export async function deleteSet(
   } catch (error) {
     return { kind: 'refused', error };
   }
+}
+
+/** Whether a live write landed: only then may the draft's held advisories be told (objectstack#42683). */
+function landedLive(outcome: { kind: string }): boolean {
+  return outcome.kind === 'published';
 }

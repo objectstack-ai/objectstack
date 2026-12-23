@@ -175,8 +175,8 @@ export function useInboxBell(): InboxBell {
   }, [notifications, markLocallyRead, postMarkRead]);
 
   // Per-group "mark all of this type read" (#2765): the inbox coalesces
-  // repeats of the same (topic, title) into one expandable row, and this marks
-  // every member read in a SINGLE request instead of one POST per row (a
+  // repeats of one topic and title about one record into one expandable row,
+  // and this marks every member read in a SINGLE request instead of one POST per row (a
   // scheduled-digest group can hold 20). Rows without a `notification_id`
   // (legacy/synthetic) still flip optimistically but can't be keyed server-side.
   const markManyRead = useCallback(async (ids: string[]) => {

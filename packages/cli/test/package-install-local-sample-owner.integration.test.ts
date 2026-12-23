@@ -223,7 +223,9 @@ async function colleagueHolding(live: LiveStart, admin: Session): Promise<{ sess
   });
   if (changed.status !== 200) throw new Error(`change-password answered ${changed.status}: ${JSON.stringify(changed.body)}`);
   const session = await signIn(live, { email: COLLEAGUE.email, password: COLLEAGUE_PASSWORD });
-  const granted = await http(live, 'POST', '/api/v1/data/sys_user_permission_set', admin.token, { user_id: session.userId, permission_set: SET });
+  const granted = await http(live, 'POST', '/api/v1/data/sys_user_permission_set', admin.token, {
+    user_id: session.userId, permission_set: SET, valid_until: '2099-01-01T00:00:00.000Z', reason: 'QA fixture grant',
+  });
   return { session, granted };
 }
 

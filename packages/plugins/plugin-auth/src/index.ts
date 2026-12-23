@@ -159,6 +159,7 @@ export * from './otp-send-guard.js';
 // option is refused at boot (`host-session-cache-retired.ts`).
 export * from './rate-limit-storage.js';
 export * from './register-sso-provider.js';
+export type { UnlinkedSignInWays } from './unlinked-sign-in.js';
 // The closed list of causes an enterprise OIDC callback names when it refuses
 // the IdP's ID token (`error_description` on the redirect, and the log line),
 // and the one it names when the accepted claims carry no email address.

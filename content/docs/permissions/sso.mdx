@@ -1000,7 +1000,9 @@ button (and the reason, where there is one), instead of starting again when:
   comes back to the sign-in page; the page still holds there. The tab keeps a
   short note of the sign-out for that round trip (at most ten minutes) and
   reads it once, so a reload of the held page, or another tab, starts the
-  sign-in as for a fresh visit.
+  sign-in as for a fresh visit. **Sign out and switch account** on an
+  invitation keeps the invitation in that note, so the sign-in page comes back
+  opened for it.
 
 **Sign-out through the identity provider.** With `afterSignOut:
 'identity-provider'` (or `OS_AUTH_DIRECT_SIGN_IN_AFTER_SIGN_OUT=identity-provider`),
@@ -1015,6 +1017,11 @@ sign-out is accepted once and ignored, since the door starts a new sign-in with
 its own. The Console uses the door only while
 `features.directSignIn` reads `true`; otherwise, and when the provider has no
 logout to go through, the sign-out ends on the held sign-in page as above.
+After **Sign out and switch account** on an invitation, the next sign-in in that
+tab, within ten minutes, opens the invitation instead of the Console's landing
+page. The address sent to the provider is the same either way, so there is
+nothing more to register. The one-step link in the invitation mail is not kept
+across the sign-out: the person signs in or signs up, then accepts.
 
 An OAuth client's authorization hand-off (`client_id` or `redirect_uri` on the
 sign-in URL) keeps today's sign-in page. API keys, bearer tokens, `/api/*` and
@@ -1058,9 +1065,11 @@ without the API:
   to map no groups.
 - **Show Groups Claim** on a provider shows the claim it reads now, whichever way
   it was set.
-- **Edit Groups Claim** changes it, and a blank value removes it. Every other
-  member of the provider's mapping is kept as stored. A provider without a
-  groups claim signs users in as one registered without it.
+- **Edit Groups Claim** shows the stored claim above the form and changes it. A
+  blank **New groups claim** keeps the stored one; to remove it, turn on
+  **Remove the groups claim**. Every other member of the provider's mapping is
+  kept as stored. A provider without a groups claim signs users in as one
+  registered without it.
 
 **Saving a mapping without the API.** The IdP group mappings list
 (`sys_idp_group_mapping`) carries three actions for a platform administrator.
@@ -1157,24 +1166,33 @@ Provider** (or `POST /api/v1/auth/sso/delete-provider` with
 - **suspends the access of every user it leaves with no other sign-in method**
   (no password and no other linked provider when the delete settles). For each
   such user, every live session ends, whatever it was signed in through; every
-  live API key is revoked with `revoked_reason` `sso_provider_deleted`; and every
-  authorized app's access ends (its refresh tokens and the user's consent, so
-  the next connect asks again). A key suspended this way is restorable: its
+  live API key is revoked with `revoked_reason` `sso_provider_deleted`; every
+  [calendar link](/docs/ui/calendar-subscriptions) the user made is deleted, in
+  every organization, unless the user can still sign in with no linked account
+  (below); and every authorized app's access ends (its refresh tokens
+  and the user's consent, so the next connect asks again). A key suspended this way is restorable: its
   owner restores it after signing in again, or a platform administrator does
   (**Restore API Key** on the API Keys list). A key revoked for any other
-  reason is not restored by this rule. The SCIM credentials and the OAuth
+  reason is not restored by this rule. A deleted calendar link cannot be
+  restored: its owner makes a new one after signing in again. So a user who can
+  still sign in with no linked account keeps their calendar links, while their
+  keys are suspended: one with a phone number where texted sign-in codes are on
+  and can be delivered, or one with an email address of their own where emailed
+  sign-in links are on and mail is delivered. The SCIM credentials and the OAuth
   applications such a user registered are left as they are. A user who keeps a
   password or another linked provider is not touched.
 
 Before the delete, the confirmation says that every session signed in through
 the provider ends, your own included if you signed in through it, and counts the
-API keys suspended (`apiKeysSuspended`) and the authorized apps whose access
-ends (`authorizedAppsSuspended`) for the users left with no other sign-in
+API keys suspended (`apiKeysSuspended`), the calendar links deleted for good
+(`calendarLinksDeleted`) and the authorized apps whose access ends
+(`authorizedAppsSuspended`) for the users left with no other sign-in
 method.
 
 The answer names each count: `unlinkedUsers`, `usersWithoutOtherSignIn`,
 `revokedSessions`, `removedGroupMappings`, `removedGrants`, and for the users
-left with no other sign-in method `suspendedUsers`, `suspendedApiKeys` and
+left with no other sign-in method `suspendedUsers`, `suspendedApiKeys`,
+`deletedCalendarLinks` and
 `endedAuthorizedApps`. When the cleanup after the delete fails, the answer says
 so (`dependentsRemoved: false`) and the failure is logged once at `error`.
 

@@ -230,6 +230,9 @@ structured spreadsheet — you never hand-write JSON:
   record reaches a stage — see the recipe
   [Lock fields for a position once a record reaches a stage](/docs/permissions/access-recipes#data-lock-fields-for-a-position-once-a-record-reaches-a-stage).
 - **Capabilities** — named grants like `manage_users` or `studio.access`.
+  `manage_metadata` (**Manage Metadata**) makes its holder an administrator:
+  give it only to people you would make one
+  ([why](/docs/permissions/permission-sets#who-may-build-apps-is-an-administrator)).
 
 Prefer the smallest change that works, in this order: **bind an existing set
 to a position** → **adjust an app's set** → **clone and adjust** → **author a
@@ -246,6 +249,12 @@ writable runtime package are edited in place. The API name is
 immutable after creation. And keep the additive model in mind: author
 coherent capability bundles, never "subtraction sets".
 Full model: [Permission Sets](/docs/permissions/permission-sets).
+
+An installed app's positions and its objects' default visibility are adjusted
+in place too. What the **Adjusted** marks mean, how to restore, what an app
+upgrade does to your adjustments, and what disabling or deleting the app's
+customization package does are in
+[Adjusting an installed app's access](/docs/permissions/adjusting-installed-apps).
 
 ## Change who sees an app's records by default
 
@@ -395,7 +404,7 @@ the notification settings page lists no Slack channel.
 | I need to… | Do this |
 |:--|:--|
 | Onboard a new employee | Invite/Create the user → Business Unit Member row → assign their position ([2](#step-2--add-people-users)→[3](#step-3--assign-positions)) |
-| Offboard someone | **Ban User** (blocks sign-in, the user's API keys and their OAuth access tokens and token refreshes immediately) — then hand over their records ([below](#handing-over-a-banned-users-work)) and remove assignments at leisure |
+| Offboard someone | **Ban User** (blocks sign-in, the user's API keys and their OAuth access tokens and token refreshes immediately) — then hand over their records ([below](#handing-over-a-banned-users-work)) and remove assignments at leisure. Neither **Ban User** nor **Remove Member** revokes their API keys or removes their positions: for someone who has left for good, revoke the keys and remove the positions too, or both work again when the ban is lifted or the person is added back ([details](/docs/permissions/authentication#removing-a-member-and-adding-them-back)) |
 | "I can't sign in" | User record → is it banned? locked? **Unlock Account** or **Set Password** (temporary, must-change) |
 | "Why can't I see X?" | Studio → a permission set → **Explain access** for that user + object |
 | Someone changed departments | Update their Business Unit Member row; re-anchor their User Position rows |

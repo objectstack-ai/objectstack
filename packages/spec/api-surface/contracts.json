@@ -148,6 +148,7 @@
     "DelegableAdminScope (interface)",
     "DelegableScope (interface)",
     "DelegationNarrowing (type)",
+    "DeletePreconditionOptions (interface)",
     "DeployExecutionResult (interface)",
     "DriverAggregateQuery (type)",
     "DriverQuery (type)",

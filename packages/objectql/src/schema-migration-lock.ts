@@ -28,10 +28,19 @@ import { acquireDatabaseSessionLock, databaseSessionLockPgKey } from './database
  * database each reported creating tables (82 + 86 + 37 for 86 tables), and the
  * third applied drift on tables the others were still creating.
  *
- * ⛔ Never derived from the database name, the project or the release: every
- * version that can migrate this database — CLI or server — must take the SAME
- * lock, or a rolling upgrade runs an old and a new migrator side by side. The unit pin
- * holds the derived Postgres key to its value for that reason.
+ * On Postgres this is the whole lock: an advisory lock belongs to one database.
+ * A MySQL `GET_LOCK` name is server-wide, so there the lock goes by this name
+ * AND the database's (`perDatabase` in `database-session-lock.ts`): under this
+ * name alone, every database on one server waited for the migration of any.
+ *
+ * ⛔ Never derived from the project or the release, and from the database on
+ * MySQL only as `databaseSessionLockMysqlName` does it: every version that can
+ * migrate this database — CLI or server — must take the SAME lock, or a
+ * rolling upgrade runs an old and a new migrator side by side. The unit pins
+ * hold the derived Postgres key and MySQL name to their values for that reason.
+ * The move to the per-database name was such a change once, on MySQL: a version
+ * that takes this name alone and one that takes the database's do not exclude
+ * each other.
  */
 export const SCHEMA_MIGRATION_LOCK_NAME = 'objectstack:schema-migrate';
 
@@ -63,7 +72,8 @@ export interface SchemaMigrationLock {
  * writers in the database file itself, and the CLI's primary database is never
  * MSSQL or Oracle (`resolveStandaloneDatabase` refuses their URL schemes).
  *
- * Uncontended, it is silent: one statement, no output. Contended, it prints
+ * Uncontended, it is silent: one statement (two on MySQL, which is first asked
+ * its database), no output. Contended, it prints
  * ONE line through `warn`, then waits up to `waitMs` and refuses on timeout —
  * this run then migrates nothing, and says so.
  *
@@ -79,14 +89,15 @@ export async function acquireSchemaMigrationLock(
   const waitMs = opts.waitMs ?? SCHEMA_MIGRATION_LOCK_WAIT_MS;
   return acquireDatabaseSessionLock(driver, {
     name: SCHEMA_MIGRATION_LOCK_NAME,
+    perDatabase: true,
     waitMs,
     onWait: () => opts.warn(
       `Another schema migration is running on ${opts.database}; waiting up to `
       + `${Math.ceil(waitMs / 1000)} s for it to finish…`,
     ),
-    refuse: () => new Error(
+    refuse: (lockName) => new Error(
       `Refusing to migrate ${opts.database}: another schema migration still held the migration lock `
-      + `('${SCHEMA_MIGRATION_LOCK_NAME}') after ${waitMs} ms, so this run changed nothing. `
+      + `('${lockName}') after ${waitMs} ms, so this run changed nothing. `
       + 'Run it again once that migration has finished.',
     ),
   });

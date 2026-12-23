@@ -39,7 +39,7 @@ const AGENTS: Row[] = [
     { name: 'build', instructions: 'Build.' },
 ];
 
-function boot(opts: { posture?: 'single' | 'group' | 'isolated'; agents?: Row[] | null } = {}) {
+function boot(opts: { posture?: 'single' | 'group' | 'isolated'; agents?: Row[] | null; disabled?: Set<string> } = {}) {
     const tables: Record<string, Row[]> = { [LEDGER]: [] };
     const writes: Row[] = [];
     const matches = (row: Row, where: Row | undefined): boolean =>
@@ -58,7 +58,14 @@ function boot(opts: { posture?: 'single' | 'group' | 'isolated'; agents?: Row[] 
     const engine: any = {
         registry: {
             getObject: (name: string) => (name === LEDGER ? { name: LEDGER } : undefined),
-            ...(agents ? { listItems: (type: string) => (type === 'agent' ? agents : []) } : {}),
+            // As `SchemaRegistry#listItems`: a disabled package's items are
+            // withheld unless the read asks for every holder.
+            ...(agents ? {
+                listItems: (type: string, _packageId?: string, options?: { includeDisabledPackages?: boolean }) =>
+                    (type !== 'agent' ? [] : options?.includeDisabledPackages === true
+                        ? agents
+                        : agents.filter((a) => !opts.disabled?.has(a._packageId as string))),
+            } : {}),
         },
         async find(object: string, options: any) {
             const rows = (tables[object] ?? []).filter((r) => matches(r, options?.where));
@@ -321,6 +328,27 @@ describe('the activation door — one agent name, two packages', () => {
             expect.objectContaining({ id: 'legacy_1', name: SEALED, package_id: A, active: true }),
         ]);
         expect(await agentSwitchedOff(h.engine, SEALED, A)).toBe(false);
+    });
+
+    it("a DISABLED co-holder still counts (D8): the enabled holder's write leaves the row naming no package, so B stays off on re-enable", async () => {
+        const disabled = new Set<string>();
+        const h = boot({ agents: twoHolders(), disabled });
+        // A switch-off stored before the ledger was addressed by package: it names no package.
+        h.tables[LEDGER].push({ id: 'legacy_1', metadata_type: 'agent', name: SEALED, package_id: null, active: false });
+
+        disabled.add(B);
+        // The registry serves A's agent alone, so the bare name addresses it.
+        expect(statusOf(await flip(h, ADMIN(), SEALED, true))).toBe(200);
+
+        // The row naming no package is not A's to take over: A wrote a row of its own.
+        expect(h.tables[LEDGER]).toEqual([
+            expect.objectContaining({ id: 'legacy_1', package_id: null, active: false }),
+            expect.objectContaining({ metadata_type: 'agent', name: SEALED, package_id: A, active: true }),
+        ]);
+        disabled.delete(B);
+        expect(await agentSwitchedOff(h.engine, SEALED, A)).toBe(false);
+        // B is enabled again and still off, as the switch-off it never lost says.
+        expect(await agentSwitchedOff(h.engine, SEALED, B)).toBe(true);
     });
 
     it('under two holders the row naming no package is neither\'s: a holder\'s write adds its own row beside it', async () => {

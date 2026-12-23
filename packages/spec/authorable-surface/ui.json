@@ -722,6 +722,8 @@
     "ui/GroupingConfig:fields",
     "ui/GroupingField:collapsed",
     "ui/GroupingField:field",
+    "ui/GroupingField:label",
+    "ui/GroupingField:nullLabel",
     "ui/GroupingField:order",
     "ui/GroupingField:orderBy",
     "ui/HttpRequest:body",

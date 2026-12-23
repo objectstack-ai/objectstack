@@ -33,6 +33,7 @@ import { SysUserPosition } from './objects/sys-user-position.object.js';
 import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.js';
 import { defaultPermissionSets } from './objects/index.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
+import { GRANT_TERMS } from './__tests__/grant-terms.testkit.js';
 
 const SYS = { isSystem: true } as const;
 const ORG_A = 'org_a';
@@ -884,8 +885,8 @@ describe("[ADR-0090 D12] a delegated answer about a user the caller cannot read 
         { id: 'bum_subject', user_id: SUBJECT, business_unit_id: unit, organization_id: ORG_A }, sys);
     }
     await h.engine.insert('sys_user_permission_set', [
-      { id: 'g_subject', user_id: SUBJECT, permission_set: 'field_user', organization_id: ORG_A },
-      { id: 'g_target', user_id: 'u_target', permission_set: 'field_user', organization_id: ORG_A },
+      { id: 'g_subject', user_id: SUBJECT, permission_set: 'field_user', organization_id: ORG_A, ...GRANT_TERMS },
+      { id: 'g_target', user_id: 'u_target', permission_set: 'field_user', organization_id: ORG_A, ...GRANT_TERMS },
     ], sys);
     return h;
   }
@@ -1071,8 +1072,8 @@ describe('[ADR-0090 D12] a delegate can neither capture nor evict a direct grant
         { id: 'bum_subject', user_id: SUBJECT, business_unit_id: unit, organization_id: ORG_A }, sys);
     }
     await h.engine.insert('sys_user_permission_set', [
-      ...(ends.includes('from') ? [{ id: 'g_subject', user_id: SUBJECT, permission_set: 'field_user', organization_id: ORG_A }] : []),
-      ...(ends.includes('to') ? [{ id: 'g_target', user_id: 'u_target', permission_set: 'field_user', organization_id: ORG_A }] : []),
+      ...(ends.includes('from') ? [{ id: 'g_subject', user_id: SUBJECT, permission_set: 'field_user', organization_id: ORG_A, ...GRANT_TERMS }] : []),
+      ...(ends.includes('to') ? [{ id: 'g_target', user_id: 'u_target', permission_set: 'field_user', organization_id: ORG_A, ...GRANT_TERMS }] : []),
     ], sys);
     return h;
   }
@@ -1223,8 +1224,8 @@ describe('[ADR-0090 D12] a delegate can neither capture nor evict a direct grant
     objects: { sys_user_permission_set: GRANT_CRUD }, adminScope: eastScope(['field_user', 'field_rep']),
   };
   const GRANTS = {
-    g_audit: { id: 'g_audit', user_id: 'u_target', permission_set: 'field_audit', organization_id: ORG_A },
-    g_user: { id: 'g_user', user_id: 'u_target', permission_set: 'field_user', organization_id: ORG_A },
+    g_audit: { id: 'g_audit', user_id: 'u_target', permission_set: 'field_audit', organization_id: ORG_A, ...GRANT_TERMS },
+    g_user: { id: 'g_user', user_id: 'u_target', permission_set: 'field_user', organization_id: ORG_A, ...GRANT_TERMS },
   } as const;
   type GrantId = keyof typeof GRANTS;
 

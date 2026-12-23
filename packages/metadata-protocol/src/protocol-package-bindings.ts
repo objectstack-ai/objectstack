@@ -462,7 +462,8 @@ function declinesBorrowedEnvelope(canonicalType: string, packageId: unknown, art
  * with every consumer that re-parses a SERVED document (`spec`'s
  * `metadata-read-decorations.ts`), and its header states on purpose that the
  * protection envelope stays on a served body so provenance survives a
- * re-parse. This strip is scoped to the WRITE door alone.
+ * re-parse. This strip is the WRITE door's: it runs on a body being stored, or
+ * on a copy being hashed to match a stored one, ⛔ never on a body being served.
  */
 const DERIVED_PROVENANCE_KEYS = ['_packageId', '_packageVersion', '_provenance'] as const;
 
@@ -482,6 +483,10 @@ const DERIVED_PROVENANCE_KEYS = ['_packageId', '_packageVersion', '_provenance']
  * Returns the SAME reference when there is nothing to strip, so the common
  * path allocates nothing. Non-object inputs pass through — the caller's own
  * validation owns those.
+ *
+ * Exported from the package for `flowContentChecksum`
+ * (`@objectstack/service-automation`): a run's checksum matches its stored
+ * version only while that hash drops exactly the keys this door drops.
  */
 function stripDerivedProvenance(item: unknown): unknown {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return item;

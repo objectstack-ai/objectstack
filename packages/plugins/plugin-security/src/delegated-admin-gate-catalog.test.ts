@@ -79,7 +79,8 @@ function makeQl(tables: Record<string, any[]> = {}) {
     ],
     sys_position_permission_set: [{ id: 'b1', position_id: 'pos_rep', permission_set_id: 'ps_fin' }],
     sys_user_position: [],
-    sys_business_unit_member: [],
+    // The assignee is a member of the delegate's unit: these pins judge the position.
+    sys_business_unit_member: [{ id: 'm_1', business_unit_id: 'bu_east', user_id: 'u_east_1' }],
     sys_user: [],
     ...tables,
   };

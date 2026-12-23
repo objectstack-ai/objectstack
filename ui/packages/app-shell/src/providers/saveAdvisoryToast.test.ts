@@ -21,7 +21,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import type { MetadataSaveAdvisoryEvent } from '@object-ui/data-objectstack';
-import { emitSaveAdvisories, withExpectedAdvisory, type TranslateFn } from './saveAdvisoryToast';
+import { emitSaveAdvisories, withExpectedAdvisory, withHeldSaveAdvisories, type TranslateFn } from './saveAdvisoryToast';
 import { clearPublishChecksShown, markPublishChecksShown } from '../preview/publishChecksShown';
 
 /** i18next-shaped `t` that renders the inline default with its holes filled. */
@@ -396,5 +396,86 @@ describe('emitSaveAdvisories — a finding its write declared (objectstack#39427
 
   it('returns what the write returns', async () => {
     await expect(withExpectedAdvisory(SEED, async () => 'published')).resolves.toBe('published');
+  });
+});
+
+describe('withHeldSaveAdvisories — a save that publishes at once (objectstack#42683)', () => {
+  const ITEM = { type: 'flow', name: 'nightly_purge' };
+
+  it('raises no "Saved" toast for the draft when the publish is refused', async () => {
+    const sink = makeSink();
+    const answer = await withHeldSaveAdvisories(
+      ITEM,
+      async () => {
+        emitSaveAdvisories(event({ door: 'save', mode: 'draft' }), t, sink);
+        return { kind: 'refused' as const };
+      },
+      (r) => r.kind !== 'refused',
+    );
+    expect(answer).toEqual({ kind: 'refused' });
+    expect(sink.warning).not.toHaveBeenCalled();
+  });
+
+  it('raises no toast when the write throws, and lets the error through', async () => {
+    const sink = makeSink();
+    await expect(
+      withHeldSaveAdvisories(
+        ITEM,
+        async () => {
+          emitSaveAdvisories(event({ door: 'save', mode: 'draft' }), t, sink);
+          throw new Error('refused');
+        },
+        () => true,
+      ),
+    ).rejects.toThrow('refused');
+    expect(sink.warning).not.toHaveBeenCalled();
+  });
+
+  it('tells the held findings once the publish landed, under "Published", with the full body', async () => {
+    const sink = makeSink();
+    await withHeldSaveAdvisories(
+      ITEM,
+      async () => {
+        emitSaveAdvisories(event({ door: 'save', mode: 'draft' }), t, sink);
+        expect(sink.warning).not.toHaveBeenCalled();
+        return 'published';
+      },
+      (r) => r === 'published',
+    );
+    expect(sink.warning).toHaveBeenCalledTimes(1);
+    const [title, opts] = sink.warning.mock.calls[0];
+    expect(title).toBe('Published — the authoring check raised 1 advisory finding(s)');
+    expect(opts?.description).toContain(FINDING.message);
+  });
+
+  it('does not repeat a finding the publish door already announced for the item', async () => {
+    const sink = makeSink();
+    await withHeldSaveAdvisories(
+      ITEM,
+      async () => {
+        emitSaveAdvisories(event({ door: 'save', mode: 'draft' }), t, sink);
+        emitSaveAdvisories(event({ door: 'publish' }), t, sink);
+        return 'published';
+      },
+      () => true,
+    );
+    expect(sink.warning).toHaveBeenCalledTimes(1);
+    expect(sink.warning.mock.calls[0][0]).toBe('Published — the authoring check raised 1 advisory finding(s)');
+  });
+
+  it('CONTROL: another item, and the same item after the hold, toast as before', async () => {
+    const sink = makeSink();
+    await withHeldSaveAdvisories(
+      ITEM,
+      async () => {
+        emitSaveAdvisories(event({ name: 'other_flow' }), t, sink);
+        return 'refused';
+      },
+      () => false,
+    );
+    expect(sink.warning).toHaveBeenCalledTimes(1);
+    emitSaveAdvisories(event(), t, sink);
+    expect(sink.warning).toHaveBeenCalledTimes(2);
+    expect(sink.warning.mock.calls[1][0]).toBe('Saved — the authoring check raised 1 advisory finding(s)');
   });
 });

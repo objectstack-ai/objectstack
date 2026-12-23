@@ -89,8 +89,8 @@ describe('the gate census is the sandbox runner’s, exactly (#37815)', () => {
   });
 
   it('api.transaction gates ctx.api.transaction, crypto.uuid gates randomUUID, and ctx.title(FIELD) gates api.read', () => {
-    expect(runner).toContain('__ctx.api.transaction = async function (fn)');
-    expect(runner).toMatch(/const fn = vm\.newFunction\(name, \(\) => \{\s*if \(!caps\.has\('api\.transaction'\)\)/);
+    expect(runner).toContain('__ctx.api.transaction = async function (fn, opts)');
+    expect(runner).toMatch(/const fn = vm\.newFunction\(name, \(flagH\) => \{\s*if \(!caps\.has\('api\.transaction'\)\)/);
     expect(runner).toMatch(/newFunction\('randomUUID', \(\) => \{\s*if \(!caps\.has\('crypto\.uuid'\)\)/);
     expect(runner).toContain("if (fieldName !== undefined && !caps.has('api.read'))");
   });

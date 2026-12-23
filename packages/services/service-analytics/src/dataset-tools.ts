@@ -41,8 +41,14 @@ import {
   type CandidateDataset,
   type CandidateMeasure,
 } from './dataset-term-matcher.js';
-import { DATASET_NEXT_STEP_PRECEDENCE, composeDatasetNextStep, composeDatasetSourceLine } from './dataset-next-step.js';
+import {
+  DATASET_NEXT_STEP_PRECEDENCE,
+  composeDatasetNextStep,
+  composeDatasetSourceLine,
+  type DatasetSourceFacts,
+} from './dataset-next-step.js';
 import type { GroupCountRequest } from './dataset-group-count.js';
+import type { RowRestrictionRequest } from './dataset-row-restriction.js';
 
 /**
  * The dataset AI tools — `list_datasets` and `query_dataset` — defined once,
@@ -85,9 +91,12 @@ import type { GroupCountRequest } from './dataset-group-count.js';
  *
  * [Ruling #34894 = A] `list_datasets` answers `nextStep` whenever terms were
  * sent: the case of the D3 rule the terms are in, the terms it is about and
- * that case in words. `query_dataset` answers `sourceLine`, `provenance` as
- * one line to cite. Both are composed in `dataset-next-step.ts` from the
- * answer being served and nothing else, in the caller's language; that file
+ * that case in words. `query_dataset` answers `sourceLine`: `provenance` (the
+ * caller's `runtimeFilter` included), the date windows the caller sent and
+ * whether a row-level restriction applied, as one line to cite. Both are
+ * composed in `dataset-next-step.ts`, in the caller's language: `nextStep` from
+ * the answer being served, `sourceLine` from that answer, the request and the
+ * restriction the service reports beside it (`dataset-row-restriction.ts`). That file
  * holds the per-term decision, the precedence among mixed cases and the
  * partial-answer rule.
  */
@@ -742,7 +751,10 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     // windowed in memory (`dataset-group-count.ts`); an answer neither covers
     // leaves the slot empty and the member out.
     const groupCount: GroupCountRequest = {};
-    const answer: AnalyticsResult = await service.queryDataset(dataset, selection, context, { groupCount });
+    // [#42678] Whether a row-level restriction applied to the rows behind the
+    // figures, from the scopes the service ran the query under.
+    const rowRestriction: RowRestrictionRequest = {};
+    const answer: AnalyticsResult = await service.queryDataset(dataset, selection, context, { groupCount, rowRestriction });
     const totalGroups = groupCount.outcome?.groupCount;
 
     const rows = Array.isArray(answer.rows) ? answer.rows : [];
@@ -768,8 +780,16 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
       ...rest,
       rows: served,
       provenance,
-      // [ADR-0149 M1 note] The same source as one line, from `provenance` alone.
-      sourceLine: composeDatasetSourceLine(provenance, sentence),
+      // [ADR-0149 M1 note] The same source as one line, from `provenance`; the
+      // fields its filter names are shown by the labels this caller may be told.
+      // [#42678] With it, what `provenance` does not carry and the figures
+      // depend on: the date windows, and a row restriction (unset: not known,
+      // so stated).
+      sourceLine: composeDatasetSourceLine(provenance, sentence, {
+        fieldLabels: filterFieldLabels(dataset, admissions.get(dataset), locale),
+        ...selectionWindows(raw.selection, answer),
+        rowsRestricted: rowRestriction.restricted !== false,
+      }),
       rowCount: served.length,
       truncated,
       ...(totalGroups !== undefined ? { totalGroups } : {}),
@@ -879,6 +899,57 @@ function composeProvenance(
     })),
     ...(selection.runtimeFilter !== undefined ? { runtimeFilter: selection.runtimeFilter } : {}),
   } as DatasetProvenance;
+}
+
+/**
+ * [#42678] The date windows of a selection, as the `sourceLine` states them:
+ * each `timeDimensions` entry's `dateRange` as sent, and the dimensions that
+ * are ONLY a window. An entry with no `granularity`, on a dimension the
+ * selection does not list, removes rows and groups nothing
+ * (`DatasetExecutor.buildQuery`), so the line must not call it a grouping. The
+ * answer settles it: a grouped dimension is one of its columns.
+ */
+function selectionWindows(
+  selection: DatasetSelection,
+  answer: AnalyticsResult,
+): Pick<DatasetSourceFacts, 'windows' | 'ungrouped'> {
+  const entries = selection.timeDimensions ?? [];
+  const columns = new Set([...(selection.dimensions ?? []), ...(answer.fields ?? []).map((f) => f.name)]);
+  return {
+    windows: entries.flatMap(({ dimension, dateRange }) => (dateRange == null ? [] : [{ dimension, dateRange }])),
+    ungrouped: new Set(entries.filter((t) => !t.granularity && !columns.has(t.dimension)).map((t) => t.dimension)),
+  };
+}
+
+/**
+ * [#42678] The label each field a `runtimeFilter` may name is shown by in the
+ * `sourceLine`, from the dataset's own dimensions, so nothing is read for it.
+ *
+ * A filter key names a FIELD of the dataset's object (`dataset-filter-field-binding.ts`),
+ * so a dimension labels the field it reads (`field`), never a field that only
+ * shares its name: the dimension named for the field when there is one, else
+ * the one dimension over it, unless that one groups the date into periods
+ * ("Issue month" is not the name of the date). Only a dimension this caller is
+ * admitted to gives its label (ADR-0100). A field no dimension labels keeps the
+ * name the caller sent.
+ */
+function filterFieldLabels(
+  dataset: Dataset,
+  admission: Extract<DatasetCatalogAdmission, { admitted: true }> | undefined,
+  locale: string | undefined,
+): Map<string, string> {
+  const usable = new Set(usableDeclaredMembers(dataset.dimensions, admission?.dimensions));
+  const byField = new Map<string, Dataset['dimensions']>();
+  for (const d of dataset.dimensions ?? []) {
+    if (usable.has(d.name)) byField.set(d.field, [...(byField.get(d.field) ?? []), d]);
+  }
+  const labels = new Map<string, string>();
+  for (const [field, dimensions] of byField) {
+    const only = dimensions.length === 1 && dimensions[0].dateGranularity === undefined ? dimensions[0] : undefined;
+    const label = text((dimensions.find((d) => d.name === field) ?? only)?.label, locale);
+    if (label) labels.set(field, label);
+  }
+  return labels;
 }
 
 /**

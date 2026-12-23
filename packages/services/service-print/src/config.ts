@@ -15,7 +15,10 @@
  *  - **remote** — a browser this deployment reaches over the Chrome DevTools
  *    Protocol at a WebSocket endpoint (`browserEndpoint`, or
  *    `OS_PRINT_BROWSER_ENDPOINT`), connected per render. A deployment whose
- *    hosts cannot carry a browser of their own.
+ *    hosts cannot carry a browser of their own. A browser that authenticates
+ *    the connection by header takes a token too (`browserToken`, or
+ *    `OS_PRINT_BROWSER_TOKEN`), sent as `Authorization: Bearer <token>` on
+ *    every connection — the start-up probe and each render.
  *
  * Both need `consoleUrl` (or `OS_PRINT_CONSOLE_URL`): the URL the browser
  * loads this deployment's console from, `/_console` included — for the local
@@ -30,15 +33,20 @@
  * ## Credentials on the wire
  *
  * The minted session cookie travels to the browser in the DevTools protocol's
- * own frames. On a `ws://` endpoint that is cleartext: use `wss://` for a
- * remote browser off this host, and `ws://` only on loopback. The console URL
- * carries no credentials of its own — one with `user:password@` is refused.
+ * own frames. On a `ws://` endpoint that is cleartext, and so is a token. Use
+ * `ws://` in exactly two cases: a browser on loopback, or a browser on a
+ * private container network this host shares with it (a compose network, a
+ * cluster Service) — there typically behind a token. Anywhere else, off that
+ * network, use `wss://`. The console URL carries no credentials of its own —
+ * one with `user:password@` is refused.
  *
  * ## The remote endpoint may carry a secret
  *
  * A hosted browser commonly authenticates the WebSocket by a token in the
  * endpoint's query string. The endpoint therefore never appears in a log line
  * or an error message: {@link describeEndpoint} gives the scheme and host only.
+ * The header token is a secret the same way: no reason, log line, status or
+ * error carries it, and an engine error that quotes it is redacted.
  */
 
 /** The environment variable naming a local Chromium executable. */
@@ -47,6 +55,8 @@ export const PRINT_CHROMIUM_PATH_ENV = 'OS_PRINT_CHROMIUM_PATH';
 export const PRINT_BROWSER_ENDPOINT_ENV = 'OS_PRINT_BROWSER_ENDPOINT';
 /** The environment variable naming the URL the browser loads the console from. */
 export const PRINT_CONSOLE_URL_ENV = 'OS_PRINT_CONSOLE_URL';
+/** The environment variable carrying the bearer token a remote browser authenticates its connection by. */
+export const PRINT_BROWSER_TOKEN_ENV = 'OS_PRINT_BROWSER_TOKEN';
 
 /** Where the Chromium engine runs. */
 export type PrintPlacement = 'local' | 'remote';
@@ -60,6 +70,13 @@ export interface PrintPlacementOptions {
    * (`ws://` or `wss://`). Environment: `OS_PRINT_BROWSER_ENDPOINT`.
    */
   browserEndpoint?: string;
+  /**
+   * The token a remote browser authenticates its connection by, sent as
+   * `Authorization: Bearer <token>` on every connection. The token itself,
+   * without the `Bearer ` prefix. Remote placement only. A secret: never
+   * logged. Environment: `OS_PRINT_BROWSER_TOKEN`.
+   */
+  browserToken?: string;
   /**
    * The URL the browser loads this deployment's console from, `/_console`
    * included (`http://127.0.0.1:3000/_console`). Environment:
@@ -75,6 +92,12 @@ export interface ResolvedPrintPlacement {
   target: string;
   /** The console URL, without a trailing slash. */
   consoleUrl: string;
+  /**
+   * The bearer token sent on every connection to the remote browser; absent
+   * when none is configured (and always on the local placement). A secret:
+   * never log it.
+   */
+  token?: string;
 }
 
 /** The configuration as read: a placement, or why there is none. */
@@ -137,6 +160,25 @@ export function resolvePrintPlacement(
   const chromiumPath = setting(options.chromiumPath, env[PRINT_CHROMIUM_PATH_ENV]);
   const browserEndpoint = setting(options.browserEndpoint, env[PRINT_BROWSER_ENDPOINT_ENV]);
   const consoleUrl = setting(options.consoleUrl, env[PRINT_CONSOLE_URL_ENV]);
+  const browserToken = setting(options.browserToken, env[PRINT_BROWSER_TOKEN_ENV]);
+
+  // A token is for a remote browser only. Beside a local executable, or with
+  // no endpoint at all, it authenticates nothing — said, never ignored. The
+  // reason names the variables, never the token.
+  if (browserToken !== undefined && browserEndpoint === undefined) {
+    return {
+      state: 'misconfigured',
+      placement: chromiumPath !== undefined ? 'local' : null,
+      reason:
+        chromiumPath !== undefined
+          ? `A remote browser token (${PRINT_BROWSER_TOKEN_ENV} or browserToken) is set beside a local executable ` +
+            `(${PRINT_CHROMIUM_PATH_ENV} or chromiumPath). The token authenticates a connection to a remote browser ` +
+            `only — remove ${PRINT_BROWSER_TOKEN_ENV}, or replace the executable with ${PRINT_BROWSER_ENDPOINT_ENV}.`
+          : `A remote browser token (${PRINT_BROWSER_TOKEN_ENV} or browserToken) is set, but no remote endpoint ` +
+            `(${PRINT_BROWSER_ENDPOINT_ENV} or browserEndpoint) is: the token has no browser to authenticate to. ` +
+            `Set ${PRINT_BROWSER_ENDPOINT_ENV}, or remove ${PRINT_BROWSER_TOKEN_ENV}.`,
+    };
+  }
 
   if (chromiumPath === undefined && browserEndpoint === undefined) {
     return { state: 'unconfigured', reason: UNCONFIGURED_REASON };
@@ -219,6 +261,7 @@ export function resolvePrintPlacement(
       placement,
       target: placement === 'local' ? chromiumPath! : browserEndpoint!,
       consoleUrl: consoleUrl.replace(/\/+$/, ''),
+      ...(placement === 'remote' && browserToken !== undefined ? { token: browserToken } : {}),
     },
   };
 }

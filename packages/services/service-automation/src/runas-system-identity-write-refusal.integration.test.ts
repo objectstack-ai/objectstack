@@ -96,7 +96,10 @@ describe("a runAs:'system' flow writes no identity assignment; a runAs:'user' fl
 
   /** The rows each target's fixture and flows write; each case grants its own member, so no two collide. */
   const rows = (target = 'usr_target') => ({
-    sys_user_permission_set: { user_id: target, permission_set: 'fsr_plain', organization_id: orgA },
+    sys_user_permission_set: {
+      user_id: target, permission_set: 'fsr_plain', organization_id: orgA,
+      valid_until: '2099-01-01T00:00:00.000Z', reason: 'QA fixture grant',
+    },
     sys_user_position: { user_id: target, position: 'fsr_rep', organization_id: orgA },
     sys_member: { user_id: 'usr_outsider', organization_id: orgA, role: 'member' },
     sys_invitation: {

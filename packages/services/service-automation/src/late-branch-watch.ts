@@ -63,7 +63,10 @@
 
 import type { SuspendedRun } from './engine.js';
 import type { RunModule } from './engine-run.js';
-import type { SuspensionModule } from './engine-suspension.js';
+import type { SuspendedRunsModule } from './engine-suspended-runs.js';
+import type { ResumeAdmissionModule } from './engine-resume-admission.js';
+import type { ConsumedSuspensionModule } from './engine-consumed-suspension.js';
+import type { SubflowBubbleModule } from './engine-subflow-bubble.js';
 import { waitOfPausedRun } from './engine-resume.js';
 import { nestedChildRunId } from './engine-run-log.js';
 import { buildRunTrigger } from './engine-run-trigger.js';
@@ -181,13 +184,13 @@ const MAX_PENDING_ANCESTOR_FAILURES = 1000;
 export interface LateBranchHost extends CancelHost {
     readonly resuming: ResumeGate;
     readonly pendingAncestorFailures: Map<string, PendingAncestorFailure>;
-    readonly loadSuspendedRunStrict: SuspensionModule['loadSuspendedRunStrict'];
-    readonly loadSuspendedRun: SuspensionModule['loadSuspendedRun'];
-    readonly claimAdvance: SuspensionModule['claimAdvance'];
-    readonly evictConsumedSuspension: SuspensionModule['evictConsumedSuspension'];
-    readonly forgetSuspendedRun: SuspensionModule['forgetSuspendedRun'];
-    readonly failSuspendedRun: SuspensionModule['failSuspendedRun'];
-    readonly consumedSuspensions: SuspensionModule['consumedSuspensions'];
+    readonly loadSuspendedRunStrict: SuspendedRunsModule['loadSuspendedRunStrict'];
+    readonly loadSuspendedRun: SuspendedRunsModule['loadSuspendedRun'];
+    readonly claimAdvance: ResumeAdmissionModule['claimAdvance'];
+    readonly evictConsumedSuspension: SuspendedRunsModule['evictConsumedSuspension'];
+    readonly forgetSuspendedRun: SuspendedRunsModule['forgetSuspendedRun'];
+    readonly failSuspendedRun: SubflowBubbleModule['failSuspendedRun'];
+    readonly consumedSuspensions: ConsumedSuspensionModule['consumedSuspensions'];
     readonly recordLog: RunModule['recordLog'];
 }
 

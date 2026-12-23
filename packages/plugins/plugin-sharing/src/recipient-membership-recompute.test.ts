@@ -5,9 +5,9 @@
  * user when the membership behind the recipient changes
  * (`recipient-membership-recompute.ts`).
  *
- * The invariant: a write to `sys_user_position` or to `sys_team_member`
- * re-evaluates every sharing rule
- * whose recipient the row names, for the user the row names, before the write
+ * The invariant: a write to `sys_user_position`, to `sys_member` (whose `role`
+ * also names a position, ADR-0057 D4) or to `sys_team_member` re-evaluates
+ * every sharing rule whose recipient the row names, for the user the row names, before the write
  * returns — a new holder gains the rule's grants, a former holder loses them,
  * and no other user's grants and no other rule move.
  *
@@ -360,6 +360,85 @@ describe('position assignment writes re-evaluate position-recipient rules for th
   });
 });
 
+/** [ADR-0057 D4] `sys_member.role` is the position's second source: its writes count as an assignment's do. */
+describe('membership role writes re-evaluate position-recipient rules for the affected user', () => {
+  const join = (t: Awaited<ReturnType<typeof boot>>, id: string, userId: string, role: string, organization = ORG_A) =>
+    t.ql.insert('sys_member', { id, organization_id: organization, user_id: userId, role }, { context: SYSTEM } as never);
+
+  it('a member who joins with the role gains the rule\'s grants in that write', async () => {
+    const t = await boot();
+    await join(t, 'm_new', 'u_new', 'eu_sales');
+
+    expect(await t.grantsOf('u_new')).toEqual(EU_GRANTS);
+    expect(await t.readable('u_new')).toEqual(['acct_eu_1', 'acct_eu_2']);
+  });
+
+  it('a member whose role changes keeps no grant of the rules naming the former role', async () => {
+    const t = await boot();
+    await join(t, 'm_1', 'u_role', 'eu_sales');
+    expect(await t.canEdit('u_role', 'acct_eu_1')).toBe('allow');
+
+    await t.ql.update('sys_member', { id: 'm_1', role: 'na_sales' }, { context: SYSTEM } as never);
+
+    expect(await t.grantsOf('u_role')).toEqual([]);
+    expect(await t.canEdit('u_role', 'acct_eu_1')).toBe('deny');
+    expect(await t.grantsOf('u_role', 'srule_na')).toEqual(['acct_na_1:read']);
+    expect(await t.readable('u_role')).toEqual(['acct_na_1']);
+  });
+
+  it('a member who leaves the organization keeps no grant of the rules naming the role', async () => {
+    const t = await boot();
+    await join(t, 'm_1', 'u_gone', 'eu_sales');
+
+    await t.ql.delete('sys_member', { where: { id: 'm_1' }, context: SYSTEM } as never);
+
+    expect(await t.grantsOf('u_gone')).toEqual([]);
+    expect(await t.readable('u_gone')).toEqual([]);
+  });
+
+  it('a holder whose role changes keeps the grants while an assignment still gives the position', async () => {
+    const t = await boot();
+    await join(t, 'm_1', 'u_both', 'eu_sales');
+    await t.assign('up_both', 'u_both', 'eu_sales');
+
+    await t.ql.update('sys_member', { id: 'm_1', role: 'member' }, { context: SYSTEM } as never);
+
+    expect(await t.grantsOf('u_both')).toEqual(EU_GRANTS);
+  });
+
+  it('a share given by hand, and every other holder\'s grants, are untouched', async () => {
+    const t = await boot();
+    await join(t, 'm_1', 'u_role', 'eu_sales');
+    await join(t, 'm_2', 'u_other', 'eu_sales');
+    await t.sharing.grant(
+      { object: OBJECT, recordId: 'acct_eu_1', recipientType: 'user', recipientId: 'u_role', accessLevel: 'read', source: 'manual' } as never,
+      { ...SYSTEM, tenantId: ORG_A } as never,
+    );
+
+    await t.ql.update('sys_member', { id: 'm_1', role: 'member' }, { context: SYSTEM } as never);
+
+    expect(await t.grantsOf('u_role')).toEqual([]);
+    expect(await t.readable('u_role')).toEqual(['acct_eu_1']);
+    expect(await t.grantsOf('u_other')).toEqual(EU_GRANTS);
+  });
+
+  it('a membership of another organization moves nothing in this one', async () => {
+    const t = await boot();
+    const reconcile = vi.spyOn(t.rules, 'reconcileRuleForUser');
+    await join(t, 'm_b', 'u_b', 'eu_sales', ORG_B);
+    expect(reconcile).not.toHaveBeenCalled();
+    expect(await t.grantsOf('u_b')).toEqual([]);
+  });
+
+  it('an update that writes neither the role, the user nor the organization re-evaluates nothing', async () => {
+    const t = await boot();
+    await join(t, 'm_1', 'u_role', 'eu_sales');
+    const reconcile = vi.spyOn(t.rules, 'reconcileRuleForUser');
+    await t.ql.update('sys_member', { id: 'm_1', updated_at: '2026-02-01T00:00:00Z' }, { context: SYSTEM } as never);
+    expect(reconcile).not.toHaveBeenCalled();
+  });
+});
+
 describe('team membership writes re-evaluate team-recipient rules, and the transition source still counts', () => {
   it('a holder who still holds the position through the membership role keeps the grants when the assignment goes', async () => {
     const t = await boot();
@@ -453,7 +532,7 @@ describe('binding and write classification', () => {
       },
     };
   };
-  const service = { listRules: async () => [], reconcileRuleForUser: async () => ({}) as never };
+  const service = { listEveryRule: async () => [], reconcileRuleForUser: async () => ({}) as never };
 
   it('binds afterInsert / afterUpdate / afterDelete on every membership table, under its own package', () => {
     const engine = fakeEngine();
@@ -473,6 +552,7 @@ describe('binding and write classification', () => {
   it('watches exactly the membership tables the position and team expansions read', () => {
     expect(RECIPIENT_MEMBERSHIP_SOURCES.map((s) => `${s.object}.${s.recipientColumn}->${s.recipientType}`)).toEqual([
       'sys_user_position.position->position',
+      'sys_member.role->position',
       'sys_team_member.team_id->team',
     ]);
   });
@@ -490,7 +570,7 @@ describe('binding and write classification', () => {
   });
 
   it('pins a rule to the organizations of the rows it can read', () => {
-    const [positions, teams] = RECIPIENT_MEMBERSHIP_SOURCES;
+    const [positions, , teams] = RECIPIENT_MEMBERSHIP_SOURCES;
     const orgs = new Set<string | null>([ORG_A]);
     expect(ruleReadsRowsOf(positions, { organization_id: ORG_A }, orgs)).toBe(true);
     expect(ruleReadsRowsOf(positions, { organization_id: ORG_B }, orgs)).toBe(false);

@@ -35,7 +35,11 @@
  *   - #32572: so is a package with two or more ENABLED jobs of one name,
  *     naming the binder's own refusal of the name (every job, every holder);
  *     an upgrade declaring it leaves the installed version's job running, and
- *     distinct names or a DISABLED twin install as before.
+ *     distinct names or a DISABLED twin install as before;
+ *   - ADR-0153 D8: so is a package whose enabled pull job declares no
+ *     `organization` under a walled tenancy posture, whether or not scheduled
+ *     work is switched on; an entry an earlier build persisted rehydrates with
+ *     that job withheld and said once at `error`.
  *
  * The binder is the REAL `@objectstack/runtime` export (resolved through its
  * `exports`, i.e. its built `dist/`, like the plugin's own lazy import), and so
@@ -54,7 +58,7 @@ import { SCHEDULED_WORK_ENV } from '@objectstack/types';
 import { PROTOCOL_MAJOR } from '@objectstack/spec/kernel';
 import { composeStacks, defineStack } from '@objectstack/spec';
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
-import { installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
+import { declareInstallerPlatformOwner, installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
 import { LocalManifestSource } from './local-manifest-source.js';
 
 const APP_ID = 'com.example.jobsapp';
@@ -623,5 +627,99 @@ describe('[#32572] install-local refuses a package with two enabled jobs of one 
         expect(registered(register)).toEqual([APP_ID]);
         expect([...jobs.scheduled.keys()]).toEqual([TWIN.name]);
         expect(jobs.svc.schedule).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('[ADR-0153 D8] under a walled posture install-local refuses a pull job that declares no organization', () => {
+    const PULL_JOB = { name: 'jobs_app_pull', schedule: INTERVAL, pull: { mapping: 'orders_pull' } };
+    const SCOPED = { ...PULL_JOB, name: 'jobs_app_pull_scoped', organization: 'org_a' };
+    const withMapping = (jobs: unknown[]) => ({
+        ...artifact(jobs),
+        mappings: [{
+            name: 'orders_pull', targetObject: TICK, fieldMapping: [{ source: 'id', target: 'name' }],
+            mode: 'upsert', upsertKey: ['name'], connectorSource: { connector: 'orders_api', action: 'request' },
+        }],
+    });
+
+    let priorPosture: string | undefined;
+    let restoreOwner: () => void;
+    beforeEach(() => {
+        priorPosture = process.env.OS_TENANCY_POSTURE;
+        restoreOwner = declareInstallerPlatformOwner();
+    });
+    afterEach(() => {
+        restoreOwner();
+        if (priorPosture === undefined) delete process.env.OS_TENANCY_POSTURE;
+        else process.env.OS_TENANCY_POSTURE = priorPosture;
+    });
+
+    for (const posture of ['isolated', 'group']) {
+        for (const switchedOn of [true, false]) {
+            it(`${posture}, scheduled work ${switchedOn ? 'on' : 'off'}: 422 VALIDATION_ERROR naming the job — and nothing of the package lands`, async () => {
+                process.env.OS_TENANCY_POSTURE = posture;
+                if (!switchedOn) delete process.env[SCHEDULED_WORK_ENV];
+                const { install, jobs, register } = await bootPlugin();
+
+                const res = await install(withMapping([BODY_JOB, SCOPED, PULL_JOB]));
+
+                expect(res.status).toBe(422);
+                expect(res.payload.error.code).toBe('VALIDATION_ERROR');
+                const message: string = res.payload.error.message;
+                expect(message).toContain(`'${PULL_JOB.name}'`);
+                expect(message).toContain('`organization:');
+                expect(message).not.toContain(SCOPED.name);
+                expect(registered(register)).toEqual([]);
+                expect(new LocalManifestSource(dir).read(APP_ID).entry).toBeNull();
+                expect(jobs.svc.schedule).not.toHaveBeenCalled();
+            });
+        }
+
+        it(`${posture}: with the organization declared, or the pull job disabled, it installs`, async () => {
+            process.env.OS_TENANCY_POSTURE = posture;
+            const { install, jobs } = await bootPlugin();
+
+            const res = await install(withMapping([SCOPED, { ...PULL_JOB, enabled: false }]));
+
+            expect(res.status, JSON.stringify(res.payload)).toBe(200);
+            expect([...jobs.scheduled.keys()]).toEqual([SCOPED.name]);
+        });
+
+        it(`${posture}: an entry an earlier build installed rehydrates — the job is not armed, one error names it, the rest runs`, async () => {
+            process.env.OS_TENANCY_POSTURE = posture;
+            const { manifest: meta, ...sections } = withMapping([SCOPED, PULL_JOB]);
+            new LocalManifestSource(dir).write({
+                packageId: APP_ID, versionId: 'local', manifestId: APP_ID, version: '0.1.0',
+                manifest: { ...meta, ...sections },
+                installedAt: '2026-01-01T00:00:00.000Z', installedBy: 'admin', withSampleData: false,
+            });
+
+            const { jobs, logger, register } = await bootPlugin();
+
+            expect(registered(register)).toEqual([APP_ID]);
+            expect([...jobs.scheduled.keys()]).toEqual([SCOPED.name]);
+            const errors = logger.error.mock.calls.map(([m]) => String(m));
+            expect(errors).toHaveLength(1);
+            expect(errors[0]).toContain(`'${PULL_JOB.name}'`);
+        });
+    }
+
+    it('single owes nothing: the undeclared pull job installs and is scheduled', async () => {
+        process.env.OS_TENANCY_POSTURE = 'single';
+        const { install, jobs } = await bootPlugin();
+
+        const res = await install(withMapping([PULL_JOB]));
+
+        expect(res.status, JSON.stringify(res.payload)).toBe(200);
+        expect([...jobs.scheduled.keys()]).toEqual([PULL_JOB.name]);
+    });
+
+    it('group: a body job with no organization installs and is scheduled, as before', async () => {
+        process.env.OS_TENANCY_POSTURE = 'group';
+        const { install, jobs } = await bootPlugin();
+
+        const res = await install(artifact([BODY_JOB]));
+
+        expect(res.status, JSON.stringify(res.payload)).toBe(200);
+        expect([...jobs.scheduled.keys()]).toEqual([BODY_JOB.name]);
     });
 });

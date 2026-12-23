@@ -9,7 +9,8 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * (`./connector-pull.ts`), and every call writes one row here through
  * {@link ObjectStoreSyncRunLedger} (`./sync-run-ledger.ts`): opened `running`
  * before the mapping is read, described once the source is known, given the
- * read position at each window's end, and closed `completed`, `degraded` or
+ * read position at each window's end (a connector source: once, after its last
+ * page), and closed `completed`, `degraded` or
  * `failed` when the pull ends.
  *
  * ## Why its own object (ADR-0153 D7)
@@ -23,14 +24,17 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * - **The read position.** A datasource pull commits the canon-step position it
  *   reached at each window's end (ADR-0153 D2, invariants 8 and 9) into
  *   `watermark_committed`, and the next pull of the same mapping in the same
- *   organization starts there (`full: true` excepted). A mapping is addressed
+ *   organization starts there (`full: true` excepted). A connector pull with a
+ *   `watermark` commits once, after its last page: the highest value it wrote, on a date
+ *   target never past the instant the read began. A mapping is addressed
  *   by `(package, name)` (ADR-0150 D3), so the position is kept per holder
  *   package (`mapping_package`), mapping name and organization, and it is
  *   used only by a run that reads the same source object on the same field
  *   into the same target (`target_object`). A run that stops part-way (a
  *   refusal, or a server that stopped) keeps the position of its last
  *   finished window, so the next run reads that window's successors again and
- *   nothing past it is skipped.
+ *   nothing past it is skipped; a connector pull stopped before its last page
+ *   commits nothing, so the next one starts where it did.
  * - **Retention never removes the latest committed run of a mapping.** The
  *   writer keeps `holds_position` true on that one row per holder package,
  *   mapping name and organization, and the retention below exempts it, with
@@ -257,7 +261,7 @@ export const SysSyncRun = ObjectSchema.create({
       readonly: true,
       maxLength: 64,
       group: 'Outcome',
-      description: "What the pull did about rows the source deleted: 'judged' (a complete full read marked every row it did not read), 'by deletedField' (an incremental pull marked through the source's deletedField), 'ignored' (deletePolicy: 'ignore'), or 'unjudged, …' with the reason a full pull marked nothing by absence: 'null watermark', 'no paging declared', 'pages not followed' or 'rows refused'. Empty when the pull failed, and for a connector pull whose target carries no provenance columns, which judges no deletes.",
+      description: "What the pull did about rows the source deleted: 'judged' (a complete full read marked every row it did not read), 'by deletedField' (an incremental pull marked through the source's deletedField), 'ignored' (deletePolicy: 'ignore'), or 'unjudged, …' with the reason a full pull marked nothing by absence: 'null watermark', 'no paging declared' or 'rows refused' (and 'pages not followed' on a run recorded before a connector pull read every page). Empty when the pull failed, and for a connector pull whose target carries no provenance columns, which judges no deletes.",
     }),
 
     // [ADR-0153 D2 invariant 11, D3] Read with the delete judgment.
@@ -285,7 +289,7 @@ export const SysSyncRun = ObjectSchema.create({
       readonly: true,
       maxLength: 64,
       group: 'Position',
-      description: 'Where the pull started reading: the position the last committed run stored, or `watermark.start` when none is stored (or the mapping declares `full: true`). An ISO date-time, an ISO date or an integer.',
+      description: 'Where the pull started reading: the position the last committed run stored. When none is stored, a datasource pull (and every one that declares `full: true`) starts at `watermark.start`, and a connector pull reads from the source\'s start and leaves this empty. An ISO date-time, an ISO date or a number, or the text a connector source\'s target field holds.',
     }),
 
     watermark_committed: Field.text({
@@ -294,8 +298,9 @@ export const SysSyncRun = ObjectSchema.create({
       readonly: true,
       maxLength: 64,
       group: 'Position',
-      // [ADR-0153 D2, invariants 8 and 9] Committed only at a window's end.
-      description: "The read position this run committed at its last finished window: the next pull of the same mapping in this organization starts there, when it reads the same source object and field into the same target. Empty when the run wrote no row, and on a connector source, which keeps no position of its own here.",
+      // [ADR-0153 D2, invariants 8 and 9] Committed only at a window's end; on
+      // a connector source once, after its last page.
+      description: "The read position this run committed, at its last finished window or, on a connector source, after its last page (there, on a date target, never past the moment the read began): the next pull of the same mapping in this organization starts there, when it reads the same source and field into the same target. Empty when the run committed none: it wrote no row, it is a full pull of a connector source, or a connector pull stopped before its last page.",
     }),
 
     committed_at: Field.datetime({

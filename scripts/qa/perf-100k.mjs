@@ -265,7 +265,10 @@ async function seed(flags) {
     if (!(bound.json?.records ?? []).length) {
       expectStatus(`bind ${PERMISSION_SET} to the member`, await call(base, 'POST', '/api/v1/data/sys_user_permission_set', {
         token: admin.token,
-        body: { user_id: member.userId, permission_set: PERMISSION_SET, organization_id: admin.organizationId },
+        body: {
+          user_id: member.userId, permission_set: PERMISSION_SET, organization_id: admin.organizationId,
+          valid_until: '2099-01-01T00:00:00.000Z', reason: 'QA perf reader',
+        },
       }), 200, 201);
     }
   }

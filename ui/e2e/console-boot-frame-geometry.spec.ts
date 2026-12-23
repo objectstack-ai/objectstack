@@ -13,9 +13,9 @@ import { CONSOLE_BASE } from './helpers';
  *   - STATIC: the production document with every script chunk blocked, so what
  *     is on screen is the document's own frame and nothing React could draw.
  *   - REACT: the same URL with the bundle loaded and a signed-in session
- *     answered (`get-session`), every read after it left unanswered, so the
- *     boot holds in `ConsoleBootShell` (the frame `RoutedBootFallback` draws
- *     on an app route once the session is known).
+ *     answered (`get-session`), discovery and every read after it left
+ *     unanswered, so the boot holds in `ConsoleBootShell` (the frame
+ *     `RoutedBootFallback` draws on an app route once the session is known).
  *
  * Compared: the sidebar panel (from 768 px up), the top bar, the route slot,
  * and every grey bar inside the frame (the static `.bs-k` blocks against the
@@ -114,11 +114,14 @@ async function reactBoxes(page: Page, path: string): Promise<Boxes> {
   await page.route('**/api/**', (route) => {
     const url = route.request().url();
     if (url.includes('/auth/get-session')) return route.fulfill({ json: SESSION });
-    // The pre-render reads: answered "not served", which the boot tolerates.
-    if (/\/(runtime\/config|discovery|auth\/me\/localization)\b/.test(url)) {
+    // Two pre-render reads, answered "not served", which the boot tolerates.
+    if (/\/(runtime\/config|auth\/me\/localization)\b/.test(url)) {
       return route.fulfill({ status: 404, json: {} });
     }
-    // Everything after the session stays unanswered: the boot holds in its frame.
+    // Everything else stays unanswered: the boot holds in its frame. Discovery
+    // too: no answer is what a waking environment gives, and the frame waits for
+    // it, while a 4xx there is a refusal, which draws the error block
+    // (objectstack#42717).
     return undefined;
   });
   await page.goto(`${CONSOLE_BASE}${path}`);

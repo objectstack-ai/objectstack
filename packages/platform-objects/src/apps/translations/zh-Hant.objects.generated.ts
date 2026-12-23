@@ -44,6 +44,17 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       ban_reason: {
         label: "停權原因"
       },
+      ban_cause: {
+        label: "停權起因",
+        help: "平台停用此使用者的原因（由平台停用時記錄）。AI 服務帳號已暫停：此帳號被暫停，暫停時填寫的說明（如有）記在停權原因中。負責人已離開組織、負責人已被目錄停用、負責人已被管理員停權：此帳號因其負責人而被暫停。已被目錄停用：組織的目錄（SCIM）停用或刪除了此使用者。由管理員停權時此項為空，原因見停權原因。",
+        options: {
+          service_account_suspended: "AI 服務帳號已暫停",
+          owner_left: "負責人已離開組織",
+          owner_deactivated: "負責人已被目錄停用",
+          owner_banned: "負責人已被管理員停權",
+          scim_deactivated: "已被目錄停用"
+        }
+      },
       ban_expires: {
         label: "停權到期時間",
         help: "設定後，到達該時間會自動解除停權。"
@@ -437,6 +448,17 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         confirmText: "恢復此 AI 服務帳號？其 API 金鑰會立即恢復可用，依帳號自己的授權行事。其負責人必須仍是所屬組織中的有效成員。",
         successMessage: "AI 服務帳號已恢復"
       },
+      set_service_account_owner: {
+        label: "設定負責人",
+        description: "為此 AI 服務帳號指定另一位負責人。帳號自己的權限和 API 金鑰保持不變。已暫停的帳號在被恢復之前仍保持暫停。",
+        successMessage: "負責人已更新",
+        params: {
+          ownerId: {
+            label: "負責人",
+            helpText: "須為該帳號所屬組織中的有效成員，指定其他人會被拒絕。"
+          }
+        }
+      },
       update_my_profile: {
         label: "更新資料",
         successMessage: "已更新資料"
@@ -708,7 +730,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "標題",
-        help: "記錄標題：正在驗證的識別碼（讀取時計算）"
+        help: "記錄標題：驗證的到期時間（識別碼與驗證權杖兩欄為內部欄位，從不用作標題）"
       },
       created_at: {
         label: "建立時間"
@@ -2377,7 +2399,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "到期時間",
-        help: "該金鑰不再用於驗證權杖的時間"
+        help: "該金鑰停止簽發新權杖的時間。它已簽發的權杖在此後 30 天內仍可通過驗證。"
       }
     }
   },
@@ -2606,7 +2628,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       delete_sso_provider: {
         label: "刪除 SSO 提供方",
-        description: "刪除此 SSO 提供方嗎？關聯到它的每個使用者都會被解除關聯，包括沒有關聯其他登入方式（沒有密碼，也沒有其他提供方）的使用者。透過它登入的每個工作階段都會結束，如果你是透過它登入的，你自己的工作階段也包括在內。因此再無其他登入方式的使用者會在所有地方被登出，他們的 API 金鑰會被暫停（擁有者重新登入後可恢復，平台管理員也可恢復），他們授權的應用程式會失去存取權限；他們的 SCIM 憑證和註冊的 OAuth 應用程式保持不變。它的 IdP 群組對應以及由這些對應授予的權限集也會一併移除。此操作無法復原。",
+        description: "刪除此 SSO 提供方嗎？關聯到它的每個使用者都會被解除關聯，包括沒有關聯其他登入方式（沒有密碼，也沒有其他提供方）的使用者。透過它登入的每個工作階段都會結束，如果你是透過它登入的，你自己的工作階段也包括在內。因此再無其他登入方式的使用者會在所有地方被登出，他們的 API 金鑰會被暫停（擁有者重新登入後可恢復，平台管理員也可恢復），他們的行事曆連結會被刪除且無法恢復（仍可透過簡訊驗證碼或電子郵件連結登入的使用者會保留），他們授權的應用程式會失去存取權限；他們的 SCIM 憑證和註冊的 OAuth 應用程式保持不變。它的 IdP 群組對應以及由這些對應授予的權限集也會一併移除。此操作無法復原。",
         resultDialog: {
           title: "SSO 提供方已刪除",
           acknowledge: "完成",
@@ -2620,6 +2642,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
             linkedUsers: "被解除關聯的使用者",
             usersWithoutOtherSignIn: "沒有關聯其他登入方式的使用者",
             apiKeysSuspended: "已暫停的 API 金鑰",
+            calendarLinksDeleted: "將刪除的行事曆連結（無法恢復）",
             authorizedAppsSuspended: "存取將終止的已授權應用程式"
           }
         }
@@ -2700,9 +2723,13 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "編輯群組 claim",
         params: {
           groupsClaim: {
-            label: "群組 claim",
-            helpText: "攜帶使用者所屬群組的 OIDC claim 或 SAML 屬性。每次登入都會授予對應到這些群組的權限集。留空即移除：此提供者將不再對應任何群組。",
+            label: "新的群組 claim",
+            helpText: "攜帶使用者所屬群組的 OIDC claim 或 SAML 屬性。每次登入都會授予對應到這些群組的權限集。留空則保留已儲存的值。",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "移除群組 claim",
+            helpText: "此提供者隨後不再對應任何群組，每位使用者下次登入時，會移除此提供者先前依據群組授予的權限集。啟用此項時，請將「新的群組 claim」留空。"
           }
         },
         resultDialog: {
@@ -2711,6 +2738,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "完成",
           fields: {
             groupsClaim: "群組 claim"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "已儲存的群組 claim"
           }
         }
       },

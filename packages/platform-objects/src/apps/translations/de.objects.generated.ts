@@ -44,6 +44,17 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       ban_reason: {
         label: "Sperrgrund"
       },
+      ban_cause: {
+        label: "Sperrursache",
+        help: "Warum die Plattform diesen Benutzer deaktiviert hat, sofern sie es getan hat. KI-Dienstkonto gesperrt: Das Konto wurde gesperrt; der Sperrgrund enthält die dabei angegebenen Worte, falls vorhanden. Verantwortliche Person hat die Organisation verlassen, wurde vom Verzeichnis deaktiviert oder von einem Administrator gesperrt: Das Konto wurde wegen seiner verantwortlichen Person gesperrt. Vom Verzeichnis deaktiviert: Das Verzeichnis der Organisation (SCIM) hat den Benutzer deaktiviert oder gelöscht. Leer bei einer Sperre durch einen Administrator, deren Grund der Sperrgrund ist.",
+        options: {
+          service_account_suspended: "KI-Dienstkonto gesperrt",
+          owner_left: "Verantwortliche Person hat die Organisation verlassen",
+          owner_deactivated: "Verantwortliche Person vom Verzeichnis deaktiviert",
+          owner_banned: "Verantwortliche Person von einem Administrator gesperrt",
+          scim_deactivated: "Vom Verzeichnis deaktiviert"
+        }
+      },
       ban_expires: {
         label: "Sperre läuft ab",
         help: "Wenn gesetzt, wird die Sperre zu diesem Zeitpunkt automatisch aufgehoben."
@@ -437,6 +448,17 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         confirmText: "Dieses KI-Dienstkonto wieder aktivieren? Seine API-Schlüssel funktionieren sofort wieder, mit den eigenen Berechtigungen des Kontos. Die verantwortliche Person muss weiterhin aktives Mitglied seiner Organisation sein.",
         successMessage: "KI-Dienstkonto wieder aktiviert"
       },
+      set_service_account_owner: {
+        label: "Verantwortliche Person festlegen",
+        description: "Benennen Sie eine andere Person als verantwortlich für dieses KI-Dienstkonto. Das Konto behält seine eigenen Berechtigungen und API-Schlüssel. Ein ausgesetztes Konto bleibt ausgesetzt, bis es wieder aktiviert wird.",
+        successMessage: "Verantwortliche Person aktualisiert",
+        params: {
+          ownerId: {
+            label: "Verantwortliche Person",
+            helpText: "Eine Person, die aktives Mitglied der Organisation des Kontos ist. Jede andere Person wird abgelehnt."
+          }
+        }
+      },
       update_my_profile: {
         label: "Profil aktualisieren",
         successMessage: "Profil aktualisiert"
@@ -708,7 +730,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Titel",
-        help: "Datensatztitel: eine feste Bezeichnung (die Spalten für Kennung und Token sind intern und werden nie als Titel verwendet)"
+        help: "Datensatztitel: der Zeitpunkt, zu dem die Verifizierung abläuft (die Spalten für Kennung und Token sind intern und werden nie als Titel verwendet)"
       },
       created_at: {
         label: "Erstellt am"
@@ -2377,7 +2399,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "Läuft ab am",
-        help: "Ab wann der Schlüssel nicht mehr zum Prüfen von Token verwendet werden darf"
+        help: "Ab wann der Schlüssel keine neuen Token mehr signiert. Die von ihm signierten Token lassen sich danach noch 30 Tage lang prüfen."
       }
     }
   },
@@ -2606,7 +2628,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       delete_sso_provider: {
         label: "SSO-Anbieter löschen",
-        description: "Diesen SSO-Anbieter löschen? Jeder damit verknüpfte Benutzer wird getrennt, auch Benutzer ohne andere verknüpfte Anmeldemethode (kein Passwort, kein anderer Anbieter). Jede darüber angemeldete Sitzung endet, auch Ihre eigene, wenn Sie sich darüber angemeldet haben. Benutzer ohne andere Anmeldemethode werden überall abgemeldet, ihre API-Schlüssel werden gesperrt (der Eigentümer stellt sie nach erneuter Anmeldung wieder her, oder ein Plattformadministrator tut es) und die von ihnen autorisierten Apps verlieren den Zugriff; ihre SCIM-Anmeldedaten und registrierten OAuth-Anwendungen bleiben erhalten. Seine IdP-Gruppenzuordnungen und die damit vergebenen Berechtigungssätze werden mit entfernt. Dies kann nicht rückgängig gemacht werden.",
+        description: "Diesen SSO-Anbieter löschen? Jeder damit verknüpfte Benutzer wird getrennt, auch Benutzer ohne andere verknüpfte Anmeldemethode (kein Passwort, kein anderer Anbieter). Jede darüber angemeldete Sitzung endet, auch Ihre eigene, wenn Sie sich darüber angemeldet haben. Benutzer ohne andere Anmeldemethode werden überall abgemeldet, ihre API-Schlüssel werden gesperrt (der Eigentümer stellt sie nach erneuter Anmeldung wieder her, oder ein Plattformadministrator tut es), ihre Kalenderlinks werden gelöscht und können nicht wiederhergestellt werden (sie bleiben bei Benutzern, die sich noch per SMS-Code oder E-Mail-Link anmelden können), und die von ihnen autorisierten Apps verlieren den Zugriff; ihre SCIM-Anmeldedaten und registrierten OAuth-Anwendungen bleiben erhalten. Seine IdP-Gruppenzuordnungen und die damit vergebenen Berechtigungssätze werden mit entfernt. Dies kann nicht rückgängig gemacht werden.",
         resultDialog: {
           title: "SSO-Anbieter gelöscht",
           acknowledge: "Fertig",
@@ -2620,6 +2642,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
             linkedUsers: "Getrennte Benutzer",
             usersWithoutOtherSignIn: "Benutzer ohne andere verknüpfte Anmeldemethode",
             apiKeysSuspended: "Gesperrte API-Schlüssel",
+            calendarLinksDeleted: "Gelöschte Kalenderlinks (nicht wiederherstellbar)",
             authorizedAppsSuspended: "Autorisierte Apps, deren Zugriff endet"
           }
         }
@@ -2700,9 +2723,13 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Gruppen-Claim bearbeiten",
         params: {
           groupsClaim: {
-            label: "Gruppen-Claim",
-            helpText: "Der OIDC-Claim oder das SAML-Attribut, das die Gruppen des Benutzers enthält. Jede Anmeldung vergibt die diesen Gruppen zugeordneten Berechtigungssätze. Leer lassen, um ihn zu entfernen: Der Anbieter ordnet dann keine Gruppen zu.",
+            label: "Neuer Gruppen-Claim",
+            helpText: "Der OIDC-Claim oder das SAML-Attribut, das die Gruppen des Benutzers enthält. Jede Anmeldung vergibt die diesen Gruppen zugeordneten Berechtigungssätze. Leer lassen, um den gespeicherten Wert zu behalten.",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "Gruppen-Claim entfernen",
+            helpText: "Der Anbieter ordnet dann keine Gruppen mehr zu, und bei der nächsten Anmeldung jedes Benutzers werden die Berechtigungssätze entfernt, die der Anbieter ihm aufgrund von Gruppen vergeben hat. Lassen Sie „Neuer Gruppen-Claim“ leer, wenn Sie dies einschalten."
           }
         },
         resultDialog: {
@@ -2711,6 +2738,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "Fertig",
           fields: {
             groupsClaim: "Gruppen-Claim"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "Gespeicherter Gruppen-Claim"
           }
         }
       },

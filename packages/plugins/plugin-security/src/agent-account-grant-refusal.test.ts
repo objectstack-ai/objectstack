@@ -34,6 +34,7 @@ import {
   agentAccountSetGrantMessage,
   registerAgentAccountGrantRefusal,
 } from './agent-account-grant-refusal.js';
+import { GRANT_TERMS } from './__tests__/grant-terms.testkit.js';
 
 const MEMBER_DEFAULT = { name: 'member_default', label: 'Member', objects: {} } as unknown as PermissionSet;
 const QA_ADMIN = {
@@ -174,7 +175,7 @@ const rows = async (h: Harness, object: string, where: Record<string, unknown>) 
   ((await h.engine.find(object, { where, context: SYS })) as any[]) ?? [];
 
 const grant = (h: Harness, userId: string, setName: string) =>
-  h.engine.insert('sys_user_permission_set', { user_id: userId, permission_set: setName }, { context: PLATFORM_ADMIN } as any);
+  h.engine.insert('sys_user_permission_set', { user_id: userId, permission_set: setName, ...GRANT_TERMS }, { context: PLATFORM_ADMIN } as any);
 
 const assign = (h: Harness, userId: string, position: string) =>
   h.engine.insert('sys_user_position', { user_id: userId, position }, { context: PLATFORM_ADMIN } as any);
@@ -464,7 +465,7 @@ describe('[#32600] a disabled package\'s set or position is judged on its defini
   it('a grant whose package column names the disabled package is judged on that package\'s set, and refused', async () => {
     const { h, registry } = await withHr();
     const created: any = await h.engine.insert(
-      'sys_user_permission_set', { user_id: 'u_person', permission_set: HR_SUPER, permission_set_package: HR, organization_id: ORG }, { context: SYS } as any,
+      'sys_user_permission_set', { user_id: 'u_person', permission_set: HR_SUPER, permission_set_package: HR, organization_id: ORG, ...GRANT_TERMS }, { context: SYS } as any,
     );
     registry.disablePackage(HR);
     expectAccountRefusal(await refusalOf(() => move(h, 'sys_user_permission_set', created.id, 'u_bot')), 'permission_set', HR_SUPER);
@@ -551,7 +552,7 @@ describe('[#32600] a disabled package\'s set or position is judged on its defini
       registry.registerItem('permission', { name: 'hr_twin', label: 'hr_twin', ...first, _packageId: HR } as any, 'name' as any, HR);
       registry.registerItem('permission', { name: 'hr_twin', label: 'hr_twin', ...second, _packageId: HR } as any, 'name' as any);
       const created: any = await h.engine.insert(
-        'sys_user_permission_set', { user_id: 'u_person', permission_set: 'hr_twin', permission_set_package: HR, organization_id: ORG }, { context: SYS } as any,
+        'sys_user_permission_set', { user_id: 'u_person', permission_set: 'hr_twin', permission_set_package: HR, organization_id: ORG, ...GRANT_TERMS }, { context: SYS } as any,
       );
       registry.disablePackage(HR);
       const twins = registry.listItems('permission', undefined, { includeDisabledPackages: true }).filter((i: any) => i.name === 'hr_twin');
@@ -597,10 +598,10 @@ describe('[#32600] a disabled package\'s set or position is judged on its defini
       } as any, 'name' as any, HR);
       registry.registerItem('permission', { name: TWIN, label: TWIN, objects: { crm_lead: { allowRead: true } }, _packageId: OPS } as any, 'name' as any, OPS);
       const byColumn: any = await h.engine.insert(
-        'sys_user_permission_set', { user_id: 'u_person', permission_set: HR_SUPER, permission_set_package: HR, organization_id: ORG }, { context: SYS } as any,
+        'sys_user_permission_set', { user_id: 'u_person', permission_set: HR_SUPER, permission_set_package: HR, organization_id: ORG, ...GRANT_TERMS }, { context: SYS } as any,
       );
       const twoHolders: any = await h.engine.insert(
-        'sys_user_permission_set', { user_id: 'u_person', permission_set: TWIN, organization_id: ORG }, { context: SYS } as any,
+        'sys_user_permission_set', { user_id: 'u_person', permission_set: TWIN, organization_id: ORG, ...GRANT_TERMS }, { context: SYS } as any,
       );
       const position: any = await assign(h, 'u_person', HR_CHIEF);
       registry.disablePackage(HR);
@@ -638,7 +639,7 @@ describe('[#32600] a disabled package\'s set or position is judged on its defini
         name: TWIN, label: TWIN, objects: { crm_lead: { allowRead: true, viewAllRecords: true } }, _packageId: OPS,
       } as any, 'name' as any, OPS);
       const created: any = await h.engine.insert(
-        'sys_user_permission_set', { user_id: 'u_person', permission_set: TWIN, organization_id: ORG }, { context: SYS } as any,
+        'sys_user_permission_set', { user_id: 'u_person', permission_set: TWIN, organization_id: ORG, ...GRANT_TERMS }, { context: SYS } as any,
       );
       registry.disablePackage(HR);
       Object.assign(loader, fault);

@@ -279,26 +279,32 @@ export const OrdersPullJob = defineJob({
   package whose enabled job's `pull` fails that check, with `422 VALIDATION_ERROR`
   naming the job and the reason. A package an earlier version installed still
   loads after a restart; such a job of it is not scheduled, and a warning names it.
+- **It names its organization in a multi-organization deployment.** Under the
+  `group` and `isolated` tenancy postures a pull job must declare `organization`:
+  the boot, and an install of its package, are refused otherwise. See
+  [The organization a job runs as](#the-organization-a-job-runs-as).
 - **Each run is one pull, read the way its source is read.** Either way the
   records are written through the import runner with the mapping's `mode` and
   `upsertKey`.
-  - A **`connectorSource`** run calls the connector's read action once and reads
-    one response — see
+  - A **`connectorSource`** run calls the connector's read action once per page,
+    as the mapping's `paging` declares, and writes each page as it reads it.
+    With no `paging` it makes one call and reads one response, so declare it for
+    every endpoint that pages — see
     [Data sync is defined on the target](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/SYNC_ARCHITECTURE.md#data-sync-is-defined-on-the-target)
-    for the watermark and the one-response limit. The input it sends is judged
+    for the paging styles, what ends a read, and the watermark. The input it sends is judged
     against the action's `inputSchema` first, as a `connector_action` step's is:
     a key the action does not declare is refused, never sent. That includes the
-    watermark parameter the run adds to `query` (`since`, say) once the target
-    holds a value. An `openapi` connector's read operation has an `inputSchema`
+    paging parameter, and the watermark parameter the run adds to `query`
+    (`since`, say) once a read position is stored. An `openapi` connector's read operation has an `inputSchema`
     once it declares a request body, or a `path`, `query` or `header` parameter
     the connector does not fill itself. Cookie parameters, the `Accept`,
     `Content-Type` and `Authorization` headers, and the parameters the
     connector's `auth` or an `apiKey` security scheme fills do not count. Such
-    an operation must declare the watermark as an `in: query` parameter in the
-    OpenAPI document, unless it lists a parameter as an unresolved `$ref`, which
+    an operation must declare the watermark and the paging parameter as
+    `in: query` parameters in the OpenAPI document, unless it lists a parameter as an unresolved `$ref`, which
     leaves every parameter location open. An operation with none of these has
     no `inputSchema` and is not judged, until the day it gains one; from then on
-    an undeclared watermark is refused. A scheduled run has no
+    an undeclared one is refused. A scheduled run has no
     `fault` edge: such a refusal fails every run until the mapping or the
     document is fixed.
   - A **`datasourceSource`** run reads the federated object in windows cut on
@@ -319,6 +325,20 @@ export const OrdersPullJob = defineJob({
     every run of a mapping that declares `full: true`, and a run whose mapping
     now reads another source object or field, or writes another target, read
     from `watermark.start`; a run never reads below it.
+  - **A `connectorSource` run with a `watermark` reads on from there too.** It
+    stores one position, after its last page: the highest watermark value it
+    wrote, and on a date or date-time field never past the moment the run began
+    to read. A `page` or `offset` list can shift while it is read, and a record
+    skipped that way is lost to every later incremental run, so use
+    `paging: { style: 'cursor' }` where the source offers it. The next run sends that value as `watermark.param`. A run that is
+    refused or stopped before its last page stores nothing, so the next one reads
+    the same records again, and the upsert writes them again harmlessly. The
+    first run, and a run whose mapping now names another connector, watermark
+    target field or target object, reads from the source's start. A record with
+    no value in `watermark.field` is refused (`source_watermark_missing`).
+    A mapping with `mode: 'insert'` that declares a `watermark` or a `paging`
+    other than `none` is refused before it reads, since a repeated read would
+    insert its records twice.
 - **A row the source deleted is marked, never deleted.** Each source block
   carries `deletePolicy`: `'mark'` (the reading when the key is absent) or
   `'ignore'`, which leaves every row as it is. Under `'mark'` a pull stamps
@@ -339,10 +359,9 @@ export const OrdersPullJob = defineJob({
     watermark (such a row is in no window and would read as absent); it marks
     only rows whose copied watermark is at or above `watermark.start`, so
     raising the start marks nothing below it. A `connectorSource` run without a
-    `watermark` is complete only when it declares
-    `paging: { style: 'none' }`, which says its one response is the whole set;
-    with no `paging`, or a paging style the pull does not follow yet, it marks
-    nothing by absence. A run that is refused or stops part-way, one whose
+    `watermark` is complete when it declares `paging` and read to its last page
+    (`paging: { style: 'none' }` says its one response is the whole set); with no
+    `paging` it marks nothing by absence. A run that is refused or stops part-way, one whose
     rows the import runner refused beyond a thousand, or one that read any
     record whose `upsertKey` value is blank (it names no row) marks nothing by
     absence (`deletes: unjudged, rows refused`). A row pulled before the
@@ -443,14 +462,28 @@ export const PlantSweepJob = defineJob({
 Every run form runs as it: a `body`'s `ctx.api`, a `pull`'s reads and writes, and
 the `executionContext` a `handler` is handed are all system access carrying that
 organization, so a tenant-scoped row the job writes is stamped with it. Whether the
-key is required is the same deployment-posture rule
+key is required depends on the deployment's tenancy posture and the job's run form.
+A `body` or `handler` job follows the rule
 [time-triggered flows](/docs/automation/flows) use, read when the job is scheduled:
 
-| Tenancy posture (with packaged scheduled work switched on) | `organization` | A job that declares none |
+| Tenancy posture (with packaged scheduled work switched on) | A `body` or `handler` job that declares none | A `pull` job that declares none |
 |:---|:---|:---|
-| `single` | not required | runs with none; the install's one organization is resolved beneath each write |
-| `group` | optional | is scheduled, and a tenant-scoped row it writes is **refused** — the boot names such jobs once, at `warn` |
-| `isolated` | **required** | is **not scheduled**, logged at `error` with the remedy |
+| `single` | runs with none; the install's one organization is resolved beneath each write | the same |
+| `group` | is scheduled, and a tenant-scoped row it writes is **refused** — the boot names such jobs once, at `warn` | the **boot is refused**, naming the job |
+| `isolated` | is **not scheduled**, logged at `error` with the remedy | the **boot is refused**, naming the job |
+
+A `pull` job is judged at two more places:
+
+- **Installing a package** (`os package install`, or from the marketplace) under
+  `group` or `isolated` answers `422 VALIDATION_ERROR` naming the job, and installs
+  nothing. This holds even while packaged scheduled work is switched off, so
+  switching it on later does not break the next boot.
+- **Restarting with a package an earlier version installed**: the server starts, the
+  job is not scheduled, and one `error` line names it.
+
+`os plugin install` does not judge it: a plugin that carries such a job installs, and
+the next boot is refused. Remove it with `os plugin uninstall <id>`, or install a
+version whose job declares its `organization`.
 
 No organization is ever chosen for a job that declares none. Work wanted in
 several organizations is one job per organization.

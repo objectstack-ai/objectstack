@@ -413,21 +413,26 @@ function matchOp(
  * driver's JSON-column class of that column ([#36862] the pair asks membership
  * on a single-value media column kept as JSON too); a caller that passes
  * neither, or a key it cannot name, is matched type-blind.
+ *
+ * `columns` is the row a `{ $field }` referent is read from: a referent names a
+ * COLUMN, while a key of `row` may be a member laid over the column it resolves
+ * to. A caller whose `row` carries columns alone passes none.
  */
 export function matchesWhere(
   row: Row,
   where: Record<string, unknown> | undefined,
   shapeOf?: (field: string) => ValueShapeFieldDef | undefined,
   storedClassOf?: (field: string) => JsonColumnFieldClass | undefined,
+  columns: Row = row,
 ): boolean {
   if (!where) return true;
   for (const [key, cond] of Object.entries(where)) {
     if (key === '$and') {
-      if (!(cond as Row[]).every((c) => matchesWhere(row, c as Row, shapeOf, storedClassOf))) return false;
+      if (!(cond as Row[]).every((c) => matchesWhere(row, c as Row, shapeOf, storedClassOf, columns))) return false;
     } else if (key === '$or') {
-      if (!(cond as Row[]).some((c) => matchesWhere(row, c as Row, shapeOf, storedClassOf))) return false;
+      if (!(cond as Row[]).some((c) => matchesWhere(row, c as Row, shapeOf, storedClassOf, columns))) return false;
     } else if (key === '$not') {
-      if (matchesWhere(row, cond as Row, shapeOf, storedClassOf)) return false;
+      if (matchesWhere(row, cond as Row, shapeOf, storedClassOf, columns)) return false;
     } else if (isEmptyFieldConstraint(cond)) {
       // [#19835] Zero entries would leave the loop below unrun and fall through
       // to a MATCH. Refused here too, so a direct caller of this matcher gets
@@ -442,7 +447,7 @@ export function matchesWhere(
         // text `[object Object]`. See `preview-field-reference.ts`.
         const byReference = fieldReferencePredicate(key, op, expected);
         if (byReference) {
-          if (!byReference(row[key], row[(expected as { $field: string }).$field], compare)) return false;
+          if (!byReference(row[key], columns[(expected as { $field: string }).$field], compare)) return false;
           continue;
         }
         if (!matchOp(row[key], op, expected, key, shape, stored)) return false;
@@ -1017,9 +1022,11 @@ export function lowerPreviewRowFilters(
     windows.push(window);
   }
   return {
-    matches: (r) =>
-      matchesWhere(previewStorageRow(whereRow(r), whereKindOf), where, whereShape, whereStoredClass)
-      && windows.every((window) => matchesWhere(previewStorageRow(r, kindOf), window)),
+    matches: (r) => {
+      const columns = previewStorageRow(r, kindOf);
+      return matchesWhere(previewStorageRow(whereRow(r), whereKindOf), where, whereShape, whereStoredClass, columns)
+        && windows.every((window) => matchesWhere(columns, window));
+    },
   };
 }
 

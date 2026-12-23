@@ -23,6 +23,10 @@
  *
  * Edit: name and description, written over the definition as stored, pinned
  * to the published version read when the dialog saves.
+ *
+ * Both publish the whole definition, so a hierarchy record depth the set
+ * already holds is refused where the deployment does not enforce it, whatever
+ * was edited: each says so in the reader's language (objectstack#42658).
  */
 
 import * as React from 'react';
@@ -42,7 +46,7 @@ import { clonePermissionSet } from '../../metadata-admin/permission-set-clone.js
 import { organizationCustomizationLanding } from '../../studio-design/packages-io.js';
 import { refusalSentence, isWriteConflict } from '../positions/positionWrites.js';
 import { ORGANIZATION_CUSTOMIZATION_PACKAGE_ID } from '../positions/positionsModel.js';
-import { usePermissionSetsCopy } from './permissionSetsCopy.js';
+import { refusedForHierarchyScope, usePermissionSetsCopy } from './permissionSetsCopy.js';
 import {
   generatedSetName,
   isValidSetName,
@@ -98,6 +102,7 @@ export function NewSetDialog({
       setError(c('write.failed', { reason: effectiveKey }));
       return;
     }
+    const startSet = start ? data.sets.find((s) => s.name === start) : undefined;
     setBusy(true);
     try {
       const landing = await organizationCustomizationLanding(data.packages?.get(ORGANIZATION_CUSTOMIZATION_PACKAGE_ID));
@@ -106,7 +111,6 @@ export function NewSetDialog({
         return;
       }
       const packageId = landing.packageId;
-      const startSet = start ? data.sets.find((s) => s.name === start) : undefined;
       if (startSet) {
         await clonePermissionSet(
           startSet.name,
@@ -136,7 +140,11 @@ export function NewSetDialog({
       await data.refresh();
       onCreated(effectiveKey);
     } catch (err) {
-      setError(c('write.failed', { reason: refusalSentence(err) }));
+      setError(
+        startSet && refusedForHierarchyScope(err)
+          ? c('new.scopeNotEnforced', { set: permissionSetLabelOf(startSet) })
+          : c('write.failed', { reason: refusalSentence(err) }),
+      );
     } finally {
       setBusy(false);
     }
@@ -273,6 +281,8 @@ export function EditSetDialog({
         if (isWriteConflict(outcome.error)) {
           await data.refresh();
           setError(c('save.conflict'));
+        } else if (refusedForHierarchyScope(outcome.error)) {
+          setError(c('edit.scopeNotEnforced', { set: permissionSetLabelOf(set) }));
         } else {
           setError(c('write.failed', { reason: refusalSentence(outcome.error) }));
         }

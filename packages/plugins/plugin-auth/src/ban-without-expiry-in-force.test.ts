@@ -216,7 +216,18 @@ async function bannedPersonDeployment() {
   passTime(PAST_EXPIRY_MS);
   expect(await keyDoor(), 'CONTROL: the key admits after the clock step').toBe('admitted');
 
-  return { manager, userId, ban, updateUser, keyDoor, row, signIn };
+  /** Stamp a platform cause on the person's row, as the platform's own ban writers record one. */
+  const stampCause = async (cause: string) => {
+    await engine.update('sys_user', { id: userId, ban_cause: cause }, SYS);
+    expect(await causeOf(), 'CONTROL: the cause is stored before the write under test').toBe(cause);
+  };
+  /** The stored `ban_cause`, `null` when it carries none. */
+  const causeOf = async () =>
+    ((await engine.findOne('sys_user', { where: { id: userId }, fields: ['id', 'ban_cause'] }, SYS)) as {
+      ban_cause?: unknown;
+    } | null)?.ban_cause ?? null;
+
+  return { manager, userId, ban, updateUser, keyDoor, row, signIn, stampCause, causeOf };
 }
 
 describe('a ban with no expiry is in force until it is lifted', () => {
@@ -305,5 +316,46 @@ describe('a ban the administrator\'s user update writes is in force for exactly 
     expect(await s.keyDoor()).toBe('refused:owner_banned');
     passTime(PAST_EXPIRY_MS);
     expect(await s.keyDoor()).toBe('admitted');
+  }, 60_000);
+});
+
+describe('a cause never outlives the ban it was written with, on every writer of the ban state', () => {
+  it('the administrator\'s user update that lifts the ban clears the cause', async () => {
+    const s = await bannedPersonDeployment();
+    await s.updateUser({ banned: true });
+    await s.stampCause('scim_deactivated');
+    await s.updateUser({ banned: false });
+    expect(await s.causeOf()).toBeNull();
+  }, 60_000);
+
+  it('the administrator\'s user update that writes a ban clears the cause an earlier ban recorded', async () => {
+    const s = await bannedPersonDeployment();
+    await s.stampCause('scim_deactivated');
+    await s.updateUser({ banned: true });
+    expect(await s.causeOf()).toBeNull();
+  }, 60_000);
+
+  it('the administrator\'s user update that writes only a reason clears the cause', async () => {
+    const s = await bannedPersonDeployment();
+    await s.updateUser({ banned: true });
+    await s.stampCause('scim_deactivated');
+    await s.updateUser({ banReason: 'Policy violation' });
+    expect(await s.causeOf()).toBeNull();
+  }, 60_000);
+
+  it('the vendor\'s lift of an expired ban at sign-in clears the cause', async () => {
+    const s = await bannedPersonDeployment();
+    await s.stampCause('scim_deactivated');
+    const admitted = await s.signIn(EMAIL);
+    expect(admitted.status, 'the expired ban is lifted as the session is admitted').toBe(200);
+    expect(await s.causeOf()).toBeNull();
+  }, 60_000);
+
+  it('CONTROL: an update that names no ban-state column keeps the cause', async () => {
+    const s = await bannedPersonDeployment();
+    await s.updateUser({ banned: true });
+    await s.stampCause('scim_deactivated');
+    await s.updateUser({ name: 'Renamed' });
+    expect(await s.causeOf()).toBe('scim_deactivated');
   }, 60_000);
 });

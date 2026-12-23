@@ -32,6 +32,7 @@ import {
     DeclaredWebhookSource,
     WEBHOOK_ACTIVATION_TYPE,
     bindDeclaredWebhookNameGuard,
+    declaredWebhookActivationPath,
     declaredWebhookRefId,
     wholeNameRefusal,
 } from './declared-webhooks.js';
@@ -1192,5 +1193,71 @@ describe('declared webhooks — a name the metadata service lists for the enviro
         const bare = await guard({ source: 'webhook', refId: declaredWebhookRefId(T) });
         expect(bare).toMatch(/names no package/);
         expect(bare).toContain(`package "${PKG}"`);
+    });
+});
+
+// A delivery never triggers another delivery, for a declared webhook as for a
+// stored one. Its log line names the declaration's own remedy: there is no row
+// to edit or delete.
+describe('declared webhooks — one on the delivery or webhook object is never sent a record change', () => {
+    const PKG = 'com.acme.alpha';
+    const logger = () => ({ warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() });
+    const recordEvent = (object: string) => ({ ...taskCreated(), object });
+
+    it.each([
+        ['sys_http_delivery', undefined],
+        ['sys_http_delivery', PKG],
+        ['sys_webhook', undefined],
+        ['sys_webhook', PKG],
+    ])('on %s, declared by %s: nothing is enqueued, and it is reported once with the declaration\'s remedy', async (object, packageId) => {
+        const log = logger();
+        const engine = newEngine({
+            declared: { webhook: [{ ...declaredWebhook({ name: 'watcher', object }), ...(packageId ? { _packageId: packageId } : {}) }, declaredWebhook()] },
+        });
+        const { enqueuer, realtime, calls } = await startEnqueuer(engine, log);
+        await realtime.publish(recordEvent(object));
+        await enqueuer.refresh();
+        await realtime.publish(recordEvent(object));
+        await realtime.publish(taskCreated());
+        await flush();
+
+        // CONTROL — the declaration beside it still delivers.
+        expect(calls.map((c) => c.refId)).toEqual([declaredWebhookRefId('task_changed')]);
+        expect(log.warn).toHaveBeenCalledTimes(1);
+        const [message, meta] = log.warn.mock.calls[0];
+        expect(meta).toEqual({ id: declaredWebhookRefId('watcher', packageId), webhook: 'watcher', object });
+        expect(message).toContain('Change `object` in its declaration');
+        expect(message).toContain(`POST ${declaredWebhookActivationPath('watcher', packageId)} with { "enabled": false }`);
+        expect(message).not.toContain('delete it');
+        await enqueuer.stop();
+    });
+
+    it('a declared webhook with no object still receives every other object, and is told once at info', async () => {
+        const log = logger();
+        const engine = newEngine({ declared: { webhook: [declaredWebhook({ object: undefined })] } });
+        const { enqueuer, realtime, calls } = await startEnqueuer(engine, log);
+        await realtime.publish(recordEvent('sys_http_delivery'));
+        await realtime.publish(recordEvent('sys_webhook'));
+        await realtime.publish(taskCreated());
+        await flush();
+        expect(calls.map((c) => (c.payload as any).object)).toEqual(['showcase_task']);
+        expect(log.info.mock.calls.filter(([m]) => String(m).includes('is on any object'))).toHaveLength(1);
+        expect(log.warn).not.toHaveBeenCalled();
+        await enqueuer.stop();
+    });
+
+    it('a declaration moved to another object delivers, and is reported again if it is moved back', async () => {
+        const log = logger();
+        const engine = newEngine({ declared: { webhook: [declaredWebhook({ object: 'sys_http_delivery' })] } });
+        const { enqueuer, realtime, calls } = await startEnqueuer(engine, log);
+        engine.declared.webhook[0].object = 'showcase_task';
+        await enqueuer.refresh();
+        await realtime.publish(taskCreated());
+        await flush();
+        expect(calls).toHaveLength(1);
+        engine.declared.webhook[0].object = 'sys_http_delivery';
+        await enqueuer.refresh();
+        expect(log.warn).toHaveBeenCalledTimes(2);
+        await enqueuer.stop();
     });
 });

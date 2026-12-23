@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { resolveInjectedColumnProvenance } from '@objectstack/spec/data';
+import { externalColumnMapTargets, resolveInjectedColumnProvenance } from '@objectstack/spec/data';
 import { isFederatedObject } from '@objectstack/core';
 
 /**
@@ -62,11 +62,34 @@ export { isFederatedObject };
  * - `ObjectQL.planCascadeAtomicity` does not count such a column as making the
  *   federated object a participant, so its participant test stays the scan's;
  * - `LifecycleService`'s reap and archive passes do not partition a federated
- *   object's rows per tenant on an `organization_id` that is such a column.
+ *   object's rows per tenant on an `organization_id` that is such a column;
+ * - the audit stamps do not write such a column, unless a `columnMap` entry
+ *   names a remote column for it ({@link isStampableColumn}).
  */
 export function isFederatedUnprovisionedInjectedColumn(schema: unknown, fieldName: string): boolean {
   return (
     isFederatedObject(schema) &&
     resolveInjectedColumnProvenance(schema, fieldName) === 'injected-unprovisioned'
   );
+}
+
+/**
+ * [#42787] May the engine STAMP `fieldName` onto a row it writes to `schema`?
+ *
+ * The write-side question of the same family, asked by the audit stamps
+ * (`ObjectQLPlugin.registerAuditHooks`). `false` exactly when nothing declared
+ * says the remote table has the column: the registry injected it into a
+ * federated object ({@link isFederatedUnprovisionedInjectedColumn}) and no
+ * `external.columnMap` entry names a remote column for it. A stamp there is a
+ * column the remote refuses the whole INSERT or UPDATE for.
+ *
+ * The `columnMap` arm is why this is not the read predicate above: a map entry
+ * onto `updated_at` leaves the field's definition the platform's own, and the
+ * driver writes the column it names. It is the arm `isOwnerAnchorUnprovable`
+ * (`@objectstack/spec/data`) carries for `owner_id`.
+ *
+ * Always `true` for an object whose storage the platform provisions.
+ */
+export function isStampableColumn(schema: unknown, fieldName: string): boolean {
+  return !isFederatedUnprovisionedInjectedColumn(schema, fieldName) || externalColumnMapTargets(schema, fieldName);
 }

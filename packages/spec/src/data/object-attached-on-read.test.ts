@@ -36,8 +36,8 @@ function refusals(input: unknown): Array<{ code: string; path: PropertyKey[] }> 
 }
 
 describe('ObjectSchema.attachedOnRead — the declaration', () => {
-  it('accepts a block of leaves typed with the four value types, and keeps it as authored', () => {
-    const declared = { viewer: VIEWER, decision_progress: { behavior: 'text', got: 'number', need: 'number', due_on: 'date' } };
+  it('accepts a block of leaves typed with the five value types, and keeps it as authored', () => {
+    const declared = { viewer: VIEWER, decision_progress: { behavior: 'text', got: 'number', need: 'number', due_on: 'date', waiting_on: 'tags' } };
     const parsed = ObjectSchema.safeParse(request(declared));
     expect(parsed.success, parsed.success ? '' : JSON.stringify(parsed.error.issues)).toBe(true);
     if (!parsed.success) return;
@@ -62,11 +62,16 @@ describe('ObjectSchema.attachedOnRead — the declaration', () => {
 });
 
 describe('ObjectSchema.attachedOnRead — malformed declarations are refused at parse', () => {
-  it('refuses a leaf typed outside the four value types', () => {
+  it('refuses a leaf typed outside the five value types', () => {
     expect(refusals(request({ viewer: { can_act: 'json' } }))).toEqual([
       { code: 'invalid_value', path: ['attachedOnRead', 'viewer', 'can_act'] },
     ]);
     expect(refusals(request({ viewer: { can_act: 'lookup' } }))).toEqual([
+      { code: 'invalid_value', path: ['attachedOnRead', 'viewer', 'can_act'] },
+    ]);
+    // `tags` is the one list type: the other multi-valued field types carry
+    // options or files, which nothing attached on read has.
+    expect(refusals(request({ viewer: { can_act: 'multiselect' } }))).toEqual([
       { code: 'invalid_value', path: ['attachedOnRead', 'viewer', 'can_act'] },
     ]);
   });

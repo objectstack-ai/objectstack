@@ -30,7 +30,7 @@ describe('installPreviewOf (objectstack#30325)', () => {
       ],
     })).toEqual({ objects: 3, permissionSets: 2, sampleRecords: 7, sampleRecordsAtMost: false, sampleRecordsByLanguage: false, suggestedGrants: ['crm_user'], objectExtensions: [],
       definedObjects: ['crm_account', 'crm_contact', 'crm_lead'],
-      suggestedGrantLabels: { crm_user: 'CRM User' },
+      suggestedGrantLabels: { crm_user: 'CRM User' }, suggestedGrantTranslations: {},
       sampleDatasets: [
         { object: 'crm_account', records: 4, fallback: false, envScoped: false },
         { object: 'crm_contact', records: 3, fallback: false, envScoped: false },
@@ -43,7 +43,7 @@ describe('installPreviewOf (objectstack#30325)', () => {
       permissions: { network: { hosts: ['x.test'] } },
       objects: { tool_item: { label: 'Item' }, tool_tag: { label: 'Tag' } },
     })).toEqual({ objects: 2, permissionSets: 0, sampleRecords: 0, sampleRecordsAtMost: false, sampleRecordsByLanguage: false, suggestedGrants: [], objectExtensions: [],
-      definedObjects: ['tool_item', 'tool_tag'], suggestedGrantLabels: {}, sampleDatasets: [] });
+      definedObjects: ['tool_item', 'tool_tag'], suggestedGrantLabels: {}, suggestedGrantTranslations: {}, sampleDatasets: [] });
   });
 
   it('a multi-package artifact: objects and sets of every package body', () => {
@@ -54,7 +54,7 @@ describe('installPreviewOf (objectstack#30325)', () => {
         { manifest: { id: 'app.acme.suite.extra', type: 'module', objects: [{ name: 'b_one' }, { name: 'b_two' }] } },
       ],
     })).toEqual({ objects: 3, permissionSets: 1, sampleRecords: 0, sampleRecordsAtMost: false, sampleRecordsByLanguage: false, suggestedGrants: ['suite_user'], objectExtensions: [],
-      definedObjects: ['a_one', 'b_one', 'b_two'], suggestedGrantLabels: {}, sampleDatasets: [] });
+      definedObjects: ['a_one', 'b_one', 'b_two'], suggestedGrantLabels: {}, suggestedGrantTranslations: {}, sampleDatasets: [] });
   });
 
   it('a dataset scoped by environment makes the count an upper bound', () => {

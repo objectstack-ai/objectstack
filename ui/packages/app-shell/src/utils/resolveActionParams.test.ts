@@ -628,20 +628,20 @@ describe('resolveActionParams — a param\'s own `lookupFilters` read the row (A
       ],
       row,
     });
-  const refusedFilter = { field: 'id', operator: 'ne' as const, value: { $record: 'viewer.reassign_refused_user_id' } };
+  const refusedFilter = { field: 'id', operator: 'notIn' as const, value: { $record: 'viewer.reassign_refused_user_ids' } };
   const reassign = { name: 'to', field: 'submitter_id', lookupFilters: [refusedFilter] };
 
-  it('resolves the served refused id and adds it after the borrowed field\'s entries', () => {
+  it('resolves the served refused list and adds it after the borrowed field\'s entries', () => {
     const [out] = resolveActionParams(
       [reassign],
-      pickerCtx({ id: 'r1', viewer: { reassign_refused_user_id: 'u_sub' } }),
+      pickerCtx({ id: 'r1', viewer: { reassign_refused_user_ids: ['u_sub', 'u_app'] } }),
     );
     // The field's own `{ $record }` entry names a record being edited, which the
     // dialog does not hold: it is kept unresolved, for the unstamped picker to leave out.
     expect(out.lookupFilters).toEqual([
       fieldFilter,
       recordFilter,
-      { field: 'id', operator: 'ne', value: 'u_sub' },
+      { field: 'id', operator: 'notIn', value: ['u_sub', 'u_app'] },
     ]);
     // ...and the picker receives exactly that list.
     expect(paramToField(out).lookupFilters).toEqual(out.lookupFilters);
@@ -650,7 +650,7 @@ describe('resolveActionParams — a param\'s own `lookupFilters` read the row (A
   it('leaves the entry out when the server refuses no one (submitter listed)', () => {
     const [out] = resolveActionParams(
       [reassign],
-      pickerCtx({ id: 'r1', viewer: { reassign_refused_user_id: null } }),
+      pickerCtx({ id: 'r1', viewer: { reassign_refused_user_ids: [] } }),
     );
     expect(out.lookupFilters).toEqual([fieldFilter, recordFilter]);
   });
@@ -675,13 +675,13 @@ describe('resolveActionParams — a param\'s own `lookupFilters` read the row (A
   it('resolves on an inline reference param too', () => {
     const [out] = resolveActionParams(
       [{ name: 'to', type: 'user', reference: 'sys_user', lookupFilters: [refusedFilter] }],
-      pickerCtx({ viewer: { reassign_refused_user_id: 'u_root' } }),
+      pickerCtx({ viewer: { reassign_refused_user_ids: ['u_root'] } }),
     );
-    expect(out.lookupFilters).toEqual([{ field: 'id', operator: 'ne', value: 'u_root' }]);
+    expect(out.lookupFilters).toEqual([{ field: 'id', operator: 'notIn', value: ['u_root'] }]);
   });
 
   it('CONTROL: a param with no entries of its own hands on the field\'s list itself', () => {
-    const ctxWithRow = pickerCtx({ viewer: { reassign_refused_user_id: 'u_sub' } });
+    const ctxWithRow = pickerCtx({ viewer: { reassign_refused_user_ids: ['u_sub'] } });
     const [out] = resolveActionParams([{ name: 'to', field: 'plain_user' }], ctxWithRow);
     const fieldList = ctxWithRow.objects[0].fields!.plain_user.lookupFilters;
     expect(out.lookupFilters).toBe(fieldList);
@@ -690,7 +690,7 @@ describe('resolveActionParams — a param\'s own `lookupFilters` read the row (A
   it('is authorable — no resolved-only dev warning names it', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
-      resolveActionParams([reassign], pickerCtx({ viewer: { reassign_refused_user_id: 'u_sub' } }));
+      resolveActionParams([reassign], pickerCtx({ viewer: { reassign_refused_user_ids: ['u_sub'] } }));
       expect(warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('`lookupFilters`'))).toEqual([]);
     } finally {
       warn.mockRestore();

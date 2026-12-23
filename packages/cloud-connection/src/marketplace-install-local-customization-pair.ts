@@ -195,6 +195,80 @@ export interface PairInstallSubject {
 
 const PAIR_SUBJECT: PairInstallSubject = { noun: 'a paired customization package', holder: 'the pair' };
 
+/** The metadata type a body key's items are written as, or `undefined` for a key with no item form. */
+function pairItemTypeOfKey(key: string): string | undefined {
+    return key === ASSEMBLED_VIEW_ITEMS_KEY
+        ? 'view'
+        : key === PAIR_OBJECT_EXTENSIONS_KEY
+            ? PAIR_OBJECT_EXTENSION_TYPE
+            : key === PAIR_PICKLIST_EXTENSIONS_KEY
+                ? PAIR_PICKLIST_EXTENSION_TYPE
+                : (pluralToSingular(key) !== key ? pluralToSingular(key) : undefined);
+}
+
+/**
+ * One body key carrying access adjustments of an installed app that an
+ * install does not take as they are (ADR-0168 D3): what
+ * {@link pairCarriedAccessAdjustments} answers.
+ */
+export interface PairCarriedAccessAdjustment {
+    /** The body key that carries them (`permissionExtensions`, `positionExtensions`, `objectExtensions`). */
+    readonly key: string;
+    /** What they adjust: the app's permission sets, its positions, or its objects' default visibility (`sharingModel`). */
+    readonly kind: 'permission_set' | 'position' | 'default_visibility';
+    /** Each adjusted set, position or object, in body order; `undefined` where an entry names none. */
+    readonly names: ReadonlyArray<string | undefined>;
+    /**
+     * `always`: every install refuses the key (ADR-0168 D3.3 / D3.2: such an
+     * adjustment is made only in Setup). `unless_held`: an install refuses
+     * each row unless the target environment's pair already holds the same
+     * value (ADR-0168 D3.1, `installArrangementRefusals`).
+     */
+    readonly refusal: 'always' | 'unless_held';
+}
+
+/** The `extend` an adjustment row names, as the planner's sentences name it. */
+const adjustedNameOf = (item: unknown): string | undefined =>
+    (isPlainRecord(item) && typeof item.extend === 'string' ? item.extend : undefined);
+
+/**
+ * The access adjustments a package body carries that an install does not
+ * take as they are, one entry per key, in body order. Pure; empty when the
+ * body carries none:
+ *
+ *  - a non-empty `permissionExtensions` or `positionExtensions`, always
+ *    refused ({@link planCustomizationPairInstall} reads this answer for its
+ *    two refusals, so the door and every reader of this answer agree);
+ *  - the `objectExtensions` rows carrying a `sharingModel` (a `null` is
+ *    none), each refused unless the target environment's pair already holds
+ *    the same value for that object.
+ *
+ * `os package export` asks it of each package it writes, so a package an
+ * install refuses as it is is never presented as installable.
+ */
+export function pairCarriedAccessAdjustments(body: Record<string, unknown>): PairCarriedAccessAdjustment[] {
+    const out: PairCarriedAccessAdjustment[] = [];
+    for (const [key, value] of Object.entries(body)) {
+        if (!Array.isArray(value) || value.length === 0) continue;
+        const type = pairItemTypeOfKey(key);
+        if (type === PAIR_PERMISSION_EXTENSION_TYPE || type === PAIR_POSITION_EXTENSION_TYPE) {
+            out.push({
+                key,
+                kind: type === PAIR_PERMISSION_EXTENSION_TYPE ? 'permission_set' : 'position',
+                names: value.map(adjustedNameOf),
+                refusal: 'always',
+            });
+        } else if (type === PAIR_OBJECT_EXTENSION_TYPE) {
+            const rows = value.filter((row: unknown) => isPlainRecord(row) && row.sharingModel !== undefined && row.sharingModel !== null);
+            if (rows.length > 0) out.push({ key, kind: 'default_visibility', names: rows.map(adjustedNameOf), refusal: 'unless_held' });
+        }
+    }
+    return out;
+}
+
+/** A name in a refusal sentence: quoted, or `?` where the entry names none. */
+const quotedAdjustedName = (name: string | undefined): string => (name === undefined ? '?' : `'${name}'`);
+
 /**
  * The items one flat pair body carries, in write order (the registry's
  * `loadOrder`, so an object and its extensions are written before a view that
@@ -207,14 +281,13 @@ export function planCustomizationPairInstall(
     const problems: string[] = [];
     const ranked: Array<PairInstallItem & { rank: readonly [number, number, number] }> = [];
     let carriesSeedData = false;
+    // The two adjustment keys every install refuses, read off the one answer
+    // `os package export` also reads ({@link pairCarriedAccessAdjustments}).
+    const refusedAdjustments = new Map(pairCarriedAccessAdjustments(body)
+        .filter((adjustment) => adjustment.refusal === 'always')
+        .map((adjustment) => [adjustment.key, adjustment] as const));
     Object.entries(body).forEach(([key, value], keyIndex) => {
-        const type = key === ASSEMBLED_VIEW_ITEMS_KEY
-            ? 'view'
-            : key === PAIR_OBJECT_EXTENSIONS_KEY
-                ? PAIR_OBJECT_EXTENSION_TYPE
-                : key === PAIR_PICKLIST_EXTENSIONS_KEY
-                    ? PAIR_PICKLIST_EXTENSION_TYPE
-                    : (pluralToSingular(key) !== key ? pluralToSingular(key) : undefined);
+        const type = pairItemTypeOfKey(key);
         if (type === undefined) {
             if (!unmanagedInstallValueCarries(value)) return;
             const disposition = Object.prototype.hasOwnProperty.call(UNMANAGED_INSTALL_KEY_DISPOSITIONS, key)
@@ -237,8 +310,9 @@ export function planCustomizationPairInstall(
         // through the save door, which refuses any change of one: so a body
         // carrying any is refused whole, naming the sets, before anything is
         // written. Moving adjustments between environments is not offered here.
-        if (type === PAIR_PERMISSION_EXTENSION_TYPE && value.length > 0) {
-            const sets = value.map((item: unknown) => (isPlainRecord(item) && typeof item.extend === 'string' ? `'${item.extend}'` : '?'));
+        const adjusted = refusedAdjustments.get(key);
+        if (adjusted?.kind === 'permission_set') {
+            const sets = adjusted.names.map(quotedAdjustedName);
             problems.push(`\`${key}\` carries adjustments of the app's permission sets (${sets.join(', ')}), and an app's `
                 + 'permission set is adjusted only in Setup → Permission sets, which refuses what the set\'s audience may not '
                 + 'hold, asks to confirm a widening and records the change: install the package without '
@@ -247,8 +321,8 @@ export function planCustomizationPairInstall(
         }
         // [ADR-0168 D3.2] …and so is an adjustment of an app's position, the
         // same way, naming the positions.
-        if (type === PAIR_POSITION_EXTENSION_TYPE && value.length > 0) {
-            const positions = value.map((item: unknown) => (isPlainRecord(item) && typeof item.extend === 'string' ? `'${item.extend}'` : '?'));
+        if (adjusted?.kind === 'position') {
+            const positions = adjusted.names.map(quotedAdjustedName);
             problems.push(`\`${key}\` carries adjustments of the app's positions (${positions.join(', ')}), and an app's `
                 + 'position is adjusted only in Setup → Positions, which shows who gains or loses access before the change is '
                 + `saved and records the change: install the package without \`${key}\`, then make the same adjustments there`);

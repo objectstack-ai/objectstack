@@ -29,9 +29,16 @@
  * depth is still asked at `own`: that depth is not read for this question (an
  * under-grant by design, the composition as it stood).
  *
- * On a row admitted this way the holder writes as that member does: the
- * transfer the bit implies does not move the row's owner or queue there, an
+ * On a row a share or the queue admits the holder writes as that member does:
+ * the transfer the bit implies does not move the row's owner or queue there, an
  * explicit `allowTransfer` does.
+ *
+ * On a row the holder OWNS ([#40217], ruling of record 7879726543) the implied
+ * transfer does: the holder may hand it to someone else whoever created it.
+ * The owner term admits such a row, as before
+ * (`modify-all-owner-delete-term.ts`); this answer only takes the defaulted
+ * post-image check off it, which refused the hand-over because the new owner
+ * is no longer the holder. A declared `check` still bounds the write.
  *
  * The key is operation-private (`__`, `@objectstack/core`
  * `operation-private-keys.ts`) and can only NARROW: a context that carries it

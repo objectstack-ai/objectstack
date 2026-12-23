@@ -241,6 +241,11 @@ describe('auth route ledger hygiene', () => {
       // catch-all), and the `live.has(route)` loop below holds it to the same
       // proof — `@better-auth/sso` serves no delete-impact read.
       'GET /api/v1/auth/admin/sso/delete-impact',
+      // [#42821] The groups-claim edit dialog's preflight, on this pin's own
+      // terms: a `rawApp.get` on the `${basePath}/admin/sso/groups-claim`
+      // template, ahead of the catch-all; `@better-auth/sso` serves no
+      // groups-claim read.
+      'GET /api/v1/auth/admin/sso/groups-claim',
       'GET /api/v1/auth/authorized-clients',
       'GET /api/v1/auth/bootstrap-status',
       // On this pin's own terms: `auth-plugin.ts` mounts it itself (a

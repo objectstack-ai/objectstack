@@ -459,3 +459,33 @@ describe('MetadataTypeActions — every path into onOpenChange(false) has alread
     expect(collapsed).toContain('onOpenChange={(open)=>{if(!open)handleCancel();}}');
   });
 });
+
+describe('MetadataTypeActions — a danger type action\'s param dialog submit is destructive', () => {
+  // The third param-collection caller: the trigger is already red for
+  // `variant: 'danger'` (`VARIANT_MAP.danger`), so the dialog it opens must be too.
+  it('hands the dialog `destructive` for `variant: \'danger\'`', async () => {
+    render(
+      <MetadataTypeActions
+        location="record_page"
+        recordId="ds1"
+        entry={{ actions: [{ ...ACTION, variant: 'danger' }] as never }}
+      />,
+    );
+    await openDialog();
+    expect(dialogStates.at(-1)?.open).toBe(true);
+    expect(dialogStates.at(-1)?.destructive).toBe(true);
+  });
+
+  it('hands the dialog no `destructive` for any other variant', async () => {
+    render(
+      <MetadataTypeActions
+        location="record_page"
+        recordId="ds1"
+        entry={{ actions: [{ ...ACTION, variant: 'primary' }] as never }}
+      />,
+    );
+    await openDialog();
+    expect(dialogStates.at(-1)?.open).toBe(true);
+    expect(dialogStates.at(-1)?.destructive).toBeUndefined();
+  });
+});

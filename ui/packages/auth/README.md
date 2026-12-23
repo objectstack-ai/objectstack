@@ -105,7 +105,7 @@ const {
 | `isPreviewMode` | `boolean` | Whether the app is running in preview mode |
 | `previewMode` | `PreviewModeOptions \| null` | Preview mode configuration (only set when `isPreviewMode` is true) |
 | `signIn` | `(email, password) => Promise` | Sign in with credentials |
-| `signOut` | `() => Promise` | Sign out the current user and clear their browser storage (see [Browser storage at sign-out](#browser-storage-at-sign-out)) |
+| `signOut` | `(options?: { returnTo?: string }) => Promise` | Sign out the current user and clear their browser storage (see [Browser storage at sign-out](#browser-storage-at-sign-out)). `returnTo`: see [Coming back after sign-out](#coming-back-after-sign-out) |
 | `signUp` | `(name, email, password) => Promise` | Register a new user |
 
 ### AuthGuard
@@ -241,6 +241,30 @@ still clears all of it: their lists open at each view's defaults. A session
 read the server does not answer (a network failure, or an error status other
 than 401) is not a sign-out and clears nothing. Server-side user preferences
 are not changed.
+
+### Coming back after sign-out
+
+When the server answers a sign-out with the identity provider's logout address,
+the browser leaves the app and comes back as a full page load. `returnTo` names
+the page the person who signs in next goes on to:
+
+```tsx
+import { useAuth } from '@object-ui/auth';
+
+declare const invitationId: string;
+
+const { signOut } = useAuth();
+await signOut({ returnTo: `/accept-invitation/${invitationId}` });
+```
+
+It is an in-app path as the router spells it, without the SPA basename; an
+absolute or protocol-relative URL, a backslash or a control character is
+dropped. It is never sent to the provider, which redirects only to an address
+registered with it: the tab keeps it for at most ten minutes, and the page the
+browser comes back to reads it once, as `useAuth().signOutReturnTo`, and calls
+`clearSignOutReturnTo()`. The Console's sign-in page opens with it as
+`?redirect=`, and the Console's root goes straight to it after a sign-in. A
+sign-out that stays in the page does not use it: route from there yourself.
 
 ### getSessionOwnerChangeCount / subscribeSessionOwnerChange
 

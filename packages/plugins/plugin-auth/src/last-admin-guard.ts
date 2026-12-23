@@ -2089,15 +2089,19 @@ export function registerLastAdminGuard(
       `[LastAdminGuard] refused a ${words.noun} that would leave this system with no unbanned ${who} ` +
         `from ${when} (would otherwise stand: ${wouldStand.join(', ')})`,
     );
+    // A set given to an existing user directly must state its end date
+    // (plugin-security's `grant-exception-terms.ts`), so the user who stands
+    // with none is one created with the set.
+    const createHolder =
+      `Create another user with the '${ADMIN_FULL_ACCESS}' permission set (a set given in Create User has no end date)`;
     const remedy =
       words.table === METADATA_ACTIVATION
         ? `Declare a platform owner in 'OS_PLATFORM_OWNER_EMAIL' (a verified address) first, then retry.`
         : platform
-          ? `Grant another user the '${ADMIN_FULL_ACCESS}' permission set with no end date, or declare a ` +
-            `platform owner in 'OS_PLATFORM_OWNER_EMAIL' (a verified address), first, then retry. A write ` +
-            'that sets an end date can also leave it empty or set a later one.'
-          : `Grant another user the '${ADMIN_FULL_ACCESS}' permission set with no end date, or an ` +
-            `organization '${MEMBERSHIP_ROLE_OWNER}'/'${MEMBERSHIP_ROLE_ADMIN}' membership, first, then retry.`;
+          ? `${createHolder}, or declare a platform owner in 'OS_PLATFORM_OWNER_EMAIL' ` +
+            '(a verified address), first, then retry. A write that sets an end date can also set a later one.'
+          : `${createHolder}, or give another user an organization ` +
+            `'${MEMBERSHIP_ROLE_OWNER}'/'${MEMBERSHIP_ROLE_ADMIN}' membership, first, then retry.`;
     throw refuse(
       `Refusing this ${words.noun}: from ${when} this system would have no ${who} left who is not ` +
         `already banned. That is when the validity window of an '${ADMIN_FULL_ACCESS}' grant ends or ` +

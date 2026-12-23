@@ -544,8 +544,8 @@ export const ActionParamSchema = lazySchema(() => strictObject(
    *   row as the server SERVED it, so a path may also name `<block>.<leaf>`
    *   of the object's `attachedOnRead` block (maintainer ruling 7722908200,
    *   「D 服务端给出「不能转给谁」」: the approval request serves who may not
-   *   take its reassignment, `viewer.reassign_refused_user_id`, and the
-   *   Reassign picker filters `id ne` that value). A dispatch with no single
+   *   take its reassignment, `viewer.reassign_refused_user_ids`, and the
+   *   Reassign picker filters `id notIn` that list). A dispatch with no single
    *   record — a bulk action over selected rows, an action with no record —
    *   leaves every `{ $record }` entry out, and so does an empty value (the
    *   field's empty-value rule: an empty referenced value leaves the entry
@@ -566,7 +566,8 @@ export const ActionParamSchema = lazySchema(() => strictObject(
     + '({ field, operator, value, orEmpty }). On a field-backed param they apply in addition to the field\'s own. '
     + 'A { $record: "path" } value reads the row the action\'s dialog was opened on (a record header or a list row), '
     + 'as the server served it, so the path may also name `<block>.<leaf>` of the object\'s attachedOnRead block; '
-    + 'with no single row (a bulk action), or an empty value, the entry is left out. A lookup hop ("account.region") '
+    + 'with no single row (a bulk action), or an empty value, the entry is left out. A path that names a list pairs '
+    + 'with notIn, which sends the whole list. A lookup hop ("account.region") '
     + 'resolves only when the served row already holds the related record expanded: the dialog fetches no hop row. '
     + 'Lint refuses a path the row does not have, a `field` the picked object lacks, and filters on a borrowed field '
     + 'that is not a reference (`object-field-ref-unknown`). Narrows the picker only: the '

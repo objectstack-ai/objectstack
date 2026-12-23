@@ -24,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // (`scripts/check-test-source-alias.mjs`, "The source reach").
 import '@objectstack/lint';
 import { assertEngineDeleteDispatch, assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
+import { ALL_CONVERSIONS, storedBatchConversionIds } from '@objectstack/spec';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 
 const LINES = { key: 'lines', label: 'Lines', relatedList: 'bp_order_line' };
@@ -164,6 +165,62 @@ describe('loadMetaFromDb — stored object rows hydrate as one batch (#41414)', 
         await new ObjectStackProtocolImplementation(engine).loadMetaFromDb();
         expect(registered.get('bp_order')?.fieldGroups).toEqual(plain.fieldGroups);
         expect(registered.get('bp_order_line')?.fields?.order).not.toHaveProperty('inlineColumns');
+    });
+});
+
+describe('loadMetaFromDb — each stored object row runs the chain once (#42314 item 2)', () => {
+    /** An untouched row in a pre-protocol shape: the `Z`-suffixed `time` default the probe entry converts. */
+    const SHIFT = { name: 'bp_shift', label: 'Shift', fields: { opens: { type: 'time', label: 'Opens', defaultValue: '12:00Z' } } };
+    const PROBE = 'time-default-utc-suffix-dropped';
+
+    let warn: { mock: { calls: unknown[][] } };
+    /** Runs of the probe entry (an entry of the chain outside the batch) over each object name. */
+    let runs: Map<string, number>;
+    beforeEach(() => {
+        warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        runs = new Map();
+        const probe = ALL_CONVERSIONS.find((c) => c.id === PROBE);
+        if (!probe || storedBatchConversionIds().includes(PROBE)) throw new Error(`probe entry ${PROBE} is not a one-row chain entry`);
+        const real = probe.apply.bind(probe);
+        vi.spyOn(probe, 'apply').mockImplementation(((stack: Record<string, unknown>, ...rest: unknown[]) => {
+            const objects = Array.isArray(stack.objects) ? stack.objects as Array<{ name?: unknown }> : [];
+            for (const o of objects) runs.set(String(o?.name), (runs.get(String(o?.name)) ?? 0) + 1);
+            return (real as (...a: unknown[]) => unknown)(stack, ...rest);
+        }) as typeof probe.apply);
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    const linesOf = (name: string) => warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes(`stored object/${name} `));
+
+    it('each row of the batch converts once, the moved pair and an untouched row alike; the untouched row warns as a one-row read does', async () => {
+        const { engine, registered } = makeEngine([
+            { name: 'bp_order_line', body: CHILD_BODY, packageId: null },
+            { name: 'bp_order', body: parentBody([LINES]), packageId: null },
+            { name: 'bp_shift', body: SHIFT, packageId: null },
+        ]);
+        const result = await new ObjectStackProtocolImplementation(engine).loadMetaFromDb();
+        expect(result.errors).toBe(0);
+        expect(Object.fromEntries(runs)).toEqual({ bp_order_line: 1, bp_order: 1, bp_shift: 1 });
+        expect(registered.get('bp_shift')?.fields?.opens?.defaultValue).toBe('12:00');
+        expect(registered.get('bp_order')?.fieldGroups?.[0]).toMatchObject({ ...LINES, ...MOVED });
+        const atBoot = linesOf('bp_shift');
+        // The reference: the protocol's own one-row read of the row, on a fresh instance.
+        warn.mock.calls.length = 0;
+        (new ObjectStackProtocolImplementation(makeEngine([]).engine) as any).convertStoredItem('object', SHIFT);
+        expect(atBoot).toEqual(linesOf('bp_shift'));
+        expect(atBoot).toHaveLength(1);
+        expect(atBoot[0]).toContain('re-save it');
+    });
+
+    it('the other way: a later one-row read of the row runs the chain itself, and warns nothing the boot warned (one warn-once set)', async () => {
+        const { engine } = makeEngine([{ name: 'bp_shift', body: SHIFT, packageId: null }]);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        await protocol.loadMetaFromDb();
+        expect(linesOf('bp_shift')).toHaveLength(1);
+        const read = (protocol as any).convertStoredItem('object', JSON.parse(JSON.stringify(SHIFT)));
+        expect(read.fields.opens.defaultValue).toBe('12:00');
+        expect(runs.get('bp_shift')).toBe(2);
+        expect(linesOf('bp_shift')).toHaveLength(1);
     });
 });
 

@@ -20,7 +20,8 @@
  * criteria, recipient, access level (normalised) and whether it is active
  * ({@link declaredRuleVersion}). It is recorded in `sys_sharing_rule_backfill`,
  * one row per rule, keyed by the rule's name. A boot whose declaration hashes
- * to the recorded version runs nothing for that rule.
+ * to the recorded version reads none of the records that rule matches; it only
+ * checks the rule's recipients (below).
  *
  * A boot whose declaration does not ({@link prepareDeclaredRuleBackfill},
  * before listening):
@@ -41,8 +42,16 @@
  * the orphaned-grant sweep revokes that rule's grants: a later release that
  * declares it again runs its pass.
  *
- * There is no every-boot reconcile of declared rules. Records written while
- * the server runs are reconciled by the write hooks, and an organization
+ * ## Recipients, every boot
+ *
+ * Who a rule reaches is not part of its version. For a rule whose version is
+ * recorded, every boot withdraws, before listening, the grants held by
+ * recipients the rule does not reach now. It creates no grant, and its cost
+ * grows with the rule's holders, not with its records
+ * (`declared-rule-recipient-check.ts`).
+ *
+ * There is no every-boot reconcile of a declared rule's records. Records written
+ * while the server runs are reconciled by the write hooks, and an organization
  * created after boot is served by the same hooks (`addDeclaredRuleScope`). A
  * declared rule switched off or on through the activation ledger is reconciled
  * by the activation hook, in the request that flips it. A stored
@@ -116,6 +125,10 @@ export interface DeclaredRuleBackfillRules {
     name: string,
     options: { half?: DeclaredRuleReconcileHalf; organization?: string; shouldStop?: () => boolean },
   ): Promise<DeclaredRulePassResult | null>;
+  withdrawDeclaredRuleGrantsFromRetiredRecipients(
+    name: string,
+    options?: { shouldStop?: () => boolean },
+  ): Promise<number>;
 }
 
 export interface DeclaredRuleBackfillLogger {
@@ -126,7 +139,7 @@ export interface DeclaredRuleBackfillLogger {
 export interface DeclaredRuleBackfillReport {
   /** Rules reconciled, their version recorded. */
   completed: string[];
-  /** Rules whose recorded version matched: nothing ran. */
+  /** Rules whose recorded version matched: only their recipients were checked. */
   current: string[];
   /** Rules served in no organization this boot (none yet, unknown, or switched off): nothing ran, nothing recorded. */
   unserved: string[];
@@ -135,7 +148,9 @@ export interface DeclaredRuleBackfillReport {
   grantsCreated: number;
   grantsUpdated: number;
   grantsRevoked: number;
-  /** The revoke half, before the server listened. */
+  /** Recipients of `current` rules that lost a rule's grants because it no longer reaches them. */
+  recipientsRetired: number;
+  /** The revoke half and the recipient check, before the server listened. */
   preListenMs: number;
   /** The grant half, after it listened. */
   ms: number;
@@ -169,10 +184,11 @@ async function deleteMarker(engine: DeclaredRuleBackfillEngine, id: string): Pro
 }
 
 /**
- * Before the server listens: remove the markers of rules no longer declared,
- * and for every declared rule whose version is not recorded, remove its stale
- * marker and run its revoke half. Never throws: a rule's failure is logged and
- * leaves its version unrecorded.
+ * Before the server listens: remove the markers of rules no longer declared;
+ * for every declared rule whose version is recorded, check its recipients; and
+ * for every other, remove its stale marker and run its revoke half. Never
+ * throws: a rule's failure is logged, and one in the revoke half leaves its
+ * version unrecorded.
  */
 export async function prepareDeclaredRuleBackfill(deps: {
   engine: DeclaredRuleBackfillEngine;
@@ -183,7 +199,7 @@ export async function prepareDeclaredRuleBackfill(deps: {
   const start = Date.now();
   const report: DeclaredRuleBackfillReport = {
     completed: [], current: [], unserved: [], failed: [],
-    grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, preListenMs: 0, ms: 0,
+    grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, recipientsRetired: 0, preListenMs: 0, ms: 0,
   };
   const plan: DeclaredRuleBackfillPlan = { pending: [], report };
   const { engine, rules, logger, shouldStop } = deps;
@@ -214,6 +230,22 @@ export async function prepareDeclaredRuleBackfill(deps: {
     const marker = recorded.get(rule.name);
     if (marker?.version === version) {
       report.current.push(rule.name);
+      if (shouldStop?.()) continue;
+      try {
+        const retired = await rules.withdrawDeclaredRuleGrantsFromRetiredRecipients(rule.name, { shouldStop });
+        report.recipientsRetired += retired;
+        if (retired > 0) {
+          logger?.info?.('SharingServicePlugin: declared rule recipient check withdrew grants from recipients the rule no longer reaches', {
+            rule: rule.name, recipientsRetired: retired,
+          });
+        }
+      } catch (err: any) {
+        logger?.warn?.(
+          'SharingServicePlugin: declared rule recipient check failed — grants of recipients the rule no longer reaches ' +
+            'may stand until the next boot checks again',
+          { rule: rule.name, error: err?.message },
+        );
+      }
       continue;
     }
     try {

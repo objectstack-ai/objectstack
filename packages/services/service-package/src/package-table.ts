@@ -353,6 +353,20 @@ const PRESENCE_PROBE_FOR_DRIVER_DIALECT: ReadonlyMap<string, string> = new Map<s
 ]);
 
 /**
+ * [#42845] "Does `idx_packages_latest` exist?" for a dialect whose
+ * {@link PackageTableStatements.createLatestIndex} carries `IF NOT EXISTS` and
+ * is still refused over an index that is there: PostgreSQL checks that the role
+ * owns the table first.
+ */
+const LATEST_INDEX_PROBE_FOR_DRIVER_DIALECT: ReadonlyMap<string, string> = new Map<string, string>([
+  [
+    'postgres',
+    'SELECT 1 AS present FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid '
+      + "WHERE i.indrelid = to_regclass('sys_packages') AND c.relname = 'idx_packages_latest' LIMIT 1",
+  ],
+]);
+
+/**
  * The statement set for each dialect name `SqlDriver.dialectName` answers
  * with. A name not in this table — `'unknown'`, or no answer at all — takes
  * `'standard'` (see {@link resolvePackageTableDialect}).
@@ -485,6 +499,13 @@ function hasRows(result: unknown): boolean {
  * Create `sys_packages` and `idx_packages_latest` when absent, in the dialect of
  * the driver they land on.
  *
+ * [#42845] The catalog is asked first, and what is there gets no DDL. `IF NOT
+ * EXISTS` does not stand in for that: PostgreSQL and MySQL check the role's
+ * right to create before they look for the table, so a server whose role has no
+ * DDL rights was refused over a database that was up to date, and its boot
+ * failed. A driver that names no dialect with a catalog probe is sent the
+ * statements as before.
+ *
  * ⛔ Nothing here catches a refusal. "Already exists" is never an error:
  * `CREATE TABLE IF NOT EXISTS` is native on every dialect, and the index is
  * created either with `IF NOT EXISTS` or after the dialect's own catalog says
@@ -501,10 +522,13 @@ export async function ensurePackageTable(objectql: IDataEngine): Promise<Package
   const statements = PACKAGE_TABLE_STATEMENTS[dialect];
   const execute = (sql: string) => objectql.execute!({ sql });
 
-  // [#41874] On MySQL the table takes the driver's exact text collation.
-  await execute(dialect === 'mysql' ? mysqlPackageCreateTable(await defaultDriverTextCollation(objectql)) : statements.createTable);
+  if ((await probePackageTable(objectql)) !== true) {
+    // [#41874] On MySQL the table takes the driver's exact text collation.
+    await execute(dialect === 'mysql' ? mysqlPackageCreateTable(await defaultDriverTextCollation(objectql)) : statements.createTable);
+  }
 
-  const probe = statements.latestIndexProbe;
+  const probe = statements.latestIndexProbe
+    ?? LATEST_INDEX_PROBE_FOR_DRIVER_DIALECT.get(defaultDriverDialectName(objectql) ?? '');
   if (probe === undefined) {
     await execute(statements.createLatestIndex);
     return dialect;
@@ -517,4 +541,59 @@ export async function ensurePackageTable(objectql: IDataEngine): Promise<Package
     throw refusal;
   }
   return dialect;
+}
+
+/** What {@link explainPackageTableRefusal} reads about the role a PostgreSQL server connects as. */
+const POSTGRES_ROLE_RIGHTS_SQL =
+  'SELECT current_user AS role_name, current_schema() AS schema_name, '
+    + "to_regclass('sys_packages') IS NOT NULL AS table_exists, "
+    + "has_schema_privilege(current_schema(), 'CREATE') AS may_create, "
+    + "has_table_privilege(to_regclass('sys_packages'), 'SELECT') AS may_read, "
+    + "(SELECT pg_has_role(c.relowner, 'USAGE') FROM pg_class c WHERE c.oid = to_regclass('sys_packages')) AS owns_table";
+
+/**
+ * [#42845] After a refused {@link ensurePackageTable} on PostgreSQL: which right
+ * the server's role is missing, and what to do about it. Read from the catalog,
+ * never from the refusal's text or code: the raw-SQL seam declares its own fault
+ * and says nothing about the cause.
+ *
+ * `undefined` when the rights do not explain the refusal, on any other dialect,
+ * and when the read itself fails: the refusal then speaks for itself.
+ */
+export async function explainPackageTableRefusal(objectql: IDataEngine): Promise<string | undefined> {
+  if (defaultDriverDialectName(objectql) !== 'postgres') return undefined;
+  let rights: Record<string, unknown> | undefined;
+  try {
+    const result = await objectql.execute!({ sql: POSTGRES_ROLE_RIGHTS_SQL });
+    rights = (Array.isArray(result) ? result : (result as { rows?: unknown[] } | null | undefined)?.rows)?.[0] as
+      Record<string, unknown> | undefined;
+  } catch {
+    return undefined;
+  }
+  if (rights === undefined || rights === null) return undefined;
+  const role = `"${String(rights.role_name)}"`;
+  const skip = 'OS_SKIP_SCHEMA_SYNC=1 starts the server without creating or checking tables; use it only on a database that is up to date.';
+
+  if (rights.table_exists === false) {
+    if (rights.may_create === true) return undefined;
+    const schema = typeof rights.schema_name === 'string' ? `schema "${rights.schema_name}"` : 'any schema on its search_path';
+    return (
+      `The table sys_packages is missing, and the database user ${role} may not create it: it has no CREATE privilege on ${schema}. `
+        + `Run 'os migrate apply' with a role that has that privilege, or grant it to ${role}, then start again. ${skip}`
+    );
+  }
+  if (rights.table_exists !== true) return undefined;
+  if (rights.may_read === false) {
+    return (
+      `The table sys_packages exists, and the database user ${role} may not use it. `
+        + `Grant ${role} SELECT, INSERT, UPDATE and DELETE on the ObjectStack tables, then start again.`
+    );
+  }
+  if (rights.owns_table === false) {
+    return (
+      `The index idx_packages_latest on sys_packages is missing, and the database user ${role} may not create it: `
+        + `only the table's owner may. Run 'os migrate apply' with the role that owns the tables, then start again. ${skip}`
+    );
+  }
+  return undefined;
 }

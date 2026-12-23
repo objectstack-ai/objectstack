@@ -62,6 +62,7 @@
  * ones' and all the others' — is the one SQLite assigned before the rewrite.
  */
 
+import { isInexactInteger } from '@objectstack/core';
 import type { Statement } from 'sql.js';
 
 const NUL = String.fromCharCode(0x00);
@@ -76,14 +77,18 @@ export function decodeExactText(bytes: Uint8Array): string {
 }
 
 /** The slice of a sql.js `Statement` the exact read needs. */
-type ExactReadStatement = Pick<Statement, 'get'> & {
+type ExactReadStatement = {
+  get(params?: null, config?: { useBigInt?: boolean }): ReturnType<Statement['get']>;
   getBlob?: (index: number) => Uint8Array;
 };
 
 /**
  * Read the current row of a stepped statement into an object keyed by column
  * name — `getAsObject()`'s shape — with every TEXT cell read from its stored
- * bytes rather than through sql.js's NUL-terminated, BOM-stripping decode.
+ * bytes rather than through sql.js's NUL-terminated, BOM-stripping decode, and
+ * an INTEGER cell outside the safe range as its decimal text. sql.js reads it as
+ * the nearest double, which for the key of an external table is another row's
+ * key; `driver-sql` answers the same text on every other dialect.
  *
  * `columns` is `stmt.getColumnNames()`, taken once per statement by the caller.
  */
@@ -95,9 +100,17 @@ export function readExactRow(
   const row: Record<string, unknown> = {};
   for (let i = 0; i < columns.length; i += 1) {
     const value = values[i];
-    row[columns[i]] = typeof value === 'string' ? decodeExactText(storedBytes(stmt, i)) : value;
+    row[columns[i]] = typeof value === 'string' ? decodeExactText(storedBytes(stmt, i))
+      : isInexactInteger(value) ? storedInteger(stmt, i, value)
+        : value;
   }
   return row;
+}
+
+/** The text of an INTEGER cell; a REAL cell that large answers its number again. */
+function storedInteger(stmt: ExactReadStatement, index: number, read: number): string | number {
+  const stored: unknown = stmt.get(null, { useBigInt: true })[index];
+  return typeof stored === 'bigint' ? String(stored) : read;
 }
 
 function storedBytes(stmt: ExactReadStatement, index: number): Uint8Array {

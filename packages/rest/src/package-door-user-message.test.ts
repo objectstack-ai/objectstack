@@ -132,6 +132,7 @@ function mount(svc: Record<string, unknown>, options: Record<string, unknown> = 
     close: async () => {},
   } as any;
   registerPackageRoutes(server, () => svc as any, '/api/v1', {
+    resolveTenancyPosture: async () => undefined,
     resolveExecutionContext: CLEARS_THE_GATE,
     ...options,
   } as any);

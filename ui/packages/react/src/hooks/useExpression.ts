@@ -8,6 +8,7 @@
 
 import { createContext, createElement, useContext, useMemo, type ReactNode } from 'react';
 import { ExpressionEvaluator, evalRowPredicate } from '@object-ui/core';
+import { useExpressionDisplayZone } from '../utils/expressionDisplayZone.js';
 
 /**
  * Global predicate scope — populated by host shells (e.g. app-shell's
@@ -174,6 +175,7 @@ export function useExpression(
   context: Record<string, any> = {}
 ): any {
   const scope = usePredicateScope();
+  const displayZone = useExpressionDisplayZone(expression);
   // We evaluate directly without caching the evaluator to avoid issues with context changes
   return useMemo(
     () => {
@@ -182,7 +184,7 @@ export function useExpression(
       const evaluator = new ExpressionEvaluator({ ...scope, ...context });
       return evaluator.evaluate(expression);
     },
-    [expression, context, scope]
+    [expression, context, scope, displayZone]
   );
 }
 
@@ -204,6 +206,7 @@ export function useCondition(
   options?: { throwOnError?: boolean; label?: string }
 ): boolean {
   const scope = usePredicateScope();
+  const displayZone = useExpressionDisplayZone(condition);
   // We evaluate directly without caching the evaluator to avoid issues with context changes
   return useMemo(
     () => {
@@ -240,7 +243,7 @@ export function useCondition(
       }
       return evaluator.evaluateCondition(condition);
     },
-    [condition, context, scope, options?.throwOnError, options?.label]
+    [condition, context, scope, options?.throwOnError, options?.label, displayZone]
   );
 }
 

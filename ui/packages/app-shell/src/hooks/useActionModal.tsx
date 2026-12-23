@@ -322,6 +322,9 @@ export function useActionModal(dataSource?: any) {
             showCancel: true,
           }}
           dataSource={dataSource}
+          // The definition this host already holds, so the dialog opens at its
+          // final width (objectstack#42904).
+          objectDef={objectDef}
         />
       );
     } else {

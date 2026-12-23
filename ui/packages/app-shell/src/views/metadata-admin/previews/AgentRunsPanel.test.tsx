@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
+import { render, renderHook, screen, fireEvent, cleanup, within, waitFor, act } from '@testing-library/react';
 import {
   AiAgentRunErrorSchema,
   AiAgentRunFailureReasonSchema,
@@ -23,6 +23,7 @@ import {
   fetchAgentRuns,
   runAgent,
   runsQueryFor,
+  useAgentRuns,
   type AgentRunsSelection,
   type AgentRunsState,
 } from './agent-run-api';
@@ -371,6 +372,20 @@ describe('#40905 fetchAgentRuns — what each answer reads as', () => {
     ]);
   });
 
+  it("names the agent's package as the route's `package` when given, and nothing when not (#42611)", async () => {
+    const asked: Record<string, string>[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        asked.push(Object.fromEntries(new URL(String(input), 'http://x').searchParams));
+        return new Response(JSON.stringify(page({ runs: [] })), { status: 200 });
+      }),
+    );
+    await fetchAgentRuns('a', { package: 'com.acme.alpha', limit: 50, cursor: 'c2' });
+    await fetchAgentRuns('a', { limit: 50 });
+    expect(asked).toEqual([{ package: 'com.acme.alpha', limit: '50', cursor: 'c2' }, { limit: '50' }]);
+  });
+
   it('escapes the agent name into one path segment', async () => {
     const spy = vi.fn(async () => new Response(JSON.stringify(page({ runs: [] })), { status: 200 }));
     vi.stubGlobal('fetch', spy);
@@ -516,6 +531,20 @@ describe('[#42135] a failed run says why in the display language, from its failu
     expect(items[0].textContent).not.toContain('Why: m');
   });
 
+  it('says a write-back answer that did not fit (objectstack#42636) in English and in Chinese', async () => {
+    const invalid = () => ready([failed('4001', { code: 'WRITE_BACK_ANSWER_INVALID', message: ENGLISH, reason: 'write_back_answer_invalid' })]);
+    const { unmount } = render(<AgentRunsPanel state={invalid()} variant="full" />);
+    expect(reasonLines()).toEqual([
+      'Why: the model\'s answer was not one JSON object or did not fit the fields the agent writes (a missing or unknown field, the wrong type, a number out of range or a value that is not allowed), so nothing was written',
+    ]);
+    unmount();
+    await loadStudioCatalogue('zh');
+    render(<AgentRunsPanel state={invalid()} variant="full" locale="zh-CN" />);
+    expect(reasonLines()).toEqual([
+      '原因：模型的回答不是一个 JSON 对象，或与 AI 员工要写入的字段不符（缺少或多出字段、类型不对、数值超出范围或取值不在允许范围内），没有写入',
+    ]);
+  });
+
   it('shows the producer\'s sentence when the run carries no word', async () => {
     await loadStudioCatalogue('zh');
     render(<AgentRunsPanel state={ready([failed('4001', { code: 'PERMISSION_DENIED', message: ENGLISH })])} variant="full" locale="zh-CN" />);
@@ -569,6 +598,32 @@ describe('[#42135] a failed run says why in the display language, from its failu
       answer({ runs: [failedWith('5001', NEW_WORD, { writeBack: 'a_new_outcome' })] });
       expect((await fetchAgentRuns('a')).kind).toBe('unknown');
     });
+  });
+});
+
+describe("#42611 useAgentRuns — every page names the agent's package", () => {
+  it('sends `package` on the first page and on the next, and none for an agent no package holds', async () => {
+    const asked: Record<string, string>[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        const query = Object.fromEntries(new URL(String(input), 'http://x').searchParams);
+        asked.push(query);
+        const data = AiAgentRunsResponseSchema.parse(query.cursor ? { runs: [] } : { runs: [], nextCursor: 'c2' });
+        return new Response(JSON.stringify({ success: true, data }), { status: 200 });
+      }),
+    );
+    const held = renderHook(() => useAgentRuns('a', true, 0, undefined, 'com.acme.alpha'));
+    await waitFor(() => expect(held.result.current.state.status).toBe('ready'));
+    act(() => held.result.current.loadMore());
+    await waitFor(() => expect(asked).toHaveLength(2));
+    expect(asked.map((q) => q.package)).toEqual(['com.acme.alpha', 'com.acme.alpha']);
+    expect(asked[1].cursor).toBe('c2');
+
+    asked.length = 0;
+    const bare = renderHook(() => useAgentRuns('a', true, 0));
+    await waitFor(() => expect(bare.result.current.state.status).toBe('ready'));
+    expect(asked.map((q) => 'package' in q)).toEqual([false]);
   });
 });
 

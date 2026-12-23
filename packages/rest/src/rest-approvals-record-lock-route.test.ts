@@ -18,12 +18,19 @@
  *    id, so the door cannot tell an unreadable record from a missing one;
  *  - the closed query-parameter set is EMPTY (AGENTS.md route rule 5): a name
  *    is refused with the located 400, and the service is never asked;
- *  - absent member ⇒ 501, never a guess in either direction.
+ *  - absent member ⇒ 501, never a guess in either direction;
+ *  - deprecated (ruling 7879734535): every answer names the data layer's lock
+ *    read in its headers, and no status or body moves for it.
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { HonoHttpServer } from '@objectstack/plugin-hono-server';
 import { RestServer } from './rest-server.js';
-import { APPROVAL_RECORD_LOCK_PARAMS, APPROVAL_RECORD_LOCKS_PARAMS } from './approvals-routes.js';
+import {
+    APPROVAL_RECORD_LOCK_PARAMS,
+    APPROVAL_RECORD_LOCKS_PARAMS,
+    approvalRecordLockDeprecationHeaders,
+} from './approvals-routes.js';
 import { APPROVAL_RECORD_LOCKS_MAX_RECORD_IDS } from '@objectstack/spec/contracts';
 import { unknownQueryParamMessage } from './query-allowlist.js';
 // The rest server's routes load `@objectstack/objectql` lazily, inside a
@@ -49,6 +56,7 @@ function mockRes() {
         json: vi.fn(function (this: any, body: any) { this._body = body; return this; }),
         send: vi.fn(function (this: any) { return this; }),
         setHeader: vi.fn(function (this: any) { return this; }),
+        header: vi.fn(function (this: any) { return this; }),
         status: vi.fn(function (this: any, code: number) { this.statusCode = code; return this; }),
     };
     return res;
@@ -275,5 +283,132 @@ describe('POST /approvals/records/:object/locks — the lock of a page of record
         const answer = await drive('expense', { recordIds: ['rec_1'] });
         expect(answer.status).toBe(403);
         expect(answer.body?.data).toBeUndefined();
+    });
+});
+
+/**
+ * Both doors are deprecated in favour of the data layer's lock read. Driven
+ * through the real `HonoHttpServer`, because the path the `Link` is built from
+ * is the ADAPTER's statement (it hands a path over `decodeURI`'d).
+ */
+describe('the deprecated lock doors name their successor and answer as published', () => {
+    const DENIED = Object.assign(new Error('read on expense denied'), { code: 'PERMISSION_DENIED', statusCode: 403 });
+    const service = {
+        getRecordLock: vi.fn(async (_object: string, recordId: string) => {
+            if (recordId === 'rec_denied') throw DENIED;
+            return recordId === 'rec_hidden' ? null : { locked: true, lockSource: 'record' };
+        }),
+        getRecordLocks: vi.fn(async (_object: string, ids: readonly string[]) => ids.map(() => ({ locked: false }))),
+    };
+
+    function mount(approvals: Record<string, unknown>, api: Record<string, unknown> = {}) {
+        const server = new HonoHttpServer(0);
+        const protocol: any = {
+            getDiscovery: vi.fn().mockResolvedValue({ version: 'v0', routes: { data: '', metadata: '', ui: '', auth: '/auth' } }),
+            getMetaTypes: vi.fn().mockResolvedValue([]),
+            getMetaItems: vi.fn().mockResolvedValue({ items: [] }),
+            getMetaItem: vi.fn().mockResolvedValue(undefined),
+            findData: vi.fn().mockResolvedValue({ records: [] }),
+            getRecordLock: vi.fn(async () => ({ locked: true, lockSource: 'record', lockReason: 'closed_state' })),
+            getRecordLocks: vi.fn(async ({ recordIds }: any) => recordIds.map(() => ({ locked: false }))),
+        };
+        const rest = new RestServer(
+            server as any, protocol,
+            {
+                ...api,
+                api: { requireAuth: false, enableProjectScoping: true, projectResolution: 'optional' },
+            } as any,
+            undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+            async () => approvals as any,
+        );
+        (rest as any).resolveExecCtx = async () => CALLER;
+        (rest as any).resolveProtocol = async () => protocol;
+        rest.registerRoutes();
+        return async (path: string, body?: unknown) => {
+            const res: Response = await server.getRawApp().fetch(new Request(`http://local${path}`, body === undefined
+                ? {}
+                : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
+            return {
+                status: res.status,
+                body: await res.json() as any,
+                deprecation: res.headers.get('deprecation'),
+                link: res.headers.get('link'),
+            };
+        };
+    }
+
+    const successor = (path: string) => `<${path}>; rel="successor-version"`;
+
+    it.each([
+        ['the unscoped mount', '/api/v1'],
+        ['the environment-scoped mount, naming the environment the request named', '/api/v1/environments/env_1'],
+    ])('on %s: the published answer, plus the headers', async (_label, base) => {
+        const send = mount(service);
+        expect(await send(`${base}/approvals/records/expense/rec_1/lock`)).toEqual({
+            status: 200,
+            body: { success: true, data: { locked: true, lockSource: 'record' } },
+            deprecation: 'true',
+            link: successor(`${base}/data/expense/rec_1/lock`),
+        });
+        expect(await send(`${base}/approvals/records/expense/locks`, { recordIds: ['rec_1'] })).toEqual({
+            status: 200,
+            body: { success: true, data: { records: [{ recordId: 'rec_1', locked: false }] } },
+            deprecation: 'true',
+            link: successor(`${base}/data/expense/locks`),
+        });
+    });
+
+    it('the `Link` names doors this server serves, under the data prefix it is configured with', async () => {
+        const send = mount(service, { crud: { dataPrefix: '/objects' } });
+        const one = await send('/api/v1/approvals/records/expense/rec_1/lock');
+        const page = await send('/api/v1/approvals/records/expense/locks', { recordIds: ['rec_1'] });
+        expect(one.link).toBe(successor('/api/v1/objects/expense/rec_1/lock'));
+        expect(page.link).toBe(successor('/api/v1/objects/expense/locks'));
+
+        const target = (link: string | null) => /^<([^>]+)>/.exec(link ?? '')![1]!;
+        const followed = await send(target(one.link));
+        expect(followed).toEqual({
+            status: 200,
+            body: { success: true, data: { locked: true, lockSource: 'record', lockReason: 'closed_state' } },
+            deprecation: null, // the control: the successor is not deprecated
+            link: null,
+        });
+        expect((await send(target(page.link), { recordIds: ['rec_1'] })).status).toBe(200);
+    });
+
+    it('keeps a percent-encoded id encoded', async () => {
+        const answer = await mount(service)('/api/v1/approvals/records/expense/rec%201%2Fa/lock');
+        expect(answer.status).toBe(200);
+        expect(answer.link).toBe(successor('/api/v1/data/expense/rec%201%2Fa/lock'));
+    });
+
+    it('a refusal keeps its status and code, and names the successor too', async () => {
+        const send = mount(service);
+        const link = (id: string) => successor(`/api/v1/data/expense/${id}/lock`);
+        const hidden = await send('/api/v1/approvals/records/expense/rec_hidden/lock');
+        expect([hidden.status, hidden.body.error.code, hidden.deprecation, hidden.link])
+            .toEqual([404, 'RECORD_NOT_FOUND', 'true', link('rec_hidden')]);
+        const denied = await send('/api/v1/approvals/records/expense/rec_denied/lock');
+        expect([denied.status, denied.deprecation, denied.link]).toEqual([403, 'true', link('rec_denied')]);
+        const unknown = await send('/api/v1/approvals/records/expense/rec_1/lock?pending=true');
+        expect([unknown.status, unknown.body.error.code, unknown.deprecation, unknown.link])
+            .toEqual([400, 'VALIDATION_ERROR', 'true', link('rec_1')]);
+        const absent = await mount({})('/api/v1/approvals/records/expense/rec_1/lock');
+        expect([absent.status, absent.body.code, absent.deprecation, absent.link])
+            .toEqual([501, 'NOT_IMPLEMENTED', 'true', link('rec_1')]);
+        const badBody = await send('/api/v1/approvals/records/expense/locks', { recordIds: [] });
+        expect([badBody.status, badBody.body.error.code, badBody.deprecation, badBody.link])
+            .toEqual([400, 'VALIDATION_ERROR', 'true', successor('/api/v1/data/expense/locks')]);
+    });
+
+    it('no other approvals door is deprecated', async () => {
+        const answer = await mount({ listRequests: vi.fn().mockResolvedValue([]) })('/api/v1/approvals/requests');
+        expect([answer.status, answer.deprecation, answer.link]).toEqual([200, null, null]);
+    });
+
+    it('a request that cannot say its path names no successor', () => {
+        for (const path of [undefined, '', '/api/v1/approvals/requests']) {
+            expect(approvalRecordLockDeprecationHeaders(path, '/data')).toEqual({ Deprecation: 'true' });
+        }
     });
 });

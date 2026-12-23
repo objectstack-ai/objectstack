@@ -49,6 +49,34 @@
  *    observer is registered and every read goes to the table, exactly as an
  *    engine without the seam (ADR-0127 D6's knob shape).
  *
+ * ## A rotation is not something the bound may hide
+ *
+ * A key past its `expires_at` signs nothing: the next signature, on whichever
+ * replica makes it, mints the successor and is signed with it at once (#40269).
+ * No other replica observes that write, so under (a) and (b) alone it would
+ * publish a `/jwks` without the new key for up to the whole bound, and a
+ * relying party reading that document would refuse good tokens. But every
+ * replica holds the moment it happens, in the rows themselves. So:
+ *
+ *  - a held keyring is served only until its LAST live key expires; and
+ *  - a keyring in rotation is held for {@link ROTATION_RECHECK_MS} at most, not
+ *    for the bound. That is a keyring with no live key, whose successor may be
+ *    minted anywhere at any later moment (an idle system mints it at its next
+ *    signature, however late that is), and one carrying an expired key beside
+ *    one minted less than {@link ROTATION_SETTLE_MS} ago, because replicas
+ *    that crossed the boundary together each mint a key and a keyring held
+ *    between two of those writes would miss the second.
+ *
+ * So another replica's new key is published here within a second of its mint,
+ * and a stream of `/jwks` requests to an idle system costs one read a second,
+ * not one each.
+ *
+ * The published document is held by others too: a relying party reads `/jwks`
+ * through HTTP caches, and re-fetching on an unknown key id does not help when
+ * the re-fetch meets the same cache. The `Cache-Control` of that answer follows
+ * the same rule ({@link jwksCacheControl}, #42875), so no cache may serve a
+ * document from before a rotation once the new key signs.
+ *
  * An engine without `registerMiddleware` (a test double), or one whose
  * registration threw, has no observable write seam, so half (a) cannot hold
  * and NOTHING is cached: every read goes to the table, as before.
@@ -146,6 +174,64 @@ export function resolveSigningKeyCacheTtlMs(
  * deliberately not a configuration key.
  */
 export const UNKNOWN_SIGNING_KEY_REREAD_FLOOR_MS = 30_000;
+
+/** How long after a rotation's newest key was minted the keyring still counts as in rotation. */
+export const ROTATION_SETTLE_MS = 60_000;
+
+/** How long a keyring in rotation is held: long enough to bound the reads, short enough not to hide a new key. */
+export const ROTATION_RECHECK_MS = 1_000;
+
+/**
+ * The moment (epoch ms) from which `rows`, read at `readAtMs`, may no longer be
+ * served from memory by the keys' own expiry: when the last live key expires,
+ * `Infinity` when a key has none, and {@link ROTATION_RECHECK_MS} after the read
+ * while a rotation is under way. See "A rotation is not something the bound may
+ * hide" in the module header.
+ */
+function keyringHeldUntilMs(rows: readonly StoredJwk[], readAtMs: number): number {
+  if (rows.length === 0) return Infinity;
+  const expiries = rows.map((row) => (row.expiresAt == null ? Infinity : new Date(row.expiresAt).getTime()));
+  const lastExpiryMs = Math.max(...expiries);
+  const newestMintedAtMs = Math.max(...rows.map((row) => (row.createdAt == null ? -Infinity : new Date(row.createdAt).getTime())));
+  const settling = expiries.some((at) => at <= readAtMs) && readAtMs - newestMintedAtMs < ROTATION_SETTLE_MS;
+  return lastExpiryMs <= readAtMs || settling ? readAtMs + ROTATION_RECHECK_MS : lastExpiryMs;
+}
+
+/** How long an HTTP cache may serve `/jwks` when no key is about to stop signing. */
+export const JWKS_MAX_AGE_SECONDS = 300;
+
+/**
+ * The `Cache-Control` of a `/jwks` answer built from `rows` at `nowMs`: fresh for
+ * {@link JWKS_MAX_AGE_SECONDS}, but never past the moment the last live key stops
+ * signing, and not at all while a rotation is under way or no key exists yet.
+ *
+ * `must-revalidate`, and ⛔ no `stale-while-revalidate`: a stale copy may lack
+ * the key that signs now. The lifetime is shortened rather than dropped because
+ * every request it saves counts against the per-address rate limit of the auth
+ * endpoints. A key minted off schedule (its predecessor's row was deleted) has
+ * no moment to end the lifetime at, so there the full lifetime is the bound.
+ */
+export function jwksCacheControl(rows: readonly StoredJwk[], nowMs: number): string {
+  const heldForMs = rows.length === 0 ? 0 : keyringHeldUntilMs(rows, nowMs) - nowMs;
+  const maxAge = heldForMs <= ROTATION_RECHECK_MS ? 0 : Math.min(JWKS_MAX_AGE_SECONDS, Math.floor(heldForMs / 1000));
+  return `public, max-age=${maxAge}, must-revalidate`;
+}
+
+/**
+ * `read`, also setting {@link jwksCacheControl} on the answer when the read is
+ * the `/jwks` endpoint's own: the header is computed from the very rows the
+ * document is built from. The endpoint reads twice when it finds no key and
+ * mints the first; the last read's header stands.
+ */
+export function withJwksCacheControl(
+  read: (ctx: any) => Promise<StoredJwk[]>,
+): (ctx: any) => Promise<StoredJwk[]> {
+  return async (ctx: any): Promise<StoredJwk[]> => {
+    const rows = await read(ctx);
+    if (ctx?.path === '/jwks') ctx.setHeader?.('cache-control', jwksCacheControl(rows, Date.now()));
+    return rows;
+  };
+}
 
 /** The keyring object, as the jwt plugin's schema maps it (`buildJwtPluginSchema`). */
 const KEYRING_OBJECT = 'sys_jwks';
@@ -264,6 +350,8 @@ export interface SigningKeyReaderOptions {
 interface CachedKeyring {
   readonly rows: StoredJwk[];
   readonly readAtMs: number;
+  /** {@link keyringHeldUntilMs} of these rows. */
+  readonly heldUntilMs: number;
   readonly startedAtOpen: number;
   readonly completedAtOpen: number;
 }
@@ -294,6 +382,7 @@ export function createSigningKeyReader(
       && entry.completedAtOpen === observer.completed
       && observer.started === observer.completed
       && now() - entry.readAtMs < ttlMs
+      && now() < entry.heldUntilMs
     ) {
       return structuredClone(entry.rows);
     }
@@ -309,7 +398,7 @@ export function createSigningKeyReader(
       && observer.completed === completedAtOpen
       && observer.started === observer.completed
     ) {
-      entry = { rows: structuredClone(rows), readAtMs, startedAtOpen, completedAtOpen };
+      entry = { rows: structuredClone(rows), readAtMs, heldUntilMs: keyringHeldUntilMs(rows, readAtMs), startedAtOpen, completedAtOpen };
     }
     return rows;
   };

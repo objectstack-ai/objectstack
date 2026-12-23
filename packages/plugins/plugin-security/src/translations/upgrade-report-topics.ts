@@ -23,7 +23,9 @@
  * (`securityAccessUpgradeNotice*`, `securityAccessUpgradeKind*`,
  * `securityAccessUpgradeItem*`, `../access-upgrade-report.ts`; with
  * `securityAccessAdjustmentNotice*` as its title and opening when its only
- * findings are adjustments made on the installed app version), and its body
+ * findings are adjustments made on the installed app version, and
+ * [#42617] `securityAccessUpgradeAdjustmentNotice*` as its opening when its
+ * only findings are adjustments after a real upgrade), and its body
  * names the Setup page holding the full findings: Setup, Notifications,
  * Notification Events, spelled in each locale with the labels the Setup app's
  * own pack serves (`@objectstack/platform-objects`, `apps/translations/*.ts`).
@@ -48,10 +50,9 @@ import type { TranslationData } from '@objectstack/spec/system';
 type Messages = NonNullable<TranslationData['messages']>;
 
 export const enUpgradeReportTopicMessages = {
-  securityAccessUpgradeTopicLabel: 'Access choices an upgrade affected',
+  securityAccessUpgradeTopicLabel: 'Access choices that differ from the installed apps',
   securityAccessUpgradeTopicDescription:
-    'At startup after an upgrade, a permission set, position or sharing rule the organization switched off, ' +
-    'cloned or wrote no longer matches what the installed packages ship; the administrators are told.',
+    'At startup, after an upgrade or not, a permission set, position or sharing rule the organization switched off, cloned, wrote or adjusted no longer matches what the installed packages ship; the administrators are told.',
   securityUpgradeImpactTopicLabel: 'Customizations an upgrade affected',
   securityUpgradeImpactTopicDescription:
     'At startup after an upgrade, a flow, action or webhook switch, a stored override, an object extension, a ' +
@@ -141,6 +142,10 @@ export const enUpgradeReportTopicMessages = {
     'Your access adjustments differ from what the app ships, and the app has not been upgraded since you made them. Nothing was changed. Review each item below and take the step it suggests:\n• {{findings}}\nThe full findings are in this notification\'s event under Setup › Notifications › Notification Events.',
   securityAccessAdjustmentNoticeBodyNoAction:
     'Your access adjustments differ from what the app ships, and the app has not been upgraded since you made them. Nothing was changed, and nothing here needs your action:\n• {{findings}}\nThe full findings are in this notification\'s event under Setup › Notifications › Notification Events.',
+  securityAccessUpgradeAdjustmentNoticeBody:
+    "The app was upgraded, and your access adjustments differ from what it ships now, or no longer apply. Nothing was changed. Review each item below and take the step it suggests:\n• {{findings}}\nThe full findings are in this notification's event under Setup › Notifications › Notification Events.",
+  securityAccessUpgradeAdjustmentNoticeBodyNoAction:
+    "The app was upgraded, and your access adjustments differ from what it ships now, or no longer apply. Nothing was changed, and nothing here needs your action:\n• {{findings}}\nThe full findings are in this notification's event under Setup › Notifications › Notification Events.",
   securityAccessUpgradeKindPermissionSet: 'Permission set',
   securityAccessUpgradeKindPosition: 'Position',
   securityAccessUpgradeKindSharingRule: 'Sharing rule',
@@ -173,17 +178,17 @@ export const enUpgradeReportTopicMessages = {
   securityAccessUpgradeItemAdjustmentTighteningLostRenamed:
     "{{kind}} '{{name}}': the app renamed {{missing}} to {{renamedTo}}, and your adjustment stays on the old name, so this tightening no longer takes effect in the new version. Set it again on {{renamedTo}} in Setup.",
   securityAccessUpgradeItemAdjustmentNotApplied:
-    "Object {{name}}: the new version of the app no longer lets a default visibility setting apply to it, so your setting {{value}} no longer takes effect. Review the object's access in Setup.",
+    "Object {{name}}: the new version of the app no longer lets a default visibility setting apply to it, so your setting '{{value}}' no longer takes effect. Review the object's access in Setup.",
   securityAccessUpgradeItemAdjustmentWider:
-    "{{kind}} '{{name}}', {{cell}}: the app's value is {{appValue}}; your setting {{value}} is still in force and is wider than the app's. Review it in Setup: adopt the app's value, or keep yours.",
+    "{{kind}} '{{name}}', {{cell}}: the app's value is '{{appValue}}'; your setting '{{value}}' is still in force and is wider than the app's. Review it in Setup: adopt the app's value, or keep yours.",
   securityAccessUpgradeItemAdjustmentUnreadable:
     "{{kind}} '{{name}}': your adjustment cannot be applied ({{reason}}), so it grants nothing at all until you repair or delete the adjustment in Setup.",
   securityAccessUpgradeItemAdjustmentUnreadableObject:
     'Object {{name}}: your default visibility setting {{value}} is not a value it takes, so the object is served owner-only until you set it again in Setup.',
   securityAccessUpgradeItemAdjustmentNarrower:
-    "{{kind}} '{{name}}', {{cell}}: the app's value is {{appValue}}; your setting {{value}} is still in force and is narrower than the app's. No action is needed; to take the app's value, adopt it in Setup.",
+    "{{kind}} '{{name}}', {{cell}}: the app's value is '{{appValue}}'; your setting '{{value}}' is still in force and is narrower than the app's. No action is needed; to take the app's value, adopt it in Setup.",
   securityAccessUpgradeItemAdjustmentEqual:
-    "{{kind}} '{{name}}', {{cell}}: your setting {{value}} is now the same as the app's. It can be cleaned up in Setup; nothing changes if it stays.",
+    "{{kind}} '{{name}}', {{cell}}: your setting '{{value}}' is now the same as the app's. It can be cleaned up in Setup; nothing changes if it stays.",
   securityAccessUpgradeItemAdjustmentOrphan:
     "{{kind}} '{{name}}': your adjustment of {{missing}} no longer has any effect, because the app no longer ships it. It can be cleaned up in Setup.",
   securityAccessUpgradeItemAdjustmentVendorAddedSet:
@@ -205,9 +210,8 @@ export type UpgradeReportTopicMessageId = keyof typeof enUpgradeReportTopicMessa
 type LocaleMessages = Record<UpgradeReportTopicMessageId, string>;
 
 export const zhCNUpgradeReportTopicMessages: LocaleMessages = {
-  securityAccessUpgradeTopicLabel: '受升级影响的访问设置',
-  securityAccessUpgradeTopicDescription:
-    '升级后启动时，组织停用、克隆或自行编写的权限集、岗位或共享规则与已安装软件包提供的内容不再一致；系统会通知管理员。',
+  securityAccessUpgradeTopicLabel: '与已安装应用不一致的访问设置',
+  securityAccessUpgradeTopicDescription: '启动时（无论是否刚升级），组织停用、克隆、自行编写或调整过的权限集、岗位或共享规则与已安装软件包提供的内容不再一致；系统会通知管理员。',
   securityUpgradeImpactTopicLabel: '受升级影响的自定义内容',
   securityUpgradeImpactTopicDescription:
     '升级后启动时，流程、操作或 Webhook 的开关、已存储的覆盖、对象扩展、导航条目或已存储的设置与已安装软件包提供的内容不再一致；系统会通知管理员。',
@@ -273,6 +277,10 @@ export const zhCNUpgradeReportTopicMessages: LocaleMessages = {
     '你在系统设置中所做的访问调整与应用自带的设置不同，做出这些调整之后应用没有升级过。系统未做任何更改。请逐项查看下列内容，并按建议处理：\n• {{findings}}\n完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。',
   securityAccessAdjustmentNoticeBodyNoAction:
     '你在系统设置中所做的访问调整与应用自带的设置不同，做出这些调整之后应用没有升级过。系统未做任何更改，以下内容都无需你处理：\n• {{findings}}\n完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。',
+  securityAccessUpgradeAdjustmentNoticeBody:
+    '应用升级之后，你在系统设置中所做的访问调整与应用现在自带的设置不同，或已不再起作用。系统未做任何更改。请逐项查看下列内容，并按建议处理：\n• {{findings}}\n完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。',
+  securityAccessUpgradeAdjustmentNoticeBodyNoAction:
+    '应用升级之后，你在系统设置中所做的访问调整与应用现在自带的设置不同，或已不再起作用。系统未做任何更改，以下内容都无需你处理：\n• {{findings}}\n完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。',
   securityAccessUpgradeKindPermissionSet: '权限集',
   securityAccessUpgradeKindPosition: '岗位',
   securityAccessUpgradeKindSharingRule: '共享规则',
@@ -304,17 +312,17 @@ export const zhCNUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemAdjustmentTighteningLostRenamed:
     '{{kind}}「{{name}}」：应用把 {{missing}} 改名为 {{renamedTo}}，你的调整还留在旧名称上，这处收紧在新版本里不再生效。请在系统设置中对 {{renamedTo}} 重新设置。',
   securityAccessUpgradeItemAdjustmentNotApplied:
-    '对象 {{name}}：应用的新版本不再允许为它调整默认可见范围，你的设置 {{value}} 已不再生效。请在系统设置中检查这个对象的访问设置。',
+    '对象 {{name}}：应用的新版本不再允许为它调整默认可见范围，你的设置「{{value}}」已不再生效。请在系统设置中检查这个对象的访问设置。',
   securityAccessUpgradeItemAdjustmentWider:
-    '{{kind}}「{{name}}」，{{cell}}：应用的值是 {{appValue}}；你的设置 {{value}} 仍在生效，比应用的值更宽。请在系统设置中查看：采用应用的值，或保持你的设置。',
+    '{{kind}}「{{name}}」，{{cell}}：应用的值是「{{appValue}}」；你的设置「{{value}}」仍在生效，比应用的值更宽。请在系统设置中查看：采用应用的值，或保持你的设置。',
   securityAccessUpgradeItemAdjustmentUnreadable:
     '{{kind}}「{{name}}」：你的调整无法应用（{{reason}}），在你于系统设置中修复或删除这处调整之前，它不授予任何权限。',
   securityAccessUpgradeItemAdjustmentUnreadableObject:
     '对象 {{name}}：你的默认可见范围设置 {{value}} 不是它能取的值，在你于系统设置中重新设置之前，这个对象按「仅负责人」提供。',
   securityAccessUpgradeItemAdjustmentNarrower:
-    '{{kind}}「{{name}}」，{{cell}}：应用的值是 {{appValue}}；你的设置 {{value}} 仍在生效，比应用的值更窄。无需处理；如要采用应用的值，请在系统设置中采用。',
+    '{{kind}}「{{name}}」，{{cell}}：应用的值是「{{appValue}}」；你的设置「{{value}}」仍在生效，比应用的值更窄。无需处理；如要采用应用的值，请在系统设置中采用。',
   securityAccessUpgradeItemAdjustmentEqual:
-    '{{kind}}「{{name}}」，{{cell}}：你的设置 {{value}} 现在与应用的值相同。可以在系统设置中清理；保留也不会有任何变化。',
+    '{{kind}}「{{name}}」，{{cell}}：你的设置「{{value}}」现在与应用的值相同。可以在系统设置中清理；保留也不会有任何变化。',
   securityAccessUpgradeItemAdjustmentOrphan:
     '{{kind}}「{{name}}」：你对 {{missing}} 的调整不再起作用，因为应用已不再提供它。可以在系统设置中清理。',
   securityAccessUpgradeItemAdjustmentVendorAddedSet:
@@ -330,9 +338,8 @@ export const zhCNUpgradeReportTopicMessages: LocaleMessages = {
 };
 
 export const zhHantUpgradeReportTopicMessages: LocaleMessages = {
-  securityAccessUpgradeTopicLabel: '受升級影響的存取設定',
-  securityAccessUpgradeTopicDescription:
-    '升級後啟動時，組織停用、複製或自行編寫的權限集、職位或共用規則與已安裝套件提供的內容不再一致；系統會通知管理員。',
+  securityAccessUpgradeTopicLabel: '與已安裝應用程式不一致的存取設定',
+  securityAccessUpgradeTopicDescription: '啟動時（無論是否剛升級），組織停用、複製、自行編寫或調整過的權限集、職位或共用規則與已安裝套件提供的內容不再一致；系統會通知管理員。',
   securityUpgradeImpactTopicLabel: '受升級影響的自訂內容',
   securityUpgradeImpactTopicDescription:
     '升級後啟動時，流程、動作或 Webhook 的開關、已儲存的覆寫、物件擴充、導覽項目或已儲存的設定與已安裝套件提供的內容不再一致；系統會通知管理員。',
@@ -399,6 +406,10 @@ export const zhHantUpgradeReportTopicMessages: LocaleMessages = {
     '你在系統設定中所做的存取調整與應用程式內建的設定不同，做出這些調整之後應用程式沒有升級過。系統未做任何變更。請逐項檢視下列內容，並依建議處理：\n• {{findings}}\n完整的發現見「系統設定 › 訊息通知 › 通知事件」中的這則通知事件。',
   securityAccessAdjustmentNoticeBodyNoAction:
     '你在系統設定中所做的存取調整與應用程式內建的設定不同，做出這些調整之後應用程式沒有升級過。系統未做任何變更，以下內容都不需要你處理：\n• {{findings}}\n完整的發現見「系統設定 › 訊息通知 › 通知事件」中的這則通知事件。',
+  securityAccessUpgradeAdjustmentNoticeBody:
+    '應用程式升級之後，你在系統設定中所做的存取調整與應用程式現在內建的設定不同，或已不再起作用。系統未做任何變更。請逐項檢視下列內容，並依建議處理：\n• {{findings}}\n完整的發現見「系統設定 › 訊息通知 › 通知事件」中的這則通知事件。',
+  securityAccessUpgradeAdjustmentNoticeBodyNoAction:
+    '應用程式升級之後，你在系統設定中所做的存取調整與應用程式現在內建的設定不同，或已不再起作用。系統未做任何變更，以下內容都不需要你處理：\n• {{findings}}\n完整的發現見「系統設定 › 訊息通知 › 通知事件」中的這則通知事件。',
   securityAccessUpgradeKindPermissionSet: '權限集',
   securityAccessUpgradeKindPosition: '職位',
   securityAccessUpgradeKindSharingRule: '共用規則',
@@ -430,17 +441,17 @@ export const zhHantUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemAdjustmentTighteningLostRenamed:
     '{{kind}}「{{name}}」：應用程式把 {{missing}} 改名為 {{renamedTo}}，你的調整還留在舊名稱上，這處收緊在新版本中不再生效。請在系統設定中對 {{renamedTo}} 重新設定。',
   securityAccessUpgradeItemAdjustmentNotApplied:
-    '物件 {{name}}：應用程式的新版本不再允許為它調整預設可見範圍，你的設定 {{value}} 已不再生效。請在系統設定中檢查這個物件的存取設定。',
+    '物件 {{name}}：應用程式的新版本不再允許為它調整預設可見範圍，你的設定「{{value}}」已不再生效。請在系統設定中檢查這個物件的存取設定。',
   securityAccessUpgradeItemAdjustmentWider:
-    '{{kind}}「{{name}}」，{{cell}}：應用程式的值是 {{appValue}}；你的設定 {{value}} 仍在生效，比應用程式的值更寬。請在系統設定中檢視：採用應用程式的值，或保留你的設定。',
+    '{{kind}}「{{name}}」，{{cell}}：應用程式的值是「{{appValue}}」；你的設定「{{value}}」仍在生效，比應用程式的值更寬。請在系統設定中檢視：採用應用程式的值，或保留你的設定。',
   securityAccessUpgradeItemAdjustmentUnreadable:
     '{{kind}}「{{name}}」：你的調整無法套用（{{reason}}），在你於系統設定中修復或刪除這處調整之前，它不授予任何權限。',
   securityAccessUpgradeItemAdjustmentUnreadableObject:
     '物件 {{name}}：你的預設可見範圍設定 {{value}} 不是它能取的值，在你於系統設定中重新設定之前，這個物件按「僅負責人」提供。',
   securityAccessUpgradeItemAdjustmentNarrower:
-    '{{kind}}「{{name}}」，{{cell}}：應用程式的值是 {{appValue}}；你的設定 {{value}} 仍在生效，比應用程式的值更窄。不需處理；如要採用應用程式的值，請在系統設定中採用。',
+    '{{kind}}「{{name}}」，{{cell}}：應用程式的值是「{{appValue}}」；你的設定「{{value}}」仍在生效，比應用程式的值更窄。不需處理；如要採用應用程式的值，請在系統設定中採用。',
   securityAccessUpgradeItemAdjustmentEqual:
-    '{{kind}}「{{name}}」，{{cell}}：你的設定 {{value}} 現在與應用程式的值相同。可以在系統設定中清理；保留也不會有任何變化。',
+    '{{kind}}「{{name}}」，{{cell}}：你的設定「{{value}}」現在與應用程式的值相同。可以在系統設定中清理；保留也不會有任何變化。',
   securityAccessUpgradeItemAdjustmentOrphan:
     '{{kind}}「{{name}}」：你對 {{missing}} 的調整不再起作用，因為應用程式已不再提供它。可以在系統設定中清理。',
   securityAccessUpgradeItemAdjustmentVendorAddedSet:
@@ -456,9 +467,9 @@ export const zhHantUpgradeReportTopicMessages: LocaleMessages = {
 };
 
 export const jaJPUpgradeReportTopicMessages: LocaleMessages = {
-  securityAccessUpgradeTopicLabel: 'アップグレードの影響を受けたアクセス設定',
+  securityAccessUpgradeTopicLabel: 'インストール済みアプリと異なるアクセス設定',
   securityAccessUpgradeTopicDescription:
-    'アップグレード後の起動時に、組織が無効化、複製、または作成した権限セット、ポジション、共有ルールが、インストール済みパッケージの提供内容と一致しなくなったとき、管理者に通知されます。',
+    '起動時に（アップグレードの有無にかかわらず）、組織が無効化、複製、作成、または調整した権限セット、ポジション、共有ルールが、インストール済みパッケージの提供内容と一致しなくなったとき、管理者に通知されます。',
   securityUpgradeImpactTopicLabel: 'アップグレードの影響を受けたカスタマイズ',
   securityUpgradeImpactTopicDescription:
     'アップグレード後の起動時に、フロー・アクション・Webhook のスイッチ、保存済みの上書き、オブジェクト拡張、ナビゲーション項目、保存済みの設定が、インストール済みパッケージの提供内容と一致しなくなったとき、管理者に通知されます。',
@@ -529,6 +540,10 @@ export const jaJPUpgradeReportTopicMessages: LocaleMessages = {
     'セットアップで行ったアクセスの調整がアプリの設定と異なります。調整を行って以降、アプリはアップグレードされていません。システムは何も変更していません。以下の各項目を確認し、推奨される対応を行ってください：\n• {{findings}}\nすべての検出事項は「セットアップ › 通知 › 通知イベント」のこの通知のイベントにあります。',
   securityAccessAdjustmentNoticeBodyNoAction:
     'セットアップで行ったアクセスの調整がアプリの設定と異なります。調整を行って以降、アプリはアップグレードされていません。システムは何も変更しておらず、以下のいずれも対応は不要です：\n• {{findings}}\nすべての検出事項は「セットアップ › 通知 › 通知イベント」のこの通知のイベントにあります。',
+  securityAccessUpgradeAdjustmentNoticeBody:
+    'アプリがアップグレードされ、セットアップで行ったアクセスの調整が現在のアプリの設定と異なるか、適用されなくなりました。システムは何も変更していません。以下の各項目を確認し、推奨される対応を行ってください：\n• {{findings}}\nすべての検出事項は「セットアップ › 通知 › 通知イベント」のこの通知のイベントにあります。',
+  securityAccessUpgradeAdjustmentNoticeBodyNoAction:
+    'アプリがアップグレードされ、セットアップで行ったアクセスの調整が現在のアプリの設定と異なるか、適用されなくなりました。システムは何も変更しておらず、以下のいずれも対応は不要です：\n• {{findings}}\nすべての検出事項は「セットアップ › 通知 › 通知イベント」のこの通知のイベントにあります。',
   securityAccessUpgradeKindPermissionSet: '権限セット',
   securityAccessUpgradeKindPosition: 'ポジション',
   securityAccessUpgradeKindSharingRule: '共有ルール',
@@ -561,17 +576,17 @@ export const jaJPUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemAdjustmentTighteningLostRenamed:
     '{{kind}}「{{name}}」：アプリが {{missing}} の名前を {{renamedTo}} に変更し、調整は古い名前に残っているため、この制限は新しいバージョンでは有効になりません。セットアップで {{renamedTo}} に設定し直してください。',
   securityAccessUpgradeItemAdjustmentNotApplied:
-    'オブジェクト {{name}}：アプリの新しいバージョンでは既定の公開範囲の調整が適用されなくなったため、設定 {{value}} は有効になりません。セットアップでこのオブジェクトのアクセスを確認してください。',
+    'オブジェクト {{name}}：アプリの新しいバージョンでは既定の公開範囲の調整が適用されなくなったため、設定「{{value}}」は有効になりません。セットアップでこのオブジェクトのアクセスを確認してください。',
   securityAccessUpgradeItemAdjustmentWider:
-    '{{kind}}「{{name}}」、{{cell}}：アプリの値は {{appValue}} です。設定 {{value}} は引き続き有効で、アプリの値より広くなっています。セットアップで確認し、アプリの値を採用するか、設定を維持してください。',
+    '{{kind}}「{{name}}」、{{cell}}：アプリの値は「{{appValue}}」です。設定「{{value}}」は引き続き有効で、アプリの値より広くなっています。セットアップで確認し、アプリの値を採用するか、設定を維持してください。',
   securityAccessUpgradeItemAdjustmentUnreadable:
     '{{kind}}「{{name}}」：調整を適用できません（{{reason}}）。セットアップで調整を修復または削除するまで、何も付与されません。',
   securityAccessUpgradeItemAdjustmentUnreadableObject:
     'オブジェクト {{name}}：既定の公開範囲の設定 {{value}} は取り得る値ではないため、セットアップで設定し直すまで、このオブジェクトは所有者のみに提供されます。',
   securityAccessUpgradeItemAdjustmentNarrower:
-    '{{kind}}「{{name}}」、{{cell}}：アプリの値は {{appValue}} です。設定 {{value}} は引き続き有効で、アプリの値より狭くなっています。対応は不要です。アプリの値を使う場合は、セットアップで採用してください。',
+    '{{kind}}「{{name}}」、{{cell}}：アプリの値は「{{appValue}}」です。設定「{{value}}」は引き続き有効で、アプリの値より狭くなっています。対応は不要です。アプリの値を使う場合は、セットアップで採用してください。',
   securityAccessUpgradeItemAdjustmentEqual:
-    '{{kind}}「{{name}}」、{{cell}}：設定 {{value}} はアプリの値と同じになりました。セットアップで整理できます。そのままでも何も変わりません。',
+    '{{kind}}「{{name}}」、{{cell}}：設定「{{value}}」はアプリの値と同じになりました。セットアップで整理できます。そのままでも何も変わりません。',
   securityAccessUpgradeItemAdjustmentOrphan:
     '{{kind}}「{{name}}」：アプリが {{missing}} を提供しなくなったため、{{missing}} に対する調整はもう効果がありません。セットアップで整理できます。',
   securityAccessUpgradeItemAdjustmentVendorAddedSet:
@@ -587,9 +602,9 @@ export const jaJPUpgradeReportTopicMessages: LocaleMessages = {
 };
 
 export const esESUpgradeReportTopicMessages: LocaleMessages = {
-  securityAccessUpgradeTopicLabel: 'Opciones de acceso afectadas por una actualización',
+  securityAccessUpgradeTopicLabel: 'Opciones de acceso que difieren de las aplicaciones instaladas',
   securityAccessUpgradeTopicDescription:
-    'Al iniciar tras una actualización, un conjunto de permisos, puesto o regla de uso compartido que la organización desactivó, clonó o escribió ya no coincide con lo que incluyen los paquetes instalados; se avisa a los administradores.',
+    'Al iniciar, tras una actualización o no, un conjunto de permisos, puesto o regla de uso compartido que la organización desactivó, clonó, escribió o ajustó ya no coincide con lo que incluyen los paquetes instalados; se avisa a los administradores.',
   securityUpgradeImpactTopicLabel: 'Personalizaciones afectadas por una actualización',
   securityUpgradeImpactTopicDescription:
     'Al iniciar tras una actualización, un interruptor de flujo, acción o webhook, una anulación guardada, una extensión de objeto, una entrada de navegación o un ajuste guardado ya no coincide con lo que incluyen los paquetes instalados; se avisa a los administradores.',
@@ -663,6 +678,10 @@ export const esESUpgradeReportTopicMessages: LocaleMessages = {
     'Sus ajustes de acceso difieren de lo que incluye la aplicación, y la aplicación no se ha actualizado desde que los hizo. No se cambió nada. Revise cada elemento a continuación y siga el paso que se sugiere:\n• {{findings}}\nTodos los hallazgos están en el evento de esta notificación, en Configuración › Notificaciones › Eventos de notificación.',
   securityAccessAdjustmentNoticeBodyNoAction:
     'Sus ajustes de acceso difieren de lo que incluye la aplicación, y la aplicación no se ha actualizado desde que los hizo. No se cambió nada y nada de esto requiere su intervención:\n• {{findings}}\nTodos los hallazgos están en el evento de esta notificación, en Configuración › Notificaciones › Eventos de notificación.',
+  securityAccessUpgradeAdjustmentNoticeBody:
+    'La aplicación se actualizó, y sus ajustes de acceso difieren de lo que incluye ahora o ya no se aplican. No se cambió nada. Revise cada elemento a continuación y siga el paso que se sugiere:\n• {{findings}}\nTodos los hallazgos están en el evento de esta notificación, en Configuración › Notificaciones › Eventos de notificación.',
+  securityAccessUpgradeAdjustmentNoticeBodyNoAction:
+    'La aplicación se actualizó, y sus ajustes de acceso difieren de lo que incluye ahora o ya no se aplican. No se cambió nada y nada de esto requiere su intervención:\n• {{findings}}\nTodos los hallazgos están en el evento de esta notificación, en Configuración › Notificaciones › Eventos de notificación.',
   securityAccessUpgradeKindPermissionSet: 'Conjunto de permisos',
   securityAccessUpgradeKindPosition: 'Puesto',
   securityAccessUpgradeKindSharingRule: 'Regla de uso compartido',
@@ -695,17 +714,17 @@ export const esESUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemAdjustmentTighteningLostRenamed:
     '{{kind}} «{{name}}»: la aplicación cambió el nombre de {{missing}} a {{renamedTo}}, y su ajuste se queda en el nombre anterior, por lo que esta restricción deja de aplicarse en la nueva versión. Vuelva a configurarla en {{renamedTo}} en Configuración.',
   securityAccessUpgradeItemAdjustmentNotApplied:
-    'Objeto {{name}}: la nueva versión de la aplicación ya no permite ajustar su visibilidad predeterminada, por lo que su configuración {{value}} deja de aplicarse. Revise el acceso del objeto en Configuración.',
+    'Objeto {{name}}: la nueva versión de la aplicación ya no permite ajustar su visibilidad predeterminada, por lo que su configuración «{{value}}» deja de aplicarse. Revise el acceso del objeto en Configuración.',
   securityAccessUpgradeItemAdjustmentWider:
-    '{{kind}} «{{name}}», {{cell}}: el valor de la aplicación es {{appValue}}; su configuración {{value}} sigue vigente y es más amplia que la de la aplicación. Revísela en Configuración: adopte el valor de la aplicación o mantenga el suyo.',
+    '{{kind}} «{{name}}», {{cell}}: el valor de la aplicación es «{{appValue}}»; su configuración «{{value}}» sigue vigente y es más amplia que la de la aplicación. Revísela en Configuración: adopte el valor de la aplicación o mantenga el suyo.',
   securityAccessUpgradeItemAdjustmentUnreadable:
     '{{kind}} «{{name}}»: su ajuste no se puede aplicar ({{reason}}), por lo que no concede nada hasta que repare o elimine el ajuste en Configuración.',
   securityAccessUpgradeItemAdjustmentUnreadableObject:
     'Objeto {{name}}: su configuración de visibilidad predeterminada {{value}} no es un valor que admita, por lo que el objeto se sirve solo para el propietario hasta que la vuelva a configurar en Configuración.',
   securityAccessUpgradeItemAdjustmentNarrower:
-    '{{kind}} «{{name}}», {{cell}}: el valor de la aplicación es {{appValue}}; su configuración {{value}} sigue vigente y es más restrictiva que la de la aplicación. No se requiere ninguna acción; para usar el valor de la aplicación, adóptelo en Configuración.',
+    '{{kind}} «{{name}}», {{cell}}: el valor de la aplicación es «{{appValue}}»; su configuración «{{value}}» sigue vigente y es más restrictiva que la de la aplicación. No se requiere ninguna acción; para usar el valor de la aplicación, adóptelo en Configuración.',
   securityAccessUpgradeItemAdjustmentEqual:
-    '{{kind}} «{{name}}», {{cell}}: su configuración {{value}} ahora es igual a la de la aplicación. Puede limpiarla en Configuración; si se queda, nada cambia.',
+    '{{kind}} «{{name}}», {{cell}}: su configuración «{{value}}» ahora es igual a la de la aplicación. Puede limpiarla en Configuración; si se queda, nada cambia.',
   securityAccessUpgradeItemAdjustmentOrphan:
     '{{kind}} «{{name}}»: su ajuste de {{missing}} ya no tiene ningún efecto, porque la aplicación ya no lo incluye. Puede limpiarlo en Configuración.',
   securityAccessUpgradeItemAdjustmentVendorAddedSet:
@@ -721,9 +740,9 @@ export const esESUpgradeReportTopicMessages: LocaleMessages = {
 };
 
 export const frUpgradeReportTopicMessages: LocaleMessages = {
-  securityAccessUpgradeTopicLabel: 'Choix d’accès touchés par une mise à niveau',
+  securityAccessUpgradeTopicLabel: 'Choix d’accès qui diffèrent des applications installées',
   securityAccessUpgradeTopicDescription:
-    'Au démarrage après une mise à niveau, un ensemble d’autorisations, un poste ou une règle de partage que l’organisation a désactivé, cloné ou rédigé ne correspond plus à ce que fournissent les packages installés ; les administrateurs sont prévenus.',
+    'Au démarrage, après une mise à niveau ou non, un ensemble d’autorisations, un poste ou une règle de partage que l’organisation a désactivé, cloné, rédigé ou ajusté ne correspond plus à ce que fournissent les packages installés ; les administrateurs sont prévenus.',
   securityUpgradeImpactTopicLabel: 'Personnalisations touchées par une mise à niveau',
   securityUpgradeImpactTopicDescription:
     'Au démarrage après une mise à niveau, un interrupteur de flux, d’action ou de webhook, une substitution enregistrée, une extension d’objet, une entrée de navigation ou un paramètre enregistré ne correspond plus à ce que fournissent les packages installés ; les administrateurs sont prévenus.',
@@ -797,6 +816,10 @@ export const frUpgradeReportTopicMessages: LocaleMessages = {
     'Vos ajustements d’accès diffèrent de ce que fournit l’application, et l’application n’a pas été mise à niveau depuis que vous les avez faits. Rien n’a été modifié. Examinez chaque élément ci-dessous et suivez l’étape suggérée :\n• {{findings}}\nTous les constats figurent dans l’événement de cette notification, sous Configuration › Notifications › Événements de notification.',
   securityAccessAdjustmentNoticeBodyNoAction:
     'Vos ajustements d’accès diffèrent de ce que fournit l’application, et l’application n’a pas été mise à niveau depuis que vous les avez faits. Rien n’a été modifié, et rien ici ne demande d’action de votre part :\n• {{findings}}\nTous les constats figurent dans l’événement de cette notification, sous Configuration › Notifications › Événements de notification.',
+  securityAccessUpgradeAdjustmentNoticeBody:
+    'L’application a été mise à niveau, et vos ajustements d’accès diffèrent de ce qu’elle fournit désormais, ou ne s’appliquent plus. Rien n’a été modifié. Examinez chaque élément ci-dessous et suivez l’étape suggérée :\n• {{findings}}\nTous les constats figurent dans l’événement de cette notification, sous Configuration › Notifications › Événements de notification.',
+  securityAccessUpgradeAdjustmentNoticeBodyNoAction:
+    'L’application a été mise à niveau, et vos ajustements d’accès diffèrent de ce qu’elle fournit désormais, ou ne s’appliquent plus. Rien n’a été modifié, et rien ici ne demande d’action de votre part :\n• {{findings}}\nTous les constats figurent dans l’événement de cette notification, sous Configuration › Notifications › Événements de notification.',
   securityAccessUpgradeKindPermissionSet: 'Ensemble d’autorisations',
   securityAccessUpgradeKindPosition: 'Poste',
   securityAccessUpgradeKindSharingRule: 'Règle de partage',
@@ -829,17 +852,17 @@ export const frUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemAdjustmentTighteningLostRenamed:
     '{{kind}} « {{name}} » : l’application a renommé {{missing}} en {{renamedTo}}, et votre ajustement reste sur l’ancien nom, si bien que cette restriction ne s’applique plus dans la nouvelle version. Définissez-la à nouveau sur {{renamedTo}} dans Configuration.',
   securityAccessUpgradeItemAdjustmentNotApplied:
-    'Objet {{name}} : la nouvelle version de l’application ne permet plus d’ajuster sa visibilité par défaut, si bien que votre paramètre {{value}} ne s’applique plus. Vérifiez l’accès à l’objet dans Configuration.',
+    'Objet {{name}} : la nouvelle version de l’application ne permet plus d’ajuster sa visibilité par défaut, si bien que votre paramètre « {{value}} » ne s’applique plus. Vérifiez l’accès à l’objet dans Configuration.',
   securityAccessUpgradeItemAdjustmentWider:
-    '{{kind}} « {{name}} », {{cell}} : la valeur de l’application est {{appValue}} ; votre paramètre {{value}} reste en vigueur et est plus large que celui de l’application. Vérifiez-le dans Configuration : adoptez la valeur de l’application ou conservez la vôtre.',
+    '{{kind}} « {{name}} », {{cell}} : la valeur de l’application est « {{appValue}} » ; votre paramètre « {{value}} » reste en vigueur et est plus large que celui de l’application. Vérifiez-le dans Configuration : adoptez la valeur de l’application ou conservez la vôtre.',
   securityAccessUpgradeItemAdjustmentUnreadable:
     '{{kind}} « {{name}} » : votre ajustement ne peut pas être appliqué ({{reason}}), si bien qu’il n’accorde plus rien tant que vous ne l’avez pas réparé ou supprimé dans Configuration.',
   securityAccessUpgradeItemAdjustmentUnreadableObject:
     'Objet {{name}} : votre paramètre de visibilité par défaut {{value}} n’est pas une valeur qu’il accepte, si bien que l’objet est servi au seul propriétaire jusqu’à ce que vous le redéfinissiez dans Configuration.',
   securityAccessUpgradeItemAdjustmentNarrower:
-    '{{kind}} « {{name}} », {{cell}} : la valeur de l’application est {{appValue}} ; votre paramètre {{value}} reste en vigueur et est plus restrictif que celui de l’application. Aucune action n’est requise ; pour prendre la valeur de l’application, adoptez-la dans Configuration.',
+    '{{kind}} « {{name}} », {{cell}} : la valeur de l’application est « {{appValue}} » ; votre paramètre « {{value}} » reste en vigueur et est plus restrictif que celui de l’application. Aucune action n’est requise ; pour prendre la valeur de l’application, adoptez-la dans Configuration.',
   securityAccessUpgradeItemAdjustmentEqual:
-    '{{kind}} « {{name}} », {{cell}} : votre paramètre {{value}} est désormais identique à celui de l’application. Vous pouvez le nettoyer dans Configuration ; rien ne change s’il reste.',
+    '{{kind}} « {{name}} », {{cell}} : votre paramètre « {{value}} » est désormais identique à celui de l’application. Vous pouvez le nettoyer dans Configuration ; rien ne change s’il reste.',
   securityAccessUpgradeItemAdjustmentOrphan:
     '{{kind}} « {{name}} » : votre ajustement de {{missing}} n’a plus aucun effet, car l’application ne le fournit plus. Vous pouvez le nettoyer dans Configuration.',
   securityAccessUpgradeItemAdjustmentVendorAddedSet:
@@ -855,9 +878,9 @@ export const frUpgradeReportTopicMessages: LocaleMessages = {
 };
 
 export const ptBRUpgradeReportTopicMessages: LocaleMessages = {
-  securityAccessUpgradeTopicLabel: 'Escolhas de acesso afetadas por uma atualização',
+  securityAccessUpgradeTopicLabel: 'Escolhas de acesso que diferem dos aplicativos instalados',
   securityAccessUpgradeTopicDescription:
-    'Na inicialização após uma atualização, um conjunto de permissões, cargo ou regra de compartilhamento que a organização desativou, clonou ou escreveu não corresponde mais ao que os pacotes instalados fornecem; os administradores são avisados.',
+    'Na inicialização, após uma atualização ou não, um conjunto de permissões, cargo ou regra de compartilhamento que a organização desativou, clonou, escreveu ou ajustou não corresponde mais ao que os pacotes instalados fornecem; os administradores são avisados.',
   securityUpgradeImpactTopicLabel: 'Personalizações afetadas por uma atualização',
   securityUpgradeImpactTopicDescription:
     'Na inicialização após uma atualização, uma chave de fluxo, ação ou webhook, uma substituição salva, uma extensão de objeto, uma entrada de navegação ou uma configuração salva não corresponde mais ao que os pacotes instalados fornecem; os administradores são avisados.',
@@ -931,6 +954,10 @@ export const ptBRUpgradeReportTopicMessages: LocaleMessages = {
     'Seus ajustes de acesso diferem do que o aplicativo fornece, e o aplicativo não foi atualizado desde que você os fez. Nada foi alterado. Revise cada item abaixo e siga a etapa sugerida:\n• {{findings}}\nTodas as constatações estão no evento desta notificação, em Configuração › Notificações › Eventos de notificação.',
   securityAccessAdjustmentNoticeBodyNoAction:
     'Seus ajustes de acesso diferem do que o aplicativo fornece, e o aplicativo não foi atualizado desde que você os fez. Nada foi alterado, e nada aqui exige ação sua:\n• {{findings}}\nTodas as constatações estão no evento desta notificação, em Configuração › Notificações › Eventos de notificação.',
+  securityAccessUpgradeAdjustmentNoticeBody:
+    'O aplicativo foi atualizado, e seus ajustes de acesso diferem do que ele fornece agora ou não se aplicam mais. Nada foi alterado. Revise cada item abaixo e siga a etapa sugerida:\n• {{findings}}\nTodas as constatações estão no evento desta notificação, em Configuração › Notificações › Eventos de notificação.',
+  securityAccessUpgradeAdjustmentNoticeBodyNoAction:
+    'O aplicativo foi atualizado, e seus ajustes de acesso diferem do que ele fornece agora ou não se aplicam mais. Nada foi alterado, e nada aqui exige ação sua:\n• {{findings}}\nTodas as constatações estão no evento desta notificação, em Configuração › Notificações › Eventos de notificação.',
   securityAccessUpgradeKindPermissionSet: 'Conjunto de permissões',
   securityAccessUpgradeKindPosition: 'Cargo',
   securityAccessUpgradeKindSharingRule: 'Regra de compartilhamento',
@@ -963,17 +990,17 @@ export const ptBRUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemAdjustmentTighteningLostRenamed:
     "{{kind}} '{{name}}': o aplicativo renomeou {{missing}} para {{renamedTo}}, e seu ajuste ficou no nome antigo, então essa restrição deixa de valer na nova versão. Defina-a novamente em {{renamedTo}} em Configuração.",
   securityAccessUpgradeItemAdjustmentNotApplied:
-    'Objeto {{name}}: a nova versão do aplicativo não permite mais ajustar sua visibilidade padrão, então sua configuração {{value}} deixa de valer. Revise o acesso ao objeto em Configuração.',
+    "Objeto {{name}}: a nova versão do aplicativo não permite mais ajustar sua visibilidade padrão, então sua configuração '{{value}}' deixa de valer. Revise o acesso ao objeto em Configuração.",
   securityAccessUpgradeItemAdjustmentWider:
-    "{{kind}} '{{name}}', {{cell}}: o valor do aplicativo é {{appValue}}; sua configuração {{value}} continua em vigor e é mais ampla que a do aplicativo. Revise-a em Configuração: adote o valor do aplicativo ou mantenha o seu.",
+    "{{kind}} '{{name}}', {{cell}}: o valor do aplicativo é '{{appValue}}'; sua configuração '{{value}}' continua em vigor e é mais ampla que a do aplicativo. Revise-a em Configuração: adote o valor do aplicativo ou mantenha o seu.",
   securityAccessUpgradeItemAdjustmentUnreadable:
     "{{kind}} '{{name}}': seu ajuste não pode ser aplicado ({{reason}}), então não concede nada até que você repare ou exclua o ajuste em Configuração.",
   securityAccessUpgradeItemAdjustmentUnreadableObject:
     'Objeto {{name}}: sua configuração de visibilidade padrão {{value}} não é um valor que ele aceita, então o objeto é servido apenas ao proprietário até que você a defina novamente em Configuração.',
   securityAccessUpgradeItemAdjustmentNarrower:
-    "{{kind}} '{{name}}', {{cell}}: o valor do aplicativo é {{appValue}}; sua configuração {{value}} continua em vigor e é mais restrita que a do aplicativo. Nenhuma ação é necessária; para usar o valor do aplicativo, adote-o em Configuração.",
+    "{{kind}} '{{name}}', {{cell}}: o valor do aplicativo é '{{appValue}}'; sua configuração '{{value}}' continua em vigor e é mais restrita que a do aplicativo. Nenhuma ação é necessária; para usar o valor do aplicativo, adote-o em Configuração.",
   securityAccessUpgradeItemAdjustmentEqual:
-    "{{kind}} '{{name}}', {{cell}}: sua configuração {{value}} agora é igual à do aplicativo. Ela pode ser limpa em Configuração; nada muda se ela ficar.",
+    "{{kind}} '{{name}}', {{cell}}: sua configuração '{{value}}' agora é igual à do aplicativo. Ela pode ser limpa em Configuração; nada muda se ela ficar.",
   securityAccessUpgradeItemAdjustmentOrphan:
     "{{kind}} '{{name}}': seu ajuste de {{missing}} não tem mais nenhum efeito, porque o aplicativo não o fornece mais. Ele pode ser limpo em Configuração.",
   securityAccessUpgradeItemAdjustmentVendorAddedSet:
@@ -989,9 +1016,9 @@ export const ptBRUpgradeReportTopicMessages: LocaleMessages = {
 };
 
 export const deUpgradeReportTopicMessages: LocaleMessages = {
-  securityAccessUpgradeTopicLabel: 'Von einem Upgrade betroffene Zugriffseinstellungen',
+  securityAccessUpgradeTopicLabel: 'Zugriffseinstellungen, die von den installierten Apps abweichen',
   securityAccessUpgradeTopicDescription:
-    'Beim Start nach einem Upgrade stimmt ein Berechtigungssatz, eine Position oder eine Freigaberegel, die die Organisation deaktiviert, geklont oder selbst geschrieben hat, nicht mehr mit dem überein, was die installierten Pakete liefern; die Administratoren werden benachrichtigt.',
+    'Beim Start, ob nach einem Upgrade oder nicht, stimmt ein Berechtigungssatz, eine Position oder eine Freigaberegel, die die Organisation deaktiviert, geklont, selbst geschrieben oder angepasst hat, nicht mehr mit dem überein, was die installierten Pakete liefern; die Administratoren werden benachrichtigt.',
   securityUpgradeImpactTopicLabel: 'Von einem Upgrade betroffene Anpassungen',
   securityUpgradeImpactTopicDescription:
     'Beim Start nach einem Upgrade stimmt ein Schalter für einen Flow, eine Aktion oder einen Webhook, eine gespeicherte Überschreibung, eine Objekterweiterung, ein Navigationseintrag oder eine gespeicherte Einstellung nicht mehr mit dem überein, was die installierten Pakete liefern; die Administratoren werden benachrichtigt.',
@@ -1065,6 +1092,10 @@ export const deUpgradeReportTopicMessages: LocaleMessages = {
     'Ihre Zugriffsanpassungen weichen von dem ab, was die App mitliefert, und die App wurde seit Ihren Anpassungen nicht aktualisiert. Es wurde nichts geändert. Prüfen Sie jedes Element unten und führen Sie den vorgeschlagenen Schritt aus:\n• {{findings}}\nAlle Befunde stehen im Ereignis dieser Benachrichtigung unter Setup › Benachrichtigungen › Benachrichtigungsereignisse.',
   securityAccessAdjustmentNoticeBodyNoAction:
     'Ihre Zugriffsanpassungen weichen von dem ab, was die App mitliefert, und die App wurde seit Ihren Anpassungen nicht aktualisiert. Es wurde nichts geändert, und nichts davon erfordert eine Aktion von Ihnen:\n• {{findings}}\nAlle Befunde stehen im Ereignis dieser Benachrichtigung unter Setup › Benachrichtigungen › Benachrichtigungsereignisse.',
+  securityAccessUpgradeAdjustmentNoticeBody:
+    'Die App wurde aktualisiert, und Ihre Zugriffsanpassungen weichen von dem ab, was sie jetzt mitliefert, oder gelten nicht mehr. Es wurde nichts geändert. Prüfen Sie jedes Element unten und führen Sie den vorgeschlagenen Schritt aus:\n• {{findings}}\nAlle Befunde stehen im Ereignis dieser Benachrichtigung unter Setup › Benachrichtigungen › Benachrichtigungsereignisse.',
+  securityAccessUpgradeAdjustmentNoticeBodyNoAction:
+    'Die App wurde aktualisiert, und Ihre Zugriffsanpassungen weichen von dem ab, was sie jetzt mitliefert, oder gelten nicht mehr. Es wurde nichts geändert, und nichts davon erfordert eine Aktion von Ihnen:\n• {{findings}}\nAlle Befunde stehen im Ereignis dieser Benachrichtigung unter Setup › Benachrichtigungen › Benachrichtigungsereignisse.',
   securityAccessUpgradeKindPermissionSet: 'Berechtigungssatz',
   securityAccessUpgradeKindPosition: 'Position',
   securityAccessUpgradeKindSharingRule: 'Freigaberegel',
@@ -1097,17 +1128,17 @@ export const deUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemAdjustmentTighteningLostRenamed:
     '{{kind}} „{{name}}“: Die App hat {{missing}} in {{renamedTo}} umbenannt, und Ihre Anpassung bleibt beim alten Namen, sodass diese Einschränkung in der neuen Version nicht mehr gilt. Legen Sie sie im Setup für {{renamedTo}} erneut fest.',
   securityAccessUpgradeItemAdjustmentNotApplied:
-    'Objekt {{name}}: Die neue Version der App lässt keine Anpassung seiner Standardsichtbarkeit mehr zu, daher gilt Ihre Einstellung {{value}} nicht mehr. Prüfen Sie den Zugriff auf das Objekt im Setup.',
+    'Objekt {{name}}: Die neue Version der App lässt keine Anpassung seiner Standardsichtbarkeit mehr zu, daher gilt Ihre Einstellung „{{value}}“ nicht mehr. Prüfen Sie den Zugriff auf das Objekt im Setup.',
   securityAccessUpgradeItemAdjustmentWider:
-    '{{kind}} „{{name}}“, {{cell}}: Der Wert der App ist {{appValue}}; Ihre Einstellung {{value}} gilt weiterhin und ist weiter gefasst als die der App. Prüfen Sie sie im Setup: Übernehmen Sie den Wert der App oder behalten Sie Ihren.',
+    '{{kind}} „{{name}}“, {{cell}}: Der Wert der App ist „{{appValue}}“; Ihre Einstellung „{{value}}“ gilt weiterhin und ist weiter gefasst als die der App. Prüfen Sie sie im Setup: Übernehmen Sie den Wert der App oder behalten Sie Ihren.',
   securityAccessUpgradeItemAdjustmentUnreadable:
     '{{kind}} „{{name}}“: Ihre Anpassung kann nicht angewendet werden ({{reason}}), daher gewährt sie nichts mehr, bis Sie die Anpassung im Setup reparieren oder löschen.',
   securityAccessUpgradeItemAdjustmentUnreadableObject:
     'Objekt {{name}}: Ihre Einstellung der Standardsichtbarkeit {{value}} ist kein Wert, den es annimmt, daher wird das Objekt nur dem Eigentümer bereitgestellt, bis Sie sie im Setup erneut festlegen.',
   securityAccessUpgradeItemAdjustmentNarrower:
-    '{{kind}} „{{name}}“, {{cell}}: Der Wert der App ist {{appValue}}; Ihre Einstellung {{value}} gilt weiterhin und ist enger gefasst als die der App. Keine Aktion erforderlich; um den Wert der App zu verwenden, übernehmen Sie ihn im Setup.',
+    '{{kind}} „{{name}}“, {{cell}}: Der Wert der App ist „{{appValue}}“; Ihre Einstellung „{{value}}“ gilt weiterhin und ist enger gefasst als die der App. Keine Aktion erforderlich; um den Wert der App zu verwenden, übernehmen Sie ihn im Setup.',
   securityAccessUpgradeItemAdjustmentEqual:
-    '{{kind}} „{{name}}“, {{cell}}: Ihre Einstellung {{value}} entspricht jetzt der der App. Sie können sie im Setup bereinigen; bleibt sie bestehen, ändert sich nichts.',
+    '{{kind}} „{{name}}“, {{cell}}: Ihre Einstellung „{{value}}“ entspricht jetzt der der App. Sie können sie im Setup bereinigen; bleibt sie bestehen, ändert sich nichts.',
   securityAccessUpgradeItemAdjustmentOrphan:
     '{{kind}} „{{name}}“: Ihre Anpassung von {{missing}} hat keine Wirkung mehr, weil die App es nicht mehr liefert. Sie können sie im Setup bereinigen.',
   securityAccessUpgradeItemAdjustmentVendorAddedSet:
@@ -1123,9 +1154,9 @@ export const deUpgradeReportTopicMessages: LocaleMessages = {
 };
 
 export const ruUpgradeReportTopicMessages: LocaleMessages = {
-  securityAccessUpgradeTopicLabel: 'Настройки доступа, затронутые обновлением',
+  securityAccessUpgradeTopicLabel: 'Настройки доступа, расходящиеся с установленными приложениями',
   securityAccessUpgradeTopicDescription:
-    'При запуске после обновления набор разрешений, должность или правило общего доступа, которые организация отключила, клонировала или написала сама, больше не совпадает с тем, что поставляют установленные пакеты; администраторы получают уведомление.',
+    'При запуске, после обновления или без него, набор разрешений, должность или правило общего доступа, которые организация отключила, клонировала, написала сама или настроила, больше не совпадает с тем, что поставляют установленные пакеты; администраторы получают уведомление.',
   securityUpgradeImpactTopicLabel: 'Настройки и доработки, затронутые обновлением',
   securityUpgradeImpactTopicDescription:
     'При запуске после обновления переключатель потока, действия или веб-хука, сохранённое переопределение, расширение объекта, пункт навигации или сохранённый параметр больше не совпадает с тем, что поставляют установленные пакеты; администраторы получают уведомление.',
@@ -1199,6 +1230,10 @@ export const ruUpgradeReportTopicMessages: LocaleMessages = {
     'Ваши настройки доступа отличаются от того, что поставляет приложение, и приложение не обновлялось с тех пор, как вы их внесли. Ничего не изменено. Проверьте каждый элемент ниже и выполните предложенный шаг:\n• {{findings}}\nВсе находки — в событии этого уведомления в разделе «Настройка › Уведомления › События уведомлений».',
   securityAccessAdjustmentNoticeBodyNoAction:
     'Ваши настройки доступа отличаются от того, что поставляет приложение, и приложение не обновлялось с тех пор, как вы их внесли. Ничего не изменено, и ничто здесь не требует ваших действий:\n• {{findings}}\nВсе находки — в событии этого уведомления в разделе «Настройка › Уведомления › События уведомлений».',
+  securityAccessUpgradeAdjustmentNoticeBody:
+    'Приложение обновлено, и ваши настройки доступа отличаются от того, что оно поставляет теперь, или больше не действуют. Ничего не изменено. Проверьте каждый элемент ниже и выполните предложенный шаг:\n• {{findings}}\nВсе находки — в событии этого уведомления в разделе «Настройка › Уведомления › События уведомлений».',
+  securityAccessUpgradeAdjustmentNoticeBodyNoAction:
+    'Приложение обновлено, и ваши настройки доступа отличаются от того, что оно поставляет теперь, или больше не действуют. Ничего не изменено, и ничто здесь не требует ваших действий:\n• {{findings}}\nВсе находки — в событии этого уведомления в разделе «Настройка › Уведомления › События уведомлений».',
   securityAccessUpgradeKindPermissionSet: 'Набор разрешений',
   securityAccessUpgradeKindPosition: 'Должность',
   securityAccessUpgradeKindSharingRule: 'Правило общего доступа',
@@ -1231,17 +1266,17 @@ export const ruUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemAdjustmentTighteningLostRenamed:
     '{{kind}} «{{name}}»: приложение переименовало {{missing}} в {{renamedTo}}, а ваша настройка осталась на старом имени, поэтому это ограничение в новой версии больше не действует. Задайте его заново для {{renamedTo}} в разделе «Настройка».',
   securityAccessUpgradeItemAdjustmentNotApplied:
-    'Объект {{name}}: новая версия приложения больше не позволяет настраивать для него видимость по умолчанию, поэтому ваша настройка {{value}} больше не действует. Проверьте доступ к объекту в разделе «Настройка».',
+    'Объект {{name}}: новая версия приложения больше не позволяет настраивать для него видимость по умолчанию, поэтому ваша настройка «{{value}}» больше не действует. Проверьте доступ к объекту в разделе «Настройка».',
   securityAccessUpgradeItemAdjustmentWider:
-    '{{kind}} «{{name}}», {{cell}}: значение приложения — {{appValue}}; ваша настройка {{value}} по-прежнему действует и шире, чем у приложения. Проверьте её в разделе «Настройка»: примите значение приложения или сохраните своё.',
+    '{{kind}} «{{name}}», {{cell}}: значение приложения — «{{appValue}}»; ваша настройка «{{value}}» по-прежнему действует и шире, чем у приложения. Проверьте её в разделе «Настройка»: примите значение приложения или сохраните своё.',
   securityAccessUpgradeItemAdjustmentUnreadable:
     '{{kind}} «{{name}}»: вашу настройку нельзя применить ({{reason}}), поэтому она ничего не предоставляет, пока вы не исправите или не удалите её в разделе «Настройка».',
   securityAccessUpgradeItemAdjustmentUnreadableObject:
     'Объект {{name}}: ваша настройка видимости по умолчанию {{value}} не является допустимым значением, поэтому объект доступен только владельцу, пока вы не зададите её заново в разделе «Настройка».',
   securityAccessUpgradeItemAdjustmentNarrower:
-    '{{kind}} «{{name}}», {{cell}}: значение приложения — {{appValue}}; ваша настройка {{value}} по-прежнему действует и уже, чем у приложения. Действий не требуется; чтобы использовать значение приложения, примите его в разделе «Настройка».',
+    '{{kind}} «{{name}}», {{cell}}: значение приложения — «{{appValue}}»; ваша настройка «{{value}}» по-прежнему действует и уже, чем у приложения. Действий не требуется; чтобы использовать значение приложения, примите его в разделе «Настройка».',
   securityAccessUpgradeItemAdjustmentEqual:
-    '{{kind}} «{{name}}», {{cell}}: ваша настройка {{value}} теперь совпадает со значением приложения. Её можно очистить в разделе «Настройка»; если она останется, ничего не изменится.',
+    '{{kind}} «{{name}}», {{cell}}: ваша настройка «{{value}}» теперь совпадает со значением приложения. Её можно очистить в разделе «Настройка»; если она останется, ничего не изменится.',
   securityAccessUpgradeItemAdjustmentOrphan:
     '{{kind}} «{{name}}»: ваша настройка для {{missing}} больше не действует, потому что приложение его больше не поставляет. Её можно очистить в разделе «Настройка».',
   securityAccessUpgradeItemAdjustmentVendorAddedSet:
@@ -1257,9 +1292,9 @@ export const ruUpgradeReportTopicMessages: LocaleMessages = {
 };
 
 export const koUpgradeReportTopicMessages: LocaleMessages = {
-  securityAccessUpgradeTopicLabel: '업그레이드의 영향을 받은 액세스 설정',
+  securityAccessUpgradeTopicLabel: '설치된 앱과 다른 액세스 설정',
   securityAccessUpgradeTopicDescription:
-    '업그레이드 후 시작할 때, 조직이 끄거나 복제하거나 직접 작성한 권한 집합, 직위 또는 공유 규칙이 설치된 패키지가 제공하는 내용과 더 이상 일치하지 않으면 관리자에게 알립니다.',
+    '시작할 때(업그레이드 여부와 관계없이), 조직이 끄거나 복제하거나 직접 작성하거나 조정한 권한 집합, 직위 또는 공유 규칙이 설치된 패키지가 제공하는 내용과 더 이상 일치하지 않으면 관리자에게 알립니다.',
   securityUpgradeImpactTopicLabel: '업그레이드의 영향을 받은 사용자 지정',
   securityUpgradeImpactTopicDescription:
     '업그레이드 후 시작할 때, 플로우·작업·웹훅 스위치, 저장된 재정의, 개체 확장, 탐색 항목 또는 저장된 설정이 설치된 패키지가 제공하는 내용과 더 이상 일치하지 않으면 관리자에게 알립니다.',
@@ -1331,6 +1366,10 @@ export const koUpgradeReportTopicMessages: LocaleMessages = {
     '설정에서 한 액세스 조정이 앱이 제공하는 값과 다르며, 조정한 이후 앱은 업그레이드되지 않았습니다. 변경된 것은 없습니다. 아래 각 항목을 검토하고 권장 조치를 따르세요:\n• {{findings}}\n전체 발견 사항은 설정 › 알림 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
   securityAccessAdjustmentNoticeBodyNoAction:
     '설정에서 한 액세스 조정이 앱이 제공하는 값과 다르며, 조정한 이후 앱은 업그레이드되지 않았습니다. 변경된 것은 없으며, 아래 내용은 모두 조치가 필요하지 않습니다:\n• {{findings}}\n전체 발견 사항은 설정 › 알림 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
+  securityAccessUpgradeAdjustmentNoticeBody:
+    '앱이 업그레이드되었으며, 설정에서 한 액세스 조정이 앱이 현재 제공하는 값과 다르거나 더 이상 적용되지 않습니다. 변경된 것은 없습니다. 아래 각 항목을 검토하고 권장 조치를 따르세요:\n• {{findings}}\n전체 발견 사항은 설정 › 알림 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
+  securityAccessUpgradeAdjustmentNoticeBodyNoAction:
+    '앱이 업그레이드되었으며, 설정에서 한 액세스 조정이 앱이 현재 제공하는 값과 다르거나 더 이상 적용되지 않습니다. 변경된 것은 없으며, 아래 내용은 모두 조치가 필요하지 않습니다:\n• {{findings}}\n전체 발견 사항은 설정 › 알림 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
   securityAccessUpgradeKindPermissionSet: '권한 집합',
   securityAccessUpgradeKindPosition: '직위',
   securityAccessUpgradeKindSharingRule: '공유 규칙',
@@ -1363,17 +1402,17 @@ export const koUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemAdjustmentTighteningLostRenamed:
     "{{kind}} '{{name}}': 앱이 {{missing}}의 이름을 {{renamedTo}}(으)로 바꿨고 조정은 이전 이름에 남아 있어, 이 제한은 새 버전에서 더 이상 적용되지 않습니다. 설정에서 {{renamedTo}}에 다시 지정하세요.",
   securityAccessUpgradeItemAdjustmentNotApplied:
-    '개체 {{name}}: 앱의 새 버전에서는 이 개체의 기본 공개 범위를 조정할 수 없으므로 설정 {{value}}은(는) 더 이상 적용되지 않습니다. 설정에서 이 개체의 액세스를 확인하세요.',
+    "개체 {{name}}: 앱의 새 버전에서는 이 개체의 기본 공개 범위를 조정할 수 없으므로 설정 '{{value}}'은(는) 더 이상 적용되지 않습니다. 설정에서 이 개체의 액세스를 확인하세요.",
   securityAccessUpgradeItemAdjustmentWider:
-    "{{kind}} '{{name}}', {{cell}}: 앱의 값은 {{appValue}}입니다. 설정 {{value}}은(는) 여전히 적용 중이며 앱의 값보다 넓습니다. 설정에서 확인하고 앱의 값을 채택하거나 현재 설정을 유지하세요.",
+    "{{kind}} '{{name}}', {{cell}}: 앱의 값은 '{{appValue}}'입니다. 설정 '{{value}}'은(는) 여전히 적용 중이며 앱의 값보다 넓습니다. 설정에서 확인하고 앱의 값을 채택하거나 현재 설정을 유지하세요.",
   securityAccessUpgradeItemAdjustmentUnreadable:
     "{{kind}} '{{name}}': 조정을 적용할 수 없으므로({{reason}}), 설정에서 조정을 복구하거나 삭제할 때까지 아무것도 부여하지 않습니다.",
   securityAccessUpgradeItemAdjustmentUnreadableObject:
     '개체 {{name}}: 기본 공개 범위 설정 {{value}}은(는) 이 개체가 받는 값이 아니므로, 설정에서 다시 지정할 때까지 이 개체는 소유자에게만 제공됩니다.',
   securityAccessUpgradeItemAdjustmentNarrower:
-    "{{kind}} '{{name}}', {{cell}}: 앱의 값은 {{appValue}}입니다. 설정 {{value}}은(는) 여전히 적용 중이며 앱의 값보다 좁습니다. 조치는 필요하지 않습니다. 앱의 값을 사용하려면 설정에서 채택하세요.",
+    "{{kind}} '{{name}}', {{cell}}: 앱의 값은 '{{appValue}}'입니다. 설정 '{{value}}'은(는) 여전히 적용 중이며 앱의 값보다 좁습니다. 조치는 필요하지 않습니다. 앱의 값을 사용하려면 설정에서 채택하세요.",
   securityAccessUpgradeItemAdjustmentEqual:
-    "{{kind}} '{{name}}', {{cell}}: 설정 {{value}}이(가) 이제 앱의 값과 같습니다. 설정에서 정리할 수 있으며, 그대로 두어도 바뀌는 것은 없습니다.",
+    "{{kind}} '{{name}}', {{cell}}: 설정 '{{value}}'이(가) 이제 앱의 값과 같습니다. 설정에서 정리할 수 있으며, 그대로 두어도 바뀌는 것은 없습니다.",
   securityAccessUpgradeItemAdjustmentOrphan:
     "{{kind}} '{{name}}': 앱이 더 이상 {{missing}}을(를) 제공하지 않으므로 이에 대한 조정은 더 이상 효과가 없습니다. 설정에서 정리할 수 있습니다.",
   securityAccessUpgradeItemAdjustmentVendorAddedSet:
@@ -1389,9 +1428,9 @@ export const koUpgradeReportTopicMessages: LocaleMessages = {
 };
 
 export const arUpgradeReportTopicMessages: LocaleMessages = {
-  securityAccessUpgradeTopicLabel: 'خيارات الوصول التي تأثرت بالترقية',
+  securityAccessUpgradeTopicLabel: 'خيارات الوصول التي تختلف عن التطبيقات المثبتة',
   securityAccessUpgradeTopicDescription:
-    'عند بدء التشغيل بعد ترقية، لم تعد مجموعة أذونات أو منصب أو قاعدة مشاركة عطّلتها المؤسسة أو استنسختها أو كتبتها تطابق ما توفره الحزم المثبتة؛ ويتم إبلاغ المسؤولين.',
+    'عند بدء التشغيل، بعد ترقية أو من دونها، لم تعد مجموعة أذونات أو منصب أو قاعدة مشاركة عطّلتها المؤسسة أو استنسختها أو كتبتها أو عدّلتها تطابق ما توفره الحزم المثبتة؛ ويتم إبلاغ المسؤولين.',
   securityUpgradeImpactTopicLabel: 'التخصيصات التي تأثرت بالترقية',
   securityUpgradeImpactTopicDescription:
     'عند بدء التشغيل بعد ترقية، لم يعد مفتاح تدفق أو إجراء أو خطاف ويب، أو تجاوز محفوظ، أو امتداد كائن، أو عنصر تنقل، أو إعداد محفوظ يطابق ما توفره الحزم المثبتة؛ ويتم إبلاغ المسؤولين.',
@@ -1464,6 +1503,10 @@ export const arUpgradeReportTopicMessages: LocaleMessages = {
     'تختلف تعديلات الوصول التي أجريتها عمّا يوفّره التطبيق، ولم تتم ترقية التطبيق منذ أن أجريتها. لم يُغيَّر شيء. راجع كل عنصر أدناه واتّبع الخطوة المقترحة:\n• {{findings}}\nجميع النتائج في حدث هذا الإشعار ضمن الإعداد › الإشعارات › أحداث الإشعارات.',
   securityAccessAdjustmentNoticeBodyNoAction:
     'تختلف تعديلات الوصول التي أجريتها عمّا يوفّره التطبيق، ولم تتم ترقية التطبيق منذ أن أجريتها. لم يُغيَّر شيء، ولا شيء هنا يحتاج إلى إجراء منك:\n• {{findings}}\nجميع النتائج في حدث هذا الإشعار ضمن الإعداد › الإشعارات › أحداث الإشعارات.',
+  securityAccessUpgradeAdjustmentNoticeBody:
+    'تمت ترقية التطبيق، وتختلف تعديلات الوصول التي أجريتها عمّا يوفّره الآن أو لم تعد سارية. لم يُغيَّر شيء. راجع كل عنصر أدناه واتّبع الخطوة المقترحة:\n• {{findings}}\nجميع النتائج في حدث هذا الإشعار ضمن الإعداد › الإشعارات › أحداث الإشعارات.',
+  securityAccessUpgradeAdjustmentNoticeBodyNoAction:
+    'تمت ترقية التطبيق، وتختلف تعديلات الوصول التي أجريتها عمّا يوفّره الآن أو لم تعد سارية. لم يُغيَّر شيء، ولا شيء هنا يحتاج إلى إجراء منك:\n• {{findings}}\nجميع النتائج في حدث هذا الإشعار ضمن الإعداد › الإشعارات › أحداث الإشعارات.',
   securityAccessUpgradeKindPermissionSet: 'مجموعة الأذونات',
   securityAccessUpgradeKindPosition: 'المنصب',
   securityAccessUpgradeKindSharingRule: 'قاعدة المشاركة',
@@ -1496,17 +1539,17 @@ export const arUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemAdjustmentTighteningLostRenamed:
     '{{kind}} «{{name}}»: أعاد التطبيق تسمية {{missing}} إلى {{renamedTo}}، وبقي تعديلك على الاسم القديم، لذا لم يعد هذا التقييد ساريًا في الإصدار الجديد. اضبطه من جديد على {{renamedTo}} في الإعداد.',
   securityAccessUpgradeItemAdjustmentNotApplied:
-    'الكائن {{name}}: لم يعد الإصدار الجديد من التطبيق يسمح بتعديل مستوى الظهور الافتراضي له، لذا لم يعد إعدادك {{value}} ساريًا. راجع الوصول إلى الكائن في الإعداد.',
+    'الكائن {{name}}: لم يعد الإصدار الجديد من التطبيق يسمح بتعديل مستوى الظهور الافتراضي له، لذا لم يعد إعدادك «{{value}}» ساريًا. راجع الوصول إلى الكائن في الإعداد.',
   securityAccessUpgradeItemAdjustmentWider:
-    '{{kind}} «{{name}}»، {{cell}}: قيمة التطبيق هي {{appValue}}؛ وإعدادك {{value}} لا يزال ساريًا وهو أوسع من قيمة التطبيق. راجعه في الإعداد: اعتمد قيمة التطبيق أو أبقِ على قيمتك.',
+    '{{kind}} «{{name}}»، {{cell}}: قيمة التطبيق هي «{{appValue}}»؛ وإعدادك «{{value}}» لا يزال ساريًا وهو أوسع من قيمة التطبيق. راجعه في الإعداد: اعتمد قيمة التطبيق أو أبقِ على قيمتك.',
   securityAccessUpgradeItemAdjustmentUnreadable:
     '{{kind}} «{{name}}»: لا يمكن تطبيق تعديلك ({{reason}})، لذا لا يمنح أي شيء إلى أن تصلح التعديل أو تحذفه في الإعداد.',
   securityAccessUpgradeItemAdjustmentUnreadableObject:
     'الكائن {{name}}: إعداد مستوى الظهور الافتراضي {{value}} ليس قيمة يقبلها، لذا يُقدَّم الكائن لمالكه فقط إلى أن تضبطه من جديد في الإعداد.',
   securityAccessUpgradeItemAdjustmentNarrower:
-    '{{kind}} «{{name}}»، {{cell}}: قيمة التطبيق هي {{appValue}}؛ وإعدادك {{value}} لا يزال ساريًا وهو أضيق من قيمة التطبيق. لا حاجة إلى أي إجراء؛ لاستخدام قيمة التطبيق اعتمدها في الإعداد.',
+    '{{kind}} «{{name}}»، {{cell}}: قيمة التطبيق هي «{{appValue}}»؛ وإعدادك «{{value}}» لا يزال ساريًا وهو أضيق من قيمة التطبيق. لا حاجة إلى أي إجراء؛ لاستخدام قيمة التطبيق اعتمدها في الإعداد.',
   securityAccessUpgradeItemAdjustmentEqual:
-    '{{kind}} «{{name}}»، {{cell}}: أصبح إعدادك {{value}} مطابقًا لقيمة التطبيق. يمكن تنظيفه في الإعداد؛ ولا يتغيّر شيء إن بقي.',
+    '{{kind}} «{{name}}»، {{cell}}: أصبح إعدادك «{{value}}» مطابقًا لقيمة التطبيق. يمكن تنظيفه في الإعداد؛ ولا يتغيّر شيء إن بقي.',
   securityAccessUpgradeItemAdjustmentOrphan:
     '{{kind}} «{{name}}»: لم يعد لتعديلك على {{missing}} أي أثر، لأن التطبيق لم يعد يوفّره. يمكن تنظيفه في الإعداد.',
   securityAccessUpgradeItemAdjustmentVendorAddedSet:

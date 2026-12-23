@@ -50,7 +50,8 @@
  * - `agent-write-back-select-no-inline-options` (`error`): a select field that
  *   declares no options of its own, whether it reads a shared `picklist` or
  *   declares nothing: the values a run may write must be on the field, where
- *   publish can check them.
+ *   publish can check them. A `picklist` field is judged the same when the
+ *   object is read as served, with the list's options written beside it.
  * - `agent-write-back-number-unbounded` (`error`): a number field that does
  *   not declare both `min` and `max`; a model's number is written only inside
  *   bounds the author set.
@@ -118,8 +119,16 @@ function targetsWithPaths(writeBack: AnyRec, base: string): Array<AgentWriteBack
   return agentWriteBackTargets(writeBack).map((t) => ({ ...t, path: `${base}.writeBack.field`, entryPath: `${base}.writeBack` }));
 }
 
-/** The values of a select field's inline options; `undefined` when it declares none. */
+/**
+ * The values of a select field's inline options; `undefined` when it declares
+ * none. A field that names a shared `picklist` declares none of its own even
+ * when `options` sit beside it: the registry folds the picklist's list into
+ * every object it serves, so the publish door reads a picklist field with
+ * options the author never wrote (and the schema refuses an authored field
+ * carrying both).
+ */
 function inlineOptionValues(field: AnyRec): string[] | undefined {
+  if (str(field.picklist) !== '') return undefined;
   const options = field.options;
   if (!Array.isArray(options) || options.length === 0) return undefined;
   // A run writes a string, and `allowedValues` lists strings, so a number or

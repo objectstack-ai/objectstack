@@ -29,6 +29,7 @@ import {
   adjustedSetRows,
   adjustmentOf,
   appDefaultDifferences,
+  appDefaultDiffSummary,
   changeSummary,
   delegatesLosingReach,
   distributedSetsOf,
@@ -292,6 +293,13 @@ describe('the served adjustment (adjustmentOf, adjustedSetRows, appDefaultDiffer
       { name: 'showcase_contributor', now: true, appDefault: false },
     ]);
     expect(appDefaultDifferences({ ...ADJ, addedSets: [], removedSets: [] })).toEqual([]);
+  });
+
+  it('the adjust line: an added set the app default grants too is no difference; others still read added and removed', () => {
+    const equal = { ...ADJ, addedSets: [...ADJ.addedSets, { name: 'crm_sales_user', package: 'com.example.crm' }] };
+    expect(appDefaultDiffSummary(equal)).toEqual({ added: ['showcase_contributor'], removed: ['crm_export'] });
+    expect(appDefaultDiffSummary(ADJ)).toEqual({ added: ['showcase_contributor'], removed: ['crm_export'] });
+    expect(appDefaultDiffSummary({ ...ADJ, addedSets: [{ name: 'crm_sales_user' }], removedSets: [] })).toEqual({ added: [], removed: [] });
   });
 });
 

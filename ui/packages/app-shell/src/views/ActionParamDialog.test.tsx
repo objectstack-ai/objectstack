@@ -31,8 +31,35 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import type { ActionParamDef } from '@object-ui/core';
 import { validateActionParams } from '@objectstack/spec/ui';
 import { SchemaRendererProvider } from '@object-ui/react';
+import { getLazyFieldWidget } from '@object-ui/fields';
 import { ActionParamDialog, filterVisibleParams, serializeParamValues } from './ActionParamDialog';
 import { expectedParamShape, classifyValueShape } from '../utils/paramValueShape';
+import { paramToField } from '../utils/paramToField';
+
+// The dialog mounts `getLazyFieldWidget(field.type)` behind `<Suspense>`: until
+// the widget's module has loaded, the row is a skeleton. A `findBy…` waits one
+// second for the control, and a first import can take longer than that on a
+// loaded machine. So every widget the cases below draw is loaded here, at module
+// scope, where no test or hook timeout applies (ui/AGENTS.md).
+// `getLazyFieldWidget` caches one component per key, so what is loaded here is
+// what the dialog mounts.
+const LOADED_WIDGETS = new Set(
+  [
+    'text', 'textarea', 'number', 'boolean', 'select', 'color', 'file',
+    'date', 'datetime', 'time', 'lookup', 'master_detail', 'permission-ref',
+  ].map((key) => getLazyFieldWidget(key)),
+);
+await Promise.all(
+  [...LOADED_WIDGETS].map((widget) => (widget as unknown as { load(): Promise<unknown> }).load()),
+);
+
+/** A case that draws a widget missing from the list above fails here, on every machine. */
+function expectWidgetsLoaded(params: ActionParamDef[]) {
+  const missing = params
+    .map((param) => paramToField(param).type)
+    .filter((type) => !LOADED_WIDGETS.has(getLazyFieldWidget(type)));
+  expect(missing, 'add these to LOADED_WIDGETS').toEqual([]);
+}
 
 const p = (name: string, visible?: string): ActionParamDef => ({
   name,
@@ -367,6 +394,7 @@ describe('filterVisibleParams — the feature-flag case, after the flip (objectu
 
 /** Mount the dialog open with the given params; returns the resolve spy. */
 function openDialog(params: ActionParamDef[]) {
+  expectWidgetsLoaded(params);
   const resolve = vi.fn();
   render(
     <ActionParamDialog
@@ -826,6 +854,7 @@ describe('ActionParamDialog — a param `widget` draws the named widget (#30260)
   // data source of `SchemaRendererContext`, so the dialog is mounted inside the
   // provider, as the console mounts it.
   function openWithCatalog(params: ActionParamDef[]) {
+    expectWidgetsLoaded(params);
     const resolve = vi.fn();
     const ds = {
       listMetadataItems: vi.fn(async (_type: string) => [
@@ -923,5 +952,49 @@ describe('ActionParamDialog — two boolean params are independent controls (obj
 
     confirm();
     await waitFor(() => expect(resolve).toHaveBeenCalledWith({ allowIdpInitiated: true, allowJit: true }));
+  });
+});
+
+/**
+ * A danger action asks with a destructive submit (`ActionSchema.variant`):
+ * the caller hands `destructive` from `variant: 'danger'`, the signal the
+ * param-less confirm dialog already paints with, and the submit takes the
+ * destructive button style. Any other action keeps the default style.
+ */
+describe('ActionParamDialog — a danger action\'s submit is destructive', () => {
+  const PARAMS: ActionParamDef[] = [{ name: 'reason', label: 'Reason', type: 'text' }];
+
+  function submitButton(destructive?: boolean) {
+    render(
+      <ActionParamDialog
+        state={{ open: true, params: PARAMS, title: 'Cancel organization', submitText: 'Submit', ...(destructive !== undefined ? { destructive } : {}), resolve: vi.fn() }}
+        onOpenChange={() => {}}
+      />,
+    );
+    return screen.findByRole('button', { name: 'Submit' });
+  }
+
+  it('paints the submit destructive when the action is a danger action', async () => {
+    const button = await submitButton(true);
+    expect(button.className).toContain('bg-destructive');
+    expect(button.className).not.toContain('bg-primary');
+  });
+
+  it('keeps the default submit style for an action that is not a danger action', async () => {
+    const button = await submitButton();
+    expect(button.className).toContain('bg-primary');
+    expect(button.className).not.toContain('bg-destructive');
+  });
+
+  it('keeps the default submit style when the caller says false', async () => {
+    const button = await submitButton(false);
+    expect(button.className).toContain('bg-primary');
+    expect(button.className).not.toContain('bg-destructive');
+  });
+
+  it('leaves the cancel button outlined either way', async () => {
+    await submitButton(true);
+    const cancel = screen.getByRole('button', { name: 'actionDialog.cancel' });
+    expect(cancel.className).not.toContain('bg-destructive');
   });
 });

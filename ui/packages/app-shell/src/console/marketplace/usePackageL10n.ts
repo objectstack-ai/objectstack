@@ -37,22 +37,26 @@ function uniqueLocales(codes: ReadonlyArray<string>): string[] {
   return out;
 }
 
+/**
+ * The keys of `available` that carry `locale`'s language, best first: exact →
+ * language-only → any regional variant matching the language (e.g. 'zh' →
+ * 'zh-CN' / 'zh-Hans'). The regional expansion covers the common case where
+ * the i18n provider returns a bare language code ('zh') but package manifests
+ * ship region-tagged translations ('zh-CN').
+ */
+export function matchingLocales(available: ReadonlyArray<string>, locale: string): string[] {
+  const lang = languageOf(locale);
+  const variants = available.filter((code) => code === lang || code.startsWith(`${lang}-`));
+  return uniqueLocales([locale, lang, ...variants]).filter((code) => available.includes(code));
+}
+
 function pickFromTranslations(
   translations: MarketplacePackageSummary['translations'] | undefined,
   locale: string,
   field: L10nField,
 ): string | undefined {
   if (!translations) return undefined;
-  const lang = languageOf(locale);
-  // Build chain: exact → language-only → any regional variant matching the
-  // language (e.g. 'zh' → 'zh-CN' / 'zh-Hans') → fallback. The regional
-  // expansion covers the common case where the i18n provider returns a
-  // bare language code ('zh') but package manifests ship region-tagged
-  // translations ('zh-CN').
-  const variants = Object.keys(translations).filter(
-    (code) => code === lang || code.startsWith(`${lang}-`),
-  );
-  const chain = uniqueLocales([locale, lang, ...variants, FALLBACK_LOCALE]);
+  const chain = uniqueLocales([...matchingLocales(Object.keys(translations), locale), FALLBACK_LOCALE]);
   for (const code of chain) {
     const entry = translations[code];
     if (!entry) continue;
@@ -125,22 +129,22 @@ export function usePackageL10n(
  * `useObjectTranslation()` at the top of the component.
  */
 export function localizePackage(
-  pkg: MarketplacePackageSummary,
+  pkg: Pick<MarketplacePackageSummary, 'manifest_id' | 'display_name' | 'description' | 'translations'>,
   language: string,
 ): LocalizedPackage {
   const locale = language || FALLBACK_LOCALE;
   const displayName =
     pickFromTranslations(pkg.translations ?? undefined, locale, 'displayName')
-    ?? baseColumn(pkg, 'displayName')
+    ?? baseColumn(pkg as MarketplacePackageSummary, 'displayName')
     ?? pkg.manifest_id;
   const description =
     pickFromTranslations(pkg.translations ?? undefined, locale, 'description')
-    ?? baseColumn(pkg, 'description');
+    ?? baseColumn(pkg as MarketplacePackageSummary, 'description');
   const readme =
     pickFromTranslations(pkg.translations ?? undefined, locale, 'readme')
-    ?? baseColumn(pkg, 'readme');
+    ?? baseColumn(pkg as MarketplacePackageSummary, 'readme');
   const tagline =
     pickFromTranslations(pkg.translations ?? undefined, locale, 'tagline')
-    ?? baseColumn(pkg, 'tagline');
+    ?? baseColumn(pkg as MarketplacePackageSummary, 'tagline');
   return { displayName, description, readme, tagline };
 }

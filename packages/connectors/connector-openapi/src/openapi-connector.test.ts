@@ -1,6 +1,9 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { createServer, type IncomingHttpHeaders } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { describe, it, expect } from 'vitest';
+import type { RetryConfig } from '@objectstack/spec/integration';
 import { createOpenApiConnector, type OpenApiDocument } from './openapi-connector.js';
 
 const doc: OpenApiDocument = {
@@ -137,5 +140,90 @@ describe('createOpenApiConnector', () => {
 
     it('throws when no base URL can be determined', () => {
         expect(() => createOpenApiConnector({ document: { info: { title: 'x' }, paths: {} } })).toThrow(/base URL/);
+    });
+});
+
+/** Two real origins: `home` redirects `/moved` to `away` and `/within` to itself; both record what they received. */
+async function twoOrigins() {
+    const received: Array<{ at: 'home' | 'away'; url: string; headers: IncomingHttpHeaders }> = [];
+    let awayUrl = '';
+    const listen = async (at: 'home' | 'away') => {
+        const server = createServer((req, res) => {
+            received.push({ at, url: req.url ?? '', headers: req.headers });
+            const url = new URL(req.url ?? '/', 'http://unused');
+            if (at === 'home' && url.pathname === '/moved') res.writeHead(302, { location: `${awayUrl}/file${url.search}` }).end();
+            else if (at === 'home' && url.pathname === '/within') res.writeHead(302, { location: `/file${url.search}` }).end();
+            else res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ at }));
+        });
+        await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+        return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+    };
+    const away = await listen('away');
+    awayUrl = away.url;
+    const home = await listen('home');
+    return {
+        baseUrl: home.url,
+        received,
+        close: () => Promise.all([home, away].map(({ server }) => new Promise((done) => { server.closeAllConnections(); server.close(done); }))),
+    };
+}
+
+describe('createOpenApiConnector — the configured credential', () => {
+    const moving: OpenApiDocument = {
+        openapi: '3.0.0',
+        info: { title: 'Vendor' },
+        paths: {
+            '/moved': { get: { operationId: 'moved', responses: {} } },
+            '/within': { get: { operationId: 'within', responses: {} } },
+        },
+    };
+
+    it.each([
+        ['header', { type: 'api-key', key: 'k-secret-1' } as const],
+        ['query', { type: 'api-key', key: 'k-secret-1', paramName: 'key' } as const],
+    ])('goes with a redirect within the configured origin and not past it (api-key in the %s)', async (_where, auth) => {
+        const origins = await twoOrigins();
+        try {
+            const { handlers } = createOpenApiConnector({ document: moving, baseUrl: origins.baseUrl, auth });
+            expect(await handlers.within({}, {})).toMatchObject({ status: 200, body: { at: 'home' } });
+            expect(await handlers.moved({}, {})).toMatchObject({ status: 200, body: { at: 'away' } });
+            const carried = origins.received.map((r) => `${r.url} ${r.headers['x-api-key'] ?? ''}`.includes('k-secret-1'));
+            expect(carried).toEqual([true, true, true, false]);
+        } finally {
+            await origins.close();
+        }
+    });
+
+    it('is refused before anything is sent when no header can carry it, naming the connector only', async () => {
+        const { calls, fetchImpl } = fakeFetch({});
+        for (const auth of [{ type: 'bearer', token: 'part-one\npart-two\n' }, { type: 'api-key', key: 'part-one\npart-two\n' }] as const) {
+            const { handlers } = createOpenApiConnector({ name: 'pets', document: doc, auth, fetchImpl });
+            const err = await handlers.getPetById({ path: { petId: 1 } }, {}).then(() => undefined, (e: unknown) => e as Error);
+            expect(err).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+            expect(err?.message).toContain("connector 'pets'");
+            expect(`${err?.message} ${err?.stack}`).not.toMatch(/part-one|part-two/);
+        }
+        expect(calls).toHaveLength(0);
+    });
+
+    it('is in no error about a body that is not JSON', async () => {
+        const fetchImpl = (async (_url: string, init: RequestInit) => new Response(
+            String(new Headers(init.headers).get('x-api-key')), { status: 200, headers: { 'content-type': 'application/json' } },
+        )) as unknown as typeof fetch;
+        const { handlers } = createOpenApiConnector({ name: 'pets', document: doc, auth: { type: 'api-key', key: 'k-secret-1' }, fetchImpl });
+        const err = await handlers.getPetById({ path: { petId: 1 } }, {}).then(() => undefined, (e: unknown) => e as Error);
+        expect(err?.message).toBe("connector 'pets': the upstream answered HTTP 200 with a body that is not valid JSON");
+        expect(`${err?.stack} ${String(err?.cause)}`).not.toMatch(/k-secret/);
+    });
+
+    it('is withheld from an error that names the request URL', async () => {
+        const { handlers } = createOpenApiConnector({
+            document: moving, baseUrl: 'https://svc:pw@api.example.com',
+            auth: { type: 'api-key', key: 'k/secret 1', paramName: 'key' },
+            retryConfig: { strategy: 'no_retry' } as RetryConfig,
+        });
+        const err = await handlers.moved({}, {}).then(() => undefined, (e: unknown) => e as Error);
+        expect(err?.message).toContain('/moved?key=[credential withheld]');
+        expect(`${err?.message} ${err?.stack}`).not.toMatch(/secret/);
     });
 });

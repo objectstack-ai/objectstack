@@ -5,6 +5,7 @@ import {
   ACCESS_ADJUSTMENT_CLASSES,
   appAccessSideOf,
   classifyAccessAdjustments,
+  classifyAccessUpgradeAdjustments,
   readAccessAdjustmentRows,
   type AccessAdjustmentRegistry,
   type AccessAdjustmentRow,
@@ -219,6 +220,34 @@ describe('every cell kind', () => {
     ]);
   });
 
+  it('an object the app\'s set does not name: a cell that closes is compared with the \'*\' entry, one that grants is the customer\'s', () => {
+    const app = { ...V410, permissions: [{ name: 'crm_sales_user', objects: { '*': { allowRead: true, allowCreate: true, readScope: 'org' } } }] };
+    expect(classOf({ objects: { crm_case: { allowRead: true, allowCreate: false, allowExport: false, readScope: 'own' } } }, app)).toEqual([
+      ['objects.crm_case.allowRead', 'in_force_wider_than_app', false],
+      ['objects.crm_case.allowCreate', 'in_force_narrower_than_app', true],
+      ['objects.crm_case.readScope', 'in_force_narrower_than_app', 'org'],
+      ['objects.crm_case.allowExport', 'equal_to_app', false],
+    ]);
+  });
+
+  it('an object the app\'s set does not name, beside the \'*\' entry as the customer set it: closed where the row opens \'*\' is narrower, closed where the row closes \'*\' is equal', () => {
+    const app = { ...V410, permissions: [{ name: 'crm_sales_user', objects: { '*': { allowRead: true, allowCreate: true, allowExport: false, readScope: 'own' } } }] };
+    expect(classOf({
+      objects: {
+        '*': { allowCreate: false, allowExport: true, readScope: 'org' },
+        crm_case: { allowRead: true, allowCreate: false, allowExport: false, readScope: 'own' },
+      },
+    }, app)).toEqual([
+      ['objects.*.allowExport', 'in_force_wider_than_app', false],
+      ['objects.*.readScope', 'in_force_wider_than_app', 'own'],
+      ['objects.crm_case.allowRead', 'in_force_wider_than_app', false],
+      ['objects.*.allowCreate', 'in_force_narrower_than_app', true],
+      ['objects.crm_case.allowExport', 'in_force_narrower_than_app', true],
+      ['objects.crm_case.readScope', 'in_force_narrower_than_app', 'org'],
+      ['objects.crm_case.allowCreate', 'equal_to_app', false],
+    ]);
+  });
+
   it('record scopes, by depth (an unset scope reads as own)', () => {
     expect(classOf({ objects: { crm_account: { readScope: 'unit' } } })).toEqual([['objects.crm_account.readScope', 'in_force_wider_than_app', 'own']]);
     const app = { ...V410, permissions: [{ name: 'crm_sales_user', objects: { crm_account: { allowRead: true, readScope: 'org' } } }] };
@@ -229,6 +258,24 @@ describe('every cell kind', () => {
     expect(classOf({ fields: { 'crm_account.name': { readable: false, editable: true } } })).toEqual([
       ['fields.crm_account.name.readable', 'in_force_narrower_than_app', true],
       ['fields.crm_account.name.editable', 'equal_to_app', true],
+    ]);
+  });
+
+  it('a field the app\'s set does not name, beside its object as the customer set it: closed under an opened object is narrower, open under a closed one is wider', () => {
+    const app = { ...V410, permissions: [{ name: 'crm_sales_user', objects: { crm_account: { allowRead: true, allowEdit: true }, crm_lead: { allowRead: true } } }] };
+    expect(classOf({
+      objects: { crm_account: { allowEdit: false }, crm_lead: { allowEdit: true } },
+      fields: { 'crm_account.name': { editable: true }, 'crm_lead.name': { editable: false } },
+    }, app)).toEqual([
+      ['fields.crm_account.name.editable', 'in_force_wider_than_app', false],
+      ['objects.crm_lead.allowEdit', 'in_force_wider_than_app', false],
+      ['fields.crm_lead.name.editable', 'in_force_narrower_than_app', true],
+      ['objects.crm_account.allowEdit', 'in_force_narrower_than_app', true],
+    ]);
+    // The object as the app has it: the same cells change nothing.
+    expect(classOf({ fields: { 'crm_account.name': { editable: true }, 'crm_lead.name': { editable: false } } }, app)).toEqual([
+      ['fields.crm_account.name.editable', 'equal_to_app', true],
+      ['fields.crm_lead.name.editable', 'equal_to_app', false],
     ]);
   });
 
@@ -301,5 +348,42 @@ describe('readAccessAdjustmentRows', () => {
   it('a disabled pair adjusts nothing; a base filter reads only those apps', () => {
     expect(readAccessAdjustmentRows(registry([PAIR]))).toEqual([]);
     expect(readAccessAdjustmentRows(registry(), ['com.example.other'])).toEqual([]);
+  });
+});
+
+describe('classifyAccessUpgradeAdjustments: what one upgrade changes (ruling 7882563871)', () => {
+  const APP = 'com.example.crm';
+  const side = (sharingModel: string, sets: string[]) => appAccessSideOf({
+    objects: [{ name: 'crm_account', sharingModel, fields: {} }],
+    positions: [{ name: 'crm_sales_rep', permissionSets: sets }],
+    permissions: [{ name: 'crm_sales_user', objects: {} }, { name: 'crm_quote_user', objects: {} }],
+  });
+  const row = (type: string, name: string, body: Record<string, unknown>) => ({ type, name, base: APP, pair: `${APP}.custom`, body }) as never;
+  const rows = [
+    row('object_extension', 'crm_account', { extend: 'crm_account', sharingModel: 'public_read_write' }),
+    row('position_extension', 'crm_sales_rep', { extend: 'crm_sales_rep', addSets: [{ name: 'showcase_contributor' }], removeSets: ['crm_sales_user'] }),
+    row('permission_extension', 'crm_sales_user', { extend: 'crm_sales_user', package: APP, objects: { crm_account: { allowRead: true } }, systemPermissions: { add: ['export_reports'] } }),
+  ];
+  const brief = (findings: ReturnType<typeof classifyAccessUpgradeAdjustments>) => findings.map((f) => [f.class, f.cell ?? f.set, f.unchanged ?? null]);
+
+  it('marks every finding the installed version already gave, of any class; the changed one and the new one stay unmarked', () => {
+    const findings = classifyAccessUpgradeAdjustments(rows, {
+      previous: () => side('public_read', ['crm_sales_user']),
+      current: () => side('private', ['crm_sales_user', 'crm_quote_user']),
+    });
+    expect(brief(findings)).toEqual([
+      ['in_force_wider_than_app', 'sharingModel', null],
+      ['in_force_wider_than_app', 'objects.crm_account.allowRead', true],
+      ['in_force_wider_than_app', 'systemPermissions.export_reports', true],
+      ['in_force_wider_than_app', 'addSets.showcase_contributor', true],
+      ['in_force_narrower_than_app', 'removeSets.crm_sales_user', true],
+      ['vendor_added_set', 'crm_quote_user', null],
+    ]);
+  });
+
+  it('with no installed version to compare, marks nothing', () => {
+    const findings = classifyAccessUpgradeAdjustments(rows, { previous: () => undefined, current: () => side('private', ['crm_sales_user']) });
+    expect(findings).toHaveLength(5);
+    expect(findings.some((f) => f.unchanged)).toBe(false);
   });
 });

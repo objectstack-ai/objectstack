@@ -8,8 +8,9 @@ import { PRINT_BROWSER_ENDPOINT_ENV, PRINT_CHROMIUM_PATH_ENV, PRINT_CONSOLE_URL_
 
 /**
  * A deployment learns at `start()` — never at its first print — that its
- * engine is absent, misconfigured or unreachable: one `warn` naming the
- * remedy. The unreachable cases drive the real `playwright-core` against a path
+ * engine is misconfigured or unreachable: one `warn` naming the remedy. An
+ * engine nobody configured is said once at `info`, since the plugin is composed
+ * on every served boot. The unreachable cases drive the real `playwright-core` against a path
  * and an endpoint that answer nothing, so the reason is the library's own.
  * The ready case, which needs a real Chromium, is in `chromium-driver.test.ts`.
  */
@@ -74,12 +75,15 @@ describe('PrintServicePlugin.start — absence is loud, once', () => {
     expect(typeof service.status).toBe('function');
   });
 
-  it('no engine configured: one warn naming the variables; status unconfigured', async () => {
+  it('no engine configured: one info line naming the variables, no warn; status unconfigured', async () => {
+    // The plugin is on the always-on slate, so every deployment that does not
+    // print boots it with no engine: that is a choice, said once at `info`.
     const { logged, service } = await boot({});
-    const warns = logged.filter((l) => l.level === 'warn');
-    expect(warns).toHaveLength(1);
-    expect(warns[0]!.message).toContain(PRINT_CHROMIUM_PATH_ENV);
-    expect(warns[0]!.message).toContain(PRINT_BROWSER_ENDPOINT_ENV);
+    expect(logged.filter((l) => l.level === 'warn')).toEqual([]);
+    const infos = logged.filter((l) => l.level === 'info');
+    expect(infos).toHaveLength(1);
+    expect(infos[0]!.message).toContain(PRINT_CHROMIUM_PATH_ENV);
+    expect(infos[0]!.message).toContain(PRINT_BROWSER_ENDPOINT_ENV);
     expect(service.status()).toMatchObject({ state: 'unconfigured', placement: null });
   });
 

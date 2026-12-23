@@ -122,7 +122,9 @@ describe('[#23022] init() declares sys_packages as the package.storage service',
     expect(hasTable(db)).toBe(false);
 
     await storage.ensure();
-    expect(seen.slice(1)).toEqual([
+    // [#42845] `ensure()` asks the same question itself before any DDL.
+    expect(seen[1]).toBe(seen[0]);
+    expect(seen.slice(2)).toEqual([
       PACKAGE_TABLE_STATEMENTS.standard.createTable,
       PACKAGE_TABLE_STATEMENTS.standard.createLatestIndex,
     ]);
@@ -243,7 +245,9 @@ describe('[#23022] start() issues no DDL when the engine resolved skipSchemaSync
     await plugin.init(ctx);
     await plugin.start(ctx);
 
-    expect(seen.slice(0, 2)).toEqual([
+    // [#42845] After the read that asks whether the table is there.
+    expect(seen[0]).toMatch(/^SELECT .*sqlite_master/);
+    expect(seen.slice(1, 3)).toEqual([
       PACKAGE_TABLE_STATEMENTS.standard.createTable,
       PACKAGE_TABLE_STATEMENTS.standard.createLatestIndex,
     ]);

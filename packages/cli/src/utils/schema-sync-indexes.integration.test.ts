@@ -22,6 +22,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 // [#10126] Pay the dist-resolved dependency's first transform at module load:
 // the module under test reaches it through a dynamic `import()`.
 import {
+  buildSysSettingIdentityIndexSql,
   buildUserPermissionSetPackagelessIndexSql,
   runtimeIndexProbes,
   USER_PERMISSION_SET_PACKAGELESS_INDEX_NAME,
@@ -30,6 +31,8 @@ import {
   collectSchemaSyncIndexes,
   renderSchemaSyncIndexes,
   SCHEMA_SYNC_INDEX_MIGRATIONS,
+  describeUnsettledIndexes,
+  schemaSyncIndexesAreWork,
   type CollectSchemaSyncIndexesInput,
   type SchemaSyncIndexStep,
 } from './schema-sync-indexes.js';
@@ -74,16 +77,22 @@ afterEach(async () => {
 });
 
 describe('[#32460] which indexes the plan reads: the ones apply builds', () => {
-  it('lists the grant and connection guards, which schema sync builds, and not the activation ledger guard, which only a serving boot builds', () => {
-    // [#31699] The connector connection's package-less guard rides the grant's seam.
-    expect(SCHEMA_SYNC_INDEX_MIGRATIONS).toEqual(['ensureUserPermissionSetPackagelessIndex', 'ensureConnectorConnectionPackagelessIndex']);
+  it('lists the five schema sync builds, and not the overlay indexes, which it does not', () => {
+    expect(SCHEMA_SYNC_INDEX_MIGRATIONS).toEqual([
+      'ensureUserPermissionSetPackagelessIndex',
+      // [#31699] The connector connection's package-less guard rides the grant's seam.
+      'ensureConnectorConnectionPackagelessIndex',
+      // [#42938] The three `createRuntimeIndexesAtSchemaSync` builds.
+      'ensureSysSettingIdentityIndex',
+      'ensureNotificationPreferenceIdentityIndex',
+      'ensureActivationLedgerPackagelessIndex',
+    ]);
     // Each one is described by the preflight, which every other field is read from.
     const described = runtimeIndexProbes().map((p) => p.migration);
     for (const migration of SCHEMA_SYNC_INDEX_MIGRATIONS) expect(described).toContain(migration);
-    // Built at `kernel:ready` behind `runPlatformMigrations`, which every one-shot
-    // CLI boot declares off: apply never builds it, so the plan never lists it.
-    expect(described).toContain('ensureActivationLedgerPackagelessIndex');
-    expect(SCHEMA_SYNC_INDEX_MIGRATIONS).not.toContain('ensureActivationLedgerPackagelessIndex');
+    // Described, and not built after a schema-sync pass: the plan never lists it.
+    expect(described).toContain('ensureMetadataOverlayIndexes');
+    expect(SCHEMA_SYNC_INDEX_MIGRATIONS).not.toContain('ensureMetadataOverlayIndexes');
   });
 });
 
@@ -161,6 +170,9 @@ describe('[#32460] collectSchemaSyncIndexes: a step only where apply would build
         status: 'unreadable',
         detail: expect.stringContaining('connection reset'),
       }),
+      // [#42938] The three on their own tables, read through the same seam.
+      ...['sys_setting', 'sys_notification_preference', 'sys_metadata_activation'].map((table) =>
+        expect.objectContaining({ table, status: 'unreadable', detail: expect.stringContaining('connection reset') })),
     ]);
   });
 
@@ -172,6 +184,115 @@ describe('[#32460] collectSchemaSyncIndexes: a step only where apply would build
     expect(await collectSchemaSyncIndexes(input({ applyPerformsWork: false }))).toEqual([]);
     // A skip-sync boot's flush announces no pass: its primary is left to its serving boot.
     expect(await collectSchemaSyncIndexes(input({ schemaSync: 'skipped' }))).toEqual([]);
+  });
+});
+
+describe('[#42938] the three that are work of their own', () => {
+  const alone = (extra: Partial<CollectSchemaSyncIndexesInput> = {}) => input({ applyPerformsWork: false, ...extra });
+  const SETTING_INDEX = 'uniq_sys_setting_organization_id_namespace_key_scope_user_id';
+
+  async function createSettingTable(): Promise<void> {
+    await knex.raw(
+      'CREATE TABLE sys_setting (id TEXT PRIMARY KEY, organization_id TEXT, namespace TEXT, key TEXT, scope TEXT, user_id TEXT)',
+    );
+    // The declared, NULL-distinct index: it holds the very name the build claims.
+    await knex.raw(`CREATE UNIQUE INDEX ${SETTING_INDEX} ON sys_setting (organization_id, namespace, key, scope, user_id)`);
+  }
+
+  it('the declared index under the same name is not the index: a build step with nothing else to apply', async () => {
+    await createSettingTable();
+    const steps = await collectSchemaSyncIndexes(alone());
+    expect(steps).toEqual([{
+      migration: 'ensureSysSettingIdentityIndex',
+      table: 'sys_setting',
+      index: SETTING_INDEX,
+      keyParts: ['organization_id', 'namespace', 'key', 'scope', "COALESCE(user_id, '')"],
+      rowScope: null,
+      replacesDeclared: true,
+      status: 'build',
+    }]);
+    expect(schemaSyncIndexesAreWork(steps)).toBe(true);
+
+    await knex.raw(`DROP INDEX ${SETTING_INDEX}`);
+    await knex.raw(buildSysSettingIdentityIndexSql(SETTING_INDEX));
+    expect(await collectSchemaSyncIndexes(alone())).toEqual([]);
+  });
+
+  it('with one to build, a missing grant guard is listed too: the same flush builds it', async () => {
+    await createSettingTable();
+    await createGrantTable();
+    expect((await collectSchemaSyncIndexes(alone())).map((s) => s.table)).toEqual([GRANTS, 'sys_setting']);
+  });
+
+  it('colliding rows: listed as refused with nothing else to apply, and no work', async () => {
+    await createSettingTable();
+    for (const id of ['a', 'b']) {
+      await knex.raw("INSERT INTO sys_setting VALUES (?, 'org1', 'mail', 'from', 'tenant', NULL)", [id]);
+    }
+    const steps = await collectSchemaSyncIndexes(alone());
+    expect(steps).toEqual([expect.objectContaining({ index: SETTING_INDEX, status: 'blocked', duplicateKeys: 1, duplicateRows: 2 })]);
+    expect(schemaSyncIndexesAreWork(steps)).toBe(false);
+    expect(describeUnsettledIndexes(steps)).toContain('waits for its rows to be resolved');
+  });
+
+  it('[#43078] a server that can never build two of them: listed as unsupported, no work, also on tables the apply creates', async () => {
+    const maria = {
+      config: { client: 'mysql2' },
+      execute: async (sql: string) => {
+        if (sql.includes('VERSION()')) return [[{ version: '10.11.14-MariaDB' }], []];
+        // Every table is there; the ledger's index stands, and the declared keys hold the other two names.
+        if (/information_schema\.tables/i.test(sql)) return [[{ present: 1 }], []];
+        return [[{ column_name: 'k', non_unique: 0 }], []];
+      },
+    };
+    const unsupported = ['sys_setting', 'sys_notification_preference'].map((table) =>
+      expect.objectContaining({ table, status: 'unsupported', detail: expect.stringContaining('MariaDB') }));
+
+    const steps = await collectSchemaSyncIndexes(alone({ engine: engineOf(maria) }));
+    expect(steps).toEqual(unsupported);
+    expect(schemaSyncIndexesAreWork(steps)).toBe(false);
+    expect(describeUnsettledIndexes(steps)).toContain('this server cannot build an index');
+
+    const pending = ['sys_setting', 'sys_notification_preference', 'sys_metadata_activation']
+      .map((table) => ({ kind: 'create_table' as const, table })) as unknown as CollectSchemaSyncIndexesInput['pending'];
+    const created = await collectSchemaSyncIndexes(input({ engine: engineOf(maria), pending }));
+    expect(created.filter((s) => s.table !== GRANTS && s.table !== 'sys_connector_connection')).toEqual([
+      ...unsupported,
+      expect.objectContaining({ table: 'sys_metadata_activation', status: 'build', onCreatedTable: true }),
+    ]);
+  });
+
+  it('a database that cannot be read: listed with nothing else to apply, never "in sync"', async () => {
+    const dead = { config: { client: 'better-sqlite3' }, execute: async () => { throw new Error('connection reset'); } };
+    const steps = await collectSchemaSyncIndexes(alone({ engine: engineOf(dead) }));
+    expect(steps.map((s) => [s.table, s.status])).toEqual(
+      ['sys_setting', 'sys_notification_preference', 'sys_metadata_activation'].map((table) => [table, 'unreadable']),
+    );
+    expect(schemaSyncIndexesAreWork(steps)).toBe(false);
+    expect(describeUnsettledIndexes(steps)).toContain('could not be read');
+    expect(describeUnsettledIndexes([])).toBeUndefined();
+  });
+
+  it('a database without the three tables: no step, and no statement the database refuses', async () => {
+    const refused: string[] = [];
+    const watched = {
+      config: { client: 'better-sqlite3' },
+      execute: async (sql: string) => {
+        try {
+          return await knex.raw(sql);
+        } catch (error) {
+          refused.push(sql);
+          throw error;
+        }
+      },
+    };
+    expect(await collectSchemaSyncIndexes(alone({ engine: engineOf(watched) }))).toEqual([]);
+    expect(refused).toEqual([]);
+  });
+
+  it('a skip-sync boot announces no pass, so it lists nothing', async () => {
+    await createSettingTable();
+    expect(await collectSchemaSyncIndexes(alone({ schemaSync: 'skipped' }))).toEqual([]);
   });
 });
 
@@ -208,11 +329,22 @@ describe('[#32460] renderSchemaSyncIndexes', () => {
     expect(lines.at(-1)).toBe('');
   });
 
+  it('[#42938] an index that takes the declared one\'s place says so', () => {
+    const [, line] = plain([{ ...base, status: 'build', replacesDeclared: true, onCreatedTable: true }]);
+    expect(line).toContain('replacing the declared index of that name, on the table created above');
+  });
+
   it('a blocked index is marked refused and names its counts and the command that lists the rows', () => {
     const [, line] = plain([{ ...base, status: 'blocked', duplicateKeys: 2, duplicateRows: 5 }]);
     expect(line).toContain(`✗ ${GRANTS}.${GUARD}`);
     expect(line).toMatch(/\b2\b.*\b5\b/);
     expect(line).toContain('os migrate duplicates');
+  });
+
+  it('[#43078] an index the server cannot build says so, with the reason, and offers no apply', () => {
+    const [, line] = plain([{ ...base, status: 'unsupported', detail: 'the server is MariaDB (10.11.14-MariaDB)' }]);
+    expect(line).toContain('not built, and no work for apply: the server is MariaDB (10.11.14-MariaDB)');
+    expect(line).toContain('The declared index stays');
   });
 
   it('an unreadable index is marked so and carries its detail', () => {

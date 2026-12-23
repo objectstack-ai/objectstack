@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   describeEndpoint,
   PRINT_BROWSER_ENDPOINT_ENV,
+  PRINT_BROWSER_TOKEN_ENV,
   PRINT_CHROMIUM_PATH_ENV,
   PRINT_CONSOLE_URL_ENV,
   resolvePrintPlacement,
@@ -106,5 +107,68 @@ describe('describeEndpoint — the endpoint as a log line may name it', () => {
 
   it('describes an unparseable endpoint without echoing it', () => {
     expect(describeEndpoint('token=s3cr3t-value')).not.toContain('s3cr3t');
+  });
+});
+
+describe('resolvePrintPlacement — the remote browser token', () => {
+  const TOKEN = 'bearer-token-4e8b-do-not-echo';
+  const REMOTE = 'wss://api.example.com/client/v4/accounts/acct/browser-run/devtools/browser';
+
+  it('a token beside a remote endpoint resolves onto the placement, from the environment', () => {
+    const r = resolvePrintPlacement({}, {
+      [PRINT_BROWSER_ENDPOINT_ENV]: REMOTE,
+      [PRINT_BROWSER_TOKEN_ENV]: ` ${TOKEN} `,
+      [PRINT_CONSOLE_URL_ENV]: CONSOLE,
+    });
+    expect(r).toEqual({
+      state: 'configured',
+      resolved: { placement: 'remote', target: REMOTE, consoleUrl: CONSOLE, token: TOKEN },
+    });
+  });
+
+  it('the option wins over its variable', () => {
+    const r = resolvePrintPlacement(
+      { browserEndpoint: REMOTE, browserToken: TOKEN, consoleUrl: CONSOLE },
+      { [PRINT_BROWSER_TOKEN_ENV]: 'the-variable-loses' },
+    );
+    expect(r.state === 'configured' && r.resolved.token).toBe(TOKEN);
+  });
+
+  it('no token leaves the resolved placement without a token key at all', () => {
+    const r = resolvePrintPlacement({ browserEndpoint: REMOTE, consoleUrl: CONSOLE }, { [PRINT_BROWSER_TOKEN_ENV]: '  ' });
+    expect(r.state).toBe('configured');
+    if (r.state === 'configured') expect('token' in r.resolved).toBe(false);
+  });
+
+  it('a token with no remote endpoint is misconfigured, names the variables, and never echoes the token', () => {
+    const r = resolvePrintPlacement({}, { [PRINT_BROWSER_TOKEN_ENV]: TOKEN, [PRINT_CONSOLE_URL_ENV]: CONSOLE });
+    expect(r.state).toBe('misconfigured');
+    if (r.state !== 'misconfigured') return;
+    expect(r.placement).toBeNull();
+    expect(r.reason).toContain(PRINT_BROWSER_TOKEN_ENV);
+    expect(r.reason).toContain(PRINT_BROWSER_ENDPOINT_ENV);
+    expect(r.reason).not.toContain(TOKEN);
+  });
+
+  it('a token beside a local executable is misconfigured, names the variables, and never echoes the token', () => {
+    const r = resolvePrintPlacement({ chromiumPath: '/usr/bin/chromium', browserToken: TOKEN, consoleUrl: CONSOLE }, {});
+    expect(r.state).toBe('misconfigured');
+    if (r.state !== 'misconfigured') return;
+    expect(r.placement).toBe('local');
+    expect(r.reason).toContain(PRINT_BROWSER_TOKEN_ENV);
+    expect(r.reason).toContain(PRINT_CHROMIUM_PATH_ENV);
+    expect(r.reason).not.toContain(TOKEN);
+  });
+
+  it('no misconfigured reason on a remote placement with a token echoes the token', () => {
+    for (const options of [
+      { browserEndpoint: REMOTE, browserToken: TOKEN },
+      { browserEndpoint: 'https://api.example.com/x', browserToken: TOKEN, consoleUrl: CONSOLE },
+      { browserEndpoint: REMOTE, browserToken: TOKEN, chromiumPath: '/c', consoleUrl: CONSOLE },
+    ]) {
+      const r = resolvePrintPlacement(options, {});
+      expect(r.state).toBe('misconfigured');
+      if (r.state === 'misconfigured') expect(r.reason).not.toContain(TOKEN);
+    }
   });
 });

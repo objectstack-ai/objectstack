@@ -48,17 +48,21 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Accordé par",
         help: "L’utilisateur qui a accordé cet ensemble d’autorisations."
       },
+      granted_at_account_creation: {
+        label: "Attribué à la création du compte",
+        help: "Oui lorsque l’utilisateur a reçu cet ensemble d’autorisations à la création de son compte, par la création d’un utilisateur ou l’ajout d’utilisateurs SSO. Une telle attribution ne nécessite ni date de fin ni motif. La plateforme renseigne ce champ ; il est vide pour toute autre attribution et pour celles antérieures à cet enregistrement."
+      },
       valid_from: {
         label: "Valide à partir du",
         help: "L’attribution prend effet à ce moment. Laissez vide pour un effet immédiat. Elle commence à l’heure, sans tâche planifiée à attendre."
       },
       valid_until: {
         label: "Valide jusqu’au",
-        help: "L’attribution prend fin à ce moment (UTC). Laissez vide pour aucune date de fin. Obligatoire pour un accès d’urgence et pour une attribution à un agent d’IA. Elle se termine à l’heure, sans tâche planifiée à attendre."
+        help: "L’attribution prend fin à ce moment (UTC). Obligatoire lorsque vous attribuez un ensemble d’autorisations directement à une personne. Elle se termine à l’heure, sans tâche planifiée à attendre."
       },
       reason: {
         label: "Motif",
-        help: "Pourquoi cette attribution existe. Obligatoire pour les attributions déléguées et d’accès d’urgence. Pour un agent d’IA, indiquez la tâche pour laquelle il a reçu l’accès."
+        help: "Pourquoi cette personne a besoin de cet ensemble d’autorisations. Obligatoire lorsque vous attribuez un ensemble d’autorisations directement à une personne. Pour un agent d’IA, indiquez la tâche pour laquelle il a reçu l’accès."
       },
       last_certified_at: {
         label: "Dernière certification le",
@@ -77,7 +81,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       validity_window_order: {
-        message: "« Valide jusqu’au » doit être postérieur à « Valide à partir du ». L’octroi est actif de « Valide à partir du » jusqu’à « Valide jusqu’au » exclu : une période qui se termine au moment où elle commence, ou avant, n’accorde rien. Laissez l’un des deux vide pour une période ouverte."
+        message: "« Valide jusqu’au » doit être postérieur à « Valide à partir du ». L’octroi est actif de « Valide à partir du » jusqu’à « Valide jusqu’au » exclu : une période qui se termine au moment où elle commence, ou avant, n’accorde rien. Laissez « Valide à partir du » vide pour un octroi qui commence immédiatement."
       }
     }
   },

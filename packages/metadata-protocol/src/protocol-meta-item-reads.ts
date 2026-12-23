@@ -20,6 +20,7 @@
  */
 
 import { isPairAdjustmentType, readStoredPairRowBody, unreadablePairRowItem } from './protocol-unreadable-pair-row.js';
+import { storedPairRowDocument } from './unreadable-pair-row-body.js';
 import {
     PackageScopedNameRefusedError,
     packageScopedActionOwnersSentence,
@@ -34,7 +35,7 @@ import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import { pluralToSingular } from '@objectstack/spec/shared';
 // [#24395] The draft row's per-key provenance, read back for the strict draft read.
 import { storedDraftChanges } from './draft-changes.js';
-import { countedRowHolders, soleEnabledRowHolder } from './protocol-enabled-holders.js';
+import { judgeAmbiguousDraftHolders } from './protocol-draft-holders.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { type StoredOverlayRow, resolveItemLock, storedRowDocument } from './item-lock.js';
 import {
@@ -79,6 +80,7 @@ import {
 } from './protocol-package-bindings.js';
 import type { ServedOverrideRow } from './served-override.js';
 import { withServedRowChangedAt } from './served-row-changed-at.js';
+import { type ServedStoredRow, withServedStoredRow } from './served-stored-row.js';
 import { canonicalIsoInstant, holdsEnvironmentOwnAction } from './sys-metadata-repository.js';
 
 /**
@@ -831,6 +833,12 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
          * envelope.
          */
         environmentRow?: boolean;
+        /**
+         * [#42708] The item face's judgment of a draft a disable withholds
+         * (`withheldByDisable`): the draft-overlay preview serves no draft it
+         * withholds and answers the published read, as when none is stored.
+         */
+        withholdsDraft?: (draft: unknown) => Promise<boolean>;
     } = {}) {
     // #4432 — CANONICAL TYPE KEY. See {@link canonicalMetaType}.
     request = canonicalizeMetaRequestType(request);
@@ -971,13 +979,15 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // one this read folds without it, at one collection per package per pass
     // instead of one per draft read.
     const packageClosures = request.packageClosures instanceof Map ? request.packageClosures : undefined;
-    const serveDraft = async <T>(resolved: T, row: { metadata?: unknown; package_id?: string | null }): Promise<T> => {
+    const serveDraft = async <T>(resolved: T, row: { type?: unknown; metadata?: unknown; package_id?: string | null }): Promise<T> => {
         const served = await serveViewLint(serveItem(resolved));
         if (execution || !served || typeof served !== 'object') return served;
         const judgement = await host.draftPublishJudgement({
             type: request.type,
             name: request.name,
-            body: storedRowDocument(row),
+            // [ADR-0168 D4.7] A pair adjustment draft that cannot be read is judged as
+            // the unreadable body; its bytes do not fail the read that names it.
+            body: storedPairRowDocument(String(row.type ?? request.type), row),
             packageId: row.package_id ?? null,
             ...(request.userTextLocales !== undefined ? { userTextLocales: request.userTextLocales } : {}),
             ...(packageClosures ? { packageClosures } : {}),
@@ -1142,12 +1152,20 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
                 servedOverride: true,
             });
             let draftRec = servedDraft?.row;
-            // [#23715] Two or more packages and no package-unbound draft:
-            // the best-effort first match, as the strict read below.
+            // [#23715, #42667] Two or more packages and no package-unbound
+            // draft: the strict read's judgment ({@link
+            // judgeAmbiguousDraftHolders}): two or more enabled draft holders
+            // refused naming them, one served at its address, none (only
+            // disabled packages hold drafts) no draft, so the active read
+            // below answers.
             if (!draftRec && draftContentAddress?.bestEffort) {
-                draftRec = (await host.findServedOverlayRow({
-                    type: request.type, name: request.name, state: 'draft', ...memberOption(member),
-                }))?.row;
+                const judged = await judgeAmbiguousDraftHolders(host, request.type, request.name, member);
+                if (judged.kind === 'refused') throw judged.error;
+                draftRec = judged.kind === 'served'
+                    ? (await host.findServedOverlayRow({
+                        type: request.type, name: request.name, state: 'draft', packageId: judged.packageId, ...memberOption(member),
+                    }))?.row
+                    : undefined;
             }
             // [#32568, epic ruling 6817768147] At an exact address a sealed
             // type's package-less draft is declined, as the active row is
@@ -1185,7 +1203,10 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
                 // overlay type's package-less draft of a name two or more
                 // packages hold is refused naming every holder. A draft that
                 // is not the address's own falls through to the active read.
-                if (!exactAddress || exactQualifierItem(host, request, exactAddress, previewed, member) === previewed) {
+                // [#42708] …and so does a draft a disable withholds, which the
+                // strict draft read answers `404 NO_DRAFT` for.
+                if ((!exactAddress || exactQualifierItem(host, request, exactAddress, previewed, member) === previewed)
+                    && await opts.withholdsDraft?.(previewed) !== true) {
                     return {
                         type: request.type,
                         name: request.name,
@@ -1222,7 +1243,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // row this read serves, so it can never describe another body.
     let draftChanges: ReturnType<typeof storedDraftChanges>;
     // [#26707] The draft row this read serves, for its publish verdict.
-    let servedDraftRow: { metadata?: unknown; package_id?: string | null } | undefined;
+    let servedDraftRow: { type?: unknown; metadata?: unknown; package_id?: string | null } | undefined;
     // [#42621] The one enabled package whose draft the strict draft read
     // naming no package serves beside disabled packages' drafts: the
     // address its `version` is read at.
@@ -1231,6 +1252,9 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // changed: the item's own `Last-Modified` ({@link withServedRowChangedAt}).
     // Unset for an item no stored row serves.
     let servedRowChangedAt: string | undefined;
+    // [#42323] The stored row whose content the active read adopts, for the
+    // delete at this read's address ({@link withServedStoredRow}).
+    let adoptedRow: ServedStoredRow | undefined;
     try {
         // [#28409, ADR-0146 D8 item 2] The active read serves the
         // package's name, so its declared override is the first candidate
@@ -1258,48 +1282,25 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         // [#23715] Two or more packages and no package-unbound draft: no
         // row stands at the address the save naming none resolves, and
         // that save is refused there.
-        // [#42621] Drafts of the name held by two or more ENABLED packages:
-        // refused `409 RESOURCE_CONFLICT`, `ambiguous-in-environment`,
-        // naming only those, as the draft save, the per-item publish and the
-        // draft discard naming no package refuse them, and as the published
-        // read refuses a name two packages hold (ruling 6893582352 on
-        // #33264: a disabled package is no holder). One enabled holder beside
-        // disabled ones is the address, as the bare draft discard acts there
-        // ({@link soleEnabledRowHolder}, #38753): its draft is served, under
-        // its `version`. A type the registry does not read by package counts
-        // the raw draft bindings. Before, the read served the first draft row
-        // the store returned, so a caller reading an agent draft by bare name
-        // could act on another package's draft. Fewer than two holders (the
-        // address is ambiguous on its active rows alone, or only disabled
-        // packages hold drafts): the best-effort first match, as before,
-        // with `version: null`.
+        // [#42621, #42667] Whose draft is then served is
+        // {@link judgeAmbiguousDraftHolders}' judgment, the one the preview
+        // above and the layered draft layer take: two or more enabled draft
+        // holders are refused naming them, one is served at its address
+        // (the `version` below is read there), and none (only disabled
+        // packages hold drafts) is no pending draft.
         if (!record && readState === 'draft' && draftContentAddress?.bestEffort) {
-            const singularType = pluralToSingular(request.type);
-            const draftHolders = (await host.packagelessAddress(singularType, request.name, member, 'draft')).candidates;
-            const sole = soleEnabledRowHolder(host, singularType, request.name, member, draftHolders);
-            if (sole !== undefined) {
-                draftServedAt = sole;
+            const judged = await judgeAmbiguousDraftHolders(host, request.type, request.name, member);
+            if (judged.kind === 'refused') throw judged.error;
+            if (judged.kind === 'served') {
+                draftServedAt = judged.packageId;
                 record = (await host.findServedOverlayRow({
                     type: request.type,
                     name: request.name,
                     state: readState,
-                    packageId: sole,
+                    packageId: judged.packageId,
                     ...memberOption(member),
                 }))?.row;
             }
-            const registry = host.engine?.registry as { readsByPackage?(type: string): boolean } | undefined;
-            const holders = registry?.readsByPackage?.(singularType) === true
-                ? countedRowHolders(host, singularType, request.name, draftHolders)
-                : [...draftHolders];
-            if (sole === undefined && holders.length > 1) throw twoDraftHoldersRefusal(singularType, request.name, holders);
-        }
-        if (!record && readState === 'draft' && draftContentAddress?.bestEffort && draftServedAt === undefined) {
-            record = (await host.findServedOverlayRow({
-                type: request.type,
-                name: request.name,
-                state: readState,
-                ...memberOption(member),
-            }))?.row;
         }
         storedRowServed = record !== undefined && record !== null;
         storedRow = storedRowServed ? record : undefined;
@@ -1334,7 +1335,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             }
             if (readState === 'draft') {
                 draftChanges = storedDraftChanges((record as { draft_changes?: unknown }).draft_changes);
-                servedDraftRow = record as { metadata?: unknown; package_id?: string | null };
+                servedDraftRow = record as { type?: unknown; metadata?: unknown; package_id?: string | null };
                 // [#32568, ADR-0150 D4, epic ruling 6817768147] The strict draft
                 // read at an exact address is judged as the active read judges
                 // what it serves there: a sealed type's package-less draft is
@@ -1353,6 +1354,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             } else {
                 const stamped = record as { updated_at?: unknown; created_at?: unknown };
                 servedRowChangedAt = canonicalIsoInstant(stamped.updated_at ?? stamped.created_at);
+                adoptedRow = record as ServedStoredRow;
             }
         }
     } catch (error) {
@@ -1376,7 +1378,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     if (readState === 'draft') {
         if (item === undefined) throw noPendingDraftError(request.type, request.name);
         const governedDraft = host.governServedObject(request.type, item);
-        return {
+        return withServedStoredRow({
             type: request.type,
             name: request.name,
             item: servedDraftRow ? await serveDraft(governedDraft, servedDraftRow) : await serveViewLint(serveItem(governedDraft)),
@@ -1389,7 +1391,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             // only when the draft row's saves recorded at least one entry
             // — ⛔ never `[]` for a row that recorded none.
             ...(draftChanges ? { draftChanges } : {}),
-        };
+        }, servedDraftRow);
     }
 
     // [#21761] The item-lock resolution's `overlay` layer, selected from
@@ -1654,8 +1656,10 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // slot) is that declined row: the admitted holder's own item is served,
     // as before the hydration ({@link declinedCopyReplaced}).
     if (exactAddress) {
+        const layered = item;
         item = exactQualifierItem(host, request, exactAddress,
             declinedCopyReplaced(host, request, exactAddress, item, wantedMember), member);
+        if (item !== layered) adoptedRow = undefined;
     }
 
     if (item === undefined && serviceDegraded?.degraded) {
@@ -1809,8 +1813,9 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         : {};
     // [#31196] …and, off the record, when the stored row it serves last
     // changed ({@link withServedRowChangedAt}), for the cached read's
-    // `lastModified`.
-    return withServedRowChangedAt({
+    // `lastModified`. [#42323] …and which stored row that is, off the record
+    // too ({@link withServedStoredRow}), for the delete at this address.
+    return withServedStoredRow(withServedRowChangedAt({
         type: request.type,
         name: request.name,
         item: decorated,
@@ -1839,28 +1844,5 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
                     : null,
             }),
         ...trailers,
-    }, servedRowChangedAt);
-}
-
-/**
- * [#42621] The strict draft read's refusal of a name whose drafts two or
- * more enabled packages hold, when the read names no package: the envelope
- * the published read gives a name two packages hold
- * (`ambiguous-in-environment`, the holders as sorted package candidates),
- * with a sentence that says what is held is a draft.
- */
-function twoDraftHoldersRefusal(type: string, name: string, holders: readonly string[]): PackageScopedNameRefusedError {
-    const sorted = [...holders].sort();
-    const named = sorted.map((id) => `'${id}'`).join(', ');
-    return new PackageScopedNameRefusedError({
-        status: 'refused',
-        reason: 'ambiguous-in-environment',
-        type: type as PackageScopedRefusal['type'],
-        name,
-        callerPackageId: null,
-        candidates: sorted.map((packageId) => ({ kind: 'package' as const, packageId })),
-        message: `Drafts of ${type} '${name}' are held by ${sorted.length} packages in this environment and the draft read `
-            + `names no package: ${named}. Nothing picks one of them: name the package, with ?package= on the REST door `
-            + `or packageId in process. Nothing was served.`,
-    });
+    }, servedRowChangedAt), adoptedRow);
 }

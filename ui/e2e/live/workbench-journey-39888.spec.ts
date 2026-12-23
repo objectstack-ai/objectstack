@@ -123,30 +123,38 @@ for (const journey of JOURNEYS) {
         await expect(page.locator('html')).toHaveAttribute('lang', journey.lang);
         await expect(page.getByTestId('sidebar-app-menu-trigger')).toHaveText(journey.workbench);
 
-        // 「Add app」 → 「New blank app」 from the switcher opens New Package,
-        // with 「Also create an app」 ticked: the package comes with an app.
+        // 「Add app」 → 「New blank app」 from the switcher opens the name-only
+        // dialog over the page (objectstack#39995): a name, Create, nothing else.
         await page.getByTestId('sidebar-app-menu-trigger').click();
         await expect(page.getByTestId('sidebar-app-menu')).toBeVisible();
         await page.getByTestId('sidebar-app-menu-add').hover();
         await page.getByTestId('sidebar-app-menu-add-new-in-studio').click();
-        const form = page.getByTestId('package-form');
-        await expect(form).toBeVisible();
-        await expect(page.getByTestId('package-form-also-app-checkbox')).toHaveAttribute('data-state', 'checked');
+        const dialog = page.getByTestId('new-blank-app-dialog');
+        await expect(dialog).toBeVisible();
+        await expect(page).toHaveURL(WORKBENCH_HOME);
+        await expect(dialog.getByRole('textbox')).toHaveCount(1);
+        const submit = page.getByTestId('new-blank-app-submit');
+        await expect(submit).toBeDisabled();
         const label = `${journey.appName} ${Date.now().toString().slice(-6)}`;
-        await form.locator('#mdf-name').fill(label);
-        const derivedId = page.getByTestId('package-form-id-input');
-        await expect(derivedId).not.toHaveValue('');
-        packageId = await derivedId.inputValue();
-        await page.getByTestId('package-form-submit').click();
+        await page.getByTestId('new-blank-app-name').fill(label);
+        await expect(submit).toBeEnabled();
 
-        // Created: the package opens in Studio, and its app is one click away.
-        await expect(page).toHaveURL(new RegExp(`/studio/${escapeForRegExp(packageId)}/overview(?:\\?.*)?$`));
-        const openApp = page.getByTestId('studio-overview-open-app');
-        await expect(openApp).toHaveText(label);
-        await openApp.click();
+        // Create makes the package, its id derived from the name.
+        const packagePost = page.waitForResponse(
+          (res) => res.request().method() === 'POST' && new URL(res.url()).pathname === '/api/v1/packages',
+        );
+        await submit.click();
+        const created = await packagePost;
+        const { manifest } = created.request().postDataJSON() as { manifest: { id: string; name: string } };
+        packageId = manifest.id;
+        expect(created.ok(), `creating ${packageId} answered ${created.status()}`).toBe(true);
+        expect(manifest.name).toBe(label);
+        expect(manifest.id).not.toBe('');
 
-        // In the new app: its address is its package id, and the switcher names it.
+        // Created: the new app opens, with no Studio page between. Its address
+        // settles on its package id, and the switcher names it.
         await expect(page).toHaveURL(new RegExp(`/apps/${escapeForRegExp(packageId)}(?:[/?].*)?$`));
+        await expect(dialog).toHaveCount(0);
         await expect(page.getByTestId('sidebar-app-menu-trigger')).toHaveText(label);
 
         // The switcher's first row is the workbench: the way back from any app.

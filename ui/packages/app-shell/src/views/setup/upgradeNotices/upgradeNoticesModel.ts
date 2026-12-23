@@ -31,8 +31,9 @@
  * app's installed version through the row's door. Decided here:
  *
  *  - which notices the page lists ({@link isOpenNotice}): a finding whose row
- *    was kept (its `basedOn` is the installed version) is not listed, on the
- *    page or in a banner. Only here: the door, the upgrade plan and the boot
+ *    was kept (its `basedOn` is the installed version), or whose cell the app's
+ *    upgrades left as it was (`unchanged`, from the install door's record), is
+ *    not listed, on the page or in a banner. Only here: the door, the upgrade plan and the boot
  *    report still list it;
  *  - where the button stands ({@link noticeRowsOf}): on each row's block of
  *    notices, offered ({@link keepsRow}) only when every notice of the row is
@@ -75,6 +76,8 @@ export interface UpgradeFinding {
   requiresAcknowledgement: boolean;
   /** The app version the row was last written or kept under (the row's `basedOn`), when it records one. */
   basedOn?: string;
+  /** The app's upgrades since the row was written left this cell as it was. */
+  unchanged?: boolean;
 }
 
 /** One app the findings were judged against. */
@@ -126,6 +129,7 @@ export function readFindingsAnswer(json: unknown): UpgradeFindingsAnswer | null 
       ...(str(raw.set) ? { set: raw.set as string } : {}),
       requiresAcknowledgement: raw.requiresAcknowledgement === true,
       ...(str(raw.basedOn) ? { basedOn: raw.basedOn as string } : {}),
+      ...(raw.unchanged === true ? { unchanged: true } : {}),
     });
   }
   const apps: UpgradeFindingsApp[] = [];
@@ -194,11 +198,14 @@ export function findingsFor(answer: UpgradeFindingsAnswer | null, type: Adjustme
 }
 
 /**
- * Whether the page lists the finding: its row records no `basedOn`, the app's
- * installed version is not known, or the row was written under another
- * version. A row kept (or saved) under the installed version is not listed.
+ * Whether the page lists the finding. Not when the app's upgrades left the cell
+ * as it was: the page lists what the app changed. Otherwise when its row
+ * records no `basedOn`, the app's installed version is not known, or the row
+ * was written under another version. A row kept (or saved) under the installed
+ * version is not listed.
  */
 export function isOpenNotice(f: UpgradeFinding, answer: UpgradeFindingsAnswer): boolean {
+  if (f.unchanged) return false;
   if (!f.basedOn) return true;
   const version = answer.apps.find((a) => a.package === f.package)?.version;
   return version === undefined || f.basedOn !== version;

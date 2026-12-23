@@ -62,9 +62,11 @@ const SYS = { isSystem: true } as const;
 const ADMIN = { userId: 'u_admin', positions: [], permissions: ['qa_admin'] };
 const GRANTS = 'sys_user_permission_set';
 
-const T0 = '2026-11-01T00:00:00.000Z';
-const T1 = '2026-12-01T00:00:00.000Z';
-const T2 = '2027-01-01T00:00:00.000Z';
+// Far ahead, so what is judged is the ORDER of the bounds: a new grant whose end
+// has already passed is refused on its own (`grant-exception-terms.test.ts`).
+const T0 = '2098-11-01T00:00:00.000Z';
+const T1 = '2098-12-01T00:00:00.000Z';
+const T2 = '2099-01-01T00:00:00.000Z';
 
 /** [#29029] Every user this suite's writes name or act as: each gets a `sys_user` row. */
 const RIG_USERS = [
@@ -155,6 +157,9 @@ function envelopeOf(e: unknown) {
 const WINDOW_ORDER_MESSAGE = (SysUserPermissionSet.validations as unknown as Array<{ name: string; message: string }>)
   .find((r) => r.name === 'validity_window_order')!.message;
 
+/** An administrator's grant states a reason; it is not what this suite measures. */
+const REASON = 'QA fixture grant';
+
 /**
  * The refusal is the RULE's verdict: its own message, and no `unevaluable`
  * reason. `rule_violation` alone does not say that — a rule that could not be
@@ -185,7 +190,7 @@ describe('an insert is judged by the window it stores', () => {
     it(`NEGATIVE — ${who}: valid_until before valid_from is refused 400 VALIDATION_FAILED; nothing is stored`, async () => {
       const h = await boot();
       const err = await refusalOf(() => h.engine.insert(
-        GRANTS, { user_id: 'u_inv', permission_set: 'qa_alpha', valid_from: T1, valid_until: T0 }, { context } as any,
+        GRANTS, { user_id: 'u_inv', permission_set: 'qa_alpha', reason: REASON, valid_from: T1, valid_until: T0 }, { context } as any,
       ));
       expectWindowRefusal(err);
       expect(await grantsOf(h, 'u_inv')).toHaveLength(0);
@@ -195,7 +200,7 @@ describe('an insert is judged by the window it stores', () => {
   it('NEGATIVE — equal bounds are refused: [t, t) is empty', async () => {
     const h = await boot();
     const err = await refusalOf(() => h.engine.insert(
-      GRANTS, { user_id: 'u_eq', permission_set: 'qa_alpha', valid_from: T1, valid_until: T1 }, { context: ADMIN } as any,
+      GRANTS, { user_id: 'u_eq', permission_set: 'qa_alpha', reason: REASON, valid_from: T1, valid_until: T1 }, { context: ADMIN } as any,
     ));
     expectWindowRefusal(err);
     expect(await grantsOf(h, 'u_eq')).toHaveLength(0);
@@ -204,8 +209,8 @@ describe('an insert is judged by the window it stores', () => {
   it('NEGATIVE — a batch with one inverted row is refused whole; nothing is stored', async () => {
     const h = await boot();
     const err = await refusalOf(() => h.engine.insert(GRANTS, [
-      { user_id: 'u_b1', permission_set: 'qa_alpha', valid_from: T0, valid_until: T1 },
-      { user_id: 'u_b2', permission_set: 'qa_alpha', valid_from: T2, valid_until: T1 },
+      { user_id: 'u_b1', permission_set: 'qa_alpha', reason: REASON, valid_from: T0, valid_until: T1 },
+      { user_id: 'u_b2', permission_set: 'qa_alpha', reason: REASON, valid_from: T2, valid_until: T1 },
     ], { context: ADMIN } as any));
     expectWindowRefusal(err);
     expect(await grantsOf(h, 'u_b1')).toHaveLength(0);
@@ -214,15 +219,17 @@ describe('an insert is judged by the window it stores', () => {
 
   it('a valid window lands', async () => {
     const h = await boot();
-    await h.engine.insert(GRANTS, { user_id: 'u_ok', permission_set: 'qa_alpha', valid_from: T0, valid_until: T1 }, { context: ADMIN } as any);
+    await h.engine.insert(GRANTS, { user_id: 'u_ok', permission_set: 'qa_alpha', reason: REASON, valid_from: T0, valid_until: T1 }, { context: ADMIN } as any);
     expect(windowOf((await grantsOf(h, 'u_ok'))[0])).toEqual({ valid_from: T0, valid_until: T1 });
   });
 
+  // An administrator's grant must state its end (`grant-exception-terms.ts`), so
+  // the two rows with none are a system writer's.
   it('one bound alone lands, either one; no window at all lands', async () => {
     const h = await boot();
-    await h.engine.insert(GRANTS, { user_id: 'u_from', permission_set: 'qa_alpha', valid_from: T1 }, { context: ADMIN } as any);
-    await h.engine.insert(GRANTS, { user_id: 'u_until', permission_set: 'qa_alpha', valid_until: T0 }, { context: ADMIN } as any);
-    await h.engine.insert(GRANTS, { user_id: 'u_none', permission_set: 'qa_alpha' }, { context: ADMIN } as any);
+    await h.engine.insert(GRANTS, { user_id: 'u_from', permission_set: 'qa_alpha', valid_from: T1 }, { context: SYS } as any);
+    await h.engine.insert(GRANTS, { user_id: 'u_until', permission_set: 'qa_alpha', reason: REASON, valid_until: T0 }, { context: ADMIN } as any);
+    await h.engine.insert(GRANTS, { user_id: 'u_none', permission_set: 'qa_alpha' }, { context: SYS } as any);
     expect(windowOf((await grantsOf(h, 'u_from'))[0])).toEqual({ valid_from: T1, valid_until: null });
     expect(windowOf((await grantsOf(h, 'u_until'))[0])).toEqual({ valid_from: null, valid_until: T0 });
     expect(windowOf((await grantsOf(h, 'u_none'))[0])).toEqual({ valid_from: null, valid_until: null });
@@ -231,7 +238,7 @@ describe('an insert is judged by the window it stores', () => {
 
 describe('an update is judged by the stored row overlaid with the patch', () => {
   async function stored(h: Harness, id: string, window: Record<string, string>) {
-    await h.engine.insert(GRANTS, { id, user_id: `u_${id}`, permission_set: 'qa_alpha', ...window }, { context: ADMIN } as any);
+    await h.engine.insert(GRANTS, { id, user_id: `u_${id}`, permission_set: 'qa_alpha', ...window }, { context: SYS } as any);
   }
 
   it('NEGATIVE — moving valid_until to before the stored valid_from is refused; the stored row is unchanged', async () => {

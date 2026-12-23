@@ -2481,3 +2481,121 @@ describe('dashboard-filter-field-unknown — a date filter bound to a field that
     expect(only(validateWidgetBindings(s))).toEqual([]);
   });
 });
+
+describe('dashboard-filter-field-unknown — a number or text filter bound to a field it cannot compare', () => {
+  const only = (findings: ReturnType<typeof validateWidgetBindings>) =>
+    findings.filter((f) => f.rule === DASHBOARD_FILTER_FIELD_UNKNOWN);
+
+  /** One declared field per value class the renderer's two lowerings meet. */
+  const FIELDS: Array<Record<string, unknown>> = [
+    { name: 'name', type: 'text' },
+    { name: 'notes', type: 'textarea' },
+    { name: 'stage', type: 'select' },
+    { name: 'labels', type: 'tags' },
+    { name: 'owner', type: 'lookup', reference: 'crm_owner' },
+    { name: 'ref_no', type: 'autonumber' },
+    { name: 'employees', type: 'number' },
+    { name: 'revenue', type: 'currency' },
+    { name: 'margin', type: 'percent' },
+    { name: 'stars', type: 'rating' },
+    { name: 'open_deals', type: 'summary' },
+    { name: 'active', type: 'boolean' },
+    { name: 'signed_on', type: 'date' },
+    { name: 'last_contact_at', type: 'datetime' },
+    { name: 'opens_at', type: 'time' },
+    { name: 'payload', type: 'json' },
+    { name: 'score', type: 'formula', returnType: 'number' },
+    { name: 'untyped' },
+  ];
+
+  /** A board whose one global filter is `filter`; `widget` overrides the widget. */
+  function stack(filter: Record<string, unknown>, widget: Record<string, unknown> = {}) {
+    return {
+      objects: [
+        { name: 'crm_owner', fields: [{ name: 'name', type: 'text' }, { name: 'quota', type: 'currency' }] },
+        { name: 'crm_account', fields: FIELDS },
+      ],
+      datasets: [
+        { name: 'account_metrics', object: 'crm_account', include: ['owner'],
+          dimensions: [{ name: 'stage', field: 'stage' }],
+          measures: [{ name: 'account_count', aggregate: 'count' }] },
+      ],
+      dashboards: [{
+        name: 'qadash_typed_filters',
+        globalFilters: [{ name: 'flt', ...filter }],
+        widgets: [{ id: 'q_accounts', type: 'metric', dataset: 'account_metrics', values: ['account_count'], ...widget }],
+      }],
+    };
+  }
+
+  const NUMERIC = ['employees', 'revenue', 'margin', 'stars', 'open_deals'];
+  const NOT_NUMERIC = ['name', 'notes', 'stage', 'labels', 'owner', 'ref_no', 'active', 'signed_on', 'last_contact_at', 'opens_at', 'payload'];
+  const HOLDS_TEXT = ['name', 'notes', 'stage', 'labels', 'owner', 'ref_no'];
+  const HOLDS_NO_TEXT = ['employees', 'revenue', 'margin', 'stars', 'open_deals', 'active', 'signed_on', 'last_contact_at', 'opens_at', 'payload'];
+
+  it.each(NOT_NUMERIC)('refuses a number filter bound to %s', (field) => {
+    const findings = only(validateWidgetBindings(stack({ field, type: 'number' })));
+    expect(findings.map((f) => [f.severity, f.path])).toEqual([['error', 'dashboards[0].widgets[0]']]);
+    const type = FIELDS.find((f) => f.name === field)!.type as string;
+    expect(findings[0].message).toContain(`\`${field}\` is a \`${type}\` field`);
+    expect(findings[0].hint).toContain('filterBindings: { flt: false }');
+  });
+
+  it.each(NUMERIC)('accepts a number filter bound to %s', (field) => {
+    expect(only(validateWidgetBindings(stack({ field, type: 'number' })))).toEqual([]);
+  });
+
+  it.each(HOLDS_NO_TEXT)('refuses a text filter bound to %s', (field) => {
+    const findings = only(validateWidgetBindings(stack({ field, type: 'text' })));
+    expect(findings.map((f) => [f.severity, f.path])).toEqual([['error', 'dashboards[0].widgets[0]']]);
+    const type = FIELDS.find((f) => f.name === field)!.type as string;
+    expect(findings[0].message).toContain(`\`${field}\` is a \`${type}\` field`);
+  });
+
+  it.each(HOLDS_TEXT)('accepts a text filter bound to %s', (field) => {
+    expect(only(validateWidgetBindings(stack({ field, type: 'text' })))).toEqual([]);
+  });
+
+  it('names a number compared as text on a text field, and offers the text type', () => {
+    const [finding] = only(validateWidgetBindings(stack({ field: 'name', type: 'number' })));
+    expect(finding.message).toContain('as text');
+    expect(finding.hint).toContain("type: 'text'");
+    // A boolean field holds no text: no type change is offered.
+    const [onBoolean] = only(validateWidgetBindings(stack({ field: 'active', type: 'number' })));
+    expect(onBoolean.message).not.toContain('as text');
+    expect(onBoolean.hint).not.toContain('type:');
+  });
+
+  it('offers the number type for a text filter on a numeric field, and none on a date field', () => {
+    expect(only(validateWidgetBindings(stack({ field: 'revenue', type: 'text' })))[0].hint).toContain("type: 'number'");
+    expect(only(validateWidgetBindings(stack({ field: 'signed_on', type: 'text' })))[0].hint).not.toContain('type:');
+  });
+
+  it('judges the filterBindings re-target, a dotted one included, not the filter field', () => {
+    const retargeted = only(validateWidgetBindings(stack({ field: 'employees', type: 'number' }, { filterBindings: { flt: 'name' } })));
+    expect(retargeted).toHaveLength(1);
+    expect(retargeted[0].message).toContain('to field `name` (via filterBindings)');
+    expect(retargeted[0].hint).toContain("Point filterBindings: { flt: '<field>' }");
+    expect(only(validateWidgetBindings(stack({ field: 'name', type: 'number' }, { filterBindings: { flt: 'owner.quota' } })))).toEqual([]);
+    expect(only(validateWidgetBindings(stack({ field: 'employees', type: 'number' }, { filterBindings: { flt: 'owner.name' } })))).toHaveLength(1);
+    expect(only(validateWidgetBindings(stack({ field: 'name', type: 'number' }, { filterBindings: { flt: false } })))).toEqual([]);
+  });
+
+  it('does not judge a formula field, a field of no declared type, a select or lookup filter, or a filter of no type', () => {
+    for (const type of ['number', 'text']) {
+      expect(only(validateWidgetBindings(stack({ field: 'score', type }))), type).toEqual([]);
+      expect(only(validateWidgetBindings(stack({ field: 'untyped', type }))), type).toEqual([]);
+    }
+    expect(only(validateWidgetBindings(stack({ field: 'revenue', type: 'select' })))).toEqual([]);
+    expect(only(validateWidgetBindings(stack({ field: 'revenue', type: 'lookup' })))).toEqual([]);
+    expect(only(validateWidgetBindings(stack({ field: 'revenue' })))).toEqual([]);
+  });
+
+  it('a date filter on a textarea field says it matches ISO date text by text order, not that it reads zero', () => {
+    const [finding] = only(validateWidgetBindings(stack({ field: 'notes', type: 'date' })));
+    expect(finding.message).toContain('`textarea`');
+    expect(finding.message).toContain('text order');
+    expect(finding.message).not.toContain('reads zero');
+    expect(finding.hint).toContain('Re-type `notes` to date');
+  });
+});

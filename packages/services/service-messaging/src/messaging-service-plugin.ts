@@ -284,7 +284,7 @@ export class MessagingServicePlugin implements Plugin {
     private httpDispatcher?: HttpDispatcher;
     /** The engine the template placement hooks are bound to — unbound on teardown. */
     private placementEngine?: PlacementHookEngine;
-    /** The engine the unset-digest hook is bound on (#35123; temporary until #36245). */
+    /** The engine the unset-digest hook is bound on (#35123; kept for databases that still carry the old column default). */
     private digestUnsetEngine?: PreferenceDigestHookEngine;
     /** The engine the Slack link removal triggers are bound to — unbound on teardown. */
     private slackTriggerEngine?: SlackTriggerEngine;
@@ -530,9 +530,9 @@ export class MessagingServicePlugin implements Plugin {
         // `sys_notification_preference.digest` unset stores it EMPTY ("not
         // set") even where the column still carries the old physical DEFAULT
         // 'none', which would read as the person's explicit "no digest".
-        // ⚠️ TEMPORARY, carried by #36245 (the SQL driver keeps a column
-        // default the metadata no longer declares): removed when that lands.
-        // See preference-digest-unset.ts.
+        // ⛔ Still needed: an ordinary production boot only warns about that
+        // stale default and leaves it in place. preference-digest-unset.ts
+        // says when this can go.
         if (bindPreferenceDigestUnset(engine)) {
             this.digestUnsetEngine = engine;
         } else {

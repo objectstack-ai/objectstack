@@ -57,6 +57,7 @@ import { useRecordEditable } from './useRecordEditable';
 import { getCellRenderer, resolveCellRendererType, coerceToSafeValue, formatPercent, percentCellScale } from '@object-ui/fields';
 import { resolveFieldScale } from '@objectstack/spec/browser-safe';
 import { hasCellValue } from './emptiness';
+import { ProvisionalRecordContext } from './provisionalRecord';
 import { dropFieldPredicateHidden, lazyPredicateRecord, type FieldPredicateGate } from './fieldPredicateVisibility';
 import { enrichDetailField } from './fieldEnrichment';
 import { chipTakesCellRenderer } from './summaryChipRenderers';
@@ -344,7 +345,11 @@ export const DetailView: React.FC<DetailViewProps> = ({
   // body draws its sections as they are, with neither fold.
   const fieldList = useRecordFieldList();
   const foldsIntoFieldList = fieldList !== null && onDefaultRecordPage && !isPrintPage;
-  const emptySectionsAsLine = (inRecordDetailsBody || onDefaultRecordPage) && !foldsIntoFieldList;
+  // objectstack#42428 — a body drawn from a list's row while the record loads
+  // (`./provisionalRecord`): a field the row does not carry is loading, not
+  // empty, so neither fold judges the sections until the record answers.
+  const provisionalRow = React.useContext(ProvisionalRecordContext);
+  const emptySectionsAsLine = (inRecordDetailsBody || onDefaultRecordPage) && !foldsIntoFieldList && provisionalRow === null;
   const isInlineEditing = inline?.editing ?? false;
   const editedValues = inline?.draft ?? EMPTY_DRAFT;
   const autoFocusField = inline?.autoFocusField ?? null;
@@ -1210,7 +1215,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
   // for the whole body (`EmptySectionsFold`). Only when the sections ARE the
   // body: section groups draw fields of their own beside them.
   const foldEmptySections = (rendered: React.ReactNode) =>
-    drawn.sectionGroups?.length || foldsIntoFieldList ? rendered : (
+    drawn.sectionGroups?.length || foldsIntoFieldList || provisionalRow !== null ? rendered : (
       <EmptySectionsFold
         sections={drawn.sections ?? []}
         data={{ ...data, ...editedValues }}

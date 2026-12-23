@@ -185,6 +185,7 @@
     "content/docs/kernel/services.mdx",
     "content/docs/permissions/access-matrix.mdx",
     "content/docs/permissions/access-recipes.mdx",
+    "content/docs/permissions/adjusting-installed-apps.mdx",
     "content/docs/permissions/administrator-guide.mdx",
     "content/docs/permissions/attachments-access.mdx",
     "content/docs/permissions/authentication.mdx",

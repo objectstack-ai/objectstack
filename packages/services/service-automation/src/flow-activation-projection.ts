@@ -198,6 +198,20 @@ export class FlowActivationProjection {
     }
 
     /**
+     * Does `packageId` have a row of its own for `name`, in either state? Asked
+     * when the bind's turn to write comes: a switch that wrote the holder's own
+     * row since {@link beginBindPackageless} has already decided for it.
+     */
+    hasOwnRow(name: string, packageId: string): boolean {
+        return this.rows.get(name)?.has(packageId) === true;
+    }
+
+    /** The bind is not needed any more ({@link hasOwnRow}): nothing was written. */
+    endBindPackageless(name: string): void {
+        this.packagelessBinding.delete(name);
+    }
+
+    /**
      * The durable bind landed: the row naming no package is now
      * `packageId`'s own row, here as in the ledger.
      */

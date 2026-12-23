@@ -20,6 +20,7 @@
  */
 
 import * as React from 'react';
+import { formatDateTimeStamp } from '@object-ui/core';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { RefreshCw, Loader2, ShieldCheck, ShieldAlert, ShieldX } from 'lucide-react';
 import { Button } from '@object-ui/components';
@@ -42,14 +43,14 @@ export interface AuditPanelProps {
 /**
  * `displayLocale` is the session's DISPLAY locale (`useDisplayLocale()`), not
  * this panel's `locale` prop: that prop picks the metadata-admin UI strings
- * and defaults to `'en-US'`, a hard-coded tag. The bare `toLocaleString()`
- * this replaced used the MACHINE's locale (objectui#9909).
+ * and defaults to `'en-US'`, a hard-coded tag (objectui#9909). The zone and
+ * the clock are the shared timestamp face's: the workspace's zone, as a
+ * `datetime` cell (objectstack#42972). A value that is not a time is shown as
+ * it came.
  */
 function fmtTime(iso: string, displayLocale: string): string {
   if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(displayLocale);
+  return Number.isNaN(Date.parse(iso)) ? iso : formatDateTimeStamp(iso, { locale: displayLocale });
 }
 
 function outcomeBadge(outcome: MetadataAuditEntry['outcome'], locale?: SupportedLocale | string) {

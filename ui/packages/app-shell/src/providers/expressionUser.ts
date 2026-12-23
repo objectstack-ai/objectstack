@@ -48,9 +48,9 @@
  * (`packages/auth/src/types.ts`).
  *
  * The signed-out branch never had `roles` either, so removing it also makes the
- * two branches agree on one shape. Both branches carry `isPlatformAdmin` and
- * `positions` for the same reason: a predicate naming either must evaluate to
- * FALSE, not fault.
+ * two branches agree on one shape. Both branches carry `isPlatformAdmin`,
+ * `positions` and `organizationId` for the same reason: a predicate naming one
+ * must evaluate to FALSE, not fault.
  *
  * `id` is on BOTH branches for that same reason, and it is the last place the
  * two disagreed (objectui#6534). It used to be signed-in-only, so
@@ -119,6 +119,19 @@
  * wider entry point) were declined. The pin is
  * `expressionUser.parameterContract.types.test.ts`.
  *
+ * ## The one entry widens by one declared member (objectstack#42330)
+ *
+ * Ruling-ref: 「A 控制台补上组织ID」 (Elon, decision card in the
+ * objectstack#41502 thread, 2026-12-20 06:01Z).
+ *
+ * The active organization is a fact of the SESSION, not of the person, so it
+ * cannot arrive on `user`: it is a second, optional argument of this same
+ * function, bound as `organizationId`, the member `EvalUserSchema`
+ * (`@objectstack/spec`, ADR-0068 D1) declares. The ruling above stands: the
+ * `user` parameter is unchanged and there is still no second entry point. ⛔ Not
+ * a door for further session facts: a member `EvalUserSchema` does not declare
+ * is not added here.
+ *
  * ⛔ Not a fallback. `id: u.id ?? null` was the rejected shape (triage ruling,
  * 2026-08-26): it puts a lenient default in the CONSUMER, which AGENTS.md #0.1
  * forbids and which objectui#6534 shipped a scope fence against, and it
@@ -141,8 +154,17 @@ export type ExpressionUserSession = {
   [key: string]: unknown;
 };
 
+/**
+ * @param user The signed-in principal (`useAuth().user`), or nothing when
+ *   signed out.
+ * @param activeOrganizationId The organization the session is active in
+ *   (`useAuth().session?.activeOrganizationId`). It changes when the person
+ *   switches organization while `user` may stay the same object, so a memo over
+ *   this call lists both. Left out, `organizationId` is bound as `null`.
+ */
 export function buildExpressionUser(
   user: ExpressionUserSession | null | undefined,
+  activeOrganizationId?: string | null,
 ): Record<string, unknown> {
   if (!user) {
     return {
@@ -161,6 +183,8 @@ export function buildExpressionUser(
       role: 'guest',
       isPlatformAdmin: false,
       positions: [],
+      // Nobody is signed in, so no organization is active, whatever was passed.
+      organizationId: null,
     };
   }
   return {
@@ -180,5 +204,10 @@ export function buildExpressionUser(
     // (`'admin' in current_user.positions`) hide client-side too, instead
     // of failing open as visible and only being rejected on submit.
     positions: user.positions ?? [],
+    // What the server binds (`buildEvalUser`, `@objectstack/objectql`): the id,
+    // or `null` when no organization is active. An empty id is "none" there too
+    // (`resolveAuthzContext` drops it), hence `||`. Never absent: an absent
+    // member FAULTS the predicate instead of answering it.
+    organizationId: activeOrganizationId || null,
   };
 }

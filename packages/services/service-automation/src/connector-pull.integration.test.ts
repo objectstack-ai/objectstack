@@ -10,12 +10,11 @@
  * Two pulls on one mapping (`mode: 'upsert'`, `upsertKey: ['external_id']`,
  * `watermark: { field: 'updated_at', param: 'since' }`):
  *
- *   1. the first sends no `since` (nothing is stored yet) and creates both
+ *   1. the first sends no `since` (no position is committed yet) and creates both
  *      records;
- *   2. the second sends `since` = the highest `synced_at` STORED in the
- *      target — the field `fieldMapping` copies `updated_at` onto (W1: the
- *      watermark is read from the target, never kept anywhere else) — and the
- *      server answers with one changed record and one new one: the changed one
+ *   2. the second sends `since` = the position the first committed on its
+ *      `sys_sync_run` row (ADR-0153 D2): the highest `synced_at` it wrote, the
+ *      field `fieldMapping` copies `updated_at` onto — and the server answers with one changed record and one new one: the changed one
  *      is UPDATED by its match key, the new one created.
  *
  * `connector-rest` is imported from its source by relative path: its own
@@ -31,6 +30,7 @@ import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ConnectorRestPlugin } from '../../../connectors/connector-rest/src/index.js';
 import { AutomationServicePlugin } from './plugin.js';
+import { SysSyncRun } from './sys-sync-run.object.js';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { IAutomationService } from '@objectstack/spec/contracts';
 import type { ConnectorPullProtocol } from './connector-pull.js';
@@ -105,7 +105,8 @@ function protocolOver(ql: ObjectQL): ConnectorPullProtocol {
             return undefined;
         },
         async findData({ object, query, context }) {
-            const { object: _omit, ...rest } = (query ?? {}) as EngineQueryOptions & { object?: string };
+            // `count` is the door's own; the engine never sees it.
+            const { object: _omit, count: _count, ...rest } = (query ?? {}) as EngineQueryOptions & { object?: string; count?: unknown };
             const options: EngineQueryOptions = { ...rest, context: context as EngineQueryOptions['context'] };
             return { object, records: await ql.find(object, options) };
         },
@@ -131,7 +132,7 @@ describe('[#20919] connector pull, end to end through a real rest connector', ()
         server = undefined;
     });
 
-    it('writes the pulled rows, then upserts by match key with the watermark read from the target', async () => {
+    it('writes the pulled rows, then upserts by match key with the watermark read from the committed position', async () => {
         const fixture = await startFixture([
             [
                 { id: 'c1', name: 'Ada', updated_at: '2026-01-01T00:00:00.000Z' },
@@ -148,6 +149,7 @@ describe('[#20919] connector pull, end to end through a real rest connector', ()
         ql.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
         await ql.init();
         ql.registry.registerObject(CONTACT as any);
+        ql.registry.registerObject(SysSyncRun as any);
         await ql.syncSchemas();
         // A real `single` install's Default Organization: the system writes below
         // derive it (ADR-0131 D9), as a fresh NOT NULL tenant column requires (D1).
@@ -155,6 +157,14 @@ describe('[#20919] connector pull, end to end through a real rest connector', ()
 
         const automation = new AutomationServicePlugin({ suspendedRunStore: 'memory' });
         kernel = new LiteKernel({ logger: { level: 'silent' } } as never);
+        // The run record's object is registered through the manifest at init(),
+        // and its rows live in the engine `objectql` serves: without both the
+        // plugin keeps no read position.
+        kernel.use({
+            name: 'test.manifest', type: 'standard' as const, version: '1.0.0',
+            async init(ctx: any) { ctx.registerService('manifest', { register() {} }); },
+            async start() {},
+        } as never);
         kernel.use(automation);
         kernel.use(new ConnectorRestPlugin());
         kernel.use({
@@ -165,6 +175,7 @@ describe('[#20919] connector pull, end to end through a real rest connector', ()
             async init(ctx: any) {
                 // The declared `connectors[]` entry, as `registerApp` stores it.
                 ctx.registerService('objectql', {
+                    find: ql.find.bind(ql), insert: ql.insert.bind(ql), update: ql.update.bind(ql),
                     registry: {
                         listItems: (type: string) => (type === 'connector'
                             ? [{ name: 'crm_api', label: 'CRM', type: 'api', provider: 'rest', providerConfig: { baseUrl: fixture.base } }]
@@ -177,15 +188,17 @@ describe('[#20919] connector pull, end to end through a real rest connector', ()
         } as never);
         await kernel.bootstrap();
 
-        // Pull 1: nothing stored, so no starting point — the full set.
+        // Pull 1: no position committed, so no starting point — the full set.
         const first = await automation.pullConnectorSource({ mapping: 'crm_contacts', context: SYSTEM });
         expect(first.summary.errors, JSON.stringify(first.summary.results)).toBe(0);
         expect({ pulled: first.pulled, created: first.summary.created, updated: first.summary.updated })
             .toEqual({ pulled: 2, created: 2, updated: 0 });
         expect(fixture.seen[0].has('since')).toBe(false);
-        expect(first.watermark).toEqual({ field: 'updated_at', target: 'synced_at', param: 'since', from: undefined });
+        expect(first.watermark).toEqual({
+            field: 'updated_at', target: 'synced_at', param: 'since', from: undefined, committed: '2026-01-02T00:00:00.000Z',
+        });
 
-        // Pull 2: the starting point is the highest `synced_at` stored by pull 1.
+        // Pull 2: the starting point is the position pull 1 committed.
         // [#20281 stage ③] Taken through the kernel's `automation` SERVICE —
         // `IAutomationService.pullConnectorSource`, the door a job's `pull` run
         // form binds through — not the plugin instance: the engine serves it

@@ -130,6 +130,15 @@ export interface InstalledManifestEntry {
      * artifact other than the artifact's own id.
      */
     accessUpgradeVendorAddedSets?: Array<{ position: string; set: string; package?: string }>;
+    /**
+     * [ADR-0168 D2] The cells of the customer's access adjustments this
+     * install's upgrade left as they were, with nothing owed on them before it
+     * (`marketplace-install-local-adjustment-record.ts`). Setup's upgrade
+     * notices do not list them. `basedOn` is the row's own at the upgrade: a
+     * row written since no longer matches. Each install writes its own entry;
+     * absent when there is none. `package` as above.
+     */
+    accessUpgradeUnchangedAdjustments?: Array<{ type: string; name: string; cell: string; basedOn: string; package?: string }>;
 }
 
 /**

@@ -343,6 +343,9 @@ export type UpdatePreconditionValue = string | number | boolean | null;
  *   `password` column, and, where the security plugin is mounted, a field the
  *   caller cannot read is refused `403` as a filter on it would be — otherwise
  *   the 409 would answer what the field holds.
+ * - **Nothing left to write.** Where the engine drops every key the caller
+ *   sent (read-only fields), nothing is written, `updated_at` included. The
+ *   values are still compared, and a stale one is still `409`.
  * - **Compare the value as read.** Pass the value an engine read of the row
  *   returned (`updated_at` as `find` / `findOne` present it: the ISO string).
  *   A caller holding a `Date` passes its `toISOString()`.
@@ -360,6 +363,44 @@ export type UpdatePreconditionValue = string | number | boolean | null;
  */
 export interface UpdatePreconditionOptions {
   /** The stored values the by-id write is conditional on: `{ <field>: <value as read> }`. */
+  expect?: Readonly<Record<string, UpdatePreconditionValue>>;
+}
+
+/**
+ * The compare-and-set option of a BY-ID `delete`: {@link UpdatePreconditionOptions}
+ * for the verb that removes the row, so an edit made since the caller read the
+ * record is not deleted with it.
+ *
+ *   await engine.delete('account', {
+ *     where: { id }, context,
+ *     expect: { updated_at: rowAsRead.updated_at },
+ *   });
+ *
+ * What `expect` may name, how a value compares (an instant at 1 ms) and what is
+ * refused before anything runs are the update's, word for word. What differs:
+ *
+ * - **Atomic in the driver.** Where nothing cascades from the object, the engine
+ *   lowers the delete to the driver's conditional `deleteMany` over
+ *   `{ id, ...expect }`. Where a cascade is walked first, the condition is read
+ *   before the walk, because the walk can itself update the row (a roll-up over
+ *   the deleted children), and the row is locked from that read until the
+ *   delete commits.
+ * - **No match** (the row changed since it was read, or is gone by the time it
+ *   is compared) deletes nothing, cascade included, and throws
+ *   `409 CONCURRENT_UPDATE`. No recycle-bin entry is kept and no `after*` hook
+ *   runs.
+ * - **An id that names no row** the delete can address is the not-found answer
+ *   of any by-id delete, never a conflict.
+ * - **Where it does not hold.** A driver with no `deleteMany` deletes
+ *   unconditionally when nothing cascades, logged once per driver. With a
+ *   cascade, a driver without transactions or row locks (`supports.lockRows`),
+ *   or a cascade across datasources, leaves the row unlocked during the walk,
+ *   and an edit landing in that time is deleted with it. Those driver limits
+ *   are the only exceptions: an `IDataEngine` implementation that does not
+ *   support `expect` must refuse it, never ignore it.
+ */
+export interface DeletePreconditionOptions {
+  /** The stored values the by-id delete is conditional on: `{ <field>: <value as read> }`. */
   expect?: Readonly<Record<string, UpdatePreconditionValue>>;
 }
 
@@ -493,7 +534,7 @@ export interface IDataEngine {
   findOne(objectName: string, query?: EngineQueryOptions, options?: BaseEngineOptions): Promise<Record<string, any> | null>;
   insert(objectName: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<any>;
   update(objectName: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions): Promise<Record<string, any> | number | null>;
-  delete(objectName: string, options?: EngineDeleteOptions): Promise<boolean | number>;
+  delete(objectName: string, options?: EngineDeleteOptions & DeletePreconditionOptions): Promise<boolean | number>;
   count(objectName: string, query?: EngineCountOptions, options?: BaseEngineOptions): Promise<number>;
   aggregate(objectName: string, query: EngineAggregateOptions, options?: BaseEngineOptions): Promise<any[]>;
 

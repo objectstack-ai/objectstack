@@ -18,10 +18,12 @@ import '@testing-library/jest-dom/vitest';
 // The source under test reaches a dynamic import of these modules: their first load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/formula';
 import '@objectstack/lint';
+import '@objectstack/formula/formula-return';
+import '@objectstack/spec/kernel';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
-import { t } from './i18n';
+import { t, tFormat } from './i18n';
 
 const PUBLISHED = {
   name: 'sales_perms',
@@ -94,7 +96,7 @@ vi.mock('./useMetadata', () => ({
 
 vi.mock('./AssignedUsersSection', () => ({ AssignedUsersSection: () => null }));
 
-import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
+import { PermissionMatrixEditPage, type PermissionStudioHeaderParts } from './PermissionMatrixEditor';
 
 afterEach(cleanup);
 
@@ -208,5 +210,90 @@ describe('the package door pins its save after a failed draft read only where th
     fireEvent.click(within(row).getByRole('button', { name: 'None' }));
     await waitFor(() => expect(server.savedOpts).toHaveLength(1), AUTOSAVE);
     expect(server.savedOpts[0]).toMatchObject({ mode: 'draft', packageId: 'app.a', ifMatch: 'hmac-sha256:pending' });
+  });
+});
+
+describe('the header states nothing about a set whose draft could not be read (objectstack#41464)', () => {
+  const COUNTS = `${tFormat('engine.studio.access.grantedOne', 'en-US', { count: 1 })} · ${tFormat('engine.studio.access.overridesOther', 'en-US', { count: 0 })}`;
+  const REFUSALS: Array<[string, Partial<Server>]> = [
+    ['403', { refused: true }],
+    ['5xx', { failFirstRead: true }],
+  ];
+  const server = (over: Partial<Server> = {}): Server => ({ refused: false, draftReads: [], savedOpts: [], ...over });
+  const strip = () => screen.findByTestId('perm-draft-unreadable', undefined, { timeout: 8000 });
+
+  /** The Studio presentation as `StudioPermissionSetPage` mounts it: the host draws the header from the page's parts. */
+  function framed(onDraftChangesRead: (changes: unknown) => void, publishNonce = 0) {
+    return (
+      <MemoryRouter>
+        <PermissionMatrixEditPage
+          type="permission"
+          name="sales_perms"
+          packageId="app.a"
+          publishNonce={publishNonce}
+          studio={{
+            tab: 'objects',
+            onTabChange: () => {},
+            frame: {
+              renderHeader: (parts: PermissionStudioHeaderParts) => <header data-testid="host-header">{parts.meta}</header>,
+              onDraftChangesRead,
+            },
+          }}
+        />
+      </MemoryRouter>
+    );
+  }
+
+  it.each(REFUSALS)('%s, the full-screen Studio page: the host is handed no counts', async (_status, over) => {
+    clientImpl = makeClient(server(over));
+    render(framed(() => {}));
+    await strip();
+    expect(screen.getByTestId('host-header')).toBeEmptyDOMElement();
+  });
+
+  it.each(REFUSALS)('%s, the page drawing its own Studio header: no counts', async (_status, over) => {
+    clientImpl = makeClient(server(over));
+    renderDoor({ studio: true });
+    await strip();
+    expect(screen.getByTestId('access-item-header')).not.toHaveTextContent(COUNTS.split(' · ')[1]);
+  });
+
+  it.each(REFUSALS)('%s, the routed page: no counts, Save or history beside the strip', async (_status, over) => {
+    clientImpl = makeClient(server(over));
+    renderDoor();
+    await strip();
+    expect(screen.queryByText(t('perm.stat.objectsGranted', 'en-US'))).toBeNull();
+    expect(screen.queryByText(t('perm.stat.fieldOverrides', 'en-US'))).toBeNull();
+    expect(screen.queryByTestId('history-button')).toBeNull();
+    expect(screen.queryByRole('button', { name: t('engine.edit.save', 'en-US') })).toBeNull();
+  });
+
+  it('a re-read refused after a readable one: the counts go, and the host is told no draft provenance', async () => {
+    const draftChanges = [{ path: ['label'], by: 'copilot', actor: 'u1', at: '2026-11-24T10:00:00.000Z' }];
+    const readable = makeClient(server({ pending: PUBLISHED }));
+    const read = readable.getDraft as unknown as (...args: unknown[]) => Promise<Record<string, unknown>>;
+    clientImpl = { ...readable, getDraft: async (...args: unknown[]) => ({ ...(await read(...args)), draftChanges }) };
+    const told = vi.fn();
+    const { rerender } = render(framed(told));
+    // CONTROL: a readable draft keeps its counts and its provenance.
+    await waitFor(() => expect(screen.getByTestId('host-header')).toHaveTextContent(COUNTS), { timeout: 8000 });
+    expect(told).toHaveBeenLastCalledWith(draftChanges);
+
+    clientImpl.getDraft = makeClient(server({ refused: true })).getDraft;
+    rerender(framed(told, 1));
+    await strip();
+    expect(screen.getByTestId('host-header')).toBeEmptyDOMElement();
+    expect(told).toHaveBeenLastCalledWith(null);
+  });
+
+  it('CONTROL: a readable draft keeps the counts in both presentations', async () => {
+    clientImpl = makeClient(server({ pending: PUBLISHED }));
+    renderDoor({ studio: true });
+    await screen.findByText('a_account', undefined, { timeout: 8000 });
+    expect(screen.getByTestId('access-item-header')).toHaveTextContent(COUNTS);
+    cleanup();
+    renderDoor();
+    await screen.findByText('a_account', undefined, { timeout: 8000 });
+    expect(screen.getByText(t('perm.stat.objectsGranted', 'en-US'))).toBeInTheDocument();
   });
 });

@@ -440,7 +440,7 @@ describe('#7729 binding + recipient-kind audit', () => {
   it('binds afterInsert/afterUpdate/afterDelete on BOTH business-unit tables', () => {
     const engine = makeEngine();
     bindBusinessUnitTreeRecompute(engine as any, {
-      listRules: async () => [],
+      listEveryRule: async () => [],
       revokeRuleGrantsForRetiredRecipients: async () => 0,
       evaluateRule: async () => undefined,
     }, undefined);
@@ -458,7 +458,7 @@ describe('#7729 binding + recipient-kind audit', () => {
   it('binds under its OWN package id so a rule rebind cannot tear it down', () => {
     const engine = makeEngine();
     bindBusinessUnitTreeRecompute(engine as any, {
-      listRules: async () => [],
+      listEveryRule: async () => [],
       revokeRuleGrantsForRetiredRecipients: async () => 0,
       evaluateRule: async () => undefined,
     }, undefined);

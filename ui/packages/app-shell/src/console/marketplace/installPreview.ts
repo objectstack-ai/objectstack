@@ -46,6 +46,7 @@
  */
 
 import type { MarketplaceObjectExtension } from './marketplaceApi.js';
+import { matchingLocales } from './usePackageL10n.js';
 
 /** What the confirm says a package adds. */
 export interface InstallPreview {
@@ -68,6 +69,13 @@ export interface InstallPreview {
    * absent, and the confirm falls back to its name.
    */
   suggestedGrantLabels: Record<string, string>;
+  /**
+   * Each suggested set's label per locale, by name (objectstack#40900): the
+   * `permissions.<name>.label` of the translation bundles the package ships,
+   * which the runtime serves once it is installed. A set no bundle translates
+   * is absent. Read through {@link suggestedGrantLabel}.
+   */
+  suggestedGrantTranslations: Record<string, Record<string, string>>;
   /**
    * The counted datasets, one entry each (objectstack#39802), so the confirm
    * can count the samples for the language the install will pick once the
@@ -136,6 +144,21 @@ export function sampleRecordsForLocale(
   return { count, atMost };
 }
 
+/**
+ * How the confirm names a suggested set to a reader of `language`: the
+ * package's translation for that language, else the label the set declares (the
+ * package's default language), else its machine name.
+ */
+export function suggestedGrantLabel(
+  preview: Pick<InstallPreview, 'suggestedGrantLabels' | 'suggestedGrantTranslations'>,
+  set: string,
+  language: string,
+): string {
+  const byLocale = preview.suggestedGrantTranslations[set] ?? {};
+  const [locale] = matchingLocales(Object.keys(byLocale), language);
+  return (locale !== undefined ? byLocale[locale] : undefined) ?? preview.suggestedGrantLabels[set] ?? set;
+}
+
 function isRecord(value: unknown): value is Record<string, any> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -200,6 +223,29 @@ function bodiesOf(top: Record<string, any>): Record<string, any>[] {
 }
 
 const names = (value: unknown): string[] => (isRecord(value) ? Object.keys(value) : []);
+
+/**
+ * The labels the bodies' translation bundles give `sets`, by set name and then
+ * locale. A body's `translations` is a list of bundles, each a map keyed by
+ * locale; when two bundles translate one label, the later one wins.
+ */
+function setLabelTranslations(bodies: Record<string, any>[], sets: readonly string[]): Record<string, Record<string, string>> {
+  const out: Record<string, Record<string, string>> = {};
+  for (const body of bodies) {
+    if (!Array.isArray(body.translations)) continue;
+    for (const bundle of body.translations.filter(isRecord)) {
+      for (const [locale, data] of Object.entries(bundle)) {
+        if (!isRecord(data) || !isRecord(data.permissions)) continue;
+        for (const set of sets) {
+          const entry = data.permissions[set];
+          if (!isRecord(entry) || typeof entry.label !== 'string' || entry.label.trim() === '') continue;
+          (out[set] ??= {})[locale] = entry.label.trim();
+        }
+      }
+    }
+  }
+  return out;
+}
 
 /**
  * The extensions whose target is an object outside the package: a target in
@@ -297,7 +343,7 @@ export function installPreviewOf(served: unknown): InstallPreview | null {
 
   return {
     objects, permissionSets, sampleRecords, sampleRecordsAtMost, sampleRecordsByLanguage, suggestedGrants,
-    suggestedGrantLabels, sampleDatasets,
+    suggestedGrantLabels, suggestedGrantTranslations: setLabelTranslations(bodies, suggestedGrants), sampleDatasets,
     objectExtensions: objectExtensionsIn(bodies, definedObjects),
     definedObjects,
     appDefaultLocale: declaredDefaultLocale(served),

@@ -28,7 +28,8 @@
  * again with the fresh findings.
  *
  * The tenant-runtime door (`POST /api/v1/cloud-connection/install`) forwards
- * only the schema family's token, so the two other families are this door's.
+ * the schema and access families' tokens, which the control plane asks for
+ * ({@link hostedDoorConfirms}); the unique-scope family is this door's alone.
  */
 
 import { schemaUpgradeRefusalOf, SCHEMA_UPGRADE_CONFIRMATION_REQUIRED, type SchemaUpgradeReading } from './schemaUpgradePlan.js';
@@ -52,6 +53,14 @@ export type InstallConfirmRefusal =
   | { family: 'schemaUpgrade'; plan: Extract<SchemaUpgradeReading, { status: 'confirm' }> };
 
 export type InstallConfirmFamily = InstallConfirmRefusal['family'];
+
+/** Who refused an install: this runtime's install-local door, or the control plane. */
+export type InstallConfirmDoor = 'controlPlane' | 'runtime';
+
+/** Whether a hosted install can send this family's confirmation (objectstack#39149, objectstack#42663). */
+export function hostedDoorConfirms(family: InstallConfirmFamily): boolean {
+  return family === 'schemaUpgrade' || family === 'accessUpgrade';
+}
 
 /** The confirmations a resend carries, in the install-local door's own body keys. */
 export interface InstallConfirmations {
@@ -138,11 +147,15 @@ export function confirmationsWith(previous: InstallConfirmations, refusal: Insta
 }
 
 /** The i18n key that says a refusal of this family could not be confirmed here, its answer listing nothing to confirm. */
-export function installConfirmUnreadableKey(family: InstallConfirmFamily): string {
+export function installConfirmUnreadableKey(family: InstallConfirmFamily, door: InstallConfirmDoor = 'runtime'): string {
   switch (family) {
     case 'uniqueScope': return 'marketplace.install.uniqueScope.refusedUnreadable';
-    case 'accessUpgrade': return 'marketplace.install.accessUpgrade.refusedUnreadable';
-    case 'schemaUpgrade': return 'marketplace.install.schemaUpgrade.refusedUnreadableLocal';
+    case 'accessUpgrade': return door === 'controlPlane'
+      ? 'marketplace.install.accessUpgrade.refusedUnreadableControlPlane'
+      : 'marketplace.install.accessUpgrade.refusedUnreadable';
+    case 'schemaUpgrade': return door === 'controlPlane'
+      ? 'marketplace.install.schemaUpgrade.refusedUnreadable'
+      : 'marketplace.install.schemaUpgrade.refusedUnreadableLocal';
   }
 }
 

@@ -205,12 +205,12 @@ describe('#15972 sys_user_position — the ROW the card is about', () => {
  * engine write, so an assignment that clears the gate still meets the object
  * layer's refusal — one condition, one code, one wording, at both doors.
  *
- * The first leg re-measures the card's own finding, which is the reason the
- * gate cannot be the place this is refused: `assertAssignmentWrite` judges a
- * position by the permission sets it DISTRIBUTES, and the seeded
- * `platform_admin` position distributes none, so `boundSets.every(…)` approves
- * it VACUOUSLY. A delegate with `manageAssignments` therefore reaches the write
- * — and is refused by the object layer, not by the gate.
+ * The gate refuses a delegate first: `assertAssignmentWrite` judges a position
+ * by the permission sets it DISTRIBUTES, a built-in identity name distributes
+ * none, and a delegate assigns no position that carries no set (ADR-0090 D12).
+ * That refusal is about the delegate's scope, not about the name: a
+ * tenant-level administrator clears the gate and is refused by the object layer,
+ * which is what the other legs measure.
  */
 describe('#15972 the service write door funnels into the same single refusal', () => {
   const EAST_SCOPE = {
@@ -228,7 +228,7 @@ describe('#15972 the service write door funnels into the same single refusal', (
       sys_position: [{ id: 'pos_platform_admin', name: 'platform_admin' }],
       sys_permission_set: [{ id: 'ps_sales', name: 'sales_user' }],
       // ⛔ Deliberately EMPTY: the seeded `platform_admin` position binds no
-      // permission set. That is the vacuity the card measured.
+      // permission set.
       sys_position_permission_set: [],
       sys_user_position: [],
       sys_business_unit_member: [{ id: 'm1', business_unit_id: 'bu_east', user_id: 'u_victim' }],
@@ -255,23 +255,32 @@ describe('#15972 the service write door funnels into the same single refusal', (
     } as any;
     return new DelegatedAdminGate({
       ql,
-      resolveSets: async () => [
+      resolveSets: async (context: any) => context?.userId === 'u_tenant_admin' ? [
+        { name: 'admin_full', objects: { '*': { allowRead: true, modifyAllRecords: true } } } as any,
+      ] : [
         { name: 'sub_admin', objects: { sys_user_position: { allowRead: true, allowCreate: true } }, adminScope: EAST_SCOPE } as any,
       ],
     });
   }
 
-  it('the gate APPROVES the assignment — `boundSets.every(…)` is vacuous (re-measured)', async () => {
-    const gate = gateHarness();
-    await expect(gate.assert({
-      object: 'sys_user_position',
-      operation: 'insert',
-      data: { user_id: 'u_victim', position: 'platform_admin', business_unit_id: 'bu_east' },
-      context: { userId: 'u_delegate', organizationId: 'org_1' },
-    })).resolves.toBeUndefined();
+  const assignAt = (userId: string) => gateHarness().assert({
+    object: 'sys_user_position',
+    operation: 'insert',
+    data: { user_id: 'u_victim', position: 'platform_admin', business_unit_id: 'bu_east' },
+    context: { userId, organizationId: 'org_1' },
   });
 
-  it('…and the write is refused anyway, with the object layer’s ONE code', async () => {
+  it('the gate refuses a delegate: the position distributes no permission set', async () => {
+    const err = await refusalOf(() => assignAt('u_delegate'));
+    expect(err.code).toBe('DELEGATION_SCOPE_VIOLATION');
+    expect(err.message).toContain("position 'platform_admin' distributes no permission set");
+  });
+
+  it('the gate admits a tenant-level administrator, so the object layer is what refuses the name', async () => {
+    await expect(assignAt('u_tenant_admin')).resolves.toBeUndefined();
+  });
+
+  it('the object layer refuses the write with its ONE code, whoever the writer is', async () => {
     const engine = await boot();
     const err = await refusalOf(() => (engine as any).insert(
       'sys_user_position',

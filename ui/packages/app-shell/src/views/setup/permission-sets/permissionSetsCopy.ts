@@ -11,12 +11,19 @@
  * refused or concurrent save) are said the way the positions pages say them.
  *
  * Placeholders are `{token}`, filled by `fill` (shared with the positions copy).
+ *
+ * The operation words (`obj.allowRead`, `obj.fieldReadable`, …), the record
+ * scopes (`scope.own`, …) and the app visibility values (`apps.hidden`, …) are
+ * not in this table: they are the served access vocabulary
+ * (`../accessVocabularyWords.ts`), the words the upgrade notices and the
+ * server's access notice say too, and the formatter answers them from it.
  */
 
 import * as React from 'react';
 import { isZhLocale } from '../../metadata-admin/schema-field-label.js';
 import { useMetadataLocale } from '../../metadata-admin/i18n.js';
 import { fill } from '../positions/positionsCopy.js';
+import { fillAccessWord, isAccessWordKey, useAccessWords, type AccessWordKey } from '../accessVocabularyWords.js';
 
 const EN = {
   'list.title': 'Permission sets',
@@ -43,8 +50,8 @@ const EN = {
     'The platform grants this set itself (for example to the administrator who set up the environment); no position and no personal exception gives it.',
 
   'page.crumb': 'Permission sets',
-  'page.usage': 'Used by {positions} positions, {people} people',
-  'page.usagePositionsOnly': 'Used by {positions} positions',
+  'page.usage': 'Used by {positions} {positions|position|positions}, {people} {people|person|people}',
+  'page.usagePositionsOnly': 'Used by {positions} {positions|position|positions}',
   'page.usageDirect': ', personal exceptions: {n}',
   'page.edit': 'Edit',
   'page.more': 'More',
@@ -69,24 +76,12 @@ const EN = {
   'tab.history': 'Change log',
 
   'obj.object': 'Object',
-  'obj.allowRead': 'Read',
-  'obj.allowCreate': 'Create',
-  'obj.allowEdit': 'Edit',
-  'obj.allowDelete': 'Delete',
-  'obj.readScope': 'Record scope (view)',
-  'obj.writeScope': 'Record scope (change)',
-  'obj.allowExport': 'Export',
-  'obj.allowTransfer': 'Transfer',
-  'obj.viewAllRecords': 'View all',
-  'obj.modifyAllRecords': 'Modify all',
   'obj.allTitle': 'Not limited by sharing rules',
   'obj.fields': 'Fields',
   'obj.all': 'All',
   'obj.fieldsAll': 'All visible',
-  'obj.fieldsRestricted': '{n} fields restricted',
+  'obj.fieldsRestricted': '{n} {n|field|fields} restricted',
   'obj.field': 'Field',
-  'obj.fieldReadable': 'Readable',
-  'obj.fieldEditable': 'Editable',
   'obj.fieldDefault': '(fields not set individually follow the object permission)',
   'obj.restrictField': '+ Restrict a field',
   'obj.restrictPick': 'Choose a field',
@@ -97,11 +92,6 @@ const EN = {
   'obj.hint': '“Object default” = the object’s “who sees records by default” in the access overview.',
   'obj.wildcard': 'All objects',
   'scope.default': 'Object default',
-  'scope.own': 'Own',
-  'scope.own_and_reports': 'Own and reports',
-  'scope.unit': 'Own department',
-  'scope.unit_and_below': 'Department and below',
-  'scope.org': 'Whole organization',
 
   'sys.hint':
     'System functions all count as high privilege and cannot go into a set given to every member or to visitors, except functions an app declares. The list comes from the functions the platform and installed apps declare.',
@@ -144,10 +134,6 @@ const EN = {
   'apps.app': 'App',
   'apps.visibility': 'Visibility',
   'apps.unset': 'Not set',
-  'apps.hidden': 'Hidden',
-  'apps.visible': 'Shown',
-  'apps.default_on': 'Shown, and opened at first sign-in',
-  'apps.default_off': 'Shown, not opened by default',
   'apps.empty': 'No apps are installed.',
 
   'usage.positions': 'Positions ({n})',
@@ -165,8 +151,9 @@ const EN = {
   'ex.system': 'Long-term (granted by the system)',
   'ex.systemKept': 'Maintained by the platform',
   'ex.noEnd': 'Long-term · no end date',
+  'ex.atCreation': 'Long-term · given when the account was created',
   'ex.untilDate': 'Until {date}',
-  'ex.left': '({n} days left)',
+  'ex.left': '({n} {n|day|days} left)',
   'ex.from': 'From {date}',
   'ex.systemBy': 'System',
   'ex.fix': 'Add an end date',
@@ -213,7 +200,7 @@ const EN = {
   'ex.cancel': 'Cancel',
   'ex.retry': 'Try again',
 
-  'save.dirty': 'Unsaved changes. Saving takes effect at once for {n} people.',
+  'save.dirty': 'Unsaved changes. Saving takes effect at once for {n} {n|person|people}.',
   'save.dirtyNoCount': 'Unsaved changes. Saving takes effect at once.',
   'save.becameHigh': 'This change makes it high privilege (holds {what}).',
   'save.blocked': 'Cannot save: {reason}. Remove it, or first take this permission set out of Every member.',
@@ -223,6 +210,8 @@ const EN = {
   'save.saving': 'Saving…',
   'save.saved': 'Saved',
   'save.failed': 'The save did not go through: {reason}',
+  'save.scopeNotEnforced':
+    'Not saved: at least one object here uses the record scope “Own and reports”, “Own department” or “Department and below”, and this environment does not enforce them. Set those scopes to “Own” or “Whole organization” under “Object permissions”, and save again.',
   'save.conflict': 'Someone else just changed this permission set; it has been read again. Please make your change again.',
   'save.pendingDraft':
     'This permission set has an unpublished change (for example from Studio or the assistant). Publish or discard it under Studio → Changes first; nothing was saved here.',
@@ -261,7 +250,7 @@ const EN = {
   'edit.save': 'Save',
 
   'delete.title': 'Delete permission set “{label}”?',
-  'delete.used': 'It is used by “{positions}”, {n} people in all. After deleting they lose these permissions at once.',
+  'delete.used': 'It is used by “{positions}”, {n} {n|person|people} in all. After deleting they lose these permissions at once.',
   'delete.usedNoCount': 'It is used by “{positions}”. After deleting its holders lose these permissions at once.',
   'delete.unused': 'No position or person uses it.',
   'delete.final': 'This cannot be undone.',
@@ -271,12 +260,16 @@ const EN = {
 
   'write.working': 'Saving…',
   'write.failed': 'The save did not go through: {reason}',
+  'edit.scopeNotEnforced':
+    'Not saved: the permission set “{set}” uses the record scope “Own and reports”, “Own department” or “Department and below” on at least one object, and this environment does not enforce them. Close this window, set those scopes to “Own” or “Whole organization” under “Object permissions”, and try again.',
+  'new.scopeNotEnforced':
+    'Nothing was created: the permission set “{set}” uses the record scope “Own and reports”, “Own department” or “Department and below” on at least one object, and this environment does not enforce them. Choose another starting point, or change those scopes in “{set}” first.',
 
   'adj.adjust': 'Adjust',
   'adj.done': 'Finish adjusting',
   'adj.badge': '{n} adjusted',
   'adj.intro': '{n} adjusted on top of the {app} default',
-  'adj.header': '{n} cells adjusted',
+  'adj.header': '{n} {n|cell|cells} adjusted',
   'adj.compare': 'Compare with app default',
   'adj.restoreAll': 'Restore all',
   'adj.banner': 'Adjusting. Only the cells you change are recorded (purple frame); every other cell keeps following {app} updates. The name stays the same, so the positions, approvals and sharing that use it work as before.',
@@ -311,8 +304,8 @@ const EN = {
   'adj.close': 'Close',
 
   'adj.restoreAll.title': 'Restore “{label}” to the app default?',
-  'adj.restoreAll.body': 'The {n} cells you adjusted go back to the app default: {cells}.',
-  'adj.restoreAll.people': ' The {people} people who use it get the app default at once, and from then on it follows app updates.',
+  'adj.restoreAll.body': 'The {n} {n|cell|cells} you adjusted {n|goes|go} back to the app default: {cells}.',
+  'adj.restoreAll.people': ' The {people} {people|person|people} who {people|uses|use} it {people|gets|get} the app default at once, and from then on it follows app updates.',
   'adj.restoreAll.peopleNoCount': ' Everyone who uses it gets the app default at once, and from then on it follows app updates.',
   'adj.restoreAll.confirm': 'Restore all',
   'adj.restoreAll.done': 'Restored to the app default',
@@ -324,11 +317,11 @@ const EN = {
   'adj.save.changes': 'This save changes:',
   'adj.save.change': '“{what}”: {from} → {to}',
   'adj.save.widened': 'Gives more',
-  'adj.save.used': 'This permission set is used by {positions} positions: {names}, {people} people in all. The change reaches all of them at once.',
-  'adj.save.usedNoCount': 'This permission set is used by {positions} positions: {names}. The change reaches everyone in them at once.',
+  'adj.save.used': 'This permission set is used by {positions} {positions|position|positions}: {names}, {people} {people|person|people} in all. The change reaches all of them at once.',
+  'adj.save.usedNoCount': 'This permission set is used by {positions} {positions|position|positions}: {names}. The change reaches everyone in them at once.',
   'adj.save.unused': 'No position uses this permission set yet.',
   'adj.save.external': 'External members hold this permission set ({positions}). External members only see records they own or that are shared with them; record defaults are not opened to them.',
-  'adj.save.externalPosition': 'position “{position}”, {people} people',
+  'adj.save.externalPosition': 'position “{position}”, {people} {people|person|people}',
   'adj.save.delegated': 'This permission set is on a delegated admin’s list of sets they may hand out, so what they can hand out changes with it.',
   'adj.save.everyone': 'Every member holds this permission set.',
   'adj.save.split': 'Only want to take it away from some positions? Take it away from the whole set first, then add it back for the positions that need it.',
@@ -362,9 +355,13 @@ const EN = {
   'list.positionOnlyTitle': 'The extra permissions of position “{position}”',
 };
 
-export type PermissionSetsCopyKey = keyof typeof EN;
+/** A key of this module's own table. */
+export type PermissionSetsTableKey = keyof typeof EN;
 
-const ZH: Record<PermissionSetsCopyKey, string> = {
+/** A key the formatter answers: this table's, or an access word's. */
+export type PermissionSetsCopyKey = PermissionSetsTableKey | AccessWordKey;
+
+const ZH: Record<PermissionSetsTableKey, string> = {
   'list.title': '权限集',
   'list.subtitle': '权限集是一组权限，通过岗位给到人。应用自带的权限集可以直接调整，也可以新建相似另做一份。',
   'list.search': '搜索权限集或应用',
@@ -411,24 +408,12 @@ const ZH: Record<PermissionSetsCopyKey, string> = {
   'tab.history': '调整记录',
 
   'obj.object': '对象',
-  'obj.allowRead': '读取',
-  'obj.allowCreate': '创建',
-  'obj.allowEdit': '编辑',
-  'obj.allowDelete': '删除',
-  'obj.readScope': '记录范围（看）',
-  'obj.writeScope': '记录范围（改）',
-  'obj.allowExport': '导出',
-  'obj.allowTransfer': '转移',
-  'obj.viewAllRecords': '查看全部',
-  'obj.modifyAllRecords': '修改全部',
   'obj.allTitle': '不受共享规则限制',
   'obj.fields': '字段',
   'obj.all': '全部',
   'obj.fieldsAll': '全部可见',
   'obj.fieldsRestricted': '{n} 个字段受限',
   'obj.field': '字段',
-  'obj.fieldReadable': '可读',
-  'obj.fieldEditable': '可编辑',
   'obj.fieldDefault': '（未单独设置的字段按对象权限）',
   'obj.restrictField': '＋ 限制一个字段',
   'obj.restrictPick': '选择字段',
@@ -439,11 +424,6 @@ const ZH: Record<PermissionSetsCopyKey, string> = {
   'obj.hint': '「按对象默认」= 访问总览里这个对象的「默认谁能看到记录」。',
   'obj.wildcard': '全部对象',
   'scope.default': '按对象默认',
-  'scope.own': '本人',
-  'scope.own_and_reports': '本人及下属',
-  'scope.unit': '本部门',
-  'scope.unit_and_below': '本部门及下级',
-  'scope.org': '全组织',
 
   'sys.hint':
     '系统功能都算高权限，不能放进会给全体成员或访客的权限集；应用声明的功能除外。清单来自平台和已安装应用声明的功能。',
@@ -485,10 +465,6 @@ const ZH: Record<PermissionSetsCopyKey, string> = {
   'apps.app': '应用',
   'apps.visibility': '可见',
   'apps.unset': '不设置',
-  'apps.hidden': '隐藏',
-  'apps.visible': '显示',
-  'apps.default_on': '显示，并在首次登录时打开',
-  'apps.default_off': '显示，不默认打开',
   'apps.empty': '没有已安装的应用。',
 
   'usage.positions': '岗位（{n}）',
@@ -506,6 +482,7 @@ const ZH: Record<PermissionSetsCopyKey, string> = {
   'ex.system': '长期（系统授予）',
   'ex.systemKept': '由平台维护',
   'ex.noEnd': '长期 · 没有到期时间',
+  'ex.atCreation': '长期 · 创建账号时授予',
   'ex.untilDate': '至 {date}',
   'ex.left': '（还剩 {n} 天）',
   'ex.from': '{date} 起',
@@ -564,6 +541,8 @@ const ZH: Record<PermissionSetsCopyKey, string> = {
   'save.saving': '正在保存…',
   'save.saved': '已保存',
   'save.failed': '保存没有成功：{reason}',
+  'save.scopeNotEnforced':
+    '保存没有成功：这里有对象用了「本人及下属」「本部门」或「本部门及下级」这几档记录范围，当前环境不支持。请在「对象权限」里把它们改为「本人」或「全组织」，再保存。',
   'save.conflict': '这个权限集刚被别人改过，已重新读取。请再修改一次。',
   'save.pendingDraft': '这个权限集有一份还没发布的修改（比如来自 Studio 或 AI 助手）。请先在 Studio 的「更改」里发布或放弃它；这里没有保存任何内容。',
   'save.leave': '有未保存的修改。离开并放弃这些修改？',
@@ -611,6 +590,10 @@ const ZH: Record<PermissionSetsCopyKey, string> = {
 
   'write.working': '正在保存…',
   'write.failed': '保存没有成功：{reason}',
+  'edit.scopeNotEnforced':
+    '保存没有成功：权限集「{set}」里有对象用了「本人及下属」「本部门」或「本部门及下级」这几档记录范围，当前环境不支持。请先关闭这个窗口，在「对象权限」里把它们改为「本人」或「全组织」，再重试。',
+  'new.scopeNotEnforced':
+    '没有新建：权限集「{set}」里有对象用了「本人及下属」「本部门」或「本部门及下级」这几档记录范围，当前环境不支持。请换一个起点，或先改掉「{set}」里的这几档。',
 
   'adj.adjust': '调整',
   'adj.done': '结束调整',
@@ -700,19 +683,43 @@ const ZH: Record<PermissionSetsCopyKey, string> = {
 };
 
 /** The copy for one locale: `zh` for a Chinese locale, `en` otherwise. */
-export function permissionSetsCopy(locale: string): Record<PermissionSetsCopyKey, string> {
+export function permissionSetsCopy(locale: string): Record<PermissionSetsTableKey, string> {
   return isZhLocale(locale) ? ZH : EN;
+}
+
+/** The publish gate's rule for a hierarchy record depth this deployment does not enforce. */
+const HIERARCHY_SCOPE_RULE = 'hierarchy-scope-capability-required';
+
+/**
+ * Whether a permission set's publish was refused for its hierarchy record
+ * depths and for nothing else. The server's sentence names one grant and the
+ * change to make; each Setup dialog that can meet the refusal says its own,
+ * which also says what happened to the save and where to make that change
+ * (objectstack#42649, objectstack#42658). One that names another rule as well
+ * keeps the server's.
+ */
+export function refusedForHierarchyScope(error: unknown): boolean {
+  const issues = (error as { issues?: unknown } | null | undefined)?.issues;
+  return (
+    Array.isArray(issues) &&
+    issues.length > 0 &&
+    issues.every((issue) => (issue as { rule?: unknown } | null)?.rule === HIERARCHY_SCOPE_RULE)
+  );
 }
 
 export type PermissionSetsC = (key: PermissionSetsCopyKey, values?: Record<string, string | number>) => string;
 
-/** The copy in the designer locale, and a formatter over it. */
+/** The copy in the designer locale, the access words in the console's, and a formatter over both. */
 export function usePermissionSetsCopy(): { locale: string; c: PermissionSetsC } {
   const locale = useMetadataLocale();
   const table = permissionSetsCopy(locale);
+  const words = useAccessWords();
   const c = React.useCallback<PermissionSetsC>(
-    (key, values) => (values ? fill(table[key], values) : table[key]),
-    [table],
+    (key, values) => {
+      if (isAccessWordKey(key)) return fillAccessWord(words[key], values);
+      return values ? fill(table[key], values) : table[key];
+    },
+    [table, words],
   );
   return { locale, c };
 }

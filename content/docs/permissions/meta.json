@@ -2,6 +2,7 @@
   "title": "Permissions & Identity",
   "pages": [
     "administrator-guide",
+    "adjusting-installed-apps",
     "locked-items",
     "authentication",
     "sso",

@@ -22,7 +22,7 @@
  * - Works with object/value data providers
  */
 
-import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useMemo, useCallback, useRef, useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 import type { ObjectGanttSchema, DataSource, GanttConfig } from '@object-ui/types';
 import { GanttConfigSchema } from '@objectstack/spec/ui';
@@ -81,7 +81,9 @@ import {
   applyNonGridRowCeiling,
   GANTT_ROW_CEILING,
   type NonGridCeilingResult,
+  getDisplayTimeZone,
   isRealCalendarDate,
+  subscribeDisplayTimeZone,
   toDateInputValue,
   toDisplayDate,
   toDisplayEndDate,
@@ -104,7 +106,7 @@ import {
   formatCurrency,
 } from '@object-ui/fields';
 import { GanttView, type GanttTask, type GanttDependency, type GanttLinkType, type GanttTaskType } from './GanttView';
-import { invertFrom, invertTo, makeTzShift } from './tzShift';
+import { invertFrom, invertTo, makeTzShift, shiftTasks, type TzShift } from './tzShift';
 import { fetchGanttRows } from './ganttRowWalk';
 import { ResourceWorkload } from './ResourceWorkload';
 import { QuickFilterBar, type QuickFilterField, type QuickFilterOption } from './QuickFilterBar';
@@ -402,6 +404,8 @@ export interface ObjectGanttProps {
    * gantt task and the pending changes on every commit path (drag, resize,
    * group move, progress, inline edit, auto-reschedule); return false (sync or
    * async) to cancel that task's update before it reaches the data source.
+   * Its dates are as the chart draws them, in the chart's zone
+   * (`GanttViewProps.timeZone`): compare lengths and shifts, not instants.
    */
   onBeforeTaskUpdate?: (
     task: GanttTask,
@@ -434,15 +438,17 @@ function extractServerMessage(err: unknown): string | null {
 /**
  * The chart's own calendar, as `GanttView` renders it (objectui#10866).
  *
- * `GanttView` re-bases every `Date` it is handed into the configured business
- * `timeZone` (`makeTzShift`), and hands every emitted change back through the
- * inverse. That is right for an instant and wrong for a DAY: a date-only value
+ * `GanttView` re-bases every `Date` it is handed into the chart's zone
+ * (`makeTzShift`), and hands every emitted change back through the inverse.
+ * That zone is the authored business `timeZone`, else the display zone, the one
+ * the list cell and the record page show a datetime in (objectstack#43017).
+ * Re-basing is right for an instant and wrong for a DAY: a date-only value
  * names a calendar day and carries no instant, so re-basing it moved the bar
  * off its day for any viewer whose zone is not the chart's. The two helpers
- * below keep a day a day across that shim, and are the identity when no
- * `timeZone` is configured — the showcase's case, and every chart's default.
+ * below keep a day a day across that shim, and are the identity where the
+ * chart's zone is the browser's own.
  */
-type ChartZone = ReturnType<typeof makeTzShift>;
+type ChartZone = TzShift;
 
 /**
  * A stored date value → the `Date` handed to `GanttView`.
@@ -521,7 +527,7 @@ function toStoredDateValue(
       ? declaredType === 'date'
       : typeof stored === 'string' && isRealCalendarDate(stored);
   if (!dateOnly) return date.toISOString();
-  const day = invertFrom(chartZone, date);
+  const day = invertFrom(chartZone, date, edge);
   // An END is the exact inverse of `readTaskEnd` (objectui#11141): the view
   // hands back the exclusive end instant, so a bar ending on a day's local
   // midnight names the day BEFORE it, the day it runs through. A stored
@@ -721,6 +727,9 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
   // The one date/number locale resolver: tenant regional default → active UI
   // language → 'en' (objectui#4272). Read unconditionally at component level.
   const displayLocale = useDisplayLocale();
+  // Subscribed, not read once: the console learns the workspace's zone from a
+  // fetch, so it can arrive after the chart is drawn.
+  const displayTimeZone = useSyncExternalStore(subscribeDisplayTimeZone, getDisplayTimeZone, getDisplayTimeZone);
   const { t } = useGanttTranslation();
 
   // Surface write-back failures (drag / link / delete / inline edit) as an error
@@ -758,6 +767,8 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
   }, [dataConfigKey]);
 
   const { config: ganttConfig, invalidBlock: invalidGanttBlock } = getGanttConfig(schema);
+  const chartTimeZone = ganttConfig?.timeZone || displayTimeZone;
+  const chartZone = useMemo(() => makeTzShift(chartTimeZone), [chartTimeZone]);
   const dataProvider = dataConfig?.provider;
   const hasInlineData = dataProvider === 'value';
   /*
@@ -1300,8 +1311,6 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
 
     const { startDateField, endDateField, titleField, progressField, dependenciesField, colorField, borderColorField, parentField, typeField, lockField, tooltipFields, baselineStartField, baselineEndField, quickFilters } = ganttConfig;
     const fieldDefs: Record<string, any> = objectSchema?.fields ?? {};
-    // The chart's calendar, keyed on the authored zone itself (objectui#10866).
-    const chartZone = makeTzShift(ganttConfig.timeZone);
     // One resolver per declared colour field, built once for the whole
     // dataset rather than per row: rung 1 (the field's own option colour)
     // plus rung 2 (the value already IS a colour literal). See
@@ -1623,7 +1632,7 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
     // on it alone. It is not covered by `displayLocale`: a tenant that
     // configures a currency but no locale (the common shape) leaves that value
     // untouched, and the tooltip would keep its pre-resolution rendering.
-  }, [data, ganttConfig, objectSchema, displayLocale, tenantCurrency]);
+  }, [data, ganttConfig, chartZone, objectSchema, displayLocale, tenantCurrency]);
 
   // Dynamic Group by accessor. Resolves each task's grouping
   // value off its backing record, mapping select options / lookups to their
@@ -1964,6 +1973,10 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
     return tasks.filter((t) => keep.has(String(t.id)));
   }, [tasks, filterValues, resolveFilterKey]);
 
+  // The workload grid has no zone of its own: it is handed the tasks as the
+  // chart draws them, so its columns and loads fall on the chart's days.
+  const workloadTasks = useMemo(() => shiftTasks(displayTasks, chartZone), [displayTasks, chartZone]);
+
   // Auto-zoom is free: GanttView derives the timeline range from the tasks it
   // receives, so passing the (smaller) filtered set rescales the axis. To pin
   // the range instead (autoZoomToFilter === false), compute a fixed window from
@@ -2165,7 +2178,6 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
       // instant (objectui#10866, `toStoredDateValue`).
       const fieldDefs = objectSchema?.fields as Record<string, { type?: unknown } | undefined> | undefined;
       const stored: Record<string, unknown> = task.data ?? {};
-      const chartZone = makeTzShift(ganttConfig.timeZone);
       const patch: Record<string, unknown> = {};
       if (changes.start instanceof Date) {
         patch[startDateField] = toStoredDateValue(changes.start, fieldDefs?.[startDateField]?.type, stored[startDateField], chartZone);
@@ -2212,7 +2224,7 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
         notifyWriteError(err);
       }
     },
-    [ganttConfig, effectiveDataSource, resource, data, reload, notifyWriteError, objectSchema, predicateScope, refuseLockedWrite],
+    [ganttConfig, chartZone, effectiveDataSource, resource, data, reload, notifyWriteError, objectSchema, predicateScope, refuseLockedWrite],
   );
 
   // Re-serialize a normalized dependency list back onto a record field,
@@ -2609,7 +2621,7 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
         <RefreshIndicator active={refreshing} ariaLabel={t('gantt.aria.refreshing')} />
         {ganttConfig?.resourceView && assigneeAccessor ? (
           <ResourceWorkload
-            tasks={displayTasks}
+            tasks={workloadTasks}
             assignee={assigneeAccessor}
             effort={effortAccessor}
             capacity={ganttConfig?.capacity ?? 1}
@@ -2661,7 +2673,7 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
             ganttConfig,
           )}
           dependencyTypes={ganttConfig?.dependencyTypes}
-          timeZone={ganttConfig?.timeZone}
+          timeZone={chartTimeZone}
           onBeforeTaskUpdate={onBeforeTaskUpdate}
           exportFileName={
             // Explicit view config first (e.g. "Shift Plan Gantt") — the host strips

@@ -662,7 +662,7 @@ export class MetadataService {
   /**
    * The ONE place this class puts metadata on the wire (objectui#8676).
    *
-   * `@objectstack/client`'s `meta.saveItem` is the third of the three in-repo
+   * `@objectstack/client`'s `meta.saveItem` is the second of the two in-repo
    * transports that can PUT `/meta/:type/:name`, and the only one that lives in
    * a package this repo does not own — so the invariant cannot be pushed down
    * into it the way it is pushed into `MetadataClient.save`. This method is the

@@ -262,3 +262,52 @@ describe('the ready wait hands the page a function, never a string', () => {
     }
   });
 });
+
+describe('the remote browser token rides every connection as a bearer header', () => {
+  const TOKEN = 'bearer-token-4e8b-do-not-echo';
+  const REMOTE = 'wss://api.example.com/client/v4/accounts/acct/browser-run/devtools/browser';
+
+  it('the probe and a render each send Authorization: Bearer on connectOverCDP', async () => {
+    const { launcher } = stagedLauncher({});
+    const staged = await launcher();
+    const driver = createChromiumDriver({ placement: 'remote', target: REMOTE, consoleUrl: 'x', token: TOKEN }, launcher);
+    await driver.probe(5_000);
+    await driver.renderPdf({ url: URL_, cookie: COOKIE, timeoutMs: 5_000 });
+    const calls = vi.mocked(staged.connectOverCDP).mock.calls;
+    expect(calls).toHaveLength(2);
+    for (const [endpoint, options] of calls) {
+      expect(endpoint).toBe(REMOTE);
+      expect(options.headers).toEqual({ Authorization: `Bearer ${TOKEN}` });
+    }
+  });
+
+  it('without a token, the call is exactly connectOverCDP(endpoint, { timeout }) — no headers key', async () => {
+    const { launcher } = stagedLauncher({});
+    const staged = await launcher();
+    const driver = createChromiumDriver({ placement: 'remote', target: REMOTE, consoleUrl: 'x' }, launcher);
+    await driver.probe(5_000);
+    await driver.renderPdf({ url: URL_, cookie: COOKIE, timeoutMs: 5_000 });
+    const calls = vi.mocked(staged.connectOverCDP).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toStrictEqual([REMOTE, { timeout: 5_000 }]);
+    expect(Object.keys(calls[1][1])).toStrictEqual(['timeout']);
+  });
+
+  it('an engine error that quotes the token is redacted, on the probe and on a render', async () => {
+    const { launcher } = stagedLauncher({
+      connect: async () => {
+        throw new Error(`WebSocket error: 401 Unauthorized for Authorization: Bearer ${TOKEN}`);
+      },
+    });
+    const driver = createChromiumDriver({ placement: 'remote', target: REMOTE, consoleUrl: 'x', token: TOKEN }, launcher);
+
+    const probed = await refusalOf(driver.probe(5_000));
+    expect(probed.message).toContain('[redacted]');
+    expect(probed.message).not.toContain(TOKEN);
+
+    const rendered = await refusalOf(driver.renderPdf({ url: URL_, cookie: COOKIE, timeoutMs: 5_000 }));
+    expect([rendered.code, rendered.status]).toEqual(['INTERNAL_ERROR', 500]);
+    expect(rendered.message).toContain('[redacted]');
+    expect(rendered.message).not.toContain(TOKEN);
+  });
+});

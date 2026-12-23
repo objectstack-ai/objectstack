@@ -207,6 +207,22 @@ const MCP_REQUEST_TIMEOUT_MS = 30_000;
 export const MCP_TOOLS_LIST_MAX_PAGES = 100;
 
 /**
+ * Run one exchange of `connector` with its server. A JSON parser quotes the
+ * body it could not parse, and a server may echo a request's credential in it,
+ * so an answer that is not JSON fails without the parser's text.
+ */
+async function readingJson<T>(connector: string, exchange: () => Promise<T>): Promise<T> {
+    try {
+        return await exchange();
+    } catch (err) {
+        if (err instanceof Error && err.name === 'SyntaxError') {
+            throw new Error(`connector '${connector}': the MCP server answered with a body that is not valid JSON`);
+        }
+        throw err;
+    }
+}
+
+/**
  * The default {@link McpClientLike} — lazily imports the official MCP SDK so it
  * is only loaded when a real connection is made (tests inject their own client).
  */
@@ -277,11 +293,12 @@ export async function createMcpConnector(opts: McpConnectorOptions): Promise<Mcp
     const clientInfo = opts.clientInfo ?? DEFAULT_MCP_CLIENT_INFO;
     const factory = opts.clientFactory ?? defaultMcpClientFactory;
 
-    const client = await factory(opts.transport, clientInfo);
+    const name = opts.name ?? slugify(opts.label ?? 'mcp');
+    const client = await readingJson(name, () => factory(opts.transport, clientInfo));
 
     let tools: McpToolDescriptor[];
     try {
-        tools = await client.listTools();
+        tools = await readingJson(name, () => client.listTools());
     } catch (err) {
         // Discovery failed after connecting — release the connection rather than
         // leaking it, then surface the error to the caller (the plugin fail-soft).
@@ -292,7 +309,6 @@ export async function createMcpConnector(opts: McpConnectorOptions): Promise<Mcp
     const include = opts.include ?? (() => true);
     const selected = tools.filter((t) => include(t.name, t));
 
-    const name = opts.name ?? slugify(opts.label ?? 'mcp');
     const label = opts.label ?? titleize(name);
 
     const handlers: McpConnectorBundle['handlers'] = {};
@@ -331,8 +347,10 @@ export async function createMcpConnector(opts: McpConnectorOptions): Promise<Mcp
 
     for (const tool of selected) {
         handlers[tool.name] = async (input, ctx) => {
-            const target = (opts.clientFor ? await opts.clientFor(ctx) : undefined) ?? client;
-            return normalizeResult(await target.callTool(tool.name, input));
+            return normalizeResult(await readingJson(name, async () => {
+                const target = (opts.clientFor ? await opts.clientFor(ctx) : undefined) ?? client;
+                return target.callTool(tool.name, input);
+            }));
         };
     }
 

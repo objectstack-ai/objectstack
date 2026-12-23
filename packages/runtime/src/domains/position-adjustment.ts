@@ -80,7 +80,7 @@
 import { PositionExtensionSchema, type PositionExtensionParsed } from '@objectstack/spec/identity';
 import { customizationBasePackageId, customizationPackageId } from '@objectstack/spec/kernel';
 import { metaWriteCapabilityVerdict, walledCatalogWriteVerdict } from '@objectstack/metadata-core';
-import { positionExtensionItemRefusal } from '@objectstack/metadata-protocol';
+import { isWritablePackage, positionExtensionItemRefusal } from '@objectstack/metadata-protocol';
 import { POSITION_EXTENSION_TYPE, adjustablePositionOwner, securityCatalogReaderOf } from '@objectstack/core';
 import { unknownQueryParamRefusalMessage } from '@objectstack/rest';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
@@ -347,17 +347,16 @@ export async function handlePositionAdjustmentWrite(
         }
         const owner = adjustablePositionOwner(registry, position);
         const pairOf = owner === undefined ? undefined : customizationPackageId(owner);
-        if (owner === undefined || pairOf === undefined || !pairOf.ok) {
-            return {
-                handled: true,
-                response: deps.error(
-                    `Position '${name}' takes no adjustment: only a position an installed app ships is adjusted in place. An `
-                    + 'audience, a built-in identity position and a platform position are not, and a position authored in this '
-                    + 'environment is edited directly. Nothing was saved.',
-                    400, { code: 'VALIDATION_ERROR', reason: 'not_adjustable' },
-                ),
-            };
-        }
+        const notAdjustable = (): HttpDispatcherResult => ({
+            handled: true,
+            response: deps.error(
+                `Position '${name}' takes no adjustment: only a position an installed app ships is adjusted in place. An `
+                + 'audience, a built-in identity position and a platform position are not, and a position authored in this '
+                + 'environment is edited directly. Nothing was saved.',
+                400, { code: 'VALIDATION_ERROR', reason: 'not_adjustable' },
+            ),
+        });
+        if (owner === undefined || pairOf === undefined || !pairOf.ok) return notAdjustable();
         const pair = pairOf.value;
 
         // ── what a save does ────────────────────────────────────────────────
@@ -389,6 +388,10 @@ export async function handlePositionAdjustmentWrite(
             response: deps.success({ position: name, package: owner, customizationPackage: pair, outcome, extension }),
         });
         if (outcome === 'unchanged') return answerOf(live.item);
+        // A position authored in the organization's own package has an owner too,
+        // but a writable one (ADR-0070 D2), which has no pair: the ensure below
+        // would refuse it as a conflict.
+        if (!pairInstalled && isWritablePackage(ql, owner)) return notAdjustable();
 
         // ── the row's own gate, before the pair is ensured ──────────────────
         // The save judges the row again; asked here first, a difference it

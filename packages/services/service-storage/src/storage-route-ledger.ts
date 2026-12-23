@@ -116,9 +116,9 @@ export const STORAGE_ROUTE_LEDGER: readonly StorageRouteLedgerEntry[] = [
 
   // ── Office preview (the PDF copy of an Office file) ───────────────────────
   { route: 'GET /api/v1/storage/files/:fileId/preview/url', family: 'preview', disposition: 'sdk', client: 'storage.getPreviewUrl',
-    note: 'JSON { success: true, data: { url } } — the signed URL of the derived PDF of an Office file, gated as the download (/files/:fileId/url) except that no anonymous caller is admitted (ADR-0138 D2: 401 AUTH_REQUIRED before anything is read, public_read files included), then by the preview door: 404 PREVIEW_NOT_CONFIGURED with no converter, else PREVIEW_* refusals carrying a userMessage' },
+    note: 'JSON { success: true, data } — 200 { status: \'ready\', url } with the signed URL of the derived PDF of an Office file, or 202 { status: \'generating\', retryAfterSeconds, giveUpAfterSeconds } while it is being made (the door never waits for a conversion); gated as the download (/files/:fileId/url) except that no anonymous caller is admitted (ADR-0138 D2: 401 AUTH_REQUIRED before anything is read, public_read files included), then by the preview door: 404 PREVIEW_NOT_CONFIGURED with no converter, else PREVIEW_* refusals carrying a userMessage' },
   { route: 'GET /api/v1/storage/files/:fileId/preview', family: 'preview', disposition: 'server-only',
-    note: 'stable 302 to the same derived-PDF signed URL — a browser URL a phone opens in a new tab, not an SDK call; the SDK-shaped sibling is /preview/url above' },
+    note: 'stable 302 to the same derived-PDF signed URL, or 409 PREVIEW_GENERATING with Retry-After while it is being made — a browser URL a phone opens in a new tab, not an SDK call; the SDK-shaped sibling is /preview/url above' },
 
   // ── single-use upload link (#30892) ───────────────────────────────────────
   { route: 'GET /api/v1/storage/upload-links/:token', family: 'upload-link', disposition: 'server-only',

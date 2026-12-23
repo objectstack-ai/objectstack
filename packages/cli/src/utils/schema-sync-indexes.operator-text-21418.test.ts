@@ -29,7 +29,12 @@ import chalk from 'chalk';
 // [#10126] Pay the dist-resolved dependency's first transform at module load:
 // the module under test reaches it through a dynamic `import()`.
 import '@objectstack/metadata-protocol';
-import { collectSchemaSyncIndexes, renderSchemaSyncIndexes, type SchemaSyncIndexStep } from './schema-sync-indexes.js';
+import {
+  collectSchemaSyncIndexes,
+  renderSchemaSyncIndexes,
+  SCHEMA_SYNC_INDEX_MIGRATIONS,
+  type SchemaSyncIndexStep,
+} from './schema-sync-indexes.js';
 
 /** Synthetic, and asserted ABSENT from every carrier the module writes. */
 const SENTINEL = 'SENTINEL-21418-BOUND-VALUE';
@@ -59,7 +64,9 @@ function rawStatementFault(): Error {
 
 /**
  * A driver whose raw seam answers every preflight read with no rows and
- * refuses the guard's catalog statement (the one naming `type = 'index'`).
+ * refuses each index's catalog statement (the one naming `type = 'index'`).
+ * The three indexes #42938 added first ask the catalog for their table, which
+ * answers a row: the table is there, so the refusal is met on the index read.
  * The preflight's catalog read of each guard's scope column
  * (`readColumnPresence` in metadata-protocol) answers a row: the column is
  * there, so the listing runs and the refusal this fixture is about is the
@@ -74,6 +81,7 @@ function driverRefusingThePresenceRead() {
       async execute(sql: string) {
         statements.push(sql);
         if (sql.includes("type = 'index'")) throw rawStatementFault();
+        if (sql.includes("type IN ('table'") || sql.includes("type = 'table'")) return [{ present: 1 }];
         if (sql.includes('FROM pragma_table_info(')) return [{ present: 1 }];
         return [];
       },
@@ -104,11 +112,9 @@ describe('[#21418] the runtime-owned index listing prints no bound value', () =>
     const { driver, statements } = driverRefusingThePresenceRead();
     const steps = await collectSchemaSyncIndexes({ ...deferredWithWork, engine: () => ({ getDriverForObject: () => driver }) });
 
-    // The refusal came from the guard's own catalog statement, after the preflight answered.
-    expect(statements.at(-1)).toContain("type = 'index'");
-    // One step per guard schema sync builds: the grant's, and the connector
-    // connection's (#31699), each read through the same refusing seam.
-    expect(steps.map((s) => s.migration)).toEqual(['ensureUserPermissionSetPackagelessIndex', 'ensureConnectorConnectionPackagelessIndex']);
+    // One step per index schema sync builds, each read through the same refusing seam.
+    expect(statements.filter((sql) => sql.includes("type = 'index'"))).toHaveLength(SCHEMA_SYNC_INDEX_MIGRATIONS.length);
+    expect(steps.map((s) => s.migration)).toEqual(SCHEMA_SYNC_INDEX_MIGRATIONS);
     for (const step of steps) {
       expect(step.status).toBe('unreadable');
       expect(step.detail).toContain('database is locked');
@@ -124,7 +130,7 @@ describe('[#21418] the runtime-owned index listing prints no bound value', () =>
   it('a refused engine read: the step is unreadable, its detail and its line carry no sentinel', async () => {
     const steps = await collectSchemaSyncIndexes({ ...deferredWithWork, engine: () => { throw rawStatementFault(); } });
 
-    expect(steps.map((s) => s.migration)).toEqual(['ensureUserPermissionSetPackagelessIndex', 'ensureConnectorConnectionPackagelessIndex']);
+    expect(steps.map((s) => s.migration)).toEqual(SCHEMA_SYNC_INDEX_MIGRATIONS);
     for (const step of steps) {
       expect(step.status).toBe('unreadable');
       expect(step.detail).toContain('database is locked');

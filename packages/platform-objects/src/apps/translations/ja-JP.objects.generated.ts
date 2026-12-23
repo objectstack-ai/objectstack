@@ -44,6 +44,17 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       ban_reason: {
         label: "利用停止理由"
       },
+      ban_cause: {
+        label: "利用停止の要因",
+        help: "プラットフォームがこのユーザーを無効にした理由（プラットフォームが無効にした場合に記録）。AI サービスアカウントの一時停止：アカウントが一時停止され、停止時に入力された説明（あれば）は利用停止理由に記録されます。責任者が組織を離脱、責任者がディレクトリにより無効化、責任者が管理者により利用停止：責任者が原因でアカウントが一時停止されました。ディレクトリにより無効化：組織のディレクトリ（SCIM）がユーザーを無効化または削除しました。管理者による利用停止では空欄で、理由は利用停止理由に記録されます。",
+        options: {
+          service_account_suspended: "AI サービスアカウントの一時停止",
+          owner_left: "責任者が組織を離脱",
+          owner_deactivated: "責任者がディレクトリにより無効化",
+          owner_banned: "責任者が管理者により利用停止",
+          scim_deactivated: "ディレクトリにより無効化"
+        }
+      },
       ban_expires: {
         label: "利用停止期限",
         help: "設定されている場合、この日時に利用停止が自動解除されます。"
@@ -437,6 +448,17 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         confirmText: "この AI サービスアカウントを再開しますか？API キーはすぐに再び使えるようになり、アカウント自身の権限で動作します。責任者は引き続き所属組織の有効なメンバーである必要があります。",
         successMessage: "AI サービスアカウントを再開しました"
       },
+      set_service_account_owner: {
+        label: "責任者を設定",
+        description: "この AI サービスアカウントの責任者として別の人を指定します。アカウント自身の権限と API キーはそのまま維持されます。停止中のアカウントは、再開するまで停止したままです。",
+        successMessage: "責任者を更新しました",
+        params: {
+          ownerId: {
+            label: "責任者",
+            helpText: "アカウントが所属する組織の有効なメンバーを指定してください。それ以外の人は拒否されます。"
+          }
+        }
+      },
       update_my_profile: {
         label: "プロフィール更新",
         successMessage: "プロフィールを更新しました"
@@ -708,7 +730,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "タイトル",
-        help: "レコードタイトル：検証対象の識別子（読み取り時に計算）"
+        help: "レコードタイトル：検証の有効期限（識別子とトークンの列は内部用で、タイトルには使われません）"
       },
       created_at: {
         label: "作成日時"
@@ -2377,7 +2399,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "有効期限",
-        help: "このキーがトークン検証に使用できなくなる日時"
+        help: "このキーが新しいトークンに署名しなくなる日時。署名済みのトークンは、その後 30 日間は引き続き検証できます。"
       }
     }
   },
@@ -2606,7 +2628,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       delete_sso_provider: {
         label: "SSO プロバイダーを削除",
-        description: "この SSO プロバイダーを削除しますか？リンクされているすべてのユーザーのリンクが解除されます。これには、他のサインイン方法がリンクされていないユーザー（パスワードも他のプロバイダーもないユーザー）も含まれます。このプロバイダー経由でサインインしたすべてのセッションが終了します。あなた自身がこのプロバイダー経由でサインインしている場合は、あなたのセッションも含まれます。他のサインイン方法が残らないユーザーはすべての場所でサインアウトされ、その API キーは停止され（所有者が再度サインインした後に復元でき、プラットフォーム管理者も復元できます）、そのユーザーが承認したアプリはアクセスを失います。SCIM 資格情報と登録した OAuth アプリケーションはそのまま残ります。IdP グループマッピングと、それによって付与された権限セットも一緒に削除されます。この操作は元に戻せません。",
+        description: "この SSO プロバイダーを削除しますか？リンクされているすべてのユーザーのリンクが解除されます。これには、他のサインイン方法がリンクされていないユーザー（パスワードも他のプロバイダーもないユーザー）も含まれます。このプロバイダー経由でサインインしたすべてのセッションが終了します。あなた自身がこのプロバイダー経由でサインインしている場合は、あなたのセッションも含まれます。他のサインイン方法が残らないユーザーはすべての場所でサインアウトされ、その API キーは停止され（所有者が再度サインインした後に復元でき、プラットフォーム管理者も復元できます）、カレンダーリンクは削除されて復元できず（SMS のコードまたはメールのリンクで引き続きサインインできるユーザーのリンクは残ります）、そのユーザーが承認したアプリはアクセスを失います。SCIM 資格情報と登録した OAuth アプリケーションはそのまま残ります。IdP グループマッピングと、それによって付与された権限セットも一緒に削除されます。この操作は元に戻せません。",
         resultDialog: {
           title: "SSO プロバイダーを削除しました",
           acknowledge: "完了",
@@ -2620,6 +2642,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
             linkedUsers: "リンクが解除されるユーザー",
             usersWithoutOtherSignIn: "他のサインイン方法がリンクされていないユーザー",
             apiKeysSuspended: "停止される API キー",
+            calendarLinksDeleted: "削除されるカレンダーリンク（復元不可）",
             authorizedAppsSuspended: "アクセスが終了する承認済みアプリ"
           }
         }
@@ -2700,9 +2723,13 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "グループクレームを編集",
         params: {
           groupsClaim: {
-            label: "グループクレーム",
-            helpText: "ユーザーのグループを含む OIDC クレームまたは SAML 属性です。サインインのたびに、それらのグループにマッピングされた権限セットが付与されます。空欄にすると削除され、このプロバイダーはグループをマッピングしなくなります。",
+            label: "新しいグループクレーム",
+            helpText: "ユーザーのグループを含む OIDC クレームまたは SAML 属性です。サインインのたびに、それらのグループにマッピングされた権限セットが付与されます。空欄のままにすると保存済みの値を維持します。",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "グループクレームを削除",
+            helpText: "このプロバイダーはグループをマッピングしなくなり、各ユーザーの次回サインイン時に、グループに基づいてこのプロバイダーが付与した権限セットが取り消されます。オンにする場合は「新しいグループクレーム」を空欄のままにしてください。"
           }
         },
         resultDialog: {
@@ -2711,6 +2738,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "完了",
           fields: {
             groupsClaim: "グループクレーム"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "保存済みのグループクレーム"
           }
         }
       },

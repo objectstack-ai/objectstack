@@ -248,6 +248,8 @@ const shown = (value: unknown): string => (typeof value === 'string' ? value : J
 function accessAdjustmentLine(f: any): string {
   const where = `${ADJUSTED_KIND[f.type] ?? f.type} '${f.name}'${f.cell ? `, ${f.cell}` : ''}`;
   const before = f.appValueBefore !== undefined ? ` (was ${shown(f.appValueBefore)})` : '';
+  // An unchanged finding says what is, never that this upgrade makes it so.
+  const same = f.unchanged === true;
   switch (f.class) {
     case 'orphan_tightening_lost':
       return f.renamedTo
@@ -256,15 +258,15 @@ function accessAdjustmentLine(f: any): string {
           ? `${where}: your adjustment of ${f.missing} withheld access, and the new version no longer ships ${f.missing} under that name. If it was renamed, this tightening no longer takes effect: set it again in Setup.`
           : `${where}: the new version no longer lets a default visibility setting apply to this object (${f.reason}), so your ${shown(f.value)} no longer takes effect. Review it in Setup.`;
     case 'in_force_wider_than_app':
-      return `${where}: the app's value becomes ${shown(f.appValue)}${before}; your ${shown(f.value)} stays in force and is wider. Adopt the app's value or keep yours in Setup.`;
+      return `${where}: the app's value ${same ? 'is' : 'becomes'} ${shown(f.appValue)}${before}; your ${shown(f.value)} stays in force and is wider. Adopt the app's value or keep yours in Setup.`;
     case 'unreadable':
       return f.type === 'object_extension'
         ? `${where}: ${shown(f.value)} cannot be read (${f.reason}); the object is served owner-only until it is set again in Setup.`
         : `${where}: the adjustment cannot be applied (${f.reason}), so the whole ${f.type === 'position_extension' ? 'position distributes no set' : 'set grants nothing'} until it is repaired or deleted in Setup.`;
     case 'in_force_narrower_than_app':
-      return `${where}: the app's value becomes ${shown(f.appValue)}${before}; your ${shown(f.value)} stays in force and is narrower.`;
+      return `${where}: the app's value ${same ? 'is' : 'becomes'} ${shown(f.appValue)}${before}; your ${shown(f.value)} stays in force and is narrower.`;
     case 'equal_to_app':
-      return `${where}: your ${shown(f.value)} is now the app's value${before}; it can be cleaned up in Setup, and the upgrade leaves it in place.`;
+      return `${where}: your ${shown(f.value)} is ${same ? '' : 'now '}the app's value${before}; it can be cleaned up in Setup, and the upgrade leaves it in place.`;
     case 'orphan_harmless':
       return `${where}: ${f.missing ? `the app no longer ships ${f.missing}` : `the object no longer takes this setting (${f.reason})`}${f.renamedTo ? ` (renamed to ${f.renamedTo})` : ''}, so this adjustment no longer has any effect. It can be cleaned up in Setup.`;
     case 'vendor_added_set':
@@ -276,10 +278,13 @@ function accessAdjustmentLine(f: any): string {
 
 /**
  * [ADR-0168 D2, D4] The customer's access adjustments the upgrade meets, as
- * the plan classified them: the two fail-open classes first, under a heading
- * that asks for acknowledgement; then the rest; then information. No row is
- * rewritten or cleaned by the upgrade. `null` = the runtime could not read
- * them; a runtime that predates the key carries none and prints none.
+ * the plan classified them: the two fail-open classes this upgrade changes
+ * first, under a heading that asks for acknowledgement; then the rest it
+ * changes; then those it leaves as they are (`unchanged`), listed and never
+ * asked (ruling 7882563871, 「全部列出,只确认有变化的」); then information. No
+ * row is rewritten or cleaned by the upgrade. `null` = the runtime could not
+ * read them; a runtime that predates the key carries none and prints none, and
+ * one that predates `unchanged` marks none, so nothing is called unchanged.
  */
 export function renderAccessAdjustments(findings: unknown): string[] {
   if (findings === null) return ['  Access adjustments: the customer access adjustments of this app could not be read.'];
@@ -291,9 +296,11 @@ export function renderAccessAdjustments(findings: unknown): string[] {
     for (const f of items) lines.push(`    ${accessAdjustmentLine(f)}`);
   };
   group('Access adjustments that need your acknowledgement (the upgrade keeps your setting; nothing is rewritten)',
-    findings.filter((f: any) => f?.requiresAcknowledgement === true));
+    findings.filter((f: any) => f?.requiresAcknowledgement === true && f?.unchanged !== true));
   group('Access adjustments (the upgrade keeps your setting; nothing is rewritten)',
-    findings.filter((f: any) => f?.requiresAcknowledgement !== true && f?.class !== 'vendor_added_set'));
+    findings.filter((f: any) => f?.requiresAcknowledgement !== true && f?.unchanged !== true && f?.class !== 'vendor_added_set'));
+  group('Access adjustments this upgrade does not change (no acknowledgement needed)',
+    findings.filter((f: any) => f?.unchanged === true));
   group('Access adjustments: information', findings.filter((f: any) => f?.class === 'vendor_added_set'));
   return lines;
 }

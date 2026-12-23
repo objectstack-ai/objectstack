@@ -48,17 +48,21 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "付与者",
         help: "この権限セットを付与したユーザー。"
       },
+      granted_at_account_creation: {
+        label: "アカウント作成時に付与",
+        help: "ユーザーの作成または SSO ユーザーの追加でアカウントを作成したときに、この権限セットが付与されたことを示します。このような割り当てには終了日も理由も不要です。プラットフォームが設定します。それ以外の割り当てと、記録が始まる前の割り当てでは空欄です。"
+      },
       valid_from: {
         label: "有効開始",
         help: "この時点より前は付与が無効です。Null = 即時有効。解決時にフェイルクローズで適用されます——バックグラウンドジョブでは行いません。"
       },
       valid_until: {
         label: "有効終了",
-        help: "この時点以降（当該時点を含む）、付与は無効になります（半開区間 [from, until)、UTC）。null は無期限。ブレークグラス発動とエージェント付与では必須。解決時に強制されます。"
+        help: "割り当てはこの時刻（UTC）に終了します。権限セットをユーザーに直接付与する場合は必須です。スケジュールされたジョブを待たずに、時刻どおりに終了します。"
       },
       reason: {
         label: "理由",
-        help: "この付与が存在する理由。自由記述。委任とブレークグラスの行では必須。エージェント付与はここにタスク／実行の帰属を記録します。"
+        help: "このユーザーにこの権限セットが必要な理由。権限セットをユーザーに直接付与する場合は必須です。AI エージェントの場合は、どのタスクのためにアクセスを付与したかを記入してください。"
       },
       last_certified_at: {
         label: "最終認証日時",
@@ -77,7 +81,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       validity_window_order: {
-        message: "Valid Until must be later than Valid From. The grant is active from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts grants nothing. Leave either one empty for an open-ended window."
+        message: "Valid Until must be later than Valid From. The grant is active from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts grants nothing. Leave Valid From empty for a grant that starts at once."
       }
     }
   },

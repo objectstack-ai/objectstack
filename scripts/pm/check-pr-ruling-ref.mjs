@@ -61,6 +61,12 @@
  * run started is seen by re-running the job, with no new commit. Cards of another repository are not read (the
  * job's token cannot see them) and hold nothing here; the line says so.
  *
+ * Every live read retries a 5xx answer or a dropped connection (status 0) after `RETRY_WAITS_MS` — about 2 s,
+ * 5 s and 10 s, so at most four attempts and about 17 s of waiting, well inside the job's budget — because one
+ * transient 503 in the merge queue ejects a governed pull request that only the maintainer can re-queue. The
+ * last answer is the one judged: a read that never answers is still exit 3. A 4xx, and a 200 that reads wrong,
+ * are final on the first attempt; the retry changes when the check decides, ⛔ never what it accepts.
+ *
  * ## Which pull requests an event names
  *
  *   pull_request   the one the payload names.
@@ -780,10 +786,17 @@ const USAGE = [
   '  Exits: 0 clear · 1 held with no Ruling-ref: line · 2 usage · 3 prerequisite (a read refused, or a merge group not read whole) · 4 --round INCOMPLETE.',
 ].join('\n');
 
-function liveGet(token) {
-  return async (path) => {
+/** The waits (ms) before each retry of a live read that answered 5xx or not at all (header). */
+export const RETRY_WAITS_MS = Object.freeze([2000, 5000, 10000]);
+
+/**
+ * The live reader. `fetchImpl`, `sleep` and `waits` are injected so the self-test drives the retry with no
+ * network and no clock; `note` hears each retry. Only a 5xx or a status-0 answer is retried (header).
+ */
+function liveGet(token, { fetchImpl = fetch, sleep = (ms) => new Promise((done) => setTimeout(done, ms)), waits = RETRY_WAITS_MS, note = () => {} } = {}) {
+  const once = async (path) => {
     try {
-      const res = await fetch(`${API}${path}`, {
+      const res = await fetchImpl(`${API}${path}`, {
         headers: { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', ...(token ? { authorization: `Bearer ${token}` } : {}) },
       });
       let json = null;
@@ -796,6 +809,16 @@ function liveGet(token) {
     } catch (e) {
       return { status: 0, json: null, detail: e?.message ?? 'fetch threw' };
     }
+  };
+  return async (path) => {
+    let r = await once(path);
+    for (const [i, ms] of waits.entries()) {
+      if (r.status !== 0 && r.status < 500) return r;
+      note(`ℹ️  GET ${path} answered ${r.status === 0 ? `no response (${r.detail})` : `HTTP ${r.status}`}; retry ${i + 1} of ${waits.length} in ${ms / 1000} s.`);
+      await sleep(ms);
+      r = await once(path);
+    }
+    return r;
   };
 }
 
@@ -814,7 +837,7 @@ export async function main(argv, deps = {}) {
     out(USAGE);
     return EXIT_OK;
   }
-  const get = deps.get ?? liveGet(env.GITHUB_TOKEN ?? env.GH_TOKEN ?? '');
+  const get = deps.get ?? liveGet(env.GITHUB_TOKEN ?? env.GH_TOKEN ?? '', { fetchImpl: deps.fetch, sleep: deps.sleep, note: err });
   if (o.round) {
     const r = await roundMisses({ get, repo: o.repo, sinceMs: o.sinceMs });
     if (r.prerequisite) {
@@ -894,6 +917,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the Ruling-ref line: the existing reader, plus his words, where and when': 9,
   'the hold on a pull request: an asking 速读 or a card in the decision box, cleared only by the line': 11,
   'the event: which pull requests a run judges, and what an unread answer means': 21,
+  'the live reader: a 5xx or a dropped connection is retried on a bounded schedule, a 4xx is final': 10,
   'the dispatch hold: pm:dispatched under an open ask is refused, pm:blocked is the route': 12,
   'the sweep row: asks outside the decision box, their execution cards and their pull requests': 9,
   'the round line: decisions without a record, zero or the list': 10,
@@ -1069,6 +1093,51 @@ export async function selfTest() {
     const issueNumber = await quiet(['--pr=40245', `--repo=${REPO}`], { env: {}, get: board.get });
     t('a number that is no pull request is said and not judged', [issueNumber.code, issueNumber.text.includes('#40245 is not a pull request')], [EXIT_OK, true]);
     t('usage: an unknown flag, a bad number, --round with no window and --since with no --round are refused', [parseOptions(['--pull=7']).ok, parseOptions(['--pr=x']).ok, parseOptions(['--round']).ok, parseOptions(['--since=2026-12-08T00:00:00Z']).ok, parseOptions(['--round', '--since=2026-12-08T00:00:00Z', '--pr=7']).ok], [false, false, false, false, false]);
+  }
+
+  battery('the live reader: a 5xx or a dropped connection is retried on a bounded schedule, a 4xx is final');
+  {
+    // The real reader, driven through `main` with a fake `fetch` and a clock that only records its waits.
+    // `script[path]` answers that path's first attempts in order (a number is a status, 'drop' throws); then the board.
+    const live = async (argv, board, script = {}) => {
+      const slept = [];
+      const tries = {};
+      const fetchImpl = async (url) => {
+        const path = url.slice(API.length);
+        tries[path] = (tries[path] ?? 0) + 1;
+        const next = (script[path] ?? [])[tries[path] - 1];
+        if (next === 'drop') throw new Error('socket hang up');
+        const r = next === undefined ? await board.get(path) : { status: next, json: null };
+        return { status: r.status, json: async () => r.json };
+      };
+      const lines = [];
+      const code = await main(argv, { env: {}, log: (l) => lines.push(l), error: (l) => lines.push(l), fetch: fetchImpl, sleep: async (ms) => slept.push(ms) });
+      return { code, slept, tries, text: lines.join('\n') };
+    };
+    const PULL = `/repos/${REPO}/pulls/40277`;
+    const CARD = `/repos/${REPO}/issues/40244`;
+    const argv = ['--pr=40277', `--repo=${REPO}`];
+    const clean = () => boardOf({ pullsByNumber: { 40277: { number: 40277, body: `${PULL_BODY}\n${RULING_LINE}\n` } }, issues: { 40245: child(), 40244: topic() } });
+    const held = () => boardOf({ pullsByNumber: { 40277: { number: 40277, body: PULL_BODY } }, issues: { 40245: child(['pm:dispatched'], { state: 'closed' }), 40244: topic() } });
+    t('the schedule is three retries at about 2 s, 5 s and 10 s: under 20 s of waiting in all', [RETRY_WAITS_MS, RETRY_WAITS_MS.reduce((a, b) => a + b, 0) < 20000], [[2000, 5000, 10000], true]);
+    const once503 = await live(argv, clean(), { [PULL]: [503] });
+    t('⭐ a pull request read that answers 503 then 200 is judged on the 200 and passes, after one wait', [once503.code, once503.tries[PULL], once503.slept], [EXIT_OK, 2, [2000]]);
+    t('…and the retry is said on stderr, with the status it answered', once503.text.includes(`GET ${PULL} answered HTTP 503; retry 1 of 3`));
+    // #40244 is read twice on this board: as the card the body names (Part of), then as #40245's parent.
+    const cardOnce = await live(argv, held(), { [CARD]: [502, 500] });
+    t('⭐ a card read that answers 502, 500 then 200 is judged on the 200: the held pull request still exits 1', [cardOnce.code, cardOnce.tries[CARD], cardOnce.slept], [EXIT_HELD, 3 + 1, [2000, 5000]]);
+    const always503 = await live(argv, clean(), { [PULL]: [503, 503, 503, 503] });
+    t('⛔ 503 on every attempt is still exit 3 — four attempts, every wait spent, never a pass', [always503.code, always503.tries[PULL], always503.slept], [EXIT_PREREQUISITE, 4, [2000, 5000, 10000]]);
+    const cardDown = await live(argv, clean(), { [CARD]: [503, 503, 503, 503] });
+    t('⛔ …and so is a linked card that answers 503 on every attempt', [cardDown.code, cardDown.tries[CARD]], [EXIT_PREREQUISITE, 4]);
+    const card404 = await live(argv, held(), { [CARD]: [404] });
+    t('⛔ a 404 on a card is final on the first attempt: no wait, read as not on this board, exactly as before', [card404.code, card404.tries[CARD], card404.slept, card404.text.includes('#40244 (Part of) is not on')], [EXIT_HELD, 1 + 1, [], true]);
+    const pull403 = await live(argv, clean(), { [PULL]: [403, 200] });
+    t('⛔ a 403 on the pull request is final on the first attempt: exit 3 with no wait and no second read', [pull403.code, pull403.tries[PULL], pull403.slept], [EXIT_PREREQUISITE, 1, []]);
+    const dropped = await live(argv, clean(), { [PULL]: ['drop'] });
+    t('⭐ a dropped connection then a 200 is judged on the 200 and passes', [dropped.code, dropped.tries[PULL], dropped.slept, dropped.text.includes('no response (socket hang up)')], [EXIT_OK, 2, [2000], true]);
+    const wrong = await live(argv, held());
+    t('⛔ a readable answer that holds is not retried: one read each, exit 1', [wrong.code, wrong.tries[PULL], wrong.slept], [EXIT_HELD, 1, []]);
   }
 
   battery('the dispatch hold: pm:dispatched under an open ask is refused, pm:blocked is the route');

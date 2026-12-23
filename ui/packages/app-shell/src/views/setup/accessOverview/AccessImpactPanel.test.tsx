@@ -13,12 +13,15 @@
  *     and a set to add that resolves nothing — and the row-level rules line;
  *  4. a failed, refused, unparseable or slow read says the list could not be
  *     computed, and the request sent is the change plus the page, nothing else.
+ *
+ * objectstack#43096 — the save dialog that mounts it: the title and the buttons
+ * outside one scrolling region, everything else inside it, the panel included.
  */
 
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AccessImpactAnswerSchema, type AccessImpactAnswer, type AccessImpactPerson } from '@objectstack/spec/security';
 
 const held = vi.hoisted(() => ({ locale: 'zh-CN', fetch: vi.fn() }));
@@ -51,6 +54,8 @@ const LABELS: Record<string, string> = {
   crm_opportunity: '商机',
   crm_lead: '线索',
   showcase_contact: '联系人',
+  showcase_task: '任务',
+  showcase_contributor: 'Showcase Contributor',
   crm_sales_user: 'CRM 销售用户',
   crm_readonly: 'CRM 只读',
   crm_finance_approver: '财务审批人',
@@ -142,6 +147,7 @@ async function draw(a: AccessImpactAnswer, extra: Partial<React.ComponentProps<t
   return read;
 }
 
+const notice = (code: AccessImpactAnswer['notices'][number]['code'], params: Record<string, unknown>) => ({ code, params });
 const lines = () => screen.queryAllByTestId('access-impact-person').map((li) => li.textContent);
 
 describe('[#41802] S23: who really loses what', () => {
@@ -235,8 +241,6 @@ describe('[#41802] a large list: the first page and the total, never the whole l
 });
 
 describe('[#41802] the linkage notices, one sentence per code', () => {
-  const notice = (code: AccessImpactAnswer['notices'][number]['code'], params: Record<string, unknown>) => ({ code, params });
-
   it('S26, S28, S37, S39 and a set to add that resolves nothing', async () => {
     await draw(
       answer({
@@ -264,7 +268,56 @@ describe('[#41802] the linkage notices, one sentence per code', () => {
       ['external_member_holders', '这个岗位有 1 位外部成员。外部成员只能看到自己负责的或明确共享给他们的记录，默认可见范围对他们不放开。'],
       ['added_set_not_found', '要添加的权限集「Showcase Contributor」找不到，它不会给任何人权限。'],
     ]);
-    expect(screen.getByTestId('access-impact-row-level')).toHaveTextContent('权限集「Showcase Operations」带有行级规则，这里没有计算它们的影响。');
+    expect(screen.getByTestId('access-impact-row-level')).toHaveTextContent('权限集「Showcase Operations」带有行级规则，这里没有计算它们会匹配哪些记录。');
+  });
+
+  // The set gives this holder nothing new: the row-level rule it carries is the whole change.
+  const ruled = (side: 'lost' | 'gained', object = 'showcase_task') => answer({
+    total: 1,
+    counts: { holders: 1, unchanged: 0, unchangedStillAllowed: 0, changedStillAllowed: 0 },
+    people: [person({ userId: 'u_li', name: '李娜', [side]: { ...empty, recordRules: [{ object, permissionSets: ['showcase_contributor'] }] } })],
+    notices: [notice(side === 'lost' ? 'record_rule_limits_records' : 'record_rule_lifted', { object, permissionSets: ['showcase_contributor'], people: 1 })],
+  });
+
+  it.each([
+    ['zh-CN', 'lost', '权限集「Showcase Contributor」限定了能看到哪些任务记录。有 1 人现在不受这种限定，保存后能看到的记录可能变少。', '李娜 —— 能看到的任务记录可能变少。'],
+    ['zh-CN', 'gained', '保存后有 1 人能看到的任务记录可能变多：权限集「Showcase Contributor」的限定不再对他们起作用。', '李娜 —— 能看到的任务记录可能变多。'],
+    ['en', 'lost', 'Permission set "Showcase Contributor" limits which records of 任务 people can see. People with no such limit today who may see fewer records after you save: 1.', '李娜 — may see fewer records of 任务.'],
+    ['en', 'gained', 'Permission set "Showcase Contributor" no longer limits which records of 任务 some people can see. People who may see more records after you save: 1.', '李娜 — may see more records of 任务.'],
+  ] as const)('a row-level rule that starts or stops limiting an object is said before the save (%s, %s)', async (locale, side, sentence, line) => {
+    held.locale = locale;
+    await draw(ruled(side));
+    expect(screen.getByTestId('access-impact-notice')).toHaveTextContent(sentence);
+    expect(screen.getByTestId('access-impact-person')).toHaveTextContent(line);
+    // Losing sight of records is drawn as a warning; seeing more is not.
+    expect(screen.getByTestId('access-impact-notice').className.includes('warning')).toBe(side === 'lost');
+  });
+
+  it.each([
+    ['zh-CN', '限定能看到哪些任务记录的规则会随权限集「Showcase Contributor」改变。有 2 人保存后可能看不到现在能看到的一部分记录。', '李娜 —— 能看到的任务记录可能和现在不同。', '王芳 —— 能看到的线索记录可能变多；能看到的任务记录可能和现在不同。'],
+    ['en', 'The rules that limit which records of 任务 people can see change with permission set "Showcase Contributor". People who may no longer see some of the records they see today: 2.', '李娜 — may see different records of 任务 than today.', '王芳 — may see more records of 线索; may see different records of 任务 than today.'],
+  ])('one rule in place of another reads as different records, not as fewer and more at once (%s)', async (locale, sentence, swapped, mixed) => {
+    held.locale = locale;
+    const rules = (...objects: string[]) => ({ ...empty, recordRules: objects.map((object) => ({ object, permissionSets: ['showcase_contributor'] })) });
+    await draw(answer({
+      total: 2,
+      counts: { holders: 2, unchanged: 0, unchangedStillAllowed: 0, changedStillAllowed: 0 },
+      people: [
+        person({ userId: 'u_li', name: '李娜', lost: rules('showcase_task'), gained: rules('showcase_task') }),
+        person({ userId: 'u_wang', name: '王芳', lost: rules('showcase_task'), gained: rules('crm_lead', 'showcase_task') }),
+      ],
+      notices: [notice('record_rules_changed', { object: 'showcase_task', permissionSets: ['showcase_contributor'], people: 2 })],
+    }));
+    expect(screen.getByTestId('access-impact-notice')).toHaveTextContent(sentence);
+    expect(screen.getByTestId('access-impact-notice').className).toContain('warning');
+    const lines = screen.getAllByTestId('access-impact-person');
+    expect(lines[0]).toHaveTextContent(swapped);
+    expect(lines[1]).toHaveTextContent(mixed);
+  });
+
+  it('a rule written for every object names no object', async () => {
+    await draw(ruled('lost', '*'));
+    expect(screen.getByTestId('access-impact-person')).toHaveTextContent('李娜 —— 能看到的各对象记录可能变少。');
   });
 
   it('a notice the host already says in its own words is left out', async () => {
@@ -277,12 +330,12 @@ describe('[#41802] the linkage notices, one sentence per code', () => {
   it('English copy in an English session', async () => {
     held.locale = 'en';
     await draw(S23);
-    expect(screen.getByTestId('access-impact-total')).toHaveTextContent('Affects 2 of the 3 people it reaches:');
+    expect(screen.getByTestId('access-impact-total')).toHaveTextContent('It reaches 3 people and affects 2:');
     expect(lines()[0]).toBe('李娜 — will no longer be able to view, create, edit 客户, 线索, 商机.');
     expect(screen.getByTestId('access-impact-changed-kept'))
-      .toHaveTextContent('1 of the 2 people who change keep some or all of what this takes away through another source.');
+      .toHaveTextContent('Of the 2 people who change, 1 keeps some or all of what this takes away through another source.');
     expect(screen.getByTestId('access-impact-unchanged-kept'))
-      .toHaveTextContent('1 of the 1 people with no change still hold what this takes away, because another source gives it.');
+      .toHaveTextContent('Of the 1 person with no change, 1 still holds what this takes away, because another source gives it.');
   });
 
   it('each keeper sentence is hidden when its count is 0', async () => {
@@ -293,6 +346,84 @@ describe('[#41802] the linkage notices, one sentence per code', () => {
     await draw(answer({ counts: { holders: 3, unchanged: 1, unchangedStillAllowed: 0, changedStillAllowed: 2 } }));
     expect(screen.queryByTestId('access-impact-unchanged-kept')).toBeNull();
     expect(screen.getByTestId('access-impact-changed-kept')).toHaveTextContent('有变化的 2 人中，有 2 人还通过别的来源保有其中一部分或全部。');
+  });
+});
+
+/**
+ * objectstack#43018. The answers are the door's own shape, as measured on the
+ * real platform objects: a rule written for every object, added, answers `*`
+ * for the objects no rule limited, and one entry per object whose own default
+ * row scope it replaces: an object of the app, and the system objects.
+ */
+describe('[#43018] a rule written for every object is one notice', () => {
+  const SET = ['showcase_contributor'];
+  const APP_OBJECT = 'showcase_task';
+  const SYSTEM = ['sys_account', 'sys_jwks', 'sys_team_member'];
+  const entries = (objects: readonly string[]) => objects.map((object) => ({ object, permissionSets: SET }));
+  const changed = (object: string, people = 1, permissionSets = SET) => notice('record_rules_changed', { object, permissionSets, people });
+  const every = (code: 'record_rule_limits_records' | 'record_rule_lifted') => notice(code, { object: '*', permissionSets: SET, people: 1 });
+  const ruled = (notices: AccessImpactAnswer['notices'], lost: readonly string[], gained: readonly string[]) => answer({
+    total: 1,
+    counts: { holders: 1, unchanged: 0, unchangedStillAllowed: 0, changedStillAllowed: 0 },
+    people: [person({
+      userId: 'u_li', name: '李娜',
+      lost: { ...empty, recordRules: entries(lost) }, gained: { ...empty, recordRules: entries(gained) },
+    })],
+    notices,
+  });
+  const OWN = [APP_OBJECT, ...SYSTEM];
+  // System objects a held rule already limits: the new one beside it can only show more, and no notice says so.
+  const RULED = ['sys_session', 'sys_user'];
+  const ADDED = ruled(
+    [every('record_rule_limits_records'), changed(APP_OBJECT), changed('sys_account', 1), changed('sys_jwks', 1), changed('sys_team_member', 3)],
+    ['*', ...OWN], [...OWN, ...RULED],
+  );
+
+  it.each([
+    ['en',
+      'On 3 system objects, the rules that limit which records people can see change with permission set "Showcase Contributor". People who may no longer see some of the records they see today: at most 3 on any one of them.',
+      'sys_account (1), sys_jwks (1), sys_team_member (3)',
+      '李娜 — may see more records of 2 system objects; may see different records of 任务, 3 system objects than today; may see fewer records of every other object.'],
+    ['zh-CN',
+      '在 3 个系统对象上，限定能看到哪些记录的规则会随权限集「Showcase Contributor」改变。其中每个对象最多有 3 人保存后可能看不到现在能看到的一部分记录。',
+      'sys_account（1 人）、sys_jwks（1 人）、sys_team_member（3 人）',
+      '李娜 —— 能看到的系统对象（2 个）记录可能变多；能看到的任务、系统对象（3 个）记录可能和现在不同；能看到的其他各对象记录可能变少。'],
+  ])('added: system objects are counted in it with their names kept, and the app object is named (%s)', async (locale, sentence, names, line) => {
+    held.locale = locale;
+    await draw(ADDED);
+    const [own, one, ...rest] = screen.getAllByTestId('access-impact-notice');
+    expect(rest).toEqual([]);
+    expect(one).toHaveAttribute('data-code', 'record_rule_limits_records');
+    expect(within(one).getByTestId('access-impact-system-objects')).toHaveTextContent(sentence);
+    expect(within(one).getByTestId('access-impact-system-names')).toHaveTextContent(names);
+    expect(own).toHaveAttribute('data-code', 'record_rules_changed');
+    expect(own).toHaveTextContent('任务');
+    expect(own.className).toContain('warning');
+    expect(lines()).toEqual([line]);
+    expect(screen.getByTestId('access-impact-system-more')).toHaveTextContent(new RegExp(`${RULED.join('[,、] ?')}$`));
+  });
+
+  it('taken off: the notice that some see more is drawn as a warning, for the system objects where they may see fewer', async () => {
+    held.locale = 'en';
+    await draw(ruled([every('record_rule_lifted'), ...OWN.map((o) => changed(o))], OWN, ['*', ...OWN]));
+    const [own, one, ...rest] = screen.getAllByTestId('access-impact-notice');
+    expect(rest).toEqual([]);
+    expect(one).toHaveAttribute('data-code', 'record_rule_lifted');
+    expect(one.className).toContain('warning');
+    expect(own).toHaveTextContent('任务');
+    expect(lines()).toEqual(['李娜 — may see different records of 任务, 3 system objects than today; may see more records of every other object.']);
+    expect(screen.queryByTestId('access-impact-system-more')).toBeNull();
+  });
+
+  it.each([
+    ['no rule for every object is part of the change', [changed('sys_account'), changed('sys_jwks')], 2],
+    ['their rules come from another set', [every('record_rule_limits_records'), changed('sys_account', 1, ['showcase_ops']), changed('sys_jwks', 1, ['showcase_ops'])], 3],
+    ['there is only one', [every('record_rule_limits_records'), changed('sys_account')], 2],
+  ])('system objects keep a notice each where %s', async (_what, notices, drawn) => {
+    await draw(ruled(notices, notices.map((n) => String(n.params.object)), []));
+    expect(screen.getAllByTestId('access-impact-notice')).toHaveLength(drawn);
+    expect(screen.queryByTestId('access-impact-system-objects')).toBeNull();
+    expect(screen.getAllByTestId('access-impact-notice').map((n) => n.textContent).join()).toContain('sys_account');
   });
 });
 
@@ -379,5 +510,72 @@ describe('[#41802] the save dialog the position and permission-set pages share m
     render(<ConfirmWriteDialog title="t" body="b" confirm="ok" onConfirm={async () => null} onClose={() => {}} />);
     expect(screen.queryByTestId('access-impact')).toBeNull();
     expect(held.fetch).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * [#43096] The test DOM computes no layout, so nothing here can say Save is ON
+ * SCREEN: that was measured in Chromium and the readings are on the pull
+ * request. These pin the structure the measurement rests on.
+ */
+describe('[#43096] the save dialog keeps its title and buttons outside its one scrolling region', () => {
+  const REFUSAL = '保存被拒绝';
+  async function openFull() {
+    held.fetch.mockReset();
+    held.fetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ success: true, data: S23 }) });
+    render(
+      <ConfirmWriteDialog
+        testId="full"
+        title="保存岗位"
+        body="说明"
+        confirm="保存"
+        onConfirm={async () => REFUSAL}
+        onClose={() => {}}
+        changes={{ added: ['CRM 只读'], removed: ['CRM 销售用户'] }}
+        delegateLosses={[{ delegate: '外勤委派管理员', offList: ['CRM 只读'] }]}
+        impact={[{ person: '王芳', detail: '失去' }]}
+        impactChange={CHANGE}
+        impactLabels={labels}
+      >
+        <label data-testid="choice">
+          <input type="checkbox" />
+        </label>
+      </ConfirmWriteDialog>,
+    );
+    await waitFor(() => expect(screen.getByTestId('access-impact')).toHaveAttribute('data-state', 'ready'));
+    return { content: screen.getByTestId('full'), body: screen.getByTestId('position-confirm-body') };
+  }
+
+  it('bounds the dialog, scrolls everything it can be handed, and leaves the title, Cancel and Save out of it', async () => {
+    const { content, body } = await openFull();
+    for (const token of ['flex', 'flex-col', 'max-h-[90vh]']) expect(content).toHaveClass(token);
+    expect(content).not.toHaveClass('overflow-y-auto');
+    for (const token of ['min-h-0', 'flex-1', 'overflow-y-auto']) expect(body).toHaveClass(token);
+
+    fireEvent.click(screen.getByTestId('position-confirm-ok'));
+    await screen.findByText(REFUSAL);
+    const scrolled = ['position-save-changes', 'position-delegate-warning', 'position-save-impact', 'access-impact', 'choice', 'position-confirm-error'];
+    for (const id of scrolled) expect(body).toContainElement(screen.getByTestId(id));
+    expect(body).toContainElement(screen.getByText('说明'));
+    expect(content).toHaveAccessibleDescription('说明');
+
+    const outside = [screen.getByRole('heading', { name: '保存岗位' }), screen.getByRole('button', { name: '取消' }), screen.getByTestId('position-confirm-ok')];
+    for (const element of outside) {
+      expect(content).toContainElement(element);
+      expect(body).not.toContainElement(element);
+    }
+  });
+
+  it('the panel has no height limit of its own, so it is no scroll area inside the dialog\'s', async () => {
+    await openFull();
+    expect(screen.getByTestId('access-impact').className).not.toMatch(/max-h-|overflow-/);
+  });
+
+  it('the scrolling region takes the keyboard and has a name; focus still opens on Cancel', async () => {
+    const { body } = await openFull();
+    expect(screen.getByRole('button', { name: '取消' })).toHaveFocus();
+    expect(screen.getByRole('region', { name: '保存岗位' })).toBe(body);
+    act(() => body.focus());
+    expect(body).toHaveFocus();
   });
 });

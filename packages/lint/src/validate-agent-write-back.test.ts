@@ -133,6 +133,36 @@ describe('validateAgentWriteBack (cloud#5023 slice 1)', () => {
 
   });
 
+  describe('a picklist select as the publish door serves it, the list\'s options written beside `picklist`', () => {
+    // The object read the runtime door judges against: the registry folds a
+    // shared picklist's options into every field that names it.
+    const served = [
+      {
+        name: 'showcase_account',
+        fields: {
+          name: { type: 'text' },
+          lead_source: {
+            type: 'select',
+            picklist: 'lead_sources',
+            options: [{ label: 'Web', value: 'web' }, { label: 'Referral', value: 'referral' }],
+          },
+        },
+      },
+    ];
+    const publish = (writeBack: Record<string, unknown>) =>
+      runRuntimeAuthoringRules({ type: 'agent', item: agent(writeBack), context: { objects: served } });
+
+    it.each([
+      ['the one-field form', { object: 'showcase_account', field: 'lead_source' }],
+      ['the several-field form', { object: 'showcase_account', fields: [{ field: 'lead_source' }, { field: 'name' }] }],
+      ['a form narrowing it to a served option', { object: 'showcase_account', fields: [{ field: 'lead_source', allowedValues: ['web'] }] }],
+    ])('refuses %s under the no-inline-options rule', (_label, writeBack) => {
+      const errors = publish(writeBack).errors;
+      expect(errors.map((f) => f.rule)).toEqual([AGENT_WRITE_BACK_SELECT_NO_INLINE_OPTIONS]);
+      expect(errors[0]!.message).toMatch(/shared picklist 'lead_sources'/);
+    });
+  });
+
   it('runs on the runtime agent door', () => {
     expect(runtimeAuthoringRulesFor('agent').map((r) => r.name)).toContain('validateAgentWriteBack');
   });

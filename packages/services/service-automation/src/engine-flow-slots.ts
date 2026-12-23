@@ -419,6 +419,57 @@ export class FlowSlotsModule {
     }
 
     /**
+     * [ADR-0150 D3] The key the bare name `name` means for a call the flow
+     * under the slot key `callerKey` makes (`undefined`: a caller outside a
+     * run): {@link resolveFlowKey} for the package that ships the calling body
+     * ({@link armedFlowPackage}).
+     *
+     * A flow a package STORES (no loader ships it) is that package's item too
+     * (#34402 ruling A), yet no `armedFlowPackage`. So where two slots hold the
+     * name and the caller with no package is refused, the call is asked again
+     * from the package whose stored flow it is ({@link storedFlowPackage}): its
+     * own flow, else the one holder in its declared closure, else that
+     * package's refusal. ⛔ Asked only of a refusal, so a name one slot holds,
+     * or one enabled package still serves, resolves as it does for a caller
+     * with no package.
+     */
+    resolveFlowCall(
+        name: string,
+        callerKey: string | undefined,
+        options?: { readonly durable?: boolean },
+    ): ReturnType<FlowSlotsModule['resolveFlowKey']> {
+        const shipper = callerKey === undefined ? null : this.armedFlowPackage(callerKey) ?? null;
+        const resolved = this.resolveFlowKey(name, shipper, options);
+        if (callerKey === undefined || shipper !== null || !('refusal' in resolved) || !this.flowSlots.isShared(name)) return resolved;
+        const stored = this.storedFlowPackage(callerKey);
+        return stored === null ? resolved : this.resolveFlowKey(name, stored, options);
+    }
+
+    /** {@link resolveFlowCall} for the run `context` carries: the call a `subflow` or `map` node makes. */
+    resolveFlowCallOfRun(name: string, context: AutomationContext | undefined): ReturnType<FlowSlotsModule['resolveFlowKey']> {
+        return this.resolveFlowCall(name, this.flowKeyOfRun(context));
+    }
+
+    /**
+     * The package whose own STORED flow is armed under the slot key `key`, or
+     * `null`: a flow a loader ships, a body of no package, and an environment
+     * row over a package's flow, whose references are the environment's
+     * (ADR-0150 D3). The body's stamp only names which package to ask about;
+     * the registry's holders of the name answer, a disabled package's included.
+     */
+    private storedFlowPackage(key: string): string | null {
+        const armed = this.flows.get(key);
+        const arm = armed && this.flowArms.get(armed);
+        const packageId = arm?.source === 'runtime' ? arm.holder ?? arm.packageId : undefined;
+        if (!packageId) return null;
+        const name = this.flowSlotName(key);
+        if (this.packagedFlowSlotOwner(name, packageId) !== undefined) return null;
+        const held = this.durableFlowHolder(name);
+        const holders = held?.status === 'resolved' ? [held.holder] : held?.status === 'refused' ? held.candidates : [];
+        return holders.some((holder) => holder.kind === 'package' && holder.packageId === packageId) ? packageId : null;
+    }
+
+    /**
      * [ADR-0150 D3, #31696] {@link resolveFlowKey} for a caller with no
      * package, the refusal thrown (409, every holder named). `undefined` for a
      * slot-key spelling (`PACKAGE/NAME`): no flow is named so, so the door

@@ -1364,7 +1364,7 @@ export class AnalyticsServicePlugin implements Plugin {
     const draftRowsResolver = async (objectName: string): Promise<Record<string, unknown>[] | null> => {
       type ProtocolLike = {
         getMetaItems?(req: { type: string; previewDrafts?: boolean }): Promise<unknown>;
-        getMetaItem?(req: { type: string; name: string; state?: string }): Promise<unknown>;
+        getMetaItem?(req: { type: string; name: string; state?: string; packageId?: string }): Promise<unknown>;
       };
       let protocol: ProtocolLike | undefined;
       try {
@@ -1380,11 +1380,25 @@ export class AnalyticsServicePlugin implements Plugin {
       const rows: Record<string, unknown>[] = [];
       let pending = false;
       for (const entry of list) {
-        const body = ((entry as { item?: unknown })?.item ?? entry) as { name?: string; object?: string } | null;
+        const body = ((entry as { item?: unknown })?.item ?? entry) as { name?: string; object?: string; _packageId?: string } | null;
         if (!body?.name || body.object !== objectName) continue;
         // Only a PENDING draft row qualifies; getMetaItem({state:'draft'})
-        // throws no_draft when the seed is already published.
-        const draft = await protocol.getMetaItem({ type: 'seed', name: body.name, state: 'draft' }).catch(() => null);
+        // throws NO_DRAFT when the seed is already published.
+        // [#42669] The read names the package the list says the entry is of:
+        // two packages may each hold a seed of one name, listed as two
+        // entries, and a read naming none is refused there, so both drafts
+        // went missing from the preview. Only NO_DRAFT means "no pending
+        // draft": any other failure is thrown, for `queryDataset` to report,
+        // never read as a preview without that seed's rows.
+        const draft = await protocol.getMetaItem({
+          type: 'seed',
+          name: body.name,
+          state: 'draft',
+          ...(typeof body._packageId === 'string' ? { packageId: body._packageId } : {}),
+        }).catch((error: unknown) => {
+          if ((error as { code?: unknown } | null)?.code === 'NO_DRAFT') return null;
+          throw error;
+        });
         const draftBody = (draft as { item?: { records?: unknown[] } } | null)?.item;
         if (!draftBody) continue;
         pending = true;

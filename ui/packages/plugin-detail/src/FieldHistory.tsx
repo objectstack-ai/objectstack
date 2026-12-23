@@ -61,6 +61,8 @@ import {
   activityFieldChangesOf,
   activityTimestamp,
   isRefusedFeedRead,
+  AGENT_ACTOR_FALLBACK,
+  AGENT_RUN_FALLBACK,
   IMPERSONATED_ACTOR_FALLBACK,
   type ActivityFieldChange,
   type SysActivityRow,
@@ -144,6 +146,10 @@ export function useFieldHistory({ dataSource, objectName, recordId, field }: Use
   const systemActorLabel = tt('detail.systemActor', 'System');
   const impersonatedActorTemplate = tt('detail.impersonatedActor', IMPERSONATED_ACTOR_FALLBACK);
   const unknownUserLabel = tt('detail.unknownUser', 'Unknown');
+  // An AI employee's write names the agent and the run in the reader's
+  // language, by the templates `record:activity` fills (objectstack#41776).
+  const agentActorTemplate = tt('detail.agentActor', AGENT_ACTOR_FALLBACK);
+  const agentRunTemplate = tt('detail.agentRun', AGENT_RUN_FALLBACK);
 
   const [wanted, setWanted] = React.useState(FIELD_HISTORY_PAGE_SIZE);
   const [entries, setEntries] = React.useState<FieldHistoryEntry[]>([]);
@@ -199,7 +205,10 @@ export function useFieldHistory({ dataSource, objectName, recordId, field }: Use
         const found: FieldHistoryEntry[] = [];
         let created: FieldHistoryCreation | null = null;
         batch.forEach((row, index) => {
-          const actor = activityActorLine(row, systemActorLabel, impersonatedActorTemplate, unknownUserLabel);
+          const actor = activityActorLine(row, systemActorLabel, impersonatedActorTemplate, unknownUserLabel, {
+            actor: agentActorTemplate,
+            run: agentRunTemplate,
+          });
           const at = activityTimestamp(row);
           if (row.type === 'created') {
             created = { actor, at };
@@ -232,7 +241,7 @@ export function useFieldHistory({ dataSource, objectName, recordId, field }: Use
     return () => {
       cancelled = true;
     };
-  }, [needsRead, dataSource, objectName, id, field, scanned, systemActorLabel, impersonatedActorTemplate, unknownUserLabel]);
+  }, [needsRead, dataSource, objectName, id, field, scanned, systemActorLabel, impersonatedActorTemplate, unknownUserLabel, agentActorTemplate, agentRunTemplate]);
 
   // One more page to show, and a fresh budget of batches to find it with.
   const loadMore = React.useCallback(() => {

@@ -17,32 +17,44 @@
  *      `mappingName` makes;
  *   2. resolve `connectorSource.connector` to a DECLARED `rest` / `openapi`
  *      instance (`connectors[]`, materialized by this plugin), and its action;
- *   3. W1 watermark: read the highest value already written to the target
- *      field `fieldMapping` maps `watermark.field` onto, and send it as the
+ *   3. watermark: read the position the latest committed run of this mapping
+ *      stored (ADR-0153 D2, `./sync-run-ledger.ts`), and send it as the
  *      action's `query[watermark.param]`;
- *   4. judge the input the call sends, the watermark included, against the
- *      action's declared `inputSchema` as the `connector_action` node does
- *      (an undeclared key included), then make ONE action call and read the
- *      records at `recordsPath`;
- *   5. project them through the mapping (`applyMappingToRows`) and write them
- *      with `runImport` — the runner, coercion and row verdicts the import
- *      door uses, so a synced row and an uploaded row speak one vocabulary.
+ *   4. read the source page by page as `connectorSource.paging` declares
+ *      (`./connector-page-read.ts`): each call's input, the watermark and the
+ *      paging parameter included, is judged against the action's declared
+ *      `inputSchema` as the `connector_action` node does (an undeclared key
+ *      included), and each page's records are read at `recordsPath`;
+ *   5. project each page through the mapping (`applyMappingToRows`) and write
+ *      it with `runImport` — the runner, coercion and row verdicts the import
+ *      door uses, so a synced row and an uploaded row speak one vocabulary;
+ *   6. after the last page, commit ONE position: the highest watermark value
+ *      this run wrote, on a date target never past the instant the read began
+ *      (`./connector-read-position.ts`).
  *
- * ⛔ One response per pull. The connector's own paging is not followed yet:
- * `connectorSource.paging` is declared spec-first and its loop is a later
- * change. The limit is stated where authors read it (`mapping.zod.ts`'s
- * `watermark` describe and `SYNC_ARCHITECTURE.md`).
+ * [ADR-0153 D2] The commit is once, at the end, because a connector source
+ * does not say in which order it sends its records: a position stored after a
+ * page could pass a record on a later one. A pull that is refused or stops on
+ * any page commits nothing, so the next one reads again from the last
+ * committed position, and the keyed upsert makes the re-read harmless. A
+ * mapping with no committed position (its first pull, and the first one after
+ * an upgrade from a release that started from the target's highest value)
+ * reads from the source's start.
+ *
+ * With no `paging` a pull reads one response, as before: a paged endpoint then
+ * yields its first page only, and an incremental pull over a newest-first one
+ * commits past the pages it never read. The limit is stated where authors read
+ * it (`mapping.zod.ts`'s `watermark` describe and `SYNC_ARCHITECTURE.md`).
  *
  * [ADR-0153 D3] Deletes (`./sync-delete-mark.ts`): under `deletePolicy`
  * absent or `'mark'` the pull marks through `deletedField` when it declares
  * one, and a FULL pull (no `watermark`) marks every row of the mapping it did
- * not read, only when its one response is known to be the whole set:
- * `paging: { style: 'none' }`. With no `paging` it marks nothing by absence
- * (`unjudged, no paging declared`): a paged endpoint read as one response
- * would mark every row past its first page. With a paging style the pull does
- * not follow yet it marks nothing by absence either (`unjudged, pages not
- * followed`). An incremental source under `'mark'` with no `deletedField` is
- * refused before the call (`delete_policy_unhonourable`).
+ * not read, only when its read was complete: it declares `paging` (`none`
+ * included, which states that one response is the whole set) and read to the
+ * last page. With no `paging` it marks nothing by absence (`unjudged, no
+ * paging declared`): a paged endpoint read as one response would mark every
+ * row past its first page. An incremental source under `'mark'` with no
+ * `deletedField` is refused before the call (`delete_policy_unhonourable`).
  *
  * ⛔ Nothing here schedules a pull. A `job` whose `pull` names the mapping
  * drives it (`JobSchema.pull`): the runtime's job binder calls the `automation`
@@ -52,8 +64,9 @@
  * `organization`, or `{ isSystem: true }` where it declares none.
  *
  * Every refusal is loud and typed ({@link ConnectorPullError}): a pull that
- * cannot honour its binding throws before anything is written, and the
- * `reason` names which part of the binding failed. The `code` is a member of
+ * cannot honour its binding throws before anything is written, one the source
+ * stops on a later page throws with the pages before it written and nothing
+ * committed, and the `reason` names which part failed. The `code` is a member of
  * the standard catalog (or the code the import door already answers with for
  * the same condition), so no new wire vocabulary is minted for a door that
  * does not exist yet.
@@ -64,8 +77,8 @@
  * (rows the runner refused) or `failed` (the refusal's `reason` and sentence)
  * when the pull ends, and one log line says how it ended, with its counts.
  * A ledger that cannot open the run refuses the pull before anything is read
- * (`run_record_unavailable`): a datasource pull whose read position cannot be
- * stored would read from `watermark.start` every time.
+ * (`run_record_unavailable`): a pull whose read position cannot be stored
+ * would read from the start every time.
  */
 
 import {
@@ -91,13 +104,15 @@ import {
     judgeConnectorInput,
     type ConnectorInputSchemaSource,
 } from './connector-input-schema.js';
+import { connectorPagingOf, isBlankValue, isPlainObject, leftBehind, readConnectorPages, shapeOf } from './connector-page-read.js';
+import { positionToCommit, startingPosition } from './connector-read-position.js';
 import { ConnectorPullError, type ConnectorPullRefusalReason } from './pull-refusal.js';
 import { pullDatasourceSource, type DatasourcePullResult } from './datasource-pull.js';
 import { markSyncPullWrite } from '@objectstack/objectql';
 import { carriesSyncProvenanceColumns, mappedSyncProvenanceTarget, stampSyncProvenance } from './sync-provenance-stamp.js';
 import { incrementalSourceDeleteRefusal } from '@objectstack/spec/data';
 import { SyncDeleteMarker, syncDeletePolicyOf, syncDeletePolicyRefusal, type SyncDeletesNote } from './sync-delete-mark.js';
-import { targetWithoutSyncColumns, type SyncPullDeletes } from './datasource-pull.js';
+import { addBatch, emptySummary, targetWithoutSyncColumns, type SyncPullDeletes } from './datasource-pull.js';
 import {
     SYNC_RUN_OBJECT,
     type SyncRunCounts,
@@ -162,9 +177,9 @@ export interface ConnectorPullDeps {
     mappingByPackage?: (name: string, callerPackageId: string) => PackageScopedResolution | undefined;
     /**
      * [ADR-0153 D7] The `sys_sync_run` ledger: the run record every pull
-     * writes, and the read position a datasource pull starts from. Absent, a
-     * pull writes no run record and a datasource pull keeps no position, so
-     * every run reads from `watermark.start` (the plugin says so once).
+     * writes, and the read position the next pull starts from. Absent, a pull
+     * writes no run record and keeps no position, so every run reads from the
+     * start (the plugin says so once).
      */
     runs?: SyncRunLedger;
 }
@@ -197,7 +212,7 @@ export interface SyncRunHandle {
     describe(description: SyncRunDescription): Promise<void>;
     /** The position the latest committed run of this mapping (its package and name) in this organization stored. */
     lastCommitted(): Promise<SyncRunPosition | undefined>;
-    /** Store the position the run reached at a window's end (ADR-0153 D2, invariant 8). */
+    /** Store the position the run reached: at a window's end (ADR-0153 D2, invariant 8), or a connector source's last page. */
     commit(position: string | number): Promise<void>;
     /** What the run read and wrote so far: the counts a run that stops part-way is closed with. */
     readonly progress: SyncRunCounts;
@@ -234,7 +249,7 @@ export interface ConnectorPullOptions {
  */
 export type ConnectorPullResult = ConnectorSourcePullOutcome | DatasourcePullResult;
 
-/** A connector source's pull: one action call. */
+/** A connector source's pull: the read action, called once per page. */
 export interface ConnectorSourcePullOutcome {
     source: 'connector';
     mapping: string;
@@ -243,14 +258,18 @@ export interface ConnectorSourcePullOutcome {
     action: string;
     /**
      * The incremental half, when `connectorSource.watermark` is declared:
-     * `from` is the starting point sent as `query[param]` — the highest value
-     * of `target` already written — or `undefined` on the first pull, which
-     * reads the full set.
+     * `from` is the starting point sent as `query[param]`, the position the
+     * latest committed run of this mapping stored, or `undefined` when none is
+     * stored and the pull reads the full set; `committed` is the position this
+     * run stored after its last page, absent when it stored none.
      */
-    watermark?: { field: string; target: string; param: string; from: unknown };
-    /** Records the one action response carried. */
+    watermark?: { field: string; target: string; param: string; from: string | number | undefined; committed?: string | number };
+    /** Records the pages carried. */
     pulled: number;
-    /** The import runner's report for the write. */
+    /**
+     * The import runner's counters for every page, summed. `results` holds a
+     * sample of the refused rows, never one result per record read.
+     */
     summary: ImportRunSummary;
     /** [ADR-0153 D3] What the run did about deletes; absent for a target that carries no provenance columns. */
     deletes?: SyncPullDeletes;
@@ -263,23 +282,20 @@ interface ConnectorSourceLike {
     input?: unknown;
     recordsPath?: unknown;
     watermark?: { field?: unknown; param?: unknown };
-    paging?: { style?: unknown };
+    paging?: unknown;
     deletePolicy?: unknown;
     deletedField?: unknown;
 }
 
 type PulledMapping = MappingArtifactLike & { connectorSource?: ConnectorSourceLike; datasourceSource?: unknown };
 
-const isPlainObject = (v: unknown): v is Record<string, unknown> =>
-    v !== null && typeof v === 'object' && !Array.isArray(v);
-
 const first = (v: string | string[]): string => (Array.isArray(v) ? v[0] : v);
 
 /**
  * The target field a `fieldMapping` entry copies `field` onto, unchanged —
  * the only entry whose target holds the pulled watermark value as it was
- * pulled. A transformed entry (`map`, `split`, `join`, `constant`, `lookup`)
- * writes something else, and a compound-field part is not a column a single
+ * pulled. Any other transform (`constant`, `map`, `split`, `join`, `trim`,
+ * `uppercase`, `lowercase`, `lookup`) writes something else, and a compound-field part is not a column a single
  * read can order by.
  */
 function watermarkTarget(artifact: MappingArtifactLike, field: string): string | undefined {
@@ -291,22 +307,6 @@ function watermarkTarget(artifact: MappingArtifactLike, field: string): string |
         if (typeof target === 'string' && target.length > 0 && !target.includes('.')) return target;
     }
     return undefined;
-}
-
-/** Walk a dot path inside the action result (`body.results`). */
-function atPath(value: unknown, path: string): unknown {
-    let at: unknown = value;
-    for (const segment of path.split('.')) {
-        if (!isPlainObject(at)) return undefined;
-        at = at[segment];
-    }
-    return at;
-}
-
-function shapeOf(value: unknown): string {
-    if (value === null) return 'null';
-    if (Array.isArray(value)) return 'an array';
-    return typeof value === 'object' ? 'an object' : `a ${typeof value}`;
 }
 
 /**
@@ -332,16 +332,17 @@ function packageScopedRefusalOf(err: unknown): { code: string; status: number; m
 }
 
 /**
- * Pull one `mapping`'s `connectorSource` and write what it returns. Throws
- * {@link ConnectorPullError} on every refusal, before anything is written.
+ * Pull one `mapping`'s source and write what it returns. Throws
+ * {@link ConnectorPullError} on every refusal: before anything is written, or
+ * part-way through the read, with what was read before it kept.
  *
  * Every failed pull also logs ONE `warn` line naming the mapping and the
  * reason, then rethrows unchanged. A scheduled pull's caller is the job
  * runner, whose only record is the failed job run's `error`; without this
  * line a binding that can never pull failed on every tick and nothing in the
- * process log said so. `warn`, not `error`: nothing was written, so nothing
- * claims to be persisted that is not (AGENTS.md, degradation log levels), and
- * the caller still receives the failure.
+ * process log said so. `warn`, not `error`: nothing claims to be persisted
+ * that is not (AGENTS.md, degradation log levels), and the caller still
+ * receives the failure.
  */
 export async function pullConnectorSource(
     deps: ConnectorPullDeps,
@@ -386,7 +387,7 @@ export async function pullConnectorSource(
             );
         }
     }
-    const committed = result.source === 'datasource' ? result.watermark.committed : undefined;
+    const committed = result.watermark?.committed;
     deps.logger.info(
         `[Automation] pull of mapping "${opts.mapping}" ${status}: read ${counts.read}, created ${counts.created}, `
         + `updated ${counts.updated}, refused ${counts.refused}`
@@ -546,8 +547,8 @@ async function openSyncRun(deps: ConnectorPullDeps, opts: ConnectorPullOptions):
                 await ledger.commit(id, scope, position);
             } catch {
                 throw unavailable(
-                    `the read position ${String(position)} reached at a window's end could not be stored, so the pull stopped there`,
-                    'The windows finished before stay written, and the next run reads again from the last position stored.',
+                    `the read position ${String(position)} the pull reached could not be stored, so the pull stopped there`,
+                    'What it wrote before stays written, and the next run reads again from the last position stored.',
                 );
             }
         },
@@ -759,6 +760,28 @@ async function pullOnce(
             );
         }
     }
+    // [ADR-0153 D2] The paging convention, and D4's `upsert`, judged again for a
+    // mapping no parse saw: a pull that starts from a committed position, or
+    // stops between pages, reads rows again, and `insert` would copy them twice.
+    const paging = connectorPagingOf(source.paging);
+    if (typeof paging === 'string') {
+        return refuse('VALIDATION_ERROR', 400, 'paging_unhonourable', `Mapping "${mappingName}": ${paging}. Nothing was pulled.`);
+    }
+    const pagedBy = paging && paging.style !== 'none' ? paging.param : undefined;
+    if (pagedBy !== undefined && isPlainObject(source.watermark) && source.watermark.param === pagedBy) {
+        return refuse('VALIDATION_ERROR', 400, 'paging_unhonourable',
+            `Mapping "${mappingName}": connectorSource.watermark.param and connectorSource.paging.param are both '${pagedBy}', so each `
+            + 'page would be asked for in place of the starting point. Name the query parameter the read action receives each on. '
+            + 'Nothing was pulled.');
+    }
+    if (writeMode === 'insert' && (source.watermark !== undefined || pagedBy !== undefined)) {
+        return refuse(
+            'VALIDATION_ERROR', 400, 'upsert_key_empty',
+            `Mapping "${mappingName}" writes in mode "insert", but its connectorSource declares `
+            + `${source.watermark !== undefined ? 'a watermark' : 'paging'}: such a pull reads the same records again, and insert `
+            + "would add a second copy of each. Write mode: 'upsert' and name the upsertKey field the source key is copied onto.",
+        );
+    }
     // [ADR-0153 D3] The incremental-`mark` refusal, judged again for a mapping no parse saw.
     const deletePolicy = syncDeletePolicyOf(source);
     const unhonourable = syncDeletePolicyRefusal(source) ?? incrementalSourceDeleteRefusal('connectorSource', source);
@@ -766,7 +789,8 @@ async function pullOnce(
         return refuse('VALIDATION_ERROR', 400, 'delete_policy_unhonourable', `Mapping "${mappingName}": ${unhonourable}`);
     }
 
-    // 4. The watermark (W1): read from the TARGET, never stored elsewhere.
+    // 4. The parameters the pull adds to `input.query`: the watermark, whose
+    //    value is copied onto the target field it is committed from, and the page.
     const declaredWatermark = isPlainObject(source.watermark) ? source.watermark : undefined;
     let watermark: ConnectorSourcePullOutcome['watermark'];
     if (declaredWatermark) {
@@ -777,10 +801,14 @@ async function pullOnce(
             return refuse(
                 'VALIDATION_ERROR', 400, 'watermark_field_unmapped',
                 `Mapping "${mappingName}" declares watermark.field "${field}", but no fieldMapping entry copies `
-                + `"${field}" unchanged onto a field of "${objectName}"; the next pull's starting point is read `
-                + 'from that target field, so map it (transform `none`)',
+                + `"${field}" unchanged onto a field of "${objectName}"; the next pull's starting point is the highest `
+                + 'value a pull wrote to that target field, so map it (transform `none`)',
             );
         }
+        watermark = { field, target, param, from: undefined };
+    }
+    if (watermark || pagedBy !== undefined) {
+        const adds = watermark ? `watermark parameter "${watermark.param}"` : `paging parameter "${pagedBy}"`;
         if (source.input !== undefined && !isPlainObject(source.input)) {
             return refuse(
                 'VALIDATION_ERROR', 400, 'input_query_not_object',
@@ -791,25 +819,10 @@ async function pullOnce(
         if (query !== undefined && !isPlainObject(query)) {
             return refuse(
                 'VALIDATION_ERROR', 400, 'input_query_not_object',
-                `Mapping "${mappingName}" declares connectorSource.input.query as ${shapeOf(query)}; the watermark `
-                + `parameter "${param}" is added to it, so it must be an object`,
+                `Mapping "${mappingName}" declares connectorSource.input.query as ${shapeOf(query)}; the ${adds} `
+                + 'is added to it, so it must be an object',
             );
         }
-        const read = await protocol.findData({
-            object: objectName,
-            query: {
-                object: objectName,
-                where: { [target]: { $ne: null } },
-                orderBy: [{ field: target, order: 'desc' }],
-                limit: 1,
-            },
-            ...(context ? { context } : {}),
-            ...(environmentId ? { environmentId } : {}),
-        });
-        const rows = Array.isArray(read) ? read : Array.isArray(read?.records) ? read.records : [];
-        const stored = rows[0]?.[target];
-        const from = stored instanceof Date ? stored.toISOString() : stored ?? undefined;
-        watermark = { field, target, param, from };
     }
 
     // 5. The object's definition — the door's read, for the target refusal,
@@ -865,55 +878,12 @@ async function pullOnce(
     const refusedTarget = refuseUnknownMappingTargets(artifact, objectName, schema);
     if (refusedTarget) return refuseWith(refusedTarget, 'mapping_target_refused');
 
-    // 6. ONE action call.
-    const input: Record<string, unknown> = isPlainObject(source.input) ? { ...source.input } : {};
-    if (watermark && watermark.from !== undefined) {
-        input.query = { ...(isPlainObject(input.query) ? input.query : {}), [watermark.param]: watermark.from };
+    // 6. [ADR-0153 D2, D7] Where the pull starts: the position the latest
+    //    committed run stored, or the source's start.
+    if (watermark) {
+        watermark.from = startingPosition(await run.lastCommitted(), { connector, targetObject: objectName, target: watermark.target }, schema);
     }
-    // [#28040] The input about to be sent — the watermark included — is judged
-    // against the action's declared `inputSchema` by the check the
-    // `connector_action` node runs (#27995), so a pull missing a required
-    // parameter is refused here instead of reaching the remote API. The cast
-    // hint is the pull door's own: `connectorSource.input` is JSON spread as
-    // written and the watermark is the stored value, so no CEL envelope runs
-    // here and the node's `int()` / `double()` / `bool()` advice cannot apply.
-    //
-    // [#33894] Every door that dispatches a connector action judges its input
-    // alike (maintainer ruling 6896271476), so a key the action's schema does
-    // not declare is refused here too, as at the `connector_action` node,
-    // instead of being sent to the provider. That includes the key this door
-    // adds itself: the watermark parameter, sent as `query[watermark.param]`
-    // once the target holds a value. Whether THAT key is the undeclared one is
-    // asked by judging it alone, so the refusal names it and its fix.
     const inputSchema = findConnectorActionInputSchema(registry, connector, action, instancePackage);
-    const verdict = judgeConnectorInput(inputSchema, input);
-    if (verdict) {
-        const addedParam = watermark && watermark.from !== undefined ? watermark.param : undefined;
-        const addedUndeclared = verdict.undeclaredKey && addedParam !== undefined
-            && judgeConnectorInput(inputSchema, { query: { [addedParam]: watermark?.from } })
-                ?.undeclaredKey === true;
-        return refuse(
-            'VALIDATION_ERROR', 400, 'input_schema_mismatch',
-            `Mapping "${mappingName}": input for '${connector}.${action}' does not match the action's inputSchema — `
-            + `${verdict.violations}. Nothing was pulled. Fix connectorSource.input so it satisfies the inputSchema `
-            + 'GET /api/v1/automation/connectors lists for this action.'
-            + (verdict.textForScalar
-                ? ' A text value for an integer, number or boolean parameter is not converted: write it in '
-                    + "connectorSource.input as a JSON number or boolean (50, not '50'); a watermark parameter "
-                    + "carries the stored target field's value, so its declared type must be that field's."
-                : '')
-            + (verdict.undeclaredKey
-                ? ' A key the action does not declare is not sent to the provider: remove it from '
-                    + 'connectorSource.input, or declare it in the action (for an openapi connector, as a '
-                    + 'parameter of the operation in its OpenAPI document).'
-                : '')
-            + (addedUndeclared
-                ? ` The pull adds the watermark parameter '${addedParam}' to input.query itself, so the action `
-                    + `must declare it: for an openapi connector, declare '${addedParam}' as an in: query `
-                    + 'parameter of the operation in the OpenAPI document.'
-                : ''),
-        );
-    }
     // [#34151] A first pull holds no starting point, so the watermark parameter
     // is not sent and the judgment above cannot see whether the action
     // declares it; every later pull sends it and is refused if it does not.
@@ -923,118 +893,126 @@ async function pullOnce(
         && judgeConnectorInput(inputSchema, { query: { [watermark.param]: '' } })?.undeclaredKey === true) {
         logger.warn(
             `[Automation] connector pull: mapping "${mappingName}" pulls the full set this time, but every later `
-            + `pull will be refused: it adds the watermark parameter '${watermark.param}' to input.query once the `
-            + `target holds a value, and '${connector}.${action}' does not declare it. Declare '${watermark.param}' `
+            + `pull will be refused: it adds the watermark parameter '${watermark.param}' to input.query once a `
+            + `pull has stored a read position, and '${connector}.${action}' does not declare it. Declare '${watermark.param}' `
             + 'as an in: query parameter of the operation (for an openapi connector, in its OpenAPI document).',
         );
     }
-    // [ADR-0153 D7] The run record says where it reads. A connector source
-    // keeps no position of its own there: its starting point is still read
-    // from the target (W1).
-    const sentFrom = watermark?.from instanceof Date ? watermark.from.toISOString()
-        : typeof watermark?.from === 'string' || typeof watermark?.from === 'number' ? watermark.from : undefined;
+    // [ADR-0153 D7] The run record says where it reads.
     await run.describe({
         sourceKind: 'connector',
         source: connector,
         ...(watermark ? { watermarkField: watermark.target } : {}),
-        ...(sentFrom !== undefined ? { from: sentFrom } : {}),
+        ...(watermark?.from !== undefined ? { from: watermark.from } : {}),
     });
     logger.info(
         `[Automation] connector pull: mapping "${mappingName}" ← ${connector}.${action}`
         + (watermark ? ` (watermark ${watermark.target} from ${watermark.from === undefined ? 'the start' : String(watermark.from)})` : ''),
     );
-    const result = await handler(input, { variables: new Map(), automation: opts.automation ?? {}, logger });
-    if (!isPlainObject(result) || result.ok === false) {
-        const status = isPlainObject(result) ? result.status : undefined;
-        return refuse(
-            'EXTERNAL_SERVICE_ERROR', 502, 'upstream_not_ok',
-            `Mapping "${mappingName}": ${connector}.${action} answered ok:false`
-            + (status === undefined ? '' : ` (status ${String(status)})`) + '; nothing was written',
-        );
-    }
-    const recordsPath = typeof source.recordsPath === 'string' ? source.recordsPath : 'body';
-    const records = atPath(result, recordsPath);
-    if (!Array.isArray(records)) {
-        return refuse(
-            'INTEGRATION_ERROR', 502, 'records_not_array',
-            `Mapping "${mappingName}": ${connector}.${action}'s result holds ${shapeOf(records)} at "${recordsPath}", `
-            + 'not an array of records; point connectorSource.recordsPath at the array',
-        );
-    }
-    const badAt = records.findIndex((r) => !isPlainObject(r));
-    if (badAt >= 0) {
-        return refuse(
-            'INTEGRATION_ERROR', 502, 'record_not_object',
-            `Mapping "${mappingName}": record ${badAt} at "${recordsPath}" is ${shapeOf(records[badAt])}, not an object`,
-        );
-    }
 
-    // 7. Project and write — the import door's pipeline and runner, with the
-    //    door's defaults for every knob `connectorSource` does not declare.
+    // 7. Read each page, project it and write it — the import door's pipeline
+    //    and runner, with the door's defaults for every knob `connectorSource`
+    //    does not declare.
     const trimWhitespace = true;
-    const applied = applyMappingToRows(records as Array<Record<string, unknown>>, artifact, {
-        objectSchema: schema,
-        trimWhitespace,
-    });
-    if (!applied.ok) return refuseWith(applied, 'mapping_apply_refused');
-
+    const readContext = context ?? { isSystem: true };
     // [ADR-0153 D4] Stamped onto a `synced` target, and written with the
     // pull's mark — the one context the engine admits a `_sync_` column from —
     // as the system when the caller handed no context: the columns are
     // `readonly`, which only a system write keeps.
-    // [ADR-0153 D3] Taken before the write: every row it writes is stamped at or after it.
+    const writeContext = stampsProvenance ? markSyncPullWrite(readContext) : context;
+    const metaMap = buildFieldMetaMap(schema);
+    // [ADR-0153 D2, D3] Taken before the first call: every row the run writes is
+    // stamped at or after it, and no date position is committed past it.
     const runStartedAt = new Date().toISOString();
-    const rows = stampsProvenance
-        ? stampSyncProvenance(applied.rows, matchFields, {
-            mapping: mappingName, runId: run.id, pulledAt: runStartedAt,
-        })
-        : applied.rows;
-    const writeContext = stampsProvenance ? markSyncPullWrite(context ?? { isSystem: true }) : context;
-    const summary = await runImport({
-        p: protocol,
-        objectName,
-        environmentId,
-        context: writeContext,
-        rows: rows as Array<Record<string, any>>,
-        metaMap: buildFieldMetaMap(schema),
-        writeMode,
-        matchFields,
-        dryRun: false,
-        runAutomations: true,
-        treatAsHistorical: false,
-        trimWhitespace,
-        createMissingOptions: false,
-        // [#31810] Never create a record whose match key is blank: a source that
-        // stopped sending the key field would otherwise re-create every changed
-        // record with an empty key on each pull. The runner skips such a row;
-        // the pull then counts it as an error (below).
-        skipBlankMatchKey: true,
-    });
-    const refused = refuseBlankMatchKeys(summary, mappingName, matchFields);
-    run.progress.read = records.length;
-    run.progress.created = refused.summary.created;
-    run.progress.updated = refused.summary.updated;
-    run.progress.refused = refused.summary.errors;
-
-    // 8. [ADR-0153 D3] Deletes: `deletedField` row by row, then, on a full
-    //    pull whose one response is the whole set, every row it did not read.
-    let deletes: SyncPullDeletes | undefined;
-    if (stampsProvenance) {
-        const marker = new SyncDeleteMarker({
+    const marker = stampsProvenance
+        ? new SyncDeleteMarker({
             protocol, ...(environmentId ? { environmentId } : {}), mapping: mappingName, targetObject: objectName,
-            policy: deletePolicy, readContext: context ?? { isSystem: true }, writeContext, runStartedAt,
+            policy: deletePolicy, readContext, writeContext, runStartedAt,
+        })
+        : undefined;
+    const summary = emptySummary();
+    let blankKeys = 0;
+    let pages = 0;
+    for await (const page of readConnectorPages({
+        mapping: mappingName,
+        at: `${connector}.${action}`,
+        input: isPlainObject(source.input) ? source.input : {},
+        ...(watermark ? { watermark: { param: watermark.param, from: watermark.from } } : {}),
+        paging,
+        recordsPath: typeof source.recordsPath === 'string' ? source.recordsPath : 'body',
+        inputSchema,
+        matchFields,
+        refuse,
+        call: (input) => handler(input, { variables: new Map(), automation: opts.automation ?? {}, logger }),
+        project: (records, number) => {
+            // [ADR-0153 D6] A record with no watermark value: the source
+            // stopped sending the field, and a position committed past the
+            // record would claim it was read in order.
+            const unmarked = watermark ? records.findIndex((r) => isBlankValue(r[watermark.field])) : -1;
+            if (unmarked >= 0) {
+                return refuse(
+                    'INTEGRATION_ERROR', 502, 'source_watermark_missing',
+                    `Mapping "${mappingName}": record ${unmarked} of page ${number} from ${connector}.${action} has no value at `
+                    + `watermark.field "${watermark?.field}", so where the next pull starts cannot be told. ${leftBehind(number)} Check that `
+                    + 'the source still sends the field on every record, or name the field that holds its last-modified value.',
+                );
+            }
+            const applied = applyMappingToRows(records, artifact, { objectSchema: schema, trimWhitespace });
+            return applied.ok ? applied.rows : refuseWith(applied, 'mapping_apply_refused');
+        },
+    })) {
+        pages = page.number;
+        const rows = stampsProvenance
+            ? stampSyncProvenance(page.rows, matchFields, {
+                mapping: mappingName, runId: run.id, pulledAt: new Date().toISOString(),
+            })
+            : page.rows;
+        const ran = await runImport({
+            p: protocol,
+            objectName,
+            environmentId,
+            context: writeContext,
+            rows: rows as Array<Record<string, any>>,
+            metaMap,
+            writeMode,
+            matchFields,
+            dryRun: false,
+            runAutomations: true,
+            treatAsHistorical: false,
+            trimWhitespace,
+            createMissingOptions: false,
+            // [#31810] Never create a record whose match key is blank: a source that
+            // stopped sending the key field would otherwise re-create every changed
+            // record with an empty key on each pull. The runner skips such a row;
+            // the pull then counts it as an error (below).
+            skipBlankMatchKey: true,
         });
-        const written = rows.map((_, i) => {
+        const refused = refuseBlankMatchKeys(ran, mappingName, matchFields);
+        blankKeys += refused.count;
+        addBatch(summary, refused.summary);
+        // [ADR-0153 D3] `deletedField` marks and clears, row by row.
+        await marker?.afterBatch(page.records, rows, rows.map((_, i) => {
             const r = refused.summary.results[i];
             return r?.ok === true && (r.action === 'created' || r.action === 'updated');
-        });
-        await marker.afterBatch(records as Array<Record<string, unknown>>, rows, written);
+        }));
+        // [ADR-0153 D7] What a run that stops part-way is closed with.
+        run.progress.read += page.records.length;
+        run.progress.created = summary.created;
+        run.progress.updated = summary.updated;
+        run.progress.refused = summary.errors;
+        run.progress.marked = marker?.marked ?? 0;
+    }
+    const pulled = run.progress.read;
+    if (pages > 1) logger.info(`[Automation] connector pull: mapping "${mappingName}" read ${pulled} record(s) in ${pages} pages`);
+
+    // 8. The read reached its end. [ADR-0153 D3] On a full pull of a source
+    //    that says when it is complete, mark every row it did not read.
+    let deletes: SyncPullDeletes | undefined;
+    if (marker) {
         let note: SyncDeletesNote;
-        const pagingStyle = isPlainObject(source.paging) ? source.paging.style : undefined;
         if (deletePolicy.policy === 'ignore') note = 'ignored';
         else if (declaredWatermark) note = 'by deletedField';
-        else if (pagingStyle === undefined) note = 'unjudged, no paging declared';
-        else if (pagingStyle !== 'none') note = 'unjudged, pages not followed';
+        else if (paging === undefined) note = 'unjudged, no paging declared';
         else if (!marker.canMarkAbsent()) note = 'unjudged, rows refused';
         else {
             await marker.markAbsent();
@@ -1043,12 +1021,25 @@ async function pullOnce(
         run.progress.marked = marker.marked;
         deletes = { note, marked: marker.marked, cleared: marker.cleared };
     }
-    if (refused.count > 0) {
+    if (blankKeys > 0) {
         logger.warn(
-            `[Automation] connector pull: mapping "${mappingName}" — ${refused.count} pulled record(s) carry no value for `
+            `[Automation] connector pull: mapping "${mappingName}" — ${blankKeys} pulled record(s) carry no value for `
             + `upsertKey ${matchFields.join(' + ')} and were not written; check that ${connector}.${action} still sends `
             + 'the field fieldMapping copies onto it',
         );
+    }
+    // 9. [ADR-0153 D2] The one commit, never past the instant the read began on
+    //    a date target. A run that wrote no row, or none above where it started,
+    //    leaves the position where it was.
+    if (watermark && run.id && summary.created + summary.updated > 0) {
+        const committed = await positionToCommit({
+            protocol, context: readContext, environmentId, targetObject: objectName, targetSchema: schema, target: watermark.target,
+            from: watermark.from, writtenBy: stampsProvenance ? run.id : undefined, readBegan: runStartedAt,
+        });
+        if (committed !== undefined) {
+            await run.commit(committed);
+            watermark.committed = committed;
+        }
     }
 
     return {
@@ -1058,8 +1049,8 @@ async function pullOnce(
         connector,
         action,
         ...(watermark ? { watermark } : {}),
-        pulled: records.length,
-        summary: refused.summary,
+        pulled,
+        summary,
         ...(deletes ? { deletes } : {}),
     };
 }

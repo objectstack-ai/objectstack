@@ -151,9 +151,9 @@ export function useInboxArrivalNotifier({
     const { preferences: prefs, t: translate } = latest.current;
 
     /**
-     * One announcement per cycle, worded by the inbox's own `(topic, title)`
-     * collapse: one group is one thing to say and says it; several groups
-     * summarize. `groups[0].items.length` carries the repeat count for a single
+     * One announcement per cycle, worded by the inbox's own collapse
+     * (`groupNotifications`): one group is one thing to say and says it;
+     * several groups summarize. `groups[0].items.length` carries the repeat count for a single
      * topic that fired several times in one cycle — the same coalescing the
      * bell shows as `Scheduled project digest x10`.
      */

@@ -23,6 +23,7 @@ import {
   detailsOf,
   isConfirmationRequired,
   isWidening,
+  wideningCopyKind,
   masterOf,
   overviewRows,
   unavailabilityCopyKey,
@@ -145,6 +146,16 @@ describe('[#41795] widenings and the dialog\'s sentences', () => {
     expect(isWidening('public_read_write', 'private')).toBe(false);
     expect(isWidening('public_read', 'public_read')).toBe(false);
     expect(isWidening('private', 'controlled_by_parent')).toBe(false);
+    // [objectstack#42406] Only read -> read/write widens editing; every other pair is named by seeing.
+    expect(wideningCopyKind('public_read', 'public_read_write')).toBe('edit');
+    expect(wideningCopyKind('private', 'public_read')).toBe('see');
+    expect(wideningCopyKind('private', 'public_read_write')).toBe('see');
+    expect(wideningCopyKind('public_read_write', 'public_read')).toBe('see');
+    expect(wideningCopyKind('public_read', 'public_read')).toBe('see');
+    expect(EN['owd.restoreWidensEdit']).toBe('Restore app default (more members can edit these records)');
+    expect(EN['owd.confirmEdit']).toBe('I confirm the widening: more members can edit these records');
+    expect(ZH['owd.restoreWidensEdit']).toBe('恢复应用默认（更多成员能修改这些记录）');
+    expect(ZH['owd.confirmEdit']).toBe('我确认放宽：更多成员能修改这些记录');
   });
 
   it('S3 tightens to owner-only, S4 to everyone-can-see; neither says the external sentence', () => {

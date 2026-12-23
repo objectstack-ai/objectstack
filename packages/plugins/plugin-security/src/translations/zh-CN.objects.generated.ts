@@ -48,17 +48,21 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "授权人",
         help: "授予该权限集的用户。"
       },
+      granted_at_account_creation: {
+        label: "创建账号时授予",
+        help: "表示该用户在账号创建时（创建用户或添加 SSO 用户）获得此权限集。这类分配不需要失效时间或原因。由平台填写；其他方式的分配，以及开始记录之前的分配，此项为空。"
+      },
       valid_from: {
         label: "生效时间",
         help: "分配从此时间起生效。留空则立即生效。到时即生效，无需等待任何定时任务。"
       },
       valid_until: {
         label: "失效时间",
-        help: "分配到此时间即失效（按 UTC 计）。留空则长期有效。紧急提权和授予 AI 智能体的分配必须填写。到时即失效，无需等待任何定时任务。"
+        help: "分配到此时间即失效（按 UTC 计）。直接给个人授予权限集时必须填写。到时即失效，无需等待任何定时任务。"
       },
       reason: {
         label: "原因",
-        help: "做此分配的原因。委派和紧急提权的分配必须填写。授予 AI 智能体时，请写明它为哪项任务获得授权。"
+        help: "此人为什么需要这个权限集。直接给个人授予权限集时必须填写。授予 AI 智能体时，请写明它为哪项任务获得授权。"
       },
       last_certified_at: {
         label: "最近认证时间",
@@ -77,7 +81,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       validity_window_order: {
-        message: "Valid Until must be later than Valid From. The grant is active from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts grants nothing. Leave either one empty for an open-ended window."
+        message: "Valid Until must be later than Valid From. The grant is active from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts grants nothing. Leave Valid From empty for a grant that starts at once."
       }
     }
   },

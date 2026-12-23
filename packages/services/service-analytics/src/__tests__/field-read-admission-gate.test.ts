@@ -312,6 +312,12 @@ describe('[#20917] analytics — the field-level read gate at the door', () => {
     await expect(
       draft.service.queryDataset(dataset, { measures: ['row_count'], dimensions: ['code'] } as never, CALLER, { previewDrafts: true }),
     ).rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403, object: LEDGER, fields: ['hidden_text'] });
+    // A `{ $field }` comparand reads its column as a key does.
+    await expect(
+      draft.service.queryDataset(
+        dataset, { measures: ['row_count'], runtimeFilter: { title: { $lt: { $field: 'hidden_text' } } } } as never, CALLER, { previewDrafts: true },
+      ),
+    ).rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403, object: LEDGER, fields: ['hidden_text'] });
     const served = await draft.service.queryDataset(dataset, { measures: ['row_count'], dimensions: ['title'] } as never, CALLER, { previewDrafts: true });
     expect(served.rows).toEqual([{ title: 't1', row_count: 1 }]);
   });

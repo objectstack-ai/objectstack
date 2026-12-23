@@ -97,6 +97,13 @@ const INVITATION_NOT_FOUND_ENTRY: OrgErrorEntry = {
 export const UNPAID_ORGANIZATION_LIMIT_REACHED = 'UNPAID_ORGANIZATION_LIMIT_REACHED';
 
 /**
+ * better-auth's code for an invitation read or answered by a signed-in account
+ * whose address is not the invited one. The accept page answers it with a way
+ * to sign out and continue as the invited address (objectstack#42701).
+ */
+export const NOT_THE_INVITATION_RECIPIENT_CODE = 'YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION';
+
+/**
  * Organization error code (better-auth's, an objectstack registered code, or
  * the hosted control plane's)
  * -> the console's own i18n key.
@@ -179,7 +186,7 @@ export const ORG_ERROR_MESSAGE_KEYS: Record<string, OrgErrorEntry> = {
   },
 
   // --- accept path (AcceptInvitationPage) ---
-  YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION: {
+  [NOT_THE_INVITATION_RECIPIENT_CODE]: {
     key: 'organization.errors.notTheRecipient',
     defaultValue: 'You are not the recipient of the invitation',
   },
@@ -222,6 +229,14 @@ export const ACCEPT_NEEDS_VERIFIED_EMAIL_CODE =
  */
 export function isAcceptNeedsVerifiedEmail(err: unknown): boolean {
   return errorCode(err) === ACCEPT_NEEDS_VERIFIED_EMAIL_CODE;
+}
+
+/**
+ * Was this rejection the signed-in account not being the invitation's
+ * recipient? Read by code only, never by the sentence.
+ */
+export function isNotTheInvitationRecipient(err: unknown): boolean {
+  return errorCode(err) === NOT_THE_INVITATION_RECIPIENT_CODE;
 }
 
 /**

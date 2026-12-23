@@ -310,6 +310,8 @@ async function grantThenUninstall(live: LiveStart, session: Session, run: Run): 
   run.granted = await http(live, 'POST', '/api/v1/data/sys_user_permission_set', session.token, {
     user_id: session.userId,
     permission_set: PERMISSION_SET,
+    valid_until: '2099-01-01T00:00:00.000Z',
+    reason: 'QA fixture grant',
   });
   run.before = await readGrants(live, session.token);
   run.objectBefore = await http(live, 'GET', `/api/v1/data/${TASK}`, session.token);

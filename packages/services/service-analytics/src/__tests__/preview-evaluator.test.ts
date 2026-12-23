@@ -8,6 +8,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { DatasetSchema } from '@objectstack/spec/ui';
 import { AnalyticsService } from '../analytics-service.js';
+import { AnalyticsServicePlugin } from '../plugin.js';
 import { evaluateAnalyticsQueryOverRows, bucketDate, matchesWhere } from '../preview-evaluator.js';
 import type { Cube } from '@objectstack/spec/data';
 import type { AnalyticsQuery } from '@objectstack/spec/contracts';
@@ -84,6 +85,85 @@ describe('queryDataset({ previewDrafts }) — seed-overlay preview', () => {
     await expect(
       svc.queryDataset(DATASET, { dimensions: [], measures: ['count'] }, undefined, { previewDrafts: true }),
     ).rejects.toThrow(); // straight to the (absent) engine — no preview detour
+  });
+});
+
+describe('[#42669] the plugin reads each pending seed by the package that holds it', () => {
+  type SeedRead = { type: string; name: string; state?: string; packageId?: string };
+  const refusal = (code: string, status: number) => Object.assign(new Error(code), { code, status });
+
+  /**
+   * The metadata protocol's answers for one seed name: the `previewDrafts` list
+   * serves one entry per holding package, and the strict draft read answers a
+   * named package's own draft, `404 NO_DRAFT` where it holds none, and `409`
+   * for a read naming no package over two or more drafts, as the real one does.
+   */
+  const protocolOver = (drafts: Record<string, Record<string, unknown>[]>, published: string[] = []) => ({
+    getMetaItems: async () => ({
+      items: [
+        ...published.map((_packageId) => ({ name: 'expense_seed', object: 'expense', records: [], _packageId })),
+        ...Object.entries(drafts).map(([_packageId, records]) => ({ name: 'expense_seed', object: 'expense', records, _packageId, _draft: true })),
+      ],
+    }),
+    getMetaItem: async ({ packageId }: SeedRead) => {
+      const holders = Object.keys(drafts);
+      if (packageId === undefined && holders.length > 1) throw refusal('RESOURCE_CONFLICT', 409);
+      // …and names the published item's address, which holds no draft.
+      if (packageId === undefined && published.length > 0) throw refusal('NO_DRAFT', 404);
+      const held = packageId === undefined ? holders[0] : packageId;
+      if (held === undefined || !drafts[held]) throw refusal('NO_DRAFT', 404);
+      return { item: { object: 'expense', records: drafts[held] } };
+    },
+  });
+
+  async function previewOver(protocol: unknown) {
+    const warn = vi.fn();
+    const logger = { debug() {}, info() {}, warn, error() {}, trace() {}, fatal() {}, child: () => logger } as Record<string, unknown>;
+    const registered: Record<string, unknown> = {};
+    // The object's declaration only: the preview reads no stored row.
+    const data = {
+      getObject: () => ({
+        name: 'expense',
+        fields: { title: { type: 'text' }, amount: { type: 'number' }, category: { type: 'text' }, spent_on: { type: 'date' } },
+      }),
+    };
+    const provided: Record<string, unknown> = { data, protocol };
+    await new AnalyticsServicePlugin({} as never).init({
+      getService: (name: string) => provided[name] ?? registered[name],
+      registerService: (name: string, svc: unknown) => { registered[name] = svc; },
+      replaceService: (name: string, svc: unknown) => { registered[name] = svc; },
+      hook: () => {},
+      logger,
+    } as never);
+    const result = (registered.analytics as AnalyticsService).queryDataset(
+      DATASET,
+      { dimensions: ['category'], measures: ['count', 'total_amount'] },
+      undefined,
+      { previewDrafts: true },
+    );
+    return { result, warn };
+  }
+
+  it('one seed name drafted in two packages: both packages\' rows are previewed', async () => {
+    const { result } = await previewOver(protocolOver({ 'com.acme.a': SEED_ROWS.slice(0, 2), 'com.acme.b': SEED_ROWS.slice(2) }));
+    const byCat = Object.fromEntries((await result).rows.map((r) => [r.category, r]));
+    expect(byCat.travel).toMatchObject({ count: 2, total_amount: 2000 });
+    expect(byCat.meals).toMatchObject({ count: 2, total_amount: 200 });
+  });
+
+  it('published in one package and drafted in another: only the draft is previewed', async () => {
+    const { result } = await previewOver(protocolOver({ 'com.acme.b': SEED_ROWS.slice(2) }, ['com.acme.a']));
+    expect((await result).rows).toEqual([expect.objectContaining({ category: 'meals', count: 2, total_amount: 200 })]);
+  });
+
+  it('a draft read that fails for any other reason is reported, never previewed without that seed', async () => {
+    const { result, warn } = await previewOver({
+      ...protocolOver({ 'com.acme.a': SEED_ROWS }),
+      getMetaItem: async () => { throw refusal('RESOURCE_CONFLICT', 409); },
+    });
+    // The preview steps aside for live data, which this host has none of.
+    await expect(result).rejects.toThrow();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('draft preview resolver failed for "expense"'));
   });
 });
 

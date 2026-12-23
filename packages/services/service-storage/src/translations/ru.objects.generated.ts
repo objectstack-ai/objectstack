@@ -92,7 +92,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       preview_state: {
         label: "Состояние предпросмотра (JSON)",
-        help: "Результат предпросмотра Office: готов или ошибка, код ошибки, версия конвертера и время записи"
+        help: "Состояние предпросмотра Office: создаётся, готов или ошибка, код ошибки, версия конвертера и время записи"
       },
       metadata: {
         label: "Метаданные (JSON)"

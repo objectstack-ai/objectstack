@@ -178,6 +178,14 @@
  * disjoint), at the same positions ({@link judgeFieldSpec}), so every engine
  * site that runs the walk inherits it with no change of its own.
  *
+ * ## …and the key rules, ahead of all three, at `where` and the per-aggregation `filter`
+ *
+ * At `id` and at a relation column the comparand names a record, not a
+ * quantity, so `exact-key-comparand.ts` is asked first: the digits of an
+ * integer no number names exactly stay text, and a number past 2^53, or a
+ * fraction or exponent no number holds, is refused. What it leaves is judged
+ * by the arms above as before.
+ *
  * @see numberComparandDoorVerdict — the pure verdict (lane 1, `@objectstack/spec`).
  * @see https://github.com/objectstack-ai/objectstack/issues/20336 (the contract)
  * @see https://github.com/objectstack-ai/objectstack/issues/20351 (this door)
@@ -196,6 +204,7 @@ import {
   type NumberComparandDoorFieldMeta,
   type NumberComparandRefusalSite,
   type StringStoredComparandDoorFieldMeta,
+  referenceTargetOf,
 } from '@objectstack/spec/data';
 import {
   booleanArmFieldMeta,
@@ -203,6 +212,7 @@ import {
   nonBooleanComparandRefusalMessage,
   type NonBooleanComparand,
 } from './boolean-comparand-declared-type-door.js';
+import { inexactKeyComparandMessage, mayBeKeyedByNumber, readKeyComparand, type InexactKeyComparand } from './exact-key-comparand.js';
 import { invalidFilterError } from './filter-comparand-shape.js';
 import type { AggregatedColumnClass } from './having-filter.js';
 import {
@@ -256,6 +266,10 @@ interface KeyFacts {
    * structured-JSON column), each refused in words of its own.
    */
   readonly column: NoOperatorObjectColumn | null;
+  /** The key names a record: `id`, or a relation column. See `exact-key-comparand.ts`. */
+  readonly namesRecord: boolean;
+  /** {@link namesRecord}, and the record named may be keyed by a number. */
+  readonly numberKey: boolean;
 }
 
 /** What one filter position supplies to the walk: the facts a KEY names, or `null`. */
@@ -326,7 +340,8 @@ type Refusal =
   | { readonly arm: 'number'; readonly site: NonNumericComparand }
   | { readonly arm: 'boolean'; readonly site: NonBooleanComparand }
   | { readonly arm: 'no-operator-object'; readonly site: NoOperatorObjectRefusal }
-  | { readonly arm: 'relation'; readonly site: RelationConditionRefusal };
+  | { readonly arm: 'relation'; readonly site: RelationConditionRefusal }
+  | { readonly arm: 'key'; readonly site: InexactKeyComparand };
 
 /** The walk's answer: the (possibly narrowed) node, or the first refusal. */
 type Outcome =
@@ -392,6 +407,32 @@ const stringStoredArm = (meta: StringStoredComparandDoorFieldMeta): JudgeOne =>
   (_field, comparand) => {
     const verdict = stringStoredComparandDoorVerdict(meta, comparand);
     return kept(verdict.verdict === 'narrows' ? verdict.value : comparand);
+  };
+
+/** The one comparand arm that judges a column of this declaration, or `null`. */
+function armOf(facts: KeyFacts, ctx: RefusalSiteContext): JudgeOne | null {
+  // Only a judged field can refuse or narrow a comparand; a `formula` whose
+  // return type is unreadable is `deferred`, and everything else is
+  // `not-judged`.
+  if (facts.number && numberComparandFieldVerdict(facts.number) === 'judged') {
+    return numberArm(facts.number, ctx);
+  }
+  // [#21333] …then the boolean arm, and [#29486] the string-stored one: a
+  // number or boolean against a text- or option-family field.
+  const booleanMeta = booleanArmFieldMeta(facts.boolean);
+  if (booleanMeta) return booleanArm(booleanMeta, ctx);
+  if (!facts.string || stringStoredComparandFieldVerdict(facts.string) !== 'judged') return null;
+  return stringStoredArm(facts.string);
+}
+
+/** The key rules in front of `arm`, the arm the column's type names (or none). */
+const keyArm = (arm: JudgeOne | null, numberKey: boolean): JudgeOne =>
+  (field, comparand, path) => {
+    const reading = readKeyComparand(comparand, numberKey);
+    if (reading === 'refused') {
+      return { ok: false, refusal: { arm: 'key', site: { field, path, value: comparand as number | string } } };
+    }
+    return reading === 'as-written' || !arm ? kept(comparand) : arm(field, comparand, path);
   };
 
 /**
@@ -553,26 +594,12 @@ function walkCondition(factsOf: FactsOf, node: unknown, path: string, depth: num
         }
       } else {
         if (ctx.lowerOnly) continue;
-        const meta = facts.number;
-        // Only a judged field can refuse or narrow a comparand; a `formula`
-        // whose return type is unreadable is `deferred`, and everything else is
-        // `not-judged` — the spec's verdict, never a list here.
-        if (meta && numberComparandFieldVerdict(meta) === 'judged') {
-          judged = judgeFieldSpec(numberArm(meta, ctx), key, value, here);
-        } else {
-          // [#21333] …and where the number arm does not judge, the boolean arm
-          // may: the two classes are disjoint, so at most one arm judges a key.
-          const booleanMeta = booleanArmFieldMeta(facts.boolean);
-          if (booleanMeta) {
-            judged = judgeFieldSpec(booleanArm(booleanMeta, ctx), key, value, here);
-          } else {
-            // [#29486] …and where neither judges, the string-stored arm may:
-            // a number or boolean against a text- or option-family field.
-            const stringMeta = facts.string;
-            if (!stringMeta || stringStoredComparandFieldVerdict(stringMeta) !== 'judged') continue;
-            judged = judgeFieldSpec(stringStoredArm(stringMeta), key, value, here);
-          }
-        }
+        // At most one arm judges a key: the classes are disjoint, and each
+        // spec verdict, never a list here, says whether its arm does.
+        const arm = armOf(facts, ctx);
+        const judge = facts.namesRecord ? keyArm(arm, facts.numberKey) : arm;
+        if (!judge) continue;
+        judged = judgeFieldSpec(judge, key, value, here);
       }
     }
     if (!judged.ok) return judged;
@@ -599,7 +626,7 @@ function withClauses(node: Record<string, unknown>, clauses: readonly FilterClau
 }
 
 /** The judged fields of a `where` or a per-aggregation `filter`: the object's declared map. */
-function declaredFactsOf(schema: unknown): FactsOf | null {
+function declaredFactsOf(schema: unknown, schemaOf?: (name: string) => unknown): FactsOf | null {
   // A registry-less host must not invent a verdict about a field map it cannot
   // see — the same early return every neighbour makes.
   const fields = (schema as { fields?: Record<string, unknown> } | undefined)?.fields;
@@ -610,14 +637,17 @@ function declaredFactsOf(schema: unknown): FactsOf | null {
       // column all the same, and the arm judges it by the type it stores;
       // every other undeclared key keeps the registry-less tolerance.
       const provisioned = provisionedNoOperatorObjectColumn(key);
-      return provisioned === null ? null : { number: null, boolean: null, string: null, column: provisioned };
+      return provisioned === null ? null : { number: null, boolean: null, string: null, column: provisioned, namesRecord: key === 'id', numberKey: key === 'id' && mayBeKeyedByNumber(schema) };
     }
     const meta = fieldMetaOf(fields[key]);
     if (!meta) return null;
     // [#21333] The same declaration slice serves every comparand arm
     // ([#29486] the string-stored one too); each arm's field verdict decides
     // whether it judges the key.
-    return { number: meta, boolean: meta, string: meta, column: declaredNoOperatorObjectColumn(fields[key]) };
+    const column = declaredNoOperatorObjectColumn(fields[key]);
+    const target = column?.kind === 'relation' ? referenceTargetOf(fields[key]) : undefined;
+    const numberKey = key === 'id' ? mayBeKeyedByNumber(schema) : target !== undefined && mayBeKeyedByNumber(schemaOf?.(target));
+    return { number: meta, boolean: meta, string: meta, column, namesRecord: key === 'id' || column?.kind === 'relation', numberKey };
   };
 }
 
@@ -652,6 +682,8 @@ function refuse(context: string, refusal: Refusal): never {
         ? nonBooleanComparandRefusalMessage(refusal.site, context)
         : refusal.arm === 'relation'
           ? relationConditionRefusalMessage(refusal.site, context)
+          : refusal.arm === 'key'
+          ? inexactKeyComparandMessage(refusal.site, context)
           : noOperatorObjectRefusalMessage(refusal.site, context),
   );
 }
@@ -685,7 +717,7 @@ export function narrowNumberComparands<W>(
   path = 'where',
   relations?: Pick<RelationArm, 'schemaOf'>,
 ): W {
-  const factsOf = declaredFactsOf(schema);
+  const factsOf = declaredFactsOf(schema, relations?.schemaOf);
   if (!factsOf) return where;
   // [#20802] At `where`, a condition beneath a relation column is ADMITTED
   // here, against the related object's declarations (`relations.schemaOf`),
@@ -778,6 +810,8 @@ export function narrowHavingNumberComparands<H>(
         // option-family field carries its stored string; judged by that type.
         string: type === undefined ? null : { type },
         column: kind === null ? null : { kind, type: type as string },
+        namesRecord: false,
+        numberKey: false,
       };
     },
     having,

@@ -57,7 +57,7 @@ const CUSTOMER = {
 };
 const PLATFORM = { name: 'ask', label: 'Ask', instructions: 'Answer questions.', skills: [] };
 
-const server = { puts: [] as Array<{ type: string; name: string }>, rows: new Map<string, Record<string, unknown>>(), ledgerOff: false };
+const server = { puts: [] as Array<{ type: string; name: string }>, rows: new Map<string, Record<string, unknown>>(), ledgerOff: false, ai: [] as URL[] };
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -72,6 +72,7 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   }
   // The run routes: an edition without AI (the panels say so; no model is called).
   if (url.pathname.includes('/ai/')) {
+    server.ai.push(url);
     return json(501, { success: false, error: { code: 'NOT_IMPLEMENTED', message: 'no AI' } });
   }
   const meta = url.pathname.match(/^\/api\/v1\/meta\/(.+)$/);
@@ -129,6 +130,7 @@ beforeEach(() => {
   canAuthor.value = true;
   server.puts = [];
   server.ledgerOff = false;
+  server.ai = [];
   served.schema = undefined;
   server.rows = new Map([
     [CUSTOMER.name, CUSTOMER],
@@ -278,5 +280,23 @@ describe('#42250 both switches count: switched off in the ledger, the form says 
     const top = await screen.findByTestId('item-details-top', {}, { timeout: 8000 });
     expect((await within(top).findByTestId('agent-activation-state', {}, { timeout: 8000 })).textContent).toBe('On');
     expect(await activeRowNote()).toBeNull();
+  });
+});
+
+describe('#42611 the run tabs read the agent at the package the page addresses', () => {
+  const runsReads = () => server.ai.filter((u) => u.pathname.endsWith(`/ai/agents/${CUSTOMER.name}/runs`));
+
+  it("sends the address's `?package=` on the runs read, though the layered read's definition carries no `_packageId`", async () => {
+    openAgent(CUSTOMER.name, '?package=com.acme.alpha&tab=runs');
+    await screen.findByTestId('item-tab-panel-type-runs', {}, { timeout: 8000 });
+    await waitFor(() => expect(runsReads().length).toBeGreaterThan(0));
+    expect(runsReads().map((u) => u.searchParams.get('package'))).toEqual(runsReads().map(() => 'com.acme.alpha'));
+  });
+
+  it('an address naming no package sends none (CONTROL)', async () => {
+    openAgent(CUSTOMER.name, '?tab=runs');
+    await screen.findByTestId('item-tab-panel-type-runs', {}, { timeout: 8000 });
+    await waitFor(() => expect(runsReads().length).toBeGreaterThan(0));
+    expect(runsReads().filter((u) => u.searchParams.has('package'))).toEqual([]);
   });
 });

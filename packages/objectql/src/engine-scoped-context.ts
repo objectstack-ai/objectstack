@@ -47,7 +47,7 @@ import { TransactionUnsupportedError } from './transaction-errors.js';
 import { closeTrioTransactionScope, recordTrioTransactionScope } from './engine-execute-transactions.js';
 import { redactPropagatedDriverFault } from '@objectstack/types';
 import { UnscopedHookApi } from './hook-run-as.js';
-import { newUnitCommitQueue, openTrioCommitQueue, runOutsideOpenUnits, runOutsideOpenUnitsOnCommit, settleTrioCommitQueue, settleUnitCommitQueue, type UNIT_ROLLED_BACK } from './unit-detach.js';
+import { drainAwaitedRuns, newUnitCommitQueue, openTrioCommitQueue, runOutsideOpenUnits, runOutsideOpenUnitsOnCommit, settleTrioCommitQueue, settleUnitCommitQueue, type UNIT_ROLLED_BACK, type UnitCommitQueue } from './unit-detach.js';
 import { refuseAppAuthoredPermanentDelete } from './recycle-bin/app-authored-delete.js';
 import type { HookRunAs, HookRunAsRef } from './hook-run-as.js';
 import { scopedContextHost } from './engine-scoped-hosts.js';
@@ -296,8 +296,10 @@ export class ScopedContextFacet {
       // stale-roll-up conversion included.
       throw redactPropagatedDriverFault(rolledBackRefusal(error));
     }
-    // Committed: start the waiting runs, outside the `try`, never awaited.
+    // Committed: start the waiting runs, outside the `try`, never awaited,
+    // then run the ones this owner awaits (#42804), as the engine surface does.
     settleUnitCommitQueue(commitQueue, true);
+    await drainAwaitedRuns(commitQueue);
     return result;
   }
 
@@ -388,14 +390,17 @@ export class ScopedContextFacet {
     // [#42430] And settled either way: a commit that threw is reported as a
     // rollback, so work waiting on this unit is never left waiting.
     let committed = false;
+    let settled: UnitCommitQueue | undefined;
     try {
       const driver = this.txDriver();
       if (driver?.commit) { await driver.commit(handle); committed = true; }
       else if (driver?.commitTransaction) { await driver.commitTransaction(handle); committed = true; }
     } finally {
       closeTrioTransactionScope(handle);
-      settleTrioCommitQueue(handle, committed);
+      settled = settleTrioCommitQueue(handle, committed);
     }
+    // [#42804] The runs this unit's owner awaits; none are left after a rollback.
+    await drainAwaitedRuns(settled);
   }
 
   /** The body of `ScopedContext#rollbackTransaction`; the method's docblock there is its contract. */

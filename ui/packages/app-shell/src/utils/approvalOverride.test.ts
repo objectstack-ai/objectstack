@@ -22,6 +22,8 @@ import {
   isOverrideDecision,
   bypassedApproverNames,
   isViaOverrideRow,
+  reminderReachesSomeone,
+  waitsOnNoOne,
 } from './approvalOverride';
 
 /**
@@ -216,6 +218,27 @@ describe('bypassedApproverNames', () => {
 
   it('skips non-string and empty entries rather than rendering blanks', () => {
     expect(bypassedApproverNames({ pending_approvers: ['u1', '', null, 7] })).toEqual(['u1']);
+  });
+});
+
+describe('a slate that names no one (objectstack#42901)', () => {
+  it('waits on no one only when a pending request is served an empty slate', () => {
+    expect(waitsOnNoOne({ status: 'pending', pending_approvers: [] })).toBe(true);
+    // CONTROL: a slot a member can take, a decided request, and a row that
+    // does not say who it waits on.
+    expect(waitsOnNoOne({ status: 'pending', pending_approvers: ['position:legal'] })).toBe(false);
+    expect(waitsOnNoOne({ status: 'approved', pending_approvers: [] })).toBe(false);
+    expect(waitsOnNoOne({ status: 'pending' })).toBe(false);
+    expect(waitsOnNoOne({ status: 'pending', pending_approvers: null })).toBe(false);
+    expect(waitsOnNoOne(null)).toBe(false);
+  });
+
+  it('a reminder reaches a person, never a position or a team', () => {
+    expect(reminderReachesSomeone({ pending_approvers: ['position:legal', 'u_boss'] })).toBe(true);
+    expect(reminderReachesSomeone({ pending_approvers: ['boss@example.com'] })).toBe(true);
+    expect(reminderReachesSomeone({ pending_approvers: ['position:legal', 'team:ops'] })).toBe(false);
+    expect(reminderReachesSomeone({ pending_approvers: [] })).toBe(false);
+    expect(reminderReachesSomeone({})).toBe(false);
   });
 });
 

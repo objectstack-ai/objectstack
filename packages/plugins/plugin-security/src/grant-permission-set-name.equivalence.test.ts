@@ -53,6 +53,7 @@ import { SysPositionPermissionSet } from './__tests__/legacy-catalog-objects.tes
 import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.js';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
 import { relaxTenantColumns } from './pre-18-tenant-column.testkit.js';
+import { GRANT_TERMS } from './__tests__/grant-terms.testkit.js';
 
 const SYS = { isSystem: true } as const;
 const POSTURE_ENV = 'OS_TENANCY_POSTURE';
@@ -193,7 +194,7 @@ async function grantsByPrincipal(posture: Posture): Promise<Record<string, unkno
   });
   await engine.insert(
     'sys_user_permission_set',
-    { user_id: 'usr_member', permission_set: (viewer as any).name },
+    { user_id: 'usr_member', permission_set: (viewer as any).name, ...GRANT_TERMS },
     { context: { userId: 'usr_orgadmin', positions: [], permissions: ['qa_admin'], tenantId: ORG } } as any,
   );
 

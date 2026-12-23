@@ -1481,7 +1481,7 @@ describe('every reset deletes the calendar links the account owns; a password ch
     expect(await linkIds(s)).toEqual(['cal_admin']);
   }, 60_000);
 
-  it("a deleted SSO provider's suspension keeps them: it ends access the owner can restore, and a deleted link cannot be", async () => {
+  it("a deleted SSO provider's suspension deletes them too, beside the keys it suspends", async () => {
     const s = await stage();
     await links(s);
 
@@ -1490,8 +1490,8 @@ describe('every reset deletes the calendar links the account owns; a password ch
       accessOnly: true,
     });
 
-    expect(outcome).toMatchObject({ calendarLinks: 0, failed: 0, complete: true });
-    expect(await linkIds(s)).toEqual(ALL);
+    expect(outcome).toMatchObject({ calendarLinks: 2, failed: 0, complete: true });
+    expect(await linkIds(s)).toEqual(['cal_admin']);
   }, 60_000);
 
   it('a password change keeps them', async () => {

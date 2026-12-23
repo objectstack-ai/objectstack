@@ -260,9 +260,8 @@ that two holders in that reach hold (two dependency packages, or one of them and
 a platform skill), or whose own-package holder is switched off is refused at
 publish. For an agent bound to no package, an environment skill of the name
 that is switched off is refused the same way. Studio's skill picker marks a
-refused name with the reason. It reads only the served skill list, which hides
-a built-in skill behind a package's own skill of the same name, so in that one
-case the picker can disagree with the publish door; the door decides. A package
+refused name with the reason. It counts a built-in skill beside a package's own
+skill of the same name, as the publish door does; the door decides. A package
 with `scope: 'system'` or `'cloud'` is the platform's own and is exempt at
 build; the install door judges every package, since the platform's own never
 arrive through it, and every agent the install would register: a package's own,

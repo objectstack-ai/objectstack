@@ -104,7 +104,7 @@ import { UnmanagedCopyAction, UnmanagedCopyBadge } from './UnmanagedCopyInstalle
 import { useDependencyMissingText } from './dependencyMissing.js';
 import { useProtocolCheckSkippedText } from './protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from './ProtocolCheckSkippedNote.js';
-import { extensionsBeyondPackage, installPreviewOf, sampleRecordsForLocale, type InstallPreview } from './installPreview.js';
+import { extensionsBeyondPackage, installPreviewOf, sampleRecordsForLocale, suggestedGrantLabel, type InstallPreview } from './installPreview.js';
 import { languageName, seedLanguageDiffers, useInstallConfirmReadings } from './installConfirmReadings.js';
 import {
   forgetSampleData,
@@ -140,7 +140,7 @@ import { DetailLanguagesGroup } from './MarketplaceLanguages.js';
 import { SCHEMA_UPGRADE_CONFIRMATION_REQUIRED, schemaUpgradeRefusalOf, useSchemaUpgradePlan } from './schemaUpgradePlan.js';
 import { SchemaUpgradeFindings } from './SchemaUpgradeFindings.js';
 import { InstallConfirmFindings } from './InstallConfirmFindings.js';
-import { confirmationsWith, installConfirmActionKey, installConfirmRefusalOf, installConfirmUnreadableKey, type InstallConfirmations, type InstallConfirmRefusal } from './installConfirmations.js';
+import { ACCESS_UPGRADE_CONFIRMATION_REQUIRED, confirmationsWith, installConfirmActionKey, installConfirmRefusalOf, installConfirmUnreadableKey, type InstallConfirmations, type InstallConfirmRefusal } from './installConfirmations.js';
 
 /**
  * Whether a cloud install lands in the environment this console renders, read
@@ -424,6 +424,9 @@ function MarketplacePackagePageBody() {
   // local purge is read when it is drawn (`localSampleCount` below), so a
   // count the runtime answers while it is open still reaches it.
   const [purgeConfirm, setPurgeConfirm] = useState<{ target: 'local' | 'cloud' } | null>(null);
+  // objectstack#43160 — the sample rows a purge would leave, because records
+  // people added depend on them, from the same read as the count.
+  const [keptSamples, setKeptSamples] = useState<{ manifestId: string; count: number } | null>(null);
   // objectstack#30616 — bumped when the runtime's count of this page's local
   // install's sample rows lands in the session record, so the page draws it.
   const [, setSampleCountReads] = useState(0);
@@ -562,6 +565,20 @@ function MarketplacePackagePageBody() {
     readable: !getCloudBase(),
   });
   const schemaUpgradePlan = schemaUpgrade.plan;
+  // objectstack#42663 — a hosted install the control plane stopped over its
+  // access findings, kept with the package and environment it was for. No plan
+  // route answers these ahead of time, so only a refusal brings them: they are
+  // drawn in the dialog and the next click sends their token. `answered` keeps
+  // the token riding along once the control plane has moved on to the schema
+  // refusal, with the findings no longer drawn.
+  const [hostedAccess, setHostedAccess] = useState<{
+    packageId: string;
+    environmentId: string;
+    refusal: Extract<InstallConfirmRefusal, { family: 'accessUpgrade' }>;
+    answered: boolean;
+  } | null>(null);
+  const accessStop = hostedAccess && hostedAccess.packageId === packageId && hostedAccess.environmentId === selectedEnv ? hostedAccess : null;
+  const accessPending = accessStop && !accessStop.answered ? accessStop.refusal : null;
   useEffect(() => {
     if (!namespaceFieldShown || !packageId) return;
     let cancelled = false;
@@ -653,6 +670,7 @@ function MarketplacePackagePageBody() {
     setDialogUpdate(update);
     setInstallOpen(true);
     setInstallResult(null);
+    setHostedAccess(null);
     // objectstack#41380 — a reopened dialog is a new install: the last one's
     // served reading named its environment, not the one about to be picked.
     served.reset();
@@ -836,7 +854,9 @@ function MarketplacePackagePageBody() {
         ...(askedNamespace ? { targetNamespace: askedNamespace } : {}),
         // Confirms exactly the findings the dialog shows; nothing to confirm sends no key.
         ...(schemaUpgradePlan.status === 'confirm' ? { confirmSchemaUpgrade: schemaUpgradePlan.findingSet } : {}),
+        ...(accessStop ? { confirmAccessUpgrade: accessStop.refusal.findingSet } : {}),
       });
+      setHostedAccess(null);
       const name = data?.package ? localizePackage(data.package as any, language).displayName : packageId;
       // An unmanaged copy (ADR-0131 D6) is the environment's own base, not a
       // package installation: the Installed state does not flip, and no app is
@@ -934,6 +954,17 @@ function MarketplacePackagePageBody() {
         // The panel says what the refusal asks for in the console's words, not
         // the envelope's (which names a request field nobody here can send).
         schemaUpgrade.refuse(schemaUpgradeRefusalOf(e));
+        setHostedAccess(accessStop ? { ...accessStop, answered: true } : null);
+      } else if (errorCodeIs(e, ACCESS_UPGRADE_CONFIRMATION_REQUIRED)) {
+        // Its findings, or fresh ones when a token no longer matches; a refusal
+        // that lists none is said in the console's words, as above.
+        const refusal = installConfirmRefusalOf(e)?.refusal;
+        if (refusal?.family === 'accessUpgrade') {
+          setHostedAccess({ packageId, environmentId: selectedEnv, refusal, answered: false });
+        } else {
+          setHostedAccess(null);
+          setInstallResult({ ok: false, message: t(installConfirmUnreadableKey('accessUpgrade', 'controlPlane')) });
+        }
       } else {
         setInstallResult({ ok: false, message: installRefusalText(e) });
       }
@@ -1003,8 +1034,9 @@ function MarketplacePackagePageBody() {
       // The note itself says what the run did, its failures included.
       const loaded = sampleRecordsLoaded(result);
       const outcome = sampleDataOutcome(result);
-      if (result.seeded?.earlierSampleData && result.seeded.earlierSampleData.count > 0) {
-        setEarlierPrompt({ manifestId: result.manifestId, name, earlier: result.seeded.earlierSampleData });
+      const earlier = result.seeded?.earlierSampleData;
+      if (earlier && (earlier.count > 0 || earlier.kept)) {
+        setEarlierPrompt({ manifestId: result.manifestId, name, earlier });
       }
       const withSampleData = outcome !== null ? { sampleData: { count: loaded, reinstall, outcome } } : {};
       if (loaded !== null) {
@@ -1159,8 +1191,9 @@ function MarketplacePackagePageBody() {
 
   /**
    * Delete the sample data this package seeded. Use before going live
-   * with a clean production environment. Only records declared in the
-   * package's seed datasets are removed; user-added rows are untouched.
+   * with a clean production environment. The control plane deletes the records
+   * the package's seed datasets declare, and the environment's cascade takes
+   * the records added under them (the confirm says so).
    */
   const doPurgeSampleData = async () => {
     if (!cloudInstall) return;
@@ -1243,6 +1276,7 @@ function MarketplacePackagePageBody() {
         const purged = await purgeLocalSampleData(prompt.manifestId);
         forgetSampleData(prompt.manifestId);
         texts.push(t('marketplace.detail.purgeSuccess', { count: purged.deleted ?? 0 }));
+        if (purged.kept) texts.push(t('marketplace.detail.purgeKept', { count: purged.kept.count }));
       }
       const r = await reseedLocalSampleData(prompt.manifestId);
       setLocalInstalls((prev) => prev.map((i) => {
@@ -1269,19 +1303,17 @@ function MarketplacePackagePageBody() {
     try {
       const r = await purgeLocalSampleData(localInstall.manifestId);
       setLocalInstalls((prev) => prev.map((i) =>
-        i.manifestId === localInstall.manifestId ? { ...i, withSampleData: false } : i,
+        i.manifestId === localInstall.manifestId ? { ...i, withSampleData: r.kept !== undefined } : i,
       ));
       // objectstack#30323 — cleared: the install note drops its clear, and the
       // session record and its banner go.
       forgetSampleData(localInstall.manifestId);
       setLocalResult((prev) => (prev?.sampleData ? { ...prev, sampleData: undefined } : prev));
       const removed = r.deleted ?? 0;
-      setSampleDataMsg({
-        ok: true,
-        text: removed > 0
-          ? t('marketplace.detail.purgeSuccess', { count: removed })
-          : t('marketplace.detail.purgeNoData'),
-      });
+      const texts: string[] = [];
+      if (removed > 0) texts.push(t('marketplace.detail.purgeSuccess', { count: removed }));
+      if (r.kept) texts.push(t('marketplace.detail.purgeKept', { count: r.kept.count }));
+      setSampleDataMsg({ ok: true, text: texts.length > 0 ? texts.join(' ') : t('marketplace.detail.purgeNoData') });
     } catch (err: any) {
       setSampleDataMsg({ ok: false, text: err?.message || 'Purge failed' });
     } finally {
@@ -1352,6 +1384,7 @@ function MarketplacePackagePageBody() {
       const served = await countLocalSampleData(manifestId);
       if (cancelled || !served) return;
       const name = data?.package ? localizePackage(data.package as any, language).displayName : manifestId;
+      setKeptSamples(served.kept ? { manifestId, count: served.kept.count } : null);
       noteServedSampleCount({ manifestId, name, count: served.count, path: `${basePath}/system/marketplace/${packageId}` }, generation);
       setSampleCountReads((n) => n + 1);
     })();
@@ -1460,6 +1493,19 @@ function MarketplacePackagePageBody() {
   // runtime's (objectstack#30616) or, when that could not be read, the one the
   // install answered. A cloud purge draws none.
   const purgeConfirmCount = purgeConfirm?.target === 'local' ? localSampleCount : null;
+  // objectstack#43160 — the runtime keeps a sample row a person's record
+  // depends on and counts it here; the control plane's purge keeps none, so a
+  // cloud purge is confirmed in its own words.
+  const purgeConfirmKept = purgeConfirm?.target === 'local' && keptSamples && keptSamples.manifestId === localInstall?.manifestId
+    ? keptSamples.count
+    : null;
+  const purgeConfirmLines = [
+    purgeConfirmCount != null
+      ? t('marketplace.detail.purgeConfirmAtMost', { count: purgeConfirmCount })
+      : purgeConfirmKept != null && t('marketplace.detail.purgeConfirmNone'),
+    purgeConfirmKept != null && t('marketplace.detail.purgeKept', { count: purgeConfirmKept }),
+    purgeConfirm?.target === 'cloud' ? t('marketplace.detail.purgeConfirmCloud') : t('marketplace.detail.purgeConfirm'),
+  ].filter((line): line is string => typeof line === 'string');
   // objectstack#39798 — sample data deliberately not loaded, with the one-click load.
   const notLoadedNotice = localInstall && !localInstall.notLoaded && !localInstall.withSampleData && localInstall.sampleDataNotLoaded && !earlierPrompt ? (
     <SampleDataNotLoadedNotice
@@ -1483,9 +1529,7 @@ function MarketplacePackagePageBody() {
         <AlertDialogHeader>
           <AlertDialogTitle>{t('marketplace.detail.purgeSampleData')}</AlertDialogTitle>
           <AlertDialogDescription className="whitespace-pre-line">
-            {purgeConfirmCount != null
-              ? `${t('marketplace.detail.purgeConfirmAtMost', { count: purgeConfirmCount })}\n${t('marketplace.detail.purgeConfirm')}`
-              : t('marketplace.detail.purgeConfirm')}
+            {purgeConfirmLines.join('\n')}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -2359,8 +2403,9 @@ function MarketplacePackagePageBody() {
               {localPreviewRead.preview.suggestedGrants.some((set) => !confirmReadings.acceptedGrants.has(set)) && (
                 <ul className="space-y-1" data-testid="install-preview-suggestions">
                   {localPreviewRead.preview.suggestedGrants.filter((set) => !confirmReadings.acceptedGrants.has(set)).map((set) => (
-                    // objectstack#39802 — the set's label, its name only without one.
-                    <li key={set}>{t('marketplace.install.preview.suggestsEveryone', { set: localPreviewRead.preview?.suggestedGrantLabels[set] ?? set })}</li>
+                    // objectstack#39802, #40900 — the set's label in the reader's
+                    // language, its name only without one.
+                    <li key={set}>{t('marketplace.install.preview.suggestsEveryone', { set: localPreviewRead.preview ? suggestedGrantLabel(localPreviewRead.preview, set, language) : set })}</li>
                   ))}
                 </ul>
               )}
@@ -2600,6 +2645,7 @@ function MarketplacePackagePageBody() {
           )}
 
           {!envsError && <SchemaUpgradeFindings plan={schemaUpgradePlan} refused={schemaUpgrade.refused} />}
+          {!envsError && accessPending && <InstallConfirmFindings refusal={accessPending} door="controlPlane" />}
 
           {containsCode && !envsError && (
             <div className="space-y-3">
@@ -2656,7 +2702,9 @@ function MarketplacePackagePageBody() {
                 onClick={doInstall}
                 disabled={!selectedEnv || installing || installResult?.ok === true || deploy !== null || served.state !== null || (containsCode && !acknowledged) || extensionsUnacknowledged || namespaceLoading || schemaUpgradePlan.status === 'loading'}
               >
-                {schemaUpgradePlan.status === 'confirm' && !installing
+                {accessPending && !installing
+                  ? t(installConfirmActionKey('accessUpgrade'))
+                  : schemaUpgradePlan.status === 'confirm' && !installing
                   ? t('marketplace.install.schemaUpgrade.confirm')
                   : dialogUpdate
                     ? (installing ? t('marketplace.action.updating') : t('marketplace.action.updateTo', { defaultValue: 'Update' }))

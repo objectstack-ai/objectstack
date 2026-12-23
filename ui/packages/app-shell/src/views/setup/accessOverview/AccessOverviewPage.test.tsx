@@ -21,7 +21,7 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { accessOverviewCopy } from './accessOverviewCopy.js';
 import { ShellSidebarExpandSlotContext } from '../../../layout/shellPageActionsSlot.js';
@@ -539,6 +539,29 @@ describe('[#41795] who sees records by default, set through the default visibili
     expect(within(cell('crm_opportunity')).queryByTestId('access-overview-owd-restore')).toBeNull();
   });
 
+  it('[objectstack#42406] read → read/write names editing on the restore label and on the confirm, never seeing', async () => {
+    fakeDoor([
+      { ...SEED[0]!, effective: 'public_read', adjusted: true },
+      { ...SEED[1]!, effective: 'public_read', adjusted: true },
+      ...SEED.slice(2),
+    ]);
+    await openPage();
+    const restore = within(cell('crm_opportunity')).getByTestId('access-overview-owd-restore');
+    expect(restore.getAttribute('data-widens')).toBe('true');
+    expect(restore).toHaveTextContent(/^恢复应用默认（更多成员能修改这些记录）$/);
+    const dialog = await change('crm_account', 'public_read_write');
+    const confirm = within(dialog).getByTestId('owd-confirm');
+    expect(confirm).toHaveTextContent(/^我确认放宽：更多成员能修改这些记录$/);
+    expect(dialog).not.toHaveTextContent('更多成员会看到这些记录');
+  });
+
+  it('[objectstack#42406] private → read/write still names seeing on the confirm', async () => {
+    fakeDoor(SEED);
+    await openPage();
+    const dialog = await change('showcase_contact', 'public_read_write');
+    expect(within(dialog).getByTestId('owd-confirm')).toHaveTextContent(/^我确认放宽：更多成员会看到这些记录$/);
+  });
+
   it('S4: 客户 → 所有人能看 is a tightening and saves without a confirm', async () => {
     fakeDoor(SEED);
     await openPage();
@@ -563,6 +586,7 @@ describe('[#41795] who sees records by default, set through the default visibili
     expect(said).toHaveTextContent('外部成员和访客不受这次放宽影响。');
     const save = within(dialog).getByTestId('owd-save');
     expect(save).toBeDisabled();
+    expect(within(dialog).getByTestId('owd-confirm')).toHaveTextContent(/^我确认放宽：更多成员会看到这些记录$/);
     fireEvent.click(within(within(dialog).getByTestId('owd-confirm')).getByRole('checkbox'));
     expect(save).toBeEnabled();
     fireEvent.click(save);
@@ -605,6 +629,8 @@ describe('[#41795] who sees records by default, set through the default visibili
     fakeDoor([{ ...SEED[2]!, effective: 'public_read_write', adjusted: true }, ...SEED.filter((e) => e.object !== 'showcase_contact')]);
     await openPage();
     const dialog = await change('showcase_contact', 'public_read');
+    // Wider than the app's `private` only: the confirm is judged against the app's value, and names seeing.
+    expect(within(dialog).getByTestId('owd-confirm')).toHaveTextContent(/^我确认放宽：更多成员会看到这些记录$/);
     fireEvent.click(within(within(dialog).getByTestId('owd-confirm')).getByRole('checkbox'));
     fireEvent.click(within(dialog).getByTestId('owd-save'));
     await waitFor(() => expect(screen.queryByTestId('owd-dialog')).toBeNull());
@@ -614,6 +640,33 @@ describe('[#41795] who sees records by default, set through the default visibili
       changeNote: "Default visibility of 'showcase_contact' set to 'public_read' (wider than the app's 'private'), confirmed in Setup (Access overview).",
     });
     expect(sent!.body.changeNote).not.toMatch(/widen/);
+  });
+
+  // [objectstack#43407] No layout in the test DOM: that Save is ON SCREEN was measured in Chromium, on the pull request.
+  it('keeps its title, confirm step and buttons outside its one scrolling region, and opens on the first choice', async () => {
+    fakeDoor(SEED, { appDefaults: { crm_account: 'private' } });
+    await openPage();
+    fireEvent.click(within(row('crm_account')).getByTestId('access-overview-owd-edit'));
+    const dialog = await screen.findByTestId('owd-dialog');
+    const body = within(dialog).getByTestId('owd-body');
+    await waitFor(() => expect(within(dialog).getAllByRole('radio')[0]).toHaveFocus());
+    expect(dialog).toHaveClass('flex', 'flex-col', 'max-h-[90vh]');
+    expect(dialog).not.toHaveClass('overflow-y-auto');
+    expect(body).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto');
+    expect(within(dialog).getByRole('region', { name: dialog.querySelector('h2')!.textContent! })).toBe(body);
+    act(() => body.focus());
+    expect(body).toHaveFocus();
+
+    fireEvent.click(within(dialog).getAllByRole('radio')[1]!);
+    fireEvent.click(within(dialog).getByTestId('owd-save'));
+    await within(dialog).findByTestId('owd-confirm');
+    for (const id of ['owd-consequence', 'owd-impact']) {
+      expect(body).toContainElement(within(dialog).getByTestId(id));
+    }
+    expect(body).not.toContainElement(within(dialog).getByRole('heading', { level: 2 }));
+    for (const id of ['owd-confirm-needed', 'owd-confirm', 'owd-cancel', 'owd-save']) {
+      expect(body).not.toContainElement(within(dialog).getByTestId(id));
+    }
   });
 
   it('S6, S7 and a platform object take no picker and say why; 跟随「商机」 moves to the 商机 row', async () => {
@@ -662,7 +715,9 @@ describe('[#41795] who sees records by default, set through the default visibili
     await openPage();
     const dialog = await change('crm_opportunity', 'private');
     fireEvent.click(within(dialog).getByTestId('owd-save'));
-    expect(await within(dialog).findByTestId('owd-failed')).toHaveTextContent('保存没有成功：store down');
+    const failed = await within(dialog).findByTestId('owd-failed');
+    expect(failed).toHaveTextContent('保存没有成功：store down');
+    expect(within(dialog).getByTestId('owd-body')).toContainElement(failed);
     for (const [url, init] of held.door.mock.calls) {
       // The impact panel's read (objectstack#41802) is a POST that writes nothing.
       if (url.startsWith(IMPACT)) {

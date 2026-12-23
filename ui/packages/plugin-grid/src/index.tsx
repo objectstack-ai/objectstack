@@ -76,6 +76,7 @@ export type { ObjectGridComponentProps as ObjectGridProps } from './ObjectGrid';
 export type { VirtualGridProps, VirtualGridColumn } from './VirtualGrid';
 export type { InlineEditingProps } from './InlineEditing';
 export type { ImportWizardProps, ImportResult } from './ImportWizard';
+export type { ImportFixedValue } from './importFixedValues';
 export type { SavedMapping } from './savedMapping';
 export type { SharedMappingDraft } from './sharedMappingDraft';
 export type { GroupEntry, UseGroupedDataResult, AggregationType, GroupAggregationConfig, AggregationResult } from './useGroupedData';

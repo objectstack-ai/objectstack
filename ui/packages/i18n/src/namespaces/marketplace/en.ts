@@ -80,7 +80,8 @@ const en = {
         addSampleData: 'Add sample data',
         reseedAgain: 'Re-seed sample data',
         purgeSampleData: 'Purge sample data',
-        purgeConfirm: 'Delete all sample records seeded by this package? User-added records will NOT be touched.',
+        purgeConfirm: 'Delete the sample records this package seeded? Records people added are never deleted, and a sample record they depend on stays. A link from an added record to a deleted sample record is emptied.',
+        purgeConfirmCloud: 'Delete the sample records this package seeded? Records people added under a sample record can be deleted with it.',
         purgeSuccess: 'Removed {{count}} sample record(s).',
         purgeSuccess_one: 'Removed {{count}} sample record.',
         purgeSuccess_other: 'Removed {{count}} sample records.',
@@ -106,6 +107,11 @@ const en = {
         purgeConfirmAtMost: 'Up to {{count}} sample record(s) will be deleted.',
         purgeConfirmAtMost_one: 'Up to {{count}} sample record will be deleted.',
         purgeConfirmAtMost_other: 'Up to {{count}} sample records will be deleted.',
+        // objectstack#43160 — sample rows a purge leaves, because records people added depend on them.
+        purgeConfirmNone: 'No sample record can be deleted now.',
+        purgeKept: '{{count}} sample record(s) stay, because records people added depend on them.',
+        purgeKept_one: '{{count}} sample record stays, because records people added depend on it.',
+        purgeKept_other: '{{count}} sample records stay, because records people added depend on them.',
         sampleDataBannerTitle: '"{{name}}" has sample data.',
         sampleDataBannerMessage: 'It is there so you can see the app working. Clear it when you start using the app for real.',
         reseedQueued: 'Sample data will be re-seeded on next environment access.',
@@ -208,7 +214,7 @@ const en = {
           refusedUnreadableLocal: 'This runtime asks you to confirm changes to fields that already hold data, but its answer did not list them, so this install cannot be confirmed from the console.',
           undescribed: 'A change the control plane did not describe.',
         },
-        // objectstack#39183 — the install-local door's two other confirmations (InstallConfirmFindings).
+        // objectstack#39183 — the two other confirmations (InstallConfirmFindings). The control plane asks the access one too (objectstack#42663).
         uniqueScope: {
           heading: "Some values must be unique across the whole installation",
           intro: "These uniqueness rules apply across every organization in this installation, not within each one. Confirm them only if they are meant to be platform-wide; otherwise change the package so each is unique per organization.",
@@ -221,6 +227,8 @@ const en = {
           intro: "Review each finding below. Confirming installs the update with these changes as listed.",
           refused: "This runtime asks you to confirm the access findings listed below before this update. Review them, then confirm again.",
           refusedUnreadable: "This runtime asks you to confirm changes to what access choices made here cover, but its answer did not list them, so this update cannot be confirmed from the console.",
+          refusedControlPlane: "The control plane asks you to confirm the access findings listed below before this update. Review them, then confirm again.",
+          refusedUnreadableControlPlane: "The control plane asks you to confirm changes to what access choices made here cover, but its answer did not list them, so this update cannot be confirmed from the console.",
           confirm: "Confirm findings and update",
         },
         targetNamespace: {

@@ -2968,12 +2968,27 @@ describe('FieldSchema.lookupFilters — { $record } comparand and orEmpty', () =
     }
   });
 
-  it('refuses a $record value under in, notIn or contains, at the value', () => {
-    for (const operator of ['in', 'notIn', 'contains']) {
+  it('refuses a $record value under in or contains, at the value', () => {
+    for (const operator of ['in', 'contains']) {
       const r = priceBookLookup([{ field: 'cb_market', operator, value: { $record: 'account.cb_market' } }]);
       expect(issuesOf(r).map((i) => i.path)).toEqual(['lookupFilters.0.value']);
       expect(issuesOf(r)[0].message).toContain(`not with "${operator}"`);
     }
+  });
+
+  // [#42083] The parse sees no object, so whether the path names a list is
+  // lint's question (`object-field-ref-unknown`).
+  it('accepts a $record value under notIn, a field or one hop, and still holds the path grammar there', () => {
+    for (const path of ['excluded_books', 'account.markets']) {
+      const entries = [{ field: 'id', operator: 'notIn', value: { $record: path } }];
+      const r = priceBookLookup(entries);
+      expect(issuesOf(r)).toEqual([]);
+      expect(r.success && r.data.lookupFilters).toEqual(entries);
+    }
+    const twoHops = priceBookLookup([{ field: 'id', operator: 'notIn', value: { $record: 'a.b.c' } }]);
+    expect(issuesOf(twoHops).map((i) => i.path)).toEqual(['lookupFilters.0.value.$record']);
+    const besideKey = priceBookLookup([{ field: 'id', operator: 'notIn', value: { $record: 'a', addDays: 1 } }]);
+    expect(besideKey.success).toBe(false);
   });
 
   it('refuses a { $record } as a member of an in or notIn list, at that member', () => {

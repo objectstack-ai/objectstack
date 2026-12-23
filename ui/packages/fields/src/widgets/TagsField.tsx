@@ -4,8 +4,17 @@ import { optionDisplayLabel } from '@object-ui/core';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
+import { PHONE_TOUCH_HEIGHT } from './touchTarget.js';
 import { isImeKey } from './imeKey.js';
 import { InCellOptionList } from './InCellOptionList.js';
+
+/**
+ * The draft input's face. Below `sm` it is a 44 px touch target
+ * (objectstack#42817) that covers the box's 6 px padding, so a box with one
+ * line of tags stays about as tall as the other phone inputs.
+ */
+const DRAFT_INPUT_CLASS =
+  'h-7 flex-1 border-0 bg-transparent p-0 px-1 shadow-none focus-visible:ring-0 min-w-[8ch] max-sm:-my-1.5';
 
 /**
  * TagsField - free-form list of string tags. Type a value and press Enter (or
@@ -141,7 +150,7 @@ export function TagsField({ value, onChange, field, readonly, className, error, 
         // Shown only while the list is empty — once a tag exists the input is
         // a small continuation strip and the hint would be noise.
         placeholder={tags.length === 0 ? field?.placeholder || t('fields.tags.placeholder') : ''}
-        className="h-7 flex-1 border-0 bg-transparent p-0 px-1 shadow-none focus-visible:ring-0 min-w-[8ch]"
+        className={cn(DRAFT_INPUT_CLASS, PHONE_TOUCH_HEIGHT)}
         // AFTER the spread so this widget's own computation wins (the #3222
         // discipline): `error` is the published validation slot, and
         // `!!undefined` yields an explicit "false" — a valid field SAYS it is

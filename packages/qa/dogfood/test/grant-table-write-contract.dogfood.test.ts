@@ -33,6 +33,8 @@ import { catalogPermissionSet } from './catalog-permission-set.js';
 const SYS = { isSystem: true } as const;
 const GRANTS = '/data/sys_user_permission_set';
 const SET = 'showcase_auditor';
+/** What every direct grant states: when it ends, and why. */
+const TERMS = { valid_until: '2099-01-01T00:00:00.000Z', reason: 'QA fixture grant' };
 
 const codeOf = (body: any) => body?.code ?? body?.error?.code;
 const idOf = (b: any) => b?.id ?? b?.record?.id ?? b?.data?.id;
@@ -73,7 +75,7 @@ describe('the grant table\'s write contract over the REST data door', () => {
   }, 120_000);
 
   it('acceptance[1]: a grant naming the retired permission_set_id column is 400 INVALID_FIELD, and nothing is stored', async () => {
-    const res = await stack.apiAs(admin, 'POST', GRANTS, { user_id: uid.retired, permission_set_id: SET });
+    const res = await stack.apiAs(admin, 'POST', GRANTS, { user_id: uid.retired, permission_set_id: SET, ...TERMS });
     const body = await res.json();
     expect([res.status, codeOf(body)], JSON.stringify(body)).toEqual([400, 'INVALID_FIELD']);
     expect(JSON.stringify(body), 'the refusal names the column').toContain('permission_set_id');
@@ -81,9 +83,9 @@ describe('the grant table\'s write contract over the REST data door', () => {
   });
 
   it('acceptance[1]: a second identical grant is 409 UNIQUE_VIOLATION, and one row stands', async () => {
-    const first = await stack.apiAs(admin, 'POST', GRANTS, { user_id: uid.dup, permission_set: SET });
+    const first = await stack.apiAs(admin, 'POST', GRANTS, { user_id: uid.dup, permission_set: SET, ...TERMS });
     expect(first.status, await first.clone().text()).toBe(201);
-    const second = await stack.apiAs(admin, 'POST', GRANTS, { user_id: uid.dup, permission_set: SET });
+    const second = await stack.apiAs(admin, 'POST', GRANTS, { user_id: uid.dup, permission_set: SET, ...TERMS });
     const body = await second.json();
     expect([second.status, codeOf(body)], JSON.stringify(body)).toEqual([409, 'UNIQUE_VIOLATION']);
     expect(await ql.find('sys_user_permission_set', { where: { user_id: uid.dup }, context: SYS })).toHaveLength(1);
@@ -91,7 +93,7 @@ describe('the grant table\'s write contract over the REST data door', () => {
 
   it('acceptance[3]: a grant naming ANOTHER user as granted_by stores the caller', async () => {
     const res = await stack.apiAs(admin, 'POST', GRANTS, {
-      user_id: uid.provenance, permission_set: SET, granted_by: uid.granter,
+      user_id: uid.provenance, permission_set: SET, granted_by: uid.granter, ...TERMS,
     });
     expect(res.status, await res.clone().text()).toBe(201);
     const id = idOf(await res.json());
@@ -136,7 +138,7 @@ describe('a grant naming an agent ceiling set is refused at every write door of 
     personId = String((await ql.findOne('sys_user', { where: { email }, context: SYS }))?.id ?? '');
     expect(personId, 'the person signed up').toBeTruthy();
     // A person grant to rename on the update doors.
-    const res = await stack.apiAs(admin, 'POST', GRANTS, { user_id: personId, permission_set: SET });
+    const res = await stack.apiAs(admin, 'POST', GRANTS, { user_id: personId, permission_set: SET, ...TERMS });
     expect(res.status, await res.clone().text()).toBe(201);
     grantId = String(idOf(await res.json()) ?? '');
     expect(grantId, 'the person grant id').toBeTruthy();
@@ -144,7 +146,7 @@ describe('a grant naming an agent ceiling set is refused at every write door of 
 
   it('POST /data/sys_user_permission_set refuses each agent ceiling set from an administrator, and stores none', async () => {
     for (const name of MCP_AGENT_PERMISSION_SETS) {
-      await expectRefused(await stack.apiAs(admin, 'POST', GRANTS, { user_id: personId, permission_set: name }), name, name);
+      await expectRefused(await stack.apiAs(admin, 'POST', GRANTS, { user_id: personId, permission_set: name, ...TERMS }), name, name);
     }
     expect(await ceilingGrantsOf(personId)).toEqual([]);
   });
@@ -216,6 +218,62 @@ describe('a grant naming an agent ceiling set is refused at every write door of 
     }
     expect(jobRows?.[0], JSON.stringify(jobRows)).toMatchObject({ ok: false, action: 'failed', code: 'invalid_value', field: 'permission_set' });
     expect(await ceilingGrantsOf(personId)).toEqual([]);
+  });
+});
+
+// The control beside this one, Create User with a set and neither term, is
+// `create-user-permission-set.dogfood.test.ts` G1.
+describe('a set given to a person directly states when it ends and why, at every write door of the grant table', () => {
+  let personId: string;
+  const NEITHER = [['valid_until', 'required'], ['reason', 'required']];
+
+  const fieldsOf = (body: any): any[] =>
+    body?.error?.details?.fields ?? body?.details?.fields ?? body?.fields ?? [];
+  const expectRefused = async (res: Response, faults: string[][], label: string) => {
+    const body = await res.json();
+    expect([res.status, codeOf(body)], `${label}: ${JSON.stringify(body)}`).toEqual([400, 'VALIDATION_FAILED']);
+    expect(fieldsOf(body).map((f) => [f.field, f.code]), `${label}: ${JSON.stringify(body)}`).toEqual(faults);
+  };
+  const grantsOf = async (userId: string): Promise<any[]> =>
+    ql.find('sys_user_permission_set', { where: { user_id: userId }, context: SYS });
+
+  beforeAll(async () => {
+    const email = 'grant-terms@verify.test';
+    await stack.signUp(email);
+    personId = String((await ql.findOne('sys_user', { where: { email }, context: SYS }))?.id ?? '');
+    expect(personId, 'the person signed up').toBeTruthy();
+  }, 120_000);
+
+  it('POST, createMany and /batch refuse a grant with neither, and store none', async () => {
+    const row = { user_id: personId, permission_set: SET };
+    await expectRefused(await stack.apiAs(admin, 'POST', GRANTS, row), NEITHER, 'POST');
+    await expectRefused(await stack.apiAs(admin, 'POST', `${GRANTS}/createMany`, [row]), NEITHER, 'createMany');
+    await expectRefused(await stack.apiAs(admin, 'POST', '/batch', {
+      operations: [{ action: 'create', object: 'sys_user_permission_set', data: row }],
+    }), NEITHER, '/batch');
+    await expectRefused(await stack.apiAs(admin, 'POST', GRANTS, { ...row, reason: TERMS.reason }), [NEITHER[0]], 'no end date');
+    await expectRefused(await stack.apiAs(admin, 'POST', GRANTS, { ...row, valid_until: TERMS.valid_until }), [NEITHER[1]], 'no reason');
+    expect(await grantsOf(personId)).toEqual([]);
+  });
+
+  it('a body cannot claim to be the start of an account', async () => {
+    const context = { accountCreationGrant: personId, 'objectstack.core.accountCreationGrant': personId };
+    const res = await stack.apiAs(admin, 'POST', '/batch', {
+      context, operations: [{ action: 'create', object: 'sys_user_permission_set', data: { user_id: personId, permission_set: SET }, context, options: { context } }],
+    });
+    expect(res.status, await res.clone().text()).toBe(400);
+    expect(await grantsOf(personId)).toEqual([]);
+  });
+
+  it('PATCH refuses clearing either one; an earlier end date lands', async () => {
+    const created = await stack.apiAs(admin, 'POST', GRANTS, { user_id: personId, permission_set: SET, ...TERMS });
+    expect(created.status, await created.clone().text()).toBe(201);
+    const id = String(idOf(await created.json()));
+    await expectRefused(await stack.apiAs(admin, 'PATCH', `${GRANTS}/${id}`, { valid_until: null, reason: null }), NEITHER, 'PATCH');
+    const early = await stack.apiAs(admin, 'PATCH', `${GRANTS}/${id}`, { valid_until: '2098-01-01T00:00:00.000Z' });
+    expect(early.status, await early.clone().text()).toBe(200);
+    const [stored] = await grantsOf(personId);
+    expect([new Date(stored.valid_until).toISOString(), stored.reason]).toEqual(['2098-01-01T00:00:00.000Z', TERMS.reason]);
   });
 });
 

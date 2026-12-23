@@ -22,15 +22,15 @@ export const entry: SemanticMigration = {
     + 'is a structured field of the object that hop references — structured being a member of STRUCTURED_JSON_TYPES '
     + '(json, composite, repeater, record, location, address, vector)',
   replacement:
-    'A { $record } path reads ONE value of the record being edited: a single-valued, scalar field of the object that '
-    + 'owns the picker field ("quote_date"), or one single-valued relationship field of it followed by a scalar field '
+    'Under a scalar operator a { $record } path reads ONE value of the record being edited: a single-valued, '
+    + 'scalar field of the object that owns the picker field ("quote_date"), or one single-valued relationship field of it followed by a scalar field '
     + 'of the object it references ("account.cb_market"). To filter by a value a structured field holds, copy the value '
     + 'you mean onto a single-valued field and reference that. Refused at error as `object-field-ref-unknown` '
     + '(422 INVALID_METADATA at the doors).',
   reason:
-    'The { $record } comparand stands for one value and pairs only with the six scalar comparisons, but a '
-    + 'structured field holds a list or an object rather than one value (an address, a location, a JSON document, a '
-    + 'list of rows), and the path check judged existence and multi-valuedness only, so such a path parsed and '
+    'The { $record } comparand stands for one value under the six scalar comparisons, and for a list of values '
+    + 'under notIn alone, but a structured field holds a document rather than either (an address, a location, a '
+    + 'JSON document, a list of rows), and the path check judged existence and multi-valuedness only, so such a path parsed and '
     + 'linted clean. Read from code: the picker would compare that list or object as one value under a scalar '
     + 'operator, which no declared reading answers, so the filter does not do what it reads as. The set is '
     + 'STRUCTURED_JSON_TYPES from @objectstack/spec/data, which the cross-field comparison classes already place in '

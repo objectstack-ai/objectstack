@@ -496,6 +496,34 @@ describe('Record shares namespace (#3587 gap closure)', () => {
         expect(JSON.parse(init.body)).toEqual({ recipientType: 'user', recipientId: 'u1', accessLevel: 'read' });
     });
 
+    // [ADR-0111 D7] A share granted through this door is always a manual share,
+    // so the options offer nothing the server always refuses. The type half is
+    // read by `check:test-typecheck` (tsconfig.test.json): an option declared
+    // again leaves its directive unused and reds as TS2578. The runtime half
+    // pins that the SDK judges nothing: an untyped caller's fields still travel
+    // and its answer is the server's 400.
+    it('shares.grant offers only what the door accepts, and an untyped caller gets the server refusal', async () => {
+        const grantee = { recipientType: 'user', recipientId: 'u1', accessLevel: 'read' };
+        const ok = createMockClient({ id: 'sh1' });
+        await ok.client.shares.grant('lead', 'rec1', { ...grantee, source: 'manual' });
+        expect(JSON.parse(ok.fetchMock.mock.calls[0][1].body)).toEqual({ ...grantee, source: 'manual' });
+
+        const refusal = { success: false, error: { code: 'VALIDATION_FAILED', message: 'a manual share' } };
+        const refused = createMockClient(refusal, 400);
+        await expect(
+            // @ts-expect-error a `source` other than 'manual' is always refused by the door
+            refused.client.shares.grant('lead', 'rec1', { ...grantee, source: 'rule' }),
+        ).rejects.toMatchObject({ code: 'VALIDATION_FAILED', httpStatus: 400 });
+        await expect(
+            // @ts-expect-error `sourceId` is not an option of a direct grant
+            refused.client.shares.grant('lead', 'rec1', { ...grantee, sourceId: 'rule_1' }),
+        ).rejects.toMatchObject({ code: 'VALIDATION_FAILED', httpStatus: 400 });
+        expect(refused.fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body))).toEqual([
+            { ...grantee, source: 'rule' },
+            { ...grantee, sourceId: 'rule_1' },
+        ]);
+    });
+
     it('shares.revoke pins DELETE /data/:object/:id/shares/:shareId and tolerates 204', async () => {
         const del = createMockClient(undefined, 204);
         del.fetchMock.mockResolvedValue({ ok: true, status: 204, statusText: 'No Content', json: async () => { throw new Error('no body'); }, headers: new Headers() });

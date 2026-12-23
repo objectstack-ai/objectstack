@@ -12,6 +12,8 @@ import {
   createSigningFailureKeyringRetirer,
   createSigningKeyReader,
   resolveSigningKeyCacheTtlMs,
+  ROTATION_RECHECK_MS,
+  ROTATION_SETTLE_MS,
   SIGNING_KEY_CACHE_TTL_ENV,
   SIGNING_KEY_CACHE_TTL_MS,
   UNKNOWN_SIGNING_KEY_REREAD_FLOOR_MS,
@@ -237,6 +239,77 @@ describe('the (b) bound is the OS_AUTH_SIGNING_KEY_CACHE_TTL_MS knob, one hour b
     await read(ctx);
     expect(state.reads).toBe(2);
     expect(engine.registered).toEqual([]);
+  });
+});
+
+describe('[#40269] a rotation is never hidden by the bound', () => {
+  const at = (ms: number) => new Date(ms);
+
+  /** A reader over `rows` on a clock the test moves; the bound is far longer than anything here. */
+  function rotating(rows: Array<Record<string, unknown>>, start = 1_000_000) {
+    const engine = engineWithSeam();
+    const { state, ctx } = keyring(rows);
+    const clock = { now: start };
+    const read = createSigningKeyReader({ engine, now: () => clock.now, ttlMs: 3_600_000_000 });
+    return { state, clock, read: async () => (await read(ctx)).map((r) => r.id) };
+  }
+
+  it('a held keyring is served until its last live key expires, then re-read every second until a successor is there', async () => {
+    const { state, clock, read } = rotating([
+      { id: 'k1', createdAt: at(0), expiresAt: at(1_500_000) },
+      { id: 'k2', createdAt: at(1), expiresAt: at(2_000_000) },
+    ]);
+    await read();
+    clock.now = 1_999_999;
+    await read();
+    expect(state.reads, 'k2 still signs, so the keyring is still held').toBe(1);
+
+    // Idle well past the expiry: a burst of reads costs one, and one more each second.
+    for (const [second, reads] of [[0, 2], [1, 3], [300, 4]] as const) {
+      clock.now = 2_000_000 + second * ROTATION_RECHECK_MS;
+      for (let i = 0; i < 20; i += 1) await read();
+      expect(state.reads, `${second} s after the last live key expired`).toBe(reads);
+    }
+
+    // Another replica minted k3, which nothing in this process observed.
+    state.rows = [...state.rows, { id: 'k3', createdAt: at(2_000_000), expiresAt: at(9_000_000) }];
+    clock.now += ROTATION_RECHECK_MS;
+    expect(await read()).toEqual(['k1', 'k2', 'k3']);
+  });
+
+  it('a key minted by another replica at the same boundary is seen: the keyring is held again only once the rotation settled', async () => {
+    const minted = 2_000_000;
+    const { state, clock, read } = rotating([
+      { id: 'k1', createdAt: at(0), expiresAt: at(minted) },
+      { id: 'k2', createdAt: at(minted), expiresAt: at(9_000_000) },
+    ], minted + 10);
+    expect(await read()).toEqual(['k1', 'k2']);
+
+    state.rows = [...state.rows, { id: 'k3', createdAt: at(minted + 20), expiresAt: at(9_000_020) }];
+    clock.now += ROTATION_RECHECK_MS;
+    expect(await read()).toEqual(['k1', 'k2', 'k3']);
+
+    clock.now = minted + 20 + ROTATION_SETTLE_MS;
+    await read();
+    const settled = state.reads;
+    clock.now += 1;
+    await read();
+    expect(state.reads).toBe(settled);
+  });
+
+  it('a first key is held at once: a keyring with no expired key is not a rotation', async () => {
+    const { state, read } = rotating([{ id: 'k1', createdAt: at(1_000_000), expiresAt: at(9_000_000) }]);
+    await read();
+    await read();
+    expect(state.reads).toBe(1);
+  });
+
+  it('a key with no expiry holds the keyring for the bound alone', async () => {
+    const { state, clock, read } = rotating([{ id: 'k1', createdAt: at(0), expiresAt: null }]);
+    await read();
+    clock.now += 3_599_000_000;
+    await read();
+    expect(state.reads).toBe(1);
   });
 });
 

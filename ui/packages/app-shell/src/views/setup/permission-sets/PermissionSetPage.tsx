@@ -57,11 +57,14 @@ import { registerUnsavedEdits } from '../../../chrome/unsavedEdits.js';
 import { useShellSidebarExpandSlot } from '../../../layout/shellPageActionsSlot.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { definitionOf, holderCountOf, isEditableSource } from '../positions/positionsModel.js';
+import { AdministratorCapabilityNotice, carriesAdministratorCapability } from '@object-ui/fields';
 import { PersonalExceptionsSection } from './exceptions/PersonalExceptionsSection.js';
 import { SourceBadge } from '../positions/positionsUi.js';
 import { ConfirmWriteDialog } from '../positions/ConfirmWriteDialog.js';
+import { joinSentences } from '../positions/PositionPage.js';
 import { isWriteConflict, refusalSentence } from '../positions/positionWrites.js';
-import { usePermissionSetsCopy, type PermissionSetsC } from './permissionSetsCopy.js';
+import { refusedForHierarchyScope, usePermissionSetsCopy, type PermissionSetsC } from './permissionSetsCopy.js';
+import { holdersWithoutPosition } from './permissionSetDeleteCopy.js';
 import {
   anchorGuardOf,
   anchorsOf,
@@ -103,6 +106,7 @@ import {
   changedCellsBetween,
   marksFromEdit,
   marksFromServed,
+  setCarriesAdministratorCapability,
 } from './permissionSetAdjustment.js';
 import { refusedCellOf, submitAdjustment, type AdjustmentOutcome } from './permissionSetAdjustmentWrites.js';
 import {
@@ -200,6 +204,7 @@ function UsageTab({ set }: { set: ServedPermissionSetUsage }): React.ReactElemen
           setLabel={permissionSetLabelOf(set)}
           packageId={typeof set._packageId === 'string' && set._packageId ? set._packageId : null}
           highPrivilege={highBit ? bitWords(highBit, c, objectLabel) : null}
+          administrator={setCarriesAdministratorCapability(set)}
           onChanged={data.refresh}
         />
       </div>
@@ -212,7 +217,7 @@ export function PermissionSetPage(): React.ReactElement {
   const { pathname } = useLocation();
   const paths = setPaths(pathname, rest);
   const { data, canWrite } = usePermissionSetsContext();
-  const { c } = usePermissionSetsCopy();
+  const { c, locale } = usePermissionSetsCopy();
   const navigate = useNavigate();
   const client = useMetadataClient();
   const sourceOf = useSourceOf();
@@ -318,6 +323,10 @@ export function PermissionSetPage(): React.ReactElement {
   // and its refusal is worded in the UI's language below (a guest door's request the page cannot see).
   const guard = dirty ? anchorGuardOf(current, anchorsOf(set), declared) : null;
   const becameHighBit = dirty && !isHighPrivilege(base, declared) ? highPrivilegeBitOfSet(current, declared) : null;
+
+  // This edit turns on the capability whose holder counts as an administrator: said before the save, never a block.
+  const becameAdministrator =
+    dirty && carriesAdministratorCapability(current.systemPermissions) && !carriesAdministratorCapability(base.systemPermissions);
 
   const capabilities: CapabilityRow[] = data.capabilities.map((cap) => ({
     name: cap.name,
@@ -455,6 +464,8 @@ export function PermissionSetPage(): React.ReactElement {
         if (isWriteConflict(outcome.error)) {
           await data.refresh();
           setSaveError(c('save.conflict'));
+        } else if (refusedForHierarchyScope(outcome.error)) {
+          setSaveError(c('save.scopeNotEnforced'));
         } else {
           setSaveError(c('save.failed', { reason: refusalSentence(outcome.error) }));
         }
@@ -631,7 +642,7 @@ export function PermissionSetPage(): React.ReactElement {
         )}
         <Routes>
           <Route index element={<Navigate to={`${paths.set}/objects`} replace />} />
-          <Route path="objects" element={<ObjectPermissionsTab definition={current} onChange={onChange} adjust={adjustView} />} />
+          <Route path="objects" element={<ObjectPermissionsTab definition={current} onChange={onChange} adjust={adjustView} enforcedScopesOnly />} />
           <Route
             path="system"
             element={<SystemFunctionsTab definition={current} onChange={onChange} capabilities={capabilities} adjust={adjustView} />}
@@ -672,6 +683,7 @@ export function PermissionSetPage(): React.ReactElement {
                     {c('save.becameHigh', { what: bitWords(becameHighBit, c, objectLabel) })}
                   </b>
                 )}
+                {becameAdministrator && <AdministratorCapabilityNotice className="mt-1.5" />}
               </>
             )}
             {saveError && (
@@ -710,6 +722,7 @@ export function PermissionSetPage(): React.ReactElement {
           adjustment={adjustment}
           people={people}
           impactChange={appDefinition ? { permissionSet: impactSetOf(appDefinition) } : undefined}
+          administrator={carriesAdministratorCapability(appDefinition?.systemPermissions) && !setCarriesAdministratorCapability(set)}
           onConfirm={restoreAll}
           onClose={() => setDialog(null)}
         />
@@ -740,15 +753,17 @@ export function PermissionSetPage(): React.ReactElement {
         <ConfirmWriteDialog
           testId="permission-set-delete-confirm"
           title={c('delete.title', { label })}
-          body={[
-            used.length > 0
-              ? c(people === null ? 'delete.usedNoCount' : 'delete.used', {
-                  positions: used.map((p) => positionLabel(data.positionsByName, p)).join(c('delete.listSep')),
-                  n: people ?? 0,
-                })
-              : c('delete.unused'),
+          body={joinSentences(locale, [
+            ...(used.length > 0
+              ? [
+                  c(people === null ? 'delete.usedNoCount' : 'delete.used', {
+                    positions: used.map((p) => positionLabel(data.positionsByName, p)).join(c('delete.listSep')),
+                    n: people ?? 0,
+                  }),
+                ]
+              : (holdersWithoutPosition(locale, set) ?? [c('delete.unused')])),
             c('delete.final'),
-          ].join('')}
+          ])}
           confirm={c('delete.confirm')}
           onClose={() => setDialog(null)}
           onConfirm={async () => {

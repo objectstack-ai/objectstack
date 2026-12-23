@@ -1,7 +1,8 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { IHttpServer, shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE, rethrowAuthzStoreUnavailable, type AuthGate } from '@objectstack/core';
+import { IHttpServer, shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE, rethrowAuthzStoreUnavailable, AuthzStoreUnavailableError, isAuthzStoreUnavailableError, type AuthGate } from '@objectstack/core';
 import type { ErrorCode } from '@objectstack/spec/api';
+import type { TenancyPosture } from '@objectstack/spec/security';
 import type { PackageService } from '@objectstack/service-package';
 // The declared envelope is written in ONE place for the whole platform (#3973),
 // and so (#8016) is the rule that reads an HTTP answer off a THROWN error.
@@ -21,7 +22,7 @@ import {
 import { classifiedRefusalAnswer, nestedRefusalEnvelope, sandboxFaultAnswer } from './error-response.js';
 import { mountDirectRoutes, type DirectMountedRoute } from './direct-mount.js';
 import { logError } from './log.js';
-import { platformReservedMarkerRefusal } from '@objectstack/metadata-core';
+import { platformReservedMarkerRefusal, walledCatalogWriteVerdict } from '@objectstack/metadata-core';
 import { unknownQueryParamRefusalMessage } from './query-allowlist.js';
 
 /**
@@ -50,6 +51,21 @@ import { unknownQueryParamRefusalMessage } from './query-allowlist.js';
  * resolution the `/meta` REST gate uses). When it is absent the gate FAILS
  * CLOSED (401) rather than open — an ungated fallback is the very hole this
  * closes. `isSystem` is never settable from the wire; CORS `OPTIONS` passes.
+ *
+ * ## [ADR-0131 D3 · D12 items 7–8 · D11] …and the walled refusal after it
+ *
+ * Under a walled tenancy posture (`isolated`, `group`) the organizations of a
+ * deployment share the environment's catalog, and every package write is the
+ * platform operator's. After the capability the gate asks
+ * `walledCatalogWriteVerdict` (`@objectstack/metadata-core`), the verdict the
+ * dispatcher's `/packages` write doors and the metadata save door ask, never
+ * restated here, with the caller's posture rung and `isSystem` off the same
+ * resolution and the posture {@link PackageRoutesOptions.resolveTenancyPosture}
+ * reads. Inert under `single` and with no `tenancy` service. Answered `403
+ * PERMISSION_DENIED` with the verdict's sentence, before the body and the
+ * `package` service are looked at. A posture that cannot be read is an outage:
+ * it is raised to the handler's catch and answered `503 SERVICE_UNAVAILABLE`,
+ * never a permit.
  *
  * Returns `true` when the response was already sent (the caller must `return`).
  */
@@ -107,7 +123,33 @@ async function refusePackageRequest(
     sendError(res, 403, 'FORBIDDEN', 'Managing packages requires the `manage_metadata` capability.');
     return true;
   }
+  const walled = walledCatalogWriteVerdict({
+    type: 'package',
+    tenancyPosture: await readTenancyPosture(options),
+    isSystem: ctx?.isSystem === true,
+    callerPosture: ctx?.posture,
+  });
+  if (!walled.allowed) {
+    sendError(res, 403, 'PERMISSION_DENIED', walled.message);
+    return true;
+  }
   return false;
+}
+
+/**
+ * The tenancy posture in force, or `AuthzStoreUnavailableError` when it cannot
+ * be read. A registrar handed no reader cannot say the deployment is
+ * un-walled, so it raises too.
+ */
+async function readTenancyPosture(options: PackageRoutesOptions): Promise<TenancyPosture | undefined> {
+  try {
+    if (!options.resolveTenancyPosture) {
+      throw new Error('the package registrar was mounted without a tenancy posture reader');
+    }
+    return await options.resolveTenancyPosture();
+  } catch (err) {
+    throw isAuthzStoreUnavailableError(err) ? err : new AuthzStoreUnavailableError('tenancy', err);
+  }
 }
 
 /**
@@ -369,7 +411,21 @@ export interface PackageRoutesOptions {
      * only for a session the policy holds; the door refuses on it.
      */
     authGate?: AuthGate;
+    /**
+     * The caller's posture rung (`ExecutionContext.posture`), as the
+     * `RestServer`'s resolver derives it. Read by the walled refusal: the
+     * platform operator's rung is the one a walled deployment admits.
+     */
+    posture?: unknown;
   } | undefined>;
+  /**
+   * [ADR-0131 D3 · D12 items 7–8] The deployment's effective tenancy posture,
+   * read per request. Wired by the composition to the reader the federation
+   * registrar uses (`tenancyPostureInForce`). `undefined` is the answer of a
+   * deployment that composes no `tenancy` service. Absent ⇒ the gate fails
+   * CLOSED (503), as it does when the reader rejects.
+   */
+  resolveTenancyPosture?: () => Promise<TenancyPosture | undefined>;
 }
 
 /**

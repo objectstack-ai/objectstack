@@ -195,11 +195,11 @@ describe('resumeAuthority resolution is fail-closed by omission (#5561 step two)
    * `resume-authority-gate.test.ts`.
    */
   const resolverOf = (engine: AutomationEngine) => {
-    // [#38905 item 5] The resolver is the suspension module's.
-    const suspension = (engine as unknown as {
-      suspension: { resolveResumeAuthority(t: string): 'any' | 'service' };
-    }).suspension;
-    return suspension.resolveResumeAuthority.bind(suspension);
+    // [#40550] The resolver is the resume admission module's.
+    const admission = (engine as unknown as {
+      suspension: { admission: { resolveResumeAuthority(t: string): 'any' | 'service' } };
+    }).suspension.admission;
+    return admission.resolveResumeAuthority.bind(admission);
   };
 
   it("resolves an undeclared pausing type to 'service' — the opposite of the removed default", () => {

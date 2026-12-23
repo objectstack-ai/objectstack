@@ -67,10 +67,13 @@ const NO_NAMESPACE = 'com.acme.nons';
 const UNLISTED = 'com.acme.unlisted';
 const FLOW = 'crm_ticket_created';
 const TICKET = 'crm_ticket';
+/** A package shipping one object and no flow, which the writable packages below depend on. */
+const DESK = 'com.acme.desk';
+const DESK_ITEM = 'desk_item';
 const SYS = { isSystem: true } as const;
 
 /** A flow X record-triggered on TICKET; `marker` names the body by its label and its end node. */
-const ticketFlow = (marker: string, extra: Record<string, unknown> = {}) => {
+const ticketFlow = (marker: string, extra: Record<string, unknown> = {}, objectName = TICKET) => {
     const end = `end_${marker.toLowerCase().replace(/[^a-z]/g, '_')}`;
     return {
         name: FLOW,
@@ -78,7 +81,7 @@ const ticketFlow = (marker: string, extra: Record<string, unknown> = {}) => {
         type: 'autolaunched',
         status: 'active',
         nodes: [
-            { id: 'start', type: 'start', label: 'Start', config: { objectName: TICKET, triggerType: 'record-after-create' } },
+            { id: 'start', type: 'start', label: 'Start', config: { objectName, triggerType: 'record-after-create' } },
             { id: end, type: 'end', label: 'End' },
         ],
         edges: [{ id: 'e1', source: 'start', target: end }],
@@ -97,11 +100,14 @@ const manifest = (id: string, namespace: string | undefined, name: string, depen
 const stackOf = (m: Record<string, unknown>, rest: Record<string, unknown> = {}) =>
     defineStack({ manifest: m, ...rest } as never, { strict: false }) as Record<string, unknown>;
 
-type Pkg = 'crm' | 'hr' | 'co-owner' | 'pair' | 'dependent' | 'no-namespace';
+type Pkg = 'crm' | 'desk' | 'hr' | 'co-owner' | 'pair' | 'dependent' | 'no-namespace';
 const STACKS: Record<Pkg, () => Record<string, unknown>> = {
     crm: () => stackOf(manifest(CRM, 'crm', 'crm'), {
         objects: [{ name: TICKET, label: 'Ticket', fields: { title: { name: 'title', label: 'Title', type: 'text' } } }],
         flows: [ticketFlow('CRM')],
+    }),
+    desk: () => stackOf(manifest(DESK, 'desk', 'desk'), {
+        objects: [{ name: DESK_ITEM, label: 'Item', fields: { title: { name: 'title', label: 'Title', type: 'text' } } }],
     }),
     hr: () => stackOf(manifest(HR, 'hr', 'hr')),
     'co-owner': () => stackOf(manifest(CO_OWNER, 'crm', 'crmx', true)),
@@ -348,4 +354,325 @@ describe('[#41306] CONTROL: what the own-item verdict does not admit is armed as
             expect(booted.refusals).toEqual([]);
         }, 60_000);
     }
+});
+
+/** The metadata protocol's write doors, as `PUT` / `DELETE /api/v1/meta/flow/:name?package=` call them. */
+interface FlowWriteDoors {
+    saveMetaItem(request: { type: string; name: string; item: unknown; packageId?: string }): Promise<unknown>;
+    deleteMetaItem(request: { type: string; name: string; packageId?: string }): Promise<unknown>;
+}
+
+/** Two writable packages of their own namespaces, unrelated to crm. */
+const NOTES = 'com.acme.notes';
+const MEMOS = 'com.acme.memos';
+
+/**
+ * [#42772] The mutation sync withdrew a deleted flow only when no package held
+ * the name any more, so beside another package's flow of the name the deleted
+ * one kept its slot and its trigger until a restart, behind a 200. The
+ * `metadata:reloaded` re-sync met the same standing slot when a package was
+ * disabled, and there both flows stopped.
+ *
+ * crm's flow is triggered by TICKET, every saved one by DESK_ITEM; `insert`
+ * writes one record of each, so a flow missing from its answer did not run.
+ */
+describe("[#42772] a flow that goes beside another package's flow of the name stops alone, on the running engine", () => {
+    async function live() {
+        const dir = mkdtempSync(join(tmpdir(), 'qa-42772-'));
+        dirs.push(dir);
+        const fired: string[] = [];
+        const booted = await boot(join(dir, 'store.db'), ['crm', 'desk'], fired, async () => {});
+        const registry = (booted.ql as unknown as { registry: {
+            installPackage(m: unknown, kind: string): unknown;
+            disablePackage(id: string): unknown;
+            enablePackage(id: string): unknown;
+        } }).registry;
+        for (const [id, namespace, dependency] of [[NOTES, 'notes', DESK], [MEMOS, 'memos', DESK], [PAIR, 'crmc', CRM]] as const) {
+            registry.installPackage({ id, name: id, namespace, version: '1.0.0', dependencies: { [dependency]: '^1.0.0' } }, 'authored');
+        }
+        const doors = booted.kernel.getService<FlowWriteDoors>('protocol');
+        const slotsBecome = (slots: Record<string, string>) =>
+            vi.waitFor(() => expect(armedSlots(booted.automation)).toEqual(slots));
+        return {
+            ...booted,
+            registry,
+            slotsBecome,
+            save: (packageId: string, marker: string) =>
+                doors.saveMetaItem({ type: 'flow', name: FLOW, item: ticketFlow(marker, {}, DESK_ITEM), packageId }),
+            saveOverride: () => doors.saveMetaItem({
+                type: 'flow', name: FLOW, packageId: PAIR,
+                item: ticketFlow('OVERRIDE', { overrides: { package: CRM, basedOn: '1.0.0' } }),
+            }),
+            remove: (packageId: string) => doors.deleteMetaItem({ type: 'flow', name: FLOW, packageId }),
+            insert: async () => {
+                fired.length = 0;
+                await booted.ql.insert(TICKET, { title: 'a ticket' }, { context: SYS } as never);
+                await booted.ql.insert(DESK_ITEM, { title: 'an item' }, { context: SYS } as never);
+                return [...fired].sort();
+            },
+        };
+    }
+
+    it('the deleted flow stops, the shipped flow keeps running; saved again, it runs again', async () => {
+        const app = await live();
+        await app.save(NOTES, 'NOTES');
+        await app.slotsBecome({ [CRM]: 'CRM', [NOTES]: 'NOTES' });
+        const bothFired = [`${CRM}/${FLOW} → CRM`, `${NOTES}/${FLOW} → NOTES`];
+        expect(await app.insert(), 'control: both run before the delete').toEqual(bothFired);
+
+        await app.remove(NOTES);
+        await app.slotsBecome({ [CRM]: 'CRM' });
+        expect(await app.insert()).toEqual([`${FLOW} → CRM`]);
+        expect(app.automation.getFlowRuntimeStates().filter((s) => s.name === FLOW)).toMatchObject([
+            { packageId: CRM, enabled: true, bound: true },
+        ]);
+
+        await app.save(NOTES, 'NOTES');
+        await app.slotsBecome({ [CRM]: 'CRM', [NOTES]: 'NOTES' });
+        expect(await app.insert()).toEqual(bothFired);
+    }, 60_000);
+
+    it('of two writable packages beside the shipper, only the one deleted from stops', async () => {
+        const app = await live();
+        await app.save(NOTES, 'NOTES');
+        await app.save(MEMOS, 'MEMOS');
+        await app.slotsBecome({ [CRM]: 'CRM', [NOTES]: 'NOTES', [MEMOS]: 'MEMOS' });
+
+        await app.remove(NOTES);
+        await app.slotsBecome({ [CRM]: 'CRM', [MEMOS]: 'MEMOS' });
+        expect(await app.insert()).toEqual([`${CRM}/${FLOW} → CRM`, `${MEMOS}/${FLOW} → MEMOS`]);
+    }, 60_000);
+
+    it("the shipped flow's declared override is the survivor: it keeps running, the deleted flow stops", async () => {
+        const app = await live();
+        await app.saveOverride();
+        await app.slotsBecome({ [CRM]: 'OVERRIDE' });
+        await app.save(NOTES, 'NOTES');
+        await app.slotsBecome({ [CRM]: 'OVERRIDE', [NOTES]: 'NOTES' });
+
+        await app.remove(NOTES);
+        await app.slotsBecome({ [CRM]: 'OVERRIDE' });
+        expect(await app.insert()).toEqual([`${FLOW} → OVERRIDE`]);
+        expect(app.automation.getFlowRegistration(FLOW)).toMatchObject({ state: 'registered' });
+    }, 60_000);
+
+    // The packages door's disable: it switches the registry, then announces `metadata:reloaded`.
+    it('a disabled package\'s flow stops and the shipped one keeps running; enabled again, both run', async () => {
+        const app = await live();
+        await app.save(NOTES, 'NOTES');
+        await app.slotsBecome({ [CRM]: 'CRM', [NOTES]: 'NOTES' });
+
+        app.registry.disablePackage(NOTES);
+        await app.context().trigger('metadata:reloaded', {});
+        // FROM (main a1ba7e5a): {} and [], crm's own flow stopped too.
+        expect(armedSlots(app.automation)).toEqual({ [CRM]: 'CRM' });
+        // [#33893] The lone slot keeps its qualified key while the disabled package holds the name.
+        expect(await app.insert()).toEqual([`${CRM}/${FLOW} → CRM`]);
+        expect(app.automation.getFlowRegistration(FLOW)).toMatchObject({ state: 'registered' });
+
+        app.registry.enablePackage(NOTES);
+        await app.context().trigger('metadata:reloaded', {});
+        expect(armedSlots(app.automation)).toEqual({ [CRM]: 'CRM', [NOTES]: 'NOTES' });
+        expect(await app.insert()).toEqual([`${CRM}/${FLOW} → CRM`, `${NOTES}/${FLOW} → NOTES`]);
+    }, 60_000);
+});
+
+describe("a stored flow calls the name another package also holds as its own package's flow (ADR-0150 D3)", () => {
+    const callerFlow = (name: string, extra: Record<string, unknown> = {}) => ({
+        name,
+        label: name,
+        type: 'autolaunched',
+        status: 'active',
+        nodes: [
+            { id: 'start', type: 'start', label: 'Start', ...extra },
+            { id: 'call', type: 'subflow', label: 'Call', config: { flowName: FLOW } },
+            { id: 'end', type: 'end', label: 'End' },
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'call' }, { id: 'e2', source: 'call', target: 'end' }],
+    });
+
+    /**
+     * crm ships X. NOTES and MEMOS (which depends on NOTES) are writable, and so
+     * is STRANGER, which depends on no holder of X. Each stores a flow calling X.
+     */
+    async function live(packageLess: ReadonlyArray<{ name: string }> = []) {
+        const dir = mkdtempSync(join(tmpdir(), 'qa-stored-caller-'));
+        dirs.push(dir);
+        const file = join(dir, 'store.db');
+        // A row of no package comes from before writes had to name one: a first boot stores it, the measured boot reads it.
+        if (packageLess.length > 0) {
+            const first = await boot(file, ['crm', 'desk'], [], async (ql) => {
+                for (const flow of packageLess) {
+                    await ql.insert('sys_metadata', {
+                        id: `meta_${flow.name}`, name: flow.name, type: 'flow', state: 'active', package_id: null, metadata: JSON.stringify(flow),
+                    }, { context: SYS } as never);
+                }
+            });
+            await first.kernel.shutdown();
+            kernels.splice(kernels.indexOf(first.kernel), 1);
+        }
+        const booted = await boot(file, ['crm', 'desk'], [], async () => {});
+        const registry = (booted.ql as unknown as { registry: {
+            installPackage(m: unknown, kind: string): unknown;
+            disablePackage(id: string): unknown;
+        } }).registry;
+        const STRANGER = 'com.acme.stranger';
+        for (const [id, namespace, dependencies] of [
+            [NOTES, 'notes', [DESK]], [MEMOS, 'memos', [DESK, NOTES]], [STRANGER, 'stranger', [DESK]],
+        ] as const) {
+            registry.installPackage({
+                id, name: id, namespace, version: '1.0.0', dependencies: Object.fromEntries(dependencies.map((d) => [d, '^1.0.0'])),
+            }, 'authored');
+        }
+        const doors = booted.kernel.getService<FlowWriteDoors>('protocol');
+        const engine = booted.automation;
+        const save = async (packageId: string, item: { name: string; [key: string]: unknown }) => {
+            await doors.saveMetaItem({ type: 'flow', name: item.name, item, packageId });
+            await vi.waitFor(() => expect(engine.getFlowSlots(item.name).length).toBeGreaterThan(0));
+        };
+        /** Run `caller`; its answer, and the packages whose X ran under it. */
+        const run = async (caller: string) => {
+            const slots = engine.getFlowSlots(FLOW);
+            const count = async (packageId: string | null) => (await engine.listRuns(engine.flowSlotKey(packageId, FLOW)!)).length;
+            const before = await Promise.all(slots.map((s) => count(s.packageId)));
+            const answer = await engine.execute(caller);
+            const after = await Promise.all(slots.map((s) => count(s.packageId)));
+            return { success: answer.success, error: answer.error, ran: slots.filter((_, i) => after[i] > before[i]).map((s) => s.packageId) };
+        };
+        return { ...booted, registry, engine, save, run, STRANGER };
+    }
+
+    it("beside a shipped flow of the name: its own package's flow, else the one its package depends on, else refused", async () => {
+        const app = await live();
+        await app.save(NOTES, ticketFlow('NOTES', {}, DESK_ITEM));
+        await vi.waitFor(() => expect(armedSlots(app.engine)).toEqual({ [CRM]: 'CRM', [NOTES]: 'NOTES' }));
+        await app.save(NOTES, callerFlow('notes_caller'));
+        await app.save(MEMOS, callerFlow('memos_caller'));
+        await app.save(app.STRANGER, callerFlow('stranger_caller'));
+
+        // FROM: refused, "held by 2 packages in this environment and the caller names no package".
+        expect(await app.run('notes_caller')).toEqual({ success: true, error: undefined, ran: [NOTES] });
+        expect(await app.run('memos_caller')).toEqual({ success: true, error: undefined, ran: [NOTES] });
+        const stranger = await app.run('stranger_caller');
+        expect(stranger).toMatchObject({ success: false, ran: [] });
+        expect(stranger.error).toContain(`outside the declared dependency closure of package "${app.STRANGER}"`);
+        for (const holder of [CRM, NOTES]) expect(stranger.error).toContain(holder);
+        // A caller outside any flow still names no package.
+        expect((await app.engine.execute(FLOW)).error).toContain('the caller names no package');
+
+        await app.context().trigger('metadata:reloaded', {});
+        expect((await app.run('notes_caller')).ran, 'and after a reload').toEqual([NOTES]);
+    }, 60_000);
+
+    it('started by a record change, the call reaches the same flows', async () => {
+        const app = await live();
+        await app.save(NOTES, ticketFlow('NOTES', { nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'end_notes', type: 'end', label: 'End' }] }));
+        await vi.waitFor(() => expect(armedSlots(app.engine)).toEqual({ [CRM]: 'CRM', [NOTES]: 'NOTES' }));
+        const onItem = { config: { objectName: DESK_ITEM, triggerType: 'record-after-create' } };
+        await app.save(NOTES, callerFlow('notes_on_item', onItem));
+        await app.save(MEMOS, callerFlow('memos_on_item', onItem));
+        await app.save(app.STRANGER, callerFlow('stranger_on_item', onItem));
+
+        await app.ql.insert(DESK_ITEM, { title: 'an item' }, { context: SYS } as never);
+        const runs = async (key: string) => (await app.engine.listRuns(key)).map((run) => run.status);
+        expect(await runs('notes_on_item')).toEqual(['completed']);
+        expect(await runs('memos_on_item')).toEqual(['completed']);
+        expect(await runs('stranger_on_item')).toEqual(['failed']);
+        expect(await runs(app.engine.flowSlotKey(NOTES, FLOW)!)).toEqual(['completed', 'completed']);
+        expect(await runs(app.engine.flowSlotKey(CRM, FLOW)!)).toEqual([]);
+    }, 60_000);
+
+    it('CONTROL: a name one package holds, or one enabled package still serves, runs for every stored caller, as before', async () => {
+        const app = await live();
+        for (const [packageId, name] of [[NOTES, 'notes_caller'], [MEMOS, 'memos_caller'], [app.STRANGER, 'stranger_caller']] as const) {
+            await app.save(packageId, callerFlow(name));
+            expect(await app.run(name), `${name}, crm alone holds the name`).toMatchObject({ success: true, ran: [CRM] });
+        }
+        await app.save(NOTES, ticketFlow('NOTES', {}, DESK_ITEM));
+        await vi.waitFor(() => expect(armedSlots(app.engine)).toEqual({ [CRM]: 'CRM', [NOTES]: 'NOTES' }));
+        app.registry.disablePackage(CRM);
+        for (const name of ['notes_caller', 'memos_caller', 'stranger_caller']) {
+            expect(await app.run(name), `${name}, crm disabled`).toMatchObject({ success: true, ran: [NOTES] });
+        }
+    }, 60_000);
+
+    it("the called flow's own permission gate is judged on the flow that runs", async () => {
+        const app = await live();
+        await app.save(NOTES, { ...ticketFlow('NOTES', {}, DESK_ITEM), requiredPermissions: ['notes_only'] });
+        await vi.waitFor(() => expect(armedSlots(app.engine)).toEqual({ [CRM]: 'CRM', [NOTES]: 'NOTES' }));
+        await app.save(NOTES, callerFlow('notes_caller'));
+        const answer = await app.engine.execute('notes_caller', { userId: 'u1', permissions: [] } as AutomationContext);
+        expect(answer.success).toBe(false);
+        expect(answer.error).toContain('notes_only');
+    }, 60_000);
+
+    it("a row of no package is the environment's: its call names no package, and is refused as before", async () => {
+        const app = await live([callerFlow('env_caller')]);
+        expect(await app.run('env_caller'), 'control: crm alone holds the name').toMatchObject({ success: true, ran: [CRM] });
+        await app.save(NOTES, ticketFlow('NOTES', {}, DESK_ITEM));
+        await vi.waitFor(() => expect(armedSlots(app.engine)).toEqual({ [CRM]: 'CRM', [NOTES]: 'NOTES' }));
+        const answer = await app.run('env_caller');
+        expect(answer).toMatchObject({ success: false, ran: [] });
+        expect(answer.error).toContain('the caller names no package');
+    }, 60_000);
+
+    it('the arming guards read the flow the call reaches: a loop over a flow that can pause is not armed', async () => {
+        const app = await live();
+        const pausing = ticketFlow('NOTES', {
+            type: 'autolaunched',
+            nodes: [
+                { id: 'start', type: 'start', label: 'Start' },
+                { id: 'pause', type: 'wait', label: 'Pause', waitEventConfig: { eventType: 'signal', signalName: 'go' } },
+                { id: 'end', type: 'end', label: 'End' },
+            ],
+            edges: [{ id: 'e1', source: 'start', target: 'pause' }, { id: 'e2', source: 'pause', target: 'end' }],
+        });
+        await app.save(NOTES, pausing);
+        await vi.waitFor(() => expect(armedSlots(app.engine)).toEqual({ [CRM]: 'CRM', [NOTES]: 'NOTES' }));
+        const looping = {
+            ...callerFlow('notes_looping'),
+            nodes: [
+                { id: 'start', type: 'start', label: 'Start', config: { objectName: DESK_ITEM, triggerType: 'record-after-create' } },
+                { id: 'each', type: 'loop', label: 'Each', config: {
+                    collection: { dialect: 'cel', source: '[1, 2]' }, iteratorVariable: 'item',
+                    body: { nodes: [{ id: 'call', type: 'subflow', label: 'Call', config: { flowName: FLOW } }], edges: [] },
+                } },
+                { id: 'end', type: 'end', label: 'End' },
+            ],
+            edges: [{ id: 'e1', source: 'start', target: 'each' }, { id: 'e2', source: 'each', target: 'end' }],
+        };
+        await app.save(NOTES, looping);
+        const state = app.engine.getFlowRuntimeStates().find((s) => s.name === 'notes_looping');
+        expect(state).toMatchObject({ enabled: true, bound: false });
+        expect(JSON.stringify(state)).toContain(FLOW);
+    }, 60_000);
+
+    it("CONTROL: a stored flow's notify step still names no package for its template, as before", async () => {
+        const app = await live();
+        const emitted: Array<{ payload?: Record<string, unknown> }> = [];
+        app.context().registerService('messaging', {
+            emit: async (input: { payload?: Record<string, unknown> }) => {
+                emitted.push(input);
+                return { notificationId: 'n1', deduped: false, delivered: 1, failed: 0 };
+            },
+        });
+        await app.save(NOTES, ticketFlow('NOTES', {}, DESK_ITEM));
+        await vi.waitFor(() => expect(armedSlots(app.engine)).toEqual({ [CRM]: 'CRM', [NOTES]: 'NOTES' }));
+        await app.save(NOTES, {
+            ...callerFlow('notes_notifies'),
+            nodes: [
+                { id: 'start', type: 'start', label: 'Start' },
+                { id: 'call', type: 'subflow', label: 'Call', config: { flowName: FLOW } },
+                { id: 'tell', type: 'notify', label: 'Tell', config: { recipients: ['u1'], template: 'notes_done', channels: ['email'] } },
+                { id: 'end', type: 'end', label: 'End' },
+            ],
+            edges: [
+                { id: 'e1', source: 'start', target: 'call' }, { id: 'e2', source: 'call', target: 'tell' }, { id: 'e3', source: 'tell', target: 'end' },
+            ],
+        });
+        expect(await app.run('notes_notifies')).toMatchObject({ success: true, ran: [NOTES] });
+        expect(emitted).toHaveLength(1);
+        expect(emitted[0].payload).toMatchObject({ template: 'notes_done' });
+        expect(emitted[0].payload).not.toHaveProperty('templateCallerPackageId');
+    }, 60_000);
 });

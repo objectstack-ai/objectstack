@@ -68,6 +68,8 @@
  * "refused with the wrong envelope" from "did not refuse at all".
  */
 
+// Loaded here so its first transform is paid during collection, not inside a case's clock.
+import '@objectstack/metadata';
 import { describe, it, expect } from 'vitest';
 import { assertEngineUpdateDispatch, assertEngineDeleteDispatch, assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
@@ -334,6 +336,19 @@ describe('[#11095] dispatcher PUT /meta — the accept set is unchanged', () => 
         expect(res.response?.status).toBe(409);
         expect(res.response?.body?.error?.message).not.toContain(PUT_REMEDY);
         expect(stack.seen[0].writeFace).toBe('meta-dispatch');
+    });
+
+    it('⛔ the server-only save fields in the body never reach the save request', async () => {
+        const stack = boot();
+
+        await put(stack, {
+            ...objectBody(NAME, SHRUNK_FIELDS),
+            carriesDefinitionOver: true, packagelessCreateProvenance: 'organization-ownership-ceremony',
+        });
+
+        expect(stack.seen).toHaveLength(1);
+        expect(stack.seen[0]).not.toHaveProperty('carriesDefinitionOver');
+        expect(stack.seen[0]).not.toHaveProperty('packagelessCreateProvenance');
     });
 });
 

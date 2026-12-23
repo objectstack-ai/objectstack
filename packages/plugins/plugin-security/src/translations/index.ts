@@ -69,6 +69,19 @@ import {
   deUpgradeReportTopicMessages,
   koUpgradeReportTopicMessages,
 } from './upgrade-report-topics.js';
+import {
+  enAccessVocabularyMessages,
+  zhCNAccessVocabularyMessages,
+  jaJPAccessVocabularyMessages,
+  esESAccessVocabularyMessages,
+  zhHantAccessVocabularyMessages,
+  arAccessVocabularyMessages,
+  frAccessVocabularyMessages,
+  ptBRAccessVocabularyMessages,
+  ruAccessVocabularyMessages,
+  deAccessVocabularyMessages,
+  koAccessVocabularyMessages,
+} from './access-vocabulary.js';
 
 /**
  * ## The provenance companions are READ here, not merely recorded
@@ -106,68 +119,70 @@ const enSource: TranslationData = { objects: enObjects };
  * inputs: `enSource` carries neither group, so no leaf of theirs is judged
  * stale. The upgrade reports' topic texts (`messages`,
  * `upgrade-report-topics.ts`) are hand-authored the same way, in every locale
- * including `en`, whose entries are the descriptors' own fallbacks.
+ * including `en`, whose entries are the descriptors' own fallbacks; so is
+ * [#42617] the access vocabulary the access notice composes a cell and its
+ * values from (`messages`, `access-vocabulary.ts`).
  */
 export const SecurityTranslations: TranslationBundle = {
-  en: { ...enSource, messages: enUpgradeReportTopicMessages },
+  en: { ...enSource, messages: { ...enUpgradeReportTopicMessages, ...enAccessVocabularyMessages } },
   'zh-CN': {
     ...withSourceFallback({ objects: zhCNObjects }, enSource, undefined, zhCNGeneratedSourceHashes),
     permissions: zhCNPermissionSets,
     positions: zhCNBuiltinPositions,
-    messages: zhCNUpgradeReportTopicMessages,
+    messages: { ...zhCNUpgradeReportTopicMessages, ...zhCNAccessVocabularyMessages },
   },
   'ja-JP': {
     ...withSourceFallback({ objects: jaJPObjects }, enSource, undefined, jaJPGeneratedSourceHashes),
     permissions: jaJPPermissionSets,
     positions: jaJPBuiltinPositions,
-    messages: jaJPUpgradeReportTopicMessages,
+    messages: { ...jaJPUpgradeReportTopicMessages, ...jaJPAccessVocabularyMessages },
   },
   'es-ES': {
     ...withSourceFallback({ objects: esESObjects }, enSource, undefined, esESGeneratedSourceHashes),
     permissions: esESPermissionSets,
     positions: esESBuiltinPositions,
-    messages: esESUpgradeReportTopicMessages,
+    messages: { ...esESUpgradeReportTopicMessages, ...esESAccessVocabularyMessages },
   },
   'zh-Hant': {
     ...withSourceFallback({ objects: zhHantObjects }, enSource, undefined, zhHantGeneratedSourceHashes),
     permissions: zhHantPermissionSets,
     positions: zhHantBuiltinPositions,
-    messages: zhHantUpgradeReportTopicMessages,
+    messages: { ...zhHantUpgradeReportTopicMessages, ...zhHantAccessVocabularyMessages },
   },
   'ar': {
     ...withSourceFallback({ objects: arObjects }, enSource, undefined, arGeneratedSourceHashes),
     permissions: arPermissionSets,
     positions: arBuiltinPositions,
-    messages: arUpgradeReportTopicMessages,
+    messages: { ...arUpgradeReportTopicMessages, ...arAccessVocabularyMessages },
   },
   'fr': {
     ...withSourceFallback({ objects: frObjects }, enSource, undefined, frGeneratedSourceHashes),
     permissions: frPermissionSets,
     positions: frBuiltinPositions,
-    messages: frUpgradeReportTopicMessages,
+    messages: { ...frUpgradeReportTopicMessages, ...frAccessVocabularyMessages },
   },
   'pt-BR': {
     ...withSourceFallback({ objects: ptBRObjects }, enSource, undefined, ptBRGeneratedSourceHashes),
     permissions: ptBRPermissionSets,
     positions: ptBRBuiltinPositions,
-    messages: ptBRUpgradeReportTopicMessages,
+    messages: { ...ptBRUpgradeReportTopicMessages, ...ptBRAccessVocabularyMessages },
   },
   'ru': {
     ...withSourceFallback({ objects: ruObjects }, enSource, undefined, ruGeneratedSourceHashes),
     permissions: ruPermissionSets,
     positions: ruBuiltinPositions,
-    messages: ruUpgradeReportTopicMessages,
+    messages: { ...ruUpgradeReportTopicMessages, ...ruAccessVocabularyMessages },
   },
   'de': {
     ...withSourceFallback({ objects: deObjects }, enSource, undefined, deGeneratedSourceHashes),
     permissions: dePermissionSets,
     positions: deBuiltinPositions,
-    messages: deUpgradeReportTopicMessages,
+    messages: { ...deUpgradeReportTopicMessages, ...deAccessVocabularyMessages },
   },
   'ko': {
     ...withSourceFallback({ objects: koObjects }, enSource, undefined, koGeneratedSourceHashes),
     permissions: koPermissionSets,
     positions: koBuiltinPositions,
-    messages: koUpgradeReportTopicMessages,
+    messages: { ...koUpgradeReportTopicMessages, ...koAccessVocabularyMessages },
   },
 };

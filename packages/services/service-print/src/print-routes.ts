@@ -28,7 +28,13 @@ import {
   sendError,
   sendServerFault,
 } from '@objectstack/types';
-import { toWellFormedText, type IPrintService, type PrintedRecordPdf, type PrintRecordRequest } from './print-service.js';
+import {
+  toWellFormedText,
+  type IPrintService,
+  type PrintEngineStatus,
+  type PrintedRecordPdf,
+  type PrintRecordRequest,
+} from './print-service.js';
 
 /**
  * The print door: `POST /api/v1/print/records`, the one HTTP route of
@@ -218,7 +224,7 @@ async function handlePrintRecord(req: IHttpRequest, res: IHttpResponse, deps: Pr
   try {
     printed = await deps.print.printRecordToPdf(request, context);
   } catch (err) {
-    relayPrintFailure(res, err, requestLocaleOf(req));
+    relayPrintFailure(res, err, requestLocaleOf(req), engineStateOf(deps.print));
     return;
   }
   sendPdf(res, printed);
@@ -294,10 +300,11 @@ async function resolveCaller(req: IHttpRequest, deps: PrintRoutesDeps): Promise<
     authz,
     // No OAuth access token is accepted here: those are honoured at the MCP door alone.
     oauth: undefined,
-    // The print renders in the console under the user's own minted session,
-    // which resolves the user's language there; the door's context carries none.
+    // The print service reads the caller's saved language and the
+    // organization's defaults itself, for every caller (`caller-locale.ts`);
+    // what only this request knows is the language it was made in.
     localization: undefined,
-    requestLocale: undefined,
+    requestLocale: requestLocaleOf(req),
     // The REST face's choice: the session bearer is not carried onto the envelope.
     accessToken: undefined,
     authGate: authz.authGate,
@@ -344,12 +351,13 @@ function printRequestOf(body: unknown): PrintRecordRequest | string {
 }
 
 /**
- * The language this door's own 5xx sentences are written in: the request's top
- * `Accept-Language` tag. The console sends its UI language on every call, and
+ * The language the request was made in: its top `Accept-Language` tag. This
+ * door's own 5xx sentences are written in it, and the caller's context carries
+ * it, so the PDF is rendered in it when the user has saved no language. The console sends its UI language on every call, and
  * the `/actions` door's in-process forward of a `type: 'api'` action carries
  * the caller's header across, so a print clicked as an action is answered in
  * the same language. The door reads no query parameter, so `?locale` is no
- * source here. It picks the language of the door's words and nothing else.
+ * source here.
  */
 function requestLocaleOf(req: IHttpRequest): string | undefined {
   const header = req.headers?.['accept-language'] ?? req.headers?.['Accept-Language'];
@@ -357,24 +365,49 @@ function requestLocaleOf(req: IHttpRequest): string | undefined {
   return preferredLocaleFromHeader(typeof value === 'string' ? value : undefined);
 }
 
+/** The engine's state as the service reads it now, or `undefined` when the service cannot say. */
+function engineStateOf(print: IPrintService): PrintEngineStatus['state'] | undefined {
+  try {
+    return print.status().state;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The catalog key of this door's own sentence for a 5xx whose producer declared
  * no text for its caller: the platform's operation-message catalog
  * (`BUILTIN_OPERATION_MESSAGES`, `@objectstack/spec/system`), never a second one.
+ * A `503` from a deployment where no engine was ever configured says so, and
+ * says to ask an administrator; any other `503` is an engine set up and not
+ * ready. The code and status are the same for both, so the console's
+ * browser-print fallback reads them alike.
  */
-function serverAnswerKeyFor(status: number): 'print_engine_unavailable' | 'print_timed_out' | 'print_failed' {
-  if (status === 503) return 'print_engine_unavailable';
+function serverAnswerKeyFor(
+  status: number,
+  engineState: PrintEngineStatus['state'] | undefined,
+): 'print_engine_unconfigured' | 'print_engine_unavailable' | 'print_timed_out' | 'print_failed' {
+  if (status === 503) return engineState === 'unconfigured' ? 'print_engine_unconfigured' : 'print_engine_unavailable';
   if (status === 504) return 'print_timed_out';
   return 'print_failed';
 }
 
 /** This door's own sentence for a 5xx whose producer declared no text for its caller, in the request's language. */
-function serverAnswerFor(status: number, locale: string | undefined): string {
-  return operationUserMessage(serverAnswerKeyFor(status), { locale });
+function serverAnswerFor(
+  status: number,
+  locale: string | undefined,
+  engineState: PrintEngineStatus['state'] | undefined,
+): string {
+  return operationUserMessage(serverAnswerKeyFor(status, engineState), { locale });
 }
 
 /** Relay a failed print: a declared refusal with its own `code` and `status`, anything else as a fault. */
-function relayPrintFailure(res: IHttpResponse, err: unknown, locale: string | undefined): void {
+function relayPrintFailure(
+  res: IHttpResponse,
+  err: unknown,
+  locale: string | undefined,
+  engineState?: PrintEngineStatus['state'],
+): void {
   const thrown = resolveThrownHttpError(err, 500);
   if (thrown.status < 500) {
     const declaredCode = demotedDeclaredCode(thrown);
@@ -390,7 +423,7 @@ function relayPrintFailure(res: IHttpResponse, err: unknown, locale: string | un
     sendError(res, thrown.status, thrown.code, refusal);
     return;
   }
-  sendServerFault(res, thrown.status, thrown.code, serverAnswerFor(thrown.status, locale), err, {
+  sendServerFault(res, thrown.status, thrown.code, serverAnswerFor(thrown.status, locale, engineState), err, {
     method: 'POST',
     path: PRINT_RECORDS_ROUTE,
   });

@@ -98,7 +98,11 @@
  *    object as the parent: its `fieldGroups` and each `place[].group`, at the
  *    top level or, with `packages[]`, in each package body (each group once).
  *    The group's `relatedList` name is judged too (`related-list-ref-unknown`,
- *    the object's verdict, on the same children).
+ *    the object's verdict, on the same children), and so is what it names
+ *    (#42462): a group naming record pointers only, or an FK whose list is
+ *    suppressed, is `related-list-group-not-body`, with the object's sentence
+ *    opened by the extension's position (`extensionGroupNotBodyRefusal`,
+ *    `@objectstack/spec/data`).
  *
  * ## The built-in tabs and an entry's own columns (#35897, #35899)
  *
@@ -139,6 +143,7 @@
  */
 
 import {
+  extensionGroupNotBodyRefusal,
   fieldGroupBodyTableRefusal,
   fieldGroupPointerListRefusal,
   isPointerRelatedListChild,
@@ -239,6 +244,30 @@ const NOT_BODY_HINT =
 const POINTER_NOT_BODY_HINT =
   "Remove the group's relatedList: a record pointer list (a text field declaring referenceVia) is never a body " +
   'table. Name it in relatedLists to show it as a tab.';
+
+/**
+ * The clause of a `related-list-ref-unknown` sentence that spells the parent's
+ * inbound relationships ({@link spell}), up to the sentence's fixed close.
+ */
+const INBOUND_CLAUSE = /; (?:it has none|the inbound relationships are '[^']*'(?:, '[^']*')*)(?=\. Name the child object)/;
+
+/**
+ * [#42467] A `related-list-ref-unknown` sentence with its inbound-relationship
+ * clause taken out: the finding's identity across the runtime gate's passes.
+ *
+ * The sentence spells every inbound relationship of the parent, so a write
+ * that adds or removes one (an object save adding a lookup to the parent, or a
+ * record pointer, an inbound relationship of every object) respells a stored
+ * dangling name's finding without changing whether the entry dangles. The
+ * gate's differential compares whole sentences, so it read the stored
+ * condition as this write's and refused the save. Whether an entry dangles is
+ * the rule, the parent and the position (its `where` and `path`) and the
+ * entry's own words, all kept here; only the spelled list is dropped. Any
+ * other sentence is returned unchanged.
+ */
+export function relatedListRefStableMessage(message: string): string {
+  return message.replace(INBOUND_CLAUSE, '; (inbound relationships)');
+}
 
 /** The inbound relationships, spelled the way an entry may name them. */
 function spell(relationships: ReadonlyArray<{ child: string; field: string }>): string {
@@ -539,8 +568,9 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
   // child the placement names (its package's own, so in view where the
   // extension is authored). Its placing groups (`fieldGroups`, `place[].group`)
   // are judged as an object's are, the extended object as the parent: the
-  // group's `relatedList` name (`related-list-ref-unknown`) and the child field
-  // names it writes (`related-list-column-unknown`).
+  // group's `relatedList` name (`related-list-ref-unknown`), the child field
+  // names it writes (`related-list-column-unknown`), and (#42462) whether it
+  // may place what it names (`related-list-group-not-body`).
   //
   // Read as `objectExtensionsByTarget` reads them: with `packages[]`, each
   // package body; without it, the top level. An artifact's top level repeats
@@ -564,7 +594,19 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
         const where = `object extension of "${target}" › ${key}`;
         const path = `${at}objectExtensions[${j}].${position}`;
         judgeName(target, owner, group.relatedList, `${position}.relatedList`, where, `${path}.relatedList`);
-        judgeGroupNames(group, owner, position, namedByFor(target, group.relatedList), where, path);
+        const named = namedByFor(target, group.relatedList);
+        judgeGroupNames(group, owner, position, named, where, path);
+        // [#42462] A group naming what it cannot place: record pointers only, or an FK whose list is suppressed.
+        const refusal = extensionGroupNotBodyRefusal(target, position, group.relatedList, named);
+        if (refusal === undefined) return;
+        findings.push({
+          severity: 'error',
+          rule: RELATED_LIST_GROUP_NOT_BODY,
+          where,
+          path: `${path}.relatedList`,
+          message: refusal.message,
+          hint: refusal.pointer ? POINTER_NOT_BODY_HINT : NOT_BODY_HINT,
+        });
       };
       if (Array.isArray(ext.fieldGroups)) {
         ext.fieldGroups.forEach((group, i) => judgeExtensionGroup(group, `fieldGroups[${i}]`, 'fieldGroups'));

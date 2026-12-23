@@ -292,7 +292,13 @@ export async function handleObjectDefaultVisibilityRequest(
         systemPermissions: ec?.systemPermissions,
         operation: 'save',
     });
-    if (!verdict.allowed) return { handled: true, response: deps.error(verdict.message, 403) };
+    // The verdict's own text speaks of saving; a read names what was asked for.
+    if (!verdict.allowed) {
+        const message = method === 'GET'
+            ? 'Reading the default visibility of installed apps\' objects requires the `manage_metadata` capability.'
+            : verdict.message;
+        return { handled: true, response: deps.error(message, 403) };
+    }
     const walled = walledCatalogWriteVerdict({
         type: OBJECT_EXTENSION_TYPE,
         tenancyPosture: await readEffectiveTenancyPosture(deps, context),
@@ -316,7 +322,15 @@ export async function handleObjectDefaultVisibilityRequest(
                 ),
             };
         }
-        const object = parts.length === 2 ? decodeURIComponent(parts[1]!) : undefined;
+        let object: string | undefined;
+        try {
+            object = parts.length === 2 ? decodeURIComponent(parts[1]!) : undefined;
+        } catch {
+            return {
+                handled: true,
+                response: deps.error('The object name in the path is not a valid URL-encoded segment.', 400, { code: 'VALIDATION_ERROR' }),
+            };
+        }
         const write = method === 'PUT' ? readWriteBody(body) : undefined;
 
         if (!context.environmentId) {

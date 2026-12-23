@@ -250,6 +250,17 @@ export interface BatchTransactionOperation {
    * `{ $ref: <earlier op index> }` placeholder (see {@link BatchRef}).
    */
   data?: Record<string, any>;
+  /**
+   * `update` / `delete` only: the version token of the record as the caller
+   * read it (its `updated_at`), the batch's form of `update(..., { ifMatch })`.
+   * On a server batch, a stale token refuses the WHOLE batch with
+   * `409 CONCURRENT_UPDATE` and nothing is written; under the client-side
+   * per-record emulation, updates and deletes before the refused one have
+   * already been written. The refusal names the operation
+   * (`details.failedOperation.index`) and the record's `currentVersion`. Omit
+   * for an unguarded write. The server refuses it on a `create`.
+   */
+  expectedVersion?: string;
 }
 
 /**
@@ -847,6 +858,24 @@ export interface DataSource<T = any> {
   listMetadataItems?(type: string): Promise<Array<{ name: string; label?: string; packageId?: string }>>;
 
   /**
+   * Who carries one capability: the permission sets that grant it, and the
+   * positions that grant one of those sets, as they are in force (the
+   * organization's adjustment of an app's set included). `position-ref` and
+   * `permission-ref` ask it to say, before a save, that the picked name gives
+   * administrator-level access.
+   *
+   * `packageId` is the holder of the set, as {@link listMetadataItems} serves it.
+   *
+   * Optional and informational: an adapter that cannot answer omits it, and a
+   * failure rejects. The widget then shows no notice; the pick and the save
+   * are unaffected either way.
+   */
+  listCapabilityCarriers?(capability: string): Promise<{
+    permissionSets: Array<{ name: string; packageId?: string }>;
+    positions: string[];
+  }>;
+
+  /**
    * Get a view definition for an object.
    * Used by view components to render server-defined UI configurations.
    * Optional — implementations may return null to fall back to static config.
@@ -1195,9 +1224,14 @@ export interface DataSource<T = any> {
    * `typeof dataSource.downloadImportTemplate === 'function'`.
    *
    * @param resource - Object/table name
+   * @param options.fields - The template's columns, in order, when the caller
+   *   already fills one of them and wants a file without it (a related list's
+   *   import fills the relationship field, objectstack#42538). The server takes
+   *   a named list as sent, so it carries only columns an import can write.
+   *   Left out, the server's own column rule decides.
    * @returns Promise resolving to the template file as a Blob.
    */
-  downloadImportTemplate?(resource: string): Promise<Blob>;
+  downloadImportTemplate?(resource: string, options?: { fields?: readonly string[] }): Promise<Blob>;
 
   /**
    * Initiate an **asynchronous** import job — the large-file counterpart to

@@ -193,6 +193,7 @@ describe('the going-live page names actions and lists by the labels their screen
     ['sys_user', 'ban_user'],
     ['sys_user', 'unban_user'],
     ['sys_user', 'resume_service_account'],
+    ['sys_user', 'set_service_account_owner'],
     ['sys_invitation', 'invite_user'],
     ['sys_invitation', 'resend_invitation'],
     ['sys_invitation', 'copy_invitation_link'],

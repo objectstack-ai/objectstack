@@ -667,7 +667,13 @@ describe('AppHeader — the bell panel renders what the inbox returns, under BOT
     { id: 'ibx_08', notification_id: 'ntf_08', topic: 'invoice.paid', title: 'Invoice INV-1004 paid', body_md: 'Payment cleared.', created_at: '2026-08-10T22:00:00Z' },
     { id: 'ibx_09', notification_id: 'ntf_09', topic: 'deal.won', title: 'Deal won: Globex renewal', body_md: 'Closed-won.', created_at: '2026-08-10T21:00:00Z' },
     { id: 'ibx_10', notification_id: 'ntf_10', topic: 'system.maintenance', title: 'Scheduled maintenance Sunday 02:00', body_md: 'Two hours of downtime.', created_at: '2026-08-10T20:00:00Z' },
-  ].map((r) => ({ ...r, user_id: 'u1', action_url: `/apps/showcase/sys_inbox_message/record/${r.id}` }));
+  ].map((r) => ({
+    ...r,
+    user_id: 'u1',
+    // The digest links nowhere, as the real one does: a row linked to its own
+    // record is a group of its own (objectstack#42810).
+    action_url: r.topic === 'project.digest' ? null : `/apps/showcase/sys_inbox_message/record/${r.id}`,
+  }));
 
   /** Read rows: 06 (one member of the digest group), 07, 08, 09, 10. */
   const READ_NOTIFICATION_IDS = ['ntf_06', 'ntf_07', 'ntf_08', 'ntf_09', 'ntf_10'];
@@ -686,7 +692,7 @@ describe('AppHeader — the bell panel renders what the inbox returns, under BOT
       state: readIds.includes(r.notification_id) ? 'read' : 'delivered',
     }));
 
-  /** Titles of the five UNREAD rows, deduped by the (topic, title) coalescing. */
+  /** Titles of the five UNREAD rows, deduped by the bell's coalescing. */
   const UNREAD_TITLES = [
     'Approval reminder: INV-1008',
     'Contract expiring: Zhang San',

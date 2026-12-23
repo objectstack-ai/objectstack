@@ -639,10 +639,13 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
   // is denied by lifecycle/permissions, hiding the "New" button; an authored
   // `actions: []` omits it on this list alone (#26182).
   const onNew = createWithheldByAuthor ? undefined : handlers?.onCreate;
+  // Import children linked to this parent, beside New (objectstack#42538). It
+  // creates records too, so the author's `actions: []` withholds it as well.
+  const onImport = createWithheldByAuthor ? undefined : handlers?.onImport;
   /**
    * May this list fold into its stack's empty line when it has no records
    * (#25895, `RelatedListEmptyFold.tsx`)? Only when that line can carry
-   * everything its row offers, which is New alone: an `add` picker, child
+   * everything its row offers, which is New and Import: an `add` picker, child
    * toolbar actions or an authoring notice keep the list's own row. A panel
    * of the related column folds with its `add` and its actions too: the
    * panel line's 展开 brings it back with them (objectstack#27524, Target 2).
@@ -668,6 +671,9 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
       hasNew={!!onNew}
       newDisabled={!!handlers?.createDisabled}
       onNew={onNew}
+      hasImport={!!onImport}
+      importDisabled={!!handlers?.importDisabled}
+      onImport={onImport}
       className={className}
       rootProps={{ ...designer, ...ariaProps }}
     >
@@ -761,6 +767,8 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
         // host owns both verdicts (it is the side that has the parent record
         // and the predicate evaluator); this renderer only wires them.
         newDisabled={handlers?.createDisabled}
+        onImport={onImport}
+        importDisabled={handlers?.importDisabled}
         // "View all": the child object's list page, scoped to this parent —
         // see `onViewAll` above for when it is offered.
         onViewAll={onViewAll}

@@ -30,9 +30,8 @@
  *     page, `mark all read`); announcing it re-raises something the user has
  *     already dealt with.
  *  3. **One cycle announces once.** Several rows landing in one poll collapse
- *     into a single announcement, and they collapse by the inbox's OWN
- *     `(topic, title)` rule (`groupNotifications`) rather than a second rule
- *     invented here — the bell already answers "how many distinct things is
+ *     into a single announcement, and they collapse by the inbox's OWN repeat
+ *     rule (`groupNotifications`) rather than a second rule invented here — the bell already answers "how many distinct things is
  *     this really?" that way, and two answers to that question would drift.
  *  4. **What the user caused themselves does not announce (objectui#8667).**
  *     Assigning yourself a task, or any flow that lists its initiator among the
@@ -180,8 +179,8 @@ export interface ArrivalDigest {
   /** How many rows arrived in this cycle. */
   count: number;
   /**
-   * The arrivals under the inbox's own `(topic, title)` collapse. One group is
-   * one real thing to say; several groups are several, and the announcement
+   * The arrivals under the inbox's own collapse (`groupNotifications`). One
+   * group is one real thing to say; several groups are several, and the announcement
    * summarizes rather than picking a winner.
    */
   groups: NotificationGroup[];

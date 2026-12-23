@@ -2,6 +2,7 @@
 
 // Core engine
 export { AutomationEngine, DEFAULT_MAX_EXECUTION_LOG_SIZE, MAX_PERSISTED_HISTORY_STEPS } from './engine.js';
+export { DEFAULT_MAX_RECORD_CHANGE_CHAIN_DEPTH } from './record-change-chain.js';
 export type {
     AutomationEngineOptions,
     RunSummaryLogLevel,

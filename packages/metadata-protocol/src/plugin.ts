@@ -31,22 +31,11 @@ import {
     SysMetadataAuditObject,
 } from '@objectstack/metadata-core';
 import {
-    ensureSysSettingIdentityIndex,
-    resolveSysSettingIndexSeam,
-} from './migrations/sys-setting-identity-index.js';
-import {
     backfillSeedTenancy,
     resolveSeedTenancySeam,
 } from './migrations/seed-tenancy-backfill.js';
-import {
-    ensureNotificationPreferenceIdentityIndex,
-    resolveNotificationPreferenceIndexSeam,
-} from './migrations/notification-preference-identity-index.js';
-import {
-    ensureActivationLedgerPackagelessIndex,
-    resolveActivationLedgerIndexSeam,
-} from './migrations/activation-ledger-packageless-index.js';
 import { createUserPermissionSetGuardAtSchemaSync } from './migrations/user-permission-set-packageless-index.js';
+import { createRuntimeIndexesAtSchemaSync } from './migrations/runtime-indexes-at-schema-sync.js';
 import { createConnectorConnectionGuardAtSchemaSync } from './migrations/connector-connection-packageless-index.js';
 import { createRecordedBySentinelPlan } from './migrations/recorded-by-sentinel.js';
 import { ObjectStackProtocolImplementation } from './protocol.js';
@@ -295,9 +284,16 @@ export function assembleMetadataProtocol(
             // table's first DDL, so its package-less half must too
             // (`createConnectorConnectionGuardAtSchemaSync`).
             const ensureConnectionGuard = createConnectorConnectionGuardAtSchemaSync(ql, ctx.logger);
+            // [#42938] And the three runtime-owned indexes on `sys_setting`,
+            // `sys_notification_preference` and `sys_metadata_activation`,
+            // outside the gate for the same reason: the gate is off on every
+            // one-shot CLI boot, so `os migrate apply` created the tables
+            // without them (`createRuntimeIndexesAtSchemaSync`).
+            const ensureRuntimeIndexes = createRuntimeIndexesAtSchemaSync(ql, ctx.logger);
             (ctx as any)?.hook?.('objectql:schema-synced', async () => {
                 await ensureGrantGuard();
                 await ensureConnectionGuard();
+                await ensureRuntimeIndexes();
             });
 
             // The `kernel:ready` platform-table repairs this assembly arms: #8629
@@ -344,31 +340,19 @@ export function assembleMetadataProtocol(
             // per the 2026-08-14 ruling leaves the previous index in place and
             // hands the operator the list — never a keep-one rule.
             //
-            // Separate try/catch per migration, deliberately: they protect
-            // different tables and one that could not be armed must not skip the
-            // other.
+            // Each is guarded on its own, deliberately: they protect different
+            // tables and one that could not be armed must not skip the other.
             if (shouldRunPlatformMigrations(environmentId, options.runPlatformMigrations)) {
                 (ctx as any)?.hook?.('kernel:ready', async () => {
-                    try {
-                        // [#17175] The SEAM, not the bare exec: the presence
-                        // probe compiles a catalog statement for the connected
-                        // dialect, and a dialect nobody resolved is a dialect
-                        // guessed. Without it the probe falls back to the
-                        // `WHERE 1 = 0` statement whose refusal this card is
-                        // about.
-                        const seam = resolveSysSettingIndexSeam(ql);
-                        await ensureSysSettingIdentityIndex(seam?.exec, ctx.logger, {
-                            client: seam?.client,
-                        });
-                    } catch (e: unknown) {
-                        ctx.logger.warn(
-                            '[metadata-protocol] sys_setting row-identity index migration skipped — the NULL-safe index that enforces the declared row identity on tenant and global rows (user_id NULL there) was not ensured this boot',
-                            { error: e instanceof Error ? e.message : String(e) },
-                        );
-                    }
-                    // #8686 rides the same seam and the same gate, with one
-                    // difference worth stating: its sibling above tightens an
-                    // INDEX, while this one moves stored ROWS. That is why it is
+                    // `sys_setting`, `sys_notification_preference` and
+                    // `sys_metadata_activation`: a repair beside the schema-sync
+                    // build above, for a boot whose schema sync ran no pass.
+                    // Never throws, and a refusal it already reported this boot
+                    // is not reported again.
+                    await ensureRuntimeIndexes();
+                    // #8686 rides the same gate, with one difference worth
+                    // stating: the repair above builds INDEXES, while this one
+                    // moves stored ROWS. That is why it is
                     // guarded on the install being single-tenant and on there
                     // being exactly one organization to adopt — where the owner is
                     // not derivable it reports and changes nothing, per the
@@ -384,41 +368,6 @@ export function assembleMetadataProtocol(
                     } catch (e: unknown) {
                         ctx.logger.warn(
                             '[metadata-protocol] seed/API tenancy backfill skipped — the repair that adopts untenanted seed rows into the install\'s one organization and merges their autonumber counter did not run this boot',
-                            { error: e instanceof Error ? e.message : String(e) },
-                        );
-                    }
-                    // `sys_notification_preference`'s one-global-default-per-key
-                    // index: the fourth runtime-managed tightening (ADR-0120 D4),
-                    // the `sys_setting` paradigm above applied to a
-                    // `user_id` whose EMPTY reference is the admin-global default
-                    // (ADR-0118 D1). Same seam, same gate, own try/catch: the table
-                    // belongs to `service-messaging`, so it may be absent here,
-                    // which the migration answers as a silent no-op.
-                    try {
-                        const seam = resolveNotificationPreferenceIndexSeam(ql);
-                        await ensureNotificationPreferenceIdentityIndex(seam?.exec, ctx.logger, {
-                            client: seam?.client,
-                        });
-                    } catch (e: unknown) {
-                        ctx.logger.warn(
-                            '[metadata-protocol] notification preference index migration skipped — the NULL-safe index that allows one admin-global default (an empty User) per topic and channel in an organization was not ensured this boot',
-                            { error: e instanceof Error ? e.message : String(e) },
-                        );
-                    }
-                    // `sys_metadata_activation`'s one row per (metadata_type, name)
-                    // among the rows that name no package (ADR-0150 D4): the
-                    // declared key gained the NULL-distinct `package_id`, so the
-                    // environment's own items need an index of their own. Unlike
-                    // its siblings it ADDS an index and replaces none. Same seam,
-                    // same gate, own try/catch.
-                    try {
-                        const seam = resolveActivationLedgerIndexSeam(ql);
-                        await ensureActivationLedgerPackagelessIndex(seam?.exec, ctx.logger, {
-                            client: seam?.client,
-                        });
-                    } catch (e: unknown) {
-                        ctx.logger.warn(
-                            '[metadata-protocol] activation ledger index migration skipped — the index that keeps one row per (metadata_type, name) among rows naming no package was not ensured this boot',
                             { error: e instanceof Error ? e.message : String(e) },
                         );
                     }

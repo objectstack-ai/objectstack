@@ -52,6 +52,7 @@ import { errorCodeIs } from '@object-ui/types';
 import { authoredBuffer, extractDraftBody, type AuthoredLayers, type MetadataClient } from '@object-ui/data-objectstack';
 import { apiBase } from '../../../utils/apiBase.js';
 import { publishDetailSave } from '../../metadata-admin/detailSaveAtOnce.js';
+import { withHeldSaveAdvisories } from '../../../providers/saveAdvisoryToast.js';
 import {
   draftReceiptVersion,
   isDraftReadUnresolved,
@@ -166,6 +167,11 @@ interface LiveWriteTarget {
 
 /** {@link writePositionLive} for an item of any type: the draft, then its own pinned publish. */
 async function writeItemLive(client: WriteClient, type: string, target: LiveWriteTarget): Promise<PositionWriteOutcome> {
+  // objectstack#42683: the draft's advisories wait for the publish's answer.
+  return withHeldSaveAdvisories({ type, name: target.name }, () => writeItemLiveNow(client, type, target), landedLive);
+}
+
+async function writeItemLiveNow(client: WriteClient, type: string, target: LiveWriteTarget): Promise<PositionWriteOutcome> {
   const { name, body, create = false } = target;
   const packageId = target.packageId ?? undefined;
   let draftVersion: string | undefined;
@@ -513,3 +519,8 @@ export async function restoreAppDefault(
 }
 
 export type { PositionExtensionBody };
+
+/** Whether a live write landed: only then may the draft's held advisories be told (objectstack#42683). */
+function landedLive(outcome: { kind: string }): boolean {
+  return outcome.kind === 'published';
+}

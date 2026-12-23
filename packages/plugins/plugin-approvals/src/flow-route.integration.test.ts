@@ -45,8 +45,8 @@
  * both sides on purpose: the trunk is served unchanged.
  */
 
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
-import { ObjectKernel } from '@objectstack/core';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest';
+import { createMemoryI18n, ObjectKernel } from '@objectstack/core';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationEngine, AutomationServicePlugin, InMemorySuspendedRunStore, installBuiltinNodes } from '@objectstack/service-automation';
@@ -1742,5 +1742,138 @@ describe('[#38837] a run in flight across a relabel names its steps by the label
     expect(last.flow_route.outcome, 'the run provably ran the armed body').toEqual({ status: 'approved', ended: true });
     expect(named(last.flow_route.steps)).toEqual(named(pending.flow_route.steps));
     expect(named(last.flow_steps)).toEqual(named(pending.flow_route.steps));
+  });
+
+  /**
+   * The steps ahead: no request of the run has reached them, so nothing is
+   * stored for them, and the waiting run's own body is the only thing that
+   * names them (`stepLineBody`). The override below also changes the graph:
+   * it drops the general manager and puts a gateway to an executive after the
+   * director, so a route drawn from it is wrong in its steps and its end, not
+   * only in its names.
+   *
+   * Direction, predicted before the fix: the pins marked RED fail on the read
+   * that drew the steps ahead from the armed body; the fallback, list and
+   * finished cases are green on both sides.
+   */
+  const reshaped = (name: string) => ({
+    ...LINEAR, name,
+    nodes: [
+      ...relabelled(name).nodes.filter((n) => n.id !== 'gm_signoff'),
+      { id: 'exec_gate', type: 'decision', label: 'Above 500000?' },
+      step('executive_signoff', 'Executive', 'u_exec'),
+    ],
+    edges: [
+      ...LINEAR.edges.filter((e) => !['e4', 'e6', 'e7'].includes(e.id)),
+      { id: 'n1', source: 'director_review', target: 'exec_gate', label: 'approve' },
+      { id: 'n2', source: 'exec_gate', target: 'executive_signoff', label: 'true', condition: 'record.amount > 500000' },
+      { id: 'n3', source: 'exec_gate', target: 'ok', label: 'false', isDefault: true },
+      { id: 'n4', source: 'executive_signoff', target: 'ok', label: 'approve' },
+      { id: 'n5', source: 'executive_signoff', target: 'no', label: 'reject' },
+    ],
+  });
+  const OWN_STEPS = [['manager_review', 'Manager'], ['director_review', 'Director'], ['gm_signoff', 'General Manager']];
+
+  it('[#40337] RED before: every step of a waiting run, reached or ahead, and the end of its route come from its own body', async () => {
+    const name = 'reshape_in_flight_ahead';
+    automation.registerFlow(name, base(name) as any);
+    const manager = await submit(name);
+    automation.registerFlow(name, reshaped(name) as any);
+
+    // At the first step, both later steps are ahead.
+    const first = await get(manager);
+    expect(named(first.flow_route.steps)).toEqual(OWN_STEPS);
+    expect(first.flow_route.steps.map((s: any) => s.state)).toEqual(['current', 'upcoming', 'upcoming']);
+    expect(first.flow_route.ahead).toBe('end');
+    expect(first.flow_steps).toEqual(first.flow_route.steps);
+
+    const director = await approve(manager, 'u_mgr');
+    const second = await get(director);
+    expect(named(second.flow_route.steps)).toEqual(OWN_STEPS);
+    expect(second.flow_route.steps.map((s: any) => s.state)).toEqual(['done', 'current', 'upcoming']);
+    expect(second.flow_route.ahead).toBe('end');
+    expect(second.flow_steps).toEqual(second.flow_route.steps);
+
+    // The passed request of the same waiting run: its steps are the run's too.
+    const passed = await get(manager);
+    expect(named(passed.flow_steps)).toEqual(OWN_STEPS);
+    expect(passed.flow_route.outcome).toEqual({ step: { id: 'director_review', label: 'Director' }, status: 'pending', ended: false });
+
+    // The route it was served is the one it takes.
+    const gm = await approve(director, 'u_dir');
+    expect([gm.flow_node_id, gm.current_step_label]).toEqual(['gm_signoff', 'General Manager']);
+  });
+
+  it('[#40337] a run started on the override is drawn from the override, beside one still waiting on the base', async () => {
+    const name = 'reshape_two_runs';
+    automation.registerFlow(name, base(name) as any);
+    const older = await submit(name);
+    automation.registerFlow(name, reshaped(name) as any);
+    const newer = await submit(name);
+
+    expect(named((await get(older)).flow_route.steps)).toEqual(OWN_STEPS);
+    const row = await get(newer);
+    expect(named(row.flow_route.steps)).toEqual([['manager_review', 'Manager (override)'], ['director_review', 'Director (override)']]);
+    expect(row.flow_route.ahead).toBe('undecided');
+  });
+
+  it('[#40337] a label in the reader\'s language pack still comes first, on a step ahead as on a reached one', async () => {
+    const name = 'reshape_reader_pack';
+    automation.registerFlow(name, base(name) as any);
+    const manager = await submit(name);
+    automation.registerFlow(name, reshaped(name) as any);
+
+    const i18n = createMemoryI18n();
+    i18n.loadTranslations('zh-CN', { flows: { [name]: { approvals: { manager_review: { label: '经理' }, gm_signoff: { label: '总经理' } } } } } as any);
+    const localized = new ApprovalService({ engine: engine as any, logger: silent, i18nServiceSource: () => i18n as any });
+    localized.attachAutomation(automation as any);
+    const row: any = await localized.getRequest(manager.id, { ...asUser(SUBMITTER), locale: 'zh-CN' });
+    expect(named(row.flow_route.steps)).toEqual([['manager_review', '经理'], ['director_review', 'Director'], ['gm_signoff', '总经理']]);
+    expect(named(row.flow_steps)).toEqual(named(row.flow_route.steps));
+  });
+
+  it('[#40337] a run whose own body cannot be read is drawn from the armed body, and the read never fails', async () => {
+    const name = 'reshape_unreadable';
+    automation.registerFlow(name, base(name) as any);
+    const manager = await submit(name);
+    automation.registerFlow(name, reshaped(name) as any);
+
+    const spy = vi.spyOn(automation, 'suspendedRunFlow').mockRejectedValue(new Error('store down'));
+    try {
+      const row = await get(manager);
+      expect(spy).toHaveBeenCalledWith(manager.flow_run_id);
+      expect(row.step_label).toBe('Manager');
+      expect(named(row.flow_route.steps)).toEqual([['manager_review', 'Manager'], ['director_review', 'Director (override)']]);
+      expect(row.flow_route.ahead).toBe('undecided');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('[#40337] a list read asks the engine for no waiting run body', async () => {
+    const name = 'reshape_list';
+    automation.registerFlow(name, base(name) as any);
+    await submit(name);
+    const spy = vi.spyOn(automation, 'suspendedRunFlow');
+    try {
+      const rows = await svc.listRequests({ status: 'pending' } as any, asUser(SUBMITTER));
+      expect(rows.length, 'the list served the pending requests').toBeGreaterThan(0);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('[#40337] a finished run of the older body is never "ended", though its override starts no child run', async () => {
+    const name = 'reshape_finished';
+    automation.registerFlow(name, base(name) as any);
+    const manager = await submit(name);
+    automation.registerFlow(name, reshaped(name) as any);
+    const director = await approve(manager, 'u_mgr');
+    const gm = await approve(director, 'u_dir');
+    expect(await approve(gm, 'u_gm')).toBeUndefined();
+    expect((await get(gm)).flow_route).toEqual({
+      steps: OWN_STEPS.map(([id, label]) => ({ id, label, state: 'done' })), ahead: 'decided',
+    });
   });
 });

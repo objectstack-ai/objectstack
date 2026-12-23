@@ -30,6 +30,7 @@ import { PackageServicePlugin, type PackageService } from './index.js';
 import {
   defaultDriverTextCollation,
   ensurePackageTable,
+  explainPackageTableRefusal,
   mysqlPackageCreateTable,
   PACKAGE_ROW_CREATED_AT_SQL,
   PACKAGE_TABLE_STATEMENTS,
@@ -58,6 +59,13 @@ function recordingEngine(opts: {
   return { engine, seen };
 }
 
+/** The "is the table there?" read `ensurePackageTable` sends first (#42845). */
+const isTableProbe = (sql: string) => /information_schema\.tables|sqlite_master/.test(sql);
+/** What was sent after that read. */
+const afterTableProbe = (seen: string[]) => {
+  expect(isTableProbe(seen[0] ?? '')).toBe(true);
+  return seen.slice(1);
+};
 const isProbe = (sql: string) => sql === PACKAGE_TABLE_STATEMENTS.mysql.latestIndexProbe;
 const isMysqlIndexDdl = (sql: string) => sql === PACKAGE_TABLE_STATEMENTS.mysql.createLatestIndex;
 
@@ -95,7 +103,7 @@ describe('[#21243] ensurePackageTable on a MySQL driver', () => {
   it('absent index → CREATE TABLE, probe, CREATE INDEX', async () => {
     const { engine, seen } = recordingEngine({ dialectName: 'mysql', answer: (sql) => (isProbe(sql) ? [[], []] : [[], []]) });
     await ensurePackageTable(engine);
-    expect(seen).toEqual([
+    expect(afterTableProbe(seen)).toEqual([
       PACKAGE_TABLE_STATEMENTS.mysql.createTable,
       PACKAGE_TABLE_STATEMENTS.mysql.latestIndexProbe,
       PACKAGE_TABLE_STATEMENTS.mysql.createLatestIndex,
@@ -139,13 +147,104 @@ describe('[#21243] ensurePackageTable on a MySQL driver', () => {
     await expect(ensurePackageTable(engine)).rejects.toBe(refusal);
   });
 
-  it('the standard set issues no catalog probe: its index DDL carries IF NOT EXISTS itself', async () => {
-    const { engine, seen } = recordingEngine({ dialectName: 'postgres' });
+  it('on SQLite the index DDL carries IF NOT EXISTS itself: no index probe', async () => {
+    const { engine, seen } = recordingEngine({ dialectName: 'sqlite' });
+    await ensurePackageTable(engine);
+    expect(afterTableProbe(seen)).toEqual([
+      PACKAGE_TABLE_STATEMENTS.standard.createTable,
+      PACKAGE_TABLE_STATEMENTS.standard.createLatestIndex,
+    ]);
+  });
+
+  it('a driver that names no dialect is sent the standard statements and no probe', async () => {
+    const { engine, seen } = recordingEngine({ dialectName: 'unknown' });
     await ensurePackageTable(engine);
     expect(seen).toEqual([
       PACKAGE_TABLE_STATEMENTS.standard.createTable,
       PACKAGE_TABLE_STATEMENTS.standard.createLatestIndex,
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 2b. [#42845] What is there gets no DDL; a missing right is named
+// ---------------------------------------------------------------------------
+
+describe('[#42845] a role without DDL rights', () => {
+  /** PostgreSQL to such a role: every DDL statement is refused, the catalog reads answer. */
+  const restricted = (has: { table: boolean; index: boolean; rights?: Record<string, unknown> }) => {
+    const refusal = Object.assign(new Error('The database refused to run a raw statement.'), { code: 'DATABASE_ERROR', status: 500 });
+    const double = recordingEngine({
+      dialectName: 'postgres',
+      answer: (sql) => {
+        if (/^\s*CREATE /.test(sql)) throw refusal;
+        if (isTableProbe(sql)) return { rows: has.table ? [{ present: 1 }] : [] };
+        if (sql.includes('has_schema_privilege')) return { rows: [{ role_name: 'app_rt', schema_name: 'public', ...has.rights }] };
+        if (sql.includes('idx_packages_latest')) return { rows: has.index ? [{ present: 1 }] : [] };
+        return { rows: [] };
+      },
+    });
+    return { ...double, refusal };
+  };
+
+  it('starts over a table and an index that are there, and sends no DDL', async () => {
+    const { engine, seen } = restricted({ table: true, index: true });
+    const { ctx, logs, registered } = pluginContext(engine);
+    await new PackageServicePlugin().start(ctx);
+    expect(seen.filter((sql) => /^\s*CREATE /.test(sql))).toEqual([]);
+    expect(logs.filter((l) => l.level === 'error')).toEqual([]);
+    expect(registered()).toBeDefined();
+  });
+
+  it.each(['sqlite', 'mysql'])('%s: a table that is there is not created again', async (dialectName) => {
+    const { engine, seen } = recordingEngine({ dialectName, answer: () => [{ present: 1 }] });
+    await ensurePackageTable(engine);
+    expect(seen.some((sql) => /CREATE TABLE/.test(sql))).toBe(false);
+  });
+
+  it('table missing, no CREATE on the schema: start() fails naming the role, the privilege and the switch', async () => {
+    const { engine, refusal } = restricted({
+      table: false, index: false, rights: { table_exists: false, may_create: false, may_read: null, owns_table: null },
+    });
+    const { ctx } = pluginContext(engine);
+    const thrown = await new PackageServicePlugin().start(ctx).then(() => undefined, (e: unknown) => e as Error & { cause?: unknown });
+    expect(thrown?.message).toContain('"app_rt" may not create it: it has no CREATE privilege on schema "public"');
+    expect(thrown?.message).toContain('os migrate apply');
+    expect(thrown?.message).toContain('OS_SKIP_SCHEMA_SYNC=1');
+    expect(thrown?.cause).toBe(refusal);
+  });
+
+  it('index missing, table owned by another role: names the ownership', async () => {
+    const { engine } = restricted({
+      table: true, index: false, rights: { table_exists: true, may_create: false, may_read: true, owns_table: false },
+    });
+    expect(await explainPackageTableRefusal(engine)).toMatch(/idx_packages_latest.*only the table's owner may/);
+  });
+
+  it('table there but no right to read it: names the table privileges, not CREATE', async () => {
+    const { engine } = restricted({
+      table: false, index: false, rights: { table_exists: true, may_create: false, may_read: false, owns_table: false },
+    });
+    const explained = await explainPackageTableRefusal(engine);
+    expect(explained).toContain('SELECT, INSERT, UPDATE and DELETE');
+    expect(explained).not.toContain('CREATE privilege');
+  });
+
+  it.each([
+    ['the role has the rights', { table_exists: false, may_create: true, may_read: null, owns_table: null }],
+    ['the role owns the table', { table_exists: true, may_create: true, may_read: true, owns_table: true }],
+  ])('%s: the refusal speaks for itself', async (_name, rights) => {
+    const { engine, refusal } = restricted({ table: false, index: false, rights });
+    const { ctx } = pluginContext(engine);
+    await expect(new PackageServicePlugin().start(ctx)).rejects.toBe(refusal);
+  });
+
+  it('another dialect is not asked, and a refused read explains nothing', async () => {
+    const mysql = recordingEngine({ dialectName: 'mysql' });
+    expect(await explainPackageTableRefusal(mysql.engine)).toBeUndefined();
+    expect(mysql.seen).toEqual([]);
+    const broken = recordingEngine({ dialectName: 'postgres', answer: () => { throw new Error('gone'); } });
+    expect(await explainPackageTableRefusal(broken.engine)).toBeUndefined();
   });
 });
 
@@ -416,25 +515,26 @@ describe('[#41874] a new sys_packages on MySQL takes the collation the SQL drive
     const { engine, seen, asked } = collatingEngine(async () => exact);
     await ensurePackageTable(engine);
     expect(asked()).toBe(1);
-    expect(seen[0]).toBe(mysqlPackageCreateTable(exact));
-    expect(seen[0]).toContain(`id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE ${exact} NOT NULL`);
-    expect(seen[0]).toContain(`version VARCHAR(255) CHARACTER SET utf8mb4 COLLATE ${exact} NOT NULL`);
-    expect(seen[0]).toMatch(new RegExp(`\\) DEFAULT CHARACTER SET utf8mb4 COLLATE ${exact}\\s*$`));
-    expect(seen[0]).not.toContain('utf8mb4_bin ');
+    const sent = afterTableProbe(seen);
+    expect(sent[0]).toBe(mysqlPackageCreateTable(exact));
+    expect(sent[0]).toContain(`id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE ${exact} NOT NULL`);
+    expect(sent[0]).toContain(`version VARCHAR(255) CHARACTER SET utf8mb4 COLLATE ${exact} NOT NULL`);
+    expect(sent[0]).toMatch(new RegExp(`\\) DEFAULT CHARACTER SET utf8mb4 COLLATE ${exact}\\s*$`));
+    expect(sent[0]).not.toContain('utf8mb4_bin ');
     // The rest of the sequence is unchanged.
-    expect(seen.slice(1)).toEqual([PACKAGE_TABLE_STATEMENTS.mysql.latestIndexProbe, PACKAGE_TABLE_STATEMENTS.mysql.createLatestIndex]);
+    expect(sent.slice(1)).toEqual([PACKAGE_TABLE_STATEMENTS.mysql.latestIndexProbe, PACKAGE_TABLE_STATEMENTS.mysql.createLatestIndex]);
   });
 
   it('CONTROL: a driver that names none (null) gets the shipped statement byte for byte', async () => {
     const { engine, seen } = collatingEngine(async () => null);
     await ensurePackageTable(engine);
-    expect(seen[0]).toBe(PACKAGE_TABLE_STATEMENTS.mysql.createTable);
+    expect(afterTableProbe(seen)[0]).toBe(PACKAGE_TABLE_STATEMENTS.mysql.createTable);
   });
 
   it('CONTROL: a driver without the member gets the shipped statement', async () => {
     const { engine, seen } = recordingEngine({ dialectName: 'mysql', answer: () => [[], []] });
     await ensurePackageTable(engine);
-    expect(seen[0]).toBe(PACKAGE_TABLE_STATEMENTS.mysql.createTable);
+    expect(afterTableProbe(seen)[0]).toBe(PACKAGE_TABLE_STATEMENTS.mysql.createTable);
   });
 
   it('the standard set never asks: SQLite and PostgreSQL keep their statement', async () => {
@@ -443,14 +543,14 @@ describe('[#41874] a new sys_packages on MySQL takes the collation the SQL drive
     engine.getDriverByName('default').textCollationForNewTables = async () => { asked += 1; return 'utf8mb4_0900_bin'; };
     await ensurePackageTable(engine);
     expect(asked).toBe(0);
-    expect(seen[0]).toBe(PACKAGE_TABLE_STATEMENTS.standard.createTable);
+    expect(afterTableProbe(seen)[0]).toBe(PACKAGE_TABLE_STATEMENTS.standard.createTable);
   });
 
   it('a refused read stops the creation before any DDL, whole', async () => {
     const refusal = Object.assign(new Error('refused'), { code: 'DATABASE_ERROR', status: 500 });
     const { engine, seen } = collatingEngine(async () => { throw refusal; });
     await expect(ensurePackageTable(engine)).rejects.toBe(refusal);
-    expect(seen).toEqual([]);
+    expect(afterTableProbe(seen)).toEqual([]);
   });
 
   it('a registry that throws names no collation', async () => {

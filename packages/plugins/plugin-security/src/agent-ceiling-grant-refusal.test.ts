@@ -43,6 +43,7 @@ import {
   registerAgentCeilingGrantRefusal,
   registerPositionAgentCeilingGate,
 } from './agent-ceiling-grant-refusal.js';
+import { GRANT_TERMS } from './__tests__/grant-terms.testkit.js';
 
 // ---------------------------------------------------------------------------
 // Fixture
@@ -203,7 +204,7 @@ describe('sys_user_permission_set: an agent ceiling set is not a person\'s permi
     async (setName) => {
       const h = await boot();
       const err = await refusalOf(() => h.engine.insert(
-        'sys_user_permission_set', { user_id: 'u_person', permission_set: setName }, { context: PLATFORM_ADMIN } as any,
+        'sys_user_permission_set', { user_id: 'u_person', permission_set: setName, ...GRANT_TERMS }, { context: PLATFORM_ADMIN } as any,
       ));
       expectAgentCeilingRefusal(err, setName);
       expect(await grantsWhere(h, { user_id: 'u_person' })).toHaveLength(0);
@@ -213,7 +214,7 @@ describe('sys_user_permission_set: an agent ceiling set is not a person\'s permi
   it('positive control: the same administrator grants a person permission set, and the row is stored', async () => {
     const h = await boot();
     const created = await h.engine.insert(
-      'sys_user_permission_set', { user_id: 'u_person', permission_set: PERSON_SET }, { context: PLATFORM_ADMIN } as any,
+      'sys_user_permission_set', { user_id: 'u_person', permission_set: PERSON_SET, ...GRANT_TERMS }, { context: PLATFORM_ADMIN } as any,
     );
     expect(created).toMatchObject({ user_id: 'u_person', permission_set: PERSON_SET });
     const [row] = await grantsWhere(h, { user_id: 'u_person' });
@@ -223,8 +224,8 @@ describe('sys_user_permission_set: an agent ceiling set is not a person\'s permi
   it('a batch insert with one agent ceiling row among person grants is refused whole, and nothing is stored', async () => {
     const h = await boot();
     const err = await refusalOf(() => h.engine.insert('sys_user_permission_set', [
-      { user_id: 'u_person', permission_set: PERSON_SET },
-      { user_id: 'u_person_2', permission_set: MCP_AGENT_PERMISSION_SET_READ },
+      { user_id: 'u_person', permission_set: PERSON_SET, ...GRANT_TERMS },
+      { user_id: 'u_person_2', permission_set: MCP_AGENT_PERMISSION_SET_READ, ...GRANT_TERMS },
     ], { context: PLATFORM_ADMIN } as any));
     expectAgentCeilingRefusal(err, MCP_AGENT_PERMISSION_SET_READ);
     expect(await grantsWhere(h, { user_id: 'u_person' })).toHaveLength(0);
@@ -234,7 +235,7 @@ describe('sys_user_permission_set: an agent ceiling set is not a person\'s permi
   it('an update by id that renames a grant to an agent ceiling set is refused, and the stored row is untouched', async () => {
     const h = await boot();
     await h.engine.insert(
-      'sys_user_permission_set', { id: 'g1', user_id: 'u_person', permission_set: PERSON_SET }, { context: PLATFORM_ADMIN } as any,
+      'sys_user_permission_set', { id: 'g1', user_id: 'u_person', permission_set: PERSON_SET, ...GRANT_TERMS }, { context: PLATFORM_ADMIN } as any,
     );
     const err = await refusalOf(() => h.engine.update(
       'sys_user_permission_set', { id: 'g1', permission_set: MCP_AGENT_PERMISSION_SET_READ }, { context: PLATFORM_ADMIN } as any,
@@ -247,8 +248,8 @@ describe('sys_user_permission_set: an agent ceiling set is not a person\'s permi
   it('a predicate (multi) update that renames grants to an agent ceiling set is refused, and no matched row changes', async () => {
     const h = await boot();
     await h.engine.insert('sys_user_permission_set', [
-      { id: 'gm1', user_id: 'u_person', permission_set: PERSON_SET, reason: 'batch' },
-      { id: 'gm2', user_id: 'u_person_2', permission_set: PERSON_SET, reason: 'batch' },
+      { id: 'gm1', user_id: 'u_person', permission_set: PERSON_SET, ...GRANT_TERMS, reason: 'batch' },
+      { id: 'gm2', user_id: 'u_person_2', permission_set: PERSON_SET, ...GRANT_TERMS, reason: 'batch' },
     ], { context: PLATFORM_ADMIN } as any);
     const err = await refusalOf(() => h.engine.update(
       'sys_user_permission_set', { permission_set: MCP_AGENT_PERMISSION_SET_READ },
@@ -291,7 +292,7 @@ describe('sys_user_permission_set: an agent ceiling set is not a person\'s permi
   it('positive control: a stored agent ceiling assignment can be renamed to a person set, and can be deleted', async () => {
     const h = await boot();
     await h.engine.insert('sys_user_permission_set', [
-      { id: 'renamed', user_id: 'u_person', permission_set: MCP_AGENT_PERMISSION_SET_READ, organization_id: ORG },
+      { id: 'renamed', user_id: 'u_person', permission_set: MCP_AGENT_PERMISSION_SET_READ, organization_id: ORG, ...GRANT_TERMS },
       { id: 'removed', user_id: 'u_person_2', permission_set: MCP_AGENT_PERMISSION_SET_READ, organization_id: ORG },
     ], { context: SYS_ORG } as any);
     await h.engine.update(
@@ -345,7 +346,7 @@ describe('a seed never gives a person an agent ceiling set', () => {
   it.each([...MCP_AGENT_PERMISSION_SETS])('a seed grant of %s is refused, and nothing is stored', async (setName) => {
     const h = await boot();
     const err = await refusalOf(() => h.engine.insert(
-      'sys_user_permission_set', { user_id: 'u_person', permission_set: setName, organization_id: ORG },
+      'sys_user_permission_set', { user_id: 'u_person', permission_set: setName, organization_id: ORG, ...GRANT_TERMS },
       { context: SEED_ORG } as any,
     ));
     expectAgentCeilingRefusal(err, setName);
@@ -355,7 +356,7 @@ describe('a seed never gives a person an agent ceiling set', () => {
   it('positive control: a seed grant of a person set is stored', async () => {
     const h = await boot();
     await h.engine.insert(
-      'sys_user_permission_set', { user_id: 'u_person', permission_set: PERSON_SET, organization_id: ORG },
+      'sys_user_permission_set', { user_id: 'u_person', permission_set: PERSON_SET, organization_id: ORG, ...GRANT_TERMS },
       { context: SEED_ORG } as any,
     );
     expect((await grantsWhere(h, { user_id: 'u_person' }))[0]?.permission_set).toBe(PERSON_SET);

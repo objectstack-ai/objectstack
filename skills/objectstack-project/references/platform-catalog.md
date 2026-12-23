@@ -58,6 +58,7 @@ a seed) without declaring it.
 |:--|:--|:--|:--|
 | `sys_exchange_rate` | every boot | an exchange-rate table | `currencyConfig.homeAmount` converts at write; Setup edits rates; data API |
 | `sys_unit` | every boot | a unit table or picklist | `unitConfig` on a `number` field (`unitMode: 'fixed'` with `unit`, `'record'` with `unitField`) or a `text` field (`'code'`); a stored code is standard (UN/ECE Rec 20: `KGM`, `H87`) or a row added here in Setup; data API, no delete |
+| `sys_standard_unit_setting` | every boot | a decimal-places setting per unit | Setup sets a standard code's display `decimal_places`, one row per code an organization sets; delete the row to clear it; data API |
 | `sys_work_calendar` | every boot | a business-hours calendar | kept per organization in Setup; an approval's `escalation.clock: 'working_time'` and `addWorkingDays()`, `workingDaysBetween()`, `addWorkingHours()` read it; data API |
 | `sys_work_calendar_exception` | every boot | a holiday table | a calendar's holidays and make-up workdays; data API |
 | `sys_import_job` | every boot | a bulk-import job table | `POST /api/v1/data/OBJECT/import/jobs`; data API read |
@@ -135,6 +136,7 @@ whether or not the stack lists it. Declare what the app uses
 | `webhooks` | outbound webhooks | open | on `requires` |
 | `record-context` | get_record_context over MCP | open | on `requires` |
 | `knowledge` | knowledge search and its vector store | open | on `requires`, or a shipped `knowledgeSources` item |
+| `print` | record print to PDF | open | every boot |
 | `hierarchy-security` | hierarchy-relative permission scopes | enterprise | on `requires` |
 | `ai-seat` | the AI-seat tier | cloud | on `requires` |
 | `governance` | the governance tier | cloud | on `requires` |
@@ -158,4 +160,4 @@ meanwhile, marked `// PLATFORM-CANDIDATE:` with the link.
 
 | Concept | State | Contract |
 |:--|:--|:--|
-| Unit display, totals and conversion | **not available** (contract accepted; a quantity shows and sums as a bare number) | https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0158-units-of-measure-standard-unit-table-org-units-quantity-unit-declaration-base-quantity.md |
+| Unit totals and conversion | **not available** (contract accepted; a quantity sums as a bare number) | https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0158-units-of-measure-standard-unit-table-org-units-quantity-unit-declaration-base-quantity.md |

@@ -33,6 +33,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { resolveThrownHttpError } from '@objectstack/types';
 import { markFlowWriteReferenceCheck, vouchForReference, VOUCHED_REFERENCES } from '@objectstack/core';
 import { ObjectQL } from './engine.js';
+import { DatasourceUnavailableError } from './driver-connect-errors.js';
 import { ValidationError } from './validation/record-validator.js';
 
 const TARGET = 'urt_duty';
@@ -417,6 +418,62 @@ describe('[#29029] which failures of the reference check fail open, and which fa
     const err = await refusalOf(() => engine.insert(ITEM, { title: 'new', duty: 't_mine' }, { context: ALICE } as any));
     expect(envelopeOf(err)).toEqual(notFound('duty'));
     expect([...storeFor(ITEM).values()]).toEqual([]);
+  });
+
+  // [#42785] A driver reports a statement the database refused as a DECLARED
+  // server fault. That read learned nothing about the record, so the write is
+  // refused with the fault, not with "no such record".
+  const databaseFault = () => Object.assign(new Error('The database refused to run this query'), { code: 'DATABASE_ERROR', status: 500 });
+  const failingReads = (whose: 'the caller' | 'the elevated probe', fault: () => Error = databaseFault) => {
+    const rig = makeEngine();
+    rig.engine.registerMiddleware(async (ctx: any, next: () => Promise<void>) => {
+      const elevated = ctx.context?.isSystem === true;
+      if ([TARGET, USER].includes(ctx.object) && ['find', 'findOne'].includes(ctx.operation)
+        && elevated === (whose === 'the elevated probe')) throw fault();
+      await next();
+    });
+    return rig;
+  };
+
+  it.each([
+    ['duty', 't_mine'], ['duties', ['t_mine', 't_mine_2']], ['assignee', 't_mine'], ['watchers', ['t_mine']],
+  ] as const)('%s: a read door the database fails answers that fault, and nothing is written', async (field, value) => {
+    const { engine, storeFor } = failingReads('the caller');
+    const err = await refusalOf(() => engine.insert(ITEM, { title: 'new', [field]: value }, { context: ALICE } as any));
+    expect(envelopeOf(err)).toEqual({ status: 500, code: 'DATABASE_ERROR', fields: [] });
+    expect([...storeFor(ITEM).values()]).toEqual([]);
+  });
+
+  it.each(['duty', 'assignee'] as const)('%s: a target whose datasource cannot answer is refused with that, not as a missing record', async (field) => {
+    const { engine, storeFor } = failingReads('the caller', () => new DatasourceUnavailableError('erp', TARGET, 'remote'));
+    const err = await refusalOf(() => engine.insert(ITEM, { title: 'new', [field]: 't_mine' }, { context: ALICE } as any));
+    expect((err as { code?: string }).code).toBe('ERR_DATASOURCE_UNAVAILABLE');
+    expect([...storeFor(ITEM).values()]).toEqual([]);
+  });
+
+  it('the fault says nothing about the record: a readable, an unreadable and an absent target answer alike', async () => {
+    const { engine } = failingReads('the caller');
+    for (const duty of ['t_mine', UNREADABLE, NOWHERE]) {
+      const err = await refusalOf(() => engine.insert(ITEM, { title: 'new', duty }, { context: ALICE } as any));
+      expect(envelopeOf(err), duty).toEqual({ status: 500, code: 'DATABASE_ERROR', fields: [] });
+    }
+  });
+
+  it.each(['duty', 'assignee'] as const)('%s: an update that only repeats the stored reference is not refused for a target it cannot read', async (field) => {
+    const { engine, storeFor } = failingReads('the caller');
+    storeFor(ITEM).set('k1', { id: 'k1', title: 'stored', [field]: 't_mine' });
+    await engine.update(ITEM, { title: 'renamed', [field]: 't_mine' }, { where: { id: 'k1' }, context: ALICE } as any);
+    expect(storeFor(ITEM).get('k1')?.title).toBe('renamed');
+    const err = await refusalOf(() => engine.update(ITEM, { [field]: 't_mine_2' }, { where: { id: 'k1' }, context: ALICE } as any));
+    expect(envelopeOf(err)).toEqual({ status: 500, code: 'DATABASE_ERROR', fields: [] });
+  });
+
+  it.each(['duty', 'assignee'] as const)('%s: control: an existence probe the database fails still fails OPEN, after the caller\'s own read returned the record', async (field) => {
+    const { engine, storeFor } = failingReads('the elevated probe');
+    await engine.insert(ITEM, { title: 'new', [field]: 't_mine' }, { context: ALICE } as any);
+    expect([...storeFor(ITEM).values()].map((r) => r[field])).toEqual(['t_mine']);
+    const err = await refusalOf(() => engine.insert(ITEM, { title: 'new', [field]: UNREADABLE }, { context: ALICE } as any));
+    expect(envelopeOf(err)).toEqual(notFound(field));
   });
 
   it('a reference to an object the registry does not hold fails OPEN: there is no read door to ask, as the existence probe already answered', async () => {

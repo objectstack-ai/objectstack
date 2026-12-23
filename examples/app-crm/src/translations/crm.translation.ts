@@ -400,7 +400,11 @@ export const CrmTranslationBundle = defineTranslationBundle({
           },
           total_amount: {
             label: '总金额',
-            description: '所有商机金额之和，涵盖所有阶段：在途、赢单与输单都计入，因此它既不是在途漏斗金额，也不是已确认收入。在途漏斗是限定在三个在途阶段的这一合计；赢单收入是限定在赢单阶段的这一合计。',
+            description: '所有商机金额之和，涵盖所有阶段：在途、赢单与输单都计入，因此它既不是在途漏斗金额，也不是已确认收入。在途漏斗金额是单独的指标「在途商机金额」；赢单收入是限定在赢单阶段的这一合计。',
+          },
+          open_pipeline: {
+            label: '在途商机金额',
+            description: '所有在途商机的金额之和，即仍处于初步接洽、需求确认或方案报价阶段的商机；赢单与输单不计入。未按赢单概率加权。',
           },
           avg_amount: {
             label: '平均成交额',

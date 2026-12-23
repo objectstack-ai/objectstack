@@ -1,10 +1,18 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AUDIT_SEAL_LOCK_NAME, AUDIT_SEAL_LOCK_WAIT_MS, AUDIT_SEAL_PG_LOCK_KEY, holdAuditSealLock, type AuditSealLockEngine } from './seal-lock.js';
+import { databaseSessionLockMysqlName } from '@objectstack/objectql';
+import {
+  AUDIT_SEAL_LOCK_NAME,
+  AUDIT_SEAL_LOCK_WAIT_MS,
+  AUDIT_SEAL_PG_LOCK_KEY,
+  holdAuditSealLock,
+  trySealPassLocks,
+  type AuditSealLockEngine,
+} from './seal-lock.js';
 import { AuditSealer } from './sealer.js';
 import { LocalCheckpointSigner } from './signer.js';
-import { bindingCrypto, lockableStore, memoryEngine, MemoryStore, recordingLogger, sessionLockDatabase } from './seal-store.testkit.js';
+import { bindingCrypto, lockableStore, memoryEngine, MemoryStore, recordingLogger, SESSION_LOCK_MYSQL_DATABASE, sessionLockDatabase } from './seal-store.testkit.js';
 
 /**
  * ADR-0154 D3 as amended (seat ruling 6885005594, E + B): what an
@@ -30,6 +38,9 @@ const engineOf = (objects: ReadonlyArray<{ name: string; lifecycle?: unknown }>,
 });
 
 const RUN = ['sys_audit_log', 'sys_activity'] as const;
+
+/** The lock's `GET_LOCK` name on the database a MySQL `sessionLockDatabase()` is on. */
+const MYSQL_LOCK_NAME = databaseSessionLockMysqlName(AUDIT_SEAL_LOCK_NAME, SESSION_LOCK_MYSQL_DATABASE);
 
 describe('the lock: one name, one key, one wait (D3 amended)', () => {
   it('is pinned, so every version that seals or rewrites a sealed object takes the SAME lock', () => {
@@ -105,10 +116,9 @@ describe('an --apply run holds it on the datasource that holds the audit rows (E
 });
 
 describe('two datasources on one database: the run locks it once and never waits on itself (review 6894679963 M1)', () => {
-  // Two datasources over ONE lock namespace: one Postgres database, or two schemas of one MySQL server, whose
-  // GET_LOCK names are server-wide. Each opens its own session; the lock is the namespace's, not the session's.
+  // Two datasources on ONE database. Each opens its own session; the lock is the database's, not the session's.
   const BOTH_SEALED = [SEALED, { ...PLAIN, lifecycle: { class: 'audit', seal: {} } }];
-  const LOCK_KEY = { postgres: AUDIT_SEAL_PG_LOCK_KEY, mysql: AUDIT_SEAL_LOCK_NAME } as const;
+  const LOCK_KEY = { postgres: AUDIT_SEAL_PG_LOCK_KEY, mysql: MYSQL_LOCK_NAME } as const;
 
   for (const dialect of ['postgres', 'mysql'] as const) {
     it(`${dialect}: the --apply hold takes the lock on the first datasource, and the second is under it — no wait, no line`, async () => {
@@ -184,6 +194,53 @@ describe('two datasources on one database: the run locks it once and never waits
     expect(new Set(store.hot.table('sys_audit_checkpoint').map((r) => r.sealed_object))).toEqual(new Set(RUN));
     expect(logger.lines.filter((l) => /audit seal lock/.test(l.message))).toEqual([]);
     expect(db.open()).toEqual([]);
+  });
+});
+
+describe('MySQL: one lock per database, where GET_LOCK names are server-wide (#42927)', () => {
+  const engineOn = (db: Parameters<typeof lockableStore>[1]) => engineOf([SEALED], { sys_audit_log: lockableStore(new MemoryStore(), db) });
+  const run = { objects: RUN, sealerStopped: false, waitMs: 20 };
+
+  it('a run on one database neither waits for a run on another database of the server, nor does a sealer pass skip behind them', async () => {
+    const server = sessionLockDatabase('mysql');
+    const warn = vi.fn();
+    const first = await holdAuditSealLock(engineOn(server), { ...run, warn });
+    const second = await holdAuditSealLock(engineOn(server.faceOn('other_app')), { ...run, warn });
+    const pass = await trySealPassLocks(engineOn(server.faceOn('third_app')), ['sys_audit_log']);
+    expect(pass.held).toBe(false);
+    expect(warn).not.toHaveBeenCalled();
+    expect(server.open()).toHaveLength(3);
+    for (const hold of [first, second]) await expect(hold.finish()).resolves.toEqual({ lost: false });
+  });
+
+  it('⛔ on ONE database the try and the wait take the same name: a pass skips behind a run, and a run refuses behind it, naming the lock', async () => {
+    const server = sessionLockDatabase('mysql');
+    const hold = await holdAuditSealLock(engineOn(server), { ...run, warn: vi.fn() });
+    expect(server.holder(MYSQL_LOCK_NAME)).toBeDefined();
+    expect(server.holder(AUDIT_SEAL_LOCK_NAME)).toBeUndefined();
+    await expect(trySealPassLocks(engineOn(server), ['sys_audit_log'])).resolves.toEqual({ held: true, objects: ['sys_audit_log'] });
+    const warn = vi.fn();
+    await expect(holdAuditSealLock(engineOn(server), { ...run, warn })).rejects.toThrow(`the audit seal lock ('${MYSQL_LOCK_NAME}')`);
+    expect(warn).toHaveBeenCalledTimes(1);
+    await hold.finish();
+    // The wait takes the name it waited for: once free, the next run holds it.
+    const next = await holdAuditSealLock(engineOn(server), { ...run, warn: vi.fn() });
+    expect(server.holder(MYSQL_LOCK_NAME)).toBeDefined();
+    await next.finish();
+    expect(server.open()).toEqual([]);
+  });
+
+  it('a run over two databases of one server locks each, and a lock lost on one is reported for that one alone', async () => {
+    const server = sessionLockDatabase('mysql');
+    const both = [SEALED, { ...PLAIN, lifecycle: { class: 'audit', seal: {} } }];
+    const hold = await holdAuditSealLock(
+      engineOf(both, { sys_audit_log: lockableStore(new MemoryStore(), server), sys_activity: lockableStore(new MemoryStore(), server.faceOn('other_app')) }),
+      { ...run, warn: vi.fn() },
+    );
+    expect(server.open()).toHaveLength(2);
+    server.kill(server.holder(MYSQL_LOCK_NAME)!);
+    const finished = await hold.finish();
+    expect(finished.lost && finished.line).toMatch(/the database of 'sys_audit_log' was lost/);
   });
 });
 

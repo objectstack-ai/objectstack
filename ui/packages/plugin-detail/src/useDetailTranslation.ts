@@ -45,6 +45,8 @@ export const DETAIL_DEFAULT_TRANSLATIONS: Record<string, string> = {
   // shared key the console's audit log and the organization feed read too: one
   // notice, one sentence on every surface. Byte-identical to the `en` pack.
   'common.detailsNotShown': 'Details not shown for now',
+  // A related list's Import (objectstack#42538), beside its New.
+  'common.import': 'Import',
   // objectstack#30334 — a stage write the object's external datasource does not
   // admit (`stageRefusalLines`). The record form's key, not a `detail.*` twin:
   // one refusal, one sentence on every surface. Byte-identical to the `en` pack.

@@ -9,6 +9,7 @@ import { customizationBasePackageId, customizationNamespace } from '@objectstack
 import type { IDataEngine } from '@objectstack/spec/contracts';
 import {
   ensurePackageTable,
+  explainPackageTableRefusal,
   PACKAGE_TABLE_COLUMNS,
   PACKAGE_ROW_CREATED_AT_SQL,
   PACKAGE_TABLE_STATEMENTS,
@@ -572,6 +573,11 @@ export class PackageServicePlugin implements Plugin {
             + 'names), then restart.',
           error as Error,
         );
+        // [#42845] The kernel's closing line prints this error's message, and
+        // the refusal's own names no cause. Where the role's rights explain it,
+        // they are the message; the refusal stays attached as the cause.
+        const explained = await explainPackageTableRefusal(objectql);
+        if (explained !== undefined) throw Object.assign(new Error(explained), { cause: error });
         throw error;
       }
     }

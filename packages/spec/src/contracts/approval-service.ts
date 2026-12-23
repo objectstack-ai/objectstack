@@ -695,14 +695,26 @@ export interface ApprovalRequestRow {
    *   pending request when the current step sets `excludeSubmitter: true`, or
    *   when the caller may reassign only through the administrator override
    *   (`can_override` and not `can_act`) — the two rules by which the door
-   *   refuses a reassign to the submitter. The Reassign action's picker
-   *   filters `id ne` this value (`{ $record: 'viewer.reassign_refused_user_id' }`),
-   *   so a `null` leaves every user offered. A user id is all a person picker
+   *   refuses a reassign to the submitter. A user id is all a person picker
    *   can offer, so this is all it covers: the door also refuses a position
    *   only the submitter holds, the submitter's email, and — when the override
    *   actor IS the submitter — any position they hold, and none of those is a
    *   person the picker lists. Optional only because a server that predates
    *   it does not send it.
+   * - `reassign_refused_user_ids` — every user id the reassign door refuses as
+   *   this caller's target right now by a rule about the REQUEST, each once:
+   *   `reassign_refused_user_id` when it names someone, and the people already
+   *   on the pending slate, whom the door refuses as "already a pending
+   *   approver" (the caller's own id included while they hold a slot by it).
+   *   Always a list: empty when it refuses no one, and on a request that is no
+   *   longer pending. The Reassign action's picker filters `id notIn` it
+   *   (`{ $record: 'viewer.reassign_refused_user_ids' }`), so an empty list
+   *   leaves every user offered. A slate entry that is not a user id (an
+   *   email, a `position:<name>`) is not in it: the picker lists people by id,
+   *   and the door compares the target with the slate as written. It does not
+   *   cover the door's directory refusals (an unknown user, or one who belongs
+   *   to other organizations only). The door judges every reassign again.
+   *   Optional only because a server that predates it does not send it.
    * - `superseded` — true on a `returned` request when the newest request on
    *   its flow run by `created_at` is another one (the next round a resubmit
    *   opened, or a later step's request); `false` on every other row, of any
@@ -721,6 +733,7 @@ export interface ApprovalRequestRow {
     can_override: boolean;
     can_override_approve?: boolean;
     reassign_refused_user_id?: string | null;
+    reassign_refused_user_ids?: string[];
     superseded?: boolean;
   };
 }
@@ -1185,9 +1198,10 @@ export interface ApprovalDecisionAdmissionInput {
 
 /**
  * A decision admission check's refusal ({@link ApprovalDecisionAdmission.check}).
- * The decision is answered `403 FORBIDDEN`, nothing is recorded and the
- * request stays as it was: pending, or `returned` for a recall from the
- * revision window.
+ * The door that was asked answers `403 FORBIDDEN` and itself records nothing:
+ * the request stays as it was, pending, or `returned` for a recall from the
+ * revision window. What a route writes around the door is on
+ * {@link ApprovalDecisionAdmission}.
  */
 export interface ApprovalDecisionRefusal {
   /**
@@ -1231,16 +1245,32 @@ export interface ApprovalDecisionRefusal {
  *   verbs reads {@link ApprovalDecisionAdmissionInput.decision} and admits a
  *   `recall` it does not mean to judge.
  * - **Refusal:** {@link check} answers an {@link ApprovalDecisionRefusal}. The
- *   decision answers `403 FORBIDDEN` with its `userMessage`; nothing is
- *   recorded, the request stays pending (a recall from the revision window:
- *   `returned`), its approvers and the approver index are unchanged, the run
- *   stays parked and no one is notified.
+ *   door that was asked answers `403 FORBIDDEN` with its `userMessage` and
+ *   itself records nothing: the request stays pending (a recall from the
+ *   revision window: `returned`), its approvers and the approver index are
+ *   unchanged, the run stays parked and the door notifies no one.
+ * - **What the routes leave behind:** the holds above are the door's
+ *   (ADR-0019, the 2026-12-20 addendum). Two routes write to the request's
+ *   own trail or token around it. The action link consumes its single-use
+ *   token before it asks the door. When the decision fails (a refusal, or a
+ *   check that throws) and the request still waits on the link's slot, the
+ *   link gives the token back and can be used again; a recorded decision
+ *   keeps it spent (#42847). The SLA sweep
+ *   writes its `escalate` row before it asks; when its auto-decision is
+ *   refused, or the check throws, it writes a `comment` row that says the
+ *   automatic decision was not applied and why, then takes the `notify`
+ *   action: the pending approvers and any `escalateTo` holders are told the
+ *   SLA lapsed, and so is the submitter unless the step sets
+ *   `notifySubmitter: false`. The request stays pending. Apart from the
+ *   request, where the host runs the audit plugin, the action door's
+ *   invocation audit records a refused decision or recall as it records any
+ *   action call that ran and failed: one `action_invocation` row.
  * - **Admission:** {@link check} answers `undefined` (or `null`). Any other
  *   answer refuses — fail closed: a value that is not a refusal object
  *   (`false`, a string) refuses with no `userMessage`.
  * - **Failure:** a check that throws fails closed. Its throw reaches the
  *   caller as thrown — a throw declaring its own `status` and `code` answers
- *   them, any other a 5xx — and nothing is recorded.
+ *   them, any other a 5xx — and the door records nothing.
  * - **Sync or async:** {@link check} may return its answer or a promise of it.
  */
 export interface ApprovalDecisionAdmission {
@@ -1702,6 +1732,11 @@ export interface IApprovalService {
    * @param recordId - The target record's id
    * @returns `{ locked, lockSource }` for a locked record, `{ locked: false }`
    *   for an unlocked one, or `null` when the caller cannot read that record
+   * @deprecated Read the data layer's lock instead: `client.data.getRecordLock`,
+   *   `GET /api/v1/data/{object}/{id}/lock`. It answers for closed states and
+   *   approvals alike and says which in `lockReason`; this member answers for a
+   *   pending request only. It answers as published until the next protocol
+   *   major (20) removes it.
    */
   getRecordLock?(
     object: string,
@@ -1746,6 +1781,11 @@ export interface IApprovalService {
    * @param object - The target object's name
    * @param recordIds - The target records' ids, at least one
    * @returns One entry per id, in order
+   * @deprecated Read the data layer's locks instead:
+   *   `client.data.getRecordLocks`, `POST /api/v1/data/{object}/locks`. Entry
+   *   `i` answers for closed states and approvals alike and says which in
+   *   `lockReason`; this member answers for pending requests only. It answers
+   *   as published until the next protocol major (20) removes it.
    */
   getRecordLocks?(
     object: string,

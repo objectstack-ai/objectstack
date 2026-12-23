@@ -15,8 +15,8 @@
  * the moved function makes.
  *
  * [#38905 item 5] Every body here reads the suspension state, so
- * `SuspensionModule` (./engine-suspension.ts), which owns it, is the one that
- * calls them; the engine keeps one-line delegations for the two public ones.
+ * `ConsumedSuspensionModule` (./engine-consumed-suspension.ts, #40550), which
+ * owns it, is the one that calls them; the engine keeps one-line delegations for the two public ones.
  */
 
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
@@ -43,13 +43,16 @@ import {
 } from './engine.js';
 import type { RunModule } from './engine-run.js';
 import type { SuspensionModule } from './engine-suspension.js';
+import type { SuspendedRunsModule } from './engine-suspended-runs.js';
+import type { ConsumedSuspensionModule } from './engine-consumed-suspension.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 
 /**
  * The members the moved bodies read. Each is typed off the class that owns it,
  * by an indexed access, so a renamed or respelled member is a compile error: a
  * suspension member (the journal, the guards, the store and the suspension
- * bodies) off `SuspensionModule` (#38905 item 5), the run log writer off
+ * bodies) off `SuspensionModule` (#38905 item 5) or the module it hosts that
+ * owns the member (#40550), the run log writer off
  * `RunModule` (#38905 item 4), and `getRun` and `logger` off
  * `AutomationEngine`. Each function takes the `Pick` of the members its own
  * body reads, and its caller passes exactly those. Methods go as late-bound
@@ -57,28 +60,28 @@ import type { EngineCollaborators } from './engine-collaborators.js';
  * called. A field its owner assigns only at its declaration or in its
  * constructor goes by value, so the value passed is the field, including where
  * an async body reads it after an `await`. `store` goes through a getter,
- * because `SuspensionModule#setSuspendedRunStore` reassigns it: each read in
+ * because `SuspendedRunsModule#setSuspendedRunStore` reassigns it: each read in
  * the body reads the module's current value, as it did through `this`.
  */
 export interface ConsumedSuspensionRestoreHost {
-    readonly consumedSuspensions: SuspensionModule['consumedSuspensions'];
-    readonly rowSupersedesJournal: SuspensionModule['rowSupersedesJournal'];
-    readonly resolveRestoreChain: SuspensionModule['resolveRestoreChain'];
-    readonly restoreOneConsumedSuspension: SuspensionModule['restoreOneConsumedSuspension'];
-    readonly peekConsumedSuspension: SuspensionModule['peekConsumedSuspension'];
-    readonly loadSuspendedRunStrict: SuspensionModule['loadSuspendedRunStrict'];
-    readonly store: SuspensionModule['store'];
-    readonly resolveConsumedSuspensionWitnesses: SuspensionModule['resolveConsumedSuspensionWitnesses'];
+    readonly consumedSuspensions: ConsumedSuspensionModule['consumedSuspensions'];
+    readonly rowSupersedesJournal: ConsumedSuspensionModule['rowSupersedesJournal'];
+    readonly resolveRestoreChain: ConsumedSuspensionModule['resolveRestoreChain'];
+    readonly restoreOneConsumedSuspension: ConsumedSuspensionModule['restoreOneConsumedSuspension'];
+    readonly peekConsumedSuspension: ConsumedSuspensionModule['peekConsumedSuspension'];
+    readonly loadSuspendedRunStrict: SuspendedRunsModule['loadSuspendedRunStrict'];
+    readonly store: SuspendedRunsModule['store'];
+    readonly resolveConsumedSuspensionWitnesses: ConsumedSuspensionModule['resolveConsumedSuspensionWitnesses'];
     readonly logger: EngineCollaborators['logger'];
-    readonly restoring: SuspensionModule['restoring'];
-    readonly refuseRestore: SuspensionModule['refuseRestore'];
+    readonly restoring: ConsumedSuspensionModule['restoring'];
+    readonly refuseRestore: ConsumedSuspensionModule['refuseRestore'];
     readonly resuming: SuspensionModule['resuming'];
     readonly getRun: AutomationEngine['getRun'];
-    readonly persistSuspendedRun: SuspensionModule['persistSuspendedRun'];
+    readonly persistSuspendedRun: SuspendedRunsModule['persistSuspendedRun'];
     readonly recordLog: RunModule['recordLog'];
 }
 
-/** The body of `SuspensionModule#rowSupersedesJournal`, moved unedited; that method's docblock is its contract. */
+/** The body of `ConsumedSuspensionModule#rowSupersedesJournal`, moved unedited; that method's docblock is its contract. */
 export function rowSupersedesJournal(
     hot: ConsumedSuspension,
     rowPause: { nodeId?: string; correlation?: string },
@@ -90,7 +93,7 @@ export function rowSupersedesJournal(
     return hot.persisted === 'landed';
 }
 
-/** The body of `SuspensionModule#resolveConsumedSuspensionWitnesses`, moved unedited; that method's docblock is its contract. */
+/** The body of `ConsumedSuspensionModule#resolveConsumedSuspensionWitnesses`, moved unedited; that method's docblock is its contract. */
 export function resolveConsumedSuspensionWitnesses(
     this: Pick<ConsumedSuspensionRestoreHost, 'consumedSuspensions' | 'rowSupersedesJournal'>,
     runId: string,
@@ -184,7 +187,7 @@ export async function restoreConsumedSuspension(
     return { ...own, chain };
 }
 
-/** The body of `SuspensionModule#resolveRestoreChain`, moved unedited; that method's docblock is its contract. */
+/** The body of `ConsumedSuspensionModule#resolveRestoreChain`, moved unedited; that method's docblock is its contract. */
 export async function resolveRestoreChain(this: Pick<ConsumedSuspensionRestoreHost, 'peekConsumedSuspension'>, runId: string): Promise<{ below: string[]; above: string[] }> {
     const below: string[] = [];
     const above: string[] = [];
@@ -214,7 +217,7 @@ export async function resolveRestoreChain(this: Pick<ConsumedSuspensionRestoreHo
     return { below, above };
 }
 
-/** The body of `SuspensionModule#peekConsumedSuspension`, moved unedited; that method's docblock is its contract. */
+/** The body of `ConsumedSuspensionModule#peekConsumedSuspension`, moved unedited; that method's docblock is its contract. */
 export async function peekConsumedSuspension(this: Pick<ConsumedSuspensionRestoreHost, 'loadSuspendedRunStrict' | 'store' | 'resolveConsumedSuspensionWitnesses' | 'logger'>, runId: string, chainOf?: string): Promise<ConsumedSuspension | undefined> {
     try {
         if (await this.loadSuspendedRunStrict(runId)) return undefined;
@@ -264,7 +267,7 @@ export async function inspectConsumedSuspension(this: Pick<ConsumedSuspensionRes
     return { repairable: false, runId, reason: 'NO_CONSUMED_SUSPENSION' };
 }
 
-/** The body of `SuspensionModule#journalConsumedSuspension`, moved unedited; that method's docblock is its contract. */
+/** The body of `ConsumedSuspensionModule#journalConsumedSuspension`, moved unedited; that method's docblock is its contract. */
 export function journalConsumedSuspension(
     this: Pick<ConsumedSuspensionRestoreHost, 'store' | 'consumedSuspensions'>,
     run: SuspendedRun,
@@ -292,7 +295,7 @@ export function journalConsumedSuspension(
     return consumed;
 }
 
-/** The body of `SuspensionModule#restoreOneConsumedSuspension`, moved unedited; that method's docblock is its contract. */
+/** The body of `ConsumedSuspensionModule#restoreOneConsumedSuspension`, moved unedited; that method's docblock is its contract. */
 export async function restoreOneConsumedSuspension(
     this: Pick<ConsumedSuspensionRestoreHost, 'restoring' | 'refuseRestore' | 'resuming' | 'loadSuspendedRunStrict' | 'logger' | 'store' | 'resolveConsumedSuspensionWitnesses' | 'consumedSuspensions' | 'getRun' | 'persistSuspendedRun' | 'recordLog'>,
     runId: string,

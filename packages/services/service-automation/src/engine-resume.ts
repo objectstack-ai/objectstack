@@ -584,7 +584,7 @@ export interface ConsumedSuspension {
 }
 
 /**
- * [#15556] What `SuspensionModule#bubbleToParent` records — under the
+ * [#15556] What `SubflowBubbleModule#bubbleToParent` records — under the
  * CHILD's own run id — when resuming that child's completion up-bubbles into
  * a PARENT that consumed its suspension and then failed downstream. Read once
  * via {@link AutomationEngine.takeSubflowParentStrand}: exported only so the

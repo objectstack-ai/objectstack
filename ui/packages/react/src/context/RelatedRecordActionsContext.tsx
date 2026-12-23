@@ -90,6 +90,19 @@ export interface RelatedRecordHandlers {
    * list does — just not right now.
    */
   createDisabled?: boolean;
+  /**
+   * Import child records from a file, each linked to the parent `resolve` was
+   * handed (objectstack#42538). The host opens the wizard with the relationship
+   * already filled in, and refreshes the list when it finishes. Omitted where
+   * the child object's own list page would offer no Import, and where the link
+   * would not be saved.
+   */
+  onImport?: () => void;
+  /**
+   * Offer Import, but greyed: the `userActions.import.disabledWhen` verdict
+   * for the parent record, as {@link createDisabled} is for `create`.
+   */
+  importDisabled?: boolean;
   /** Open an edit form for an existing child record (改). */
   onEdit?: (recordId: string | number, record?: unknown) => void;
   /**

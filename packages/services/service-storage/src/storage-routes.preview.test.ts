@@ -4,8 +4,9 @@
  * The Office preview doors (`GET /files/:fileId/preview/url` and
  * `GET /files/:fileId/preview`) against a real fake converter on a loopback
  * port: the download gate answers first and unchanged, no converter means no
- * byte read, a conversion is stored once and shared, and each failure answers
- * its own code — the permanent ones from the record on the next request.
+ * byte read, no request waits for a conversion, a conversion is stored once and
+ * shared, and each failure answers its own code — the permanent ones from the
+ * record on the next request.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,14 +18,26 @@ import type { IHttpRequest, IHttpResponse, RouteHandler } from '@objectstack/spe
 import { LocalStorageAdapter } from './local-storage-adapter.js';
 import { StorageMetadataStore, type FileRecord } from './metadata-store.js';
 import { registerStorageRoutes, type StorageRoutesOptions } from './storage-routes.js';
-import { createPreviewDoor, previewDerivedKey, readPreviewState } from './preview-door.js';
+import {
+  ABANDON_MARGIN_MS,
+  createPreviewDoor,
+  MAX_CONVERSIONS_IN_FLIGHT,
+  MAX_CONVERSIONS_WAITING,
+  OUTCOME_REMEMBERED_MS,
+  previewDerivedKey,
+  readPreviewState,
+  type PreviewDoor,
+} from './preview-door.js';
 import {
   PREVIEW_CONVERTER_URL_ENV,
   previewableTypeOf,
+  previewRecipe,
   resolvePreviewConverter,
+  type ResolvedPreviewConverter,
   type PreviewFetch,
 } from './preview-converter.js';
 import { FAKE_PDF, startFakeConverter, type FakeConverter } from './preview-converter.testkit.js';
+import { sheetXml, workbook } from './preview-xlsx-cut.testkit.js';
 
 const BASE = '/api/v1/storage';
 const URL_ROUTE = `${BASE}/files/:fileId/preview/url`;
@@ -78,6 +91,35 @@ async function drive(
   );
   return captured;
 }
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Ask as a client does until the door stops saying the copy is being made: its last answer. */
+async function settle(routes: Map<string, RouteHandler>, path: string, req: Partial<IHttpRequest> = {}): Promise<Captured> {
+  for (let asked = 0; asked < 500; asked += 1) {
+    const answer = await drive(routes, path, req);
+    if (answer.status !== 202 && answer.body?.error?.code !== 'PREVIEW_GENERATING') return answer;
+    await wait(5);
+  }
+  throw new Error('the preview never settled');
+}
+
+/** The same, on the door itself. */
+async function settleDoor(door: PreviewDoor, read: () => Promise<FileRecord>) {
+  for (let asked = 0; asked < 500; asked += 1) {
+    const answer = await door.prepare(await read());
+    if (!answer.ok || answer.status === 'ready') return answer;
+    await wait(5);
+  }
+  throw new Error('the preview never settled');
+}
+
+/** Move the clock past the window in which a finished conversion's outcome is answered from memory. */
+function pastTheRememberedWindow(ms = OUTCOME_REMEMBERED_MS + 1): void {
+  const now = Date.now() + ms;
+  vi.useFakeTimers({ toFake: ['Date'], now });
+}
+afterEach(() => { vi.useRealTimers(); });
 
 async function tmpAdapter(): Promise<LocalStorageAdapter> {
   const rootDir = join(tmpdir(), `os-preview-${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -288,7 +330,7 @@ describe('the preview doors with a converter', () => {
       preview: { converterUrl: fake.url, converterUsername: 'os', converterPassword: 's3cret' },
     });
 
-    const first = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    const first = await settle(routes, URL_ROUTE, { params: { fileId: file.id } });
     expect(first.status).toBe(200);
     expect(envelopeViolations(first.body)).toEqual([]);
     expect(typeof first.body.data.url).toBe('string');
@@ -305,7 +347,7 @@ describe('the preview doors with a converter', () => {
     const state = readPreviewState((await store.getFile(file.id))?.preview_state);
     expect(state).toMatchObject({ status: 'ready', converterVersion: '8.0.0' });
 
-    const second = await drive(routes, REDIRECT_ROUTE, { params: { fileId: file.id } });
+    const second = await settle(routes, REDIRECT_ROUTE, { params: { fileId: file.id } });
     expect(second.status).toBe(302);
     expect(second.headers.location).toBeTruthy();
     expect(fake.conversions()).toHaveLength(1);
@@ -317,7 +359,7 @@ describe('the preview doors with a converter', () => {
     const file = await seedFile(adapter, store);
     const signed = vi.spyOn(adapter, 'getPresignedDownload');
     const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
-    await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    await settle(routes, URL_ROUTE, { params: { fileId: file.id } });
     expect(signed).toHaveBeenCalledWith(previewDerivedKey(file.id), expect.any(Number), {
       filename: 'Quarterly Report (confidential).docx.pdf',
       contentType: 'application/pdf',
@@ -329,7 +371,7 @@ describe('the preview doors with a converter', () => {
     const store = new StorageMetadataStore(null);
     const file = await seedFile(adapter, store, { mime_type: XLSX, name: 'wide.xlsx' });
     const routes = mount(adapter, store, { preview: { converterUrl: fake.url, maxPages: 5 } });
-    expect((await drive(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
+    expect((await settle(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
     expect(fake.conversions()[0].body).toContain('filename="source.xlsx"');
     expect(fake.conversions()[0].body).toMatch(/name="nativePages"\r\n\r\n1-5/);
     expect(fake.conversions()[0].body).toMatch(/name="singlePage"\r\n\r\ntrue/);
@@ -342,8 +384,8 @@ describe('the preview doors with a converter', () => {
     fake.delayMs = 100;
     const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
     const [a, b] = await Promise.all([
-      drive(routes, URL_ROUTE, { params: { fileId: file.id } }),
-      drive(routes, REDIRECT_ROUTE, { params: { fileId: file.id } }),
+      settle(routes, URL_ROUTE, { params: { fileId: file.id } }),
+      settle(routes, REDIRECT_ROUTE, { params: { fileId: file.id } }),
     ]);
     expect(a.status).toBe(200);
     expect(b.status).toBe(302);
@@ -356,7 +398,7 @@ describe('the preview doors with a converter', () => {
     const files = await Promise.all([1, 2, 3, 4].map(() => seedFile(adapter, store)));
     fake.delayMs = 80;
     const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
-    const answers = await Promise.all(files.map((f) => drive(routes, URL_ROUTE, { params: { fileId: f.id } })));
+    const answers = await Promise.all(files.map((f) => settle(routes, URL_ROUTE, { params: { fileId: f.id } })));
     expect(answers.map((a) => a.status)).toEqual([200, 200, 200, 200]);
     expect(fake.conversions()).toHaveLength(4);
     expect(fake.peakInFlight).toBe(2);
@@ -368,7 +410,7 @@ describe('the preview doors with a converter', () => {
     const file = await seedFile(adapter, store, { size: 2 * 1024 * 1024 });
     const download = vi.spyOn(adapter, 'download');
     const routes = mount(adapter, store, { preview: { converterUrl: fake.url, maxSourceMb: 1 } });
-    const answer = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    const answer = await settle(routes, URL_ROUTE, { params: { fileId: file.id } });
     expect(answer.status).toBe(413);
     expect(answer.body.error.code).toBe('PREVIEW_SOURCE_TOO_LARGE');
     expect(download).not.toHaveBeenCalled();
@@ -382,7 +424,7 @@ describe('the preview doors with a converter', () => {
     const pdf = await seedFile(adapter, store, { mime_type: 'application/pdf', name: 'x.pdf' });
     const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
     for (const file of [html, pdf]) {
-      const answer = await drive(routes, URL_ROUTE, { params: { fileId: file.id }, headers: { 'accept-language': 'zh-CN,zh;q=0.9' } });
+      const answer = await settle(routes, URL_ROUTE, { params: { fileId: file.id }, headers: { 'accept-language': 'zh-CN,zh;q=0.9' } });
       expect(answer.status).toBe(415);
       expect(answer.body.error.code).toBe('PREVIEW_TYPE_UNSUPPORTED');
       expect(answer.body.error.userMessage).toBe('此类型的文件无法预览，请下载后查看。');
@@ -398,7 +440,7 @@ describe('the preview doors with a converter', () => {
       fake.answer = c.answer;
       const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
 
-      const first = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+      const first = await settle(routes, URL_ROUTE, { params: { fileId: file.id } });
       expect(first.status).toBe(c.status);
       expect(first.body.error.code).toBe(c.code);
       expect(envelopeViolations(first.body)).toEqual([]);
@@ -406,7 +448,8 @@ describe('the preview doors with a converter', () => {
       expect(await adapter.exists(previewDerivedKey(file.id))).toBe(false);
 
       fake.answer = { kind: 'pdf' };
-      const again = await drive(routes, REDIRECT_ROUTE, { params: { fileId: file.id } });
+      pastTheRememberedWindow();
+      const again = await settle(routes, REDIRECT_ROUTE, { params: { fileId: file.id } });
       expect(again.status).toBe(c.status);
       expect(again.body.error.code).toBe(c.code);
       expect(fake.conversions()).toHaveLength(1);
@@ -419,18 +462,20 @@ describe('the preview doors with a converter', () => {
     const file = await seedFile(adapter, store);
     fake.answer = { kind: 'hang' };
     const routes = mount(adapter, store, { preview: { converterUrl: fake.url, timeoutSeconds: 0.2 } });
-    const first = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    const first = await settle(routes, URL_ROUTE, { params: { fileId: file.id } });
     expect(first.status).toBe(504);
     expect(first.body.error.code).toBe('PREVIEW_CONVERTER_TIMEOUT');
     expect((await store.getFile(file.id))?.preview_state ?? null).toBeNull();
-    const second = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    pastTheRememberedWindow();
+    const second = await settle(routes, URL_ROUTE, { params: { fileId: file.id } });
     expect(second.status).toBe(504);
     expect(readPreviewState((await store.getFile(file.id))?.preview_state)).toMatchObject({
       status: 'failed',
       reason: 'PREVIEW_CONVERTER_TIMEOUT',
     });
     fake.answer = { kind: 'pdf' };
-    const again = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    pastTheRememberedWindow();
+    const again = await settle(routes, URL_ROUTE, { params: { fileId: file.id } });
     expect(again.body.error.code).toBe('PREVIEW_CONVERTER_TIMEOUT');
     expect(fake.conversions()).toHaveLength(2);
   });
@@ -442,12 +487,13 @@ describe('the preview doors with a converter', () => {
     fake.answer = { kind: 'hang' };
     const routes = mount(adapter, store, { preview: { converterUrl: fake.url, timeoutSeconds: 0.2 } });
     for (let round = 0; round < 3; round += 1) {
-      const answers = await Promise.all(files.map((f) => drive(routes, URL_ROUTE, { params: { fileId: f.id } })));
+      const answers = await Promise.all(files.map((f) => settle(routes, URL_ROUTE, { params: { fileId: f.id } })));
       expect(answers.map((a) => a.body.error.code)).toEqual(['PREVIEW_CONVERTER_TIMEOUT', 'PREVIEW_CONVERTER_TIMEOUT']);
+      pastTheRememberedWindow();
     }
     for (const f of files) expect((await store.getFile(f.id))?.preview_state ?? null).toBeNull();
     fake.answer = { kind: 'pdf' };
-    const answers = await Promise.all(files.map((f) => drive(routes, URL_ROUTE, { params: { fileId: f.id } })));
+    const answers = await Promise.all(files.map((f) => settle(routes, URL_ROUTE, { params: { fileId: f.id } })));
     expect(answers.map((a) => a.status)).toEqual([200, 200]);
   });
 
@@ -457,12 +503,13 @@ describe('the preview doors with a converter', () => {
     const file = await seedFile(adapter, store);
     fake.answer = { kind: 'status', status: 503 };
     const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
-    const first = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    const first = await settle(routes, URL_ROUTE, { params: { fileId: file.id } });
     expect(first.status).toBe(503);
     expect(first.body.error.code).toBe('PREVIEW_CONVERTER_BUSY');
     expect((await store.getFile(file.id))?.preview_state ?? null).toBeNull();
     fake.answer = { kind: 'pdf' };
-    expect((await drive(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
+    pastTheRememberedWindow();
+    expect((await settle(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
     expect(fake.conversions()).toHaveLength(2);
   });
 
@@ -473,12 +520,13 @@ describe('the preview doors with a converter', () => {
       const file = await seedFile(adapter, store);
       fake.answer = { kind: 'status', status };
       const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
-      const answer = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+      const answer = await settle(routes, URL_ROUTE, { params: { fileId: file.id } });
       expect(answer.status).toBe(502);
       expect(answer.body.error.code).toBe('PREVIEW_CONVERTER_UNREACHABLE');
       expect((await store.getFile(file.id))?.preview_state ?? null).toBeNull();
       fake.answer = { kind: 'pdf' };
-      expect((await drive(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
+      pastTheRememberedWindow();
+      expect((await settle(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
     });
   }
 
@@ -488,7 +536,7 @@ describe('the preview doors with a converter', () => {
     const file = await seedFile(adapter, store);
     fake.answer = { kind: 'status', status: 429 };
     const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
-    expect((await drive(routes, URL_ROUTE, { params: { fileId: file.id } })).body.error.code).toBe('PREVIEW_CONVERTER_BUSY');
+    expect((await settle(routes, URL_ROUTE, { params: { fileId: file.id } })).body.error.code).toBe('PREVIEW_CONVERTER_BUSY');
     expect((await store.getFile(file.id))?.preview_state ?? null).toBeNull();
   });
 
@@ -499,7 +547,7 @@ describe('the preview doors with a converter', () => {
     const deadUrl = fake.url;
     await fake.close();
     const routes = mount(adapter, store, { preview: { converterUrl: deadUrl } });
-    const answer = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    const answer = await settle(routes, URL_ROUTE, { params: { fileId: file.id } });
     expect(answer.status).toBe(502);
     expect(answer.body.error.code).toBe('PREVIEW_CONVERTER_UNREACHABLE');
     expect((await store.getFile(file.id))?.preview_state ?? null).toBeNull();
@@ -511,13 +559,17 @@ describe('the preview doors with a converter', () => {
     const store = new StorageMetadataStore(null);
     const file = await seedFile(adapter, store);
     fake.answer = { kind: 'status', status: 500 };
-    expect((await drive(mount(adapter, store, { preview: { converterUrl: fake.url } }), URL_ROUTE, { params: { fileId: file.id } })).status).toBe(422);
+    expect((await settle(mount(adapter, store, { preview: { converterUrl: fake.url } }), URL_ROUTE, { params: { fileId: file.id } })).status).toBe(422);
 
     // A new mount reads the version afresh (the read is reused for minutes within one door).
     fake.version = '8.1.0';
     fake.answer = { kind: 'pdf' };
-    const answer = await drive(mount(adapter, store, { preview: { converterUrl: fake.url } }), URL_ROUTE, { params: { fileId: file.id } });
-    expect(answer.status).toBe(200);
+    // Its first request does not wait for that read, so the record still answers it; the next one converts.
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    expect((await settle(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(422);
+    await vi.waitFor(async () => {
+      expect((await settle(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
+    });
     expect(fake.conversions()).toHaveLength(2);
     expect(readPreviewState((await store.getFile(file.id))?.preview_state)).toMatchObject({ status: 'ready', converterVersion: '8.1.0' });
   });
@@ -527,10 +579,281 @@ describe('the preview doors with a converter', () => {
     const store = new StorageMetadataStore(null);
     const file = await seedFile(adapter, store);
     const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
-    expect((await drive(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
+    expect((await settle(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
     await adapter.delete(previewDerivedKey(file.id));
-    expect((await drive(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
+    expect((await settle(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
     expect(fake.conversions()).toHaveLength(2);
+  });
+});
+
+describe('no preview request waits for a conversion (objectstack#42570)', () => {
+  let fake: FakeConverter;
+  beforeEach(async () => { fake = await startFakeConverter(); });
+  afterEach(async () => { await fake.close(); });
+
+  const GENERATING = { status: 'generating', retryAfterSeconds: 2, giveUpAfterSeconds: 40 };
+  const stateOf = async (store: StorageMetadataStore, id: string) => readPreviewState((await store.getFile(id))?.preview_state);
+  const resolved = (over: Record<string, unknown> = {}): ResolvedPreviewConverter => {
+    const r = resolvePreviewConverter({ converterUrl: fake.url, ...over }, {});
+    if (r.state !== 'configured') throw new Error('expected a configured converter');
+    return r.resolved;
+  };
+  const DOCX_TYPE = previewableTypeOf({ mime_type: DOCX })!;
+  const stamp = (at: number, converterVersion = '8.0.0') =>
+    JSON.stringify({ status: 'generating', converterVersion, recipe: 'any', at: new Date(at).toISOString() });
+
+  it('the JSON door answers 202 generating while the converter works, then the link', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    fake.answer = { kind: 'hang' };
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+
+    // The converter never answers here, so an answer at all means the request did not wait.
+    const first = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    expect(first.status).toBe(202);
+    expect(first.body).toEqual({ success: true, data: GENERATING });
+    await vi.waitFor(async () => expect(await stateOf(store, file.id)).toMatchObject({ status: 'generating', converterVersion: '8.0.0' }));
+
+    fake.answer = { kind: 'pdf' };
+    const other = await seedFile(adapter, store);
+    const ready = await settle(routes, URL_ROUTE, { params: { fileId: other.id } });
+    expect(ready.status).toBe(200);
+    expect(ready.body.data).toEqual({ status: 'ready', url: expect.any(String) });
+  });
+
+  it('the 302 door answers 409 PREVIEW_GENERATING with Retry-After, then redirects', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    fake.delayMs = 50;
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    const first = await drive(routes, REDIRECT_ROUTE, { params: { fileId: file.id }, headers: { 'accept-language': 'zh-CN' } });
+    expect(first.status).toBe(409);
+    expect(first.headers['retry-after']).toBe('2');
+    expect(first.headers.location).toBeUndefined();
+    expect(first.body.error).toMatchObject({ code: 'PREVIEW_GENERATING', userMessage: '正在生成预览，请过几秒再试。' });
+    expect(envelopeViolations(first.body)).toEqual([]);
+    expect((await settle(routes, REDIRECT_ROUTE, { params: { fileId: file.id } })).status).toBe(302);
+  });
+
+  it('a converter whose version never answers does not hold the request', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    const door = createPreviewDoor({
+      storage: adapter,
+      store,
+      converter: resolvePreviewConverter({ converterUrl: 'http://converter.test', timeoutSeconds: 0.2 }, {}),
+      fetchImpl: (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+        }),
+    });
+    expect(await door.prepare(file)).toMatchObject({ ok: true, status: 'generating' });
+    // Run it out: a conversion left open would hold one of the process's two slots in the next test.
+    expect(await settleDoor(door, async () => (await store.getFile(file.id))!)).toMatchObject({ ok: false });
+  });
+
+  it('ten simultaneous first requests for one file reach the converter once', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    fake.delayMs = 30;
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    const answers = await Promise.all(Array.from({ length: 10 }, () => settle(routes, URL_ROUTE, { params: { fileId: file.id } })));
+    expect(answers.map((a) => a.status)).toEqual(Array(10).fill(200));
+    expect(fake.conversions()).toHaveLength(1);
+  });
+
+  it('with the converter down, ten polls inside the remembered window reach it once, and the row keeps no stamp', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    let sent = 0;
+    const door = createPreviewDoor({
+      storage: adapter,
+      store,
+      converter: resolvePreviewConverter({ converterUrl: 'http://converter.test' }, {}),
+      fetchImpl: async (url) => {
+        if (!url.endsWith('/version')) sent += 1;
+        throw new TypeError('fetch failed');
+      },
+    });
+    const read = async () => (await store.getFile(file.id))!;
+    for (let poll = 0; poll < 10; poll += 1) {
+      expect(await settleDoor(door, read)).toMatchObject({ ok: false, code: 'PREVIEW_CONVERTER_UNREACHABLE' });
+    }
+    expect(sent).toBe(1);
+    expect((await read()).preview_state ?? null).toBeNull();
+  });
+
+  it('an unrecorded timeout is answered from memory by the next polls, not converted again', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    fake.answer = { kind: 'hang' };
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url, timeoutSeconds: 0.1 } });
+    for (let poll = 0; poll < 5; poll += 1) {
+      expect((await settle(routes, URL_ROUTE, { params: { fileId: file.id } })).body.error.code).toBe('PREVIEW_CONVERTER_TIMEOUT');
+    }
+    expect(fake.conversions()).toHaveLength(1);
+    expect((await store.getFile(file.id))?.preview_state ?? null).toBeNull();
+  });
+
+  it('a storage fault in the background answers 500 to the polls that follow, and is tried again later', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    const upload = vi.spyOn(adapter, 'upload').mockRejectedValue(new Error('disk full'));
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    for (let poll = 0; poll < 3; poll += 1) {
+      const answer = await settle(routes, URL_ROUTE, { params: { fileId: file.id } });
+      expect(answer.status).toBe(500);
+      expect(answer.body.error.code).toBe('INTERNAL');
+      expect(JSON.stringify(answer.body)).not.toContain('disk full');
+    }
+    expect(fake.conversions()).toHaveLength(1);
+    expect((await store.getFile(file.id))?.preview_state ?? null).toBeNull();
+
+    upload.mockRestore();
+    pastTheRememberedWindow();
+    expect((await settle(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
+  });
+
+  it('a copy whose ready record could not be written is still answered, without converting on every poll', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    vi.spyOn(store, 'updateFile').mockRejectedValue(new Error('database is locked'));
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    for (let poll = 0; poll < 3; poll += 1) {
+      expect((await settle(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
+    }
+    expect(fake.conversions()).toHaveLength(1);
+  });
+
+  it('a young generating stamp from another process starts nothing; an abandoned one is converted again', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    const abandonAfter = 25_000 + ABANDON_MARGIN_MS;
+
+    await store.updateFile(file.id, { preview_state: stamp(Date.now() - abandonAfter + 5_000) });
+    for (let poll = 0; poll < 3; poll += 1) {
+      expect((await drive(routes, URL_ROUTE, { params: { fileId: file.id } })).body.data).toEqual(GENERATING);
+    }
+    await wait(30);
+    expect(fake.conversions()).toHaveLength(0);
+
+    await store.updateFile(file.id, { preview_state: stamp(Date.now() - abandonAfter - 1_000) });
+    expect((await settle(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
+    expect(fake.conversions()).toHaveLength(1);
+  });
+
+  it('a file waiting for a slot holds no bytes and carries no stamp until its conversion starts', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const files = await Promise.all([1, 2, 3].map(() => seedFile(adapter, store)));
+    fake.delayMs = 150;
+    const download = vi.spyOn(adapter, 'download');
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    for (const f of files) expect((await drive(routes, URL_ROUTE, { params: { fileId: f.id } })).status).toBe(202);
+    await vi.waitFor(() => expect(fake.conversions()).toHaveLength(2));
+    expect(await stateOf(store, files[2].id)).toBeNull();
+    expect(download).toHaveBeenCalledTimes(2);
+    expect((await drive(routes, URL_ROUTE, { params: { fileId: files[2].id } })).body.data).toEqual(GENERATING);
+
+    await vi.waitFor(async () => expect(await stateOf(store, files[2].id)).toMatchObject({ status: 'generating' }));
+    expect((await settle(routes, URL_ROUTE, { params: { fileId: files[2].id } })).status).toBe(200);
+    expect(fake.peakInFlight).toBe(MAX_CONVERSIONS_IN_FLIGHT);
+  });
+
+  it('past the waiting bound a request is answered busy, and is taken once there is room', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    fake.delayMs = 60;
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    const held = await Promise.all(Array.from({ length: MAX_CONVERSIONS_IN_FLIGHT + MAX_CONVERSIONS_WAITING }, () => seedFile(adapter, store)));
+    const extra = await seedFile(adapter, store);
+    for (const [i, f] of held.entries()) {
+      expect((await drive(routes, URL_ROUTE, { params: { fileId: f.id } })).status).toBe(202);
+      // The first two hold the slots before the waiting ones are counted.
+      if (i === MAX_CONVERSIONS_IN_FLIGHT - 1) await vi.waitFor(() => expect(fake.conversions()).toHaveLength(MAX_CONVERSIONS_IN_FLIGHT));
+    }
+    const refused = await drive(routes, URL_ROUTE, { params: { fileId: extra.id } });
+    expect(refused.status).toBe(503);
+    expect(refused.body.error.code).toBe('PREVIEW_CONVERTER_BUSY');
+
+    await Promise.all(held.map((f) => settle(routes, URL_ROUTE, { params: { fileId: f.id } })));
+    expect((await settle(routes, URL_ROUTE, { params: { fileId: extra.id } })).status).toBe(200);
+  });
+
+  it('a changed page cap converts a ready file again, once; a row limit does so for an .xlsx only', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const docx = await seedFile(adapter, store);
+    const xlsx = await seedFile(adapter, store, { mime_type: XLSX, name: 'a.xlsx' });
+    const sentBy = async (preview: Record<string, unknown>, file: FileRecord) => {
+      const before = fake.conversions().length;
+      const routes = mount(adapter, store, { preview: { converterUrl: fake.url, ...preview } });
+      expect((await settle(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
+      return fake.conversions().length - before;
+    };
+    expect(await sentBy({}, docx)).toBe(1);
+    expect(await sentBy({}, xlsx)).toBe(1);
+    expect(await sentBy({}, docx)).toBe(0);
+    expect(await sentBy({ maxPages: 5 }, docx)).toBe(1);
+    expect(await sentBy({ maxPages: 5 }, docx)).toBe(0);
+    expect(await sentBy({ maxPages: 5, maxSheetRows: 10 }, docx)).toBe(0);
+    expect(await sentBy({ maxSheetRows: 10 }, xlsx)).toBe(1);
+    expect(await sentBy({ maxSheetRows: 10 }, xlsx)).toBe(0);
+  });
+
+  it('a record written before recipes were recorded is converted once more', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    await store.updateFile(file.id, {
+      preview_state: JSON.stringify({ status: 'failed', reason: 'PREVIEW_CONVERSION_FAILED', converterVersion: '8.0.0', at: new Date().toISOString() }),
+    });
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    expect((await settle(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
+    expect(await stateOf(store, file.id)).toMatchObject({ status: 'ready', recipe: previewRecipe(resolved(), DOCX_TYPE, '8.0.0') });
+  });
+
+  it('a stored copy is still answered while the converter is down', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    expect((await settle(mount(adapter, store, { preview: { converterUrl: fake.url } }), URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
+    // Another process, whose version read fails.
+    const door = createPreviewDoor({
+      storage: adapter,
+      store,
+      converter: resolvePreviewConverter({ converterUrl: fake.url }, {}),
+      fetchImpl: async () => { throw new TypeError('fetch failed'); },
+    });
+    for (let ask = 0; ask < 2; ask += 1) {
+      expect(await door.prepare((await store.getFile(file.id))!)).toMatchObject({ ok: true, status: 'ready' });
+      await wait(5);
+    }
+  });
+
+  it('a source deleted while its copy is being made leaves no copy behind', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    fake.delayMs = 60;
+    const upload = vi.spyOn(adapter, 'upload');
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    await vi.waitFor(() => expect(fake.conversions()).toHaveLength(1));
+    await store.deleteFile(file.id);
+    await vi.waitFor(() => expect(upload).toHaveBeenCalledWith(previewDerivedKey(file.id), expect.anything(), expect.anything()));
+    await vi.waitFor(async () => expect(await adapter.exists(previewDerivedKey(file.id))).toBe(false));
+    expect((await drive(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(404);
   });
 });
 
@@ -551,8 +874,6 @@ describe('a timeout is recorded only when the conversion ran alone in this proce
     };
     return { fetchImpl, sent: () => sent };
   }
-
-  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
   async function setup(steps: Step[]) {
     const adapter = await tmpAdapter();
@@ -577,10 +898,11 @@ describe('a timeout is recorded only when the conversion ran alone in this proce
     const slow = await seedFile(adapter, store);
     for (let round = 0; round < 2; round += 1) {
       const other = await seedFile(adapter, store);
-      const slowAnswer = door.prepare(await fresh(slow));
+      const slowAnswer = settleDoor(door, () => fresh(slow));
       await wait(50);
-      expect((await door.prepare(other)).ok).toBe(true);
+      expect((await settleDoor(door, () => fresh(other))).ok).toBe(true);
       expect(await slowAnswer).toMatchObject({ ok: false, status: 504, code: 'PREVIEW_CONVERTER_TIMEOUT' });
+      pastTheRememberedWindow();
     }
     expect((await fresh(slow)).preview_state ?? null).toBeNull();
   });
@@ -594,11 +916,12 @@ describe('a timeout is recorded only when the conversion ran alone in this proce
     const slow = await seedFile(adapter, store);
     for (let round = 0; round < 2; round += 1) {
       const other = await seedFile(adapter, store);
-      const otherAnswer = door.prepare(other);
+      const otherAnswer = settleDoor(door, () => fresh(other));
       await wait(50);
-      const slowAnswer = await door.prepare(await fresh(slow));
+      const slowAnswer = await settleDoor(door, () => fresh(slow));
       expect(slowAnswer).toMatchObject({ ok: false, status: 504, code: 'PREVIEW_CONVERTER_TIMEOUT' });
       expect((await otherAnswer).ok).toBe(true);
+      pastTheRememberedWindow();
     }
     expect((await fresh(slow)).preview_state ?? null).toBeNull();
   });
@@ -608,13 +931,16 @@ describe('a timeout is recorded only when the conversion ran alone in this proce
       { kind: 'hang' }, { kind: 'pdf' }, { kind: 'hang' }, { kind: 'hang' },
     ]);
     const file = await seedFile(adapter, store);
-    expect(await door.prepare(await fresh(file))).toMatchObject({ code: 'PREVIEW_CONVERTER_TIMEOUT' });
-    expect((await door.prepare(await fresh(file))).ok).toBe(true);
+    expect(await settleDoor(door, () => fresh(file))).toMatchObject({ code: 'PREVIEW_CONVERTER_TIMEOUT' });
+    pastTheRememberedWindow();
+    expect((await settleDoor(door, () => fresh(file))).ok).toBe(true);
+    pastTheRememberedWindow();
     // The PDF is lost, so the next open converts again: one alone timeout after a success is a first.
     await adapter.delete(previewDerivedKey(file.id));
-    expect(await door.prepare(await fresh(file))).toMatchObject({ code: 'PREVIEW_CONVERTER_TIMEOUT' });
+    expect(await settleDoor(door, () => fresh(file))).toMatchObject({ code: 'PREVIEW_CONVERTER_TIMEOUT' });
     expect(readPreviewState((await fresh(file)).preview_state)).toMatchObject({ status: 'ready' });
-    expect(await door.prepare(await fresh(file))).toMatchObject({ code: 'PREVIEW_CONVERTER_TIMEOUT' });
+    pastTheRememberedWindow();
+    expect(await settleDoor(door, () => fresh(file))).toMatchObject({ code: 'PREVIEW_CONVERTER_TIMEOUT' });
     expect(readPreviewState((await fresh(file)).preview_state)).toMatchObject({ status: 'failed', reason: 'PREVIEW_CONVERTER_TIMEOUT' });
     expect(converter.sent()).toBe(4);
   });
@@ -632,7 +958,7 @@ describe('the preview converter configuration', () => {
     );
     expect(r).toEqual({
       state: 'configured',
-      resolved: { url: 'http://gotenberg:3000', credentials: null, maxSourceBytes: 30 * 1024 * 1024, timeoutMs: 25_000, maxPages: 50 },
+      resolved: { url: 'http://gotenberg:3000', credentials: null, maxSourceBytes: 30 * 1024 * 1024, timeoutMs: 25_000, maxPages: 50, maxSheetRows: 1000, maxWorkbookRows: 10_000 },
     });
   });
 
@@ -644,10 +970,12 @@ describe('the preview converter configuration', () => {
       OS_STORAGE_PREVIEW_MAX_SOURCE_MB: '10',
       OS_STORAGE_PREVIEW_TIMEOUT_SECONDS: '60',
       OS_STORAGE_PREVIEW_MAX_PAGES: '20',
+      OS_STORAGE_PREVIEW_MAX_SHEET_ROWS: '500',
+      OS_STORAGE_PREVIEW_MAX_WORKBOOK_ROWS: '2000',
     });
     expect(r).toEqual({
       state: 'configured',
-      resolved: { url: 'https://convert.example.com', credentials: { username: 'u', password: 'p' }, maxSourceBytes: 10 * 1024 * 1024, timeoutMs: 60_000, maxPages: 20 },
+      resolved: { url: 'https://convert.example.com', credentials: { username: 'u', password: 'p' }, maxSourceBytes: 10 * 1024 * 1024, timeoutMs: 60_000, maxPages: 20, maxSheetRows: 500, maxWorkbookRows: 2000 },
     });
   });
 
@@ -659,6 +987,8 @@ describe('the preview converter configuration', () => {
     ['an address with a query', { OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://gotenberg:3000/?token=topsecret' }],
     ['a page cap that is not a whole number', { OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://gotenberg:3000', OS_STORAGE_PREVIEW_MAX_PAGES: '2.5' }],
     ['a cap that is not a positive number', { OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://gotenberg:3000', OS_STORAGE_PREVIEW_MAX_SOURCE_MB: '-1' }],
+    ['a sheet row limit that is not a whole number', { OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://gotenberg:3000', OS_STORAGE_PREVIEW_MAX_SHEET_ROWS: '10.5' }],
+    ['a workbook row limit of zero', { OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://gotenberg:3000', OS_STORAGE_PREVIEW_MAX_WORKBOOK_ROWS: '0' }],
   ];
   for (const [name, env] of MISCONFIGURED) {
     it(`${name} is misconfigured, and the reason carries no secret`, () => {
@@ -674,5 +1004,89 @@ describe('the preview converter configuration', () => {
     expect(previewableTypeOf({ mime_type: 'application/vnd.ms-excel', name: 'x' })).toEqual({ ext: 'xls', spreadsheet: true });
     expect(previewableTypeOf({ mime_type: 'text/html', name: 'evil.docx' })).toBeNull();
     expect(previewableTypeOf({ mime_type: 'application/octet-stream', name: 'page.html' })).toBeNull();
+  });
+});
+
+describe('an .xlsx preview is converted from its first rows (objectstack#42573)', () => {
+  let fake: FakeConverter;
+  beforeEach(async () => { fake = await startFakeConverter(); });
+  afterEach(async () => { await fake.close(); });
+
+  async function seedWorkbook(adapter: LocalStorageAdapter, store: StorageMetadataStore, bytes: Buffer, over: Partial<FileRecord> = {}) {
+    seq += 1;
+    const id = `f-xlsx-${seq}`;
+    const rec: FileRecord = { id, key: `user/${id}.xlsx`, name: 'big.xlsx', mime_type: XLSX, size: bytes.length, status: 'committed', ...over };
+    await adapter.upload(rec.key, bytes);
+    return store.createFile(rec);
+  }
+
+  it('a long sheet reaches the converter cut, and both the answer and the record say so', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    // 30,000 rows: far past the 2 MiB of sheets the cut leaves alone.
+    const file = await seedWorkbook(adapter, store, workbook([sheetXml(30_000)]));
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+
+    const first = await settle(routes, URL_ROUTE, { params: { fileId: file.id } });
+    expect(first.status).toBe(200);
+    expect(envelopeViolations(first.body)).toEqual([]);
+    expect(first.body.data).toEqual({ status: 'ready', url: expect.any(String), truncation: { maxSheetRows: 1000, maxWorkbookRows: 10_000 } });
+    const sent = fake.conversions()[0].body;
+    expect(sent.length).toBeLessThan(Number(file.size) / 10);
+    expect(readPreviewState((await store.getFile(file.id))?.preview_state)).toMatchObject({
+      status: 'ready',
+      truncation: { maxSheetRows: 1000, maxWorkbookRows: 10_000 },
+    });
+
+    // The stored PDF answers the same, with nothing sent again; the 302 door just redirects.
+    const again = await settle(routes, URL_ROUTE, { params: { fileId: file.id } });
+    expect(again.body.data.truncation).toEqual({ maxSheetRows: 1000, maxWorkbookRows: 10_000 });
+    expect((await settle(routes, REDIRECT_ROUTE, { params: { fileId: file.id } })).status).toBe(302);
+    expect(fake.conversions()).toHaveLength(1);
+  });
+
+  it("the host's row limits are the ones applied and reported", async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedWorkbook(adapter, store, workbook([sheetXml(30_000)]));
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url, maxSheetRows: 200, maxWorkbookRows: 300 } });
+    const answer = await settle(routes, URL_ROUTE, { params: { fileId: file.id } });
+    expect(answer.body.data.truncation).toEqual({ maxSheetRows: 200, maxWorkbookRows: 300 });
+    expect(fake.conversions()[0].body).not.toContain('row 200 cell 0');
+  });
+
+  it('a small workbook reaches the converter byte for byte, and the answer carries no truncation', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const bytes = workbook([sheetXml(500)]);
+    const file = await seedWorkbook(adapter, store, bytes);
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    const answer = await settle(routes, URL_ROUTE, { params: { fileId: file.id } });
+    expect(answer.body.data).toEqual({ status: 'ready', url: expect.any(String) });
+    expect(fake.conversions()[0].body).toContain(bytes.toString('latin1'));
+    expect(readPreviewState((await store.getFile(file.id))?.preview_state)?.truncation).toBeUndefined();
+  });
+
+  it('a workbook the cut does not understand is sent as it is, as before', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const bytes = workbook([sheetXml(30_000, { prefix: 'x' })]);
+    const file = await seedWorkbook(adapter, store, bytes);
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    const answer = await settle(routes, URL_ROUTE, { params: { fileId: file.id } });
+    expect(answer.status).toBe(200);
+    expect(answer.body.data.truncation).toBeUndefined();
+    expect(fake.conversions()[0].body).toContain(bytes.toString('latin1'));
+  });
+
+  it('a .docx or an .xls is never rewritten', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const bytes = workbook([sheetXml(30_000)]);
+    const xls = await seedWorkbook(adapter, store, bytes, { name: 'old.xls', mime_type: 'application/vnd.ms-excel' });
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    const answer = await settle(routes, URL_ROUTE, { params: { fileId: xls.id } });
+    expect(answer.body.data.truncation).toBeUndefined();
+    expect(fake.conversions()[0].body).toContain(bytes.toString('latin1'));
   });
 });

@@ -282,6 +282,17 @@ describe('[#40711] a test send goes through the outbox, the egress guard and the
         expect(received).toHaveLength(1);
     });
 
+    // Stored before saving one on this object was refused: it is sent no record
+    // change, and a test delivery, which carries no record, still goes out.
+    it('a webhook stored on the delivery object is tested, one delivery and no more', async () => {
+        const path = await bootDeliveryPath();
+        const id = await insertWebhook(path.engine, { object_name: 'sys_http_delivery' });
+        const result = await send(path, id);
+        expect((result.body as any).data.outcome).toBe('delivered');
+        expect(received).toHaveLength(1);
+        expect(await path.deliveries()).toHaveLength(1);
+    });
+
     it('the wait is bounded: a receiver that has not answered yet is `sending`, and the row finishes on its own', async () => {
         const path = await bootDeliveryPath();
         const id = await insertWebhook(path.engine, {});

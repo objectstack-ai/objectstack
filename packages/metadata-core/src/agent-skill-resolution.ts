@@ -11,9 +11,9 @@
  *    where it is written, naming the skill and the reason;
  *  - Studio's skill picker (`ref-multi:skill`, `@object-ui/app-shell`): it
  *    offers the names that resolve for the agent's package over the served
- *    skill list. That list hides a platform skill behind a same-named
- *    package's stored row, which the door reads unfolded, so the picker can
- *    differ from the door in that one case (objectstack#41812);
+ *    skill list and, as the door does, the platform's own skills read
+ *    unfolded, since that list hides a platform skill behind a same-named
+ *    package's stored row (objectstack#41812);
  *  - the run (the hosted runtime's run door, its draft gate and its background
  *    executor): a name that does not resolve fails the run, nothing written.
  *

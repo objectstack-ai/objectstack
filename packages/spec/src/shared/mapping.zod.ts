@@ -98,7 +98,7 @@ export const FieldMappingSchema = lazySchema(() => z.object({
     + 'any of the five, and the `javascript` member advertised `dialect: "js"`, a dialect '
     + 'retired. Delete the key. The transform pipeline that IS enforced is the '
     + "import mapping's: `mapping.fieldMapping[].transform` (a string enum — "
-    + '`none`/`constant`/`map`/`split`/`join`/`lookup` — with its settings in `params`), '
+    + '`none`/`constant`/`map`/`split`/`join`/`trim`/`uppercase`/`lowercase`/`lookup` — with its settings in `params`), '
     + 'applied by the REST import path, which rejects `javascript` with a 400 rather than '
     + 'pretending to run it. '
     + 'This edit left `os migrate meta` with the protocol-16.x conversions: apply it by hand, or run the tool on a release that still carries the conversion — https://objectstack.ai/docs/protocol-upgrade.',

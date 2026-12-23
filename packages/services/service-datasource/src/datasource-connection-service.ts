@@ -48,7 +48,11 @@ import type { Logger } from './logger.js';
 import type { IDataDriver, IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { ConnectorCredentialHandle, IConnectorCredentialSource } from '@objectstack/types';
 import { borrowConnectorCredential, borrowedConnectorOf } from './datasource-connector-credential.js';
-import { datasourceEnvCredentialVar, type DatasourceEnvCredentialSource } from './datasource-env-credential.js';
+import {
+  DATASOURCE_ENV_CREDENTIALS_SWITCH,
+  datasourceEnvCredentialVar,
+  type DatasourceEnvCredentialSource,
+} from './datasource-env-credential.js';
 
 /** A datasource definition this service can connect (code- or runtime-origin). */
 export interface ConnectableDatasource {
@@ -514,6 +518,16 @@ export class DatasourceConnectionService {
        * boot produced — and `registerDriver` is called with `isDefault: true`.
        */
       asDefault?: boolean;
+      /**
+       * With {@link asDefault}: the code-declared datasource this `default` was
+       * resolved from (a `datasourceMapping` default rule), whose env-credential
+       * slot the connect may read. The slot's own guards are unchanged: the host
+       * switch, the `declared-auto` trigger and the host's provenance set all
+       * apply to THIS name. Absent, an `asDefault` connect never reads the slot:
+       * a `default` named by `OS_DATABASE_URL` or a flag brings its own
+       * credentials. Ignored without `asDefault`.
+       */
+      credentialDatasource?: string;
     } = {},
   ): Promise<ConnectResult> {
     try {
@@ -596,7 +610,7 @@ export class DatasourceConnectionService {
 
   private async attemptConnect(
     record: ConnectableDatasource,
-    opts: { objects?: readonly string[]; mappedObjects?: readonly string[]; context?: DatasourceConnectContext; asDefault?: boolean } = {},
+    opts: { objects?: readonly string[]; mappedObjects?: readonly string[]; context?: DatasourceConnectContext; asDefault?: boolean; credentialDatasource?: string } = {},
   ): Promise<ConnectResult> {
     const name = record.name;
     const engine = this.cfg.engine();
@@ -781,17 +795,23 @@ export class DatasourceConnectionService {
     // records that THIS attempt made the claim, and the failure path below
     // releases it. A connect that failed holds no pool, so it must not refuse
     // a later name as a collision against it.
+    //
+    // The name the slot is read for is the DECLARED one. A `default` has one
+    // only when the host resolved it from a code-declared datasource
+    // (`credentialDatasource`); that datasource may also be connected under
+    // its own name, with the same variable, so both claim it as one owner.
     let envCredentialVar: string | undefined;
     let claimedVariable: string | undefined;
-    if (!credentialsRef && connector === undefined && !opts.asDefault) {
-      const variable = this.envCredentialVarFor(name, opts.context);
+    const slotName = opts.asDefault ? opts.credentialDatasource : name;
+    if (!credentialsRef && connector === undefined && slotName !== undefined) {
+      const variable = this.envCredentialVarFor(slotName, opts.context);
       if (variable !== undefined) {
         const owner = this.envCredentialOwners.get(variable);
-        if (owner !== undefined && owner !== name) {
+        if (owner !== undefined && owner !== slotName) {
           return this.handleFailure(
             record,
             'failed-credentials',
-            `datasource '${name}' and datasource '${owner}' both derive the credential variable ${variable}, `
+            `datasource '${slotName}' and datasource '${owner}' both derive the credential variable ${variable}, `
               + 'so one password would be read for two connections. Rename one of them.',
             opts.context,
             opts.objects,
@@ -799,7 +819,7 @@ export class DatasourceConnectionService {
           );
         }
         if (owner === undefined) {
-          this.envCredentialOwners.set(variable, name);
+          this.envCredentialOwners.set(variable, slotName);
           claimedVariable = variable;
         }
         const value = this.cfg.envCredentials?.read(variable);
@@ -932,10 +952,22 @@ export class DatasourceConnectionService {
       // never its explanation: an unreachable host, a missing driver module or
       // a TLS failure is not cured by a password, and the driver's error is
       // the one thing that says which failure this was.
-      const reason = envCredentialVar === undefined
-        ? errMsg(err)
-        : `${errMsg(err)} (note: datasource '${name}' is defined in code and reads its credential from `
+      //
+      // A `default` resolved from a code-declared datasource is told about the
+      // switch too: a one-shot command (`os migrate`) opens the same database
+      // `os serve` does and leaves the switch off, so without this the same
+      // project boots under one command and is refused, unexplained, by the
+      // other. Never for any other datasource: with no slot there is no
+      // provenance set to say the name is code-defined.
+      let reason = errMsg(err);
+      if (envCredentialVar !== undefined) {
+        reason += ` (note: datasource '${slotName}' is defined in code and reads its credential from `
           + `${envCredentialVar} at connect, which is not set on this host)`;
+      } else if (opts.asDefault && slotName !== undefined && !this.cfg.envCredentials) {
+        reason += ` (note: datasource '${slotName}' is defined in code and reads its credential from `
+          + `${datasourceEnvCredentialVar(slotName)} at connect only while ${DATASOURCE_ENV_CREDENTIALS_SWITCH} `
+          + "is 'on', which it is not on this host)";
+      }
       return this.handleFailure(record, 'failed-degraded', reason, opts.context, opts.objects, opts.mappedObjects, err);
     }
   }

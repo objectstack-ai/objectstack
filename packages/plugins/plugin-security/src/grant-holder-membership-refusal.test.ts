@@ -43,6 +43,7 @@ import {
 } from './grant-holder-membership-refusal.js';
 import { relaxTenantColumns } from './pre-18-tenant-column.testkit.js';
 import { provisionRigUsers } from './__tests__/rig-users.testkit.js';
+import { GRANT_TERMS } from './__tests__/grant-terms.testkit.js';
 
 // ---------------------------------------------------------------------------
 // Fixture
@@ -387,7 +388,7 @@ describe('sys_user_permission_set: an organization-scoped grant takes the same p
   it("a platform administrator's organization-scoped grant to a non-member is refused; the row is absent", async () => {
     const h = await boot({ walled: true });
     const err = await refusalOf(() => h.engine.insert(
-      'sys_user_permission_set', { user_id: 'u_member_b', permission_set: 'qa_rep_set' }, { context: PLATFORM_ADMIN_A } as any,
+      'sys_user_permission_set', { user_id: 'u_member_b', permission_set: 'qa_rep_set', ...GRANT_TERMS }, { context: PLATFORM_ADMIN_A } as any,
     ));
     expectMembershipRefusal(err);
     expect(await rowsOf(h, 'sys_user_permission_set', { user_id: 'u_member_b' })).toHaveLength(0);
@@ -396,7 +397,7 @@ describe('sys_user_permission_set: an organization-scoped grant takes the same p
   it('positive control: the same grant to a member succeeds, stored in the organization that was judged', async () => {
     const h = await boot({ walled: true });
     await h.engine.insert(
-      'sys_user_permission_set', { user_id: 'u_member_a', permission_set: 'qa_rep_set' }, { context: PLATFORM_ADMIN_A } as any,
+      'sys_user_permission_set', { user_id: 'u_member_a', permission_set: 'qa_rep_set', ...GRANT_TERMS }, { context: PLATFORM_ADMIN_A } as any,
     );
     const [row] = await rowsOf(h, 'sys_user_permission_set', { user_id: 'u_member_a' });
     expect(row?.organization_id).toBe(ORG_A);
@@ -404,7 +405,7 @@ describe('sys_user_permission_set: an organization-scoped grant takes the same p
 
   it('an update by id that moves user_id to a non-member is refused; the stored row is untouched', async () => {
     const h = await boot({ walled: true });
-    await h.engine.insert('sys_user_permission_set', { id: 'ups1', user_id: 'u_member_a', permission_set: 'qa_rep_set' }, { context: ADMIN_A } as any);
+    await h.engine.insert('sys_user_permission_set', { id: 'ups1', user_id: 'u_member_a', permission_set: 'qa_rep_set', ...GRANT_TERMS }, { context: ADMIN_A } as any);
     expectMembershipRefusal(await refusalOf(() => h.engine.update(
       'sys_user_permission_set', { id: 'ups1', user_id: 'u_member_b' }, { context: ADMIN_A } as any,
     )));
@@ -419,7 +420,7 @@ describe('sys_user_permission_set: an organization-scoped grant takes the same p
     const h = await boot();
     const NO_ORG_ADMIN = { userId: 'u_admin', positions: [], permissions: ['qa_admin'] };
     await h.engine.insert(
-      'sys_user_permission_set', { user_id: 'u_nobody', permission_set: 'qa_rep_set' }, { context: NO_ORG_ADMIN } as any,
+      'sys_user_permission_set', { user_id: 'u_nobody', permission_set: 'qa_rep_set', ...GRANT_TERMS }, { context: NO_ORG_ADMIN } as any,
     );
     const [row] = await rowsOf(h, 'sys_user_permission_set', { user_id: 'u_nobody' });
     expect(row?.organization_id ?? null).toBeNull();
@@ -538,7 +539,7 @@ describe('a refused grant holder the caller cannot read is answered as a holder 
 
   for (const [object, row] of [
     ['sys_user_position', { position: 'qa_rep' }],
-    ['sys_user_permission_set', { permission_set: 'qa_rep_set' }],
+    ['sys_user_permission_set', { permission_set: 'qa_rep_set', ...GRANT_TERMS }],
   ] as const) {
     it(`${object}: an insert naming it gets one answer in every store, and stores nothing`, async () => {
       const answers = new Map<Store, unknown>();
@@ -570,12 +571,27 @@ describe('a refused grant holder the caller cannot read is answered as a holder 
     });
   }
 
+  // The end-and-reason rule (`grant-exception-terms.ts`) answers before any
+  // holder is read, so what it says cannot depend on whether the holder exists.
+  it('sys_user_permission_set: an insert naming it with no end date and no reason gets one answer in every store', async () => {
+    const answers: string[] = [];
+    for (const store of STORES) {
+      const h = await bootWith(store);
+      const env = envelopeOf(await refusalOf(() => h.engine.insert(
+        'sys_user_permission_set', { user_id: HOLDER, permission_set: 'qa_rep_set' }, { context: OWN_ROW_ADMIN_A } as any,
+      )));
+      expect(env.fields.map((f: any) => [f.field, f.code]), store).toEqual([['valid_until', 'required'], ['reason', 'required']]);
+      answers.push(JSON.stringify(env));
+    }
+    expect(new Set(answers).size).toBe(1);
+  });
+
   // [#32164, contract review 6817263634 should-fix A] The one-grant check steps aside on the same holders.
   // BASE (ec39bd8e5): it answered first, 409 DUPLICATE_RECORD. CONTROL: a holder the caller reads gets the 409.
   describe('[#32164] a holder the caller cannot read that already holds the set: the same one answer, never a 409', () => {
     const SET = 'qa_rep_set';
     const held = async (h: Harness, user: string) => h.engine.insert(
-      'sys_user_permission_set', { id: `held_${user}`, user_id: user, permission_set: SET, organization_id: ORG_A },
+      'sys_user_permission_set', { id: `held_${user}`, user_id: user, permission_set: SET, organization_id: ORG_A, ...GRANT_TERMS },
       { context: { isSystem: true, tenantId: ORG_A } } as any,
     );
 
@@ -585,7 +601,7 @@ describe('a refused grant holder the caller cannot read is answered as a holder 
         const h = await bootWith(store);
         if (store !== 'no such user') await held(h, HOLDER);
         answers.set(store, await refusalOf(() => h.engine.insert(
-          'sys_user_permission_set', { user_id: HOLDER, permission_set: SET }, { context: OWN_ROW_ADMIN_A } as any,
+          'sys_user_permission_set', { user_id: HOLDER, permission_set: SET, ...GRANT_TERMS }, { context: OWN_ROW_ADMIN_A } as any,
         )));
         expect(await rowsOf(h, 'sys_user_permission_set', { user_id: HOLDER }), store).toHaveLength(store === 'no such user' ? 0 : 1);
       }
@@ -611,7 +627,7 @@ describe('a refused grant holder the caller cannot read is answered as a holder 
       const h = await bootWith('member here');
       await held(h, 'u_member_a');
       const err = await refusalOf(() => h.engine.insert(
-        'sys_user_permission_set', { user_id: 'u_member_a', permission_set: SET }, { context: OWN_ROW_MEMBER_A } as any,
+        'sys_user_permission_set', { user_id: 'u_member_a', permission_set: SET, ...GRANT_TERMS }, { context: OWN_ROW_MEMBER_A } as any,
       ));
       expect(envelopeOf(err)).toMatchObject({ status: 409, code: 'DUPLICATE_RECORD' });
       expect(isUniqueViolationError(err)).toBe(true);
@@ -620,7 +636,7 @@ describe('a refused grant holder the caller cannot read is answered as a holder 
 
     it('one partial batch: each row is judged on the holder it names, as written; a readable non-member is refused on membership, nothing stored', async () => {
       const h = await bootWith('member elsewhere');
-      const rows = [' u_admin_a', 'u_admin_a'].map((user_id) => ({ user_id, permission_set: SET }));
+      const rows = [' u_admin_a', 'u_admin_a'].map((user_id) => ({ user_id, permission_set: SET, ...GRANT_TERMS }));
       const err = await refusalOf(() => (h.engine as any).insertMany('sys_user_permission_set', rows, { context: OWN_ROW_ADMIN_A }));
       expectMembershipRefusal(err);
       expect(envelopeOf(err).fields[0]?.constraint?.target).toBe('sys_member');

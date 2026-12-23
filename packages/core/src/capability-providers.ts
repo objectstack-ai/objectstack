@@ -258,6 +258,18 @@ export const CAPABILITY_PROVIDERS: Readonly<Record<string, CapabilitySpec>> = {
     export: 'KnowledgeServicePlugin',
     identities: ['com.objectstack.service.knowledge', 'KnowledgeServicePlugin'],
   },
+  // The `print` service and its door (`POST /api/v1/print/records`). On the
+  // always-on slate, constructed with no argument: the plugin reads its engine
+  // from `OS_PRINT_*` itself, detects no browser, and answers a deployment with
+  // none `503` (the console then prints from the browser). An app that lists
+  // `PrintServicePlugin` in its own `plugins[]` keeps that instance, with its
+  // options, and gets no second: the identities below are what
+  // `providesCapability` matches it by.
+  print: {
+    pkg: '@objectstack/service-print',
+    export: 'PrintServicePlugin',
+    identities: ['com.objectstack.service.print', 'PrintServicePlugin'],
+  },
 };
 
 /** One vector store the `knowledge` token can mount beside the service. */

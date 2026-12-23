@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { installPreviewOf, sampleRecordsForLocale } from '../installPreview';
+import { installPreviewOf, sampleRecordsForLocale, suggestedGrantLabel } from '../installPreview';
 
 const records = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `r${i}` }));
 
@@ -52,5 +52,48 @@ describe('suggested sets by label (objectstack#39802)', () => {
   it('keeps the declared label of each suggested set, and none for a set without one', () => {
     expect(PER_MARKET.suggestedGrants).toEqual(['crm_user', 'crm_guest']);
     expect(PER_MARKET.suggestedGrantLabels).toEqual({ crm_user: 'CRM User' });
+  });
+});
+
+describe('suggested sets in the reader\'s language (objectstack#40900)', () => {
+  /** HotCRM's shape: the sets in one `packages[]` body, the labels in its bundles, a locale spread over two. */
+  const SUITE = installPreviewOf({
+    id: 'app.acme.suite',
+    packages: [
+      { manifest: { id: 'app.acme.suite.service', translations: [{ 'zh-CN': { objects: {} } }] } },
+      {
+        manifest: {
+          id: 'app.acme.suite',
+          permissions: [
+            { name: 'crm_user', label: 'CRM User', isDefault: true },
+            { name: 'crm_guest', isDefault: true },
+            { name: 'crm_admin', label: 'CRM Admin' },
+          ],
+          translations: [
+            { 'zh-CN': { flows: {} } },
+            {
+              en: { objects: {} },
+              'zh-CN': { permissions: { crm_user: { label: 'CRM 用户' }, crm_guest: { label: ' ' }, crm_admin: { label: 'CRM 管理员' } } },
+            },
+          ],
+        },
+      },
+    ],
+  })!;
+
+  it('keeps the translated labels of the suggested sets alone, leaving out a blank one', () => {
+    expect(SUITE.suggestedGrantTranslations).toEqual({ crm_user: { 'zh-CN': 'CRM 用户' } });
+  });
+
+  it('names the set in the reader\'s language, a bare language code reading its regional bundle', () => {
+    expect(suggestedGrantLabel(SUITE, 'crm_user', 'zh-CN')).toBe('CRM 用户');
+    expect(suggestedGrantLabel(SUITE, 'crm_user', 'zh')).toBe('CRM 用户');
+  });
+
+  it('falls back to the declared label, then to the machine name', () => {
+    expect(suggestedGrantLabel(SUITE, 'crm_user', 'en')).toBe('CRM User');
+    expect(suggestedGrantLabel(SUITE, 'crm_user', 'de')).toBe('CRM User');
+    expect(suggestedGrantLabel(SUITE, 'crm_guest', 'zh-CN')).toBe('crm_guest');
+    expect(suggestedGrantLabel(PER_MARKET, 'crm_user', 'zh-CN')).toBe('CRM User');
   });
 });

@@ -203,7 +203,9 @@ describe('[ADR-0168 M3, D4.7] scope 7 — the delegated-administration gate read
         { id: 'bu_hq', name: 'hq', parent_business_unit_id: null, organization_id: ORG },
         { id: 'bu_east', name: 'east', parent_business_unit_id: 'bu_hq', organization_id: ORG },
       ],
-      sys_user_position: [], sys_business_unit_member: [], sys_user: [],
+      sys_user_position: [], sys_user: [],
+      // The assignee is a member of the delegate's unit: these pins judge the position.
+      sys_business_unit_member: [{ id: 'm_1', business_unit_id: 'bu_east', user_id: 'u_east_1' }],
     };
     // Refuses what it does not implement: a combinator or an operator other than `$in`.
     const matches = (row: any, where: any): boolean => Object.entries(where ?? {}).every(([k, v]) => {

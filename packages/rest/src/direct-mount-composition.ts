@@ -52,6 +52,7 @@ import type { PackageService } from '@objectstack/service-package';
 import { registerPackageRoutes, type PackageRoutesOptions } from './package-routes.js';
 import { registerExternalDatasourceRoutes } from './external-datasource-routes.js';
 import type { DirectMountRecorder } from './direct-mount.js';
+import { tenancyPostureInForce } from './direct-mount-tenancy-posture.js';
 
 export interface DirectMountComposition {
     /** The host server the registrars mount on — the same one `RestServer` wraps. */
@@ -125,7 +126,12 @@ export function mountAndRecordDirectRoutes(composition: DirectMountComposition):
             : [versionedBase];
         for (const base of bases) {
             recorder.recordDirectMountedRoutes(
-                registerPackageRoutes(server, resolvePackageService, base, { resolveExecutionContext }),
+                registerPackageRoutes(server, resolvePackageService, base, {
+                    resolveExecutionContext,
+                    // The posture of the kernel `resolvePackageService` reads,
+                    // through the reader the federation registrar below uses.
+                    resolveTenancyPosture: () => tenancyPostureInForce(ctx),
+                }),
             );
         }
         ctx.logger.info('Package management routes registered');

@@ -73,7 +73,7 @@ export interface PendingInvitationRefusalWording {
  * Is now still before `expiresAt`? The accept route's own reading: a value
  * that is no date reads as expired.
  */
-function isBeforeExpiry(expiresAt: unknown, now: number): boolean {
+export function isBeforeExpiry(expiresAt: unknown, now: number): boolean {
   if (!(expiresAt instanceof Date) && typeof expiresAt !== 'string' && typeof expiresAt !== 'number') return false;
   const ms = new Date(expiresAt).getTime();
   return Number.isFinite(ms) && ms > now;

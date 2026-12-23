@@ -437,16 +437,18 @@ describe('TursoDriver Capabilities', () => {
     expect(typeof driver.syncSchemasBatch).toBe('function');
   });
 
-  it('claims batchSchemaSync, an emptied queryDateGranularity, no transactions and no measure filter in remote mode', () => {
+  it('claims batchSchemaSync, an emptied queryDateGranularity, no transactions, no measure filter and no row lock in remote mode', () => {
     const remote = new TursoDriver({ url: 'libsql://test-db.turso.io', authToken: 'test-token' });
     expect(remote.transportMode).toBe('remote');
     // [#18063] `transactionsUnsupported` joins the remote-only diff. It is a
     // claim HERE and not in local mode for the reason this census exists: the
     // bit is per-INSTANCE, and a value equal to the base's is not a claim.
     // [#33698] `aggregationFilter` likewise: off remotely, inherited locally.
+    // [#34549] So is `lockRows`.
     expect(ownCapabilityClaims(remote)).toEqual([
       'aggregationFilter',
       'batchSchemaSync',
+      'lockRows',
       'queryDateGranularity',
       'transactionsUnsupported',
     ]);
@@ -476,6 +478,15 @@ describe('TursoDriver Capabilities', () => {
     } finally {
       await local.disconnect();
     }
+  });
+
+  it('[#34549] reports lockRows off in remote mode, and inherits it on in local mode', () => {
+    // The remote transport's `find()` receives no driver options, so it cannot
+    // take the lock the bit promises.
+    const remote = new TursoDriver({ url: 'libsql://test-db.turso.io', authToken: 'test-token' });
+    expect(remote.supports.lockRows).toBe(false);
+    const local = new TursoDriver({ url: ':memory:' });
+    expect(local.supports.lockRows).toBe(true);
   });
 
   it('does NOT advertise native date-granularity in remote mode (avoids the "[object Object]" aggregate 500)', () => {

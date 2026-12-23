@@ -123,8 +123,7 @@ import type { FlowSlotsModule } from './engine-flow-slots.js';
  * (`engine-run.ts`) builds this host over the engine's members.
  */
 export interface ChildFlowStartAdmissionHost {
-    readonly resolveFlowKey: FlowSlotsModule['resolveFlowKey'];
-    readonly flowCallerPackage: FlowSlotsModule['flowCallerPackage'];
+    readonly resolveFlowCallOfRun: FlowSlotsModule['resolveFlowCallOfRun'];
     readonly flows: AutomationEngine['flows'];
     readonly userGrantsResolver: EngineCollaborators['userGrantsResolver'];
 }
@@ -267,7 +266,7 @@ function runnableChild(
     context: AutomationContext | undefined,
 ): FlowParsed | null {
     if (isSlotKeySpelling(flowName)) return null;
-    const resolved = host.resolveFlowKey(flowName, host.flowCallerPackage(context));
+    const resolved = host.resolveFlowCallOfRun(flowName, context);
     if (!('key' in resolved)) return null;
     return host.flows.get(resolved.key) ?? null;
 }

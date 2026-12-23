@@ -12,7 +12,8 @@ import type { PluginContext } from '@objectstack/core';
 import type { ICalendarFeedDoorsService } from '@objectstack/spec/contracts';
 import { HonoHttpServer } from '@objectstack/plugin-hono-server';
 import { AuthPlugin } from './auth-plugin';
-import { registerCalendarFeedRoutes, type CalendarFeedRoutesDeps } from './calendar-feed-routes';
+import { CALENDAR_FEED_RATE_LIMIT } from './calendar-feed-rate-limit';
+import { CALENDAR_FEED_OBJECT, generateCalendarFeedToken, registerCalendarFeedRoutes, type CalendarFeedRoutesDeps } from './calendar-feed-routes';
 import { createMemoryEngine } from './impersonation-bearer-rotation.test';
 
 const SECRET = 'test-secret-at-least-32-chars-long!!';
@@ -45,7 +46,7 @@ async function compose() {
   await plugin.init(ctx);
   const calls = (ctx.registerService as ReturnType<typeof vi.fn>).mock.calls;
   const slot = calls.find(([name]) => name === 'calendar-feeds')?.[1] as ICalendarFeedDoorsService | undefined;
-  return { plugin, ctx, slot, calls };
+  return { plugin, ctx, slot, calls, engine };
 }
 
 const request = (path: string, method: string, body?: unknown) =>
@@ -82,6 +83,31 @@ describe('[#39920] AuthPlugin serves the calendar subscription doors on its cale
       const viaMount = await snapshot(await server.getRawApp().fetch(request(path, method, body)));
       expect(viaMember, `${method} ${path}`).toEqual(viaMount);
       expect(viaMember.status, `${method} ${path}`).toBe(method === 'GET' ? 404 : 401);
+    }
+  });
+
+  it('one link has one budget over both faces: 429 on each once it is spent', async () => {
+    const { plugin, ctx, slot, engine } = await compose();
+    const server = new HonoHttpServer(0);
+    const deps = (plugin as unknown as { calendarFeedDoorDeps(c: PluginContext): CalendarFeedRoutesDeps }).calendarFeedDoorDeps(ctx);
+    registerCalendarFeedRoutes(server, deps);
+    // A link whose owner is gone: held, so it is counted, and answered the 404.
+    const token = generateCalendarFeedToken();
+    await engine.insert(CALENDAR_FEED_OBJECT, { user_id: 'u_gone', organization_id: 'org_1', token_hash: token.hash });
+    const path = `/api/v1/calendar-feeds/${token.raw}/calendar.ics`;
+    const faces = {
+      member: async () => slot!.handleCalendarFeedDoor!(request(path, 'GET')),
+      mount: async () => server.getRawApp().fetch(request(path, 'GET')),
+    };
+    for (let i = 0; i < CALENDAR_FEED_RATE_LIMIT.max; i++) {
+      expect((await faces[i % 2 ? 'member' : 'mount']()).status, `read ${i + 1}`).toBe(404);
+    }
+    for (const [face, read] of Object.entries(faces)) {
+      const res = await read();
+      expect(res.status, face).toBe(429);
+      expect((await res.json())?.error?.code, face).toBe('RATE_LIMIT_EXCEEDED');
+      expect(Number(res.headers.get('retry-after')), face).toBeGreaterThan(0);
+      expect(res.headers.get('cache-control'), face).toBe('no-store');
     }
   });
 

@@ -327,11 +327,14 @@ export function listViewPredicates(view: {
       }
       // The fields an `undoable` action writes (objectui#10404): its Undo
       // capture reads each one's prior value off the row. Same rule, same
-      // identifier gate.
+      // identifier gate. With them the row's version, which tells two undoable
+      // actions in a row from two with someone else's edit in between
+      // (objectstack#42809).
       if (d.undoable) {
         for (const key of undoableWrittenKeys(d)) {
           if (typeof key === 'string' && BARE_IDENTIFIER.test(key)) preds.push(`record.${key}`);
         }
+        preds.push('record.updated_at');
       }
     }
   }

@@ -339,3 +339,76 @@ describe('field-title-keys-to-parent — L2 S4: a title on an audit FK has no li
     expect(out.translations![0]).toEqual({ objects: {} });
   });
 });
+
+describe('field-title-keys-to-parent — an audit FK whose parent is not an object of the stack', () => {
+  // `account` is left out of objects[], so the parent-not-found path answers.
+  const outside = (audit: string) => ({ objects: [auditTitled(audit)] });
+
+  it.each(['created_by', 'updated_by', 'owner_id'])(
+    "in sources, %s's TODO says to delete the title and prescribes no relatedLists entry",
+    (audit) => {
+      const { out, notices, todos } = run(outside(audit));
+      expect(out.objects[0]!.fields[audit].relatedListTitle).toBe('Owned Invoices');
+      expect(notices).toEqual([]);
+      expect(todos).toHaveLength(1);
+      expect(todos[0]!.path).toBe(`objects[0].fields.${audit}.relatedListTitle`);
+      expect(todos[0]!.reason).toContain(`'${audit}' is an audit relationship`);
+      expect(todos[0]!.reason).not.toContain('{ list:');
+    },
+  );
+
+  it.each(['created_by', 'updated_by', 'owner_id'])(
+    "at rest, %s's title is deleted with a notice that prescribes no relatedLists entry",
+    (audit) => {
+      const { out, notices, todos } = run(outside(audit), { atRest: true });
+      expect(out.objects[0]!.fields[audit]).toEqual({ type: 'lookup', reference: 'account' });
+      expect(todos).toEqual([]);
+      expect(notices).toHaveLength(1);
+      expect(notices[0]!.path).toBe(`objects[0].fields.${audit}.relatedListTitle`);
+      expect(notices[0]!.to).toContain(`'${audit}' is an audit relationship`);
+      expect(notices[0]!.to).not.toContain('{ list:');
+    },
+  );
+
+  it('keeps the relatedLists advice for an ordinary FK on the same path, in sources and at rest', () => {
+    const stack = { objects: [auditTitled('owner_id', 'Managed Invoices')] };
+    const sources = run(stack);
+    expect(sources.todos.find((t) => t.path === 'objects[0].fields.manager.relatedListTitle')!.reason)
+      .toContain("{ list: 'invoice', label } on the relatedLists of 'account'");
+    const atRest = run(stack, { atRest: true });
+    expect(atRest.notices.find((n) => n.path === 'objects[0].fields.manager.relatedListTitle')!.to)
+      .toContain("{ list: 'invoice', label } on the relatedLists of 'account'");
+  });
+
+  // [#42885] The bundle string's TODO agrees with the field's: delete, no `_relatedLists` address.
+  const translated = (audit: string) => ({
+    ...outside(audit),
+    translations: [{ objects: { invoice: { fields: { [audit]: { relatedListTitle: 'Propriétaire' } } } } }],
+  });
+
+  it.each(['created_by', 'updated_by', 'owner_id'])(
+    "in sources, the TODO on %s's translated title says to delete it and names no _relatedLists address",
+    (audit) => {
+      const { out, todos } = run(translated(audit));
+      expect(out.translations![0]).toEqual(translated(audit).translations[0]);
+      const bundle = todos.find((t) => t.path === `translations[0].objects.invoice.fields.${audit}.relatedListTitle`);
+      expect(bundle).toBeDefined();
+      expect(bundle!.reason).toContain(`'${audit}' is an audit relationship`);
+      expect(bundle!.reason).toContain('delete it');
+      expect(bundle!.reason).not.toContain('_relatedLists');
+    },
+  );
+
+  it('keeps the move-to-_relatedLists TODO for an ordinary FK and for an audit FK inlineTitle', () => {
+    const { todos } = run({
+      objects: [auditTitled('owner_id', 'Managed Invoices')],
+      translations: [{
+        objects: { invoice: { fields: { manager: { relatedListTitle: 'Gérées' }, owner_id: { inlineTitle: 'Propriétaire' } } } },
+      }],
+    });
+    const at = (p: string) => todos.find((t) => t.path === `translations[0].objects.invoice.fields.${p}`)!.reason;
+    expect(at('manager.relatedListTitle')).toContain('move it to objects.<parent>._relatedLists.<list>.label');
+    expect(at('manager.relatedListTitle')).not.toContain('audit relationship');
+    expect(at('owner_id.inlineTitle')).toContain('move it to objects.<parent>._sections.<group>.label');
+  });
+});

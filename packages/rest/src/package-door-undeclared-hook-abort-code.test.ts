@@ -41,6 +41,7 @@ async function publishRejectingWith(error: unknown): Promise<{ status: number; b
   } as any;
   const svc = { publish: async () => { throw error; } };
   registerPackageRoutes(server, () => svc as any, '/api/v1', {
+    resolveTenancyPosture: async () => undefined,
     resolveExecutionContext: async () => ({
       userId: 'u_pkg',
       systemPermissions: ['manage_metadata', 'studio.access', 'setup.access'],

@@ -631,3 +631,58 @@ describe('#40712 — the outbox links a delivery only where the extension is reg
         }
     });
 });
+
+// A delivery never triggers another delivery, on the real engine and outbox,
+// for a webhook row stored with no write gate bound (one saved before the gate).
+describe('a delivery never triggers another delivery on a real SqlDriver', () => {
+    it.each([
+        ['on the delivery object', 'sys_http_delivery', 0],
+        ['on any object', null, 1],
+    ])('a webhook stored %s: one record change stores only the deliveries it owes', async (_label, objectName, own) => {
+        const driver = driverUnderTest();
+        const engine = new ObjectQL();
+        engine.registerDriver(driver, true);
+        await engine.init();
+        engine.registry.registerObject({ name: 'probe_task', label: 'Probe Task', fields: { title: { type: 'text', label: 'Title' } } } as any, 'test');
+        engine.registry.registerObject(HttpDelivery as any, 'test');
+        engine.registry.registerObject(SysWebhook as any, 'test');
+        await engine.syncSchemas();
+        await installDefaultOrganization(engine);
+        const realtime = new FakeRealtime();
+        engine.setRealtimeService(realtime);
+        const deliveryEvents: string[] = [];
+        await realtime.subscribe('probe', (e: RealtimeEventPayload) => { deliveryEvents.push(e.type); }, { object: 'sys_http_delivery' });
+        const messaging = new MessagingService({ logger: { info() {}, warn() {}, error() {}, debug() {} } as any });
+        messaging.setHttpOutbox(new SqlHttpOutbox(engine as any, { partitionCount: 1 }));
+        let enqueued = 0;
+        const enqueuer = new AutoEnqueuer(engine as any, realtime, async (input: EnqueueHttpInput) => {
+            if (++enqueued > 5) throw new Error('more deliveries than one record change owes');
+            return messaging.enqueueHttp(input);
+        }, {
+            refreshIntervalMs: 0,
+            declaredWebhooks: new DeclaredWebhookSource(engine, { list: (type: string) => (type === 'webhook' ? [DECLARED] : []) }),
+        });
+        try {
+            await engine.insert('sys_webhook', {
+                name: 'stored_before',
+                object_name: objectName,
+                triggers: ['create', 'update'],
+                url: 'https://receiver.invalid/stored',
+                method: 'post',
+                active: true,
+            }, SYSTEM);
+            await enqueuer.start();
+            await engine.insert('probe_task', { title: 'seed' });
+            await waitFor(async () => enqueued >= 1 + own && deliveryEvents.length >= 1 + own);
+            await new Promise((r) => setTimeout(r, 100));
+
+            const rows = (await engine.find('sys_http_delivery', {}, SYSTEM)) as any[];
+            expect(deliveryEvents.length).toBeGreaterThanOrEqual(1);
+            expect(enqueued).toBe(1 + own);
+            expect(rows.map((r) => JSON.parse(r.payload_json).object)).toEqual(Array(1 + own).fill('probe_task'));
+        } finally {
+            await enqueuer.stop();
+            await driver.disconnect();
+        }
+    });
+});

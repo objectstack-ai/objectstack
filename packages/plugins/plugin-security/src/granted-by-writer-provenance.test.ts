@@ -43,6 +43,7 @@ import { SecurityPlugin } from './security-plugin.js';
 import { INVITATION_PLACEMENT_SERVICE, type InvitationPlacementService } from './invitation-placement.js';
 import { SysUserPermissionSet, SysUserPosition } from './objects/index.js';
 import { SysPermissionSet, SysPosition, SysPositionPermissionSet } from './__tests__/legacy-catalog-objects.testkit.js';
+import { GRANT_TERMS } from './__tests__/grant-terms.testkit.js';
 
 const SYS = { context: { isSystem: true } } as never;
 
@@ -218,7 +219,7 @@ const CALLERS = {
 /** Each grant table, and a row on it every caller above may write. */
 const TABLES = {
   sys_user_permission_set: (extra: Record<string, unknown> = {}) => ({
-    user_id: TARGET, permission_set: 'qa_plain', ...extra,
+    user_id: TARGET, permission_set: 'qa_plain', ...GRANT_TERMS, ...extra,
   }),
   sys_user_position: (extra: Record<string, unknown> = {}) => ({
     user_id: TARGET, position: 'qa_rep', business_unit_id: 'bu_east', ...extra,

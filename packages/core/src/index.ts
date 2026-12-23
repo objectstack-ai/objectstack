@@ -194,6 +194,10 @@ export * from './utils/temporal-comparand.js';
 // do not depend on each other, and each driver used to carry its own copy.
 export * from './utils/temporal-storage-form.js';
 
+// Which decimal text a JS number stands in for exactly: asked of a record KEY
+// by the engine's `where.id` and by `driver-sql`'s read of the `id` column.
+export * from './utils/exact-number.js';
+
 // [#21238] …and the storage form of a value written to a declared multi-valued
 // column (a lone scalar stored as a one-member list). `@objectstack/objectql`'s
 // record validator applies it at the write door, and `@objectstack/plugin-security`'s

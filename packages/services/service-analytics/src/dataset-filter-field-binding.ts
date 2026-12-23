@@ -19,8 +19,7 @@ import { isNestedRelationCondition } from './strategies/filter-normalizer.js';
  * measure's scoped `filter` — keys its conditions by a field of the dataset's
  * object, or a relationship path from it. The authoring gates read them that way
  * (`dashboard-filter-field-unknown`, `widget-filter-field-unknown`,
- * `dataset-filter-field-unknown`), and so does the draft-preview face, which
- * matches `row[key]` over the object's own rows.
+ * `dataset-filter-field-unknown`).
  *
  * `DatasetExecutor` hands those filters to `AnalyticsService.query()` as the
  * compiled cube's `where`, and both strategies — and the field-read admission in
@@ -41,9 +40,10 @@ import { isNestedRelationCondition } from './strategies/filter-normalizer.js';
  * this request only, to a member minted here whose `sql` IS the field `K`, and
  * the filters are rewritten onto that member. Every reader downstream then sees
  * the field the author wrote by the resolution it already uses — the native SQL
- * compiler, the ObjectQL hand-off, the `/analytics/sql` echo and the field-read
- * admission alike — so "the field the gate judged" stays "the column that reached
- * SQL" by construction, with no second resolution rule to keep in step.
+ * compiler, the ObjectQL hand-off, the `/analytics/sql` echo, the draft
+ * preview's evaluator and the field-read admission in front of each — so "the
+ * field the gate judged" stays "the column that reached SQL" by construction,
+ * with no second resolution rule to keep in step.
  *
  * The minted member lives on the request scope's copy of the cube and nowhere
  * else: `queryDataset` compiles into a request scope (#20356), which `getMeta`

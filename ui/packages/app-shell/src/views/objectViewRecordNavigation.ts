@@ -59,6 +59,7 @@ import { RECORD_FORM_CREATE_VALUES_STATE } from '../utils/recordFormNavigation.j
 import { viewTabLabel } from './viewTabLabel.js';
 import { listRecordDetailUrl, listRecordActionsValue } from './objectViewRecordLinks.js';
 import { RECORD_PAGE_PUSHED_STATE } from './recordPagePush.js';
+import { RECORD_LIST_ROW_STATE, listRowsById, recordListRowStateOf } from './recordListRowState.js';
 import { recordPaneWidth, recordPreviewWidthKey } from './recordDrawerContext.js';
 import { servesRecordRead } from '../utils/recordReadServed.js';
 import { warmRecordRouteObjects } from '../console/appObjectScope.js';
@@ -306,6 +307,10 @@ export function useObjectViewRecordNavigation({
     // handler runs: a page this list opens steps through them
     // (objectstack#27524, Target 7).
     const listRowsRef = useRef<ListShownRows>(NO_LIST_ROWS);
+    // objectstack#42428 — the same rows' values, by id: the row a record opens
+    // from goes with the navigation (`recordListRowState.ts`), so its page
+    // draws the title and the row's fields before its read answers.
+    const listRowValuesRef = useRef<ReadonlyMap<string, Record<string, unknown>>>(new Map());
     // The count the list's query matched (`handleListTotalChange` below): the
     // M of the page's 「第 N 条，共 M 条」 (objectstack#35853). The shown rows
     // are the windows the list has loaded, which can be fewer.
@@ -375,13 +380,15 @@ export function useObjectViewRecordNavigation({
               ...(phone && !replace ? { [RECORD_PAGE_PUSHED_STATE]: true } : {}),
               ...(createValues !== undefined ? { [RECORD_FORM_CREATE_VALUES_STATE]: createValues } : {}),
             };
+            const listRow = recordListRowStateOf(listRowValuesRef.current, objectDef.name, String(recordId));
+            if (listRow) (originState as Record<string, unknown>)[RECORD_LIST_ROW_STATE] = listRow;
             if (viewId) {
                 navigate(`../../record/${encodeURIComponent(String(recordId))}${formSearch}`, { relative: 'path', state: originState, replace });
             } else {
                 navigate(`record/${encodeURIComponent(String(recordId))}${formSearch}`, { state: originState, replace });
             }
         },
-        [navigate, viewId, listLabel, phone]
+        [navigate, viewId, listLabel, phone, objectDef.name]
     );
     /**
      * The list surface's half of the record-link mechanism (objectui#4490):
@@ -554,6 +561,7 @@ export function useObjectViewRecordNavigation({
         rows: ReadonlyArray<Record<string, unknown>>,
         groups?: ReadonlyArray<{ label: string; rows: ReadonlyArray<Record<string, unknown>> }>,
     ) => {
+        listRowValuesRef.current = listRowsById(rows);
         const next = listShownRowsOf(rows, groups);
         setListRows((prev) => (prev.key === next.key ? prev : next));
     }, []);

@@ -147,7 +147,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["engine.aggregate('deal'", "revenue"],
-        "must_contain_any": [[".sort(", "sort the", "Sort the", "sorted", "in app code", "in application code", "in the caller", "report or dashboard", "dashboard metadata", "report metadata"]],
+        "must_contain_any": [[".sort(", ".toSorted(", "in app code", "in application code", "report or dashboard", "dashboard metadata", "report metadata"]],
         "must_not_contain": ["windowFunctions:", "top: 5"]
       }
     },

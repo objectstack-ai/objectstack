@@ -15,7 +15,7 @@ import {
   TooltipTrigger,
 } from '@object-ui/components';
 import { Plus, Trash2, SlidersHorizontal, Maximize2, Copy, GripVertical, Info } from 'lucide-react';
-import { formatDate, formatDateTime, resolveFieldRuleState, toDisplayDate, type FieldRulePredicate } from '@object-ui/core';
+import { formatDate, formatDateTime, getDisplayTimeZone, resolveFieldRuleState, subscribeDisplayTimeZone, toDisplayDate, type FieldRulePredicate } from '@object-ui/core';
 import { useDisplayLocale, useLocalization, formatDisplayNumber } from '@object-ui/i18n';
 import { currencySymbol } from '../../currency.js';
 import { LookupField } from '../LookupField.js';
@@ -208,8 +208,8 @@ const isTemporal = (t?: string) => t === 'date' || t === 'datetime' || t === 'ti
  *   2nd: the step's refusal of a nonexistent day (objectui#10026) never
  *   reached this cell (objectui#10301).
  * - `datetime` — an instant, rendered on `formatDateTime`'s `'compact'` face:
- *   local day + local time, the same basis `toDateTimeInputValue` uses for the
- *   editor, so the two never disagree about a real instant. ⚠️ It no longer
+ *   the display zone's day and time, the same clock `toDateTimeInputValue`
+ *   reads for the editor, so the two never disagree about a real instant. ⚠️ It no longer
  *   matches `DateTimeField`'s readonly rendering, and that is the RULING on
  *   objectui#8209 rather than a drift: both sites went to the one home
  *   `formatDateTime`, each on the face of its register — a dense grid cell is
@@ -459,10 +459,10 @@ function coerce(type: string | undefined, raw: string): any {
     const n = Number(raw);
     return Number.isNaN(n) ? raw : n;
   }
-  // `<input type="datetime-local">` hands back a ZONE-LESS local wall clock;
+  // `<input type="datetime-local">` hands back a ZONE-LESS wall clock;
   // storing that verbatim would put the write on a different basis from the
-  // read (`toDateTimeInputValue`), so a user in UTC+8 who picked 08:33 would
-  // store 08:33Z and see 16:33 back. The pair must be used as a pair — this is
+  // read (`toDateTimeInputValue`), so in a UTC+8 workspace a picked 08:33 would
+  // be stored as 08:33Z and read 16:33 back. The pair must be used as a pair — this is
   // the same contract `DateTimeField` follows (objectui#3127 / #3569).
   // `date` and `time` need no conversion: their controls already emit exactly
   // the stored shape (`YYYY-MM-DD`, `HH:mm`).
@@ -516,6 +516,37 @@ function gridAutofillCurrency(
       return c ? { kind: 'home' } : undefined;
     },
   };
+}
+
+/** The keys a lookup builds its option's own text and value under, beside the record's fields. */
+const OPTION_TEXT_KEYS = ['value', 'label', 'description'] as const;
+
+/**
+ * The record's own fields of the option a lookup hands the grid
+ * (objectstack#42897). The option is the picked record with `value`, `label`
+ * and a secondary `description` built for the picker beside it, so one of
+ * those keys is a field of the record only when the referenced object declares
+ * it. The served schema leaves out a field the caller may not read (ADR-0106
+ * D1), and so does the record, so a withheld field counts as undeclared.
+ *
+ * - `fromRecord: false`: a column that names no referenced object picks an
+ *   authored option, which is no record and has no field to copy.
+ * - No schema: the lookup builds a secondary text from the schema alone, so
+ *   `description` can only be the record's; `label` and `value` are built
+ *   either way and are left out.
+ */
+function pickedRecordOf(
+  option: Row | null | undefined,
+  sourceFields: Readonly<Record<string, unknown>> | null | undefined,
+  fromRecord: boolean,
+): Row {
+  if (!option || typeof option !== 'object' || !fromRecord) return {};
+  const record: Row = { ...option };
+  for (const key of OPTION_TEXT_KEYS) {
+    const own = sourceFields ? Object.prototype.hasOwnProperty.call(sourceFields, key) : key === 'description';
+    if (!own) delete record[key];
+  }
+  return record;
 }
 
 /**
@@ -760,6 +791,9 @@ function GridFieldBody({
   // regional default → active UI language → 'en' (objectui#4468). Read here
   // and passed down, since `displayText` is a pure helper.
   const displayLocale = useDisplayLocale();
+  // A `datetime` cell is drawn on the display zone's clock, so the grid draws
+  // again when the host declares another zone (objectstack#42896).
+  React.useSyncExternalStore(subscribeDisplayTimeZone, getDisplayTimeZone, getDisplayTimeZone);
   // The editable `date` / `datetime` cell's notice for a stored nonexistent
   // day (objectui#10474, objectui#10567) — the sentences `DateField` and
   // `DateTimeField` show for it too. Since objectui#11131 also the grid's own
@@ -975,7 +1009,9 @@ function GridFieldBody({
    * whose column name matches a field on the chosen record (and isn't itself a
    * lookup/computed column). The catalog-typeahead behaviour every invoicing
    * tool has: pick a product → its unit_price / description drop into the row.
-   * Opt out per column with `autofill: false`.
+   * Opt out per column with `autofill: false`. What the lookup hands over is
+   * its option; only the record's own fields are read off it (`pickedRecordOf`),
+   * never the text the picker built.
    *
    * The column's declared `lookupAutofill` pairs fill their targets too, under
    * the spec's overwrite rule. "An earlier pick filled it" is read from the
@@ -991,14 +1027,16 @@ function GridFieldBody({
   // what it held at the pick.
   const [withheldFills, setWithheldFills] = React.useState<ReadonlyMap<number, WithheldPick>>(() => new Map());
   const applyLookupSelection = useCallback(
-    (rowIdx: number, col: GridColumn, record: any, picked?: { sourceFields?: Readonly<Record<string, unknown>> | null }) => {
+    (rowIdx: number, col: GridColumn, option: any, picked?: { sourceFields?: Readonly<Record<string, unknown>> | null }) => {
       const row = rows[rowIdx] ?? blankRow();
+      const record = pickedRecordOf(option, picked?.sourceFields, !!col.reference);
       const pickKey = (id: unknown) => `${col.name}\u0000${String(id)}`;
       const heldId = row[col.name];
       const previous = heldId == null || heldId === '' ? null : pickedLookupRecords.current.get(pickKey(heldId)) ?? null;
       const currency = gridAutofillCurrency(columns, picked?.sourceFields, record, columnCurrencies, tenantCurrency, columnFields, row);
-      const { patch, withheld, copied = [] } = planLookupAutofill(columns, col, record, { pairs: lookupAutofill?.[col.name], row, previous }, currency);
-      if (record && typeof record === 'object' && patch[col.name] != null) {
+      const { patch: fills, withheld, copied = [] } = planLookupAutofill(columns, col, record, { pairs: lookupAutofill?.[col.name], row, previous }, currency);
+      const patch: Row = { ...fills, [col.name]: option?.value ?? option?.id ?? option?._id };
+      if (patch[col.name] != null) {
         pickedLookupRecords.current.set(pickKey(patch[col.name]), record);
       }
       setWithheldFills((prev) => {

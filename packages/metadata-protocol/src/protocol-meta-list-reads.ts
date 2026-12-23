@@ -31,7 +31,7 @@ import {
     resolveOverlayLockLayer,
 } from './item-lock.js';
 import { decorateMetadataItem } from './metadata-diagnostics.js';
-import { isUnreadablePairRowItem, serveUnreadablePairRowClosed, unreadablePairRowReason, type UnreadablePairRowRegistry } from './protocol-unreadable-pair-row.js';
+import { isUnreadablePairRowItem, serveUnreadablePairRowClosed, unreadablePairRowNames, unreadablePairRowReason, type UnreadablePairRowRegistry } from './protocol-unreadable-pair-row.js';
 import {
     isActionWithheldByDisabledPackage,
     isItemOfDisabledPackage,
@@ -722,7 +722,7 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
                     if (isUnreadablePairRowItem(data)) {
                         const reason = unreadablePairRowReason(data);
                         serveUnreadablePairRowClosed((host.engine as { registry?: UnreadablePairRowRegistry } | undefined)?.registry,
-                            pluralToSingular(request.type), name, recPkg, reason);
+                            pluralToSingular(request.type), name, recPkg, reason, unreadablePairRowNames(data));
                         continue;
                     }
                     await host.hydrateOverlayIntoRegistry(request.type, data, {

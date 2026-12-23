@@ -48,17 +48,21 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Gewährt von",
         help: "Der Benutzer, der diesen Berechtigungssatz gewährt hat."
       },
+      granted_at_account_creation: {
+        label: "Bei Kontoerstellung vergeben",
+        help: "Ja, wenn der Benutzer diesen Berechtigungssatz bei der Erstellung seines Kontos erhalten hat, also beim Erstellen eines Benutzers oder beim Hinzufügen von SSO-Benutzern. Eine solche Zuweisung braucht weder Enddatum noch Grund. Die Plattform füllt dieses Feld aus; bei jeder anderen Zuweisung und bei Zuweisungen vor Beginn dieser Aufzeichnung ist es leer."
+      },
       valid_from: {
         label: "Gültig ab",
         help: "Die Zuweisung wird zu diesem Zeitpunkt wirksam. Leer lassen, damit sie sofort gilt. Sie beginnt pünktlich, ohne auf einen geplanten Job zu warten."
       },
       valid_until: {
         label: "Gültig bis",
-        help: "Die Zuweisung endet zu diesem Zeitpunkt (UTC). Leer lassen für kein Enddatum. Pflicht bei Notfallzugriff und bei einer Zuweisung an einen KI-Agenten. Sie endet pünktlich, ohne auf einen geplanten Job zu warten."
+        help: "Die Zuweisung endet zu diesem Zeitpunkt (UTC). Pflicht, wenn Sie einer Person einen Berechtigungssatz direkt zuweisen. Sie endet pünktlich, ohne auf einen geplanten Job zu warten."
       },
       reason: {
         label: "Grund",
-        help: "Warum diese Zuweisung besteht. Pflicht bei delegierten Zuweisungen und Notfallzugriff. Nennen Sie bei einem KI-Agenten die Aufgabe, für die er Zugriff erhielt."
+        help: "Warum diese Person diesen Berechtigungssatz braucht. Pflicht, wenn Sie einer Person einen Berechtigungssatz direkt zuweisen. Nennen Sie bei einem KI-Agenten die Aufgabe, für die er Zugriff erhielt."
       },
       last_certified_at: {
         label: "Zuletzt zertifiziert am",
@@ -77,7 +81,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       validity_window_order: {
-        message: "„Gültig bis“ muss nach „Gültig ab“ liegen. Die Gewährung gilt ab „Gültig ab“ bis ausschließlich „Gültig bis“; ein Zeitfenster, das zu Beginn oder davor endet, gewährt also nichts. Lassen Sie eines der beiden leer für ein offenes Zeitfenster."
+        message: "„Gültig bis“ muss nach „Gültig ab“ liegen. Die Gewährung gilt ab „Gültig ab“ bis ausschließlich „Gültig bis“; ein Zeitfenster, das zu Beginn oder davor endet, gewährt also nichts. Lassen Sie „Gültig ab“ leer für eine Gewährung, die sofort beginnt."
       }
     }
   },

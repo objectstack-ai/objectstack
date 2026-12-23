@@ -41,6 +41,7 @@ import { bindStoredRow } from './stored-row-binding.js';
 import { incomingTakesStoredFlowSlot } from './stored-flow-slot.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
 import { OBJECT_EXTENSION_TYPE } from './protocol-object-extension-item.js';
+import { accessKeyServingSuffix } from './protocol-stored-access-key.js';
 import { PICKLIST_EXTENSION_TYPE, registerStoredPicklistExtension, resyncStoredPicklistExtensions } from './protocol-picklist-extension-item.js';
 import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
 import { POSITION_EXTENSION_TYPE, registerStoredPositionExtension, resyncStoredPositionExtensions, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
@@ -146,8 +147,10 @@ type ServiceRead = { data: unknown; degraded: boolean; errors: string[] };
  * - a degraded read ⇒ degraded: the walk stops without retiring.
  *
  * Asked of the service rather than the registry: tier 1 has already healed
- * whenever the registry holds the base's composite artifact under a shadow, so
- * this read is reached exactly where it does not.
+ * whenever the registry holds the base's composite artifact under a shadow.
+ * [#42793] It is also reached where the artifact stands with NO shadow over it
+ * (a row the hydrator declined): the walk then reads the baseline for its
+ * verdict alone and registers none of it ({@link packagedArtifactStands}).
  *
  * [#33832, ADR-0150 D3, epic ruling 6818436831] ⛔ Except where the service
  * cannot name a holder. A type addressed by `(package, name)` that the service
@@ -192,6 +195,46 @@ async function readHealBaseline(
         if (bases.length !== 1) throw error;
         return host.readItemFromMetadataService(type, name, bases[0]);
     }
+}
+
+/**
+ * [#42793] Whether a packaged artifact of the item stands in the registry under
+ * its package's own key (`<packageId>:<name>`), so the delete heal's tier 2 has
+ * nothing to restore: that entry already serves the name, as it did before the
+ * removed row was saved. Asked where tier 1 has declined, so no plain-key entry
+ * shadows it.
+ *
+ * A baseline registered in the bare slot beside it is a second copy of the
+ * package's item. Every registry reader answers the bare slot first, while an
+ * artifact reload re-registers the package's key alone, so the list, the email
+ * render door and the mail sent kept the body of the reset until a restart.
+ *
+ * Two questions, because the artifact lookup alone cannot tell the two slots
+ * apart: with no packaged key it falls back to a bare entry that carries a
+ * package's stamp (a baseline an earlier heal registered, or a row wearing that
+ * baseline's envelope), and that entry is exactly what tier 2 must replace. So
+ * the registry is asked which package a row naming NO package is bound to over
+ * this artifact, which counts packaged keys only (`overlayRowBinding`): `null`
+ * is none. A disabled package's artifact counts: a disable is reversible and
+ * its items stay registered. The artifact is read for the removed row's own
+ * bundle `member`: a member no package ships has none.
+ *
+ * ⛔ Not an `object`: its packaged definition is a contributor, not an item
+ * slot, and every reader resolves it there, so the plain-key copy serves none
+ * and tier 2 keeps it as before (#23645).
+ */
+function packagedArtifactStands(
+    host: Pick<ProtocolHost, 'engine' | 'lookupArtifactItem'>,
+    type: string,
+    name: string,
+    member: string | undefined,
+): boolean {
+    if (type === 'object') return false;
+    const registry = (host.engine as { registry?: { overlayRowBinding?(type: string, name: string, item: unknown, options?: { includeDisabledPackages?: boolean }): string | null | undefined } } | undefined)?.registry;
+    if (typeof registry?.overlayRowBinding !== 'function') return false;
+    const artifact = host.lookupArtifactItem(type, name, undefined, member);
+    if (artifact === undefined || artifact === null) return false;
+    return registry.overlayRowBinding(type, name, withRowBinding(artifact, null), { includeDisabledPackages: true }) !== null;
 }
 
 /**
@@ -1857,7 +1900,7 @@ export class ProtocolRegistryHydrationFacet {
                 }
             } catch (err: any) {
                 console.warn(
-                    `[Protocol] registry write-through failed for ${request.type}/${request.name}: ${err?.message ?? err}`,
+                    `[Protocol] registry write-through failed for ${request.type}/${request.name}: ${err?.message ?? err}${accessKeyServingSuffix(err)}`,
                 );
                 // [#33851] …and answered, to a caller that asked.
                 if (request.answerFaults === true) return { error: err };
@@ -1920,6 +1963,13 @@ export class ProtocolRegistryHydrationFacet {
      *     other type re-registers as before. [#29600] The hydration's
      *     borrowed-envelope rule has no twin here: this limb registers the
      *     baseline's own body and grafts no artifact envelope onto it.
+     *     [#42793] Nor is a baseline of any type registered while a packaged
+     *     artifact of the item stands in the registry: with no plain-key entry
+     *     there was no shadow, and the artifact already serves the name. Such
+     *     a row is one the hydrator declined (a `.custom` pair's override of
+     *     a dashboard, page, report, email template, …, {@link
+     *     declinesBorrowedEnvelope}), so its removal takes nothing out of the
+     *     registry and puts nothing in ({@link packagedArtifactStands}).
      *  3. [#5079] When NEITHER layer has anything, the deleted row was the
      *     whole item — so the plain-key entry is retired too
      *     ({@link SchemaRegistry.removeOverlayEntry}).
@@ -2082,7 +2132,7 @@ export class ProtocolRegistryHydrationFacet {
      * caller ignores it, so a delete, a publish undo and a peer's convergence
      * answer what they answered before.
      */
-    static async restoreArtifactRegistryView(host: Pick<ProtocolHost, 'anotherPackageShips' | 'applyRegistryWriteThrough' | 'convertStoredItem' | 'engine' | 'findEnvironmentRows' | 'isArtifactBacked' | 'isUnservedSealedOverlay' | 'readItemFromMetadataService' | 'reconcileViewExpansions' | 'registryTakesStoredRows' | 'resyncStoredObjectExtensions' | 'rethrowUnlessMetadataStoreUnprovisioned'>, type: string,
+    static async restoreArtifactRegistryView(host: Pick<ProtocolHost, 'anotherPackageShips' | 'applyRegistryWriteThrough' | 'convertStoredItem' | 'engine' | 'findEnvironmentRows' | 'isArtifactBacked' | 'isUnservedSealedOverlay' | 'lookupArtifactItem' | 'readItemFromMetadataService' | 'reconcileViewExpansions' | 'registryTakesStoredRows' | 'resyncStoredObjectExtensions' | 'rethrowUnlessMetadataStoreUnprovisioned'>, type: string,
             name: string,
             /** The DELETE's own scope — `null` for an env-wide row. [#6780] */
             organizationId: string | null,
@@ -2396,7 +2446,9 @@ export class ProtocolRegistryHydrationFacet {
                     const bound = canonicalMetaType(type) === 'view'
                         ? boundPackageOf((baseline.data as { _packageId?: unknown })._packageId)
                         : undefined;
-                    if (bound === undefined || !host.anotherPackageShips(type, name, bound)) {
+                    // [#42793] …and never beside a packaged artifact of the
+                    // item ({@link packagedArtifactStands}).
+                    if ((bound === undefined || !host.anotherPackageShips(type, name, bound)) && !packagedArtifactStands(host, singular, name, memberKey)) {
                         host.engine.registry.registerItem(type, baseline.data, 'name');
                     }
                 }

@@ -44,6 +44,17 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       ban_reason: {
         label: "封禁原因"
       },
+      ban_cause: {
+        label: "封禁起因",
+        help: "平台停用该用户的原因（由平台停用时记录）。AI 服务账号已暂停：该账号被暂停，暂停时填写的说明（如有）记在封禁原因中。负责人已离开组织、负责人已被目录停用、负责人已被管理员封禁：该账号因其负责人而被暂停。已被目录停用：组织的目录（SCIM）停用或删除了该用户。由管理员封禁时此项为空，原因见封禁原因。",
+        options: {
+          service_account_suspended: "AI 服务账号已暂停",
+          owner_left: "负责人已离开组织",
+          owner_deactivated: "负责人已被目录停用",
+          owner_banned: "负责人已被管理员封禁",
+          scim_deactivated: "已被目录停用"
+        }
+      },
       ban_expires: {
         label: "封禁到期时间",
         help: "设置后，到达该时间会自动解除封禁。"
@@ -437,6 +448,17 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         confirmText: "恢复该 AI 服务账号？其 API 密钥会立即恢复可用，按账号自己的授权行事。其责任人必须仍是所属组织中的有效成员。",
         successMessage: "AI 服务账号已恢复"
       },
+      set_service_account_owner: {
+        label: "设置责任人",
+        description: "为该 AI 服务账号指定另一位责任人。账号自己的权限和 API 密钥保持不变。已暂停的账号在被恢复之前仍保持暂停。",
+        successMessage: "责任人已更新",
+        params: {
+          ownerId: {
+            label: "责任人",
+            helpText: "须是该账号所属组织中的有效成员，指定其他人会被拒绝。"
+          }
+        }
+      },
       update_my_profile: {
         label: "更新资料",
         successMessage: "已更新资料"
@@ -708,7 +730,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "标题",
-        help: "记录标题：正在验证的标识符（读取时计算）"
+        help: "记录标题：验证的过期时间（标识和验证令牌两列为内部字段，从不用作标题）"
       },
       created_at: {
         label: "创建时间"
@@ -2377,7 +2399,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "过期时间",
-        help: "该密钥不再用于验证令牌的时间"
+        help: "该密钥停止签发新令牌的时间。它已签发的令牌在此后 30 天内仍可通过验证。"
       }
     }
   },
@@ -2606,7 +2628,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       delete_sso_provider: {
         label: "删除 SSO 提供方",
-        description: "删除此 SSO 提供方？关联到它的每个用户都会被解除关联，包括没有关联其他登录方式（没有密码，也没有其他提供方）的用户。通过它登录的每个会话都会结束，如果你是通过它登录的，你自己的会话也包括在内。因此再无其他登录方式的用户会在所有地方被登出，他们的 API 密钥会被暂停（所有者重新登录后可恢复，平台管理员也可恢复），他们授权的应用会失去访问权限；他们的 SCIM 凭据和注册的 OAuth 应用保持不变。它的 IdP 组映射以及由这些映射授予的权限集也会一并移除。此操作无法撤销。",
+        description: "删除此 SSO 提供方？关联到它的每个用户都会被解除关联，包括没有关联其他登录方式（没有密码，也没有其他提供方）的用户。通过它登录的每个会话都会结束，如果你是通过它登录的，你自己的会话也包括在内。因此再无其他登录方式的用户会在所有地方被登出，他们的 API 密钥会被暂停（所有者重新登录后可恢复，平台管理员也可恢复），他们的日历链接会被删除且无法恢复（仍可通过短信验证码或邮件链接登录的用户会保留），他们授权的应用会失去访问权限；他们的 SCIM 凭据和注册的 OAuth 应用保持不变。它的 IdP 组映射以及由这些映射授予的权限集也会一并移除。此操作无法撤销。",
         resultDialog: {
           title: "SSO 提供方已删除",
           acknowledge: "完成",
@@ -2620,6 +2642,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
             linkedUsers: "被解除关联的用户",
             usersWithoutOtherSignIn: "没有关联其他登录方式的用户",
             apiKeysSuspended: "已暂停的 API 密钥",
+            calendarLinksDeleted: "将删除的日历链接（无法恢复）",
             authorizedAppsSuspended: "访问将终止的已授权应用"
           }
         }
@@ -2700,9 +2723,13 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "编辑组 claim",
         params: {
           groupsClaim: {
-            label: "组 claim",
-            helpText: "携带用户所属组的 OIDC claim 或 SAML 属性。每次登录都会授予映射到这些组的权限集。留空即移除：该提供方将不再映射任何组。",
+            label: "新的组 claim",
+            helpText: "携带用户所属组的 OIDC claim 或 SAML 属性。每次登录都会授予映射到这些组的权限集。留空则保留已存储的值。",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "移除组 claim",
+            helpText: "该提供方随后不再映射任何组，每个用户下次登录时，会移除该提供方此前依据组授予的权限集。启用此项时，请将“新的组 claim”留空。"
           }
         },
         resultDialog: {
@@ -2711,6 +2738,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "完成",
           fields: {
             groupsClaim: "组 claim"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "已存储的组 claim"
           }
         }
       },

@@ -70,6 +70,10 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// The source under test reaches `@objectstack/objectql` only through a dynamic import inside a
+// handler; paid here at module scope so the first load lands during collection,
+// not inside a clocked window (`pnpm check:test-source-alias`).
+import '@objectstack/objectql';
 import { ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_STATUS } from '@objectstack/core';
 import type { RouteHandler } from '@objectstack/spec/contracts';
 import { registerPackageRoutes } from './package-routes.js';
@@ -104,6 +108,7 @@ function mount(options: Record<string, unknown> = {}): Map<string, RouteHandler>
   // registrar mounts now; the read route this file used to drive is the
   // dispatcher domain's alone. Same resolver, same gate, same seam.
   registerPackageRoutes(server, () => ({ publish: async () => ({ success: true }) }) as any, '/api/v1', {
+    resolveTenancyPosture: async () => undefined,
     resolveExecutionContext: CLEARS_THE_GATE,
     ...options,
   } as any);
@@ -212,6 +217,7 @@ describe('[#12537] a swallowed resolution does not bypass the gate', () => {
       use: () => {}, listen: async () => {}, close: async () => {},
     } as any;
     registerPackageRoutes(server, () => ({ publish }) as any, '/api/v1', {
+      resolveTenancyPosture: async () => undefined,
       resolveExecutionContext: REJECTS,
     } as any);
     const captured = await drive(routes, 'POST', PUBLISH_PATH, { body: PUBLISH_BODY });
@@ -230,6 +236,7 @@ describe('[#12537] a swallowed resolution does not bypass the gate', () => {
       use: () => {}, listen: async () => {}, close: async () => {},
     } as any;
     registerPackageRoutes(server, () => ({ publish }) as any, '/api/v1', {
+      resolveTenancyPosture: async () => undefined,
       resolveExecutionContext: CLEARS_THE_GATE,
     } as any);
     const captured = await drive(routes, 'POST', PUBLISH_PATH, { body: PUBLISH_BODY });

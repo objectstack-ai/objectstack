@@ -2,7 +2,8 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * #2765 — the message center coalesces repeats of the same (topic, title) so a
+ * #2765 — the message center coalesces repeats of the same (topic, title), here
+ * rows with no link (linked rows: `InboxPopover.groupByRecord-42810`), so a
  * recurring notification (e.g. a scheduled digest that fires once a minute)
  * collapses into one expandable "Scheduled project digest ×N" row instead of
  * flooding the inbox. These lock the grouping contract that drives that UI and

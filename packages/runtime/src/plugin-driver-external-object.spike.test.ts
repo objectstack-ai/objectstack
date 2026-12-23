@@ -577,10 +577,10 @@ describe('(e) PATCH /data/spike_node/:id runs `beforeUpdate` first, then `driver
     expect(callsSince(mark, 'update')).toHaveLength(1);
     const update = seen.at(-1)!;
     expect(update).toMatchObject({ object: OBJECT, id: 'n_cut' });
-    // The patch, the hook's stamp, and what the engine adds on its own: the
-    // id and the two audit stamps, which no remote column declares.
-    expect(update.data).toMatchObject({ start_date: '2026-11-03', end_date: '2026-11-07', guard_note: 'checked', id: 'n_cut', updated_by: plannerId });
-    expect(Object.keys(update.data as Row).sort()).toEqual(['end_date', 'guard_note', 'id', 'start_date', 'updated_at', 'updated_by']);
+    // The patch, the hook's stamp, and the id the engine adds. [#42787] No
+    // audit stamp: the object declares and maps no `updated_at` / `updated_by`.
+    expect(update.data).toMatchObject({ start_date: '2026-11-03', end_date: '2026-11-07', guard_note: 'checked', id: 'n_cut' });
+    expect(Object.keys(update.data as Row).sort()).toEqual(['end_date', 'guard_note', 'id', 'start_date']);
     // The row the driver returned is the row served, formula included.
     expect(body.record).toMatchObject({ id: 'n_cut', name: 'Cut', start_date: '2026-11-03', end_date: '2026-11-07', guard_note: 'checked', locked: false });
   });

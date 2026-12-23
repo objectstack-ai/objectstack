@@ -43,8 +43,16 @@ import {
   type NullableTenantColumnsReport,
 } from '../../utils/nullable-tenant-columns.js';
 import {
+  collectUndeclaredUniqueIndexes,
+  renderUndeclaredUniqueIndexes,
+  undeclaredUniqueIndexCount,
+  type UndeclaredUniqueIndexesReport,
+} from '../../utils/undeclared-unique-indexes.js';
+import {
   collectSchemaSyncIndexes,
+  describeUnsettledIndexes,
   renderSchemaSyncIndexes,
+  schemaSyncIndexesAreWork,
   type SchemaSyncIndexStep,
 } from '../../utils/schema-sync-indexes.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
@@ -128,15 +136,23 @@ import {
  * nothing to the change count, and changes no exit code; under `--json` it is
  * the separate `nullableTenantColumns` field (`utils/nullable-tenant-columns.ts`).
  *
- * [#32460] Nor is the plan silent about an index `apply` builds beside its DDL:
- * the permission-set grant's package-less guard, which `apply` builds when its
- * flush announces the schema-sync pass. It is listed in its own section, after
- * the held-back work and before the drift (the order `apply` performs them in),
- * and under `--json` as `schemaSyncIndexes`. A guard that already stands is no
- * step, because `apply` sends it no DDL; and a plan with nothing to apply lists
- * none, because `apply` then never flushes. The indexes the serving boot builds
- * at `kernel:ready` are not `apply`'s work and stay out of the plan
- * (`utils/schema-sync-indexes.ts` says which is which).
+ * [#32460] Nor is the plan silent about an index `apply` builds beside its DDL,
+ * when its flush announces the schema-sync pass: the package-less guards of the
+ * permission-set grant and the connector connection, and since #42938 the keys
+ * of `sys_setting`, `sys_notification_preference` and `sys_metadata_activation`.
+ * They are listed in their own section, after the held-back work and before the
+ * drift (the order `apply` performs them in), and under `--json` as
+ * `schemaSyncIndexes`. An index that already stands is no step, because `apply`
+ * leaves it as it is. The last three are work of their own, so a plan with
+ * nothing else to apply still lists one that is missing or refused; the two
+ * guards it then does not (`utils/schema-sync-indexes.ts` says why).
+ *
+ * [#43090] Nor about a UNIQUE index no metadata declares, left by a declaration
+ * that is gone or made by an operator: it refuses rows either way. Each is listed
+ * in its own section with the statement a person may run, and under `--json` as
+ * `undeclaredUniqueIndexes`. It is not drift (`utils/undeclared-unique-indexes.ts`
+ * says why): the change count and the exit code do not move, but a plan with
+ * nothing else to say does not call the schema "in sync" while one is listed.
  */
 export default class MigratePlan extends Command {
   static override description =
@@ -305,6 +321,17 @@ export default class MigratePlan extends Command {
         normalize: normalizeRows,
       });
 
+      // [#43090] The UNIQUE indexes nothing declares. Beside the drift and never
+      // in it, and computed before the "in sync" return below for the same
+      // reason: a leftover one is what a drift-free plan is otherwise blind to.
+      const { readUndeclaredUniqueIndexes } = await import('@objectstack/driver-sql');
+      const undeclaredUniqueIndexes: UndeclaredUniqueIndexesReport = await collectUndeclaredUniqueIndexes({
+        drivers: stack.drivers,
+        databaseOf: (driver) => stack.databaseOf(driver),
+        composition: stack.composition,
+        read: (driver) => readUndeclaredUniqueIndexes(driver as unknown as Parameters<typeof readUndeclaredUniqueIndexes>[0]),
+      });
+
       // [ADR-0120 D5e, advisory form] Installation-wide uniques on app objects
       // are a decision point under the `isolated` posture — organizations there
       // are separate CUSTOMERS. The HARD gate runs at app install; this covers
@@ -325,10 +352,9 @@ export default class MigratePlan extends Command {
       let engine: { value: unknown } | undefined;
       const objectql = (): unknown => (engine ??= { value: kernel.getService?.call(kernel, 'objectql') }).value;
 
-      // [#32460] The runtime-owned indexes `apply` builds beside the DDL it
-      // performs: today the permission-set grant's package-less guard. Read
-      // only, through the build's own statements; `[]` when it already stands,
-      // when its table is not there, and when `apply` would perform nothing.
+      // [#32460] The runtime-owned indexes `apply` builds once its DDL is done.
+      // Read only, through the builds' own statements; `[]` when each already
+      // stands or its table is not there.
       const schemaSyncIndexes: SchemaSyncIndexStep[] = await collectSchemaSyncIndexes({
         schemaSync: stack.schemaSync,
         applyPerformsWork: drift.length > 0 || pending.length > 0,
@@ -371,6 +397,9 @@ export default class MigratePlan extends Command {
           // never in `changes`. Present whenever a SQL driver was found, so
           // `columns: []` (read, none nullable) is not `unreadable`.
           nullableTenantColumns,
+          // [#43090] Not drift either: never counted in `total` and never in
+          // `changes`. `indexes: []` (read, none) is not `unreadable`.
+          undeclaredUniqueIndexes,
           ...(uniqueScopeAdvisory.length > 0
             ? {
                 uniqueScopeAdvisory: {
@@ -476,7 +505,16 @@ export default class MigratePlan extends Command {
         console.log('');
       }
 
-      if (drift.length === 0 && pending.length === 0) {
+      // [#43090] Its own block too: what refuses rows here that no metadata asks for.
+      const undeclaredLines = renderUndeclaredUniqueIndexes(undeclaredUniqueIndexes);
+      if (undeclaredLines.length > 0) {
+        printInfo(undeclaredLines[0]!);
+        for (const line of undeclaredLines.slice(1)) console.log(chalk.dim(`      ${line}`));
+        console.log('');
+      }
+
+      if (drift.length === 0 && pending.length === 0 && !schemaSyncIndexesAreWork(schemaSyncIndexes)) {
+        for (const line of renderSchemaSyncIndexes(schemaSyncIndexes)) console.log(line);
         // [#13028] "In sync" is a claim about the objects this plan EXAMINED.
         // On a composed host that examined a strict subset — a control plane
         // declaring ~80 tables of which 8 reached the diffed driver — printing
@@ -497,7 +535,16 @@ export default class MigratePlan extends Command {
             + 'This is a PARTIAL plan: it is not evidence that every declared table and column exists.',
           );
         } else {
-          printSuccess('Physical schema is in sync with metadata — nothing to migrate.');
+          // [#42938] A refused or unread index is listed above: not "in sync".
+          const unsettled = describeUnsettledIndexes(schemaSyncIndexes);
+          const undeclared = undeclaredUniqueIndexCount(undeclaredUniqueIndexes);
+          if (unsettled) printWarning(unsettled);
+          // [#43090] Every declaration is met, but the database also holds a rule none of them makes.
+          else if (undeclared > 0) {
+            printWarning(
+              `Nothing to migrate, but ${undeclared} UNIQUE index(es) no metadata declares still refuse rows (see above).`,
+            );
+          } else printSuccess('Physical schema is in sync with metadata — nothing to migrate.');
         }
         console.log('');
         return;
@@ -527,7 +574,8 @@ export default class MigratePlan extends Command {
       // from a command that cannot perform it here to the reason it cannot.
       renderPlan(drift, await describeDriftEntries(limits, held));
       if (pending.length > 0) printInfo(await summarizePendingSchemaWork(pending));
-      printInfo(summarize(drift));
+      // Only the indexes: "0 change(s)" under a listed step would contradict it.
+      if (drift.length > 0 || pending.length > 0) printInfo(summarize(drift));
       if (limits.size === 0 && held.size === 0) {
         console.log(chalk.dim('  Apply with: ') + chalk.white('os migrate apply') +
           chalk.dim(' (add --allow-destructive for drops / tightenings)'));
@@ -540,7 +588,7 @@ export default class MigratePlan extends Command {
         // --allow-destructive run, so it is offered for nothing: what `apply`
         // performs now is the rest, and the destructive changes wait.
         const appliableNow = held.size === 0 ? appliable : appliable.filter((d) => d.category !== 'destructive');
-        if (appliableNow.length > 0 || pending.length > 0) {
+        if (appliableNow.length > 0 || pending.length > 0 || schemaSyncIndexesAreWork(schemaSyncIndexes)) {
           console.log(chalk.dim('  Apply with: ') + chalk.white('os migrate apply') + (held.size === 0 && appliableDestructive > 0
             ? chalk.dim(` (add --allow-destructive for the ${appliableDestructive} destructive change(s) it can apply on this database)`)
             : ''));

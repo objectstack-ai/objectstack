@@ -466,6 +466,22 @@ export function appDefaultDifferences(adjustment: PositionAdjustment): AppDefaul
   return out;
 }
 
+/**
+ * The Sets tab's adjust line (「与 {app} 的默认相比：加了…；去了…」): the
+ * same reading as {@link appDefaultDifferences}, split by direction. A set
+ * the organization added that the app's default now grants as well is no
+ * difference — the server's classifier files that cell as `equal_to_app`
+ * (Upgrade Notices offers to clean it up), so the line never says 「加了」
+ * for it.
+ */
+export function appDefaultDiffSummary(adjustment: PositionAdjustment): { added: string[]; removed: string[] } {
+  const rows = appDefaultDifferences(adjustment);
+  return {
+    added: rows.filter((r) => r.now && !r.appDefault).map((r) => r.name),
+    removed: rows.filter((r) => !r.now && r.appDefault).map((r) => r.name),
+  };
+}
+
 /** A `position_extension` row as this page writes it (`PositionExtensionSchema`). */
 export interface PositionExtensionBody {
   extend: string;

@@ -633,6 +633,7 @@ const WRITE_HELPERS: Readonly<Record<string, Verb>> = {
   emulateBatchTransaction: 'batch',
   'recordDelete.run': 'delete',
   saveWithOcc: 'update',
+  saveBatchWithOcc: 'batch',
   claimQueuedRecord: 'update',
 };
 
@@ -770,8 +771,8 @@ const WRITE_SITES: Record<string, WriteSite> = {
   // the related list's rows: a holder added is a junction row created
   // (`relatedNew`, as Add existing with a link field), a holder removed one
   // deleted (`relatedRowDelete`), each asked of the assignment object.
-  'packages/app-shell/src/views/metadata-admin/AssignedUsersSection.tsx :: AssignedUsersSection > addUsers :: create':
-    mapped(['relatedNew'], ASSIGNED_USERS),
+  // objectstack#43085 — the permission set's section has no Add (a new grant needs an end date and a reason, which
+  // Setup's Usage tab asks for), so it writes no row; only its Remove is left.
   'packages/app-shell/src/views/metadata-admin/AssignedUsersSection.tsx :: AssignedUsersSection > removeUser :: delete':
     mapped(['relatedRowDelete'], ASSIGNED_USERS),
   'packages/app-shell/src/views/metadata-admin/PositionHoldersSection.tsx :: PositionHoldersSection > addHolders :: create':
@@ -955,6 +956,7 @@ const WRITE_SITES: Record<string, WriteSite> = {
   'packages/plugin-form/src/WizardForm.tsx :: WizardForm > handleStepSubmit :: create': mapped(['createFormFields'], FIELD_WRITE_GATE),
   'packages/plugin-form/src/WizardForm.tsx :: WizardForm > handleStepSubmit :: update': mapped(['editFormFields'], FIELD_WRITE_GATE),
   'packages/plugin-form/src/occSave.tsx :: useOccSave > saveWithOcc :: update': helper('saveWithOcc'),
+  'packages/plugin-form/src/occSave.tsx :: useOccSave > saveBatchWithOcc :: batch': helper('saveBatchWithOcc'),
   // ── plugin-gantt ──
   'packages/plugin-gantt/src/ObjectGantt.tsx :: ObjectGantt > handleTaskUpdateDefault :: update':
     mapped(['rowEdit'], OBJECT_GANTT),
@@ -966,8 +968,8 @@ const WRITE_SITES: Record<string, WriteSite> = {
   'packages/plugin-gantt/src/ObjectGantt.tsx :: ObjectGantt > renderRecordOverlay :: delete': mapped(['recordDelete'], DETAIL_VIEW),
   // ── plugin-grid ──
   'packages/plugin-grid/src/ImportWizard.tsx :: ImportWizard > legacyImport :: create': {
-    ...mapped(['listImport'], CONSOLE_LIST, 'packages/app-shell/src/views/importTargetFields.ts'),
-    note: "the console list's Import reads the row where it offers Import; HOST_GATED below holds every mount of the wizard to this list",
+    ...mapped(['listImport'], CONSOLE_LIST, 'packages/app-shell/src/views/RelatedListImportWizard.tsx', 'packages/app-shell/src/views/importTargetFields.ts'),
+    note: "the console list's Import and a related list's (objectstack#42538) each read the row where they offer Import; HOST_GATED below holds every mount of the wizard to these files",
   } as WriteSite,
   // The inline-edit save (objectui#12292): `defaultRowSave` writes through
   // `writeRowGuarded`, the `If-Match` write; `resolveRowConflict` is the same save's Overwrite after a 409, re-keyed

@@ -65,16 +65,17 @@
  *  - the organization plugin or its accept hook is absent: `501 NOT_IMPLEMENTED`;
  *  - no `invitationId`: `400 MISSING_REQUIRED_FIELD`;
  *  - no such invitation: `404 RECORD_NOT_FOUND`;
- *  - not pending, or past `expires_at`: `409 RESOURCE_CONFLICT`;
+ *  - not pending, or past `expires_at`: `409 RESOURCE_CONFLICT`, with a
+ *    `userMessage` per state (`REFUSAL_COPY`);
  *  - more than one team named: `409 RESOURCE_CONFLICT` (`addMember` places in
- *    one team; the vendor's invite route accepts a list);
+ *    one team; the vendor's invite route accepts a list), with a `userMessage`;
  *  - no account uses the address: `404 RESOURCE_NOT_FOUND`, naming the way
  *    out this stack offers (Create User where the admin plugin mounts it,
  *    otherwise the invitation's own link), with a `userMessage` in the
  *    request's language (`NO_ACCOUNT_COPY`);
  *  - the vendor's verdicts from `addMember`, forwarded with their code and
  *    status; `USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION` carries a message
- *    naming Cancel Invitation as the way to clear the row.
+ *    and a `userMessage` naming Cancel Invitation as the way to clear the row.
  */
 
 import { isCloudManaged, pickSentenceLocale } from '@objectstack/core';
@@ -199,7 +200,254 @@ const NO_ACCOUNT_COPY = {
   },
 } as const satisfies Record<string, Record<NoAccountWayOut, string>>;
 
-const NO_ACCOUNT_LOCALES = Object.keys(NO_ACCOUNT_COPY) as (keyof typeof NO_ACCOUNT_COPY)[];
+/** The other refusals the administrator reads, by what the sentence says. */
+type RefusalSentence =
+  | 'accepted' | 'rejected' | 'canceled' | 'gone' | 'changed'
+  | 'expired' | 'severalTeams' | 'alreadyMember';
+
+/**
+ * The other refusals in the administrator's words: the same `userMessage`
+ * channel and the same languages as `NO_ACCOUNT_COPY`, which the `satisfies`
+ * holds. The first five are one refusal, `notPending`, split by the state the
+ * invitation was found in (`notPendingRefusal`), because the next step
+ * differs and the stored status word is not one to print. `expired` answers
+ * both a pending row past `expires_at` and a row already marked expired: a
+ * resend replaces either with a new invitation. Buttons keep each pack's label.
+ */
+const REFUSAL_COPY = {
+  en: {
+    accepted: 'This invitation has already been accepted, so there is no one left to add. Refresh the page to see its current status. Nothing was changed.',
+    rejected:
+      'The person declined this invitation, so they cannot be added from it. '
+      + 'If they want to join after all, send a new invitation with Invite User. Nothing was changed.',
+    canceled:
+      'This invitation was canceled, so the person cannot be added from it. '
+      + 'If they should still join, send a new invitation with Invite User. Nothing was changed.',
+    gone:
+      'This invitation no longer exists, so the person cannot be added from it. '
+      + 'If they should still join, send a new invitation with Invite User. Nothing was changed.',
+    changed: 'The status of this invitation is no longer the one this page shows, so the person was not added. Refresh the page and try again.',
+    expired:
+      'This invitation has expired, so the person cannot be added from it. '
+      + 'Use Resend Invitation to replace it with a new one, then use Add to Organization Directly on the new invitation. '
+      + 'Nothing was changed.',
+    severalTeams:
+      'This invitation names more than one team, and adding a person directly can place them in one team only. '
+      + 'Ask the person to accept the invitation, or use Add Member to add them to the organization and then add them to each team. '
+      + 'Nothing was changed.',
+    alreadyMember:
+      'The person this invitation names is already a member of this organization. '
+      + 'Use Cancel Invitation to clear this invitation. Nothing was changed.',
+  },
+  'zh-Hans': {
+    accepted: '这份邀请已被接受，无需再次添加。请刷新页面查看最新状态。未做任何更改。',
+    rejected: '对方已拒绝这份邀请，因此无法通过它直接加入组织。如果对方仍想加入，请用“邀请用户”重新发出邀请。未做任何更改。',
+    canceled: '这份邀请已取消，因此无法通过它直接加入组织。如果仍需要对方加入，请用“邀请用户”重新发出邀请。未做任何更改。',
+    gone: '这份邀请已不存在，因此无法通过它直接加入组织。如果仍需要对方加入，请用“邀请用户”重新发出邀请。未做任何更改。',
+    changed: '这份邀请的状态已与页面显示的不同，因此没有添加对方。请刷新页面后重试。',
+    expired: '这份邀请已过期，因此无法通过它直接加入组织。请先用“重新发送邀请”换成一份新邀请，再在新邀请上使用“直接加入组织”。未做任何更改。',
+    severalTeams:
+      '这份邀请指定了多个团队，而直接加入组织只能把对方放进一个团队。请让对方自己接受邀请，或用“添加成员”把对方加入组织，再逐个加入团队。未做任何更改。',
+    alreadyMember: '这份邀请所邀请的人已经是本组织的成员。请用“取消邀请”清除这份邀请。未做任何更改。',
+  },
+  'zh-Hant': {
+    accepted: '這份邀請已被接受，無需再次新增。請重新整理頁面查看最新狀態。未做任何變更。',
+    rejected: '對方已拒絕這份邀請，因此無法透過它直接加入組織。如果對方仍想加入，請用「邀請使用者」重新發出邀請。未做任何變更。',
+    canceled: '這份邀請已取消，因此無法透過它直接加入組織。如果仍需要對方加入，請用「邀請使用者」重新發出邀請。未做任何變更。',
+    gone: '這份邀請已不存在，因此無法透過它直接加入組織。如果仍需要對方加入，請用「邀請使用者」重新發出邀請。未做任何變更。',
+    changed: '這份邀請的狀態已與頁面顯示的不同，因此沒有新增對方。請重新整理頁面後再試一次。',
+    expired: '這份邀請已過期，因此無法透過它直接加入組織。請先用「重新發送邀請」換成一份新邀請，再在新邀請上使用「直接加入組織」。未做任何變更。',
+    severalTeams:
+      '這份邀請指定了多個團隊，而直接加入組織只能把對方放進一個團隊。請讓對方自己接受邀請，或用「新增成員」把對方加入組織，再逐一加入團隊。未做任何變更。',
+    alreadyMember: '這份邀請所邀請的人已經是本組織的成員。請用「取消邀請」清除這份邀請。未做任何變更。',
+  },
+  es: {
+    accepted: 'Esta invitación ya se ha aceptado, así que no queda nadie por añadir. Actualice la página para ver su estado actual. No se ha guardado nada.',
+    rejected:
+      'La persona rechazó esta invitación, así que no se la puede añadir a partir de ella. '
+      + 'Si finalmente quiere unirse, envíele una nueva invitación con «Invitar usuario». No se ha guardado nada.',
+    canceled:
+      'Esta invitación se canceló, así que no se puede añadir a la persona a partir de ella. '
+      + 'Si aún debe unirse, envíele una nueva invitación con «Invitar usuario». No se ha guardado nada.',
+    gone:
+      'Esta invitación ya no existe, así que no se puede añadir a la persona a partir de ella. '
+      + 'Si aún debe unirse, envíele una nueva invitación con «Invitar usuario». No se ha guardado nada.',
+    changed:
+      'El estado de esta invitación ya no es el que muestra esta página, así que no se ha añadido a la persona. '
+      + 'Actualice la página e inténtelo de nuevo.',
+    expired:
+      'Esta invitación ha caducado, así que no se puede añadir a la persona a partir de ella. '
+      + 'Use «Reenviar invitación» para sustituirla por una nueva y, después, «Añadir directamente a la organización» en la nueva invitación. '
+      + 'No se ha guardado nada.',
+    severalTeams:
+      'Esta invitación indica más de un equipo, y al añadir a una persona directamente solo se la puede incluir en uno. '
+      + 'Pídale que acepte la invitación, o use «Añadir miembro» para añadirla a la organización y después añádala a cada equipo. '
+      + 'No se ha guardado nada.',
+    alreadyMember:
+      'La persona a la que se dirige esta invitación ya es miembro de esta organización. '
+      + 'Use «Cancelar invitación» para retirar esta invitación. No se ha guardado nada.',
+  },
+  ar: {
+    accepted: 'قُبلت هذه الدعوة بالفعل، فلا يوجد من تلزم إضافته. حدّث الصفحة لرؤية حالتها الحالية. لم يُحفظ أي شيء.',
+    rejected: 'رفض الشخص هذه الدعوة، لذا لا يمكن إضافته من خلالها. إذا رغب في الانضمام لاحقًا، فأرسل إليه دعوة جديدة باستخدام «دعوة مستخدم». لم يُحفظ أي شيء.',
+    canceled:
+      'أُلغيت هذه الدعوة، لذا لا يمكن إضافة الشخص من خلالها. '
+      + 'إذا كان لا يزال ينبغي أن ينضم، فأرسل إليه دعوة جديدة باستخدام «دعوة مستخدم». لم يُحفظ أي شيء.',
+    gone:
+      'لم تعد هذه الدعوة موجودة، لذا لا يمكن إضافة الشخص من خلالها. '
+      + 'إذا كان لا يزال ينبغي أن ينضم، فأرسل إليه دعوة جديدة باستخدام «دعوة مستخدم». لم يُحفظ أي شيء.',
+    changed: 'لم تعد حالة هذه الدعوة كما تعرضها هذه الصفحة، لذا لم تتم إضافة الشخص. حدّث الصفحة وحاول مرة أخرى.',
+    expired:
+      'انتهت صلاحية هذه الدعوة، لذا لا يمكن إضافة الشخص من خلالها. '
+      + 'استخدم «إعادة إرسال الدعوة» لاستبدالها بدعوة جديدة، ثم استخدم «إضافة إلى المؤسسة مباشرة» على الدعوة الجديدة. '
+      + 'لم يُحفظ أي شيء.',
+    severalTeams:
+      'تحدد هذه الدعوة أكثر من فريق، والإضافة المباشرة تضع الشخص في فريق واحد فقط. '
+      + 'اطلب منه قبول الدعوة، أو استخدم «إضافة عضو» لإضافته إلى المؤسسة ثم أضفه إلى كل فريق. لم يُحفظ أي شيء.',
+    alreadyMember: 'الشخص المدعو في هذه الدعوة عضو بالفعل في هذه المؤسسة. استخدم «إلغاء الدعوة» لإزالة هذه الدعوة. لم يُحفظ أي شيء.',
+  },
+  fr: {
+    accepted:
+      'Cette invitation a déjà été acceptée : il n’y a plus personne à ajouter. '
+      + 'Actualisez la page pour voir son statut actuel. Rien n’a été enregistré.',
+    rejected:
+      'La personne a refusé cette invitation : elle ne peut donc pas être ajoutée à partir de celle-ci. '
+      + 'Si elle souhaite finalement rejoindre l’organisation, envoyez-lui une nouvelle invitation avec « Inviter un utilisateur ». '
+      + 'Rien n’a été enregistré.',
+    canceled:
+      'Cette invitation a été annulée : la personne ne peut donc pas être ajoutée à partir de celle-ci. '
+      + 'Si elle doit toujours rejoindre l’organisation, envoyez-lui une nouvelle invitation avec « Inviter un utilisateur ». '
+      + 'Rien n’a été enregistré.',
+    gone:
+      'Cette invitation n’existe plus : la personne ne peut donc pas être ajoutée à partir de celle-ci. '
+      + 'Si elle doit toujours rejoindre l’organisation, envoyez-lui une nouvelle invitation avec « Inviter un utilisateur ». '
+      + 'Rien n’a été enregistré.',
+    changed:
+      'Le statut de cette invitation n’est plus celui affiché sur cette page : la personne n’a donc pas été ajoutée. '
+      + 'Actualisez la page, puis réessayez.',
+    expired:
+      'Cette invitation a expiré : la personne ne peut donc pas être ajoutée à partir de celle-ci. '
+      + 'Utilisez « Renvoyer l’invitation » pour la remplacer par une nouvelle, puis « Ajouter directement à l’organisation » sur la nouvelle invitation. '
+      + 'Rien n’a été enregistré.',
+    severalTeams:
+      'Cette invitation indique plusieurs équipes, alors que l’ajout direct ne place la personne que dans une seule. '
+      + 'Demandez-lui d’accepter l’invitation, ou utilisez « Ajouter un membre » pour l’ajouter à l’organisation, puis ajoutez-la à chaque équipe. '
+      + 'Rien n’a été enregistré.',
+    alreadyMember:
+      'La personne visée par cette invitation est déjà membre de cette organisation. '
+      + 'Utilisez « Annuler l’invitation » pour retirer cette invitation. Rien n’a été enregistré.',
+  },
+  'pt-BR': {
+    accepted: 'Este convite já foi aceito, por isso não há mais ninguém para adicionar. Atualize a página para ver o status atual. Nada foi gravado.',
+    rejected:
+      'A pessoa recusou este convite, por isso não pode ser adicionada a partir dele. '
+      + 'Se ela ainda quiser entrar, envie um novo convite com “Convidar usuário”. Nada foi gravado.',
+    canceled:
+      'Este convite foi cancelado, por isso a pessoa não pode ser adicionada a partir dele. '
+      + 'Se ela ainda precisar entrar, envie um novo convite com “Convidar usuário”. Nada foi gravado.',
+    gone:
+      'Este convite não existe mais, por isso a pessoa não pode ser adicionada a partir dele. '
+      + 'Se ela ainda precisar entrar, envie um novo convite com “Convidar usuário”. Nada foi gravado.',
+    changed: 'O status deste convite não é mais o que esta página mostra, por isso a pessoa não foi adicionada. Atualize a página e tente novamente.',
+    expired:
+      'Este convite expirou, por isso a pessoa não pode ser adicionada a partir dele. '
+      + 'Use “Reenviar convite” para substituí-lo por um novo e, depois, “Adicionar diretamente à organização” no novo convite. '
+      + 'Nada foi gravado.',
+    severalTeams:
+      'Este convite indica mais de uma equipe, e a adição direta coloca a pessoa em apenas uma. '
+      + 'Peça que ela aceite o convite, ou use “Adicionar membro” para adicioná-la à organização e depois adicione-a a cada equipe. '
+      + 'Nada foi gravado.',
+    alreadyMember: 'A pessoa indicada neste convite já é membro desta organização. Use “Cancelar convite” para remover este convite. Nada foi gravado.',
+  },
+  ru: {
+    accepted: 'Это приглашение уже принято, добавлять больше некого. Обновите страницу, чтобы увидеть его текущий статус. Ничего не было сохранено.',
+    rejected:
+      'Человек отклонил это приглашение, поэтому добавить его напрямую нельзя. '
+      + 'Если он всё же захочет присоединиться, отправьте новое приглашение с помощью «Пригласить пользователя». '
+      + 'Ничего не было сохранено.',
+    canceled:
+      'Это приглашение отменено, поэтому добавить по нему человека нельзя. '
+      + 'Если он всё ещё должен присоединиться, отправьте новое приглашение с помощью «Пригласить пользователя». '
+      + 'Ничего не было сохранено.',
+    gone:
+      'Этого приглашения больше нет, поэтому добавить по нему человека нельзя. '
+      + 'Если он всё ещё должен присоединиться, отправьте новое приглашение с помощью «Пригласить пользователя». '
+      + 'Ничего не было сохранено.',
+    changed: 'Статус этого приглашения уже не тот, что показан на странице, поэтому человек не был добавлен. Обновите страницу и повторите попытку.',
+    expired:
+      'Срок действия этого приглашения истёк, поэтому добавить по нему человека нельзя. '
+      + 'Используйте «Отправить приглашение повторно», чтобы заменить его новым, а затем «Добавить в организацию напрямую» в новом приглашении. '
+      + 'Ничего не было сохранено.',
+    severalTeams:
+      'В этом приглашении указано несколько команд, а при прямом добавлении человек попадает только в одну. '
+      + 'Попросите его принять приглашение или добавьте его в организацию с помощью «Добавить участника», а затем в каждую команду. '
+      + 'Ничего не было сохранено.',
+    alreadyMember:
+      'Человек, указанный в этом приглашении, уже состоит в этой организации. '
+      + 'Используйте «Отменить приглашение», чтобы убрать это приглашение. Ничего не было сохранено.',
+  },
+  de: {
+    accepted:
+      'Diese Einladung wurde bereits angenommen, daher ist niemand mehr hinzuzufügen. '
+      + 'Laden Sie die Seite neu, um den aktuellen Status zu sehen. Es wurde nichts gespeichert.',
+    rejected:
+      'Die Person hat diese Einladung abgelehnt und kann daher nicht darüber hinzugefügt werden. '
+      + 'Möchte sie doch beitreten, senden Sie ihr mit „Benutzer einladen“ eine neue Einladung. Es wurde nichts gespeichert.',
+    canceled:
+      'Diese Einladung wurde storniert, daher kann die Person nicht darüber hinzugefügt werden. '
+      + 'Soll sie weiterhin beitreten, senden Sie ihr mit „Benutzer einladen“ eine neue Einladung. Es wurde nichts gespeichert.',
+    gone:
+      'Diese Einladung gibt es nicht mehr, daher kann die Person nicht darüber hinzugefügt werden. '
+      + 'Soll sie weiterhin beitreten, senden Sie ihr mit „Benutzer einladen“ eine neue Einladung. Es wurde nichts gespeichert.',
+    changed:
+      'Der Status dieser Einladung stimmt nicht mehr mit dem auf dieser Seite überein, daher wurde die Person nicht hinzugefügt. '
+      + 'Laden Sie die Seite neu und versuchen Sie es erneut.',
+    expired:
+      'Diese Einladung ist abgelaufen, daher kann die Person nicht darüber hinzugefügt werden. '
+      + 'Ersetzen Sie sie mit „Einladung erneut senden“ durch eine neue, und verwenden Sie dann bei der neuen Einladung „Direkt zur Organisation hinzufügen“. '
+      + 'Es wurde nichts gespeichert.',
+    severalTeams:
+      'Diese Einladung nennt mehrere Teams, beim direkten Hinzufügen kommt die Person aber nur in ein Team. '
+      + 'Bitten Sie sie, die Einladung anzunehmen, oder nehmen Sie sie mit „Mitglied hinzufügen“ in die Organisation auf und fügen Sie sie dann jedem Team hinzu. '
+      + 'Es wurde nichts gespeichert.',
+    alreadyMember:
+      'Die eingeladene Person ist bereits Mitglied dieser Organisation. '
+      + 'Entfernen Sie diese Einladung mit „Einladung stornieren“. Es wurde nichts gespeichert.',
+  },
+  ja: {
+    accepted:
+      'この招待はすでに承認されているため、追加する必要はありません。ページを再読み込みして現在のステータスを確認してください。何も変更されていません。',
+    rejected:
+      '相手がこの招待を拒否したため、この招待からは追加できません。あらためて参加を希望する場合は、「ユーザーを招待」で新しい招待を送信してください。何も変更されていません。',
+    canceled:
+      'この招待はキャンセルされているため、この招待からは追加できません。引き続き参加してもらう場合は、「ユーザーを招待」で新しい招待を送信してください。何も変更されていません。',
+    gone:
+      'この招待はすでに存在しないため、この招待からは追加できません。引き続き参加してもらう場合は、「ユーザーを招待」で新しい招待を送信してください。何も変更されていません。',
+    changed: 'この招待のステータスがページの表示と異なるため、追加しませんでした。ページを再読み込みして、もう一度お試しください。',
+    expired:
+      'この招待は期限切れのため、この招待からは追加できません。「招待を再送」で新しい招待に置き換えてから、新しい招待で「組織に直接追加」を使ってください。何も変更されていません。',
+    severalTeams:
+      'この招待には複数のチームが指定されていますが、直接追加で所属させられるチームは 1 つだけです。招待を承認するよう本人に依頼するか、「メンバーを追加」で組織に追加してから各チームに追加してください。何も変更されていません。',
+    alreadyMember: 'この招待の相手は、すでにこの組織のメンバーです。「招待をキャンセル」でこの招待を取り消してください。何も変更されていません。',
+  },
+  ko: {
+    accepted: '이 초대는 이미 수락되어 추가할 사람이 없습니다. 페이지를 새로 고쳐 현재 상태를 확인하세요. 아무것도 저장되지 않았습니다.',
+    rejected:
+      '상대방이 이 초대를 거절하여 이 초대로는 추가할 수 없습니다. 다시 참여를 원하면 \'사용자 초대\'로 새 초대를 보내세요. 아무것도 저장되지 않았습니다.',
+    canceled: '이 초대는 취소되어 이 초대로는 추가할 수 없습니다. 여전히 참여가 필요하면 \'사용자 초대\'로 새 초대를 보내세요. 아무것도 저장되지 않았습니다.',
+    gone:
+      '이 초대가 더 이상 존재하지 않아 이 초대로는 추가할 수 없습니다. 여전히 참여가 필요하면 \'사용자 초대\'로 새 초대를 보내세요. 아무것도 저장되지 않았습니다.',
+    changed: '이 초대의 상태가 페이지에 표시된 것과 달라 추가하지 않았습니다. 페이지를 새로 고친 후 다시 시도하세요.',
+    expired:
+      '이 초대는 만료되어 이 초대로는 추가할 수 없습니다. \'초대 다시 보내기\'로 새 초대로 바꾼 다음, 새 초대에서 \'조직에 바로 추가\'를 사용하세요. 아무것도 저장되지 않았습니다.',
+    severalTeams:
+      '이 초대에는 팀이 여러 개 지정되어 있지만, 바로 추가하면 한 팀에만 넣을 수 있습니다. 초대를 수락하도록 요청하거나, \'구성원 추가\'로 조직에 추가한 다음 각 팀에 추가하세요. 아무것도 저장되지 않았습니다.',
+    alreadyMember: '이 초대를 받은 사람은 이미 이 조직의 구성원입니다. \'초대 취소\'로 이 초대를 정리하세요. 아무것도 저장되지 않았습니다.',
+  },
+} as const satisfies Record<keyof typeof NO_ACCOUNT_COPY, Record<RefusalSentence, string>>;
+
+/** The languages this door writes, one set for both tables. */
+const ADMIT_LOCALES = Object.keys(NO_ACCOUNT_COPY) as (keyof typeof NO_ACCOUNT_COPY)[];
 
 /**
  * The language ladder a request names: its `Accept-Language` tags in the
@@ -211,6 +459,35 @@ function requestLocales(request: Request): string[] {
   return header.split(',').map((part) => part.split(';')[0]!.trim()).filter((tag) => tag.length > 0 && tag !== '*');
 }
 
+/** The language the refusal's `userMessage` is written in for this request. */
+const localeOf = (request: Request) => pickSentenceLocale(requestLocales(request), ADMIT_LOCALES);
+
+/** The refusal with the administrator's sentence beside its English `message`; nothing else changes. */
+function inWords(refusal: EndpointResult, userMessage: string): EndpointResult {
+  const error = { ...refusal.body.error!, userMessage };
+  return { status: refusal.status, body: { ...refusal.body, error } };
+}
+
+/** A `409 RESOURCE_CONFLICT` about the invitation itself, carrying its sentence in the request's language. */
+const conflictInWords = (request: Request, message: string, sentence: RefusalSentence): EndpointResult =>
+  inWords(refused(409, 'RESOURCE_CONFLICT', message), REFUSAL_COPY[localeOf(request)][sentence]);
+
+/** The status word of a row that is no longer there when a lost claim reads it again. */
+const GONE = 'gone';
+
+/**
+ * The not-pending refusal, for the first read and for a claim that lost the
+ * race. `message` names the status word; the administrator's sentence says it
+ * in words. `changed` answers any other word: a lost claim whose row reads
+ * pending again (another administrator's admission that was set back), where
+ * trying again is the right step.
+ */
+function notPendingRefusal(request: Request, status: string): EndpointResult {
+  const { accepted, rejected, canceled, expired } = InvitationStatus.enum;
+  const sentence = ([accepted, rejected, canceled, expired, GONE] as const).find((known) => known === status) ?? 'changed';
+  return conflictInWords(request, ADMIT_INVITATION_MESSAGES.notPending(status), sentence);
+}
+
 /**
  * The no-account refusal: `404 RESOURCE_NOT_FOUND`, its English `message`
  * and its `userMessage` in the request's language, naming Create User only
@@ -219,13 +496,11 @@ function requestLocales(request: Request): string[] {
 export function noAccountRefusal(request: Request, authApi: object): EndpointResult {
   const createUserOffered = typeof (authApi as { createUser?: unknown }).createUser === 'function';
   const which: NoAccountWayOut = createUserOffered ? 'createUser' : 'fromLink';
-  const locale = pickSentenceLocale(requestLocales(request), NO_ACCOUNT_LOCALES);
   const refusal = refused(404, 'RESOURCE_NOT_FOUND', ADMIT_INVITATION_MESSAGES.noAccount(createUserOffered));
-  const error = { ...refusal.body.error!, userMessage: NO_ACCOUNT_COPY[locale][which] };
-  return { status: refusal.status, body: { ...refusal.body, error } };
+  return inWords(refusal, NO_ACCOUNT_COPY[localeOf(request)][which]);
 }
 
-/** The refusal sentences, kept together so the wording can be read in one place. */
+/** The refusals' English `message`s, kept together so the wording can be read in one place. */
 export const ADMIT_INVITATION_MESSAGES = {
   cloudManaged:
     'This environment is cloud-managed: its members and their roles are managed in the organisation that hosts it, '
@@ -343,13 +618,15 @@ export async function runOrganizationAdmitInvitation(
   const invitation = await adapter.findOne({ model: INVITATION_MODEL, where: [byId] });
   if (!invitation) return refused(404, 'RECORD_NOT_FOUND', ADMIT_INVITATION_MESSAGES.notFound(invitationId));
   if (invitation.status !== InvitationStatus.enum.pending) {
-    return refused(409, 'RESOURCE_CONFLICT', ADMIT_INVITATION_MESSAGES.notPending(String(invitation.status)));
+    return notPendingRefusal(request, String(invitation.status));
   }
   if (!isBeforeExpiry(invitation.expiresAt)) {
-    return refused(409, 'RESOURCE_CONFLICT', ADMIT_INVITATION_MESSAGES.expired);
+    return conflictInWords(request, ADMIT_INVITATION_MESSAGES.expired, 'expired');
   }
   const teamIds = (nonEmptyString(invitation.teamId) ?? '').split(',').map((t) => t.trim()).filter(Boolean);
-  if (teamIds.length > 1) return refused(409, 'RESOURCE_CONFLICT', ADMIT_INVITATION_MESSAGES.severalTeams);
+  if (teamIds.length > 1) {
+    return conflictInWords(request, ADMIT_INVITATION_MESSAGES.severalTeams, 'severalTeams');
+  }
 
   const email = nonEmptyString(invitation.email);
   const found = email ? await findUserByEmail.call(context!.internalAdapter, email) : null;
@@ -365,7 +642,7 @@ export async function runOrganizationAdmitInvitation(
   });
   if (!claimed) {
     const now = await adapter.findOne({ model: INVITATION_MODEL, where: [byId] });
-    return refused(409, 'RESOURCE_CONFLICT', ADMIT_INVITATION_MESSAGES.notPending(String(now?.status ?? 'gone')));
+    return notPendingRefusal(request, String(now?.status ?? GONE));
   }
 
   // 2. The membership, through the vendor's own server-only endpoint.
@@ -388,10 +665,11 @@ export async function runOrganizationAdmitInvitation(
     // The vendor's verdict keeps its code and status; only its sentence is
     // replaced, so the administrator is told how to clear the row.
     if (envelope?.code === ALREADY_A_MEMBER_CODE) {
-      return {
+      const refusal: EndpointResult = {
         status: answer.status,
         body: { ...answer.body, error: { ...envelope, code: envelope.code, message: ADMIT_INVITATION_MESSAGES.alreadyMember } },
       };
+      return inWords(refusal, REFUSAL_COPY[localeOf(request)].alreadyMember);
     }
     return answer;
   }

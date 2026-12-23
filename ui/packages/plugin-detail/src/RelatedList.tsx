@@ -115,6 +115,7 @@ import {
 import { relatedCardId } from './synth/relatedArrangement';
 import { relatedTabConditionsChanged, useRelatedTabConditions } from './relatedTabConditions';
 import { RelatedCardMenu, RelatedPanelHandle } from './RelatedCardMenu';
+import { RelatedImportButton } from './RelatedImportButton';
 import { normalizeSortSpec } from './relatedListSort';
 import { dependsOnFromParent } from './relatedParentScope';
 import { useRelatedCardTitleField } from './relatedCardTitle';
@@ -144,6 +145,14 @@ export interface RelatedListProps {
    * objectui#2614.
    */
   newDisabled?: boolean;
+  /**
+   * Callback when "Import" is clicked (objectstack#42538): the host opens the
+   * import wizard with this list's relationship already filled in. Drawn
+   * beside New on every face of the list; absent, there is no Import.
+   */
+  onImport?: () => void;
+  /** Render "Import" greyed, as {@link newDisabled} does "New". */
+  importDisabled?: boolean;
   /** Callback when "View All" button is clicked */
   onViewAll?: () => void;
   /** Callback when a row Edit action is clicked */
@@ -1395,6 +1404,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   objectName,
   onNew,
   newDisabled,
+  onImport,
+  importDisabled,
   onViewAll,
   onRowEdit,
   onRowDelete,
@@ -4618,7 +4629,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
                 <Plus className="h-3.5 w-3.5" />
               </Button>
             )}
-            {cardChrome && <RelatedCardMenu chrome={cardChrome} title={title} />}
+            {cardChrome
+              ? <RelatedCardMenu chrome={cardChrome} title={title} onImport={onImport} importDisabled={importDisabled} />
+              : onImport && <RelatedImportButton iconOnly disabled={importDisabled} onImport={onImport} />}
           </span>
         </div>
         {loadFailure ? (
@@ -4723,6 +4736,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             {onToolbarAction && permittedToolbarActions.map((a) => (
               <RelatedToolbarButton key={a.name} action={a} onToolbarAction={onToolbarAction} />
             ))}
+            {onImport && (
+              <RelatedImportButton variant="outline" className="sm:h-8" disabled={importDisabled} onImport={onImport} />
+            )}
             {addEntry && (
               <Button
                 variant="outline"
@@ -4968,7 +4984,14 @@ export const RelatedList: React.FC<RelatedListProps> = ({
                 <ArrowUpRight className="h-3.5 w-3.5" />
               </Button>
             )}
-            {/* An empty, open body table offers New in its empty row instead. */}
+            {/* An empty, open body table offers New and Import in its empty row instead. */}
+            {onImport && !(bodyTable && isEmpty && !collapsed && !loadFailure) && (
+              <RelatedImportButton
+                variant={isEmpty ? 'ghost' : 'outline'}
+                disabled={importDisabled}
+                onImport={onImport}
+              />
+            )}
             {onNew && !(bodyTable && isEmpty && !collapsed && !loadFailure) && (
               <Button
                 variant={isEmpty ? 'ghost' : 'outline'}
@@ -5029,6 +5052,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
                           <Plus className="h-3.5 w-3.5" />
                           {t('detail.new')}
                         </Button>
+                      )}
+                      {onImport && (
+                        <RelatedImportButton variant="outline" disabled={importDisabled} onImport={onImport} />
                       )}
                     </span>
                   </td>

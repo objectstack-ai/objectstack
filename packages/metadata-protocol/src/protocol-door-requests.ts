@@ -46,11 +46,20 @@ type SaveMetaItemRequest = {
      * ceremony (`os migrate organization-ownership --apply`) makes when it
      * converts rows stored before the upgrade (an organization's authored
      * positions and permission sets, and a promoted email template). Read by
-     * the create judgment alone ({@link packagelessCreateRefusal}); no other
-     * gate branches on it, and `source` stays unset, so every validation still
+     * the create judgment ({@link packagelessCreateRefusal}) and the held-name
+     * refusal (`protocol-held-name.ts`: the ceremony writes the definitions of
+     * rows that already have holders); no other gate branches on it, and `source` stays unset, so every validation still
      * judges the save. Set by server code only; no HTTP door forwards it.
      */
     packagelessCreateProvenance?: 'organization-ownership-ceremony',
+    /**
+     * This save writes back an item the same step removed from another
+     * address (the package move-in), so it carries a definition over and
+     * creates none. Read by the held-name refusal alone
+     * (`protocol-held-name.ts`); every other judge still runs. Set by server
+     * code only; no HTTP door forwards it.
+     */
+    carriesDefinitionOver?: true,
     /**
      * [#35143, #38595] The names of the flows the same package copy plans to
      * write, under the names it writes them as: the copy door's plan. Both
@@ -125,7 +134,10 @@ type PublishMetaItemRequest = {
      * more packages, except where the read naming no package serves the
      * row-held base ({@link packagelessRowHeldBaseAddress}): there it
      * promotes the base's draft into the base's row, as naming the base
-     * does. Spread it in conditionally; never write
+     * does. [#42531] A publish with the key absent is refused 409 too,
+     * while a draft is stored, for a name an enabled package ships beside
+     * another package's own item of it
+     * ({@link besideOwnItemHoldersRefusal}). Spread it in conditionally; never write
      * `packageId: maybeUndefined`, which arrives as a present-and-undefined
      * key, coerces to `null` downstream, and makes a package-bound draft
      * unfindable — a silent `no_draft` on the untouched path.
@@ -231,17 +243,24 @@ type DeleteMetaItemRequest = {
     /**
      * [#23165, ADR-0048] The package whose row this delete removes, as a
      * save names the row it writes (`?package=` on the REST door). Named,
-     * the delete removes that package's row and no other. Absent or `null`
+     * the delete removes that package's row and never another package's;
+     * [#42323] where that package ships the item, stores no row of it and the
+     * read naming it serves the environment's package-unbound row, it removes
+     * that row ({@link environmentRowServedAt}). Absent or `null`
      * names no package: the delete removes the row of the one package the
      * item's rows at its state are bound to, is refused `409
      * RESOURCE_CONFLICT` when they are bound to two or more (except where the
      * read naming no package serves the row-held base,
      * {@link packagelessRowHeldBaseAddress}: there it removes the base's row,
      * as naming the base does), and with none removes the package-unbound
-     * row ({@link packagelessAddress}).
+     * row ({@link packagelessAddress}). [#42323] Beside a disabled package's
+     * row, while an enabled package ships the item, it removes the
+     * package-unbound row, not the disabled package's ({@link bareRemovalTakesEnvironmentRow}).
      * [#23495] A draft discard naming none removes the draft a draft save
      * naming none writes ({@link packagelessDraftAddress}), the one the
-     * per-item publish naming none promotes.
+     * per-item publish naming none promotes; [#42323] beside a disabled
+     * package's row or draft, while an enabled package ships the item, it
+     * removes the package-unbound draft where one is stored.
      */
     packageId?: string | null;
 };

@@ -516,9 +516,9 @@ describe('[ADR-0153 D2] builtin: aligned windows read whole, paged by key', () =
         expect(sent.every((q) => JSON.stringify(q.where).includes('"organization_id":"org_a"'))).toBe(true);
     });
 
-    it('SQLite: a 64-bit INTEGER key or watermark comes back as a JS number past 2^53, and refuses the run by name', async () => {
-        // The client default this dialect has (better-sqlite3, no `safeIntegers`): a 64-bit integer is read as a
-        // number, rounded past 2^53. Measured here, so the run-time refusal is what keeps it from being a cursor.
+    it('SQLite: a 64-bit INTEGER watermark refuses the run by name, and a 64-bit key reads as its text and is an exact cursor', async () => {
+        // A declared number field is answered as one JS number, rounded past 2^53, so the run-time refusal is what
+        // keeps such a watermark from bounding a window. The key is answered as its digits (invariant 7), so it pages.
         const d = new SqlDriver({
             client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true, schemaMode: 'external',
         } as any) as any;
@@ -526,7 +526,7 @@ describe('[ADR-0153 D2] builtin: aligned windows read whole, paged by key', () =
         await d.connect();
         sqlDriver = d;
         await d.knex.raw('create table LEDGER (K integer primary key, SEQ integer)');
-        await d.knex.raw('insert into LEDGER values (9007199254740993, 1), (2, 9007199254740993)');
+        await d.knex.raw('insert into LEDGER values (9007199254740993, 1), (9007199254740992, 3), (2, 9007199254740993)');
         const object = {
             name: 'ledger_row', datasource: 'ledger',
             external: { remoteName: 'LEDGER', columnMap: { K: 'id', SEQ: 'seq' } },
@@ -538,8 +538,7 @@ describe('[ADR-0153 D2] builtin: aligned windows read whole, paged by key', () =
         engine.registerDatasourceDef({ name: 'ledger', driver: 'sqlite', schemaMode: 'external' } as any);
         engine.registerApp({ id: 'ledger_pkg', name: 'Ledger', objects: [object] } as any);
         const raw = await engine.find('ledger_row', { where: { seq: 1 } });
-        expect(typeof raw[0].id).toBe('number');
-        expect(Number.isSafeInteger(raw[0].id)).toBe(false);
+        expect(raw[0].id).toBe('9007199254740993');
         const source: SyncWindowSource = {
             mapping: 'ledger_rows', object: 'ledger_row', datasource: 'ledger', field: 'seq', kind: 'integer', key: 'id',
         };
@@ -550,12 +549,11 @@ describe('[ADR-0153 D2] builtin: aligned windows read whole, paged by key', () =
         expect(err.reason).toBe('watermark_not_exact');
         expect(err.code).toBe('VALIDATION_ERROR');
         expect(err.status).toBe(400);
-        await d.knex.raw('update LEDGER set SEQ = 2 where K = 2');
-        const keyErr = await refusalOf(readSourceInWindows(source, {
-            find: (q) => engine.find('ledger_row', q), ...recorder(),
-        }, { path: 'builtin', from: 0 }));
-        expect(keyErr.reason).toBe('source_key_not_exact');
-        expect(keyErr.status).toBe(400);
+        // One watermark, so one window, and one row a page: each key is the cursor the next page starts after.
+        await d.knex.raw('update LEDGER set SEQ = 1');
+        const rec = recorder();
+        await readSourceInWindows(source, { find: (q) => engine.find('ledger_row', q), ...rec }, { path: 'builtin', from: 0, pageSize: 1 });
+        expect(rec.written.map((r) => r.id)).toEqual([2, '9007199254740992', '9007199254740993']);
     });
 
     it('[S1] a multi-page window whose high-water read found nothing commits its own lo, never the largest value written', async () => {

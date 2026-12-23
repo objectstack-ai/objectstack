@@ -7,7 +7,7 @@
  * sentence each notice class says (the design's S8, S9, S32, S34, S35, S36).
  */
 
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import {
   asksConfirmation,
   findingsFor,
@@ -23,9 +23,11 @@ import {
   setCellOf,
   type UpgradeFinding,
 } from './upgradeNoticesModel.js';
-import { upgradeNoticesCopy } from './upgradeNoticesCopy.js';
+import { upgradeNoticesCopy, type UpgradeNoticesC } from './upgradeNoticesCopy.js';
 import { noticeSentence, type NoticeLabels } from './upgradeNoticesText.js';
 import { fill } from '../positions/positionsCopy.js';
+import { fillAccessWord, isAccessWordKey, readAccessWords, type AccessWords } from '../accessVocabularyWords.js';
+import { i18nWithServedMessages, loadServedVocabulary } from '../__tests__/accessVocabularyServed.js';
 
 const CRM = 'com.example.crm';
 const SHOWCASE = 'com.example.showcase';
@@ -132,14 +134,20 @@ describe('[#41804] cells as the writes address them', () => {
 
 describe('[#41804] each notice class says its sentence (zh, the design\'s words)', () => {
   const table = upgradeNoticesCopy('zh-CN');
-  const c = (key: keyof typeof table, values?: Record<string, string | number>) => (values ? fill(table[key], values) : table[key]);
+  // The cell, operation and value words are the served zh catalog's (objectstack#42617).
+  let words: AccessWords;
+  beforeAll(async () => {
+    words = readAccessWords(i18nWithServedMessages('zh-CN', (await loadServedVocabulary()).zhCNAccessVocabularyMessages));
+  });
+  const c: UpgradeNoticesC = (key, values) =>
+    isAccessWordKey(key) ? fillAccessWord(words[key], values) : values ? fill(table[key], values) : table[key];
   const labels: NoticeLabels = {
     object: (n) => ({ crm_account: '客户', crm_opportunity: '商机', crm_lead: '线索' })[n] ?? n,
     set: (n) => ({ crm_quote_user: '报价用户', crm_sales_user: '销售用户' })[n] ?? n,
     position: (n) => ({ crm_sales_rep: '销售代表', crm_finance_approver: '财务审批' })[n] ?? n,
     version: (pkg) => (pkg === CRM ? '4.1.0' : undefined),
   };
-  const say = (x: UpgradeFinding) => noticeSentence(x, c, 'zh-CN', labels);
+  const say = (x: UpgradeFinding) => noticeSentence(x, c, labels);
 
   it('S8: the app tightened the default visibility; the customer\'s wider value stays', () => {
     expect(say(f({ class: 'in_force_wider_than_app', type: 'object_extension', name: 'crm_account', cell: 'sharingModel', value: 'public_read', appValue: 'private' })))
@@ -176,6 +184,23 @@ describe('[#41804] each notice class says its sentence (zh, the design\'s words)
   it('an unreadable adjustment says why', () => {
     expect(say(f({ class: 'unreadable', type: 'permission_extension', name: 'crm_sales_user', reason: 'bad json' }))).toContain('（bad json）');
   });
+
+  it('[#42617] the three operations the set page does not show have words; a field cell, a scope and an app value read in words', () => {
+    const cell = (address: string) =>
+      say(f({ class: 'equal_to_app', type: 'permission_extension', name: 'crm_sales_user', cell: address, value: false, appValue: false }));
+    expect(cell('objects.crm_lead.allowRestoreOwnDeleted')).toContain('「线索 × 恢复自己删除的记录」');
+    expect(cell('objects.crm_lead.manageRecycleBin')).toContain('「线索 × 管理回收站」');
+    expect(cell('objects.crm_lead.viewAllFields')).toContain('「线索 × 查看全部字段」');
+    expect(cell('fields.crm_lead.amount.readable')).toContain('「线索.amount × 可读」');
+    expect(say(f({ class: 'in_force_narrower_than_app', type: 'permission_extension', name: 'crm_sales_user', cell: 'objects.crm_lead.readScope', value: 'own', appValue: 'unit_and_below' })))
+      .toContain('「线索 × 记录范围（看）」：应用的默认是「本部门及下级」。你的设置是「本人」');
+    expect(say(f({ class: 'in_force_narrower_than_app', type: 'permission_extension', name: 'crm_sales_user', cell: 'tabPermissions.crm', value: 'hidden', appValue: 'default_on' })))
+      .toContain('「应用「crm」的可见」：应用的默认是「显示，并在首次登录时打开」。你的设置是「隐藏」');
+    // CONTROL: an operation and a value the vocabulary has no word for are said as stored.
+    expect(cell('objects.crm_lead.allowTeleport')).toContain('「线索 × allowTeleport」');
+    expect(say(f({ class: 'in_force_narrower_than_app', type: 'permission_extension', name: 'crm_sales_user', cell: 'objects.crm_lead.readScope', value: 'galaxy', appValue: 'org' })))
+      .toContain('你的设置是「galaxy」');
+  });
 });
 
 describe('[#41804] 「保持」 (ruling 7910347415): a row kept under the installed version leaves the page', () => {
@@ -194,6 +219,17 @@ describe('[#41804] 「保持」 (ruling 7910347415): a row kept under the instal
     // The app's version unknown: nothing can be judged kept, everything is listed.
     const noVersion = { apps: [{ package: CRM, customizationPackage: `${CRM}.custom` }], planOnlyVendorAddedSets: [], findings: [kept] };
     expect(groupNotices(noVersion).flatMap((g) => g.findings)).toEqual([kept]);
+  });
+
+  it('a cell the app\'s upgrades left as it was is not listed, on the page or in a banner; the row\'s changed cell still is', () => {
+    const own = f({ class: 'in_force_wider_than_app', type: 'position_extension', name: 'crm_sales_rep', cell: 'addSets.showcase_contributor', basedOn: '4.0.0' });
+    const changed = f({ class: 'in_force_narrower_than_app', type: 'position_extension', name: 'crm_sales_rep', cell: 'removeSets.crm_sales_user', basedOn: '4.0.0' });
+    const answer = readFindingsAnswer({ findings: [{ ...own, requiresAcknowledgement: true, unchanged: true }, changed], apps })!;
+    expect(groupNotices(answer).flatMap((g) => g.findings)).toEqual([changed]);
+    expect(findingsFor(answer, 'position_extension', 'crm_sales_rep')).toEqual([changed]);
+    expect(keepsRow(answer, { type: 'position_extension', name: 'crm_sales_rep', package: CRM })).toBe(true);
+    // Not marked (no install record): listed, as an app loaded from code is.
+    expect(groupNotices({ ...answer, findings: [own] }).flatMap((g) => g.findings)).toEqual([own]);
   });
 
   it('one block per row in a group; 保持 offered only when every open notice of the row is about a value in force', () => {

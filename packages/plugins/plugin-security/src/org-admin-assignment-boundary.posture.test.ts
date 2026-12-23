@@ -50,6 +50,7 @@ import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.j
 import { defaultPermissionSets } from './objects/index.js';
 import { maskFieldValue } from './field-masker.js';
 import { provisionRigUsers } from './__tests__/rig-users.testkit.js';
+import { GRANT_TERMS } from './__tests__/grant-terms.testkit.js';
 
 const SYS = { isSystem: true } as const;
 const ORG_A = 'org_a';
@@ -286,7 +287,9 @@ type Harness = Awaited<ReturnType<typeof boot>>;
 /** The four writes of one (table, in/out) cell. */
 const TABLES = {
   sys_user_position: { in: { position: 'qa_in_pos' }, out: { position: 'qa_out_pos' } },
-  sys_user_permission_set: { in: { permission_set: 'qa_in_set' }, out: { permission_set: 'admin_full_access' } },
+  sys_user_permission_set: {
+    in: { permission_set: 'qa_in_set', ...GRANT_TERMS }, out: { permission_set: 'admin_full_access', ...GRANT_TERMS },
+  },
 } as const;
 type Table = keyof typeof TABLES;
 
@@ -1170,7 +1173,7 @@ describe('[ADR-0090 D12, amended 2026-10-17] the three-officer split: an auditor
               for (const table of TABLE_NAMES) {
                 const holding = table === 'sys_user_position'
                   ? { position: auditorPosition(variant), business_unit_id: 'bu_a_ops' }
-                  : { permission_set: setName };
+                  : { permission_set: setName, ...GRANT_TERMS };
                 // Add a holder.
                 answers.push([`${table} insert`, await answerOf(() =>
                   h.engine.insert(table, { user_id: inserted, ...holding }, { context: structuredClone(context) } as any))]);

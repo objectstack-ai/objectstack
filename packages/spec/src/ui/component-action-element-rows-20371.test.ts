@@ -375,3 +375,66 @@ describe('the `element:` vocabulary admits the two lists through their rows', ()
     }
   });
 });
+
+describe('`action:menu` / `action:group` take an inline locale map for their texts, as `element:button` does (#41390)', () => {
+  const LEAVE = { en: 'Leave organization', zh: '离开此组织' };
+  const CONFIRM = { en: 'Leave this organization?', 'zh-CN': '确定离开此组织？' };
+  const OWNER_REASON = { en: 'Transfer ownership first', 'zh-CN': '需先转交所有权' };
+  /** The cloud 我的组织 card's member, every text an inline locale map. */
+  const leaveMember = {
+    name: 'leave_organization',
+    type: 'api',
+    target: '/api/v1/cloud/organizations/leave',
+    label: LEAVE,
+    description: { en: 'You lose access at once.', 'zh-CN': '离开后立即失去访问权限。' },
+    confirmText: CONFIRM,
+    successMessage: { en: 'You left the organization', 'zh-CN': '已离开此组织' },
+    errorMessage: { en: 'Could not leave', 'zh-CN': '离开失败' },
+    disabled: true,
+    disabledReason: OWNER_REASON,
+  };
+  const CONTAINERS = [
+    ['action:menu', ActionMenuPropsSchema],
+    ['action:group', ActionGroupPropsSchema],
+  ] as const;
+
+  it.each(CONTAINERS)('%s accepts a locale map on the trigger `label` and on every member text, with a member `disabledReason`', (_type, schema) => {
+    const result = schema.safeParse({ label: { en: 'More', 'zh-CN': '更多' }, actions: [leaveMember] });
+    expect(result.error?.issues ?? []).toEqual([]);
+    expect(result.success).toBe(true);
+  });
+
+  it.each(CONTAINERS)('%s keeps every string spelling it took before (CONTROL)', (_type, schema) => {
+    const result = schema.safeParse({
+      label: 'More',
+      actions: [{
+        name: 'leave_organization', type: 'api', target: '/api/v1/cloud/organizations/leave',
+        label: 'Leave organization', description: 'You lose access at once.',
+        confirmText: 'Leave {{ record.name }}?', successMessage: { dialect: 'template', source: 'Left' },
+        errorMessage: 'Could not leave', disabledReason: 'Transfer ownership first',
+      }],
+    });
+    expect(result.error?.issues ?? []).toEqual([]);
+  });
+
+  it.each(CONTAINERS)('%s still refuses a non-string, non-map text — at the member key, not as an unknown key', (_type, schema) => {
+    for (const key of ['label', 'description', 'confirmText', 'successMessage', 'errorMessage', 'disabledReason']) {
+      const result = schema.safeParse({ actions: [{ name: 'x', type: 'script', [key]: 42 }] });
+      const issues = issuesOf(result);
+      expect(issues.some((i) => i.path.join('.') === `actions.0.${key}`), key).toBe(true);
+      expect(issues.some((i) => i.code === 'unrecognized_keys'), key).toBe(false);
+    }
+    const trigger = issuesOf(schema.safeParse({ label: 42 }));
+    expect(trigger.map((i) => i.path.join('.'))).toEqual(['label']);
+  });
+
+  it.each(CONTAINERS)('%s refuses a blank `disabledReason`, as a registered action does', (_type, schema) => {
+    const issues = issuesOf(schema.safeParse({ actions: [{ name: 'x', type: 'script', disabledReason: '  ' }] }));
+    expect(issues.map((i) => i.path.join('.'))).toContain('actions.0.disabledReason');
+  });
+
+  it('the locale map is keyed by locale tags: the retired `{ key, defaultValue }` reference form is refused', () => {
+    const issues = issuesOf(ActionMenuPropsSchema.safeParse({ actions: [{ name: 'x', type: 'script', label: { key: 'a.b', defaultValue: 'X' } }] }));
+    expect(issues.map((i) => i.path.join('.'))).toContain('actions.0.label');
+  });
+});

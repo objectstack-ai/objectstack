@@ -13,7 +13,7 @@ import type { CreateDataRequest, FindDataRequest, GetMetaItemRequest, UpdateData
 import { isMatchKeySets } from '@objectstack/spec/api';
 import { bulkWrite, withTransientRetry, defaultIsTransientError, type BulkWriteRowResult } from './bulk-write.js';
 import {
-  findExisting as findExistingRecord, keySetOf as keySetOfRow, matchKeySetsOf, matchScopeOf,
+  findExisting as findExistingRecord, inexactKeyRefusal, keySetOf as keySetOfRow, matchKeySetsOf, matchScopeOf,
   multiValueMatchKeyRefusal, rowsSharingKey as rowsSharingKeyOf, type MatchVerdict,
 } from './match-key.js';
 
@@ -1010,18 +1010,20 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
 
   // Locate an existing record for update/upsert by matchFields: the shared
   // rule (`match-key.ts`), read through this import's own `findData`, as the
-  // caller. Answers the record or a sentinel ('non_scalar', 'blank', 'none',
-  // 'ambiguous') and the key set the row was matched by.
+  // caller. Answers the record or a sentinel ('non_scalar', 'blank', 'inexact',
+  // 'none', 'ambiguous') and the key set the row was matched by.
   const keySetOf = (data: Record<string, any>): string[] | undefined => keySetOfRow(keySets, data);
   // The organization the match lookup is scoped to ({@link loadMatchScope}),
   // read from the target's declaration once per import, on the first lookup.
   let matchScope: Promise<{ field: string; organization: string } | null> | undefined;
   const findExisting = async (
     data: Record<string, any>,
-  ): Promise<{ match: MatchVerdict; keySet: string[]; nonScalarFields?: string[] }> =>
+    inexactFields: readonly string[],
+  ): Promise<{ match: MatchVerdict; keySet: string[]; nonScalarFields?: string[]; inexactFields?: string[] }> =>
     findExistingRecord({
       keySets,
       data,
+      inexactFields,
       scope: keySetOf(data) ? await (matchScope ??= loadMatchScope(p, objectName, context)) : null,
       read: async (where, limit) => findRows(await p.findData(findArgsBase({
         object: objectName,
@@ -1107,6 +1109,16 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       { locale: coerceCtx.locale, translate: coerceCtx.translate },
     );
   /**
+   * [#42994] The ROW refusal for a row whose match key lost its digits to a
+   * number (`INEXACT_MATCH_KEY`), read and filled as its sibling above. Which
+   * of the two sentences, and the fields it names, is {@link inexactKeyRefusal}'s.
+   */
+  const inexactMatchKeyMessage = ({ messageKey, fields }: ReturnType<typeof inexactKeyRefusal>): string =>
+    renderValidationMessage(
+      { messageKey, label: fields.map(fieldLabel).join(', '), field: fields.join(', ') },
+      { locale: coerceCtx.locale, translate: coerceCtx.translate },
+    );
+  /**
    * The ROW refusal for a row whose match key finds more than one stored
    * record (`AMBIGUOUS_MATCH`), read the same way as its siblings above:
    * `validation.field.import_ambiguous_match`, the key set the row was matched
@@ -1135,13 +1147,15 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
    * values the matcher queries with, i.e. its COERCED key columns: `ISO 14001`
    * (an option label) and `ISO14001` (its value) coerce to one option value,
    * so they are one key. A row whose key columns fail coercion, or that is
-   * blank on every key set, has no key here; its own row report answers as
-   * before. Insert mode matches nothing, so it has no keys.
+   * blank on every key set or whose number key was rounded (`inexactNumbers`),
+   * has no key here; its own row report answers as before. Insert mode matches
+   * nothing, so it has no keys.
    */
   const rowsSharingKey = async (): Promise<Map<number, { rowNos: number[]; keySet: string[] }>> => {
     if (writeMode === 'insert') return new Map();
     const keyColumns = [...new Set(keySets.flat())];
     const keyed: Array<Record<string, unknown> | undefined> = [];
+    const inexact: string[][] = [];
     for (let i = 0; i < rows.length; i++) {
       const cells: Record<string, unknown> = {};
       for (const f of keyColumns) if (Object.prototype.hasOwnProperty.call(rows[i], f)) cells[f] = rows[i][f];
@@ -1150,11 +1164,12 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
         // resolved within the row's master as the row's own pass does, one
         // level deep (a master column outside the keys resolves unscoped).
         const coerced = await coerceRow(cells, metaMap, coerceCtx, rows[i]);
+        inexact[i] = coerced.inexactNumbers;
         keyed.push(coerced.errors.length > 0 ? undefined : coerced.data);
       } catch { keyed.push(undefined); /* the row's own pass reports the throw */ }
       if ((i + 1) % progressEvery === 0) await yieldToEventLoop();
     }
-    return rowsSharingKeyOf(keyed, keySets);
+    return rowsSharingKeyOf(keyed, keySets, inexact);
   };
 
   const writeCtx = {
@@ -1609,7 +1624,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       const rowNo = i + 1;
       try {
         // 1. Coerce every cell to its storage value (+ resolve lookups).
-        const { data, errors, keptOptionValues } = await coerceRow(rows[i], metaMap, coerceCtx);
+        const { data, errors, keptOptionValues, inexactNumbers } = await coerceRow(rows[i], metaMap, coerceCtx);
         const shared = sharingKey.get(i);
         if (errors.length > 0) {
           const first = errors[0];
@@ -1632,18 +1647,23 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
           let existing: MatchVerdict = 'none';
           let matchedKeySet: string[] = [];
           let nonScalarFields: string[] | undefined;
+          let inexactFields: string[] | undefined;
           let handled = false;
           if (writeMode !== 'insert') {
-            ({ match: existing, keySet: matchedKeySet, nonScalarFields } = await findExisting(data));
-            if (existing === 'non_scalar') {
+            ({ match: existing, keySet: matchedKeySet, nonScalarFields, inexactFields } = await findExisting(data, inexactNumbers));
+            if (existing === 'non_scalar' || existing === 'inexact') {
               // [#39764 R-c] A key value that is an object or an array: never
               // matched (it would read as a filter) and never created.
-              const fields = nonScalarFields ?? [];
+              // [#42994] Nor is one whose digits a number lost: it would match
+              // the record keyed by the rounded number.
+              const inexact = inexactKeyRefusal(inexactFields ?? [], (f) => metaMap.get(f)?.type);
+              const fields = nonScalarFields ?? inexact.fields;
               errCount++;
               results[i] = {
-                row: rowNo, ok: false, action: 'failed', code: 'NON_SCALAR_MATCH_KEY',
+                row: rowNo, ok: false, action: 'failed',
+                code: existing === 'inexact' ? 'INEXACT_MATCH_KEY' : 'NON_SCALAR_MATCH_KEY',
                 ...(fields[0] !== undefined ? { field: fields[0] } : {}),
-                error: nonScalarMatchKeyMessage(fields),
+                error: existing === 'inexact' ? inexactMatchKeyMessage(inexact) : nonScalarMatchKeyMessage(fields),
               };
               handled = true;
             } else if (existing === 'ambiguous') {

@@ -49,7 +49,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           scim_manager_unresolved: "SCIM 관리자 확인 불가",
           restore: "복원",
           identity_linked: "ID 연결됨",
-          identity_unlinked: "ID 연결 해제됨"
+          identity_unlinked: "ID 연결 해제됨",
+          purge: "휴지통에서 영구 삭제"
         }
       },
       user_id: {

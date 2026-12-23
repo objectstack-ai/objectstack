@@ -22,6 +22,7 @@ import {
     pairVersionGaps,
     pairVersionGapNoticeOf,
     planCustomizationPairInstall,
+    pairCarriedAccessAdjustments,
     type PairInstalledApp,
 } from './marketplace-install-local-customization-pair.js';
 
@@ -199,6 +200,63 @@ describe('planCustomizationPairInstall — the items of an exported pair', () =>
         expect(plan.ok, JSON.stringify(plan)).toBe(true);
         if (!plan.ok) return;
         expect(plan.items.filter((i) => i.type === 'permission_extension')).toEqual([]);
+    });
+});
+
+// [ADR-0168 D3] The access adjustments a body carries that an install does
+// not take as they are: the one answer the planner's two refusals read and
+// `os package export` reads to keep such a package off its install lines.
+describe('pairCarriedAccessAdjustments — the adjustments no install takes as they are', () => {
+    it('names the permission sets, the positions, and the objects whose default visibility a body carries', () => {
+        const body = exportedPair({
+            permissionExtensions: [{ extend: 'crm_sales_user', objects: { crm_account: { allowExport: false } } }, { objects: {} }],
+            objectExtensions: [
+                { extend: 'crm_account', sharingModel: 'private' },
+                { extend: 'crm_case', fields: { tier: { type: 'text' } } },
+                { extend: 'crm_lead', sharingModel: null },
+                { extend: 'crm_quote', sharingModel: 'public_read' },
+            ],
+            positionExtensions: [{ extend: 'crm_rep', addSets: [{ name: 'crm_sales_user' }] }],
+        });
+        expect(pairCarriedAccessAdjustments(body)).toEqual([
+            { key: 'permissionExtensions', kind: 'permission_set', names: ['crm_sales_user', undefined], refusal: 'always' },
+            { key: 'objectExtensions', kind: 'default_visibility', names: ['crm_account', 'crm_quote'], refusal: 'unless_held' },
+            { key: 'positionExtensions', kind: 'position', names: ['crm_rep'], refusal: 'always' },
+        ]);
+    });
+
+    it('CONTROL: a body with none, empty adjustment lists, or object extensions without `sharingModel` answers nothing', () => {
+        expect(pairCarriedAccessAdjustments(exportedPair())).toEqual([]);
+        expect(pairCarriedAccessAdjustments(exportedPair({
+            permissionExtensions: [],
+            positionExtensions: [],
+            objectExtensions: [{ extend: 'crm_case', fields: { tier: { type: 'text' } } }, { extend: 'crm_lead', sharingModel: null }],
+        }))).toEqual([]);
+    });
+
+    // The door's two refusals read this answer: their sentences, whole, as
+    // they were before the answer was shared.
+    it('the door still refuses both keys with the same sentences', () => {
+        const plan = planCustomizationPairInstall(exportedPair({
+            permissionExtensions: [{ extend: 'crm_sales_user' }, { objects: {} }],
+            positionExtensions: [{ extend: 'crm_rep' }],
+        }));
+        expect(plan.ok).toBe(false);
+        if (plan.ok) return;
+        expect(plan.problems).toEqual([
+            "`permissionExtensions` carries adjustments of the app's permission sets ('crm_sales_user', ?), and an app's "
+                + 'permission set is adjusted only in Setup → Permission sets, which refuses what the set\'s audience may not '
+                + 'hold, asks to confirm a widening and records the change: install the package without '
+                + '`permissionExtensions`, then make the same adjustments there',
+            "`positionExtensions` carries adjustments of the app's positions ('crm_rep'), and an app's "
+                + 'position is adjusted only in Setup → Positions, which shows who gains or loses access before the change is '
+                + 'saved and records the change: install the package without `positionExtensions`, then make the same adjustments there',
+        ]);
+    });
+
+    it('CONTROL: an object extension carrying `sharingModel` is no refusal of the planner (the arrangement judge asks the target)', () => {
+        const plan = planCustomizationPairInstall(exportedPair({ objectExtensions: [{ extend: 'showcase_task', sharingModel: 'private' }] }));
+        expect(plan.ok, JSON.stringify(plan)).toBe(true);
     });
 });
 

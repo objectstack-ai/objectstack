@@ -312,7 +312,7 @@ function mountDoor(rest: InstanceType<typeof RestServer>): Map<string, RouteHand
         server,
         () => ({ publish: async () => ({ success: true }) }) as never,
         '/api/v1',
-        { resolveExecutionContext: (req: unknown) => rest.resolvePackageRouteExecutionContext(req) } as never,
+        { resolveTenancyPosture: async () => undefined, resolveExecutionContext: (req: unknown) => rest.resolvePackageRouteExecutionContext(req) } as never,
     );
     return routes;
 }

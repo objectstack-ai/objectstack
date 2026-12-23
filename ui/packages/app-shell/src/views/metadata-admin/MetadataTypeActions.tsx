@@ -133,9 +133,17 @@ export function MetadataTypeActions({ entry, location, recordId, onAfter }: Meta
   if (actions.length === 0) return null;
 
   /** Open the param dialog and resolve with the collected values (or null on cancel). */
-  const collectParams = (params: ActionParamDef[], title?: string) =>
+  const collectParams = (params: ActionParamDef[], title: string | undefined, variant: MetadataTypeAction['variant']) =>
     new Promise<Record<string, unknown> | null>((resolve) => {
-      setParamState({ open: true, params, title, resolve });
+      setParamState({
+        open: true,
+        params,
+        title,
+        // `variant: 'danger'` paints the submit destructive, as the other two
+        // param-collection callers do; the trigger is already red (`VARIANT_MAP`).
+        ...(variant === 'danger' ? { destructive: true } : {}),
+        resolve,
+      });
     });
 
   /**
@@ -181,7 +189,7 @@ export function MetadataTypeActions({ entry, location, recordId, onAfter }: Meta
     // object → forward as-is.
     let params: Record<string, unknown>;
     if (Array.isArray(action.params) && action.params.length > 0) {
-      const collected = await collectParams(action.params as ActionParamDef[], title);
+      const collected = await collectParams(action.params as ActionParamDef[], title, action.variant);
       if (collected == null) return; // user cancelled
       params = collected;
     } else {

@@ -22,6 +22,7 @@
  */
 
 import { inProcessSessionReadInput, INTERNAL_ERROR_MESSAGE } from '@objectstack/types';
+import { devSeedPasswordChoiceRefusal } from './dev-seed-credential.js';
 import { readJsonRequestBody } from './request-json-body.js';
 
 /**
@@ -36,7 +37,7 @@ export interface SetInitialPasswordResult {
   /** HTTP status to return to the caller. */
   status: number;
   /** JSON body; mirrors the `{ success, error: { code, message } }` envelope the client parses. */
-  body: { success: boolean; error?: { code: string; message: string } };
+  body: { success: boolean; error?: { code: string; message: string; details?: Record<string, unknown> } };
 }
 
 /**
@@ -89,6 +90,13 @@ export async function runSetInitialPassword(
 
   const refused = await options.beforeWrite?.();
   if (refused) return refused;
+
+  // The vendor's `setPassword` carries no path, so the before-hook that holds
+  // this rule for the other doors cannot see it (`dev-seed-credential.ts`).
+  const seedPassword = devSeedPasswordChoiceRefusal(newPassword);
+  if (seedPassword) {
+    return { status: 400, body: { success: false, error: { ...seedPassword } } };
+  }
 
   try {
     // better-auth's session middleware reads the session from `headers`;

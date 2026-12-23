@@ -1833,7 +1833,7 @@ export class ProtocolPackageCommitsFacet {
                     // version — is refused into `failed[]`, nothing written.
                     const { intent, deriveRestoredBody } = host.restoreWriteFor(
                         PLURAL_TO_SINGULAR[it.type] ?? it.type, it.name, commitPackageId,
-                        host.isArtifactBacked(it.type, it.name), 'protocol.revertCommit',
+                        host.isArtifactBacked(it.type, it.name), 'protocol.revertCommit', request.actor,
                     );
                     // [#6621 / #4636] The ownership key the write-through needs,
                     // read from the ROW rather than from the request — the sibling
@@ -2468,7 +2468,7 @@ export class ProtocolPackageCommitsFacet {
         // the save is, with nothing written.
         // [#29414] The derivation a commit revert's restore limb shares ({@link restoreWriteFor}).
         const { intent, deriveRestoredBody } = host.restoreWriteFor(
-            singularType, request.name, rollbackPackageId, artifactBacked, 'protocol.rollbackMetaItem',
+            singularType, request.name, rollbackPackageId, artifactBacked, 'protocol.rollbackMetaItem', request.actor,
         );
         try {
             const result = await repo.restoreVersion(ref, request.toVersion, {

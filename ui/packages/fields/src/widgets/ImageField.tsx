@@ -1,5 +1,5 @@
 import React, { useRef, useState, useCallback, Suspense } from 'react';
-import { Button, EmptyValue } from '@object-ui/components';
+import { Button, EmptyValue, cn } from '@object-ui/components';
 import { useUpload } from './UploadProvider.js';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { X, Image as ImageIcon, Images, Camera, Crop as CropIcon, Loader2 } from 'lucide-react';
@@ -373,7 +373,7 @@ export function ImageField({ value, onChange, field, readonly, onUploadingChange
           type="button"
           variant="outline"
           onClick={() => inputRef.current?.click()}
-          className="w-full"
+          className={cn('w-full', PHONE_TOUCH_HEIGHT)}
           disabled={uploading}
           data-testid="image-field-upload-button"
           // AFTER the spread so this widget's own computation wins (#3222).

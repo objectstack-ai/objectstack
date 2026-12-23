@@ -101,12 +101,12 @@ import { runStackExpressionPasses } from './validate-expressions.js';
 import { validateListViewMode } from './validate-list-view-mode.js';
 import { validateFunctionalCompleteness } from './validate-functional-completeness.js';
 import { validateManagedApiMethods } from './validate-managed-api-methods.js';
-import { validateTransferCascades } from './validate-transfer-cascades.js';
+import { transferCascadeFindings } from './validate-transfer-cascades.js';
 import { validateViewContainers } from './validate-view-containers.js';
 import { validateWidgetBindings } from './validate-widget-bindings.js';
 import { validateAppNavigationPresent, validateObjectShellReach } from './validate-app-shell-reach.js';
 import { validateDatasetMeasureAggregates } from './validate-dataset-measure-aggregates.js';
-import { validateDatasetRecordModeMeasures } from './validate-dataset-record-mode-measures.js';
+import { datasetRecordModeMeasureFindings } from './validate-dataset-record-mode-measures.js';
 import { validateDatasetMemberVocabulary } from './validate-dataset-member-vocabulary.js';
 import { validateDashboardActionRefs } from './validate-dashboard-action-refs.js';
 import { validateDashboardWidgetOptions } from './validate-dashboard-widget-options.js';
@@ -172,6 +172,7 @@ import { validateActionLocations } from './validate-action-locations.js';
 import { validateObjectActionLayout } from './validate-object-action-layout.js';
 import { validateActionObjectBinding } from './validate-action-object-binding.js';
 import { validateActionVisibleOnlyGuard } from './validate-action-visible-only-guard.js';
+import { validateActionDeleteConfirmation } from './validate-action-delete-confirmation.js';
 import { validateFlowNodeExecutors } from './validate-flow-node-executors.js';
 import { validateFlowNotifyChannels } from './validate-flow-notify-channels.js';
 import { validateInertObjectDeclarations } from './validate-inert-object-declarations.js';
@@ -396,6 +397,10 @@ export interface AuthoringRuleContext {
    * leaves out a label group every member of which already shared the label on
    * the target without the written entry, a clash the entry did not create.
    *
+   * [#37397] `validateTransferCascades` reads its presence only: at the door an
+   * extension's field is already folded onto its served object, so the rule
+   * asks an object's own field the question it asks an extension's on the CLI.
+   *
    * `validateApprovalApprovers` reads its presence only, as
    * `validateEmailTemplateHoleGrammar` does: a flow written at the publish door is authored in the
    * deployment, never a package's own code, so a `platform_admin` approver in
@@ -406,13 +411,15 @@ export interface AuthoringRuleContext {
   /**
    * [#33494] Set by the runtime gate on an `object_extension` write only: the
    * written entry's target's other packages' published extensions, as the
-   * host's registry holds them. Read by two rules, each folding the written
+   * host's registry holds them. Read by three rules, each folding the written
    * entry among them by priority (the build's own fold, `objectsAsServed`), so
    * the door judges the definition the build judges:
    * `validateStackExpressions`' extension walk
-   * (`StackExpressionOptions.storedObjectExtensions`) and (#33644)
+   * (`StackExpressionOptions.storedObjectExtensions`), (#33644)
    * `lintDuplicateFieldLabels` (`DuplicateFieldLabelOptions`, read by the
-   * module-internal `duplicateFieldLabelFindings`).
+   * module-internal `duplicateFieldLabelFindings`) and (#37397)
+   * `validateTransferCascades` (`TransferCascadeOptions`, read by the
+   * module-internal `transferCascadeFindings`).
    */
   storedObjectExtensions?: readonly StoredObjectExtension[];
   /**
@@ -1082,25 +1089,29 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // author is. Gating for the `validateManagedApiMethods` reason above: the
   // verdict is decidable from the stack, and the declaration is a key nothing
   // honours.
+  //
+  // Runtime publish gate: `object` and `object_extension` writes, the two that
+  // carry a field. MEASURED first (#37397): the eligibility predicates answer
+  // the same on the authored object and on the served one carrying the
+  // injected columns (pinned over the shapes they branch on in
+  // `runtime-gate.transfer-cascade-writes.test.ts`), so a served `owner_id`
+  // raises no false refusal and nothing is read back to its authored shape. The door
+  // states that the objects are served (an extension's field is already folded
+  // onto its object there) and, on an extension write, the target's other
+  // packages' extensions; both are in the rule's module note.
   {
     name: 'validateTransferCascades',
     tier: 'gating',
     input: 'parsed',
     commands: ALL,
     source: 'packages/lint/src/validate-transfer-cascades.ts',
-    surfaces: CLI_ONLY,
-    // The crossing is follow-up #37397. The number lives in this comment, not in the string below: a
-    // string literal under packages/ carries no tracker number (`pnpm check:doc-authoring`).
-    surfaceReason:
-      'Not yet crossed, pending a measurement: at the runtime publish gate the snapshot\'s objects are the '
-      + 'registry\'s served definitions, which carry the injected system columns (owner_id among them) as '
-      + 'declared fields, and the Change Owner eligibility predicate this rule reads judges a declared '
-      + 'owner_id (its readonly flag, and on an external object whether it is declared at all). Judging '
-      + 'served definitions with it is unmeasured, and a false 422 on the only door a Studio or MCP author '
-      + 'has is worse than the gap. Crossing owes that measurement, or reading the served objects back to '
-      + 'their authored shape as lintDuplicateFieldLabels does at the object_extension door, and its own '
-      + 'rollout decision; never a bare `runtimeTypes` edit.',
-    run: (stack) => validateTransferCascades(stack),
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['object', 'object_extension'],
+    run: (stack, ctx) =>
+      transferCascadeFindings(stack, {
+        ...(ctx.runtimeWriteType !== undefined ? { servedObjects: true } : {}),
+        ...(ctx.storedObjectExtensions !== undefined ? { storedObjectExtensions: ctx.storedObjectExtensions } : {}),
+      }),
   },
   // A view container in `views: []` that registers zero views: nothing appears
   // in the Console, and the schema step cannot tell it from an intentionally
@@ -1223,6 +1234,10 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // objects; this entry is judged there against the fold WITHOUT it
   // (`LIVE_SELF_PASS_ENTRIES` in `runtime-gate.ts`), so the stored pass reads
   // the object's live self and those doors refuse the edit as the item doors do.
+  // And for `object_extension` (#42541): an extension that turns a field it
+  // adds to `record` mode breaks the same datasets. The door folds the written
+  // entry onto its target among the other packages' extensions, and states the
+  // package's live extension so a dataset ungrouped before the write cancels.
   {
     name: 'validateDatasetRecordModeMeasures',
     tier: 'gating',
@@ -1230,8 +1245,12 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     commands: ALL,
     source: 'packages/lint/src/validate-dataset-record-mode-measures.ts',
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['dataset', 'object'],
-    run: (stack) => validateDatasetRecordModeMeasures(stack),
+    runtimeTypes: ['dataset', 'object', 'object_extension'],
+    run: (stack, ctx) =>
+      datasetRecordModeMeasureFindings(
+        stack,
+        ctx.storedObjectExtensions !== undefined ? { storedObjectExtensions: ctx.storedObjectExtensions } : {},
+      ),
   },
   // ADR-0149 D1 — a dataset measure or dimension with neither `synonyms` nor a
   // `description` answers only to its own name and label, so a question asked
@@ -2404,17 +2423,18 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // refuses the rest; this rule refuses the dataset when it is published.
   // `ignore` (the default) never writes a matched row and is not judged. GATING on all three commands and
   // on the runtime `seed` door. [#41986] It also judges two writing datasets of
-  // one object in one package that name one key and set a column both name to
-  // different values (they rewrote the row on every load). On a composed
-  // multi-package stack a dataset a package body carries is judged in the
-  // per-package pass only: the union run leaves it to that pass, recognising
-  // it by content (the flattened copy of an additive stack included), so two
-  // packages are never judged against each other here and every door answers
-  // alike; top-level datasets no body carries are judged together by the
-  // union run. It needs the package's other
-  // datasets, so the runtime door, which sees the one `seed` item being
-  // written, cannot judge it: there the load refuses it instead, for datasets
-  // of one source (one `_packageId`, or none).
+  // one object that name one key and set a column both name to different
+  // values (they rewrote the row on every load). One package's datasets are
+  // judged by that package's own run. [#42086] Two package bodies of a composed
+  // stack are judged once, by the union run, in load order (dependency order,
+  // then `packages[]`), naming both packages; the earlier package's value
+  // stays (ruling 7865226946). A masked column (`secret`, `password`) is judged
+  // between two packages only: both setting it on one key is refused without
+  // comparing the values, named by its column alone. Top-level datasets no
+  // body carries are judged together by the union run, never against a body;
+  // the load judges that pair. The runtime door sees the one `seed` item being
+  // written, so there a clash with another dataset is the load's to refuse,
+  // by the environment's load order, as at every door that loads seeds.
   {
     name: 'validateSeedRepeatedKeys',
     tier: 'gating',
@@ -3927,6 +3947,24 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
       + 'the ensure door that creates a pair already refuses a base whose namespace has none (409) with its '
       + 'own sentence; this rule exists to give the author that answer before the package ships.',
     run: (stack) => validateCustomizationNamespace(stack),
+  },
+  // An action open to AI whose own declaration deletes (a `delete` /
+  // `deleteMany` in its script body, an `api` action's `method: 'DELETE'`,
+  // `mode: 'delete'`) without `ai.requiresConfirmation: true`: `run_action`
+  // runs it without holding the call for a person. ADVISORY: a delete that
+  // needs no person is legitimate. Reads nothing but the actions,
+  // so it runs on the runtime `action` door and on the `object` door, whose
+  // write carries inline `actions[]`; that is what puts it in a draft's publish
+  // verdict, the one an agent building over MCP reads.
+  {
+    name: 'validateActionDeleteConfirmation',
+    tier: 'advisory',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-action-delete-confirmation.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['action', 'object'],
+    run: (stack) => validateActionDeleteConfirmation(stack),
   },
 ];
 

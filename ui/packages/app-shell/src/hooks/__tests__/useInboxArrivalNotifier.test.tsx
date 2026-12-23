@@ -284,9 +284,9 @@ describe('constraint 2 — several messages in one cycle announce once', () => {
     expect(presentNotificationToast.mock.calls[0][0].title).toContain('3');
   });
 
-  it('reuses the inbox (topic, title) collapse: one repeated topic is ONE thing', async () => {
+  it('reuses the inbox collapse: one repeated topic is ONE thing', async () => {
     const digestRow = (id: string) =>
-      row(id, { type: 'project.digest', title: 'Scheduled project digest' });
+      row(id, { type: 'project.digest', title: 'Scheduled project digest', action_url: null });
     const view = mountNotifier({ notifications: [], status: 'ready' });
     await settle();
 

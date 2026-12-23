@@ -266,9 +266,9 @@ async function buildOnMariaDb(exec: IndexExec): Promise<void> {
 /**
  * Ensure the package-less one-row index (module doc).
  *
- * Idempotent: an existing index is left as it is — on the MySQL family found
- * by a catalog read before any DDL (`readIndexPresence`), so a later boot
- * sends no statement the server refuses. Best-effort by design — a
+ * Idempotent: an existing index is left as it is, found by a catalog read
+ * before any DDL (`readIndexPresence`), so a later boot sends no statement the
+ * server refuses. Best-effort by design — a
  * boot never fails because the index could not be built, so every branch
  * returns a status instead of throwing, and every branch that leaves the
  * guarantee unenforced says so at `error`.
@@ -298,18 +298,17 @@ export async function ensureActivationLedgerPackagelessIndex(
         return { status: 'failed', detail: presence.detail };
     }
 
-    // The MySQL family has no CREATE INDEX IF NOT EXISTS, so a build at the
-    // standing name is a statement the server refuses (ER_DUP_KEYNAME; on
-    // MariaDB ER_DUP_FIELDNAME, then ER_DUP_KEYNAME), and the driver writes
-    // every refused raw statement to the log as a DATABASE_ERROR line: one per
-    // boot after the first, for an index that is in place. So the catalog is
-    // read first and an index that stands is left as it is with no statement.
-    // 'unknown' is never read as present: the build then runs as before, and
-    // the ER_DUP_KEYNAME absorb below stays the answer to a race. PostgreSQL
-    // and SQLite build with IF NOT EXISTS, which nothing refuses, and keep
-    // their path unchanged.
+    // The catalog is read before any DDL, and an index that stands is left as it
+    // is with no statement. The MySQL family has no CREATE INDEX IF NOT EXISTS,
+    // so a build at the standing name is refused there (ER_DUP_KEYNAME; on
+    // MariaDB ER_DUP_FIELDNAME, then ER_DUP_KEYNAME). [#42845] PostgreSQL checks
+    // that the role owns the table before IF NOT EXISTS finds the name taken, so
+    // a server running as a role without DDL rights was refused too. The driver
+    // writes every refused raw statement to the log as a DATABASE_ERROR line:
+    // one per boot, for an index that is in place. 'unknown' is never read as
+    // present: the build then runs as before, and the ER_DUP_KEYNAME absorb
+    // below stays the answer to a race.
     if (
-        catalogFamilyOf(opts.client) === 'mysql' &&
         (await readIndexPresence(exec, {
             table: ACTIVATION_LEDGER_TABLE,
             index: ACTIVATION_LEDGER_PACKAGELESS_INDEX_NAME,
@@ -403,7 +402,7 @@ function reportDegradation(
                 `that key, so ${consequence}; for a package's item, the activation ledger backfill's line names the ` +
                 `package that holds it. They are administrators' switches, so no row is discarded ` +
                 `automatically and this migration keeps refusing until an operator deletes the one that should not ` +
-                `apply. List them with: ${duplicateQuery} — or run "os migrate duplicates" — then restart (ADR-0120 D4).`,
+                `apply. List them with: ${duplicateQuery} — or run "os migrate duplicates" — then run "os migrate apply" or restart (ADR-0120 D4).`,
             detail,
         );
         return;
@@ -413,7 +412,7 @@ function reportDegradation(
         logger,
         `[metadata-protocol] could not build '${ACTIVATION_LEDGER_PACKAGELESS_INDEX_NAME}' on ` +
             `"${ACTIVATION_LEDGER_TABLE}", so ${key} is not enforced and ${consequence}, while everything else ` +
-            'looks healthy. Fix the cause below and restart.',
+            'looks healthy. Fix the cause below, then run "os migrate apply" or restart.',
         detail,
     );
 }

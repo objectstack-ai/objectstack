@@ -95,6 +95,7 @@
 import type { SharingRuleRow, SharingRuleRecipientType } from '@objectstack/spec/contracts';
 import { ruleRegrantQueue } from './rule-hooks.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
+import type { RuleSelection } from './sharing-rule-service.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 
@@ -104,7 +105,7 @@ const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
  * Distinct from `SHARING_RULE_HOOK_PACKAGE` for the same reason
  * `RULE_REBIND_TRIGGER_PACKAGE` is: `unbindAllRuleHooks` runs on every rule
  * rebind, and these hooks must survive it. They carry no rule snapshot to go
- * stale — the handler reads `listRules()` live — so there is nothing for a
+ * stale — the handler reads the rules live — so there is nothing for a
  * rebind to refresh here.
  */
 export const BU_TREE_RECOMPUTE_PACKAGE = 'plugin-sharing:bu-tree-recompute';
@@ -140,12 +141,14 @@ export const BU_GRAPH_OBJECTS = ['sys_business_unit', 'sys_business_unit_member'
 const BU_EXPANSION_FIELDS = ['parent_business_unit_id', 'active', 'organization_id'] as const;
 
 /**
- * Columns of `sys_business_unit_member` the same expansion reads. `is_primary`
+ * Columns of `sys_business_unit_member` the same expansion reads:
+ * `organization_id` because a rule stamped with an organization counts only
+ * that organization's member rows (`memberScope`). `is_primary`
  * is deliberately absent: it drives the `sys_user.primary_business_unit_id`
  * projection (`primary-bu-projection.ts`, ADR-0057 D12), which no sharing-rule
  * recipient expansion consults.
  */
-const MEMBER_EXPANSION_FIELDS = ['business_unit_id', 'user_id'] as const;
+const MEMBER_EXPANSION_FIELDS = ['business_unit_id', 'user_id', 'organization_id'] as const;
 
 interface MinimalEngine {
   registerHook(
@@ -166,10 +169,7 @@ export type QueueReadsBusinessUnits = (rule: SharingRuleRow) => Promise<boolean>
 
 /** The slice of {@link SharingRuleService} this module drives. */
 export interface BuTreeRecomputeRuleService {
-  listRules(
-    filter: { object?: string; activeOnly?: boolean },
-    context: any,
-  ): Promise<SharingRuleRow[]>;
+  listEveryRule(filter: RuleSelection, context: any): Promise<SharingRuleRow[]>;
   revokeRuleGrantsForRetiredRecipients(rule: SharingRuleRow): Promise<number>;
   evaluateRule(idOrName: string, context: any): Promise<unknown>;
 }
@@ -272,7 +272,7 @@ export function bindBusinessUnitTreeRecompute(
   const onGraphWrite = (objectName: string, event: string) => async (hookCtx: any): Promise<void> => {
     try {
       if (!writeCanChangeExpansion(objectName, event, hookCtx)) return;
-      const rules = await service.listRules({ activeOnly: true }, SYSTEM_CTX as any);
+      const rules = await service.listEveryRule({ activeOnly: true }, SYSTEM_CTX as any);
       const affected = (rules ?? []).filter((r) => BU_TREE_RECIPIENT_TYPES.has(r.recipient_type));
       // [ADR-0142 D2] A queue recipient reads the BU tree exactly when its
       // queue has a business-unit member; asked per queue rule, never assumed.

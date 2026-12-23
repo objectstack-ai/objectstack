@@ -28,7 +28,8 @@
  *     that write alone.
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { emitSaveAdvisories, type TranslateFn } from '../../../providers/saveAdvisoryToast';
 import { draftPublishDoor, type DraftPublishDoor } from '../../__tests__/draftPublishDoor-37440';
 import {
   addSinglePermission,
@@ -672,5 +673,46 @@ describe('S11 — 添加权限: the supplemental set, then the reference, in tha
     const resets = door.calls.filter(([d]) => d === 'reset').map(([, type]) => type);
     expect(resets).toEqual(['permission']);
     expect(onlyReadsOfTheRow(door)).toEqual([]);
+  });
+});
+
+describe('[objectstack#42683] a live position write holds the draft\'s advisory toast until the publish answers', () => {
+  const newSink = () => ({ warning: vi.fn<(title: string, options?: { description?: string; duration?: number }) => void>() });
+  const FINDING = { severity: 'warning' as const, rule: 'hierarchy-scope-capability-required', path: 'objects.a.readScope', where: 'permission set "south"', message: 'no hierarchy resolver', hint: 'set readScope to own or org' };
+  const t = ((key: string, options?: Record<string, unknown>) => {
+    let out = String(options?.defaultValue ?? key);
+    for (const [k, v] of Object.entries(options ?? {})) out = out.split(`{{${k}}}`).join(String(v));
+    return out;
+  }) as TranslateFn;
+  function advisingClient(sink: ReturnType<typeof newSink>, publish: () => Promise<unknown>) {
+    return {
+      save: vi.fn(async (type: string, name: string) => {
+        emitSaveAdvisories({ type, name, door: 'save', mode: 'draft', advisories: [FINDING] }, t, sink);
+        return { success: true, version: 'v-draft', state: 'draft' };
+      }),
+      publish: vi.fn(publish),
+      reset: vi.fn(async () => ({ success: true })),
+      getDraft: vi.fn(async () => null),
+    };
+  }
+
+  it('a refused publish raises no "Saved" toast', async () => {
+    const sink = newSink();
+    const refused = Object.assign(new Error('refused'), { status: 422, code: 'VALIDATION_FAILED' });
+    const outcome = await writePositionLive(advisingClient(sink, async () => { throw refused; }) as never, {
+      name: 'position_lead', packageId: PKG, body: { name: 'position_lead' }, pin: null,
+    });
+    expect(outcome).toEqual({ kind: 'refused', error: refused });
+    expect(sink.warning).not.toHaveBeenCalled();
+  });
+
+  it('a publish that lands tells the findings once, as "Published"', async () => {
+    const sink = newSink();
+    const outcome = await writePositionLive(advisingClient(sink, async () => ({ success: true })) as never, {
+      name: 'position_lead', packageId: PKG, body: { name: 'position_lead' }, pin: null,
+    });
+    expect(outcome).toEqual({ kind: 'published' });
+    expect(sink.warning).toHaveBeenCalledTimes(1);
+    expect(sink.warning.mock.calls[0][0]).toMatch(/^Published/);
   });
 });

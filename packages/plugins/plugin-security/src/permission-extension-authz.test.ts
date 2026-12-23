@@ -58,19 +58,21 @@ const crmApp = (salesUser: Record<string, unknown> = CRM_SALES_USER) => manifest
     .map((name) => ({ name, label: name, permissionSets: ['crm_sales_user'] })),
 });
 const BUDGET_FIELDS = ['budget', 'spent', 'budget_remaining'];
-const showcaseApp = () => manifest(SHOWCASE, 'showcase', {
+const showcaseApp = (contributor: Record<string, unknown> = {}, ops: Record<string, unknown> = {}) => manifest(SHOWCASE, 'showcase', {
   objects: [object('showcase_project', BUDGET_FIELDS), object('showcase_inquiry', [])],
   permissions: [
     {
       name: 'showcase_contributor', label: 'Contributor',
       objects: { showcase_project: { allowRead: true } },
       fields: Object.fromEntries(BUDGET_FIELDS.map((f) => [`showcase_project.${f}`, { readable: true, editable: false }])),
+      ...contributor,
     },
     {
       name: 'showcase_ops', label: 'Ops',
       objects: { showcase_project: { allowRead: true } },
       systemPermissions: ['setup.access', 'showcase.export_data'],
       tabPermissions: { showcase_app: 'visible' },
+      ...ops,
     },
     {
       name: 'showcase_member_default', label: 'Member default', isDefault: true,
@@ -134,11 +136,11 @@ interface Node {
  * One node: the CRM and Showcase apps, each pair with what it carries in code,
  * and a started SecurityPlugin whose catalog is bound in `start()`.
  */
-async function boot(opts: { crmPair?: Row; showcasePair?: Row; salesUser?: Row; fallbackPermissionSet?: string } = {}): Promise<Node> {
+async function boot(opts: { crmPair?: Row; showcasePair?: Row; salesUser?: Row; contributor?: Row; ops?: Row; fallbackPermissionSet?: string } = {}): Promise<Node> {
   const engine = new ObjectQL();
   (engine.registry as { logLevel?: string }).logLevel = 'silent';
   engine.registerApp(crmApp(opts.salesUser));
-  engine.registerApp(showcaseApp());
+  engine.registerApp(showcaseApp(opts.contributor, opts.ops));
   if (opts.crmPair) engine.registerApp(manifest(CRM_PAIR, 'crm_custom', { dependencies: { [CRM]: '^4.0.0' }, ...opts.crmPair }));
   if (opts.showcasePair) engine.registerApp(manifest(SHOWCASE_PAIR, 'showcase_custom', { dependencies: { [SHOWCASE]: '^4.0.0' }, ...opts.showcasePair }));
   const tables = TABLES();
@@ -316,6 +318,103 @@ describe('[ADR-0168 D4.7] the closed set keeps the app\'s row policies', () => {
     expect(closed?.objects).toEqual({});
     expect(closed?.rowLevelSecurity).toEqual([OWN_ACCOUNTS]);
     expect(policies).toEqual(['own_accounts']);
+  });
+});
+
+describe('[ADR-0168 D4.7] the closed set keeps its field denials beside another held set', () => {
+  const OBJECT = 'showcase_project';
+  const key = (f: string) => `${OBJECT}.${f}`;
+  // The app's set hides `budget`, locks `spent` and opens `budget_remaining`; the
+  // other held set grants the object and names no field.
+  const contributor = {
+    objects: { [OBJECT]: { allowRead: true, allowEdit: true } },
+    fields: {
+      [key('budget')]: { readable: false, editable: false },
+      [key('spent')]: { readable: true, editable: false },
+      [key('budget_remaining')]: { readable: true, editable: true },
+    },
+    tabPermissions: { showcase_app: 'visible', showcase_admin: 'hidden' },
+  };
+  const ops = { objects: { [OBJECT]: { allowRead: true, allowEdit: true } } };
+  const BASE = { extend: 'showcase_contributor', package: SHOWCASE };
+  const BAD_CELL = { objects: { [OBJECT]: { allowTeleport: true } } };
+
+  const served = async (row: unknown, sets: { contributor?: Row; ops?: Row } = {}) => {
+    const node = await boot({ contributor: { ...contributor, ...sets.contributor }, ops: { ...ops, ...sets.ops } });
+    if (row !== undefined) registerStoredPermissionExtension(node.engine.registry as never, row, SHOWCASE_PAIR, 'showcase_contributor');
+    const ctx = await contextOf(node, 'u_show');
+    const held: Row[] = await node.security.resolvePermissionSetsForContext(ctx);
+    const mask = node.plugin.permissionEvaluator.getFieldPermissions(OBJECT, held) as Record<string, { readable: boolean; editable: boolean }>;
+    const readable: string[] = (await node.security.getReadableFields(OBJECT, ctx)) ?? ['name', ...BUDGET_FIELDS];
+    return {
+      node,
+      closed: held.find((s) => s.name === 'showcase_contributor')!,
+      readable: readable.filter((f) => BUDGET_FIELDS.includes(f)).sort(),
+      editable: BUDGET_FIELDS.filter((f) => mask[f]?.editable !== false).sort(),
+    };
+  };
+
+  it('CONTROL: with no row, the app\'s hidden field is not readable and its locked field not editable', async () => {
+    const { readable, editable } = await served(undefined);
+    expect(readable).toEqual(['budget_remaining', 'spent']);
+    expect(editable).toEqual(['budget_remaining']);
+  });
+
+  it('names read: the app\'s hidden and locked fields and every field the row names stay closed; no other field does', async () => {
+    const unnamed = await served({ ...BASE, ...BAD_CELL, fields: {} });
+    expect(unnamed.readable).toEqual(['budget_remaining']);
+    expect(unnamed.editable).toEqual(['budget_remaining']);
+    const named = await served({ ...BASE, ...BAD_CELL, fields: { [key('budget_remaining')]: { readable: false } } });
+    expect(named.readable).toEqual([]);
+    expect(named.editable).toEqual([]);
+  });
+
+  it.each<[string, unknown]>([
+    ['no `fields`', { ...BASE, ...BAD_CELL }],
+    ['`fields` is a list', { ...BASE, fields: [key('budget_remaining')] }],
+    ['`fields` is null', { ...BASE, fields: null }],
+    ['the body is not an object', 0],
+  ])('names not read (%s): every field the app\'s set names stays closed, and the object does not', async (_label, row) => {
+    const { node, readable, editable } = await served(row);
+    expect(readable).toEqual([]);
+    expect(editable).toEqual([]);
+    const ctx = await contextOf(node, 'u_show');
+    expect(await node.security.canReadObject(OBJECT, ctx)).toBe(true);
+    expect(await node.security.getReadableFields(OBJECT, ctx)).toContain('name');
+  });
+
+  it('the app\'s hidden tab stays hidden, and no tab the app shows is kept', async () => {
+    const { closed } = await served({ ...BASE, ...BAD_CELL });
+    expect(closed.tabPermissions).toEqual({ showcase_admin: 'hidden' });
+    expect(closed.objects).toEqual({});
+  });
+
+  it('a tab the row names stays hidden too when its `tabPermissions` is a record; otherwise the app\'s hidden tab alone', async () => {
+    const tabsOf = async (tabPermissions: unknown) =>
+      (await served({ ...BASE, ...BAD_CELL, tabPermissions })).closed.tabPermissions;
+    expect(await tabsOf({ showcase_app: 'hidden' })).toEqual({ showcase_admin: 'hidden', showcase_app: 'hidden' });
+    expect(await tabsOf(['showcase_app'])).toEqual({ showcase_admin: 'hidden' });
+  });
+
+  it('a set whose own bit reads every field keeps its reads and loses the edits; explain names the unreadable adjustment', async () => {
+    const { node, readable, editable } = await served(
+      { ...BASE, ...BAD_CELL }, { ops: { objects: { [OBJECT]: { allowRead: true, allowEdit: true, viewAllFields: true } } } },
+    );
+    expect(readable).toEqual([...BUDGET_FIELDS].sort());
+    expect(editable).toEqual([]);
+    const fls = (await explained(node, 'u_show', 'update', OBJECT)).layers.find((l: Row) => l.layer === 'fls');
+    expect(fls.detail).toContain('"showcase_contributor"');
+    expect(fls.detail).toContain(SHOWCASE_PAIR);
+    expect(fls.detail).toContain('cannot be read');
+    for (const f of BUDGET_FIELDS) expect(fls.detail).toContain(f);
+  });
+
+  it('CONTROL: explain names no unreadable adjustment where the row is readable or absent', async () => {
+    for (const row of [undefined, { ...BASE, fields: { [key('budget_remaining')]: { readable: false } } }]) {
+      const { node } = await served(row);
+      const fls = (await explained(node, 'u_show', 'read', OBJECT)).layers.find((l: Row) => l.layer === 'fls');
+      expect(fls.detail).not.toContain('cannot be read');
+    }
   });
 });
 

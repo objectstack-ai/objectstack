@@ -43,6 +43,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import type { PermissionSet } from '@objectstack/spec/security';
 import { resolveThrownHttpError } from '@objectstack/types';
 import { DelegatedAdminGate } from './delegated-admin-gate.js';
+import { bindTestSecurityCatalog } from './__tests__/security-catalog.testkit.js';
 
 const ORG_A = 'org_a_acme';
 /** Deliberately sorts BEFORE every `org_a`/`bu_a` id — the losing side of the defect. */
@@ -146,6 +147,11 @@ async function seedOrganization(engine: ObjectQL, organizationId: string, idPref
 }
 
 function gateOn(engine: ObjectQL) {
+  // [ADR-0131 D3] The gate reads a position's sets from the catalog, one per deployment.
+  bindTestSecurityCatalog(engine, {
+    positions: [{ name: 'sales_rep', permissionSets: ['sales_user'] }],
+    permissions: [{ name: 'sales_user' }],
+  });
   return new DelegatedAdminGate({
     ql: engine,
     resolveSets: async (context: any) => (context?.principal === 'delegate' ? DELEGATE_SETS : []),

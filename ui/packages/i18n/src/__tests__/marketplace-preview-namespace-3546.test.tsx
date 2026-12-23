@@ -435,7 +435,8 @@ describe('objectui#3546 slice five — the marketplace and preview namespaces', 
 
   it("marketplace.org.installed's en value is the template literal's sentence, hole for hole", () => {
     // The one call site whose `defaultValue` is not a static string:
-    // `` t('marketplace.org.installed', { defaultValue: `Installed ${pkg.display_name}`, name: pkg.display_name }) ``.
+    // `` t('marketplace.org.installed', { defaultValue: `Installed ${name}`, name }) ``, where
+    // `name` is the package's name in the reader's language (objectstack#40900).
     // A byte comparison is structurally impossible against a template literal, so
     // the equivalence pinned instead is: the literal's static head plus the
     // interpolated identifier === the pack's head plus i18next's hole, driven by
@@ -443,12 +444,13 @@ describe('objectui#3546 slice five — the marketplace and preview namespaces', 
     // changes wording the moment the pack starts answering.
     const src = sourceOf(ORG_PAGE);
     const call = src.match(
-      /t\('marketplace\.org\.installed',\s*\{\s*defaultValue:\s*`([^`]*)`,\s*name:\s*([\w.]+)\s*\}\)/,
+      /t\('marketplace\.org\.installed',\s*\{\s*defaultValue:\s*`([^`]*)`,\s*(\w+)\s*\}\)/,
     );
     expect(call, 'the marketplace.org.installed call site moved — recheck the mapping').not.toBeNull();
     const [, template, option] = call!;
-    expect(template).toBe('Installed ${pkg.display_name}');
-    expect(option).toBe('pkg.display_name');
+    expect(template).toBe('Installed ${name}');
+    expect(option).toBe('name');
+    expect(src).toContain('const name = localizePackage(pkg, language).displayName;');
     expect(at(builtInLocales.en, 'marketplace.org.installed')).toBe('Installed {{name}}');
   });
 

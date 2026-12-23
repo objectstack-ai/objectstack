@@ -48,17 +48,21 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "授予者",
         help: "授予此權限集的使用者。"
       },
+      granted_at_account_creation: {
+        label: "建立帳號時授予",
+        help: "表示該使用者在帳號建立時（透過建立使用者或新增 SSO 使用者）取得此權限集。這類指派不需要失效時間或原因。由平台填寫；其他方式的指派，以及開始記錄之前的指派，此項為空。"
+      },
       valid_from: {
         label: "生效時間",
         help: "指派從此時間起生效。留空則立即生效。時間一到即生效，不需等待任何排程工作。"
       },
       valid_until: {
         label: "失效時間",
-        help: "指派在此時間（UTC）結束。留空則沒有結束日期。緊急存取與指派給 AI 代理的指派必須填寫。時間一到即結束，不需等待任何排程工作。"
+        help: "指派在此時間（UTC）結束。直接將權限集指派給個人時必須填寫。時間一到即結束，不需等待任何排程工作。"
       },
       reason: {
         label: "原因",
-        help: "此指派存在的原因。委派與緊急存取的指派必須填寫。指派給 AI 代理時，請寫明它為哪項工作取得存取權。"
+        help: "此人為何需要這個權限集。直接將權限集指派給個人時必須填寫。指派給 AI 代理時，請寫明它為哪項工作取得存取權。"
       },
       last_certified_at: {
         label: "最近認證時間",
@@ -77,7 +81,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       validity_window_order: {
-        message: "「失效時間」必須晚於「生效時間」。授權從「生效時間」起生效，直到「失效時間」為止（不含），因此在開始之時或之前就結束的時段不會授予任何權限。任一欄留空即為不設限的時段。"
+        message: "「失效時間」必須晚於「生效時間」。授權從「生效時間」起生效，直到「失效時間」為止（不含），因此在開始之時或之前就結束的時段不會授予任何權限。「生效時間」留空即為立即生效。"
       }
     }
   },

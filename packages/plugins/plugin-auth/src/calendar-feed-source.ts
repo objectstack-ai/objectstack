@@ -29,6 +29,10 @@
  * view's filter is ANDed with a window, the last 3 months to the next 12, on
  * the start field, and at most {@link CALENDAR_FEED_MAX_EVENTS} records are
  * served, earliest first. A record with no start is skipped.
+ *
+ * The object's field types and name field shape every event, so a read of the
+ * object's metadata that FAILED rejects, and the feed door answers its fault;
+ * an object the metadata service does not hold is read without them.
  */
 
 import { parseFilterAST } from '@objectstack/spec/data';
@@ -56,6 +60,11 @@ export interface CalendarFeedEngine {
 export interface CalendarFeedMetadata {
   get(type: string, name: string): Promise<unknown>;
   getObject?(name: string): Promise<unknown>;
+  /**
+   * `get`, plus whether a loader that could hold the item failed
+   * (`IMetadataService.getDiagnosed`). Optional there, so optional here.
+   */
+  getDiagnosed?(type: string, name: string): Promise<{ data?: unknown; degraded: boolean; errors: string[] }>;
 }
 
 /** A calendar view, as the feed reads it. */
@@ -226,6 +235,39 @@ function asDate(time: CalendarFeedTime): CalendarFeedTime & { kind: 'date' } {
   return time.kind === 'date' ? time : { kind: 'date', date: time.at.toISOString().slice(0, 10) };
 }
 
+/**
+ * The object's definition, or `undefined` when the metadata service does not
+ * hold it. Rejects when it could not be read: `get` and `getObject` answer the
+ * same `undefined` for an unreachable store as for an object nobody declared,
+ * so a service that can tell the two apart is asked for its verdict.
+ *
+ * The rejection carries no status of its own, whatever the service threw: a
+ * 4xx here would be read as the owner's access being refused.
+ */
+async function readObjectDefinition(metadata: CalendarFeedMetadata, objectName: string): Promise<Record<string, any> | undefined> {
+  const failed = (why: string, cause?: unknown): Error => {
+    const err = new Error(`the metadata of object '${objectName}' could not be read: ${why}`);
+    if (cause !== undefined) (err as { cause?: unknown }).cause = cause;
+    return err;
+  };
+  let read: { data?: unknown; degraded: boolean; errors: string[] };
+  try {
+    read = typeof metadata.getDiagnosed === 'function'
+      ? await metadata.getDiagnosed('object', objectName)
+      : {
+          data: typeof metadata.getObject === 'function'
+            ? await metadata.getObject(objectName)
+            : await metadata.get('object', objectName),
+          degraded: false,
+          errors: [],
+        };
+  } catch (err) {
+    throw failed(String((err as Error)?.message ?? err), err);
+  }
+  if (read.degraded) throw failed(read.errors.join('; '));
+  return asRecord(read.data);
+}
+
 /** Read the events of `view` as the owner reads them. */
 export async function readCalendarFeedEvents(input: {
   view: ResolvedCalendarView;
@@ -239,9 +281,7 @@ export async function readCalendarFeedEvents(input: {
   let fields: Record<string, any> = {};
   let nameField: string | undefined;
   if (metadata) {
-    const object = asRecord(typeof metadata.getObject === 'function'
-      ? await metadata.getObject(view.objectName).catch(() => undefined)
-      : await metadata.get('object', view.objectName).catch(() => undefined));
+    const object = await readObjectDefinition(metadata, view.objectName);
     fields = asRecord(object?.fields) ?? {};
     const n = object?.nameField ?? object?.displayNameField;
     nameField = typeof n === 'string' ? n : undefined;

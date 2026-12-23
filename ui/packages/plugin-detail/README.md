@@ -763,14 +763,22 @@ the whole section renders nothing — no header, no empty grid, no "New"
 button that would be rejected server-side. With no `PermissionProvider`
 mounted (Studio designer, standalone embeds) the gate stays open.
 
-A page author withdraws **New** from one related list by authoring
+**Import** stands beside New wherever the list draws it (objectstack#42538): the
+header, the table's own empty row, the opened tab, the line a stack of empty
+lists folds to, and a panel's ⋯ menu. The host offers it by giving the list an
+`onImport` handler in `RelatedRecordActionsContext`, and greys it with
+`importDisabled`; the list decides nothing itself. The record page gives one
+where the child object's own list page offers Import and an imported row would
+be linked to this parent.
+
+A page author withdraws **New** and **Import** from one related list by authoring
 `actions: []` on its `record:related_list` node — the author's choice of no
 actions on that list, the generic create form included. Use it where the
 children must be created through a process (a renewal through its flow, a
 version through upload). It holds per list, whatever the child object's
-`userActions.create` says; every list that does not author `[]` keeps the
-host's verdict. A non-empty `actions` list leaves New as it was, and the row
-affordances (View, Edit, Delete) are not governed by this key.
+`userActions.create` or `userActions.import` says; every list that does not
+author `[]` keeps the host's verdict. A non-empty `actions` list leaves New and
+Import as they were, and the row affordances (View, Edit, Delete) are not governed by this key.
 
 ```json
 {
@@ -825,6 +833,12 @@ Two ways into an edit, one write path:
   laid out a double-click on a field (or its hover pencil), stages edits into
   ONE shared draft (`InlineEditProvider` from `@object-ui/react`), committed by
   `<InlineEditSaveBar>` as a single atomic OCC-guarded update.
+  Every field the page showed keeps its cell (objectstack#42944): a section
+  draws those first, in the same order and column count, and the empty fields
+  it had left out after them, in authored order. The split is taken when the
+  edit starts and held until it ends, so typing or clearing a value moves
+  nothing. With the empty fields shown, the section keeps the authored order.
+  Each row draws its label above the input, as the record form does.
 
 The in-place editor saves through the same `<InlineEditSaveBar>`, in a session
 of the field's own: `face="field"` draws no bar and binds no window
@@ -837,6 +851,8 @@ Polish shipped in #2572:
   keyboard, `min`/`max`/`step` from metadata, fraction↔percent conversion) and
   reference pickers, which receive `$expand`-ed record objects as-is so the
   display name renders without a hydration re-fetch.
+  `compact` draws a file field as one upload button, for a host that gives the
+  input one cell of a field grid, as `DetailSection` does.
 - **Keyboard shortcuts**: while the session is active, **Esc** cancels (open
   popovers/dialogs keep owning Escape for "close") and **Cmd/Ctrl+Enter**
   saves; both respect the in-flight `saving` and `locked` states.

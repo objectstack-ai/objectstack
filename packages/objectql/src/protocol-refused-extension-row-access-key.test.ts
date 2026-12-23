@@ -1,0 +1,207 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0168 D2, D4.7] The default visibility an administrator sets on an
+ * installed app's object is judged on its own: a stored `object_extension` row
+ * of the app's paired `.custom` package keeps its `sharingModel` in force
+ * whatever the registry answers about the row's other keys. No field of a
+ * refused row is served (the field-`type` ruling, #16319), and a value that is
+ * none of the key's three serves the object `private`.
+ *
+ * One case per registration door that refuses an extension, at each seam that
+ * registers a stored row: the boot hydration, the delete resync and the
+ * write-through. The subject is the REAL registry (its doors and its fold)
+ * behind the metadata protocol's own seams, so this file lives in objectql,
+ * the one direction that holds both halves.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import { ObjectQL } from './engine.js';
+
+const BASE = 'com.example.crm';
+const PAIR = `${BASE}.custom`;
+const OTHER_CUSTOM = 'com.example.other.custom';
+const VENDOR = 'com.example.addon';
+const DEAL = 'crm_deal';
+const LINE = 'crm_deal_line';
+
+type Model = 'private' | 'public_read' | 'public_read_write';
+type Body = Record<string, unknown>;
+
+const text = { type: 'text' };
+const appManifest = (sharingModel: Model) => ({
+  id: BASE, name: 'crm', version: '4.0.0', type: 'app', namespace: 'crm',
+  objects: [
+    { name: DEAL, label: 'Deal', sharingModel, fields: { title: text } },
+    {
+      name: LINE, label: 'Deal line', sharingModel: 'controlled_by_parent',
+      fields: {
+        deal: { type: 'master_detail', reference: DEAL, required: true },
+        currency_code: text,
+        unit_code: text,
+        amount: { type: 'currency', currencyConfig: { currencyMode: 'record', currencyField: 'currency_code' } },
+        quantity: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'unit_code' } },
+      },
+    },
+  ],
+});
+const bare = (id: string) => ({ id, name: id.replace(/\W/g, '_'), version: '1.0.0', type: 'app', namespace: id.replace(/\W/g, '_'), dependencies: { [BASE]: '^4' } });
+
+const summaryOver = (field: string) => ({
+  type: 'summary', summaryOperations: { object: LINE, function: 'sum', field },
+});
+
+/** One body per registration door that refuses an extension. `note__c` is a field nothing refuses. */
+const DOORS: ReadonlyArray<{ door: string; keys: Body }> = [
+  { door: 'a field with an unknown type', keys: { fields: { note__c: text, odd__c: { type: 'not_a_type' } } } },
+  { door: 'a field with no type', keys: { fields: { note__c: text, odd__c: { label: 'Odd' } } } },
+  { door: 'a default row scope', keys: { fields: { note__c: text }, defaultRowScope: 'mine' } },
+  { door: 'membership keys', keys: { fields: { note__c: text }, membershipKeys: ['title'] } },
+  { door: 'a roll-up over a per-record currency', keys: { fields: { note__c: text, odd__c: summaryOver('amount') } } },
+  { door: 'a roll-up over a per-record unit', keys: { fields: { note__c: text, odd__c: summaryOver('quantity') } } },
+];
+
+/** The engine with the app and the pair installed, over `rows` as the store holds them. */
+function environment(app: Model, bodies: ReadonlyArray<{ body: Body; packageId?: string }>) {
+  const ql = new ObjectQL();
+  ql.registry.logLevel = 'silent';
+  ql.registerApp(appManifest(app) as never);
+  for (const id of [PAIR, OTHER_CUSTOM, VENDOR]) ql.registerApp(bare(id) as never);
+  const store = {
+    rows: bodies.map(({ body, packageId = PAIR }, i) => ({
+      id: `r_${i}`, type: 'object_extension', name: DEAL, organization_id: null, package_id: packageId,
+      state: 'active', version: 1, metadata: JSON.stringify({ extend: DEAL, ...body }),
+    })),
+  };
+  vi.spyOn(ql, 'find').mockImplementation(async (object: string, query?: { where?: Record<string, unknown> }) => (
+    object === 'sys_metadata'
+      ? store.rows.filter((row) => Object.entries(query?.where ?? {}).every(([k, v]) => (row as Record<string, unknown>)[k] === v))
+      : []
+  ) as never);
+  const protocol = new ObjectStackProtocolImplementation(ql as never, () => new Map(), undefined) as any;
+  const served = () => ql.registry.getObject(DEAL) as { sharingModel?: string; fields: Record<string, unknown> };
+  return { ql, protocol, store, served };
+}
+
+let errorLines: string[];
+let warnLines: string[];
+beforeEach(() => {
+  errorLines = [];
+  warnLines = [];
+  vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => { errorLines.push(a.map(String).join(' ')); });
+  vi.spyOn(console, 'warn').mockImplementation((...a: unknown[]) => { warnLines.push(a.map(String).join(' ')); });
+});
+afterEach(() => vi.restoreAllMocks());
+
+const notRegistered = () => errorLines.filter((l) => l.includes('[metadata_extension_not_registered]'));
+
+/** The app's value, the customer's: tighter, tighter but not owner-only, and wider. */
+const VALUES: ReadonlyArray<{ app: Model; customer: Model }> = [
+  { app: 'public_read_write', customer: 'private' },
+  { app: 'public_read_write', customer: 'public_read' },
+  { app: 'private', customer: 'public_read_write' },
+];
+
+describe.each(DOORS)('[ADR-0168 D2] the customer\'s default visibility stands beside $door', ({ keys }) => {
+  it.each(VALUES)('boot: the app ships $app, the customer set $customer, and $customer is served', async ({ app, customer }) => {
+    const { protocol, served } = environment(app, [{ body: { ...keys, sharingModel: customer, basedOn: '4.0.0' } }]);
+    const result = await protocol.loadMetaFromDb();
+
+    expect(result.errors).toBe(1);
+    expect(served().sharingModel).toBe(customer);
+    // The refused row's fields stay out, whole.
+    expect(Object.keys(served().fields)).not.toContain('note__c');
+    expect(Object.keys(served().fields)).not.toContain('odd__c');
+    const lines = notRegistered();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`object_extension/${DEAL}`);
+    expect(lines[0]).toContain(`\`${customer}\``);
+  });
+
+  it('delete resync: the remaining row\'s value is served', async () => {
+    const { protocol, served } = environment('public_read_write', [{ body: { ...keys, sharingModel: 'private' } }]);
+    await protocol.resyncStoredObjectExtensions(DEAL);
+    expect(served().sharingModel).toBe('private');
+    expect(Object.keys(served().fields)).not.toContain('note__c');
+  });
+
+  it('a value that is none of the three serves the object private', async () => {
+    const { protocol, served } = environment('public_read_write', [{ body: { ...keys, sharingModel: 'team_only' } }]);
+    await protocol.loadMetaFromDb();
+    expect(served().sharingModel).toBe('private');
+    expect(notRegistered()[0]).toContain('`private`');
+  });
+
+  it('CONTROL: a row that sets no default visibility leaves the app\'s', async () => {
+    const { protocol, served, ql } = environment('public_read_write', [{ body: keys }]);
+    await protocol.loadMetaFromDb();
+    expect(served().sharingModel).toBe('public_read_write');
+    expect(ql.registry.getObjectContributors(DEAL).filter((c) => c.packageId === PAIR)).toEqual([]);
+  });
+});
+
+describe('[ADR-0168 D3.1] a write follows the same rule', () => {
+  const refusedKeys = DOORS[4]!.keys;
+  const write = (protocol: any, body: Body) => protocol.applyRegistryWriteThrough({
+    type: 'object_extension', name: DEAL, item: { extend: DEAL, ...body }, packageId: PAIR, organizationId: null,
+  });
+
+  it('the value written is served at once', async () => {
+    const { protocol, served } = environment('public_read_write', []);
+    await write(protocol, { ...refusedKeys, sharingModel: 'private' });
+    expect(served().sharingModel).toBe('private');
+    await write(protocol, { ...refusedKeys, sharingModel: 'public_read' });
+    expect(served().sharingModel).toBe('public_read');
+  });
+
+  it('a write that takes the value off serves the app\'s again', async () => {
+    const { protocol, served } = environment('private', []);
+    await write(protocol, { ...refusedKeys, sharingModel: 'public_read_write' });
+    expect(served().sharingModel).toBe('public_read_write');
+    await write(protocol, refusedKeys);
+    expect(served().sharingModel).toBe('private');
+  });
+
+  it('a corrected row registers whole', async () => {
+    const { protocol, served } = environment('public_read_write', []);
+    await write(protocol, { ...refusedKeys, sharingModel: 'private' });
+    await write(protocol, { fields: { note__c: text }, sharingModel: 'private' });
+    expect(served().sharingModel).toBe('private');
+    expect(Object.keys(served().fields)).toContain('note__c');
+  });
+
+  it('deleting the row serves the app\'s value again', async () => {
+    const { protocol, store, served } = environment('public_read_write', [{ body: { ...refusedKeys, sharingModel: 'private' } }]);
+    await protocol.loadMetaFromDb();
+    expect(served().sharingModel).toBe('private');
+    store.rows = [];
+    await protocol.resyncStoredObjectExtensions(DEAL);
+    expect(served().sharingModel).toBe('public_read_write');
+  });
+});
+
+describe('CONTROLS: which rows set a default visibility is unchanged', () => {
+  const refused = { ...DOORS[0]!.keys, sharingModel: 'private' };
+
+  it.each([OTHER_CUSTOM, VENDOR])('a row of %s, which is not the app\'s pair, changes nothing', async (packageId) => {
+    const { protocol, served } = environment('public_read_write', [{ body: refused, packageId }]);
+    await protocol.loadMetaFromDb();
+    expect(served().sharingModel).toBe('public_read_write');
+  });
+
+  it('an object that takes no adjustment is served as declared', async () => {
+    const { protocol, store, ql } = environment('public_read_write', [{ body: { ...DOORS[0]!.keys, sharingModel: 'private' } }]);
+    store.rows = store.rows.map((row) => ({ ...row, name: LINE, metadata: JSON.stringify({ extend: LINE, ...refused }) }));
+    await protocol.loadMetaFromDb();
+    expect((ql.registry.getObject(LINE) as { sharingModel?: string }).sharingModel).toBe('controlled_by_parent');
+  });
+
+  it('a row nothing refuses registers whole, with no line', async () => {
+    const { protocol, served } = environment('public_read_write', [{ body: { fields: { note__c: text }, sharingModel: 'private' } }]);
+    expect((await protocol.loadMetaFromDb()).errors).toBe(0);
+    expect(served().sharingModel).toBe('private');
+    expect(Object.keys(served().fields)).toContain('note__c');
+    expect(notRegistered()).toEqual([]);
+  });
+});

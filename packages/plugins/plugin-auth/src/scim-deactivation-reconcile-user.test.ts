@@ -99,6 +99,10 @@
  *      removed; and each delete is the SCIM connection's write. Since the removal, the faces above that drive
  *      the vendor's ban refusal through a password sign-in set the password
  *      again after the deactivation, as an administrator would.
+ *  (t) a deactivation and a DELETE delete the user's calendar links, in every
+ *      organization, and a re-activation restores none; an administrator's ban
+ *      is a control that leaves them; a delete that cannot land is reported
+ *      once at `error`, and the next inactive write ends the link.
  */
 
 import { describe, it, expect, afterEach, afterAll, vi } from 'vitest';
@@ -131,11 +135,7 @@ import { SysMigration } from '@objectstack/platform-objects/system';
 import { FORCED_RESET_REVOKE_REASON } from './forced-reset-revocation.js';
 import { MEMBERSHIP_ENDED_REVOKE_REASON } from './membership-ended-session.js';
 import { SCIM_DEACTIVATION_REVOKE_REASON } from './scim-deactivation-key-revocation.js';
-import {
-  SERVICE_ACCOUNT_OWNER_BANNED_REASON,
-  SERVICE_ACCOUNT_OWNER_DEACTIVATED_REASON,
-  SERVICE_ACCOUNT_OWNER_LEFT_REASON,
-} from './service-account-owner-leaves.js';
+import { SERVICE_ACCOUNT_OWNER_LEFT_REASON } from './service-account-owner-leaves.js';
 import {
   runResumeServiceAccount,
   runSetServiceAccountOwner,
@@ -434,10 +434,13 @@ async function scimActive(h: Harness, scimId: string): Promise<boolean | undefin
 // The platform side — rows read as system, the vendor's sign-in driven for real
 // ---------------------------------------------------------------------------
 
+/** #42235: the directory's deactivation records its closed code and no reason. */
+const SCIM_DEACTIVATED_ROW = { ban_reason: null, ban_cause: 'scim_deactivated' };
+
 async function userRow(h: Harness, email: string): Promise<Record<string, unknown> | null> {
   return h.engine.findOne(
     'sys_user',
-    { where: { email }, fields: ['id', 'email', 'banned', 'ban_reason', 'ban_expires'] },
+    { where: { email }, fields: ['id', 'email', 'banned', 'ban_reason', 'ban_cause', 'ban_expires'] },
     SYSTEM,
   ) as Promise<Record<string, unknown> | null>;
 }
@@ -583,7 +586,7 @@ describe('[#14360] SCIM active:false disables the account through the platform b
 
     const row = await userRow(h, dana.email);
     expect(isBanned(row)).toBe(true);
-    expect(row?.ban_reason).toBe(SCIM_DEACTIVATION_BAN_REASON);
+    expect(row).toMatchObject(SCIM_DEACTIVATED_ROW);
     expect(row?.ban_expires ?? null).toBeNull();
     // The vendor's own revocation, after the callback returned.
     expect(await sessionCount(h, dana.userId)).toBe(0);
@@ -636,7 +639,7 @@ describe('[#14360] SCIM active:false disables the account through the platform b
     expect((await setActive(h, dana.scimId, false)).status).toBe(200);
     const banned = await userRow(h, dana.email);
     expect(isBanned(banned)).toBe(true);
-    expect(banned?.ban_reason).toBe(SCIM_DEACTIVATION_BAN_REASON);
+    expect(banned).toMatchObject(SCIM_DEACTIVATED_ROW);
 
     expect((await setActive(h, dana.scimId, true)).status).toBe(200);
     expect((await setActive(h, dana.scimId, true)).status).toBe(200);
@@ -716,7 +719,7 @@ describe('a sign-in refused for a SCIM deactivation names that cause; an adminis
     const h = await boot();
     const dana = await provision(h, 'dana');
     expect((await setActive(h, dana.scimId, false)).status).toBe(200);
-    expect((await userRow(h, dana.email))?.ban_reason).toBe(SCIM_DEACTIVATION_BAN_REASON);
+    expect(await userRow(h, dana.email)).toMatchObject(SCIM_DEACTIVATED_ROW);
     // A password an administrator sets while the user is deactivated: the
     // deactivation itself leaves none.
     await attachPassword(h, dana);
@@ -751,7 +754,8 @@ describe('a sign-in refused for a SCIM deactivation names that cause; an adminis
     await attachPassword(h, dana);
     await adminBan(h, frank.userId, 'Policy violation');
     await adminBan(h, dana.userId);
-    expect((await userRow(h, dana.email))?.ban_reason).toBe('No reason');
+    // #42235: no reason given stores none, and an administrator's ban carries no cause.
+    expect(await userRow(h, dana.email)).toMatchObject({ ban_reason: null, ban_cause: null });
 
     const withReason = await signInAnswer(h, frank.email);
     const noReason = await signInAnswer(h, dana.email);
@@ -803,6 +807,62 @@ describe('a sign-in refused for a SCIM deactivation names that cause; an adminis
     expect(status, JSON.stringify(body)).toBe(401);
     expect(body.code).toBe('INVALID_EMAIL_OR_PASSWORD');
     expect(body).not.toHaveProperty('details');
+  }, 60_000);
+
+  it('#42235 a deactivation stored before the cause existed (the English reason, no cause) still names the cause, and the IdP still lifts it', async () => {
+    const h = await boot();
+    const dana = await provision(h, 'dana');
+    expect((await setActive(h, dana.scimId, false)).status).toBe(200);
+    // The row as the SCIM path wrote it before the cause existed.
+    await h.engine.update('sys_user', { id: dana.userId, ban_reason: SCIM_DEACTIVATION_BAN_REASON, ban_cause: null }, SYSTEM);
+    await attachPassword(h, dana);
+
+    const { status, body } = await signInAnswer(h, dana.email);
+    expect(status, JSON.stringify(body)).toBe(403);
+    expect(body.code).toBe('BANNED_USER');
+    expect(body.details).toEqual({ cause: 'scim_deactivated' });
+
+    expect((await setActive(h, dana.scimId, true)).status).toBe(200);
+    expect(isBanned(await userRow(h, dana.email)), 'the IdP lifts its own legacy ban').toBe(false);
+  }, 60_000);
+
+  it('#42235 a reason an administrator\'s general update wrote beside the directory\'s cause makes the ban theirs: no cause on the refusal, and the IdP does not lift it', async () => {
+    const h = await boot();
+    const dana = await provision(h, 'dana');
+    expect((await setActive(h, dana.scimId, false)).status).toBe(200);
+    // `/admin/update-user` writes the vendor's columns, never the cause.
+    await h.engine.update('sys_user', { id: dana.userId, ban_reason: 'Policy violation' }, SYSTEM);
+    expect(await userRow(h, dana.email)).toMatchObject({ ban_reason: 'Policy violation', ban_cause: 'scim_deactivated' });
+    await attachPassword(h, dana);
+
+    const { status, body } = await signInAnswer(h, dana.email);
+    expect(status, JSON.stringify(body)).toBe(403);
+    expect(body).not.toHaveProperty('details');
+
+    expect((await setActive(h, dana.scimId, true)).status).toBe(200);
+    expect(isBanned(await userRow(h, dana.email)), 'an administrator\'s ban is not the IdP\'s to lift').toBe(true);
+  }, 60_000);
+
+  it('#42235 an administrator\'s ban over the directory\'s carries no cause: it clears the directory\'s, so the IdP does not lift it', async () => {
+    const h = await boot();
+    const dana = await provision(h, 'dana');
+    await attachPassword(h, dana);
+    const frank = await provision(h, 'frank');
+    await attachPassword(h, frank);
+    expect((await setActive(h, dana.scimId, false)).status).toBe(200);
+    await adminBan(h, dana.userId);
+    expect(await userRow(h, dana.email)).toMatchObject({ ban_reason: null, ban_cause: null });
+    expect((await setActive(h, dana.scimId, true)).status).toBe(200);
+    expect(isBanned(await userRow(h, dana.email)), 'an administrator\'s ban is not the IdP\'s to lift').toBe(true);
+  }, 60_000);
+
+  it('#42235 an administrator\'s unban clears the directory\'s cause with the ban', async () => {
+    const h = await boot();
+    const dana = await provision(h, 'dana');
+    expect((await setActive(h, dana.scimId, false)).status).toBe(200);
+    await adminUnban(h, dana.userId);
+    expect(await userRow(h, dana.email)).toMatchObject({ ban_reason: null, ban_cause: null });
+    expect(isBanned(await userRow(h, dana.email))).toBe(false);
   }, 60_000);
 });
 
@@ -1123,7 +1183,7 @@ describe('[#14360] POST /Users with active:false provisions the account disabled
 
     const row = await userRow(h, ivan.email);
     expect(isBanned(row)).toBe(true);
-    expect(row?.ban_reason).toBe(SCIM_DEACTIVATION_BAN_REASON);
+    expect(row).toMatchObject(SCIM_DEACTIVATED_ROW);
     expect(row?.ban_expires ?? null).toBeNull();
 
     // Even with a local password attached afterwards, the refusal holds —
@@ -1153,7 +1213,7 @@ describe('[#14360] DELETE /Users/{id} leaves the tombstoned account disabled', (
     const row = await userRow(h, gus.email);
     expect(row, 'the better-auth user row is tombstoned, not deleted, on 1.7.2').toBeTruthy();
     expect(isBanned(row)).toBe(true);
-    expect(row?.ban_reason).toBe(SCIM_DEACTIVATION_BAN_REASON);
+    expect(row).toMatchObject(SCIM_DEACTIVATED_ROW);
     expect(await sessionCount(h, gus.userId)).toBe(0);
     // The DELETE removed the local password; one set again reaches the ban.
     await attachPassword(h, gus);
@@ -1340,13 +1400,115 @@ describe('a directory deactivation revokes the user\'s API keys, and a re-activa
       expect(refused).toBe(1);
       const row = await userRow(h, ora.email);
       expect(isBanned(row)).toBe(true);
-      expect(row?.ban_reason).toBe(SCIM_DEACTIVATION_BAN_REASON);
+      expect(row).toMatchObject(SCIM_DEACTIVATED_ROW);
       expect(await keyRow(h, 'key_ora')).toEqual(LIVE);
       expect(await keyDoor(h, raw)).toBe('refused:owner_banned');
       expect(errors.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('API key revocation INCOMPLETE'))).toHaveLength(1);
     } finally {
       errors.mockRestore();
     }
+  }, 60_000);
+});
+
+// ---------------------------------------------------------------------------
+// (t) — a directory deactivation ends the user's calendar links
+// ---------------------------------------------------------------------------
+
+/** A calendar link `userId` owns in `org`, as the create door writes the row (hash only). */
+async function calendarLink(h: Harness, userId: string, id: string, org = 'org_scim_8b'): Promise<void> {
+  await h.engine.insert(
+    'sys_calendar_feed',
+    { id, user_id: userId, label: id, object_name: 'task', view_source: 'package', view_name: 'calendar', token_prefix: 'osc_test00', token_hash: hashApiKey(id), organization_id: org },
+    SYSTEM,
+  );
+}
+async function calendarLinks(h: Harness): Promise<string[]> {
+  const rows = (await h.engine.find('sys_calendar_feed', { fields: ['id'], orderBy: [{ field: 'id', order: 'asc' }] }, SYSTEM)) as Array<{ id: string }>;
+  return rows.map((row) => String(row.id));
+}
+/** `engine` with every calendar link delete refused. */
+function refusingLinkDeletes(real: ObjectQL): ObjectQL {
+  return new Proxy(real, {
+    get(target, prop, receiver) {
+      if (prop === 'delete') {
+        return (object: string, options?: unknown) => {
+          if (object === 'sys_calendar_feed') throw new Error('calendar link delete refused (test)');
+          return target.delete(object, options as never);
+        };
+      }
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
+describe('a directory deactivation ends the user\'s calendar links, as it ends their API keys, and a re-activation restores none', () => {
+  it('(t) active:false deletes every link the user owns, in every organization, as the connection\'s write; active:true restores none', async () => {
+    const h = await boot();
+    const uma = await provision(h, 'uma');
+    const val = await provision(h, 'val');
+    await calendarLink(h, uma.userId, 'cal_uma_a');
+    await calendarLink(h, uma.userId, 'cal_uma_b', 'org_scim_other');
+    await calendarLink(h, val.userId, 'cal_val');
+    // Restored before the case ends: the engine is pooled.
+    const deletes = vi.spyOn(h.engine, 'delete');
+    let writers: unknown[];
+    try {
+      expect((await setActive(h, uma.scimId, false)).status).toBe(200);
+      writers = deletes.mock.calls
+        .filter(([object]) => object === 'sys_calendar_feed')
+        .map(([, options]) => (options as { context?: unknown }).context);
+    } finally {
+      deletes.mockRestore();
+    }
+    expect(await calendarLinks(h), 'another person\'s link is untouched').toEqual(['cal_val']);
+    expect(writers).toHaveLength(2);
+    for (const context of writers) expect(context).toMatchObject({ isSystem: true, actor: SCIM_CONNECTION_ACTOR });
+
+    const res = await setActive(h, uma.scimId, true);
+    expect(res.status, `SCIM PATCH active:true failed: ${await res.clone().text()}`).toBe(200);
+    expect(isBanned(await userRow(h, uma.email))).toBe(false);
+    expect(await calendarLinks(h)).toEqual(['cal_val']);
+  }, 60_000);
+
+  it('(t) DELETE /Users/{id} ends them the same way', async () => {
+    const h = await boot();
+    const wyn = await provision(h, 'wyn');
+    await calendarLink(h, wyn.userId, 'cal_wyn');
+    const del = await h.send(scimRequest(h, 'DELETE', `/Users/${wyn.scimId}`));
+    expect(del.status, `SCIM DELETE /Users/{id} failed: ${await del.clone().text()}`).toBe(204);
+    expect(await calendarLinks(h)).toEqual([]);
+  }, 60_000);
+
+  it('(t) CONTROL: an administrator\'s ban leaves the links as they are, as it leaves the keys', async () => {
+    const h = await boot();
+    const xan = await provision(h, 'xan');
+    await calendarLink(h, xan.userId, 'cal_xan');
+    await adminBan(h, xan.userId, 'Policy violation');
+    expect(await calendarLinks(h)).toEqual(['cal_xan']);
+  }, 60_000);
+
+  it('(t) a link that cannot be deleted still deprovisions the person, is said once at error, and the next inactive write ends it', async () => {
+    const h = await boot();
+    const yul = await provision(h, 'yul');
+    await calendarLink(h, yul.userId, 'cal_yul');
+    await mintKey(h, yul.userId, 'key_yul');
+    const real = h.engine;
+    vi.spyOn(h.manager, 'getDataEngine').mockReturnValue(refusingLinkDeletes(real) as never);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const res = await setActive(h, yul.scimId, false);
+      expect(res.status, `SCIM PATCH failed: ${await res.clone().text()}`).toBe(200);
+      expect(isBanned(await userRow(h, yul.email))).toBe(true);
+      expect(await keyRow(h, 'key_yul'), 'the steps beside it still run').toEqual(SCIM_REVOKED);
+      expect(await calendarLinks(h)).toEqual(['cal_yul']);
+      expect(errors.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('calendar link deletion INCOMPLETE'))).toHaveLength(1);
+    } finally {
+      errors.mockRestore();
+    }
+    vi.mocked(h.manager.getDataEngine).mockReturnValue(real as never);
+    expect((await setActive(h, yul.scimId, false)).status).toBe(200);
+    expect(await calendarLinks(h)).toEqual([]);
   }, 60_000);
 });
 
@@ -1404,17 +1566,28 @@ async function agentAccount(
   return mintKey(h, id, `key_${id}`);
 }
 
-async function accountBan(h: Harness, id: string): Promise<{ banned: boolean; ban_reason: string | null }> {
-  const row = (await h.engine.findOne('sys_user', { where: { id }, fields: ['id', 'banned', 'ban_reason'] }, SYSTEM)) as
+async function accountBan(
+  h: Harness,
+  id: string,
+): Promise<{ banned: boolean; ban_reason: string | null; ban_cause: string | null }> {
+  const row = (await h.engine.findOne('sys_user', { where: { id }, fields: ['id', 'banned', 'ban_reason', 'ban_cause'] }, SYSTEM)) as
     | Record<string, unknown>
     | null;
   expect(row, `sys_user '${id}' must exist`).toBeTruthy();
-  return { banned: isBanned(row), ban_reason: (row!.ban_reason as string | null | undefined) ?? null };
+  return {
+    banned: isBanned(row),
+    ban_reason: (row!.ban_reason as string | null | undefined) ?? null,
+    ban_cause: (row!.ban_cause as string | null | undefined) ?? null,
+  };
 }
 
-const DIRECTORY_SUSPENDED = { banned: true, ban_reason: SERVICE_ACCOUNT_OWNER_DEACTIVATED_REASON };
-const BAN_SUSPENDED = { banned: true, ban_reason: SERVICE_ACCOUNT_OWNER_BANNED_REASON };
-const RUNNING = { banned: false, ban_reason: null };
+// #42235: a family suspension records its closed code in `ban_cause` and no reason.
+const DIRECTORY_SUSPENDED = { banned: true, ban_reason: null, ban_cause: 'owner_deactivated' };
+const BAN_SUSPENDED = { banned: true, ban_reason: null, ban_cause: 'owner_banned' };
+const LEFT_SUSPENDED = { banned: true, ban_reason: null, ban_cause: 'owner_left' };
+const RUNNING = { banned: false, ban_reason: null, ban_cause: null };
+/** An administrator's stop: their words, no cause. */
+const adminStop = (reason: string) => ({ banned: true, ban_reason: reason, ban_cause: null });
 
 /** `POST /service-account/resume` by a platform administrator, through the door's own handler. */
 async function platformResume(h: Harness, accountId: string): Promise<{ status: number; code?: string }> {
@@ -1512,8 +1685,8 @@ describe('a directory deactivation suspends the AI service accounts the person i
     await h.engine.update('sys_user', { id: 'usr_agent_sol_stopped', banned: true, ban_reason: 'Stopped by a platform administrator', ban_expires: null }, SYSTEM);
 
     expect((await setActive(h, sol.scimId, false)).status).toBe(200);
-    expect(await accountBan(h, 'usr_agent_sol_left')).toEqual({ banned: true, ban_reason: SERVICE_ACCOUNT_OWNER_LEFT_REASON });
-    expect(await accountBan(h, 'usr_agent_sol_stopped')).toEqual({ banned: true, ban_reason: 'Stopped by a platform administrator' });
+    expect(await accountBan(h, 'usr_agent_sol_left')).toEqual({ banned: true, ban_reason: SERVICE_ACCOUNT_OWNER_LEFT_REASON, ban_cause: null });
+    expect(await accountBan(h, 'usr_agent_sol_stopped')).toEqual(adminStop('Stopped by a platform administrator'));
   }, 60_000);
 
   it('(j) an administrator\'s ban of the owner suspends the account too, with its own reason, and an unban resumes none', async () => {
@@ -1575,7 +1748,7 @@ describe('a directory deactivation suspends the AI service accounts the person i
       expect(refused).toBe(1);
       const row = await userRow(h, uma.email);
       expect(isBanned(row)).toBe(true);
-      expect(row?.ban_reason).toBe(SCIM_DEACTIVATION_BAN_REASON);
+      expect(row).toMatchObject(SCIM_DEACTIVATED_ROW);
       expect(await accountBan(h, 'usr_agent_uma')).toEqual(RUNNING);
       expect(await keyDoor(h, raw)).toBe('admitted');
       expect(errors.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('AI service account suspension INCOMPLETE'))).toHaveLength(1);
@@ -1760,14 +1933,14 @@ describe('an AI service account\'s stop is lifted only through resume, whichever
     const again = await adminBanVerdict(h, { userId: 'usr_agent_gus', banReason: 'Rewritten' });
     expect(again).toMatchObject({ status: 200, data: { banned: true, banReason: 'Rewritten' } });
     expect(again.data?.alreadySuspended).toBeUndefined();
-    expect(await accountBan(h, 'usr_agent_gus')).toEqual({ banned: true, ban_reason: 'Rewritten' });
+    expect(await accountBan(h, 'usr_agent_gus')).toEqual(adminStop('Rewritten'));
     expect(await accountBanExpiry(h, 'usr_agent_gus')).toBeNull();
     expect(await auditRowsFor(h, 'usr_agent_gus')).toBe(audited + 1);
 
     // A stop that is a platform administrator's already keeps its reason: answered as it stands, nothing written.
     const third = await adminBanVerdict(h, { userId: 'usr_agent_gus', banReason: 'Third' });
     expect(third).toMatchObject({ status: 200, data: { banned: true, banReason: 'Rewritten', alreadySuspended: true } });
-    expect(await accountBan(h, 'usr_agent_gus')).toEqual({ banned: true, ban_reason: 'Rewritten' });
+    expect(await accountBan(h, 'usr_agent_gus')).toEqual(adminStop('Rewritten'));
     expect(await auditRowsFor(h, 'usr_agent_gus'), 'an unchanged ban writes no audit row').toBe(audited + 1);
 
     vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
@@ -1818,7 +1991,7 @@ describe('an AI service account\'s stop is lifted only through resume, whichever
     expect(await adminBan(h, ivy.userId, 'Policy violation')).toMatchObject({ serviceAccounts: 2, complete: true });
     // The lapsed one is suspended for the owner's ban; the timed one keeps its reason and loses its expiry.
     expect(await accountBan(h, 'usr_agent_ivy_lapsed')).toEqual(BAN_SUSPENDED);
-    expect(await accountBan(h, 'usr_agent_ivy_timed')).toEqual({ banned: true, ban_reason: 'Cooling off' });
+    expect(await accountBan(h, 'usr_agent_ivy_timed')).toEqual(adminStop('Cooling off'));
     expect(await accountBanExpiry(h, 'usr_agent_ivy_lapsed')).toBeNull();
     expect(await accountBanExpiry(h, 'usr_agent_ivy_timed')).toBeNull();
 
@@ -1833,21 +2006,53 @@ describe('an AI service account\'s stop is lifted only through resume, whichever
     const lee = await orgAdministrator(h, 'lee');
     const raw = await agentAccount(h, kim.userId, 'usr_agent_kim');
     expect(await lifecycleAs(h, 'suspend', kim.userId, 'usr_agent_kim')).toEqual({ status: 200 });
-    expect(await accountBan(h, 'usr_agent_kim')).toEqual({ banned: true, ban_reason: SERVICE_ACCOUNT_SUSPENDED_REASON });
+    expect(await accountBan(h, 'usr_agent_kim')).toEqual({ banned: true, ban_reason: null, ban_cause: 'service_account_suspended' });
 
     const ban = await adminBanVerdict(h, { userId: 'usr_agent_kim', banReason: 'Abuse' });
     expect(ban).toMatchObject({ status: 200, data: { banned: true, banReason: 'Abuse' } });
     expect(ban.data?.alreadySuspended).toBeUndefined();
-    expect(await accountBan(h, 'usr_agent_kim')).toEqual({ banned: true, ban_reason: 'Abuse' });
+    expect(await accountBan(h, 'usr_agent_kim')).toEqual(adminStop('Abuse'));
 
     // The stop is a platform administrator's now: the organization administrator lifts nothing, and the key stays refused.
     expect(await lifecycleAs(h, 'resume', lee.userId, 'usr_agent_kim')).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
-    expect(await accountBan(h, 'usr_agent_kim')).toEqual({ banned: true, ban_reason: 'Abuse' });
+    expect(await accountBan(h, 'usr_agent_kim')).toEqual(adminStop('Abuse'));
     expect(await keyDoor(h, raw)).toBe('refused:owner_banned');
 
     // The control: a platform administrator's resume, with the owner active, lifts it.
     expect(await platformResume(h, 'usr_agent_kim')).toEqual({ status: 200 });
     expect(await keyDoor(h, raw)).toBe('admitted');
+  }, 60_000);
+
+  it('#42235 (k) the same takeover of a stop stored before the cause existed (the English reason, no cause): the organization administrator\'s resume is refused after it', async () => {
+    const h = await boot();
+    const kai = await member(h, 'kai');
+    const lee = await orgAdministrator(h, 'lee');
+    const raw = await agentAccount(h, kai.userId, 'usr_agent_kai');
+    await h.engine.update(
+      'sys_user',
+      { id: 'usr_agent_kai', banned: true, ban_reason: `${SERVICE_ACCOUNT_SUSPENDED_REASON}: Paused`, ban_cause: null, ban_expires: null },
+      SYSTEM,
+    );
+
+    const ban = await adminBanVerdict(h, { userId: 'usr_agent_kai', banReason: 'Abuse' });
+    expect(ban).toMatchObject({ status: 200, data: { banned: true, banReason: 'Abuse' } });
+    expect(ban.data?.alreadySuspended).toBeUndefined();
+    expect(await accountBan(h, 'usr_agent_kai')).toEqual(adminStop('Abuse'));
+    expect(await lifecycleAs(h, 'resume', lee.userId, 'usr_agent_kai')).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
+    expect(await keyDoor(h, raw)).toBe('refused:owner_banned');
+  }, 60_000);
+
+  it('#42235 (k) a takeover with no reason given stores none: the stop is a platform administrator\'s, with neither reason nor cause', async () => {
+    const h = await boot();
+    const kit = await member(h, 'kit');
+    const lee = await orgAdministrator(h, 'lee');
+    await agentAccount(h, kit.userId, 'usr_agent_kit');
+    expect(await lifecycleAs(h, 'suspend', kit.userId, 'usr_agent_kit')).toEqual({ status: 200 });
+
+    const ban = await adminBanVerdict(h, { userId: 'usr_agent_kit' });
+    expect(ban).toMatchObject({ status: 200, data: { banned: true, banReason: null } });
+    expect(await accountBan(h, 'usr_agent_kit')).toEqual({ banned: true, ban_reason: null, ban_cause: null });
+    expect(await lifecycleAs(h, 'resume', lee.userId, 'usr_agent_kit')).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
   }, 60_000);
 
   it('(k) the administrator\'s ban clears an expiry from an account\'s own timed ban: a lapsed one is banned for good, one in force lasts and is audited', async () => {
@@ -1868,7 +2073,7 @@ describe('an AI service account\'s stop is lifted only through resume, whichever
       status: 200,
       data: { banned: true, banReason: 'Abuse' },
     });
-    expect(await accountBan(h, 'usr_agent_max_lapsed')).toEqual({ banned: true, ban_reason: 'Abuse' });
+    expect(await accountBan(h, 'usr_agent_max_lapsed')).toEqual(adminStop('Abuse'));
     expect(await accountBanExpiry(h, 'usr_agent_max_lapsed')).toBeNull();
     expect(await keyDoor(h, rawLapsed)).toBe('refused:owner_banned');
 
@@ -1878,7 +2083,7 @@ describe('an AI service account\'s stop is lifted only through resume, whichever
       status: 200,
       data: { banned: true, banReason: 'Cooling off', alreadySuspended: true },
     });
-    expect(await accountBan(h, 'usr_agent_max_timed')).toEqual({ banned: true, ban_reason: 'Cooling off' });
+    expect(await accountBan(h, 'usr_agent_max_timed')).toEqual(adminStop('Cooling off'));
     expect(await accountBanExpiry(h, 'usr_agent_max_timed')).toBeNull();
     expect(await auditRowsFor(h, 'usr_agent_max_timed')).toBe(audited + 1);
 
@@ -1943,13 +2148,13 @@ describe('an AI service account stored with a timed ban is re-judged at boot unt
       leftLapsed: ['usr_agent_heal_b_active'],
       failed: [],
     });
-    expect(await accountBan(h, 'usr_agent_heal_a_timed')).toEqual({ banned: true, ban_reason: 'Cooling off' });
+    expect(await accountBan(h, 'usr_agent_heal_a_timed')).toEqual(adminStop('Cooling off'));
     expect(await accountBanExpiry(h, 'usr_agent_heal_a_timed')).toBeNull();
     expect(await accountBan(h, 'usr_agent_heal_c_banned')).toEqual(BAN_SUSPENDED);
     expect(await accountBan(h, 'usr_agent_heal_d_deactivated')).toEqual(DIRECTORY_SUSPENDED);
     expect([await accountBanExpiry(h, 'usr_agent_heal_c_banned'), await accountBanExpiry(h, 'usr_agent_heal_d_deactivated')]).toEqual([null, null]);
     // The active owner's account is not resumed by the pass: its row is as it was, and it runs.
-    expect(await accountBan(h, 'usr_agent_heal_b_active')).toEqual({ banned: true, ban_reason: 'Cooling off' });
+    expect(await accountBan(h, 'usr_agent_heal_b_active')).toEqual(adminStop('Cooling off'));
     expect(await accountBanExpiry(h, 'usr_agent_heal_b_active')).not.toBeNull();
     expect(await keyDoor(h, rawActive)).toBe('admitted');
     // Every verdict that changed or left a row names its accounts.
@@ -1998,13 +2203,13 @@ describe('an AI service account stored with a timed ban is re-judged at boot unt
       retired: ['usr_agent_heal_h_retired'],
       failed: [],
     });
-    expect(await accountBan(h, 'usr_agent_heal_g_left')).toEqual({ banned: true, ban_reason: SERVICE_ACCOUNT_OWNER_LEFT_REASON });
+    expect(await accountBan(h, 'usr_agent_heal_g_left')).toEqual(LEFT_SUSPENDED);
     expect(await accountBanExpiry(h, 'usr_agent_heal_g_left')).toBeNull();
     expect(await keyDoor(h, rawLeft)).toBe('refused:owner_banned');
     // The resume door judges the same owner the same way: nobody accountable in the organization.
     expect(await platformResume(h, 'usr_agent_heal_g_left')).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
     // The retired account's row is as it was.
-    expect(await accountBan(h, 'usr_agent_heal_h_retired')).toEqual({ banned: true, ban_reason: 'Cooling off' });
+    expect(await accountBan(h, 'usr_agent_heal_h_retired')).toEqual(adminStop('Cooling off'));
     expect(await accountBanExpiry(h, 'usr_agent_heal_h_retired')).not.toBeNull();
   }, 60_000);
 
@@ -2107,7 +2312,7 @@ describe('an AI service account stored with a timed ban is re-judged at boot unt
         suspended: [`usr_agent_heal_j_lapsed_${ledger}`],
         failed: [],
       });
-      expect(await accountBan(h, `usr_agent_heal_i_timed_${ledger}`)).toEqual({ banned: true, ban_reason: 'Cooling off' });
+      expect(await accountBan(h, `usr_agent_heal_i_timed_${ledger}`)).toEqual(adminStop('Cooling off'));
       expect(await accountBan(h, `usr_agent_heal_j_lapsed_${ledger}`)).toEqual(BAN_SUSPENDED);
       expect([
         await accountBanExpiry(h, `usr_agent_heal_i_timed_${ledger}`),
@@ -2142,9 +2347,9 @@ describe('an AI service account stored with a timed ban is re-judged at boot unt
     const second = await runOneTimeServiceAccountTimedBanHeal(withLedger(h, 'unavailable'), quietLogger());
     expect(second.status).toBe('ran-unrecorded');
     expect(second.summary).toMatchObject({ madeLasting: [], suspended: [], leftLapsed: [], retired: [], failed: [] });
-    expect(await accountBan(h, 'usr_agent_heal_m_lapsed')).toEqual({ banned: false, ban_reason: null });
+    expect(await accountBan(h, 'usr_agent_heal_m_lapsed')).toEqual(RUNNING);
     expect(await accountBanExpiry(h, 'usr_agent_heal_m_lapsed')).toBeNull();
-    expect(await accountBan(h, 'usr_agent_heal_l_timed')).toEqual({ banned: true, ban_reason: 'Cooling off' });
+    expect(await accountBan(h, 'usr_agent_heal_l_timed')).toEqual(adminStop('Cooling off'));
     expect(await accountBanExpiry(h, 'usr_agent_heal_l_timed')).toBeNull();
   }, 60_000);
 
@@ -2650,7 +2855,7 @@ describe('a directory deactivation removes the user\'s local password, and a re-
     }
     const row = await userRow(h, rex.email);
     expect(isBanned(row)).toBe(true);
-    expect(row?.ban_reason).toBe(SCIM_DEACTIVATION_BAN_REASON);
+    expect(row).toMatchObject(SCIM_DEACTIVATED_ROW);
   }, 60_000);
 
   it('(l) a refused deactivation of the last administrator removes nothing: the refusal comes before the removal', async () => {
@@ -2733,7 +2938,7 @@ describe('a directory deactivation removes the user\'s local password, and a re-
       expect(refused).toBe(1);
       const row = await userRow(h, tess.email);
       expect(isBanned(row)).toBe(true);
-      expect(row?.ban_reason).toBe(SCIM_DEACTIVATION_BAN_REASON);
+      expect(row).toMatchObject(SCIM_DEACTIVATED_ROW);
       expect(await localPasswordRows(h, tess.userId)).toBe(1);
       expect(errors.mock.calls.map((c) => String(c[0])).filter((m) => m.includes(REMOVAL_INCOMPLETE))).toHaveLength(1);
     } finally {
@@ -2787,7 +2992,7 @@ describe('a directory deactivation removes the user\'s local password, and a re-
     // reason, still inactive at the directory, the password row in place.
     let row = await userRow(h, uri.email);
     expect(isBanned(row)).toBe(true);
-    expect(row?.ban_reason).toBe(SCIM_DEACTIVATION_BAN_REASON);
+    expect(row).toMatchObject(SCIM_DEACTIVATED_ROW);
     expect(await scimActive(h, uri.scimId)).toBe(false);
     expect(await localPasswordRows(h, uri.userId)).toBe(1);
     await expectSignInBanned(h, uri.email);
@@ -2842,7 +3047,7 @@ describe('a directory deactivation removes the user\'s local password, and a re-
     }
     const row = await userRow(h, wes.email);
     expect(isBanned(row)).toBe(true);
-    expect(row?.ban_reason).toBe(SCIM_DEACTIVATION_BAN_REASON);
+    expect(row).toMatchObject(SCIM_DEACTIVATED_ROW);
     expect(await localPasswordRows(h, wes.userId)).toBe(1);
 
     // With deletes that remove, the directory's retry re-activates.
@@ -3135,7 +3340,7 @@ describe('[ADR-0135 D4] a SCIM deprovision lands even when the directory-managed
       expect(refused()).toBe(1);
       const row = await userRow(h, tia.email);
       expect(isBanned(row)).toBe(true);
-      expect(row?.ban_reason).toBe(SCIM_DEACTIVATION_BAN_REASON);
+      expect(row).toMatchObject(SCIM_DEACTIVATED_ROW);
       // The mark stayed unwritten, and said so once.
       expect(await sourceOf(h, tia.userId)).toBe('env_native');
       expect(errors.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('identity-source mark was NOT written'))).toHaveLength(1);
@@ -3262,7 +3467,7 @@ describe('a SCIM write that leaves an already-inactive person inactive re-runs t
     // The person stays deactivated with the directory's own reason.
     const row = await userRow(h, vic.email);
     expect(isBanned(row)).toBe(true);
-    expect(row?.ban_reason).toBe(SCIM_DEACTIVATION_BAN_REASON);
+    expect(row).toMatchObject(SCIM_DEACTIVATED_ROW);
   }, 60_000);
 
   it('(r) a key left unrevoked by the deactivation is revoked by the repeated PATCH, and the person\'s sessions end with it', async () => {
@@ -3302,7 +3507,7 @@ describe('a SCIM write that leaves an already-inactive person inactive re-runs t
     expect(await keyRow(h, 'key_wes')).toEqual(SCIM_REVOKED);
     const row = await userRow(h, wes.email);
     expect(isBanned(row)).toBe(true);
-    expect(row?.ban_reason).toBe(SCIM_DEACTIVATION_BAN_REASON);
+    expect(row).toMatchObject(SCIM_DEACTIVATED_ROW);
     expect(await sessionCount(h, wes.userId)).toBe(0);
   }, 60_000);
 
@@ -3339,7 +3544,7 @@ describe('a SCIM write that leaves an already-inactive person inactive re-runs t
     expect(lifecycle).toHaveBeenCalledTimes(2);
     const row = await userRow(h, yan.email);
     expect(isBanned(row)).toBe(true);
-    expect(row?.ban_reason).toBe(SCIM_DEACTIVATION_BAN_REASON);
+    expect(row).toMatchObject(SCIM_DEACTIVATED_ROW);
   }, 60_000);
 
   it('(r) a clean-up that throws on the repeat keeps the answer served and says so once at error', async () => {
@@ -3398,15 +3603,15 @@ describe('at the first boot on the release, a running AI service account whose o
     expect(first.summary).toMatchObject({
       scanned: 3,
       suspended: [
-        { accountId: 'usr_agent_sweep_a_banned', reason: SERVICE_ACCOUNT_OWNER_BANNED_REASON },
-        { accountId: 'usr_agent_sweep_b_deactivated', reason: SERVICE_ACCOUNT_OWNER_DEACTIVATED_REASON },
-        { accountId: 'usr_agent_sweep_c_left', reason: SERVICE_ACCOUNT_OWNER_LEFT_REASON },
+        { accountId: 'usr_agent_sweep_a_banned', cause: 'owner_banned' },
+        { accountId: 'usr_agent_sweep_b_deactivated', cause: 'owner_deactivated' },
+        { accountId: 'usr_agent_sweep_c_left', cause: 'owner_left' },
       ],
       failed: [],
     });
     expect(await accountBan(h, 'usr_agent_sweep_a_banned')).toEqual(BAN_SUSPENDED);
     expect(await accountBan(h, 'usr_agent_sweep_b_deactivated')).toEqual(DIRECTORY_SUSPENDED);
-    expect(await accountBan(h, 'usr_agent_sweep_c_left')).toEqual({ banned: true, ban_reason: SERVICE_ACCOUNT_OWNER_LEFT_REASON });
+    expect(await accountBan(h, 'usr_agent_sweep_c_left')).toEqual(LEFT_SUSPENDED);
     expect([await keyDoor(h, rawBanned), await keyDoor(h, rawGone), await keyDoor(h, rawLeft)]).toEqual([
       'refused:owner_banned',
       'refused:owner_banned',
@@ -3454,7 +3659,7 @@ describe('at the first boot on the release, a running AI service account whose o
     });
     expect(await accountBan(h, 'usr_agent_sweep_e_active')).toEqual(RUNNING);
     expect(await keyDoor(h, rawActive)).toBe('admitted');
-    expect(await accountBan(h, 'usr_agent_sweep_f_stopped')).toEqual({ banned: true, ban_reason: 'Stopped by a platform administrator' });
+    expect(await accountBan(h, 'usr_agent_sweep_f_stopped')).toEqual(adminStop('Stopped by a platform administrator'));
     expect(await accountBan(h, 'usr_agent_sweep_g_retired')).toEqual(RUNNING);
   }, 60_000);
 
@@ -3474,6 +3679,19 @@ describe('at the first boot on the release, a running AI service account whose o
     expect(await platformResume(h, 'usr_agent_sweep_h')).toEqual({ status: 200 });
     expect(await accountBan(h, 'usr_agent_sweep_h')).toEqual(RUNNING);
     expect(await keyDoor(h, raw)).toBe('admitted');
+  }, 60_000);
+
+  it('#42235 (s) an owner the directory deactivated since the cause existed (its cause, no reason) is read as deactivated; one with an administrator\'s words beside the cause as banned', async () => {
+    const h = await boot();
+    const ora = await member(h, 'ora_sweep');
+    const pat = await member(h, 'pat_sweep');
+    await agentAccount(h, ora.userId, 'usr_agent_sweep_coded');
+    await agentAccount(h, pat.userId, 'usr_agent_sweep_worded');
+    await h.engine.update('sys_user', { id: ora.userId, banned: true, ban_reason: null, ban_cause: 'scim_deactivated', ban_expires: null }, SYSTEM);
+    await h.engine.update('sys_user', { id: pat.userId, banned: true, ban_reason: 'Policy violation', ban_cause: 'scim_deactivated', ban_expires: null }, SYSTEM);
+    expect((await runOneTimeDisabledOwnerSweep(h.engine, quietLogger())).status).toBe('ran');
+    expect(await accountBan(h, 'usr_agent_sweep_coded')).toEqual(DIRECTORY_SUSPENDED);
+    expect(await accountBan(h, 'usr_agent_sweep_worded')).toEqual(BAN_SUSPENDED);
   }, 60_000);
 
   it('(s) a sweep with a failed write records nothing and logs it at error; the next boot runs it again and finishes', async () => {
@@ -3564,7 +3782,7 @@ describe('the plugin\'s boot runs the timed-ban re-judgement and then the disabl
     expect(listed).toHaveLength(1);
     expect((listed[0]![1] as { accounts: { accountId: string }[] }).accounts.map((a) => a.accountId)).toEqual(['usr_agent_boot_sweep']);
     // The timed-ban re-judgement ran in the same boot: the ban in force now lasts.
-    expect(await accountBan(h, 'usr_agent_boot_timed')).toEqual({ banned: true, ban_reason: 'Cooling off' });
+    expect(await accountBan(h, 'usr_agent_boot_timed')).toEqual(adminStop('Cooling off'));
     expect(await accountBanExpiry(h, 'usr_agent_boot_timed')).toBeNull();
   }, 60_000);
 });

@@ -2,6 +2,7 @@
 // test-budget: 20 — spawns the real producer once per single-cause fixture: 63 cases on real QuickJS sandboxes, the slowest being real waits that are their subject (600 ms and 500 ms host awaits, 250 ms CPU budgets spent by busy loops, wall-ceiling rollbacks); 4.8 s in a local run; slowest CI reading 10.1 s (scheduled full-battery run 41237094739, Test Core shard log) x 1.25, rounded up
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { TRANSACTION_UNSUPPORTED_CODE } from '@objectstack/objectql';
 import { RELEASE_SYNC } from 'quickjs-emscripten';
 import { QuickJSScriptRunner, SandboxError } from './quickjs-runner.js';
 import type { ScriptContext, ScriptRunOptions } from './script-runner.js';
@@ -1069,6 +1070,38 @@ describe('QuickJSScriptRunner — ctx.api.transaction', () => {
     ]);
   }, 30000);
 
+  // `HookApi.transaction` declares a callback of `(tx, { owned })`, and the
+  // error-handling guide teaches `async (tx) => { await tx.object(…) }`. The
+  // sugar used to call the callback with no argument, so that form passed
+  // `os validate` and died at run time on `undefined.object`.
+  it('hands the callback a tx whose ops ride the transaction, and { owned: true } when it opened one', async () => {
+    const { api, events } = makeTxApi();
+    const r = await runner.runScript(
+      {
+        language: 'js',
+        source: `
+          return await ctx.api.transaction(async (tx, info) => {
+            await tx.object('a').insert({ x: 1 });
+            await ctx.api.object('b').insert({ y: 2 });
+            return info;
+          });
+        `,
+        capabilities: ['api.write', 'api.transaction'],
+        timeoutMs: 30000,
+      },
+      ctx({ api }),
+      actionOpts,
+    );
+
+    expect(r.value).toEqual({ owned: true });
+    expect(events).toEqual([
+      { op: 'begin', tx: 1 },
+      { op: 'insert', name: 'a', tx: 1 },
+      { op: 'insert', name: 'b', tx: 1 },
+      { op: 'commit', tx: 1 },
+    ]);
+  }, 30000);
+
   it('reads inside the tx also reuse the handle', async () => {
     const { api, events } = makeTxApi();
     await runner.runScript(
@@ -1236,6 +1269,27 @@ describe('QuickJSScriptRunner — ctx.api.transaction', () => {
     expect(events).toEqual([{ op: 'insert', tx: null }]);
   }, 30000);
 
+  it('on that degrade the callback still gets a tx, and { owned: false }: there is no transaction to own', async () => {
+    const inserts: unknown[] = [];
+    const r = await runner.runScript(
+      {
+        language: 'js',
+        source: `
+          return await ctx.api.transaction(async (tx, info) => {
+            await tx.object('a').insert({ x: 1 });
+            return info;
+          });
+        `,
+        capabilities: ['api.write', 'api.transaction'],
+        timeoutMs: 30000,
+      },
+      ctx({ api: { object: () => ({ insert: async (rec: unknown) => { inserts.push(rec); return { id: 'r' }; } }) } }),
+      actionOpts,
+    );
+    expect(r.value).toEqual({ owned: false });
+    expect(inserts).toEqual([{ x: 1 }]);
+  }, 30000);
+
   // -------------------------------------------------------------------------
   // #6406 — `begin` may JOIN a transaction the host already had open
   // (ADR-0067 D2). `owned: false` in its result says the OUTER caller owns the
@@ -1288,6 +1342,31 @@ describe('QuickJSScriptRunner — ctx.api.transaction', () => {
     expect(r.value).toBe('ok');
     // The in-tx op still rides the OUTER handle — joining is what puts it on
     // the one connection — but nothing here closes that transaction.
+    expect(events).toEqual([
+      { op: 'begin(joined)', tx: outerHandle },
+      { op: 'insert', name: 'a', tx: outerHandle },
+    ]);
+  }, 30000);
+
+  it('tells the callback it does not own a JOINED transaction, and its tx rides the outer handle', async () => {
+    const { api, events, outerHandle } = makeJoinedTxApi();
+    const r = await runner.runScript(
+      {
+        language: 'js',
+        source: `
+          return await ctx.api.transaction(async (tx, info) => {
+            await tx.object('a').insert({ x: 1 });
+            return info;
+          });
+        `,
+        capabilities: ['api.write', 'api.transaction'],
+        timeoutMs: 30000,
+      },
+      ctx({ api }),
+      actionOpts,
+    );
+
+    expect(r.value).toEqual({ owned: false });
     expect(events).toEqual([
       { op: 'begin(joined)', tx: outerHandle },
       { op: 'insert', name: 'a', tx: outerHandle },
@@ -1362,6 +1441,101 @@ describe('QuickJSScriptRunner — ctx.api.transaction', () => {
     // which decides.
     expect(events.map((e) => e.op)).toEqual(['begin(joined)']);
   }, 10000);
+
+  // `{ require: true }`: the option `ScopedContext.transaction` honours in
+  // process. The sugar used to drop it, so a body that asked to be refused
+  // without a transaction ran without one and kept every write before a throw.
+  describe('{ require: true }', () => {
+    /** Runs `source` with the transaction and write capabilities. */
+    const run = (api: unknown, source: string) =>
+      runner.runScript(
+        { language: 'js', source, capabilities: ['api.write', 'api.transaction'], timeoutMs: 30000 },
+        ctx({ api }),
+        actionOpts,
+      );
+    /** A `ctx.api` whose host opens nothing: `begin` answers `null`, as `ScopedContext` does on a driver with no transactions. */
+    function makeNoTxApi() {
+      const events: string[] = [];
+      const api = {
+        object: () => ({ insert: async () => { events.push('insert'); return { id: 'r' }; } }),
+        beginTransaction: async () => { events.push('begin(null)'); return null; },
+        commitTransaction: async () => { events.push('commit'); },
+        rollbackTransaction: async () => { events.push('rollback'); },
+      };
+      return { api, events };
+    }
+    const WRITE = `async (tx, info) => { await tx.object('a').insert({ x: 1 }); return info; }`;
+
+    it('refuses before the callback runs when the driver has no transactions, with the in-process code', async () => {
+      const { api, events } = makeNoTxApi();
+      const err = await run(api, `return await ctx.api.transaction(${WRITE}, { require: true });`)
+        .then(() => null, (e) => e as SandboxError);
+
+      expect(err).toBeInstanceOf(SandboxError);
+      expect(err?.code).toBe(TRANSACTION_UNSUPPORTED_CODE);
+      // The author's sentence, not a sandbox fault.
+      expect(err?.innerMessage).toContain('transaction({ require: true }) cannot be honoured');
+      // Asked, and nothing after it: no write, and nothing opened to roll back.
+      expect(events).toEqual(['begin(null)']);
+    }, 30000);
+
+    it('refuses the same way on a ctx.api with no beginTransaction at all', async () => {
+      const inserts: unknown[] = [];
+      const api = { object: () => ({ insert: async (rec: unknown) => { inserts.push(rec); return { id: 'r' }; } }) };
+      const err = await run(api, `return await ctx.api.transaction(${WRITE}, { require: true });`)
+        .then(() => null, (e) => e as SandboxError);
+
+      expect(err?.code).toBe(TRANSACTION_UNSUPPORTED_CODE);
+      expect(inserts).toEqual([]);
+    }, 30000);
+
+    it('a body can catch the refusal by code and carry on without a transaction', async () => {
+      const { api, events } = makeNoTxApi();
+      const r = await run(api, `
+        try {
+          await ctx.api.transaction(${WRITE}, { require: true });
+        } catch (e) {
+          const info = await ctx.api.transaction(${WRITE});
+          return { code: e.code, info };
+        }
+      `);
+
+      expect(r.value).toEqual({ code: TRANSACTION_UNSUPPORTED_CODE, info: { owned: false } });
+      // The refused call left no open transaction behind: the second is not "nested".
+      expect(events).toEqual(['begin(null)', 'begin(null)', 'insert']);
+    }, 30000);
+
+    it('changes nothing when the driver opens a transaction', async () => {
+      const { api, events } = makeTxApi();
+      const r = await run(api, `return await ctx.api.transaction(${WRITE}, { require: true });`);
+
+      expect(r.value).toEqual({ owned: true });
+      expect(events).toEqual([
+        { op: 'begin', tx: 1 },
+        { op: 'insert', name: 'a', tx: 1 },
+        { op: 'commit', tx: 1 },
+      ]);
+    }, 30000);
+
+    it('is satisfied by JOINING a transaction the host has open', async () => {
+      const { api, events, outerHandle } = makeJoinedTxApi();
+      const r = await run(api, `return await ctx.api.transaction(${WRITE}, { require: true });`);
+
+      expect(r.value).toEqual({ owned: false });
+      expect(events).toEqual([
+        { op: 'begin(joined)', tx: outerHandle },
+        { op: 'insert', name: 'a', tx: outerHandle },
+      ]);
+    }, 30000);
+
+    it.each(['', ', undefined', ', {}', ', { require: false }'])('without it the callback still runs with no transaction: transaction(fn%s)', async (opts) => {
+      const { api, events } = makeNoTxApi();
+      const r = await run(api, `return await ctx.api.transaction(${WRITE}${opts});`);
+
+      expect(r.value).toEqual({ owned: false });
+      expect(events).toEqual(['begin(null)', 'insert']);
+    }, 30000);
+  });
 });
 
 // ---------------------------------------------------------------------------

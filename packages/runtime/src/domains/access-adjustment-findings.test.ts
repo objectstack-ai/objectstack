@@ -119,6 +119,24 @@ describe('[ADR-0168 D2] the access adjustment findings door', () => {
         expect(data.planOnlyVendorAddedSets).toBeUndefined();
     }, 120_000);
 
+    it('marks the cells the last upgrade left as they were, still listed; a record of an earlier `basedOn` marks nothing', async () => {
+        const cell = (type: string, name: string, at: string, basedOn: string) => ({ type, name, cell: at, basedOn });
+        const rig = await boot({
+            vendorAddedSets: () => [],
+            unchangedAdjustments: () => [
+                cell('position_extension', POSITION, 'addSets.crm_member', '4.0.0'),
+                // The set's row was written since: its record no longer matches.
+                cell('permission_extension', SALES_USER, 'objects.crm_account.allowExport', '3.9.0'),
+            ],
+        });
+        const data = (await rig.read()).response?.body?.data;
+        expect(data.findings.map((f: any) => [f.type, f.cell, f.unchanged ?? null])).toEqual([
+            ['position_extension', 'addSets.crm_member', true],
+            ['permission_extension', 'objects.crm_account.allowExport', null],
+            ['position_extension', `removeSets.${SALES_USER}`, null],
+        ]);
+    }, 120_000);
+
     it('S32: an install record that cannot be read refuses 503, never "the app added nothing"', async () => {
         const rig = await boot({ vendorAddedSets: () => { throw new Error('ledger unreadable'); } });
         const res = await rig.read();

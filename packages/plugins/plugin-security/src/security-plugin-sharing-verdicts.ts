@@ -70,6 +70,7 @@
 import type { SharingWriteVerdict } from '@objectstack/spec/contracts';
 import type { PermissionSet } from '@objectstack/spec/security';
 import type { SecurityPlugin } from './security-plugin.js';
+import { isOwnerAnchorUnprovable } from '@objectstack/spec/data';
 import { isPlatformOwnershipFloorPolicy } from './platform-ownership-policies.js';
 import { isExternalAudienceContext, withoutOperationPrivateKeys } from '@objectstack/core';
 import { externalGrantPatch } from './external-owd-grant-stamp.js';
@@ -501,21 +502,30 @@ export function asksModifyAllRecordAccess(
 }
 
 /**
- * [#40216] The ids among `recordIds` whose `owner_id` the caller does NOT
- * hold, read under the caller's own context (the rows were matched by a read
- * the caller may make). A row the holder owns is the owner term's
- * (`modify-all-owner-delete-term.ts`), which this change leaves as it was,
- * stand-in check included (#40217 asks about it separately). A read that
- * fails, or a row it does not return, is treated as owned: the answer is then
- * the composition as it stood, never a wider one.
+ * What admits a Modify All holder's update of a row once the bypass is
+ * withheld: `owned` (the holder is the record's owner) or `granted` (an `edit`
+ * share or the record's queue, on a row the holder does not own).
  */
-async function rowsNotOwnedByCaller(
+export type ModifyAllRecordAccessBasis = 'owned' | 'granted';
+
+/**
+ * [#40216, #40217] The basis of each of `recordIds`, rows the authority
+ * answered `allow` for with the bypass withheld, told by the stored `owner_id`
+ * read under the caller's own context (the rows were matched by a read the
+ * caller may make). A row whose owner cannot be told has no entry: a read that
+ * fails, a row it does not return, and, for `owned`, an object whose owner
+ * column its declaration does not prove (`isOwnerAnchorUnprovable`, as the
+ * owner term asks). It keeps the composition as it stood, never a
+ * wider one.
+ */
+async function recordAccessBases(
   host: Pick<SharingVerdictsHost, 'ql'>,
   object: string,
   recordIds: readonly (string | number | bigint)[],
   context: any,
-): Promise<(string | number | bigint)[]> {
-  if (recordIds.length === 0 || !host.ql || context?.userId == null) return [];
+): Promise<ReadonlyMap<string, ModifyAllRecordAccessBasis>> {
+  const bases = new Map<string, ModifyAllRecordAccessBasis>();
+  if (recordIds.length === 0 || !host.ql || context?.userId == null) return bases;
   try {
     const rows = await host.ql.find(object, {
       where: { id: { $in: [...recordIds] } },
@@ -523,30 +533,35 @@ async function rowsNotOwnedByCaller(
       limit: recordIds.length + 1,
       context: withoutOperationPrivateKeys((context ?? {}) as Record<string, unknown>),
     } as never);
-    const ownerOf = new Map<string, unknown>();
-    for (const row of Array.isArray(rows) ? (rows as Array<{ id?: unknown; owner_id?: unknown }>) : []) {
-      if (row && row.id != null) ownerOf.set(String(row.id), row.owner_id);
-    }
     const me = String(context.userId);
-    return recordIds.filter((id) => ownerOf.has(String(id)) && String(ownerOf.get(String(id)) ?? '') !== me);
+    const schema: unknown = host.ql.getSchema?.(object);
+    const ownerProvable = !!schema && !isOwnerAnchorUnprovable(schema);
+    for (const row of Array.isArray(rows) ? (rows as Array<{ id?: unknown; owner_id?: unknown }>) : []) {
+      if (!row || row.id == null) continue;
+      if (String(row.owner_id ?? '') !== me) bases.set(String(row.id), 'granted');
+      else if (ownerProvable) bases.set(String(row.id), 'owned');
+    }
   } catch {
-    return [];
+    return new Map();
   }
+  return bases;
 }
 
 /**
- * [#40216] Does record access alone (an `edit` share, the record's queue, at
- * the holder's own depth) admit a Modify All holder's update of a row they do
- * not own? The declared write authority asked with the bypass withheld
- * (`modify-all-holder-record-access.ts`); `allow` only, and only for a row
- * whose `owner_id` is not the caller ({@link rowsNotOwnedByCaller}): a row
- * the holder owns stays the owner term's. `false` wherever the
- * question is not asked ({@link asksModifyAllRecordAccess}), and wherever the
- * verdict cannot be resolved (`resolveSharingWriteVerdict` fails to `deny`).
- * It is {@link RlsFilterOptions.modifyAllRecordAccess} on every path that
- * decides a by-id write's floor.
+ * [#40216, #40217] Does record access, asked with the bypass withheld and at
+ * the holder's own depth (`modify-all-holder-record-access.ts`), admit a
+ * Modify All holder's by-id update of this row, and on which basis? `null`
+ * wherever the question is not asked ({@link asksModifyAllRecordAccess}),
+ * wherever the authority does not answer `allow` (a verdict that cannot be
+ * resolved is `deny`), and wherever the basis cannot be told
+ * ({@link recordAccessBases}).
+ *
+ * Either basis leaves the defaulted post-image check out, as for a member
+ * without the bit. They differ on a change of the row's owner or queue: the
+ * transfer the bit implies reaches an `owned` row (ruling of record
+ * 7879726543), a `granted` one takes an explicit `allowTransfer`.
  */
-export async function resolveModifyAllRecordAccess(
+export async function resolveModifyAllRecordAccessBasis(
   this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'permissionEvaluator' | 'ql' | 'resolveSharingWriteVerdict'>,
   rlsOperation: string,
   object: string,
@@ -554,8 +569,8 @@ export async function resolveModifyAllRecordAccess(
   context: any,
   permissionSets: PermissionSet[],
   isPrivate: boolean | undefined,
-): Promise<boolean> {
-  if (!asksModifyAllRecordAccess(this, rlsOperation, object, context, permissionSets, isPrivate)) return false;
+): Promise<ModifyAllRecordAccessBasis | null> {
+  if (!asksModifyAllRecordAccess(this, rlsOperation, object, context, permissionSets, isPrivate)) return null;
   const verdict = await this.resolveSharingWriteVerdict(
     rlsOperation,
     object,
@@ -563,15 +578,28 @@ export async function resolveModifyAllRecordAccess(
     withWriteBypassWithheld((context ?? {}) as Record<string, unknown>),
     permissionSets,
   );
-  if (verdict !== 'allow') return false;
-  return (await rowsNotOwnedByCaller(this, object, [recordId], context)).length === 1;
+  if (verdict !== 'allow') return null;
+  return (await recordAccessBases(this, object, [recordId], context)).get(String(recordId)) ?? null;
 }
 
 /**
- * [#40216] The set form of {@link resolveModifyAllRecordAccess} for a
- * predicate write: the ids among `recordIds` record access alone admits for
- * the holder. One `checkEditMany` call where the sharing service serves it,
- * otherwise the per-row question in batches of
+ * [#40216] Does record access admit the holder's update of a row they do NOT
+ * own (basis `granted`)? What the row's PRE-image gate asks
+ * ({@link RlsFilterOptions.modifyAllRecordAccess}): a row the holder owns is
+ * admitted there by the owner term (`modify-all-owner-delete-term.ts`).
+ */
+export async function resolveModifyAllRecordAccess(
+  this: ThisParameterType<typeof resolveModifyAllRecordAccessBasis>,
+  ...args: Parameters<typeof resolveModifyAllRecordAccessBasis>
+): Promise<boolean> {
+  return (await resolveModifyAllRecordAccessBasis.call(this, ...args)) === 'granted';
+}
+
+/**
+ * [#40216, #40217] The set form of {@link resolveModifyAllRecordAccessBasis}
+ * for a predicate write: the ids among `recordIds` record access admits for
+ * the holder, per basis. One `checkEditMany` call where the sharing service
+ * serves it, otherwise the per-row question in batches of
  * {@link PREDICATE_WRITE_FLOOR_DECISION_BATCH}; the answers are the same.
  */
 export async function modifyAllRecordAccessIds(
@@ -582,25 +610,29 @@ export async function modifyAllRecordAccessIds(
   context: any,
   permissionSets: PermissionSet[],
   isPrivate: boolean | undefined,
-): Promise<(string | number | bigint)[]> {
-  if (recordIds.length === 0) return [];
-  if (!asksModifyAllRecordAccess(this, rlsOperation, object, context, permissionSets, isPrivate)) return [];
+): Promise<Record<ModifyAllRecordAccessBasis, (string | number | bigint)[]>> {
+  if (recordIds.length === 0 || !asksModifyAllRecordAccess(this, rlsOperation, object, context, permissionSets, isPrivate)) {
+    return { owned: [], granted: [] };
+  }
   const withheld = withWriteBypassWithheld((context ?? {}) as Record<string, unknown>);
   const verdicts = await resolveSharingWriteVerdicts.call(this, rlsOperation, object, recordIds.map(String), withheld, permissionSets);
-  if (verdicts) {
-    return rowsNotOwnedByCaller(this, object, recordIds.filter((_, i) => verdicts[i] === 'allow'), context);
-  }
   const admitted: (string | number | bigint)[] = [];
-  for (let start = 0; start < recordIds.length; start += PREDICATE_WRITE_FLOOR_DECISION_BATCH) {
-    const batch = recordIds.slice(start, start + PREDICATE_WRITE_FLOOR_DECISION_BATCH);
-    const answers = await Promise.all(
-      batch.map((id) => this.resolveSharingWriteVerdict(rlsOperation, object, String(id), withheld, permissionSets)),
-    );
-    batch.forEach((id, i) => {
-      if (answers[i] === 'allow') admitted.push(id);
-    });
+  if (verdicts) {
+    admitted.push(...recordIds.filter((_, i) => verdicts[i] === 'allow'));
+  } else {
+    for (let start = 0; start < recordIds.length; start += PREDICATE_WRITE_FLOOR_DECISION_BATCH) {
+      const batch = recordIds.slice(start, start + PREDICATE_WRITE_FLOOR_DECISION_BATCH);
+      const answers = await Promise.all(
+        batch.map((id) => this.resolveSharingWriteVerdict(rlsOperation, object, String(id), withheld, permissionSets)),
+      );
+      batch.forEach((id, i) => {
+        if (answers[i] === 'allow') admitted.push(id);
+      });
+    }
   }
-  return rowsNotOwnedByCaller(this, object, admitted, context);
+  const bases = await recordAccessBases(this, object, admitted, context);
+  const on = (basis: ModifyAllRecordAccessBasis) => admitted.filter((id) => bases.get(String(id)) === basis);
+  return { owned: on('owned'), granted: on('granted') };
 }
 
 /** The body of `SecurityPlugin#delegatorOwnWriteFloorOptions`; the method's docblock there is its contract. */

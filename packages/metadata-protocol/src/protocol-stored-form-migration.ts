@@ -143,10 +143,12 @@ import {
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { customizationPairEnsureRefusal, kernelPackageScope, type PairRegistry } from './protocol-customization-package.js';
 import {
-    flattenedFormItemRemedy,
+    acceptsNoSave,
     orderedFormRowsAt,
     readEffectiveForms,
     storedFormPlaces,
+    storedFormServingOf,
+    unreadableFormRemedy,
     type FormReadHost,
     type OrderedFormRow,
     type StoredFormPlace,
@@ -420,8 +422,8 @@ export interface StoredFormPlanInput {
     readonly objectHasFieldGroups: (object: string) => boolean;
     /**
      * The stored `view` bodies the projection cannot read. `action`: the way
-     * out the body's own shape names, where it has one
-     * ({@link flattenedFormItemRemedy}, #39393 K4); else the cause's own.
+     * out for the body's own shape ({@link unreadableFormRemedy}), which the
+     * census always gives; without it, the cause's own.
      */
     readonly unreadable: readonly { readonly type: string; readonly name: string; readonly packageId?: string; readonly reason: string; readonly links: readonly string[]; readonly action?: string }[];
     readonly drafts?: readonly StoredFormDraft[];
@@ -744,8 +746,11 @@ export function storedFormHoldAction(
             return `'${detail.base ?? 'The base'}' is a kernel package and has no paired customization package in this version, so no action`
                 + ' moves the row: report it to the platform maintainers before upgrading.';
         case 'unreadable':
-            return 'Save the view again on this release with its form content repaired (a `form` or `formViews` entry that is an'
-                + ' object), then run the upgrade command again: the row then moves.';
+            // The plan's own words, where no caller read the body: {@link listStoredForms} gives each row its steps.
+            return 'Correct the form content by hand and save it before you delete anything. On protocol 19, save each form as its own form'
+                + ' item in a package that accepts saves (PUT /api/v1/meta/form/OBJECT.KEY?package=PACKAGE), then save the view again without'
+                + ' its form content, or delete it where it serves no list view. On 18.x, save the view again with its form content repaired (a'
+                + ' `form` or `formViews` entry that is an object). Then run the upgrade command again.';
     }
 }
 
@@ -1454,7 +1459,7 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
         cause: 'unreadable',
         refusal: `The stored view '${u.name}' carries form content that cannot be read: ${u.reason}.`
             + (u.links.length > 0
-                ? ` On this release both public doors answer for it as they do today; on the next major its links close: ${u.links.map((l) => `/forms/${l}`).join(', ')}.`
+                ? ` On 18.x both public doors answer for it as they do today; protocol 19 closes its links: ${u.links.map((l) => `/forms/${l}`).join(', ')}.`
                 : ''),
         action: u.action ?? storedFormHoldAction('unreadable'),
     }));
@@ -1664,7 +1669,7 @@ function sharedSlugsOf(places: readonly StoredFormPlace[]): StoredFormCensus['sh
 // ── The host reading ────────────────────────────────────────────────────────
 
 /** The host members the census reads. */
-export type StoredFormCensusHost = FormReadHost & Pick<ProtocolHost, 'shippedArtifactsOf' | 'isWritablePackage' | 'findEnvironmentRows' | 'isSealedManagedItem'>;
+export type StoredFormCensusHost = FormReadHost & Pick<ProtocolHost, 'shippedArtifactsOf' | 'isWritablePackage' | 'uninstalledNamedBaseRefusal' | 'findEnvironmentRows' | 'isSealedManagedItem'>;
 
 /**
  * [ADR-0131 D6] The managed packages that ship `name` as a `form` item, where
@@ -1767,8 +1772,13 @@ function collectFormActionTargets(value: unknown, out: Set<string>, depth = 0): 
  * [ADR-0159 D7] The census over a live protocol: reads the stored rows, the
  * registry and the ensure door's judgement, and hands them to
  * {@link planStoredForms}. Writes nothing.
+ *
+ * [#42820] The recorded switch decides which release's steps the actions name:
+ * an 18.x server's only where the switch is not known to have run. ⛔ It
+ * decides nothing else: which rows hold the upgrade is the plan's.
  */
 export async function listStoredForms(host: StoredFormCensusHost): Promise<StoredFormCensus> {
+    const serving = await storedFormServingOf(host.engine);
     const places = await storedFormPlaces(host);
     const installed = installedManifestsOfEngine(host.engine);
     // The forms the read serves today, by package and name: the list the doors
@@ -1831,14 +1841,15 @@ export async function listStoredForms(host: StoredFormCensusHost): Promise<Store
     for (const entry of await readStored('view')) {
         const projection = projectViewForms(entry.data);
         if (projection.unreadable === undefined) continue;
-        const item = flattenedFormItemRemedy(entry, entry.data);
         unreadable.push({
             type: entry.type,
             name: entry.name,
             ...(entry.packageId !== undefined ? { packageId: entry.packageId } : {}),
             reason: projection.unreadable.reason,
             links: projection.unreadable.links,
-            ...(item !== undefined ? { action: `The upgrade writes nothing while this row stands, and it renames no form. ${item}` } : {}),
+            action: `The upgrade writes nothing while this row stands, and it renames no form. ${unreadableFormRemedy(
+                { ...entry, readOnly: acceptsNoSave(host, entry) }, entry.data, serving,
+            )}`,
         });
     }
 
@@ -1878,7 +1889,7 @@ export async function listStoredForms(host: StoredFormCensusHost): Promise<Store
         },
     });
     // [ADR-0159 D2] The schema's verdict on every body the run writes or the census keeps.
-    return { ...census, bodyRefusals: storedFormBodyRefusals(census.forms, places) };
+    return { ...census, bodyRefusals: storedFormBodyRefusals(census.forms, places, serving, (row) => acceptsNoSave(host, row)) };
 }
 
 /**

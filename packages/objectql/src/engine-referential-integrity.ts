@@ -54,6 +54,8 @@ import { referenceTargetOf, resolveInjectedColumnProvenance, type EngineQueryOpt
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { SystemFieldName } from '@objectstack/spec/system';
 import { isUserBanInForce, isVouchedReference, keepsFlowWriteReferenceCheck, USER_BAN_FIELDS } from '@objectstack/core';
+import { declaresServerFault } from '@objectstack/types';
+import { DatasourceUnavailableError } from './driver-connect-errors.js';
 import { ValidationError, buildFieldError } from './validation/record-validator.js';
 import { staticReadonlyInsertSubject } from './validation/rule-validator.js';
 import { servedAsStored } from './engine-top-level.js';
@@ -74,6 +76,35 @@ export interface ReferentialIntegrityHost {
   callerReadableReferenceRow: ObjectQL['callerReadableReferenceRow'];
   referenceExists: ObjectQL['referenceExists'];
   referenceRow: ObjectQL['referenceRow'];
+}
+
+/**
+ * [#42785] Did a read fail with a fault its thrower declared to be the
+ * server's? Either the declared envelope (`declaresServerFault`), or the
+ * engine's own {@link DatasourceUnavailableError}, which carries its code alone
+ * (the doors answer it 503) and is what a plugin driver's server fault arrives
+ * as.
+ */
+function isDeclaredReadFault(err: unknown): boolean {
+  return declaresServerFault(err) || err instanceof DatasourceUnavailableError;
+}
+
+/**
+ * [#42785] The caller's read of a referenced record failed with a declared
+ * fault of the server's ({@link isDeclaredReadFault}), so nothing was learned
+ * about the record.
+ *
+ * Thrown only by {@link masterDetailHeadersCallerReads}, only to a caller that
+ * asked for it (`faults: 'throw'`), and only as far as
+ * {@link assertReferencesResolve}, which re-raises `fault` itself. A class of
+ * its own so that check can tell it from a failed EXISTENCE probe, which still
+ * fails open.
+ */
+export class ReferenceReadFault extends Error {
+  constructor(readonly fault: unknown) {
+    super('the caller\'s read of the referenced record failed');
+    this.name = 'ReferenceReadFault';
+  }
 }
 
 /**
@@ -245,6 +276,14 @@ export function referencesCheckedBeforeRules(context: unknown): boolean {
  * it did not return the row, so the row is missing for that caller, for a
  * `master_detail`, `lookup` or `user` value alike
  * (see {@link masterDetailHeadersCallerReads}).
+ *
+ * [#42785] Except a read that failed with a DECLARED server fault, the form in
+ * which a driver reports that the database refused the statement. The write is
+ * still refused, never admitted, but with that fault: "no such record" would
+ * send the caller looking for a record that may well exist. An access refusal,
+ * or any error that declares no server fault, still answers
+ * `reference_not_found`, so an unreadable record stays indistinguishable from
+ * an absent one.
  */
 export async function assertReferencesResolve(
   this: Pick<ReferentialIntegrityHost, 'logger' | 'find' | 'callerReadableReferenceExists' | 'callerReadableReferenceRow' | 'referenceExists' | 'referenceRow'>,
@@ -264,7 +303,7 @@ export async function assertReferencesResolve(
   const fields = schema?.fields;
   if (!fields || !data) return;
 
-  const refused: Array<{ name: string; def: any; value: unknown; target: string; code?: 'reference_user_banned' }> = [];
+  const refused: Array<{ name: string; def: any; value: unknown; target: string; code?: 'reference_user_banned'; fault?: unknown }> = [];
   for (const name of Object.keys(fields)) {
     // [#4441, narrowing kept by #4743] A `readonly` field is never the
     // caller's to answer for — BY CONSTRUCTION, not by exemption.
@@ -344,6 +383,10 @@ export async function assertReferencesResolve(
             ? await this.callerReadableReferenceRow(target, v, context, USER_BAN_FIELDS)
             : await this.referenceRow(target, v, context, USER_BAN_FIELDS);
         } catch (err) {
+          if (err instanceof ReferenceReadFault) {
+            refused.push({ name, def, value: v, target, fault: err.fault });
+            continue;
+          }
           // Fails open like the existence probe: a check that cannot run refuses nothing.
           this.logger?.warn?.('the reference check could not read the referenced user — neither its existence nor its ban was checked', {
             object: target, field: name, error: err instanceof Error ? err.message : String(err),
@@ -355,9 +398,16 @@ export async function assertReferencesResolve(
         else if (row !== null && isUserBanInForce(row)) refused.push({ name, def, value: v, target, code: 'reference_user_banned' });
         continue;
       }
-      const resolved = callerReads
-        ? await this.callerReadableReferenceExists(target, v, context)
-        : await this.referenceExists(target, v, context);
+      let resolved: boolean | null;
+      try {
+        resolved = callerReads
+          ? await this.callerReadableReferenceExists(target, v, context)
+          : await this.referenceExists(target, v, context);
+      } catch (err) {
+        if (!(err instanceof ReferenceReadFault)) throw err;
+        refused.push({ name, def, value: v, target, fault: err.fault });
+        continue;
+      }
       if (resolved === false) refused.push({ name, def, value: v, target });
     }
   }
@@ -373,8 +423,14 @@ export async function assertReferencesResolve(
   const stored = storedAsStored.length === 0
     ? storedAsStored
     : await storedReferencesCallerReads.call(this, schema?.name, storedAsStored, [...new Set(refused.map((r) => r.name))], context);
-  const failures = refused
-    .filter((r) => stored.length === 0 || !stored.every((row) => storedReferenceIds(row[r.name]).has(String(r.value))))
+  const standing = refused
+    .filter((r) => stored.length === 0 || !stored.every((row) => storedReferenceIds(row[r.name]).has(String(r.value))));
+  // [#42785] A value whose read failed is not known to be missing: the fault
+  // answers for the write, after the forgiveness above, so a write that only
+  // repeats a stored reference is not refused for a target it cannot read.
+  const unread = standing.find((r) => r.fault !== undefined);
+  if (unread) throw unread.fault;
+  const failures = standing
     .map((r) => buildFieldError(
       {
         field: r.name,
@@ -584,7 +640,9 @@ function storedReferenceIds(value: unknown): ReadonlySet<string> {
  * {@link resolveMasterDetailParents}). A read that fails — a refusal of the
  * read itself included — returned no header, so every header binds as
  * missing, as the preview binds them and as the write's own failed header
- * read does; ⛔ never as readable.
+ * read does; ⛔ never as readable. [#42785] The reference check alone asks for
+ * `faults: 'throw'`: a DECLARED server fault is then thrown as a
+ * {@link ReferenceReadFault} instead of being answered as a missing record.
  *
  * A SYSTEM caller (seed replay, boot) has no read door to ask: every id goes
  * straight to read 2, and its write resolves exactly as before.
@@ -594,6 +652,7 @@ export async function masterDetailHeadersCallerReads(
   master: string,
   ids: ReadonlyArray<unknown>,
   context: ExecutionContext | undefined,
+  faults: 'as-missing' | 'throw' = 'as-missing',
 ): Promise<ReadonlySet<string>> {
   const asked = new Map<string, unknown>();
   for (const id of ids) if (id != null) asked.set(String(id), id);
@@ -613,6 +672,7 @@ export async function masterDetailHeadersCallerReads(
     }
     return served;
   } catch (err) {
+    if (faults === 'throw' && isDeclaredReadFault(err)) throw new ReferenceReadFault(err);
     this.logger?.warn?.('the caller\'s read of the referenced record failed — it answers as a record that does not exist', {
       object: master, error: err,
     });

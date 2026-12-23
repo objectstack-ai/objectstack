@@ -17,7 +17,7 @@
  * @packageDocumentation
  */
 
-import { isRealCalendarDate } from '../utils/date-display.js';
+import { getDisplayTimeZone, isRealCalendarDate } from '../utils/date-display.js';
 
 /**
  * A formula function that can be registered with the expression evaluator
@@ -34,8 +34,9 @@ export type FormulaFunction = (...args: any[]) => any;
  * string naming a day its month has, by the shared judgement
  * `isRealCalendarDate`. Only a day takes the UTC calendar. Anything else (an
  * instant, or a date-only string naming a day its month does not have, which
- * the engine rolls forward) keeps the path every argument took before: local
- * setters and getters, in the zone the formula runs in, and an instant out.
+ * the engine rolls forward) is moved and compared with local setters and
+ * getters, in the zone the formula runs in, and printed by `DATEFORMAT` in the
+ * display zone ({@link displayFields}).
  */
 interface FormulaDate {
   date: Date;
@@ -51,19 +52,22 @@ function readFormulaDate(fn: string, value: string | number | Date): FormulaDate
   return { date, day: typeof value === 'string' && isRealCalendarDate(value) };
 }
 
-/**
- * The calendar fields of one argument. A day's are read with UTC getters,
- * which read back the day it names in every zone; an instant's are read with
- * local getters, in the zone the formula runs in, as they always were.
- */
-function calendarFields({ date, day }: FormulaDate): {
+/** The calendar fields of a date in one zone; `month` is 0-based. */
+interface CalendarFields {
   year: number;
   month: number;
   date: number;
   hours: number;
   minutes: number;
   seconds: number;
-} {
+}
+
+/**
+ * The calendar fields of one argument. A day's are read with UTC getters,
+ * which read back the day it names in every zone; an instant's are read with
+ * local getters, in the zone the formula runs in, as they always were.
+ */
+function calendarFields({ date, day }: FormulaDate): CalendarFields {
   return day
     ? {
         year: date.getUTCFullYear(),
@@ -81,6 +85,51 @@ function calendarFields({ date, day }: FormulaDate): {
         minutes: date.getMinutes(),
         seconds: date.getSeconds(),
       };
+}
+
+const zonedFieldsFormats = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * The calendar fields `DATEFORMAT` prints. An instant's are read in the
+ * display zone, the zone every date face in `../utils/date-display.ts` renders
+ * an instant in, so a formula and a `datetime` cell name one moment by one
+ * clock. With no display zone declared, that zone is the viewer's own, there
+ * and here ({@link calendarFields}). A day is itself in every zone.
+ */
+function displayFields(value: FormulaDate): CalendarFields {
+  const timeZone = getDisplayTimeZone();
+  if (value.day || !timeZone) return calendarFields(value);
+  let format = zonedFieldsFormats.get(timeZone);
+  if (!format) {
+    format = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      calendar: 'gregory',
+      numberingSystem: 'latn',
+      // `h23`, not `hour12: false`: the latter may write midnight as 24.
+      hourCycle: 'h23',
+      era: 'short',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      second: 'numeric',
+    });
+    zonedFieldsFormats.set(timeZone, format);
+  }
+  const parts = format.formatToParts(value.date);
+  const text = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value;
+  const part = (type: Intl.DateTimeFormatPartTypes) => Number(text(type));
+  const year = part('year');
+  return {
+    // `Intl` counts years within an era; `getFullYear` counts 1 BC as year 0.
+    year: text('era') === 'BC' ? 1 - year : year,
+    month: part('month') - 1,
+    date: part('day'),
+    hours: part('hour'),
+    minutes: part('minute'),
+    seconds: part('second'),
+  };
 }
 
 /**
@@ -281,9 +330,14 @@ export class FormulaFunctions {
      * - A mixed `DATEDIFF`, one day and one instant, reads each argument by its
      *   own kind when it counts months or years: the day on the UTC calendar,
      *   the instant in the zone the formula runs in (in a browser, the viewer's).
-     * - Anything else, a value with a time part included, is unchanged: it is
-     *   moved and read with local setters and getters, in the zone the formula
-     *   runs in, and `DATEADD` hands it back as an instant (`toISOString()`).
+     * - `DATEFORMAT` prints anything else, a value with a time part included,
+     *   in the display zone ({@link displayFields}): the workspace's zone in a
+     *   console, the viewer's own where the host declares that or no zone.
+     * - `DATEADD` and `DATEDIFF` move and read such a value with local setters
+     *   and getters, in the zone the formula runs in, and `DATEADD` hands it
+     *   back as an instant (`toISOString()`). So where the display zone is not
+     *   the viewer's, `DATEDIFF` in months or years can count a month that
+     *   `DATEFORMAT` does not print, for an instant near a month's edge.
      *
      * A day used to take that same local path: west of UTC `DATEFORMAT`
      * printed a date-only value as the day before, `DATEDIFF` in months from
@@ -359,7 +413,7 @@ export class FormulaFunctions {
     });
 
     this.register('DATEFORMAT', (dateStr: string, format: string): string => {
-      const fields = calendarFields(readFormulaDate('DATEFORMAT', dateStr));
+      const fields = displayFields(readFormulaDate('DATEFORMAT', dateStr));
       const pad = (n: number, len = 2) => String(n).padStart(len, '0');
       return format
         .replace('YYYY', String(fields.year))

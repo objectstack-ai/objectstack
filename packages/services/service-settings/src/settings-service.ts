@@ -2893,11 +2893,22 @@ export class SettingsService {
     // Build the full chain in declared order so the UI can render
     // "Inherited from Global / Locked by Global / Overrides tenant"
     // badges. The first non-null entry wins as `source`.
+    //
+    // objectstack#42357 — a stored blank under a declared `valueDomain` reads
+    // as unset. The write door refuses one, but a row saved before it did still
+    // holds it, and the runtime readers of such a key take a blank as unset.
+    // The rung keeps its entry with a `null` value, as a cleared row's does:
+    // its lock still counts, and `getWithRow` matches entries to rows by index.
+    const domainBearing = reg.valueDomains.has(key);
+    const valueOf = async (row: SettingsRow): Promise<unknown> => {
+      const value = await materialise(row);
+      return domainBearing && typeof value === 'string' && value.trim() === '' ? null : value;
+    };
     const chain: NonNullable<ResolvedSettingValue['cascadeChain']> = [];
 
     const globalRow = rows.find((r) => r.key === key && r.scope === 'global');
     if (globalRow) {
-      const value = await materialise(globalRow);
+      const value = await valueOf(globalRow);
       chain.push({
         scope: 'global',
         value,
@@ -2914,7 +2925,7 @@ export class SettingsService {
       if (tenantRow) {
         chain.push({
           scope: 'tenant',
-          value: await materialise(tenantRow),
+          value: await valueOf(tenantRow),
           locked: !!tenantRow.locked,
           lockedReason: tenantRow.locked_reason ?? undefined,
         });
@@ -2933,7 +2944,7 @@ export class SettingsService {
       if (userRow) {
         chain.push({
           scope: 'user',
-          value: await materialise(userRow),
+          value: await valueOf(userRow),
         });
       }
     }

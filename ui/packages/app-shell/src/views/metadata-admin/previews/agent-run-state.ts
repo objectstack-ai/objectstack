@@ -70,12 +70,15 @@ export type AgentRunsState =
  * The agent's runs, read once when `enabled` first turns on and again on each
  * `reloadKey` change. The first read is also the panel's probe: a
  * `not_configured` answer greys the run button before anyone presses it.
+ * `packageId` is the package holding the agent, sent as the runs door's
+ * `package` on every page; left out for an agent no package holds.
  */
 export function useAgentRuns(
   agentName: string,
   enabled: boolean,
   reloadKey: number,
   selection: AgentRunsSelection = ALL_RUNS,
+  packageId?: string,
 ): { state: AgentRunsState; loadMore: () => void } {
   const [state, setState] = React.useState<AgentRunsState>({ status: 'idle' });
   // Keyed on the selection's primitives, never on the object's identity.
@@ -91,7 +94,7 @@ export function useAgentRuns(
       const { fetchAgentRuns } = await import('./agent-run-api.js');
       const result = await fetchAgentRuns(
         agentName,
-        { ...runsQueryFor({ filter, chainRootRunId }), limit: AGENT_RUNS_PAGE_SIZE },
+        { ...runsQueryFor({ filter, chainRootRunId }), ...packageQuery(packageId), limit: AGENT_RUNS_PAGE_SIZE },
         controller.signal,
       );
       if (!alive) return;
@@ -101,7 +104,7 @@ export function useAgentRuns(
       alive = false;
       controller.abort();
     };
-  }, [agentName, enabled, reloadKey, filter, chainRootRunId]);
+  }, [agentName, packageId, enabled, reloadKey, filter, chainRootRunId]);
 
   const cursor = state.status === 'ready' && !state.loadingMore ? state.nextCursor : undefined;
   const loadMore = React.useCallback(() => {
@@ -111,6 +114,7 @@ export function useAgentRuns(
       const { fetchAgentRuns } = await import('./agent-run-api.js');
       const result = await fetchAgentRuns(agentName, {
         ...runsQueryFor({ filter, chainRootRunId }),
+        ...packageQuery(packageId),
         limit: AGENT_RUNS_PAGE_SIZE,
         cursor,
       });
@@ -125,9 +129,14 @@ export function useAgentRuns(
         };
       });
     })();
-  }, [agentName, cursor, filter, chainRootRunId]);
+  }, [agentName, packageId, cursor, filter, chainRootRunId]);
 
   return { state, loadMore };
+}
+
+/** The runs door's `package` address: the package holding the agent, or nothing for an agent no package holds. */
+function packageQuery(packageId: string | undefined): { package?: string } {
+  return packageId ? { package: packageId } : {};
 }
 
 function toState(result: AgentRunCallResult<AiAgentRunsResponse>): AgentRunsState {

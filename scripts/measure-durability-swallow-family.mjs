@@ -329,6 +329,7 @@ const WRITE_SHAPED_CALLEES = new Map([
   ['persistAuthEventAuditRow', 'gate-vocabulary'],
   ['persistActionInvocationAuditRow', 'gate-vocabulary'],
   ['persistRestoreAuditRow', 'gate-vocabulary'],
+  ['persistRecycleBinRemovalAuditRow', 'gate-vocabulary'],
   ['persistDataExportAuditRow', 'gate-vocabulary'],
   ['persistPackageLifecycleAuditRow', 'gate-vocabulary'],
   ['persistCredentialUseAuditRow', 'gate-vocabulary'],

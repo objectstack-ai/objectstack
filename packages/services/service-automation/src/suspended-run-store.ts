@@ -710,10 +710,10 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
    * [#37705] The write runs outside every unit of work open when it is asked
    * for ({@link SuspendedRunStoreEngine.runOutsideOpenUnits}). Its one caller
    * (`run-history.ts`, the terminal arm of `recordLog`) does not await it, and
-   * a run is often inside a unit when it finishes: a record-change flow runs in
-   * the triggering write's after-hooks, inside the unit the write door opens for
-   * them. Enrolled there, the write's first read took that unit's handle, the
-   * write's own unit committed under it, and the statement failed with
+   * a run can be inside a unit when it finishes: a before-event record-change
+   * flow runs inside the unit its write is in (an after-event one runs once that
+   * unit has committed, #42804). Enrolled there, the write's first read took that
+   * unit's handle, the unit committed under it, and the statement failed with
    * "Transaction query already complete", so the history row never landed. It
    * is history beside the run, not part of the run's own work, so it neither
    * waits for nor rolls back with that unit.
@@ -1265,7 +1265,7 @@ function readActiveMs(row: any): { activeMs?: number } {
  * and covers the WHOLE run — the steps before the pause and the failed
  * attempt's after it. Only the JOURNAL copy is as of the pause: the engine
  * slices `run.steps` back to the step count at the pause when it journals a
- * strand (`SuspensionModule#journalConsumedSuspension`), and that trimmed array
+ * strand (`ConsumedSuspensionModule#journalConsumedSuspension`), and that trimmed array
  * never reaches this column — `recordTerminal` writes `record.steps`, the
  * compacted log of the whole run, and compaction keeps every FAILURE on purpose
  * while {@link serializeStepsBounded} trims the HEAD when the row is over

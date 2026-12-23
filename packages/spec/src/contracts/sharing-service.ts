@@ -517,8 +517,13 @@ export interface ISharingService {
    * nor does one on an object where share grants do not count, ADR-0155 R2; on
    * a public object it is admitted only for a recipient who is an `external`
    * member of the record's organization, since that population's owner-only
-   * floor consults it). Upserts match on `(object, record, recipient, source)`
-   * so a manual grant never clobbers a rule-materialised row (D7).
+   * floor consults it). A share granted by a non-system caller is always a
+   * MANUAL share: a `source` other than `'manual'`, or any `sourceId`, is
+   * refused (`VALIDATION_FAILED`), never rewritten. {@link GrantShareInput}
+   * declares both because the platform's own sharing-rule, team and system
+   * paths write them under a system context (D7). Upserts match on
+   * `(object, record, recipient, source)` so a manual grant never clobbers a
+   * rule-materialised row (D7).
    */
   grant(input: GrantShareInput, context: ExecutionContext): Promise<RecordShare>;
 

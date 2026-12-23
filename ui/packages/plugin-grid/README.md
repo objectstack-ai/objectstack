@@ -69,7 +69,40 @@ two calls in `src/index.tsx` claim exactly these keys:
 The `import-wizard` node key is RETIRED (objectui#10859 batch 8): no schema
 produced it, and `objectui validate` refused it at `type`. `ImportWizard` is still
 exported, and `@object-ui/app-shell` mounts it directly (the object view's import
-flow).
+flow, and a related list's).
+
+**A value the opener already knows** goes in `fixedValues` (objectstack#42538).
+A related list's Import passes the parent this way: every row is sent with it,
+the mapping step does not ask for the field, and the downloaded template leaves
+its column out. A file that carries the column anyway is checked against it. An
+empty cell, or one naming the same record (by `value`, or by a text in
+`accepts`), imports; a row naming another is refused with a sentence that names
+the row, and is not sent.
+
+```tsx
+import type { ComponentProps } from 'react';
+import { ImportWizard } from '@object-ui/plugin-grid';
+import type { DataSource } from '@object-ui/types';
+
+export function ImportContacts({ account, fields, dataSource, onClose }: {
+  account: { id: string; name: string };
+  /** The contact fields a file may fill, `account` among them. */
+  fields: ComponentProps<typeof ImportWizard>['fields'];
+  dataSource: DataSource;
+  onClose: () => void;
+}) {
+  return (
+    <ImportWizard
+      open
+      onOpenChange={(open) => { if (!open) onClose(); }}
+      objectName="contact"
+      fields={fields}
+      dataSource={dataSource}
+      fixedValues={[{ field: 'account', value: account.id, label: account.name, accepts: [account.name] }]}
+    />
+  );
+}
+```
 
 **Bare `grid` is deliberately not ours.** `skipFallback: true` on the second call
 keeps this plugin from claiming it, because `grid` belongs to the CSS Grid *layout*
@@ -662,7 +695,16 @@ filter AND the group's key, `limit` / `offset` per group). So:
 
 When a `ListView` hosts the grid (the console's list views) over a data source
 that answers the group header query, it hands a grouped grid its own fetch and
-the view's effective filter, rather than a window of rows.
+the view's effective filter, rather than a window of rows. The `hostedFetch` prop
+carries what passes between the two (objectstack#42687): `reloadKey`, the host's
+refresh signal, asks the header query and every open group's rows again, and
+`onLoadChange` tells the host how the grid's load stands (`loading`,
+`refreshing`, `ready`, `empty`, or `failed` with its error). It is a runtime
+prop, never authored metadata.
+
+`onRowGroupsChange` tells a host the rows each open group shows, once every open
+group's page has answered and never one group at a time, so a host that reads
+something per report reads it once.
 
 **Rows handed in whole** (`data: { provider: 'value', items }`, or a host's
 whole result set) are grouped where they are, in the browser: nothing was

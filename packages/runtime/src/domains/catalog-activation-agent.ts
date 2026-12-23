@@ -27,7 +27,10 @@
  * switching one holder never touches the other's row, and core's
  * `agentSwitchedOff(engine, name, packageId)` reads each holder's own. A row
  * naming no package becomes the holder's own only while the name has that one
- * holder (`adoptPackageless`, ADR-0150 D8); under two it is neither's.
+ * holder (`adoptPackageless`, ADR-0150 D8); under two it is neither's. That
+ * count is of EVERY holder, a disabled package's included, as the webhook
+ * arm's `holdersOf` counts: a ledger row outlives a disable, so the row a
+ * disabled co-holder shares is never handed to the enabled one.
  *
  * ## The platform's agents
  *
@@ -81,8 +84,16 @@ export interface DeclaredAgentAddress {
     readonly name: string;
     /** The holder's package; absent for an agent no package holds. */
     readonly packageId?: string;
-    /** How many holders (packages, and the environment) the registry lists for the name. */
+    /** How many holders (packages, and the environment) the registry serves for the name. */
     readonly holders: number;
+    /**
+     * How many holders the registry holds for the name, a DISABLED package's
+     * included (`listItems` with `includeDisabledPackages`): the count the
+     * durable package-less adoption judges ({@link agentAdoptsPackageless}).
+     * A registry that cannot list a disabled package's items answers its
+     * served holders here.
+     */
+    readonly everyHolders: number;
 }
 
 /**
@@ -99,21 +110,32 @@ export function declaredAgentNamed(
     name: string,
     packageId?: string,
 ): Promise<DeclaredAgentAddress | null> | undefined {
-    const registry = (ql as { registry?: { listItems?: (type: string) => unknown } } | null | undefined)?.registry;
+    type AgentList = (type: string, packageId?: string, options?: { includeDisabledPackages?: boolean }) => unknown;
+    const registry = (ql as { registry?: { listItems?: AgentList } } | null | undefined)?.registry;
     if (typeof registry?.listItems !== 'function') return undefined;
-    return Promise.resolve(registry.listItems('agent')).then((items) => {
-        const declared = (Array.isArray(items) ? items : [])
-            .filter((i: any) => i && typeof i === 'object' && i.name === name) as Array<Record<string, unknown>>;
-        if (declared.length === 0) return null;
-        const packageOf = (item: Record<string, unknown>): string | undefined => {
-            const held = item._packageId ?? item.packageId;
-            return typeof held === 'string' && held ? held : undefined;
-        };
-        const holders = [...new Set(declared.map(packageOf))];
+    const listItems = registry.listItems;
+    const packageOf = (item: Record<string, unknown>): string | undefined => {
+        const held = item._packageId ?? item.packageId;
+        return typeof held === 'string' && held ? held : undefined;
+    };
+    const holdersIn = (items: unknown): Array<string | undefined> => [...new Set(
+        ((Array.isArray(items) ? items : [])
+            .filter((i: any) => i && typeof i === 'object' && i.name === name) as Array<Record<string, unknown>>)
+            .map(packageOf),
+    )];
+    // [ADR-0150 D8] The served list answers the address; the list a disabled
+    // package's items stay in answers the durable adoption's holder count.
+    return Promise.all([
+        listItems.call(registry, 'agent'),
+        listItems.call(registry, 'agent', undefined, { includeDisabledPackages: true }),
+    ]).then(([items, everyItems]) => {
+        const holders = holdersIn(items);
+        if (holders.length === 0) return null;
+        const everyHolders = new Set([...holders, ...holdersIn(everyItems)]).size;
         const candidates = (): PackageScopedHolder[] => holders.map((holder) =>
             (holder === undefined ? { kind: 'environment' as const } : { kind: 'package' as const, packageId: holder }));
         if (packageId !== undefined) {
-            if (holders.includes(packageId)) return { name, packageId, holders: holders.length };
+            if (holders.includes(packageId)) return { name, packageId, holders: holders.length, everyHolders };
             const refusal = {
                 status: 'refused' as const,
                 reason: 'not-held-by-qualifier' as const,
@@ -136,7 +158,7 @@ export function declaredAgentNamed(
             throw new PackageScopedNameRefusedError({ ...refusal, message: packageScopedRefusalMessage(refusal) });
         }
         const held = holders[0];
-        return { name, ...(held ? { packageId: held } : {}), holders: 1 };
+        return { name, ...(held ? { packageId: held } : {}), holders: 1, everyHolders };
     });
 }
 
@@ -144,8 +166,11 @@ export function declaredAgentNamed(
  * [ADR-0150 D8] Whether the write for `address` takes the name's row naming no
  * package over: only for a package's agent that is the name's one holder,
  * whose package-less row is then its own switch. Under two holders that row is
- * neither's, and the environment's own row names no package already.
+ * neither's, and the environment's own row names no package already. One
+ * holder among EVERY holder (`everyHolders`), a disabled package's included:
+ * the served answer can name the enabled one of two while the other is
+ * disabled, and the row is durable where the disable is reversible.
  */
 export function agentAdoptsPackageless(address: DeclaredAgentAddress): boolean {
-    return address.packageId !== undefined && address.holders === 1;
+    return address.packageId !== undefined && address.everyHolders === 1;
 }

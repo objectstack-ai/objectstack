@@ -14,24 +14,24 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 24 |
-| Object name statically decidable | 20 |
+| Write call sites | 25 |
+| Object name statically decidable | 21 |
 | Object name chosen at run time | 4 |
-| Object name spelled inline | 16 |
+| Object name spelled inline | 17 |
 | Object name spelled through a `const` | 4 |
 | Object name is an `object: string` parameter | 1 |
 | Object name is some other run-time expression | 3 |
-| Against a tenancy-enabled object | 20 |
+| Against a tenancy-enabled object | 21 |
 | Against an object declaring tenancy off | 0 |
-| Threading a tenant context | 18 |
+| Threading a tenant context | 19 |
 | Provably carrying none (options read, no context key) | 0 |
 | …and decidably tenancy-enabled | 0 |
 | Options argument unreadable | 6 |
 | …and decidably tenancy-enabled | 4 |
-| Threading a decidably elevated (`isSystem`) context | 18 |
+| Threading a decidably elevated (`isSystem`) context | 19 |
 | Threading a decidably non-elevated context | 0 |
 | Threading a context of undecidable elevation | 6 |
-| Receiver carried a readable engine type | 24 |
+| Receiver carried a readable engine type | 25 |
 | Receiver erased, placed by the object NAME | 0 |
 | Receiver erased, placed by an `object: string` PARAMETER | 0 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 0 |
@@ -57,6 +57,7 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/plugins/plugin-sharing/src/share-link-service.ts` | `update` | `sys_share_link` | enabled | elevated | 3 |
 | `packages/plugins/plugin-sharing/src/sharing-plugin.ts` | `update` | `object` | undecidable | elevated | 1 |
 | `packages/plugins/plugin-sharing/src/sharing-rule-service.ts` | `delete` | `sys_record_share` | enabled | options unreadable | 3 |
+| `packages/plugins/plugin-sharing/src/sharing-rule-service.ts` | `delete` | `sys_record_share` | enabled | elevated | 1 |
 | `packages/plugins/plugin-sharing/src/sharing-rule-service.ts` | `delete` | `sys_sharing_rule` | enabled | options unreadable | 1 |
 | `packages/plugins/plugin-sharing/src/sharing-rule-service.ts` | `insert` | `sys_sharing_rule` | enabled | elevated | 1 |
 | `packages/plugins/plugin-sharing/src/sharing-rule-service.ts` | `update` | `sys_sharing_rule` | enabled | elevated | 1 |

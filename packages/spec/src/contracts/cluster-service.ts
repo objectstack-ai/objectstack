@@ -135,6 +135,16 @@ export interface LockHandle {
      * Use this when calling into resources that may have outlived the
      * lock-holder process — pass it along so the resource can reject
      * out-of-order writes.
+     *
+     * Compare tokens by order, and only with tokens of the same key: they
+     * are not consecutive and need not start at 1. A driver may drop the
+     * counter of a key nobody has asked for lately; the counter then starts
+     * again above every token it has issued, so the order holds across the
+     * lapse. The Redis driver keeps the counter for one day after the TTL of
+     * the key's last acquire and starts it again from the Redis server's
+     * clock, so there the order also needs that clock not to be set back to
+     * before the key's last token was issued. The memory driver counts per
+     * lock instance: its tokens start again at 1 with the process.
      */
     readonly fencingToken: bigint;
     /** Extend the lease by another `ttlMs`. Throws if the lock was lost. */

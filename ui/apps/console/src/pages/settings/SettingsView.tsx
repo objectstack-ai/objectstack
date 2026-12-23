@@ -6,6 +6,7 @@
  * A successful save or action reads the namespace again, manifest included.
  * Env-locked fields are read-only and show <EnvLockBadge>; one with a value
  * stored beneath the pin offers to clear that saved value.
+ * The default currency is read-only while in use, and shows <InUseLockBadge>.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -32,8 +33,9 @@ import {
 } from './api';
 import { AI_PROVIDER_NAMESPACE, aiProviderManagedByPlatform, isPlatformManagedRefusal } from './platformManaged';
 import { SettingsPageNotFound, isUnknownSettingsPageRefusal } from './SettingsPageNotFound';
+import { isCurrencyLockedInUse } from './currencyInUseLock';
 import { calendarZoneMismatch, useDefaultCalendar } from './defaultCalendarZone';
-import { LOCALIZATION_NAMESPACE, TIMEZONE_KEY } from './firstRunChecklistLogic';
+import { CURRENCY_KEY, LOCALIZATION_NAMESPACE, TIMEZONE_KEY } from './firstRunChecklistLogic';
 import { resolveLabel, type SettingsNamespacePayload, type Specifier } from './types';
 import { useSettingsLabel, type SettingsLabelHelpers } from './useSettingsLabel';
 import { useUnsavedLeaveGuard } from './useUnsavedLeaveGuard';
@@ -630,6 +632,7 @@ export function SettingsView() {
   const title = labels.title(resolveLabel(manifest.label));
   const description = labels.description(manifest.description);
   const aiProviderManaged = aiProviderManagedByPlatform(namespace, manifest.specifiers, authFeatures);
+  const currencyLocked = isCurrencyLockedInUse(namespace, payload);
   // Informational only (ADR-0157 D7): a calendar may keep its own zone.
   const calendarZone =
     namespace === LOCALIZATION_NAMESPACE
@@ -662,7 +665,14 @@ export function SettingsView() {
     const seq = ++readSeqRef.current;
     try {
       const fresh = await getSettingsNamespace(ns);
-      if (readSeqRef.current === seq) setPayload(fresh);
+      if (readSeqRef.current === seq) {
+        setPayload(fresh);
+        // An edit to a currency this read finds locked could only be refused,
+        // and would take the page's other edits down with it.
+        if (isCurrencyLockedInUse(ns, fresh)) {
+          setDraft((d) => (CURRENCY_KEY in d ? omitKey(d, CURRENCY_KEY) : d));
+        }
+      }
     } catch {
       // Keep the page as it is; the next load or save reads again.
     }
@@ -950,6 +960,7 @@ export function SettingsView() {
                 onChange={onChange}
                 onAction={spec.type === 'action_button' ? () => onAction(spec.id ?? key ?? 'test') : undefined}
                 locked={resolved?.locked}
+                inUseLocked={currencyLocked && key === CURRENCY_KEY}
                 saving={saving}
                 labels={labels}
                 error={key ? fieldErrors[key]?.message : undefined}
@@ -961,9 +972,11 @@ export function SettingsView() {
                     ? clientAddressNote(judgedAddress, t)
                     : calendarZone && key === TIMEZONE_KEY
                       ? t('console.settingsView.calendarZoneDiffers', { ...calendarZone })
-                      : isStoredJsonText(spec, resolved)
-                        ? t('console.settingsView.jsonStoredAsText')
-                        : undefined
+                      : currencyLocked && key === CURRENCY_KEY
+                        ? t('console.settingsView.inUseLockNote')
+                        : isStoredJsonText(spec, resolved)
+                          ? t('console.settingsView.jsonStoredAsText')
+                          : undefined
                 }
                 // The scope the server writes this key at: the specifier's
                 // own, else the manifest's, else the spec's default `tenant`.

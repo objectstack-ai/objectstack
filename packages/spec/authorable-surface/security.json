@@ -15,6 +15,7 @@
     "security/AccessImpactDelta:apps",
     "security/AccessImpactDelta:fields",
     "security/AccessImpactDelta:objects",
+    "security/AccessImpactDelta:recordRules",
     "security/AccessImpactDelta:records",
     "security/AccessImpactDelta:systemPermissions",
     "security/AccessImpactPerson:changed",

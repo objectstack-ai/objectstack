@@ -82,7 +82,7 @@ import {
 import { sendUnusableUploadLinkPage, sendUploadLinkPage } from './upload-link-page.js';
 import { uploadLinkCopy, uploadLinkRefusalText, type UploadLinkCopy } from './upload-link-copy.js';
 import { describeConverterUrl, resolvePreviewConverter, type StoragePreviewOptions } from './preview-converter.js';
-import { createPreviewDoor, type PreviewRefusal } from './preview-door.js';
+import { createPreviewDoor, previewRefusal, type PreviewGenerating, type PreviewRefusal, type PreviewTruncation } from './preview-door.js';
 import { previewRefusalText } from './preview-copy.js';
 
 /** Who the preview caller gate admitted: a signed-in session (or open mode), or a request carrying only an API key. */
@@ -1981,6 +1981,17 @@ export function registerStorageFamily(
   // The link is minted for the derived PDF with the source's TTL,
   // `application/pdf`, inline, named after the source plus `.pdf`. The doors
   // read no query parameter; any one is refused 400 before anything is read.
+  //
+  // objectstack#42573 — when the PDF of an `.xlsx` was converted from a copy
+  // cut to the first rows of each sheet, the JSON door says so beside the
+  // link: `{ status: 'ready', url, truncation: { maxSheetRows, maxWorkbookRows } }`
+  // (`FilePreviewUrlResponseSchema`). The 302 door cannot carry it.
+  //
+  // objectstack#42570 — neither door waits for a conversion. While the copy is
+  // being made the JSON door answers `202 { status: 'generating',
+  // retryAfterSeconds, giveUpAfterSeconds }`, a success, and the 302 door,
+  // which has no link to redirect to, `409 PREVIEW_GENERATING` with
+  // `Retry-After`.
   // ---------------------------------------------------------------------------
   const sendPreviewRefusal = (req: IHttpRequest, res: IHttpResponse, refusal: PreviewRefusal): void => {
     const locale = preferredLocaleFromHeader(headerValue(req.headers?.['accept-language']));
@@ -1989,7 +2000,10 @@ export function registerStorageFamily(
     });
   };
 
-  const resolvePreviewUrl = async (req: IHttpRequest, res: IHttpResponse): Promise<string | null> => {
+  const resolvePreviewUrl = async (
+    req: IHttpRequest,
+    res: IHttpResponse,
+  ): Promise<{ status: 'ready'; url: string; truncation?: PreviewTruncation } | PreviewGenerating | null> => {
     // ADR-0138 D2: an anonymous request is answered 401 first, before the
     // query, the file or the converter is looked at (`requirePreviewCaller`).
     const caller = await requirePreviewCaller(req, res);
@@ -2019,18 +2033,25 @@ export function registerStorageFamily(
       sendPreviewRefusal(req, res, answer);
       return null;
     }
+    if (answer.status === 'generating') return answer;
     const url = await mintDownloadUrl(storage, { ...file, key: answer.key, name: `${file.name}.pdf`, mime_type: 'application/pdf' }, ttl);
     if (url === null) {
       sendError(res, 501, 'NOT_IMPLEMENTED', 'This storage adapter cannot issue download URLs');
       return null;
     }
-    return url;
+    return { status: 'ready', url, ...(answer.truncation ? { truncation: answer.truncation } : {}) };
   };
 
   mountFamilyRoute('get', `${basePath}/files/:fileId/preview/url`, async (req: IHttpRequest, res: IHttpResponse) => {
     try {
-      const url = await resolvePreviewUrl(req, res);
-      if (url !== null) sendOk(res, { url });
+      const preview = await resolvePreviewUrl(req, res);
+      if (preview === null) return;
+      if (preview.status === 'generating') {
+        const { status, retryAfterSeconds, giveUpAfterSeconds } = preview;
+        sendOk(res, { status, retryAfterSeconds, giveUpAfterSeconds }, 202);
+        return;
+      }
+      sendOk(res, preview);
     } catch (err: any) {
       sendServerFault(res, 500, 'INTERNAL', 'Internal error', err);
     }
@@ -2038,8 +2059,14 @@ export function registerStorageFamily(
 
   mountFamilyRoute('get', `${basePath}/files/:fileId/preview`, async (req: IHttpRequest, res: IHttpResponse) => {
     try {
-      const url = await resolvePreviewUrl(req, res);
-      if (url !== null) res.status(302).header('Location', url).send('');
+      const preview = await resolvePreviewUrl(req, res);
+      if (preview === null) return;
+      if (preview.status === 'generating') {
+        res.header('Retry-After', String(preview.retryAfterSeconds));
+        sendPreviewRefusal(req, res, previewRefusal('PREVIEW_GENERATING'));
+        return;
+      }
+      res.status(302).header('Location', preview.url).send('');
     } catch (err: any) {
       sendServerFault(res, 500, 'INTERNAL', 'Internal error', err);
     }

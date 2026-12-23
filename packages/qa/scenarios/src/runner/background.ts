@@ -33,6 +33,7 @@
  *   the case's record  POST   /api/v1/data/:object                → { object, id, record }
  *   its run            the runs list above, `trigger=background`, polled until a run on the
  *                      record ends; parsed with the spec's run schema, so a drifted wire is loud
+ *                      (a failure or skip word newer than this runner is dropped first)
  *   the written value  GET    /api/v1/data/:object/:id            → { object, id, record }
  *   clean-up           DELETE /api/v1/data/:object/:id            (unless --keep-records)
  *
@@ -79,7 +80,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import { AiAgentRunsResponseSchema } from '@objectstack/spec/api';
+import { AiAgentRunFailureReasonSchema, AiAgentRunSkipReasonSchema, AiAgentRunsResponseSchema } from '@objectstack/spec/api';
 
 import { codeOf, type HttpAnswer } from './app.js';
 import { gradeBackgroundValue, parseBackgroundCard, type BackgroundCard, type BackgroundCardRefusal, type BackgroundGrade } from './background-card.js';
@@ -284,14 +285,51 @@ export async function readAgent(wire: Wire, card: BackgroundCard): Promise<Agent
   };
 }
 
-/** The agent's newest background runs, parsed against the published run schema. */
+/**
+ * A run as the published run schema of this runner reads it when its host is
+ * newer: a failed run whose `error.reason`, or a skipped run whose
+ * `skipReason`, is a word this runner's copy of the enum does not hold loses
+ * that word and nothing more. The run keeps its `status`, its `error.code` and
+ * its `error.message`, which the contract tells a reader to use for a word it
+ * does not know.
+ *
+ * Narrow on purpose: a word that is not a string, a word on a run of another
+ * status, and any other field off the contract are left as they came and still
+ * fail the parse. The Studio reader applies the same rule (`dropUnknownRunWords`,
+ * ui/packages/app-shell/src/views/metadata-admin/previews/agent-run-api.ts);
+ * the two packages share no home for it, so change both together.
+ */
+function dropUnknownRunWords(run: unknown): unknown {
+  if (!run || typeof run !== 'object') return run;
+  const { status, skipReason, error } = run as { status?: unknown; skipReason?: unknown; error?: unknown };
+  if (status === 'skipped' && typeof skipReason === 'string' && !AiAgentRunSkipReasonSchema.safeParse(skipReason).success) {
+    const { skipReason: _unknown, ...rest } = run as Record<string, unknown>;
+    return rest;
+  }
+  if (status === 'failed' && error && typeof error === 'object') {
+    const { reason, ...rest } = error as Record<string, unknown>;
+    if (typeof reason === 'string' && !AiAgentRunFailureReasonSchema.safeParse(reason).success) return { ...run, error: rest };
+  }
+  return run;
+}
+
+/** The runs page, with {@link dropUnknownRunWords} applied to each run. */
+function dropUnknownPageWords(data: unknown): unknown {
+  const runs = (data as { runs?: unknown } | null | undefined)?.runs;
+  return Array.isArray(runs) ? { ...(data as object), runs: runs.map(dropUnknownRunWords) } : data;
+}
+
+/**
+ * The agent's newest background runs, parsed against the published run schema;
+ * a failure or skip word this runner does not know reads as no word.
+ */
 export async function listBackgroundRuns(wire: Wire, agent: string): Promise<{ runs: AgentRun[] } | { refusal: string; aiNotServed: boolean }> {
   const r = await call(wire, 'GET', `/api/v1/ai/agents/${encodeURIComponent(agent)}/runs?trigger=background&limit=100`);
   if (!r.ok) {
     const aiNotServed = r.status === 501 || r.code === 'NOT_IMPLEMENTED' || r.code === 'ROUTE_NOT_FOUND';
     return { refusal: aiNotServed ? `the target serves no agent runs (${refusalText(r)}): it runs no agent in the background` : `the runs list refused: ${refusalText(r)}`, aiNotServed };
   }
-  const parsed = AiAgentRunsResponseSchema.safeParse((r.body as { data?: unknown } | null)?.data);
+  const parsed = AiAgentRunsResponseSchema.safeParse(dropUnknownPageWords((r.body as { data?: unknown } | null)?.data));
   if (!parsed.success) return { refusal: `the runs list answered off the published run schema: ${parsed.error.issues.slice(0, 3).map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`, aiNotServed: false };
   return { runs: parsed.data.runs };
 }

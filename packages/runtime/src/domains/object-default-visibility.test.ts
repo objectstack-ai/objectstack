@@ -369,9 +369,12 @@ describe('[ADR-0168 D3.1] the door sets an installed app\'s object default visib
         const res = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'private' }, MEMBER());
         expect(res.response?.status).toBe(403);
         expect(res.response?.body?.error?.code).toBe('PERMISSION_DENIED');
+        expect(res.response?.body?.error?.message).toMatch(/^Saving /);
         const read = await rig.call('GET', '', undefined, MEMBER());
         expect(read.response?.status).toBe(403);
         expect(read.response?.body?.error?.code).toBe('PERMISSION_DENIED');
+        // [#42598] A refused read names the read, not a save the caller never asked for.
+        expect(read.response?.body?.error?.message).toMatch(/^Reading .*default visibility/);
         for (const spy of reads) expect(spy).not.toHaveBeenCalled();
         for (const spy of reads) spy.mockRestore();
         expect(await rig.rows()).toEqual([]);
@@ -426,6 +429,23 @@ describe('[ADR-0168 D3.1] the door sets an installed app\'s object default visib
         expect(await rig.rows()).toEqual([]);
         expect(rig.served(OPPORTUNITY)).toBe('public_read_write');
         expect(rig.reconciled).toEqual([]);
+    }, 60_000);
+
+    it('[#39769] an object segment that is not valid percent-encoding is refused 400 naming the segment, nothing written', async () => {
+        const rig = await boot();
+        for (const [method, segment] of [['GET', '%E0%A4%A'], ['GET', '100%'], ['PUT', '%zz']] as const) {
+            const res = await rig.call(method, `/${segment}`, method === 'PUT' ? { sharingModel: 'private' } : undefined);
+            expect(res.response?.status, `${method} ${segment}`).toBe(400);
+            expect(res.response?.body?.error, `${method} ${segment}`).toMatchObject({
+                code: 'VALIDATION_ERROR', message: 'The object name in the path is not a valid URL-encoded segment.',
+            });
+        }
+        expect(await rig.rows()).toEqual([]);
+        // The control: valid encoding is decoded, and the authority is asked before the path is judged.
+        const encoded = await rig.call('GET', `/${OPPORTUNITY.replace('_', '%5F')}`);
+        expect(encoded.response?.status).toBe(200);
+        expect(encoded.response?.body?.data?.object).toBe(OPPORTUNITY);
+        expect((await rig.call('GET', '/%zz', undefined, MEMBER())).response?.status).toBe(403);
     }, 60_000);
 
     it('the body and the query are closed', async () => {

@@ -599,6 +599,8 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       'examples/app-showcase/src/data/objects/contact.object.ts',
       'examples/app-showcase/src/data/objects/semantic-zoo.object.ts',
       'examples/app-showcase/src/ui/pages/task-triage.page.ts',
+      // test/documented-transaction-hook.test.ts runs section 6's example.
+      'content/docs/api/error-handling-server.mdx',
       'content/docs/deployment/cli.mdx',
       // src/commands/serve-auth-trusted-app-schemes.contract.test.ts holds the
       // OS_TRUSTED_APP_SCHEMES row beside OS_TRUSTED_ORIGINS on this page (#29972).

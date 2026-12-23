@@ -2280,6 +2280,37 @@ describe('GroupingFieldSchema', () => {
   });
 
   // ==========================================================================
+  // `label` / `nullLabel` — a level's heading and its empty group's heading
+  // ==========================================================================
+
+  it('accepts `label` and `nullLabel` as authorable keys, string or inline locale map, with no default', () => {
+    const result = GroupingFieldSchema.safeParse({
+      field: 'client_id',
+      label: 'OAuth client',
+      nullLabel: { en: 'No client', 'zh-CN': '无客户端' },
+    });
+    expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
+    expect(result.data!.label).toBe('OAuth client');
+    expect(result.data!.nullLabel).toEqual({ en: 'No client', 'zh-CN': '无客户端' });
+    // Absent means "the field label" / "the consumer's empty word" — nothing defaulted in.
+    const bare = GroupingFieldSchema.parse({ field: 'client_id' });
+    expect(bare).not.toHaveProperty('label');
+    expect(bare).not.toHaveProperty('nullLabel');
+    // …and the whole list view accepts them, one level down.
+    const view = ListViewSchema.safeParse({
+      columns: ['name'],
+      grouping: { fields: [{ field: 'client_id', label: 'OAuth client', nullLabel: 'No client' }] },
+    });
+    expect(view.success, JSON.stringify(view.error?.issues)).toBe(true);
+  });
+
+  it.each([['label'], ['nullLabel']])('refuses a non-label value at `%s`', (key) => {
+    const result = GroupingFieldSchema.safeParse({ field: 'client_id', [key]: 42 });
+    expect(result.success).toBe(false);
+    expect(result.error!.issues.map((i) => i.path.join('.'))).toEqual([key]);
+  });
+
+  // ==========================================================================
   // [#25786] `orderBy` — order a level's groups by another field's value
   // ==========================================================================
 

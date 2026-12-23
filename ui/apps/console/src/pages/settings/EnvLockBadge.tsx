@@ -15,6 +15,10 @@
  *    (objectstack#39710).
  *  - Any other lock carries the reason a person stored with it
  *    (`locked_reason`), and that reason is shown as served.
+ *
+ * <InUseLockBadge> — the same chip on a value the server refuses to change
+ * because it is in use (the default currency, objectstack#41037). The row's
+ * note says where the page explains it, so the chip carries no title.
  */
 
 import { Lock } from 'lucide-react';
@@ -29,13 +33,25 @@ export interface EnvLockBadgeProps {
   className?: string;
 }
 
+const LOCK_CHIP_CLASSES = 'gap-1 border-amber-300 bg-amber-50 text-amber-900';
+
+export function InUseLockBadge() {
+  const { t } = useObjectTranslation();
+  return (
+    <Badge variant="outline" className={LOCK_CHIP_CLASSES} data-testid="settings-in-use-lock-badge">
+      <Lock className="h-3 w-3" />
+      {t('console.settingsView.inUseLockBadge')}
+    </Badge>
+  );
+}
+
 export function EnvLockBadge({ reason, source, className }: EnvLockBadgeProps) {
   const { t } = useObjectTranslation();
   const served = source === 'env' ? undefined : reason;
   return (
     <Badge
       variant="outline"
-      className={`gap-1 border-amber-300 bg-amber-50 text-amber-900 ${className ?? ''}`}
+      className={`${LOCK_CHIP_CLASSES} ${className ?? ''}`}
       title={served ?? t('console.settingsView.envLockBadgeTitle')}
     >
       <Lock className="h-3 w-3" />

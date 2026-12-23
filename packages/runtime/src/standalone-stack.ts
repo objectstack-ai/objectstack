@@ -72,6 +72,7 @@ import {
     DATABASE_DRIVER_SELECTION_ALIASES,
     DATABASE_DRIVER_SELECTION_IDS,
     driverHasLocalDefault,
+    redactUrlCredentials,
     resolveDatabaseDriverId,
 } from '@objectstack/spec/data';
 import { PLATFORM_CAPABILITY_PROVIDERS } from '@objectstack/spec/kernel';
@@ -189,6 +190,20 @@ function unsupportedDriverMessage(raw: string, source: 'OS_DATABASE_DRIVER' | 'd
 
 export const StandaloneStackConfigSchema = z.object({
     databaseUrl: z.string().optional(),
+    /**
+     * The project's declared default datasource that the URL named here
+     * (`databaseUrl`, or `OS_DATABASE_URL`) was already resolved from. For a
+     * host that resolved it and hands the URL on: `os start` and `os dev`
+     * resolve the project's database once and pass their `serve` child only a
+     * URL, which on its own cannot be told from one an operator typed.
+     *
+     * The boot then reads that datasource's credential slot
+     * (`OS_DATASOURCE_<NAME>_PASSWORD`) as it does when it resolves the
+     * declaration itself. Pass the resolution's own `credentialDatasource`,
+     * never an authored name; a URL that carries a password is opened as it
+     * is. Ignored when this boot resolves the declaration itself.
+     */
+    databaseUrlDatasource: z.string().optional(),
     /**
      * libSQL/Turso JWT, read ONLY by the `turso` kind — every other kind carries
      * its credentials inside the URL. Falls back to `OS_DATABASE_AUTH_TOKEN`,
@@ -809,6 +824,13 @@ export interface ResolvedStandaloneDatabase {
     /** Declared datasource name, when `source` is `config-datasource`. */
     datasourceName?: string;
     /**
+     * The code-declared datasource whose env-credential slot this boot may read
+     * for the primary (`ResolvedProjectDatabaseUrl.credentialDatasource`): the
+     * resolution's own answer, or the one a host that already made it handed on
+     * (`databaseUrlDatasource`). Absent for an operator's URL.
+     */
+    credentialDatasource?: string;
+    /**
      * One loud line about a legacy-file compat-read (#6469) — surfaced by
      * `createStandaloneStack` at boot; a caller resolving without booting
      * (the occupancy probe) deliberately does not print it, so one command
@@ -921,12 +943,18 @@ export function resolveStandaloneDatabase(config?: StandaloneStackConfig): Resol
     assertUrlNamedForRemoteDriver(driver, resolution.source);
     const isSqlite = driver === 'sqlite' || driver === 'sqlite-wasm';
     const filename = isSqlite ? sqliteFilenameFromUrl(url, driver) : null;
+    const handedOn = resolution.source === 'explicit' || resolution.source === 'env'
+        ? cfg.databaseUrlDatasource?.trim()
+        : undefined;
+    const credentialDatasource = resolution.credentialDatasource
+        ?? (handedOn && !isSqlite && redactUrlCredentials(url) === url ? handedOn : undefined);
     return {
         url,
         driver,
         sqliteFile: filename && filename !== ':memory:' && !filename.startsWith(':') ? filename : null,
         source: resolution.source,
         ...(resolution.datasourceName ? { datasourceName: resolution.datasourceName } : {}),
+        ...(credentialDatasource ? { credentialDatasource } : {}),
         ...(resolution.notice ? { notice: resolution.notice } : {}),
     };
 }
@@ -972,7 +1000,7 @@ export async function createStandaloneStack(config?: StandaloneStackConfig): Pro
     // consumed by the `turso` kind below (#5820). They used to be declared here
     // and read by nobody — the same "reads it in, cannot dispatch it out" split
     // `TURSO_DATABASE_URL` had.
-    const { url: dbUrl, driver: dbDriver, notice: dbNotice } = resolveStandaloneDatabase(cfg);
+    const { url: dbUrl, driver: dbDriver, notice: dbNotice, credentialDatasource } = resolveStandaloneDatabase(cfg);
     if (dbNotice) {
         // Legacy-file compat-read (#6469): loud, once per boot, on stderr so a
         // `--json` command's reserved stdout stays a single parseable document.
@@ -1096,6 +1124,11 @@ export async function createStandaloneStack(config?: StandaloneStackConfig): Pro
             dev: factoryDev,
             ...(cfg.sqliteAbsentFile ? { sqliteAbsentFile: cfg.sqliteAbsentFile } : {}),
             ...(hostFactory ? { factory: hostFactory } : {}),
+            // The declared datasource's name, never its secret: the plugin's
+            // connect reads the slot. A `turso` token given by config or
+            // environment (`resolveDatabaseAuthToken`) is already in the
+            // definition and keeps precedence.
+            ...(credentialDatasource && driverConfig.authToken === undefined ? { credentialDatasource } : {}),
         },
     );
 

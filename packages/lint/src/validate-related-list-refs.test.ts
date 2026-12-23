@@ -15,6 +15,7 @@ import {
   RELATED_LIST_GROUP_NOT_BODY,
   RELATED_LIST_REF_UNKNOWN,
   RELATED_LIST_STREAM_PART,
+  relatedListRefStableMessage,
   validateRelatedListRefs,
 } from './validate-related-list-refs.js';
 
@@ -483,6 +484,97 @@ describe("an object extension's placing groups are judged against the child, the
   });
 });
 
+/**
+ * [#42462] An extension's placing group that names what it cannot place (an FK
+ * whose list is suppressed, or record pointers only) is refused as the
+ * object's own group is, the extended object as parent, with the object's
+ * sentence opened by the extension's position. The object's sentence is held
+ * byte for byte beside it.
+ */
+describe("an object extension's placing group naming what it cannot place is related-list-group-not-body", () => {
+  const hiddenTask = {
+    name: 'rlo_task',
+    label: 'Task',
+    fields: {
+      lead_id: { type: 'lookup', label: 'Lead', reference: 'rlo_lead', relatedList: false },
+      qty: { type: 'number', label: 'Qty' },
+    },
+  };
+  const memo = {
+    name: 'rlo_memo',
+    label: 'Memo',
+    fields: {
+      object_name: { type: 'text', label: 'Related Object' },
+      record_id: { type: 'text', label: 'Related To', referenceVia: 'object_name' },
+    },
+  };
+  const group = (relatedList: string) => ({ key: 'tasks', label: 'Tasks', relatedList });
+  const findingsOf = (extension: Record<string, unknown>, topLevel = true, child: Record<string, unknown> = hiddenTask) => {
+    const ext = { extend: 'rlo_lead', ...extension };
+    return validateRelatedListRefs(topLevel
+      ? { objects: [lead(), child, memo], objectExtensions: [ext] }
+      : { objects: [lead(), child, memo], packages: [{ manifest: { objectExtensions: [ext] } }] });
+  };
+  const rows = (findings: ReturnType<typeof validateRelatedListRefs>) => findings.map((f) => [f.severity, f.rule, f.path]);
+
+  it('⭐ refuses fieldGroups[i] and place[k].group naming an FK that declares relatedList: false, in a package body too', () => {
+    expect(rows(findingsOf({ fieldGroups: [{ key: 'basics', label: 'Basics' }, group('rlo_task')] }))).toEqual([
+      ['error', RELATED_LIST_GROUP_NOT_BODY, 'objectExtensions[0].fieldGroups[1].relatedList'],
+    ]);
+    expect(rows(findingsOf({ place: [{ group: group('rlo_task.lead_id'), after: 'basic' }] }, false))).toEqual([
+      ['error', RELATED_LIST_GROUP_NOT_BODY, 'packages[0].manifest.objectExtensions[0].place[0].group.relatedList'],
+    ]);
+    const [f] = findingsOf({ place: [{ group: group('rlo_task') }] });
+    expect(f!.where).toBe('object extension of "rlo_lead" › place');
+    expect(f!.message).toBe(
+      "Object extension of 'rlo_lead' place[0].group.relatedList 'rlo_task' names a related list that does not exist: " +
+        "'rlo_task.lead_id' declares relatedList: false, which derives no related list, so the record page draws " +
+        "nothing at the group. Remove relatedList: false from that FK, or remove the group's relatedList.",
+    );
+    expect(f!.hint).toContain('Remove relatedList: false from the child');
+  });
+
+  it('⭐ refuses a group naming record pointers only, with the pointer sentence and hint', () => {
+    const [f, ...rest] = findingsOf({ fieldGroups: [group('rlo_memo')] });
+    expect(rest).toEqual([]);
+    expect([f!.rule, f!.path]).toEqual([RELATED_LIST_GROUP_NOT_BODY, 'objectExtensions[0].fieldGroups[0].relatedList']);
+    expect(f!.message).toBe(
+      "Object extension of 'rlo_lead' fieldGroups[0].relatedList 'rlo_memo' names a record pointer list ('rlo_memo.record_id'), " +
+        "which is never a body table: a field group's relatedList only places a body table, so the record page draws " +
+        "nothing at the group. Remove the group's relatedList, and name the list in relatedLists to show it as a tab.",
+    );
+    expect(f!.hint).toContain('a record pointer list (a text field declaring referenceVia) is never a body table');
+  });
+
+  it('places the same groups once the FK derives its list (control)', () => {
+    const placeable = { ...hiddenTask, fields: { ...hiddenTask.fields, lead_id: { type: 'lookup', label: 'Lead', reference: 'rlo_lead' } } };
+    expect(rows(findingsOf({ fieldGroups: [group('rlo_task')], place: [{ group: group('rlo_task.lead_id') }] }, true, placeable))).toEqual([]);
+  });
+
+  it("the object's own group keeps its sentence byte for byte beside the extension's", () => {
+    const findings = validateRelatedListRefs({
+      objects: [lead({ fieldGroups: [group('rlo_task')] }), hiddenTask, memo],
+      objectExtensions: [{ extend: 'rlo_lead', fieldGroups: [group('rlo_task')] }],
+    });
+    expect(findings.map((f) => [f.rule, f.path, f.message])).toEqual([
+      [
+        RELATED_LIST_GROUP_NOT_BODY,
+        'objects[0].fieldGroups[0].relatedList',
+        "Object 'rlo_lead' fieldGroups[0].relatedList 'rlo_task' names a related list that does not exist: " +
+          "'rlo_task.lead_id' declares relatedList: false, which derives no related list, so the record page draws " +
+          "nothing at the group. Remove relatedList: false from that FK, or remove the group's relatedList.",
+      ],
+      [
+        RELATED_LIST_GROUP_NOT_BODY,
+        'objectExtensions[0].fieldGroups[0].relatedList',
+        "Object extension of 'rlo_lead' fieldGroups[0].relatedList 'rlo_task' names a related list that does not exist: " +
+          "'rlo_task.lead_id' declares relatedList: false, which derives no related list, so the record page draws " +
+          "nothing at the group. Remove relatedList: false from that FK, or remove the group's relatedList.",
+      ],
+    ]);
+  });
+});
+
 describe('an artifact reports each object extension group once', () => {
   const taskWithFields = {
     name: 'rlo_task',
@@ -544,5 +636,40 @@ describe('an artifact reports each object extension group once', () => {
     expect(validateRelatedListRefs({ objects: [lead(), taskWithFields, note], objectExtensions: [ext] })
       .map((f) => [f.rule, f.path.replace('packages[0].manifest.', '')]))
       .toEqual(expected.map(([rule, path]) => [rule, path.replace('packages[0].manifest.', '')]));
+  });
+});
+
+/**
+ * [#42467] The runtime gate keys a `related-list-ref-unknown` finding by its
+ * sentence without the spelled inbound list, so a write that adds an inbound
+ * relationship does not respell a stored dangling name into a new finding.
+ */
+describe('relatedListRefStableMessage', () => {
+  const project = (extra: Record<string, unknown>[] = []) => ({
+    objects: [
+      { name: 'pm_project', fields: { title: { type: 'text' } }, relatedLists: ['ghost_list'] },
+      ...extra,
+    ],
+  });
+  const messageOf = (stack: Record<string, unknown>) =>
+    validateRelatedListRefs(stack, { wholeCollection: true }).find((f) => f.rule === RELATED_LIST_REF_UNKNOWN)!.message;
+  const lookupFrom = (name: string) => ({ name, fields: { project_id: { type: 'lookup', reference: 'pm_project' } } });
+
+  it('gives one identity to the same dangling entry whatever inbound relationships its parent has', () => {
+    const none = messageOf(project());
+    const one = messageOf(project([lookupFrom('leave_task')]));
+    const two = messageOf(project([lookupFrom('other'), lookupFrom('leave_task')]));
+    expect(none).toContain('it has none');
+    expect(one).toContain("the inbound relationships are 'leave_task'");
+    expect(new Set([none, one, two]).size).toBe(3);
+    expect(new Set([none, one, two].map(relatedListRefStableMessage)).size).toBe(1);
+    expect(relatedListRefStableMessage(one)).toContain("'ghost_list' matches no inbound relationship of 'pm_project'");
+  });
+
+  it('keeps the entry and the parent in the identity, and leaves any other sentence as it is', () => {
+    const ghost = messageOf(project());
+    const other = messageOf({ objects: [{ name: 'pm_project', fields: {}, relatedLists: ['ghost_two'] }] });
+    expect(relatedListRefStableMessage(ghost)).not.toBe(relatedListRefStableMessage(other));
+    expect(relatedListRefStableMessage('A sentence of another rule; it has none.')).toBe('A sentence of another rule; it has none.');
   });
 });

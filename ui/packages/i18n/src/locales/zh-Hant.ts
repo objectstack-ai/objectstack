@@ -24,6 +24,7 @@ const zhHant = {
   // objectui#2600 B5 — 能力選擇器的作用域分組標題(能力標籤本身來自
   // capability 登錄檔,這裡只本地化分組標題這類 UI 字串)。
   capability: {
+    administratorNotice: '包含「{{capability}}」：持有人可以更改任何權限集和職位授予的權限。請只授予您願意設為管理員的人。',
     group: {
       platform: '平台',
       org: '組織',
@@ -47,7 +48,7 @@ const zhHant = {
     description: {
       manage_users: '在整個平台建立、編輯和停用使用者。',
       manage_org_users: '管理呼叫者所在組織內的成員。',
-      manage_metadata: '編寫並發布物件、檢視、流程及其他中繼資料。',
+      manage_metadata: '編寫並發布物件、檢視、流程及其他中繼資料。持有人可以更改任何權限集和職位授予的權限，請只授予您願意設為管理員的人。',
       manage_platform_settings: '配置平台全域設定(郵件、儲存、AI、許可等)以及僅平台可用的 Setup 頁面。',
       setup_access: '進入 Setup 應用。',
       setup_write: '儲存租戶及 Setup 設定頁面的更改。',
@@ -201,6 +202,7 @@ const zhHant = {
     undone: '已撤銷更改',
     undoneOperation: '撤銷：{{description}}',
     redoneOperation: '重做：{{description}}',
+    undoConflict: '此記錄在該操作之後又被修改，已保留最新的內容。',
   },
   validation: {
     required: '{{field}}不能為空',
@@ -372,6 +374,7 @@ const zhHant = {
       pdfOutside: '在此裝置上，PDF 會在新標籤頁或系統檢視器中開啟。',
       truncatedRows: '僅顯示前 {{limit}} 行。',
       truncatedLines: '僅顯示前 {{limit}} 行文本。',
+      truncatedSheets: '僅顯示每個工作表的前 {{limit}} 行，完整內容請下載檔案檢視。',
       empty: '此檔案為空。',
       generating: '正在生成預覽…',
       passwordProtected: '此檔案受密碼保護，無法預覽，請下載。',
@@ -892,6 +895,9 @@ const zhHant = {
       importNRows_other: '匯入 {{count}} 行',
       importingProgress: '匯入中…',
       requiredMark: '*',
+      fixedValueNote: '每一行的“{{field}}”都會填為“{{value}}”，檔案中不需要這一列。',
+      fixedValueMismatch: '“{{value}}”不是本次匯入所屬的“{{expected}}”，因此這一行不會匯入。',
+      savedMappingNotCarried: '沒有“{{fields}}”列',
       missingRequiredHint: '無法繼續——以下必填欄位未對映：{{fields}}。請在檔案中新增對應的列，或返回上一步重新上傳包含該列的檔案。',
       legacyFallbackNotice: '已通過相容模式匯入：當前連線不支援服務端匯入介面，因此所有值均以文本寫入，未做服務端型別轉換。請升級後端/客戶端以獲得完整的匯入支援（型別轉換與關聯查詢）。',
       required: '必填',
@@ -1590,6 +1596,9 @@ const zhHant = {
     approvalAdminRescueYours: "待你審批 · 未找到審批人",
     approvalAdminRescueStep: "審批中 · {{step}} · 已轉交管理員",
     approvalAdminRescue: "審批中 · 已轉交管理員",
+    approvalNoApprover: "無人可審批",
+    approvalNoApproverAsk: "無人可審批 · 請聯絡組織管理員",
+    approvalNoApproverHandOn: "無人可審批 · 請轉籤",
     approvalPendingNotEditableTooltip: '該記錄有待審批的請求',
     approvalProgress: '審批 — 已通過 {{got}} / 共需 {{need}}',
     approvalProgressGroups: '會籤 — 已完成 {{got}} / 共 {{need}} 個組',
@@ -2594,6 +2603,8 @@ const zhHant = {
       defaultValueHint: '預設：{{value}}',
       envLockBadge: '環境變數鎖定',
       envLockBadgeTitle: '此值已由平台管理員固定，無法在這裡修改。',
+      inUseLockBadge: '使用中，已鎖定',
+      inUseLockNote: '此值被哪些內容使用、何時可以再修改，見本頁頂部的說明。',
       savedBeneathPin: '此處還儲存著一個值。環境變數的值仍然生效；移除該變數後，儲存的值會重新生效。',
       clearSaved: '清除儲存的值',
       clearSavedConfirm: '此處儲存的值將被清除，移除環境變數後不會再恢復。環境變數的值仍然生效。',
@@ -3471,8 +3482,11 @@ const zhHant = {
         invalidOrigin: "本系統不接受從當前頁面地址發起的登入。請改用 {{url}} 開啟此頁面後重試。",
         invalidOriginNoUrl: "本系統不接受從當前頁面地址發起的登入。請使用管理員提供的地址開啟本系統後重試。",
         accountDisabled: "你的賬號已被停用，無法登入。請聯絡管理員重新啟用。",
+        serviceUnavailable: "伺服器出現問題，暫時無法登入。請稍後再試；如果問題持續，請聯絡管理員。",
         passwordTooShort: "該密碼短於本系統要求的最小長度。請設定更長的密碼，或向管理員詢問最小長度要求。",
         passwordTooLong: "該密碼超過了本系統允許的長度。請設定更短的密碼。",
+        defaultPasswordChoice: "這是僅供開發使用的預設密碼，本系統不接受。請設定其他密碼。",
+        defaultPasswordSignIn: "這是僅供開發使用的預設密碼，不能用於登入本系統。請伺服器的維護人員執行命令“os user set-password”設定新密碼。",
       },
       // objectui#3546 slice three — phone/OTP sign-in. `{seconds}` is LoginForm's own
       // literal `.replace()` hole, not i18next interpolation: keep the single braces.
@@ -4793,7 +4807,7 @@ const zhHant = {
       parentPurged: '無法恢復：它所屬的{{parent}}記錄已被永久刪除。',
       packageUninstalled: '無法恢復：提供「{{object}}」的軟體包已被解除安裝。',
       parentInRecycleBin: '暫時無法恢復：它所屬的{{parent}}記錄也在回收站中。請先恢復那條記錄。',
-      approvalCancelled: '無法恢復：要恢復的內容中有一條{{object}}記錄是在審批進行中被刪除的，那次審批已隨之取消。請重新建立這條{{object}}記錄並提交審批。',
+      approvalCancelled: '無法恢復：要恢復的內容中有一條{{object}}記錄是在審批進行中被刪除的，那次審批已因刪除而終止。請重新建立這條{{object}}記錄並提交審批。',
       notFound: '這條記錄已不在回收站中，可能已被清除。',
       permissionDenied: '您沒有恢復這條記錄的權限。',
       notAvailable: '此部署未啟用回收站。',
@@ -5757,6 +5771,9 @@ const zhHant = {
     waitingOn: '等待以下審批人',
     adminRescueNotice: "此步驟沒有找到指定的審批人，申請已轉交本組織管理員處理。原因見下方動態。",
     adminRescueHint: "請補齊此步驟的審批人（例如為職位指定任職人員），之後的申請才會送到他們手中；這一條可用「轉籤」交給合適的人處理。",
+    noApproverNotice: "目前沒有人能審批此申請。",
+    noApproverAsk: "請聯絡本組織管理員，把它轉籤給可以審批的人。",
+    noApproverHandOn: "請用「轉籤」把它交給可以審批的人；如果沒有這樣的成員，請先為組織新增一名。",
     approverNameSeparator: '、',
     approverUnstaffed: '{{seat}}（暫無在崗人員）',
     history: '審批動態',

@@ -49,7 +49,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           scim_manager_unresolved: "Responsable SCIM non résolu",
           restore: "Restauration",
           identity_linked: "Identité associée",
-          identity_unlinked: "Identité dissociée"
+          identity_unlinked: "Identité dissociée",
+          purge: "Suppression définitive de la corbeille"
         }
       },
       user_id: {

@@ -20,6 +20,8 @@ const en = {
   // objectui#2600 B5 — capability picker scope group headers (labels come from
   // the capability registry; only these group titles are UI strings).
   capability: {
+    // Shown before a grant that carries the metadata-authoring capability is saved.
+    administratorNotice: 'Includes “{{capability}}”: a holder can change what every permission set and position grants. Give it only to people you would make administrators.',
     group: {
       platform: 'Platform',
       org: 'Organization',
@@ -47,7 +49,7 @@ const en = {
     description: {
       manage_users: 'Create, edit, and deactivate users across the platform.',
       manage_org_users: 'Manage members within the caller’s organization.',
-      manage_metadata: 'Author and publish object/view/flow and other metadata.',
+      manage_metadata: 'Author and publish object/view/flow and other metadata. A holder can change what every permission set and position grants, so give it only to people you would make administrators.',
       manage_platform_settings: 'Configure global platform settings (mail, storage, AI, licensing, …) and platform-only Setup pages.',
       setup_access: 'Enter the Setup app shell.',
       setup_write: 'Save changes to tenant/Setup settings pages.',
@@ -255,6 +257,9 @@ const en = {
     // the word order around it.
     undoneOperation: 'Undo: {{description}}',
     redoneOperation: 'Redo: {{description}}',
+    // The body of the "Save conflict" toast when an Undo or Redo is refused
+    // because the record changed after the operation (objectstack#42809).
+    undoConflict: 'This record was changed after that action, so its latest values were kept.',
   },
   validation: {
     required: '{{field}} is required',
@@ -553,6 +558,7 @@ const en = {
       pdfOutside: 'On this device, a PDF opens in a new tab or in the device viewer.',
       truncatedRows: 'Showing the first {{limit}} rows.',
       truncatedLines: 'Showing the first {{limit}} lines.',
+      truncatedSheets: 'Showing the first {{limit}} rows of each sheet. Download the file for the full content.',
       empty: 'This file is empty.',
       generating: 'Generating the preview…',
       passwordProtected: 'This file is password-protected and cannot be previewed. Please download it.',
@@ -1287,6 +1293,9 @@ const en = {
       // published, unread, until a separate change retires it.
       invalidType: 'Invalid {{type}}',
       legacyReferenceBlocked: 'Import blocked: {{fields}} are relation fields that need the server import route to resolve names into record IDs, and this connection doesn’t support it. Importing them as plain text would corrupt the data. Upgrade the backend/client, or unmap these columns and import them separately.',
+      fixedValueNote: '{{field}} is set to “{{value}}” on every row. Your file does not need this column.',
+      fixedValueMismatch: '“{{value}}” is not “{{expected}}”, the record this import adds to, so this row is not imported.',
+      savedMappingNotCarried: 'no {{fields}} column',
       missingRequiredHint: 'Can’t continue — required field(s) not mapped: {{fields}}. Add a matching column to your file, or go back and upload one that includes it.',
       legacyFallbackNotice: 'Imported via a compatibility fallback: this connection doesn’t support the server import route, so values were saved as text without server-side type coercion. Upgrade the backend/client for full import support (type coercion and relation lookups).',
       notAllowed: 'This object is not open for import.',
@@ -1887,6 +1896,9 @@ const en = {
     approvalAdminRescueYours: "Awaiting your approval · approvers not found",
     approvalAdminRescueStep: "In approval · {{step}} · passed to administrators",
     approvalAdminRescue: "In approval · passed to administrators",
+    approvalNoApprover: "No approver yet",
+    approvalNoApproverAsk: "No approver · ask an administrator",
+    approvalNoApproverHandOn: "No approver · reassign it",
     approvalPendingNotEditableTooltip: 'This record has a pending approval request',
     approvalProgress: 'Approvals — {{got}} of {{need}}',
     approvalProgressGroups: 'Sign-off — {{got}} of {{need}} groups',
@@ -3037,6 +3049,11 @@ const en = {
       // page has no control for, `{{type}}` that type.
       envLockBadge: 'Locked by env',
       envLockBadgeTitle: 'Pinned by the platform administrator — it cannot be changed here.',
+      // The same chip on a value the server refuses to change because it is in
+      // use (the default currency, objectstack#41037), and the note under that
+      // row: the page's live-status banner, first on the page, says the rest.
+      inUseLockBadge: 'Locked while in use',
+      inUseLockNote: 'The notice at the top of this page says what uses this value and when it can change again.',
       // The clear under a pinned row that has a value stored beneath the pin
       // (objectstack#30665): it clears the saved value, never "deletes" it, and
       // says the environment value stays in force. `clearSaved` is the button and
@@ -4118,8 +4135,13 @@ const en = {
         invalidOrigin: "This system does not accept sign-in from the address this page was opened at. Open this page at {{url}} and try again.",
         invalidOriginNoUrl: "This system does not accept sign-in from the address this page was opened at. Open it at the address your administrator gave you and try again.",
         accountDisabled: "Your account has been disabled, so you cannot sign in. Ask your administrator to enable it again.",
+        // objectstack#43135 — `503 SERVICE_UNAVAILABLE`: the server could not reach what a sign-in needs.
+        serviceUnavailable: "Sign-in is temporarily unavailable because of a problem on the server. Wait a moment and try again. If it keeps happening, contact your administrator.",
         passwordTooShort: "This password is shorter than this system's minimum length. Choose a longer password, or ask your administrator what the minimum is.",
         passwordTooLong: "This password is longer than this system allows. Choose a shorter password.",
+        // objectstack#43177 — a default (development seed) password, chosen for an account or used to sign in.
+        defaultPasswordChoice: "This is a default password meant for development only, so this system does not accept it. Choose a different password.",
+        defaultPasswordSignIn: "This is a default password meant for development only, so it cannot be used to sign in here. The person who runs this server can set a new password with the command \"os user set-password\".",
       },
     },
     // objectstack#40443 — the password length rule the server serves
@@ -5472,7 +5494,7 @@ const en = {
       parentPurged: "Can't restore: the {{parent}} record it belonged to has been permanently deleted.",
       packageUninstalled: "Can't restore: the package that provided {{object}} has been uninstalled.",
       parentInRecycleBin: "Can't restore yet: the {{parent}} record it belongs to is also in the recycle bin. Restore that record first.",
-      approvalCancelled: "Can't restore: the {{object}} record it would bring back was deleted while its approval was in progress, and that approval was cancelled. Create that {{object}} record again and submit it for approval.",
+      approvalCancelled: "Can't restore: the {{object}} record it would bring back was deleted while its approval was in progress, and the delete ended that approval. Create that {{object}} record again and submit it for approval.",
       notFound: 'This record is no longer in the recycle bin. It may have been purged.',
       permissionDenied: "You don't have permission to restore this record.",
       notAvailable: 'The recycle bin is not available on this deployment.',
@@ -6501,6 +6523,9 @@ const en = {
     waitingOn: 'Waiting on',
     adminRescueNotice: "No approver this step names could be found, so the request went to the organization's administrators. The activity below says why.",
     adminRescueHint: "Give the step its approvers (a holder for a position, for one) so later requests reach them, and hand this one to the right person with Reassign.",
+    noApproverNotice: "No one can approve this request yet.",
+    noApproverAsk: "Ask an administrator of your organization to reassign it to someone who can approve it.",
+    noApproverHandOn: "Hand it to someone who can approve it with Reassign. If no member can, add one to the organization first.",
     approverNameSeparator: ', ',
     approverUnstaffed: '{{seat}} (no current holder)',
     history: 'Activity',

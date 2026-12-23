@@ -26,6 +26,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
+import { LocalizationProvider } from '@object-ui/i18n';
 import type { ConnectorCredentialRef } from '@objectstack/spec/contracts';
 
 import { ConnectorCredentialsPage } from './ConnectorCredentialsPage';
@@ -258,5 +259,29 @@ describe('honesty', () => {
     fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByTestId('credential-row-BILLING_API_TOKEN')).toBeInTheDocument();
     expect(calls.filter((c) => c.method === 'GET')).toHaveLength(2);
+  });
+});
+
+// The browser is in UTC, the zone the suite runs in; the workspace is in Shanghai.
+describe('times in the workspace zone (objectstack#43098)', () => {
+  it('when a credential last changed and was last verified; one that is not a time is shown as it came', async () => {
+    listing = listed([
+      { ...STORED, updatedAt: '2026-12-21T21:04:05.000Z', lastVerifiedAt: '2026-12-31T16:30:00.000Z' },
+      { ...REJECTED, updatedAt: 'some day' },
+    ]);
+    const page = (timezone: string | undefined) => (
+      <LocalizationProvider value={{ locale: 'en-US', timezone }}>
+        <MemoryRouter>
+          <ConnectorCredentialsPage />
+        </MemoryRouter>
+      </LocalizationProvider>
+    );
+    const view = render(page(undefined));
+    await screen.findByTestId('credential-row-CRM_API_KEY');
+    expect(row('CRM_API_KEY')).toHaveTextContent('12/21/2026, 9:04:05 PM by ada@acme.test');
+    view.rerender(page('Asia/Shanghai'));
+    expect(row('CRM_API_KEY')).toHaveTextContent('12/22/2026, 5:04:05 AM by ada@acme.test');
+    expect(row('CRM_API_KEY')).toHaveTextContent('1/1/2027, 12:30:00 AM');
+    expect(row('MCP_TOKEN')).toHaveTextContent('some day');
   });
 });

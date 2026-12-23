@@ -128,5 +128,13 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "最近の配信"
       }
     }
+  },
+  sys_http_delivery: {
+    fields: {
+      webhook_id: {
+        label: "ウェブフック",
+        help: "この配信を送った Webhook。フローからの呼び出しと、コードで宣言された Webhook（専用のレコードを持たない）では空です。"
+      }
+    }
   }
 };

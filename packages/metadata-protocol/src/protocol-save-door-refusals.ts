@@ -332,7 +332,7 @@ export async function defaultRecordPageSaveRefusal(
  * Not caught: the reading is in memory, and a throw from it is a fault to
  * surface, never "nobody holds the name".
  */
-function registryPackageHoldersOf(registry: unknown, name: string, catalogType: 'permission' | 'capability' = 'permission'): readonly string[] {
+export function registryPackageHoldersOf(registry: unknown, name: string, catalogType: 'permission' | 'capability' = 'permission'): readonly string[] {
     const read = (registry as { packageHeldSecurityCatalogNames?: unknown } | null | undefined)
         ?.packageHeldSecurityCatalogNames;
     if (typeof read !== 'function') return [];

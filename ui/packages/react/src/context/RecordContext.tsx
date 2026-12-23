@@ -151,6 +151,19 @@ export interface RecordContextValue<TData = any, TObjectSchema = any> {
   dataSource?: DataSource;
   /** Loaded record data (flat record map). Undefined while loading. */
   data?: TData;
+  /**
+   * Host-injected, optional (objectstack#42428): the values a list already
+   * showed for this record, handed over by the host while `data` is still
+   * loading, so the record's title and the fields that row carries draw at
+   * once instead of after the read. DISPLAY ONLY and PROVISIONAL: a reader
+   * that draws values may read `data ?? provisionalData` and marks what it
+   * draws from it as provisional; a key the row does not carry is not an
+   * empty value, it is still loading. Nothing that acts on the record
+   * (actions, predicates, inline edit, writes) reads it: those keep waiting
+   * for `data`. The host clears it once `data` answers, and it is never
+   * set beside a loaded `data`. Absent, every reader behaves as before.
+   */
+  provisionalData?: Partial<TData> | null;
   /** Resolved object metadata schema (fields, label, etc.). */
   objectSchema?: TObjectSchema;
   /**
@@ -273,6 +286,7 @@ export const RecordContextProvider: React.FC<RecordContextProviderProps> = ({
     value.recordId,
     value.dataSource,
     value.data,
+    value.provisionalData,
     value.objectSchema,
     value.refresh,
     value.reread,

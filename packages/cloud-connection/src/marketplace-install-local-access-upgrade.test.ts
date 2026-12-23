@@ -171,12 +171,12 @@ function makeRawApp() {
     };
 }
 
-function makeC(body: any) {
+function makeC(body: any, acceptLanguage?: string) {
     const json = vi.fn((payload: any, status?: number) => ({ payload, status: status ?? 200 }));
     return {
         req: {
             url: 'http://localhost:3000/api/v1/marketplace/install-local',
-            raw: new Request('http://localhost:3000/x'),
+            raw: new Request('http://localhost:3000/x', acceptLanguage ? { headers: { 'Accept-Language': acceptLanguage } } : {}),
             json: async () => body,
             param: () => undefined,
         },
@@ -391,6 +391,30 @@ describe('[ADR-0126 §6 wall 3] the confirmation is the finding set\'s token, on
         expect(logger.warn.mock.calls.some(([m]: any[]) => String(m).includes(`confirmed by ${INSTALLER}`))).toBe(true);
     });
 
+    it('[#42711] the refusal says its findings in the request\'s Accept-Language; its token is the English one, and installs', async () => {
+        const state = TYPES[0].state();
+        const { install, check } = await mountWithV1(state);
+        const v2 = vendorBody('2.0.0', TYPES[0].upgrade);
+        const details = async (language?: string) => {
+            const res = await install(makeC({ manifest: v2 }, language));
+            expect(res.status).toBe(409);
+            return res.payload.error.details as { findingSet: string; findings: Row[] };
+        };
+        const none = await details();
+        const zh = await details('zh-CN,zh;q=0.9,en;q=0.8');
+        expect(zh.findings).toHaveLength(1);
+        expect(zh.findings[0]).toEqual({ ...none.findings[0], describe: expect.stringMatching(/^权限集「acme_sales_rep」：你已停用它/) });
+        expect(zh.findingSet).toBe(none.findingSet);
+        // The CLI sends no language (`*`), an English console `en`: today's English.
+        expect(none.findings[0].describe).toMatch(/^permission 'acme_sales_rep' is switched off in this system/);
+        expect(await details('*')).toEqual(none);
+        expect(await details('en-US')).toEqual(none);
+        expect(check.mock.calls.map(([request]) => request.locale)).toEqual([undefined, 'zh-CN', undefined, 'en-US']);
+
+        const ok = await install(makeC({ manifest: v2, confirmAccessUpgrade: zh.findingSet }));
+        expect(ok.status).toBe(200);
+    });
+
     it('a bare `true` confirms nothing', async () => {
         const { install, register } = await mountWithV1(renameSet.state());
         const res = await install(makeC({ manifest: vendorBody('2.0.0', renameSet.upgrade), confirmAccessUpgrade: true }));
@@ -575,6 +599,48 @@ describe('[ADR-0168 D2] install-local lists the access adjustments an upgrade me
         // An app the door never installed (loaded from code) has no record.
         expect(record.vendorAddedSets('com.acme.from_code')).toBeUndefined();
         expect(JSON.stringify(frozenPair)).toBe(rowsBefore);
+    });
+
+    /**
+     * The cells an upgrade left as they were, with nothing owed on them before
+     * it (`marketplace-install-local-adjustment-record.ts`): Setup's upgrade
+     * notices leave them out.
+     */
+    it('records the settled cells the upgrade left as they were; a change not dealt with stays out of the record across later upgrades', async () => {
+        const settled = () => new LocalManifestSource(dir).read(VENDOR).entry?.accessUpgradeUnchangedAdjustments;
+        const rows = {
+            // Written under 1.0.0. Version 2 tightens the deal under it; the customer's own set stays as it was.
+            objectExtensions: [{ extend: 'acme_deal', sharingModel: 'public_read_write', basedOn: '1.0.0' }],
+            positionExtensions: [{ extend: V1.position, addSets: [{ name: 'own_set' }], basedOn: '1.0.0' }],
+            // Records no version: never settled.
+            permissionExtensions: [{ extend: V1.set, package: VENDOR, systemPermissions: { add: ['own_capability'] } }],
+        };
+        const { install, plugin } = await mountWithV1({ ledger: [], customerSets: [], pair: rows });
+        const entry = new LocalManifestSource(dir).read(VENDOR).entry!;
+        new LocalManifestSource(dir).write({ ...entry, manifest: withAccess(entry.manifest, 'public_read') });
+        expect(settled()).toBeUndefined();
+
+        const first = await install(makeC({ manifest: v2() }));
+        expect(first.status).toBe(409); // the deal is the one change
+        const ok = await install(makeC({ manifest: v2(), confirmAccessUpgrade: first.payload.error.details.findingSet }));
+        expect(ok.status).toBe(200);
+        const ownSet = { type: 'position_extension', name: V1.position, cell: 'addSets.own_set', basedOn: '1.0.0' };
+        expect(settled()).toEqual([ownSet]);
+
+        // Version 3 changes nothing. The deal is unchanged by it, but version 2's change is still owed a notice.
+        expect((await install(makeC({ manifest: { ...v2(), version: '3.0.0' } }))).status).toBe(200);
+        expect(settled()).toEqual([ownSet]);
+        const record = await recordService(plugin) as unknown as { unchangedAdjustments(id: string): unknown };
+        expect(record.unchangedAdjustments(VENDOR)).toEqual([ownSet]);
+        expect(record.unchangedAdjustments('com.acme.from_code')).toBeUndefined();
+
+        // Kept under 3.0.0, the deal is settled: the next upgrade that leaves it records it.
+        rows.objectExtensions[0].basedOn = '3.0.0';
+        expect((await install(makeC({ manifest: { ...v2(), version: '4.0.0' } }))).status).toBe(200);
+        expect(settled()).toHaveLength(2);
+        expect(settled()).toEqual(expect.arrayContaining([
+            ownSet, { type: 'object_extension', name: 'acme_deal', cell: 'sharingModel', basedOn: '3.0.0' },
+        ]));
     });
 
     it('S32: the next upgrade replaces the line — with its own sets, or with none', async () => {
@@ -766,9 +832,10 @@ describe('[ADR-0168 D2] install-local reads every member\'s pair of a multi-pack
         expect(ok.status).toBe(200);
     });
 
-    it('CONTROL: the member\'s app value unchanged installs with no acknowledgement, the adjustment listed', async () => {
+    it('CONTROL: the member\'s app value unchanged installs with no acknowledgement, the adjustment listed and recorded as the member\'s', async () => {
         const v1 = bundle('1.0.0', memberBody('1.0.0', 'public_read'));
-        const { install, register } = await mountWithV1({ ledger: [], customerSets: [], memberPair }, { installed: v1 });
+        const stamped = { ...memberPair, objectExtensions: [{ ...memberPair.objectExtensions[0], basedOn: '1.0.0' }] };
+        const { install, register } = await mountWithV1({ ledger: [], customerSets: [], memberPair: stamped }, { installed: v1 });
         const res = await install(makeC({ manifest: bundle('2.0.0', memberBody('2.0.0', 'public_read')) }));
         expect(res.status, JSON.stringify(res.payload).slice(0, 800)).toBe(200);
         expect(register).toHaveBeenCalledTimes(1);
@@ -776,6 +843,10 @@ describe('[ADR-0168 D2] install-local reads every member\'s pair of a multi-pack
         expect(listed.map((f) => [...ident(f), (f.acknowledgement as Row | undefined)?.required ?? null])).toEqual([
             ['orphan_tightening_lost', 'position_extension', MEMBER, 'helper_lead', 'removeSets.helper_retired', false],
             ['in_force_wider_than_app', 'object_extension', MEMBER, 'helper_note', 'sharingModel', false],
+        ]);
+        // The tightening left on a retired name is never recorded.
+        expect(new LocalManifestSource(dir).read(VENDOR).entry?.accessUpgradeUnchangedAdjustments).toEqual([
+            { type: 'object_extension', name: 'helper_note', cell: 'sharingModel', basedOn: '1.0.0', package: MEMBER },
         ]);
     });
 

@@ -376,7 +376,7 @@ export function operationMessageTranslationKey(messageKey: string): string {
  *     reason in `message` names business units and permission sets by their
  *     API names and ids; the user's half names none of them.
  *
- * The four `print_*` keys are the print door's own sentences for a print that
+ * The five `print_*` keys are the print door's own sentences for a print that
  * failed on the server (`POST /api/v1/print/records`, `@objectstack/service-print`):
  * the `message` of a 5xx whose producer declared no text for its caller. The
  * door writes them in the request's language (`Accept-Language`) through
@@ -384,7 +384,11 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * the engine or the host said is withheld from the wire and kept in the server
  * fault log, so the sentence can only name the situation.
  *
- *   - `print_engine_unavailable` — `503`: the print engine is not ready.
+ *   - `print_engine_unconfigured` — `503`: no print engine is set up on this
+ *     deployment at all. Not "temporarily": nothing will change until an
+ *     administrator sets one up, so the sentence says to ask one.
+ *   - `print_engine_unavailable` — `503`: an engine is set up and not ready
+ *     (misconfigured, unreachable, or a service it needs is missing).
  *   - `print_timed_out` — `504`: the render ran past the time a print is allowed.
  *   - `print_failed` — any other 5xx, the door's fallback.
  *   - `print_caller_unresolved` — `500`: the door could not resolve who asked.
@@ -565,6 +569,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'This request totals, counts or groups a field you do not have access to. Remove that field and try again, or contact your administrator if you need access.',
     delegation_scope_violation:
       'This change is outside the scope you were delegated to administer. Contact your administrator if it needs to be made.',
+    print_engine_unconfigured:
+      'Records cannot be printed to a file: printing is not set up on this deployment. Ask an administrator to set it up.',
     print_engine_unavailable:
       'Records cannot be printed to a file right now: the print engine is not ready. The server log records why.',
     print_timed_out: 'The record could not be printed to a file in the time a print is allowed.',
@@ -716,6 +722,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     query_field_not_readable: '当前请求按您无权查看的字段筛选、排序或分组，请去掉该条件后重试，或联系管理员。',
     aggregate_field_not_readable: '当前请求对您无权查看的字段进行汇总、计数或分组，请去掉该字段后重试，或联系管理员。',
     delegation_scope_violation: '此更改超出了您被委派管理的范围，如需更改请联系管理员。',
+    print_engine_unconfigured: '无法将记录打印为文件：此部署尚未设置打印，请联系管理员设置。',
     print_engine_unavailable: '暂时无法将记录打印为文件：打印引擎尚未就绪，原因已记录在服务器日志中。',
     print_timed_out: '打印超时：记录未能在允许的时间内打印为文件。',
     print_failed: '服务器出错，记录未能打印为文件。',
@@ -868,6 +875,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'この要求は、閲覧権限のない項目を集計、カウント、またはグループ化しています。その項目を削除して再試行するか、アクセスが必要な場合は管理者にお問い合わせください。',
     delegation_scope_violation:
       'この変更は、管理を委任された範囲を超えています。変更が必要な場合は管理者にお問い合わせください。',
+    print_engine_unconfigured:
+      'このデプロイでは印刷が設定されていないため、レコードをファイルに印刷できません。管理者に設定を依頼してください。',
     print_engine_unavailable:
       '印刷エンジンの準備ができていないため、現在レコードをファイルに印刷できません。原因はサーバーログに記録されています。',
     print_timed_out: '制限時間内にレコードをファイルに印刷できませんでした。',
@@ -1049,6 +1058,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'Esta solicitud totaliza, cuenta o agrupa un campo al que no tiene acceso. Quite ese campo e inténtelo de nuevo, o póngase en contacto con su administrador si necesita acceso.',
     delegation_scope_violation:
       'Este cambio está fuera del ámbito que se le ha delegado para administrar. Póngase en contacto con su administrador si es necesario realizarlo.',
+    print_engine_unconfigured:
+      'No se pueden imprimir registros en un archivo: la impresión no está configurada en esta implementación. Pida a un administrador que la configure.',
     print_engine_unavailable:
       'En este momento no se pueden imprimir registros en un archivo: el motor de impresión no está listo. El motivo figura en el registro del servidor.',
     print_timed_out: 'No se pudo imprimir el registro en un archivo dentro del tiempo permitido.',

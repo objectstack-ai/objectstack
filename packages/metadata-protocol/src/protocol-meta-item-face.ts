@@ -1069,6 +1069,81 @@ export function withServedObjectDecorations(registry: unknown, item: unknown, na
     );
 }
 
+/**
+ * Whether a disable withholds `item` from the by-name read of `request`, and
+ * the package it is withheld with where the name's holders decide it:
+ * `undefined` when the item is served. `request` is the read as its caller
+ * stated it (`packageId` only when the caller named one), and `item` carries
+ * its row's binding (`_packageId`).
+ *
+ * [#42708] The ONE judgment of the three draft doors: the strict draft read
+ * (`?state=draft`, {@link readMetaItemFace}'s own answer), the draft-overlay
+ * preview (`?preview=draft`, handed to `readMetaItem` as `withholdsDraft`) and
+ * the layered read's draft layer (`getMetaItemLayered` with `withDraft`). A
+ * draft the strict read answers `404 NO_DRAFT` for is no pending draft on the
+ * other two: the preview answers the published read, the layer is `null`.
+ *
+ * [#42824] `request.state` is `'draft'` when `item` is a pending draft. An
+ * `object` is refused by its registered name before this is asked
+ * ({@link isObjectOfDisabledPackage}), and one never published has none, so
+ * its draft is judged here by its own binding, as the list read and the draft
+ * list judge it. An active object is never judged here. A `package` is never
+ * hidden.
+ */
+export async function withheldByDisable(
+    host: ServedRowHost,
+    request: { type: string; name: string; packageId?: string; state?: 'active' | 'draft' },
+    item: unknown,
+    face: 'served' | 'execution',
+    activeRows?: PrereadActiveRows,
+): Promise<{ readonly holder: string | undefined } | undefined> {
+    // [#28877] The served read of an `action` also withholds one that launches
+    // into a disabled package, as the served list does.
+    const withheldAction = request.type === 'action' && face === 'served'
+        && isActionWithheldByDisabledPackage(host.engine?.registry, item);
+    // [#32183] A name only disabled packages hold resolves to nothing: the
+    // read judges a name's holders over the served set. Its answer is that
+    // package's withheld item, the shape a disabled holder's read had, so
+    // every door that asks the envelope whether a disable withheld the item
+    // (the layered view's step 1b, `/published`) keeps answering the missing
+    // name and never serves that package's layers.
+    // [#32183, ruling (c)] …and an address naming a disabled package, or a
+    // pair whose every base is disabled, is that package's withheld item,
+    // whichever envelope a layer of the read reached: the disabled body is
+    // never served under another package's envelope.
+    // [#32183, epic ruling R4-B] …and so is any other exact address of a name
+    // only disabled packages hold, unless the read reached a row stored under
+    // that address's own package: a sibling module's address must not serve a
+    // disabled holder's pair row (row 17).
+    // [#32814] …and the read naming no package that reached a row of a
+    // holder's customization pair ({@link isHoldersPairRow}) judges the
+    // name's holders too, as it does when it reached nothing: a pair row of a
+    // name only disabled packages hold is their withheld item, the answer the
+    // same read gives with no row stored.
+    // [#33401] …and so does a package-less row of a key whose every holder is
+    // disabled ({@link packagelessRowWithheld}): that holder's customization,
+    // withheld with it; the environment's own item is served, and so is the
+    // row while an enabled package holds the name through a stored row
+    // (review#2 S5), judged over the active rows read above.
+    const withheldHolder = request.type === 'object' || request.type === 'package'
+        ? undefined
+        : (request.packageId ? disabledExactAddressHolder(host, { type: request.type, name: request.name, packageId: request.packageId }) : undefined)
+            ?? (item == null
+                || (request.packageId
+                    ? !isStoredUnder(item, request.packageId)
+                    : isHoldersPairRow(host.engine, request.type, request.name, item))
+                ? disabledOnlyHolderOf(host.engine?.registry, request.type, request.name)
+                : undefined)
+            ?? (request.packageId || item == null
+                ? undefined
+                : await packagelessRowWithheld(host, request.type, request.name, item,
+                    activeRows !== undefined && activeRows.type === request.type && activeRows.name === request.name
+                        ? activeRows.rows : undefined));
+    if (withheldHolder !== undefined) return { holder: withheldHolder };
+    if (request.type === 'package' || (request.type === 'object' && request.state !== 'draft')) return undefined;
+    return withheldAction || isItemOfDisabledPackage(host.engine?.registry, item) ? { holder: undefined } : undefined;
+}
+
 /** The body of `ObjectStackProtocolImplementation#readMetaItemFace`; the method's docblock there is its contract. */
 export async function readMetaItemFace(
     this: Pick<MetaItemFaceHost, 'readMetaItem'> & ServedRowHost,
@@ -1137,51 +1212,12 @@ export async function readMetaItemFace(
                 ? undefined
                 : await declaredMemberOverrideAddressOf(judgeHost, request.type, request.name, member)
                     ?? await rowHeldBaseAddressOf(judgeHost, request.type, request.name, member));
-    const answer = await this.readMetaItem(servedAddress === undefined ? request : { ...request, packageId: servedAddress }, { face, ...(activeRows !== undefined ? { activeRows } : {}), ...(environmentRow ? { environmentRow: true } : {}) });
-    // [#28877] The served read of an `action` also withholds one that launches
-    // into a disabled package, as the served list does.
-    const withheldAction = request.type === 'action' && face === 'served'
-        && isActionWithheldByDisabledPackage(this.engine?.registry, answer?.item);
-    // [#32183] A name only disabled packages hold resolves to nothing: the
-    // read judges a name's holders over the served set. Its answer is that
-    // package's withheld item, the shape a disabled holder's read had, so
-    // every door that asks the envelope whether a disable withheld the item
-    // (the layered view's step 1b, `/published`) keeps answering the missing
-    // name and never serves that package's layers.
-    // [#32183, ruling (c)] …and an address naming a disabled package, or a
-    // pair whose every base is disabled, is that package's withheld item,
-    // whichever envelope a layer of the read reached: the disabled body is
-    // never served under another package's envelope.
-    // [#32183, epic ruling R4-B] …and so is any other exact address of a name
-    // only disabled packages hold, unless the read reached a row stored under
-    // that address's own package: a sibling module's address must not serve a
-    // disabled holder's pair row (row 17).
-    // [#32814] …and the read naming no package that reached a row of a
-    // holder's customization pair ({@link isHoldersPairRow}) judges the
-    // name's holders too, as it does when it reached nothing: a pair row of a
-    // name only disabled packages hold is their withheld item, the answer the
-    // same read gives with no row stored.
-    // [#33401] …and so does a package-less row of a key whose every holder is
-    // disabled ({@link packagelessRowWithheld}): that holder's customization,
-    // withheld with it; the environment's own item is served, and so is the
-    // row while an enabled package holds the name through a stored row
-    // (review#2 S5), judged over the active rows read above.
-    const withheldHolder = request.type === 'object' || request.type === 'package'
-        ? undefined
-        : (request.packageId ? disabledExactAddressHolder(this, { type: request.type, name: request.name, packageId: request.packageId }) : undefined)
-            ?? (answer?.item == null
-                || (request.packageId
-                    ? !isStoredUnder(answer.item, request.packageId)
-                    : isHoldersPairRow(this.engine, request.type, request.name, answer.item))
-                ? disabledOnlyHolderOf(this.engine?.registry, request.type, request.name)
-                : undefined)
-            ?? (request.packageId || answer?.item == null
-                ? undefined
-                : await packagelessRowWithheld(this, request.type, request.name, answer.item,
-                    activeRows !== undefined && activeRows.type === request.type && activeRows.name === request.name
-                        ? activeRows.rows : undefined));
-    if (withheldHolder === undefined && (request.type === 'object' || request.type === 'package'
-        || (!withheldAction && !isItemOfDisabledPackage(this.engine?.registry, answer?.item)))) {
+    // [#42708] The preview's draft is judged as this face judges the strict
+    // draft read's, for the request as its caller stated it.
+    const withholdsDraft = async (draft: unknown) => await withheldByDisable(this, { ...request, state: 'draft' }, draft, face, activeRows) !== undefined;
+    const answer = await this.readMetaItem(servedAddress === undefined ? request : { ...request, packageId: servedAddress }, { face, ...(activeRows !== undefined ? { activeRows } : {}), ...(environmentRow ? { environmentRow: true } : {}), ...(request.previewDrafts ? { withholdsDraft } : {}) });
+    const withheld = await withheldByDisable(this, request, answer?.item, face, activeRows);
+    if (withheld === undefined) {
         // [#34901] The served object read names the fields a disabled
         // package withholds, and [ADR-0146 D10] what the paired `.custom`
         // tab list says beside `relatedLists`
@@ -1195,8 +1231,8 @@ export async function readMetaItemFace(
     }
     if (request.state === 'draft') throw noPendingDraftError(request.type, request.name);
     const { item: _withheld, registration: _servedOnly, ...envelope } = answer as typeof answer & { registration?: unknown };
-    const withheld = { ...envelope, item: undefined };
+    const withheldAnswer = { ...envelope, item: undefined };
     // Not every arm of the read's envelope declares `packageId`; each may carry it.
-    if (withheldHolder !== undefined) (withheld as { packageId?: string }).packageId = withheldHolder;
-    return withheld;
+    if (withheld.holder !== undefined) (withheldAnswer as { packageId?: string }).packageId = withheld.holder;
+    return withheldAnswer;
 }

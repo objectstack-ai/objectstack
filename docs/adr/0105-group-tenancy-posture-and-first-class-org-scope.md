@@ -1,6 +1,6 @@
 # ADR-0105: Group Tenancy Posture — Organization Scope as a First-Class Authorization Dimension
 
-**Status**: Accepted (2026-07-27; proposed 2026-07-25) — Phase 0/1 implemented (#3559). Amended 2026-07-27: **D12 correction** — `group` posture activation is entitled, not open (#3570; see the D12 Amendment). Phase 2 **D8** and **D9** implemented 2026-07-28 — D8: #3645 (host seam) → #3663 (placement engine) → #3674 (`/security/my-delegable-scope`) → #3695 (issuer-grant resolution) → #3722 (`delegated_admin` + invitation role cap, #3697) → #3767 (`sys_member` governed), console objectui#2868/#2891, e2e cloud#886; the membership-role channel D8's placement replaces is closed by [ADR-0108](./0108-membership-grade-is-not-a-capability-channel.md). D9: #3824 + #3873 (see the D9 amendment below). **D12 amended 2026-09-06** by [ADR-0132](./0132-multi-organization-runtime-is-open-core.md) — the multi-org runtime moves to open core; the entitlement stays commercial. D10 **withdrawn** 2026-09-04 by maintainer ruling (「不考虑集团级模板行，作废相关需求」「不考虑 分层主数据」; recorded in [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D12 — see the note under D10); D13 not started
+**Status**: Accepted (2026-07-27; proposed 2026-07-25) — Phase 0/1 implemented (#3559). Amended 2026-07-27: **D12 correction** — `group` posture activation is entitled, not open (#3570; see the D12 Amendment). Phase 2 **D8** and **D9** implemented 2026-07-28 — D8: #3645 (host seam) → #3663 (placement engine) → #3674 (`/security/my-delegable-scope`) → #3695 (issuer-grant resolution) → #3722 (`delegated_admin` + invitation role cap, #3697) → #3767 (`sys_member` governed), console objectui#2868/#2891, e2e cloud#886; the membership-role channel D8's placement replaces is closed by [ADR-0108](./0108-membership-grade-is-not-a-capability-channel.md). D9: #3824 + #3873 (see the D9 amendment below). **D12 amended 2026-09-06** by [ADR-0132](./0132-multi-organization-runtime-is-open-core.md) — the multi-org runtime moves to open core; the entitlement stays commercial. D10 **withdrawn** 2026-09-04 by maintainer ruling (「不考虑集团级模板行，作废相关需求」「不考虑 分层主数据」; recorded in [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D12 — see the note under D10); D13 not started. **D7 amended 2026-12-22** — a field that a package shipped as code adds to `sys_user` or `sys_organization` is not an entry of the whitelist module (ruling record [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532) on #42783; see the D7 Amendment)
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0049](./0049-no-unenforced-security-properties.md) (enforce-or-remove), [ADR-0057](./0057-erp-authorization-core-business-units-and-scope-depth.md) (business units + scope depth), [ADR-0066](./0066-unified-authorization-model.md) (unified authz, superuser bypass), [ADR-0086](./0086-authz-metadata-config-boundary-and-cross-package-composition.md), [ADR-0090](./0090-permission-model-v2-concept-convergence.md) (permission set / position / business unit), [ADR-0091](./0091-grant-lifecycle-and-recertification.md) (validity windows), [ADR-0092](./0092-sys-user-profile-field-delegation.md) (identity write guard + field whitelist), [ADR-0093](./0093-tenancy-mode-and-membership-lifecycle.md) (tenancy service), [ADR-0095](./0095-authz-kernel-tenant-layer-and-posture-ladder.md) (tenant Layer 0, posture ladder), [ADR-0103](./0103-managedby-write-policy-and-engine-write-guard.md); cloud ADR-0016 (open/paid boundary: 强制免费、治理收费), cloud ADR-0081 (`@objectstack/organizations`)
 **Tracking**: #3541 (P0 findings F1/F2 became #3539/#3540, closed by #3559); cloud-side tracking cloud #874
@@ -45,6 +45,12 @@ ADR adopts that end state:
   data, enforce-or-remove cleanup of dead spec surface, the open/commercial
   split, and a BU-subtree → organization promotion path so deployments can
   move along the spectrum without a rebuild.
+  ⚠️ **Amended 2026-12-22** — "managed-table extension fields via the ADR-0092
+  whitelist" holds for the fields this ADR adds. A field that a package shipped
+  as code adds to `sys_user` or `sys_organization` is not a whitelist entry
+  (ruling record
+  [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532));
+  read the D7 Amendment.
 
 **Rejected**: org-per-plant hard walls as the default group topology; config-only
 soft isolation on the current engine; a cross-org BU mega-tree; permission
@@ -127,6 +133,10 @@ orgs + `organization_id` columns + authored RLS, without
   2026-09-03 by maintainer ruling on #14787; see the ADR-0092 D1 Amendment).
   Group-mode org/member metadata needs whitelist entries and a collision guard,
   not a new mechanism.
+  ⚠️ **2026-12-22** — the whitelist is no longer the only mechanism on
+  `sys_user` and `sys_organization` (ruling record
+  [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532));
+  read the D7 Amendment.
 
 ### Industry convergence (why this shape, and not another)
 
@@ -230,6 +240,12 @@ membership autonomy and isolation. Above the cut → organizations (+ grouping
 metadata). Below the cut → each org's BU tree. `single` posture = no cut.
 
 **D7 — Managed-table extension fields ride ADR-0092's whitelist.**
+*(Amended 2026-12-22, #42786, ruling record
+[`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532):
+this heading and the collision lint below hold for the fields this ADR and the
+platform add. A field that a package shipped as code adds to `sys_user` or
+`sys_organization` rides no whitelist entry, and the lint does not read it —
+see the Amendment below.)*
 Protocol fields (better-auth's own: `email`, `slug`, `sys_member.role`, …)
 remain guarded exactly as ADR-0092 D2 prescribes. Group-mode extension fields
 — org grouping metadata (D6), per-membership attributes (employee number,
@@ -240,6 +256,35 @@ whitelist module, editable through the generic path under normal FLS /
 better-auth-managed objects must not collide with the better-auth schema
 surface of the pinned version, so a library upgrade cannot silently change a
 field's owner.
+
+> **Amendment (2026-12-22, #42786)** — carrying ruling record
+> [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532)
+> on #42783. It declares; nothing below is built yet (#42788 builds the refusal,
+> #42790 opens the guard).
+>
+> - **A developer's field is not an entry of the whitelist module.** On
+>   `sys_user` and `sys_organization`, a field that a package shipped as code
+>   adds through `objectExtensions` passes the identity write guard with no entry
+>   in
+>   `packages/plugins/plugin-auth/src/managed-extension-fields.ts#MANAGED_EXTENSION_EDITABLE_FIELDS`.
+>   Any such package may add one; maintainer, verbatim:
+>   「开发人员定制就不应该限制软件包」. Standard permissions decide who writes it: read
+>   the D2 Amendment of
+>   [ADR-0092](./0092-sys-user-profile-field-delegation.md), which also says what
+>   a person can change on their own user row by default.
+> - **The collision lint does not read it.** The lint reads the names in
+>   `packages/plugins/plugin-auth/src/managed-extension-fields.ts#MANAGED_EXTENSION_FIELDS`
+>   only. For a developer's field, the guard against a name that the auth library
+>   or the platform owns is the refusal of a redeclared owner field, built in
+>   #42788. That is card #42786's reading: it is not a sentence of the ruling, and
+>   it is not measured.
+> - **What stays.** The fields this ADR adds stay whitelist entries, and the
+>   registered sets do not change. Read at `origin/main` `7f47c106`:
+>   `sys_user → {name, image, locale}`,
+>   `sys_organization → {parent_organization_id, sort_order, timezone}`,
+>   `sys_api_key → {revoked}`. `sys_member` is not opened: it stays the home of
+>   a per-organization fact, because a person has one `sys_user` row whatever
+>   organizations they belong to.
 
 ### Product
 
