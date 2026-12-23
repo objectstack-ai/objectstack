@@ -404,6 +404,7 @@
         "$TURBO_ROOT$/examples/app-showcase/src/security/permission-sets.ts",
         "$TURBO_ROOT$/examples/app-showcase/src/ui/apps/index.ts",
         "$TURBO_ROOT$/sdui.manifest.json",
+        "$TURBO_ROOT$/ui/packages/cli/src/utils/known-schema-types.ts",
         "$TURBO_ROOT$/scripts/js-comment-mask.mjs",
         "$TURBO_ROOT$/scripts/js-comment-mask.d.mts",
         "$TURBO_ROOT$/packages/runtime/src/sandbox/quickjs-runner.ts",

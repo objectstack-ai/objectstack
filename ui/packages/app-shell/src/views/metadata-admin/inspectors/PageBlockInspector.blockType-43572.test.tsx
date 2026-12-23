@@ -8,7 +8,11 @@
 
 import '@testing-library/jest-dom/vitest';
 // The near-miss check reaches this through a dynamic import: its first load is paid at collection.
+import '@objectstack/formula';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
