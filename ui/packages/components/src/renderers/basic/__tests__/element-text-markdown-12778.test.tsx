@@ -23,6 +23,8 @@ import { I18nProvider } from '@object-ui/i18n';
 // Module scope, not a hook: the cold transform is billed to the import phase,
 // which has no test/hook timeout (AGENTS.md, objectui#3010).
 import '../../../renderers';
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@object-ui/react-runtime';
 
 function renderText(content: unknown, language?: string) {
   const node = <SchemaRenderer schema={{ type: 'element:text', properties: { content } } as never} />;

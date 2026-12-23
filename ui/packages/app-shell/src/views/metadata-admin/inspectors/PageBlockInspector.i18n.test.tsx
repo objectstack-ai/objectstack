@@ -48,6 +48,10 @@ vi.mock('../useMetadata', () => ({
 }));
 
 import { PageBlockInspector } from './PageBlockInspector';
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 // The inspector's `engine.inspector.*` rows live in `@object-ui/i18n`'s `studio`
 // namespace, whose `zh` catalogue is fetched on demand (objectstack#25922).
 // Resident before any case, so the zh rows below read synchronously.
