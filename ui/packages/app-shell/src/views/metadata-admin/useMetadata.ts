@@ -138,15 +138,17 @@ const READ_DOORS = [
   'diagnostics', 'references', 'diff', 'history', 'audit',
 ] as const;
 
-/** How the reads of one client have ended so far. */
+/** Whether a read of one client was answered yet. */
 interface ReadsSoFar {
   answered: boolean;
-  /** A read ended in a 503: past its wait, the system was still starting. */
-  notStarted: boolean;
 }
 
-/** Note in `soFar` how each read of `client` ends; the caller's answer or error is untouched. */
-function noteReads(client: MetadataClient, soFar: ReadsSoFar): MetadataClient {
+/**
+ * Note in `soFar` that a read of `client` was answered, and call `onNotStarted`
+ * when one ends in a 503: past its wait, the system was still starting. The
+ * caller's answer or error is untouched.
+ */
+function noteReads(client: MetadataClient, soFar: ReadsSoFar, onNotStarted: () => void): MetadataClient {
   const doors = client as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
   for (const door of READ_DOORS) {
     const read = doors[door].bind(client);
@@ -154,7 +156,7 @@ function noteReads(client: MetadataClient, soFar: ReadsSoFar): MetadataClient {
       const answer = read(...args);
       answer.then(
         () => { soFar.answered = true; },
-        (err) => { if ((err as { status?: unknown } | null)?.status === 503) soFar.notStarted = true; },
+        (err) => { if ((err as { status?: unknown } | null)?.status === 503) onNotStarted(); },
       );
       return answer;
     };
@@ -217,8 +219,10 @@ export function useMetadataClient(environmentId?: string): MetadataClient {
   adapterRef.current = adapter;
 
   const [replaced, setReplaced] = useState(0);
+  // The client whose read met a system that never started; `null` for almost every page.
+  const [notStarted, setNotStarted] = useState<ReadsSoFar | null>(null);
   const { client, soFar } = useMemo(() => {
-    const soFar: ReadsSoFar = { answered: false, notStarted: false };
+    const soFar: ReadsSoFar = { answered: false };
     const client =
       // objectstack#43258 — and a live delete of this client is announced to
       // the surfaces that show the item (see `liveDeletePulse.ts`).
@@ -231,17 +235,16 @@ export function useMetadataClient(environmentId?: string): MetadataClient {
           }
         }),
       );
-    return { client: noteReads(client, soFar), soFar };
+    return { client: noteReads(client, soFar, () => setNotStarted(soFar)), soFar };
     // `replaced` is no input: a new number asks for a new client.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [environmentId, previewDrafts, onSaveAdvisory, replaced]);
-  useEffect(
-    () =>
-      subscribeMetadataRefresh(() => {
-        if (soFar.notStarted && !soFar.answered) setReplaced((n) => n + 1);
-      }),
-    [soFar],
-  );
+  useEffect(() => {
+    if (notStarted !== soFar) return;
+    return subscribeMetadataRefresh(() => {
+      if (!soFar.answered) setReplaced((n) => n + 1);
+    });
+  }, [notStarted, soFar]);
   return client;
 }
 
