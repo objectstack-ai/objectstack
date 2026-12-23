@@ -11,9 +11,9 @@ alike. Their bullets were deduplicated on their full text, which leaves
 two touch only the private showcase example). Each entry is placed by
 `classifyReleaseBullet` in `scripts/release-github-releases.mjs`, the function
 that groups the GitHub Release body, so the five sections below use its five
-headings, in its order, and its counts: **264** need you to act, **41** are
-converted for you, **307** add capabilities, **7** declare a semantic change,
-and **760** are other fixes. The first four are listed in full, each line the
+headings, in its order, and its counts: **264** need you to act, **41** carry
+an `os migrate meta` entry, **307** add capabilities, **7** declare a semantic
+change, and **760** are other fixes. The first four are listed in full, each line the
 changeset's own summary with its commit and pull request; the CHANGELOG entry
 under that commit carries the before, the after and the fix. The 760 other
 fixes are counted by area and left to the CHANGELOGs. The areas are a reading
@@ -42,8 +42,8 @@ has not been walked.
   the pair (`63acf35`, #28689).
 - ⚠️ **A minor that breaks.** 305 of the 1,379 entries are declared breaking:
   117 graded `minor` because they narrow the metadata protocol, and 188 graded
-  `patch` under the level rule. 264 of them need you to act; 41 are converted
-  by `os migrate meta`. Read
+  `patch` under the level rule. 264 of them need you to act; 41 carry an
+  `os migrate meta` entry. Read
   [the version number](#the-version-number-is-not-the-signal).
 - **Ownership queues and assignment rules.** A record can wait in a queue
   until a member claims it, and assignment rules route new records
@@ -533,49 +533,53 @@ to meet.
 ### 自动迁移 — converted for you by `os migrate meta` [#migrated-for-you]
 
 41 breaking entries carry an ADR-0087 registration on the protocol-18 step,
-49 registry ids between them, and `os migrate meta` does each one: it converts
-what has one meaning and lists the rest for you. A live author of a narrowing
-is refused at parse, with the prescription. `os migrate meta --from 17` lists
-the edits for your sources (`--write` applies the ones it can trace to one
-literal), and `os migrate meta --stored` lists and rewrites a deployment's
-stored rows. The CHANGELOG entry says, for each, what is converted and what is
-left to you.
+50 registry ids between them. Eleven of the ids are conversions, marked † in
+the table; `os migrate meta` lists every other one for you to edit by hand. A
+live author of a narrowing is refused at parse, with the prescription.
+`os migrate meta --from 17` lists the edits for your sources, and
+`os migrate meta --stored` lists and rewrites a deployment's stored rows. The
+CHANGELOG entry says, for each, what is converted and what is left to you.
+
+**On an app already on 18, do not add `--write` to `--from 17`**: it would also
+change how some flows branch
+([why](/docs/releases/v18/18-1#migrate-meta-on-18)). Make by hand the edits
+whose ids are in the table.
 
 | Change | ADR-0087 id |
 | :--- | :--- |
 | Ownership queues: records wait in a queue until a member claims them, and assignment rules route new records (ADR-0142) (`a9f654e`, #26337) | `object-queue-field-reserved` |
-| `bundled` is the one plugin packaging strategy — `manifest-deps` is retired, and `os plugin build` refuses a native addon (for #27123) (`fe9e856`, #27679) | `manifest-packaging-manifest-deps-removed`, `manifest-packaging-manifest-deps-retired` |
+| `bundled` is the one plugin packaging strategy — `manifest-deps` is retired, and `os plugin build` refuses a native addon (for #27123) (`fe9e856`, #27679) | `manifest-packaging-manifest-deps-removed` †, `manifest-packaging-manifest-deps-retired` |
 | An action's `description`, each param's `helpText` and each `outcomeMessages` entry are `template` slots; the doors refuse `${…}` there (`7e3822c`, #28463) | `action-dialog-outcome-copy-template-holes` |
 | A template `currency` hole with no argument formats in the organization's default currency, and with none the render refuses it; nothing formats in US dollars by default any more (for #26939) (`79ed6f7`, #27249) | `template-currency-no-argument-tenant-default` |
-| A `fixed` currency config needs its code — `currencyConfig.defaultCurrency` loses its `'CNY'` default, and a `dynamic` config parses with no code (`0cd578f`, #27218) | `currency-config-fixed-default-currency-required`, `currency-config-dynamic-default-currency-removed` |
+| A `fixed` currency config needs its code — `currencyConfig.defaultCurrency` loses its `'CNY'` default, and a `dynamic` config parses with no code (`0cd578f`, #27218) | `currency-config-fixed-default-currency-required`, `currency-config-dynamic-default-currency-removed` † |
 | The formula gate refuses bare date subtraction, which reads null or `{}` at runtime (`51058ef`, #29058) | `formula-date-subtraction-refused` |
 | `dashboard-filter-binding-unknown` refuses a widget `filterBindings` key that names no filter the dashboard declares, naming the widget, the key and the declared filters (`0368504`, #27527) | `ui-dashboard-filter-binding-unknown-refused` |
 | A field group's `relatedList` names body tables only — a group naming a side card or a hidden list is refused, and Studio offers body tables only (`aad9ad5`, #27592) | `field-group-related-list-side-card-refused` |
 | `objectstack validate` judges a `connector_action` node's `connectorConfig.input` as a value slot (`3cc45cc`, #28150) | `connector-action-input-value-slot-judged` |
 | An object that declares `titleFormat` is refused at save and by `os validate`, with the `nameField` prescription (for #29007) (`3557366`, #29499) | `object-title-format-refused` |
-| Retire the list view's `options` bag; stored bags fold onto the top-level blocks, and the renderers read the blocks alone (for #25923) (`8eeb3b3`, #27206) | `list-view-options-bag-folded`, `ui-list-view-options-bag-folded` |
+| Retire the list view's `options` bag; stored bags fold onto the top-level blocks, and the renderers read the blocks alone (for #25923) (`8eeb3b3`, #27206) | `list-view-options-bag-folded` †, `ui-list-view-options-bag-folded` |
 | A write naming no package onto an installed package's view, dashboard, report, translation or email template is refused where `os migrate packageless-overlays` can move its row as a declared override, naming the base's `.custom` pair and the command (`bc02a77`, #28850) | `packageless-overlay-write-closed` |
 | A `user` field's declared `deleteBehavior` takes effect when the user is deleted (for #29253) (`fe5ed7c`, #29368) | `user-field-delete-behavior-enforced` |
 | Retire the unserved Virtual ObjectQL request protocol from `data/data-engine.zod.ts` (`9ac5ae5`, #27324) | `data-engine-rpc-protocol-retired` |
-| The record page's `slots.tabs` is retired — a slotted page fills six slots, and a page that needs its own tab strip is `kind: 'full'` (`6dbff8e`, #27219) | `page-slots-tabs-removed`, `page-slots-tabs-retired` |
+| The record page's `slots.tabs` is retired — a slotted page fills six slots, and a page that needs its own tab strip is `kind: 'full'` (`6dbff8e`, #27219) | `page-slots-tabs-removed` †, `page-slots-tabs-retired` |
 | `POST /analytics/query` and `POST /analytics/sql` refuse an empty cube name with 400 VALIDATION_FAILED, not 500, and the engine's in-process guard throws the same typed refusal (for #27505) (`e0aed00`, #27691) | `analytics-query-empty-cube-name-refused` |
 | `QuerySchema.fields` (and so every nested `expand` entry) and the flow `get_record` node's `fields` refuse an empty projection, as every other published projection declaration and the in-process engine do (for #27166) (`385aa12`, #27244) | `query-and-get-record-empty-projection-refused` |
 | `registerFlow` refuses a malformed envelope and a `{…}` token in a `connector_action` node's `connectorConfig.input` (`3cc45cc`, #28150) | `connector-action-input-value-slot-judged` |
 | `oauth2` and `app-credential` join declarative connector-instance auth, and the runtime `oauth2` variant is retired (ADR-0143 S0, #28137) (`3238750`, #28213) | `connector-auth-config-oauth2-retired` |
 | A datasource named `drivers` is refused at every door that parses a datasource, not only at the admin create door (`c9aaee9`, #29423) | `datasource-name-route-shadowed-refused` |
-| A form view no longer declares `drawerSide` / `drawerWidth`; no form view opens in a drawer, so neither key was ever read there (`b5e7ba5`, #29287) | `form-view-drawer-keys-removed`, `ui-form-view-drawer-keys-retired` |
+| A form view no longer declares `drawerSide` / `drawerWidth`; no form view opens in a drawer, so neither key was ever read there (`b5e7ba5`, #29287) | `form-view-drawer-keys-removed` †, `ui-form-view-drawer-keys-retired` |
 | Shipped in 18.2.0 and listed one release late: A navigation group that says nothing opens — GroupNavItem expanded defaults to true (for #26427) (`21a13f1`, #26427) | `ui-nav-group-expanded-default-open` |
-| A record opens one way per object — `navigation.mode` keeps `drawer` (now the default), `page`, `new_window` and `none`; `modal`, `split` and `popover` are retired, and a list page's `recordAction` drops `modal` (`17b5152`, #26804) | `navigation-mode-overlay-values-removed`, `ui-record-open-overlay-modes-retired` |
+| A record opens one way per object — `navigation.mode` keeps `drawer` (now the default), `page`, `new_window` and `none`; `modal`, `split` and `popover` are retired, and a list page's `recordAction` drops `modal` (`17b5152`, #26804) | `navigation-mode-overlay-values-removed` †, `ui-record-open-overlay-modes-retired` |
 | An object that declares one action name twice is refused at every door that parses it, and Studio never writes the pair (`cdd9f0a`, #26874) | `object-duplicate-action-name-refused` |
-| The action blocks spell the destructive variant `danger`, the word `ActionSchema.variant` uses (`fbe344b`, #26966) | `page-action-block-variant-destructive-to-danger`, `ui-page-action-block-variant-destructive-refused` |
-| A form view's `buttons` block holds `submit` and `cancel` only; `buttons.reset` is retired, because no form ever drew a reset button (`2655ebd`, #27269) | `form-view-buttons-reset-removed`, `ui-form-view-buttons-reset-retired` |
-| A form view's `type` is its layout only — `simple` (the default), `tabbed` or `wizard`; `split`, `drawer` and `modal` are retired, and the split-only `sections[].pane`, `splitSize` and `splitResizable` keys go with them (`14e9685`, #27229) | `form-view-presentation-types-removed`, `ui-form-view-type-layout-only` |
+| The action blocks spell the destructive variant `danger`, the word `ActionSchema.variant` uses (`fbe344b`, #26966) | `page-action-block-variant-destructive-to-danger` †, `ui-page-action-block-variant-destructive-refused` |
+| A form view's `buttons` block holds `submit` and `cancel` only; `buttons.reset` is retired, because no form ever drew a reset button (`2655ebd`, #27269) | `form-view-buttons-reset-removed` †, `ui-form-view-buttons-reset-retired` |
+| A form view's `type` is its layout only — `simple` (the default), `tabbed` or `wizard`; `split`, `drawer` and `modal` are retired, and the split-only `sections[].pane`, `splitSize` and `splitResizable` keys go with them (`14e9685`, #27229) | `form-view-presentation-types-removed` †, `ui-form-view-type-layout-only` |
 | `CurrencyValueSchema` and its `CurrencyValue` type are removed from `@objectstack/spec/data` (ADR-0104 D1) (`b8f4acc`, #27233) | `currency-value-schema-retired` |
 | The flow-node expression ledger roots a path in a node's sibling block, and declares a `connector_action` node's `connectorConfig.input` a value slot (`3cc45cc`, #28150) | `connector-action-input-value-slot-judged` |
 | An app opens on the first `landing` entry whose `visible` holds for the reader (`044d201`, #28496) | `app-landing-url-item-refused` |
-| A locale tag written in another case is corrected to its BCP-47 case — a translation saved as `zh-cn` reaches `zh-CN` sessions — and a translation bundle with two keys that fold to one tag is refused (`86d0a8c`, #29833) | `translation-locale-case-canonicalized` |
+| A locale tag written in another case is corrected to its BCP-47 case — a translation saved as `zh-cn` reaches `zh-CN` sessions — and a translation bundle with two keys that fold to one tag is refused (`86d0a8c`, #29833) | `translation-locale-tag-case-folded` †, `translation-locale-case-canonicalized` |
 | A dashboard that declares two global filters under one name is refused at every door that parses it (`38a278b`, #29162) | `ui-dashboard-global-filter-duplicate-name-refused` |
-| A view no longer declares itself personal — `scope: 'personal'` and `sharing.type` are retired, because nothing ever restricted a view to one user (`85ea12f`, #29447) | `view-personal-declarations-removed`, `ui-view-personal-declarations-retired` |
+| A view no longer declares itself personal — `scope: 'personal'` and `sharing.type` are retired, because nothing ever restricted a view to one user (`85ea12f`, #29447) | `view-personal-declarations-removed` †, `ui-view-personal-declarations-retired` |
 | A dashboard global filter keyed `dateRange` beside a declared `dateRange` is refused at every door that parses it (`c268b72`, #29370) | `ui-dashboard-global-filter-reserved-date-range-refused` |
 | An object extension's `fieldPatches` is keyed by the field map's own key grammar, so a key no field name can be is refused where it is written (`0e75081`, #29513) | `object-extension-field-patch-key-grammar-refused` |
 | An object extension's `fields` is keyed by the field map's own key grammar, so a field no object could declare is refused where it is written (`eeb3117`, #29774) | `object-extension-field-key-grammar-refused` |
@@ -1065,8 +1069,12 @@ refusal.
 ```bash
 os validate
 os build
-os migrate meta --from 17     # the protocol-18 step, with this release's entries
+os migrate meta --from 17     # lists the protocol-18 step; no --write on an 18 app
 ```
+
+`--from 17` lists the whole protocol-18 step, this release's entries among
+them. **On an app already on 18, do not add `--write`**: it would also change
+how some flows branch ([why](/docs/releases/v18/18-1#migrate-meta-on-18)).
 
 Fix each refusal with its line in [需手动处理](#action-required) or
 [自动迁移](#migrated-for-you). The ones an app is most likely to meet:
