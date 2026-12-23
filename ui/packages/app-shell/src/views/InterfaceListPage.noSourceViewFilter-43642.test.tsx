@@ -59,6 +59,10 @@ vi.mock('@object-ui/react', async (importOriginal) => {
   };
 });
 
+// The page reaches this by a dynamic `import()`: pay its load at collection,
+// not inside the first case's timeout (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+
 import { InterfaceListPage } from './InterfaceListPage';
 
 const OBJECT_NAME = 'deal';
