@@ -26,6 +26,7 @@ import {
 import { Plus, Search, Loader2, Mail } from 'lucide-react';
 import { useAuth } from '@object-ui/auth';
 import type { AuthInvitation, AuthOrganization } from '@object-ui/auth';
+import { formatDate } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CreateWorkspaceDialog } from './CreateWorkspaceDialog.js';
@@ -336,7 +337,8 @@ export function OrganizationsPage() {
                       <>
                         {' · '}
                         {t('organization.invitations.expiresAt', { defaultValue: 'Expires' })}{' '}
-                        {new Date(inv.expiresAt).toLocaleDateString(displayLocale)}
+                        {/* No workspace is chosen yet, so this is the browser's day, as on the accept page. */}
+                        {formatDate(inv.expiresAt, undefined, { locale: displayLocale, alwaysShowYear: true })}
                       </>
                     )}
                   </div>

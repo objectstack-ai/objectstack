@@ -22,7 +22,7 @@ import { ServerReadScope, usePermissions } from '@object-ui/permissions';
 import { useDisplayLocale, useLocalization, pickLocalized } from '@object-ui/i18n';
 import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
 import type { AnsweredLoadFailure } from '@object-ui/react';
-import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, recordDelete, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, resolveRecordIdParamSeed, userActionPredicates, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
+import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, recordDelete, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, resolveRecordIdParamSeed, userActionPredicates, servedPackageId, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
 import { toast } from 'sonner';
 import { useRecordPresence, PresenceAvatars } from '@object-ui/collaboration';
 import { Database, ArrowLeft, ChevronLeft, ChevronRight, Lock, AlertTriangle, RotateCw, Printer, FileText, CheckCircle2, Inbox, X } from 'lucide-react';
@@ -84,6 +84,7 @@ import { resolveActionParams } from '@object-ui/fields';
 import { createConsoleServerActionHandler } from '../utils/consoleServerAction.js';
 import { withNewTabUrlFastPath } from '../utils/newTabUrlFastPath.js';
 import { withElementApiRereadOnSuccess } from '../utils/elementApiRereadAfterAction.js';
+import { modalActionPackageId } from '../utils/modalActionPackage.js';
 import { modalTargetRefusalMessage } from '../utils/modalTargetDiagnostics.js';
 import { actionContextOrg } from '../utils/actionContextOrg.js';
 import { editFormLockedByState } from '../utils/editFormLockedByState.js';
@@ -2308,7 +2309,11 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
    */
   const modalActionHandler = useCallback(async (action: ActionDef) => {
     const schema = (action as any).modal ?? action.target ?? (action as any).params?.schema;
-    const descriptor = schema != null ? await resolveModalTarget(schema) : null;
+    // The package whose page the target names (objectstack#43601).
+    const packageId = modalActionPackageId(action, { objects, objectName, hostPackageId: servedPackageId(assignedPage) });
+    const descriptor = schema == null
+      ? null
+      : await (packageId ? resolveModalTarget(schema, packageId) : resolveModalTarget(schema));
     if (descriptor) return modalHandler(descriptor);
     return {
       success: false,
@@ -2318,7 +2323,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         serverHandlerHint: true,
       }),
     };
-  }, [resolveModalTarget, modalHandler]);
+  }, [resolveModalTarget, modalHandler, objects, objectName, assignedPage]);
 
   // ─── Approvals ─────────────────────────────────────────────────────
   // Since ADR-0019 an approval is a flow node: the flow opens the request,

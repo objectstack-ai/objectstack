@@ -854,6 +854,12 @@ export interface StandardError {
   category: ErrorCategory;
   httpStatus: number;
   retryable: boolean;
+  /**
+   * Seconds to wait before sending the request again. With `httpStatus` 503 and
+   * `retryable: true`, the environment is still starting and the request was not
+   * executed, so a write may be sent again too.
+   */
+  retryAfterSeconds?: number;
   details?: Record<string, any>;
 }
 
@@ -9307,13 +9313,18 @@ export class ObjectStackClient {
 
         // Attach error details for programmatic access
         error.code = errorCode;
-        // `category` / `retryable` are declared INSIDE `error` (ApiErrorSchema);
-        // the flat envelope never carries them and nothing ever emitted them at
-        // the body top level, so the old top-level read returned `undefined`
-        // against every conformant server (ADR-0112 D9b, #4006).
+        // `category` is declared INSIDE `error` (ApiErrorSchema); no server
+        // emits it at the body's top level (ADR-0112 D9b).
         error.category = errorBody?.error?.category;
         error.httpStatus = res.status;
-        error.retryable = errorBody?.error?.retryable;
+        // The retry fields sit at the flat envelope's top level or inside the
+        // wrapped one's `error`, the same two spots as `code` above. On a 503
+        // with both, the environment is still starting and the request was not
+        // executed, so it may be sent again after that many seconds.
+        const retryable = errorBody?.retryable ?? errorBody?.error?.retryable;
+        const retryAfterSeconds = errorBody?.retryAfterSeconds ?? errorBody?.error?.retryAfterSeconds;
+        error.retryable = typeof retryable === 'boolean' ? retryable : undefined;
+        if (typeof retryAfterSeconds === 'number') error.retryAfterSeconds = retryAfterSeconds;
         // Prefer the wrapped envelope's own `details` over the whole body. The
         // flat envelope has no top-level `details`, so it keeps falling through
         // to `errorBody` exactly as before — only the wrapped shape changes,

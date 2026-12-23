@@ -34,6 +34,7 @@ import {
   withheldAutofillNow,
   withheldStillStands,
 } from '../lookupAutofill.js';
+import { fillsAfterPick, sameValue } from '../pickOverwriteRule.js';
 import { FileCell } from '../FileField.js';
 import { toDateInputValue, toDateTimeInputValue, fromDateTimeInputValue, isImpossibleStoredDay } from '../nativeDateValue.js';
 import { useFieldTranslation } from '../useFieldTranslation.js';
@@ -713,6 +714,24 @@ function touched(row: Row): Row {
   return rest;
 }
 
+/**
+ * What a line remembers about its cells beyond their values, for the pick's
+ * overwrite rule (objectstack#43252): `keptDefaults`, the cells a person set to
+ * the very value the line started on, and `picks`, by lookup column, the id the
+ * last pick on THIS line stored and what this line's picks filled into its cells
+ * (`fillsAfterPick`). The line holds it, not the grid: the same record picked on
+ * another line says nothing about who wrote this one's price. A symbol key, as
+ * {@link UNTOUCHED_NEW_ROW} is: it travels with the line through a reorder and
+ * reaches no write payload, and a line read from the server has none.
+ */
+const CELL_NOTES: unique symbol = Symbol('@object-ui/fields.cellNotes');
+interface CellNotes {
+  readonly keptDefaults?: readonly string[];
+  readonly picks?: Readonly<Record<string, { readonly id: unknown; readonly filled: Row }>>;
+}
+const cellNotesOf = (row: Row): CellNotes => (row as { [CELL_NOTES]?: CellNotes })[CELL_NOTES] ?? {};
+const withCellNotes = (patch: Row, notes: CellNotes): Row => Object.assign(patch, { [CELL_NOTES]: notes });
+
 /** A line the server already stores carries its id (`id`, `_id` or `recordId`). */
 function rowHasId(row: Row): boolean {
   return [row.id, row._id, row.recordId].some((v) => v != null && v !== '');
@@ -972,8 +991,16 @@ function GridFieldBody({
   );
 
   const applyCell = useCallback(
-    (rowIdx: number, columnName: string, value: any) => applyPatch(rowIdx, { [columnName]: value }),
-    [applyPatch],
+    (rowIdx: number, columnName: string, value: any) => {
+      const row = rows[rowIdx] ?? {};
+      const patch: Row = { [columnName]: value };
+      if (!rowHasId(row) && newRowValues && columnName in newRowValues && sameValue(value, newRowValues[columnName])) {
+        const notes = cellNotesOf(row);
+        withCellNotes(patch, { ...notes, keptDefaults: [...new Set([...(notes.keptDefaults ?? []), columnName])] });
+      }
+      applyPatch(rowIdx, patch);
+    },
+    [applyPatch, rows, newRowValues],
   );
 
   /**
@@ -987,14 +1014,15 @@ function GridFieldBody({
    * named `value` or `label` can stand for the other (objectstack#42897,
    * objectstack#43251). An authored option is no record: it copies nothing.
    *
-   * The column's declared `lookupAutofill` pairs fill their targets too, under
-   * the spec's overwrite rule. "An earlier pick filled it" is read from the
-   * records picked in this grid, keyed by column and id: the record the cell
-   * held before this pick, if this grid picked it, is the one whose `source`
-   * values count as pick-filled. Keyed by the row's own lookup value rather
-   * than its index, so adding, removing or reordering rows cannot misattribute it.
+   * The column's declared `lookupAutofill` pairs fill their targets too. Both
+   * copies follow one overwrite rule (`pickMayFill`, objectstack#43252): a pick
+   * fills an empty cell, or one an earlier pick filled. "An earlier pick filled
+   * it" is read from the line itself (`CELL_NOTES`): what the picks on this line
+   * filled in, while the lookup still holds the last pick or was emptied since.
+   *
+   * On a line that is not saved yet, the same-named copy also fills a cell
+   * still holding the default the line started on: nobody wrote it.
    */
-  const pickedLookupRecords = useRef(new Map<string, Row>());
   // The values the last pick on each line did not copy, because the picked
   // amount is in another currency than the cell (objectstack#36249): said
   // under the line while that pick still stands and the cell still holds
@@ -1004,15 +1032,17 @@ function GridFieldBody({
     (rowIdx: number, col: GridColumn, option: any, picked?: LookupPick) => {
       const row = rows[rowIdx] ?? blankRow();
       const record: Row = picked?.record ?? {};
-      const pickKey = (id: unknown) => `${col.name}\u0000${String(id)}`;
       const heldId = row[col.name];
-      const previous = heldId == null || heldId === '' ? null : pickedLookupRecords.current.get(pickKey(heldId)) ?? null;
+      const notes = cellNotesOf(row);
+      const lastPick = notes.picks?.[col.name];
+      const filled = lastPick && (heldId == null || heldId === '' || sameValue(heldId, lastPick.id)) ? lastPick.filled : {};
+      const startedOn = !newRowValues || rowHasId(row) ? null
+        : Object.fromEntries(Object.entries(newRowValues).filter(([name]) => !notes.keptDefaults?.includes(name)));
       const currency = gridAutofillCurrency(columns, picked?.sourceFields, record, columnCurrencies, tenantCurrency, columnFields, row);
-      const { patch: fills, withheld, copied = [] } = planLookupAutofill(columns, col, record, { pairs: lookupAutofill?.[col.name], row, previous }, currency);
+      const { patch: fills, withheld, copied = [] } = planLookupAutofill(columns, col, record, { pairs: lookupAutofill?.[col.name], row, filled, startedOn }, currency);
       const patch: Row = { ...fills, [col.name]: option?.value };
-      if (patch[col.name] != null) {
-        pickedLookupRecords.current.set(pickKey(patch[col.name]), record);
-      }
+      const { [col.name]: _reference, ...written } = fills;
+      withCellNotes(patch, { ...notes, picks: { ...notes.picks, [col.name]: { id: patch[col.name], filled: fillsAfterPick(filled, row, written) } } });
       setWithheldFills((prev) => {
         const said = withheld.length + copied.length > 0;
         if (!said && !prev.has(rowIdx)) return prev;
@@ -1023,7 +1053,7 @@ function GridFieldBody({
       });
       applyPatch(rowIdx, patch);
     },
-    [columns, rows, blankRow, lookupAutofill, applyPatch, columnCurrencies, tenantCurrency, columnFields],
+    [columns, rows, blankRow, newRowValues, lookupAutofill, applyPatch, columnCurrencies, tenantCurrency, columnFields],
   );
 
   /** Set a cell to an already-typed value (lookup ids, etc.) without coercion. */
