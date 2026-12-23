@@ -519,11 +519,11 @@ result: { id: '123', status: 'active', ... }
 // afterDelete
 result: { success: true, id: '123' }
 
-// afterFind
-result: {
-  records: [{ id: '1', ... }, { id: '2', ... }],
-  total: 150,
-}
+// afterFind on `find`
+result: [{ id: '1', ... }, { id: '2', ... }]
+
+// afterFind on `findOne`: `null` on no match
+result: { id: '1', ... }
 ```
 
 ---
@@ -616,8 +616,8 @@ const cascadeAccountUpdate = defineHook({
 
 A `body` cannot do this: it writes back only `ctx.input`, and its `ctx.result` is a snapshot.
 
-> Static masking is declarative **field-level metadata** (secret/masked fields);
-> an `afterFind` hook is only for masking that depends on runtime logic.
+> Static masking is declarative **field-level metadata** (secret/masked fields), and a value
+> nobody may read belongs there; an `afterFind` hook is only for masking that depends on runtime logic.
 
 <!-- os:check -->
 ```ts
@@ -630,20 +630,13 @@ const maskSensitiveData = defineHook({
   handler: async (ctx) => {
     // Exempt the engine's own elevated reads (`isSystem`) — internal writes
     // and self-reads must see the real values.
-    const isElevated = ctx.session?.isSystem === true;
-
-    if (!isElevated) {
-      const maskField = (record: Record<string, unknown>) => {
-        if (typeof record.ssn === 'string') record.ssn = '***-**-' + record.ssn.slice(-4);
-        if (typeof record.credit_card === 'string') record.credit_card = '**** **** **** ' + record.credit_card.slice(-4);
-      };
-
-      if (Array.isArray(ctx.result?.records)) {
-        ctx.result.records.forEach(maskField);
-      } else if (ctx.result) {
-        maskField(ctx.result);
-      }
-    }
+    if (ctx.session?.isSystem === true) return;
+    const maskField = (record: Record<string, unknown>) => {
+      if (typeof record.ssn === 'string') record.ssn = '***-**-' + record.ssn.slice(-4);
+      if (typeof record.credit_card === 'string') record.credit_card = '**** **** **** ' + record.credit_card.slice(-4);
+    };
+    if (Array.isArray(ctx.result)) ctx.result.forEach(maskField);
+    else if (ctx.result) maskField(ctx.result);
   },
 });
 ```
