@@ -9,7 +9,7 @@
   // Off on purpose: the record table is the only thing this service keeps.
   "observability": { "enabled": false },
   "d1_databases": [
-    // database_id is written by the deploy (README.md, step 2). It is an identifier, not a secret.
+    // cloudflare.mjs fills in database_id, and `main` above, in a copy beside the bundle. The id is no secret.
     { "binding": "DB", "database_name": "fleet-write-records", "database_id": "SET_BY_THE_DEPLOY" }
   ]
 }
