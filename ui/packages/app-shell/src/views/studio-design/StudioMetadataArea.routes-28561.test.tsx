@@ -109,6 +109,9 @@ import { StudioEntryPermissionsProvider } from './studioEntryPermissions';
 // The source under test reaches dynamic imports of `@objectstack/lint`; their first
 // load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 
 const WRITABLE = 'com.example.crm';
 const READ_ONLY = 'com.vendor.hr';
@@ -276,6 +279,8 @@ describe('the area mounts the metadata pages (objectstack#28561)', () => {
   it('a datasource URL opens Setup\'s Datasources page', async () => {
     mount(`/studio/${WRITABLE}/metadata/datasource?package=${WRITABLE}`);
     expect(await screen.findByTestId('setup-datasources')).toBeInTheDocument();
+    // objectstack#43582 — on the area's package, which the New datasource form starts on.
+    expect(where()).toBe(`/apps/setup/metadata/datasource?package=${WRITABLE}`);
   });
 });
 

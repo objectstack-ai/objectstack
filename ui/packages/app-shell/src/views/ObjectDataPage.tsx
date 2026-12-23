@@ -50,7 +50,7 @@ import {
   ObjectIconTile,
   RecordTopBarButton,
 } from '@object-ui/components';
-import { Database, Lock, MessageCircle, MoreHorizontal, Plus, RotateCcw, Save, X } from 'lucide-react';
+import { Database, Lock, MoreHorizontal, Plus, RotateCcw, Save, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatMetadataError } from '@object-ui/data-objectstack';
 import { useObjectTranslation, useObjectLabel } from '@object-ui/i18n';
@@ -86,6 +86,7 @@ import {
   defaultGalleryFromObject,
 } from './InterfaceListPage.js';
 import { RecordDetailView } from './RecordDetailView.js';
+import { AssistantIcon } from '../layout/assistantIcon.js';
 import { useChatDockControl } from '../layout/chatDockControl.js';
 import { OpenInSidePanelButton } from './objectViewOpenAsPage.js';
 import { listOriginOf, listShownRowsOf, type ListShownRows } from './objectViewRecordNavigation.js';
@@ -1268,7 +1269,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
               onClick={openDrawerRecordWithAssistant}
               data-testid="record-pane-open-assistant"
             >
-              <MessageCircle className="h-3.5 w-3.5" />
+              <AssistantIcon className="h-3.5 w-3.5" />
             </RecordTopBarButton>
           ) : undefined}
           title={servedObjectLabel(objectDef, language, objectLabel)}

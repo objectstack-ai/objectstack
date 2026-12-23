@@ -86,3 +86,12 @@ export const ENVIRONMENT_AREA_TYPES: readonly string[] = [...SETUP_CATALOG_TYPES
  * datasource tile and its datasource URLs open this page.
  */
 export const SETUP_DATASOURCES_PATH = '/apps/setup/metadata/datasource';
+
+/**
+ * Setup's Datasources page opened from `packageId`'s area: the address carries
+ * the package, which the New datasource form starts on (objectstack#43582).
+ * `null` is the cross-package leg, which names none.
+ */
+export function setupDatasourcesPath(packageId: string | null): string {
+  return packageId === null ? SETUP_DATASOURCES_PATH : `${SETUP_DATASOURCES_PATH}?package=${encodeURIComponent(packageId)}`;
+}
