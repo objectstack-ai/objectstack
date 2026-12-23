@@ -1,6 +1,6 @@
 # ADR-0019: Collapse Approval into Flow — one engine, approval as a durable-pause node
 
-**Status**: Accepted (2026-05-31) — fully implemented (A1–A5) · **Amended** (2026-12-11, #40399 — the approval node restores the pre-submission values when a request is rejected or recalled; in force from the maintainer's merge of the PR that carries it, declared and not yet built: see the amendment at the end of this record)
+**Status**: Accepted (2026-05-31) — fully implemented (A1–A5) · **Amended** (2026-12-11, #40399 — the approval node restores the pre-submission values when a request is rejected or recalled; in force from the maintainer's merge of the PR that carries it, and built since, by PRs #41023, #41079 and #41111: see the 2026-12-11 amendment below)
 **Shares its number with**: [`0019-app-as-consumer-unit`](./0019-app-as-consumer-unit.md) (App as the Consumer-Facing Unit) — an unrelated decision under the same number. Numbers are never reassigned (AGENTS.md Prime Directive 13); cite this record unambiguously as `ADR-0019-approval-as-flow-node`.
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0018](./0018-unified-node-action-registry.md) (open action registry — approval becomes a consumer), [ADR-0009](./0009-execution-pinned-metadata.md) (execution pinning — reconcile to one mechanism), [ADR-0012](./0012-notification-platform.md) (outbox / `notify`), [ADR-0010](./0010-nl-to-flow-authoring.md) + [ADR-0011](./0011-actions-as-ai-tools.md) (AI authoring — the design center)
@@ -945,8 +945,10 @@ review, whose `marketplace.finalize` refused an administrator's override approva
   `undefined` / `null` admits; any other answer refuses. A check that throws fails closed: its
   throw reaches the caller as thrown and the door records nothing.
 - **What the routes leave behind.** The holds above are the door's. Two routes write to the
-  request's own trail or token before or after it. The action link spends its single-use token
-  before it asks the door, so a refused link is used up. The SLA sweep writes its `escalate` row
+  request's own trail or token before or after it. The action link consumes its single-use token
+  before it asks the door. When the decision fails (a refusal, or a check that throws) and the
+  request still waits on the link's slot, the link gives the token back and can be used again; a
+  recorded decision keeps it spent (#42847). The SLA sweep writes its `escalate` row
   before it asks; when the check refuses its auto-decision, the sweep writes a `comment` row that
   says the automatic decision was not applied and carries the refusal's sentence (when the check
   throws, the thrown error's own message instead), then takes the `notify` action: the pending
@@ -969,7 +971,8 @@ ADR-0044 revise window) the submitter alone, because neither the override nor th
 `returned` (#12775). A system call that names the submitter as its actor does reach it: the door's
 gate admits it as the submitter. The check receives `submitterId` as stored, `actorId` as the user
 the context vouches for (`null` for a bare system context), `viaOverride: false` (on a recall,
-`false` exactly when the caller acts under the submitter's address) and the context with `isSystem`.
+`false` exactly when the actor the caller acts as is the stored `submitter_id`) and the context with
+`isSystem`.
 A rule that compares `actorId` with `submitterId` refuses a bare system call and admits one whose
 context vouches for the submitter; a rule about system callers reads `context.isSystem`. A refused
 recall writes nothing, so no value the 2026-12-11 amendment puts back on a recall is written either.

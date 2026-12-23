@@ -41,13 +41,12 @@ export default defineAgent({
   `requires` lists `triggers` (and `automation` for a `condition`).
 - **A chain of runs is capped at five.** What a run writes, directly or
   through a hook, flow or approval step, does not start that agent again. It
-  may start others; a save a bound stops is handed to the host as a refusal.
-  A decision naming a person (signed-in session or action link) ends the
-  chain; one by API key keeps it. Each agent an edit triggers starts its own
-  chain: two agents triggered by updates of one object make up to ten runs.
-  No bound here stops a chain that spreads across records (the rate on one
-  record and any budget are the host's ☁️). Give each agent a `condition` the
-  other's answer leaves false.
+  may start others; a save a bound stops is handed to the host as a refusal. A
+  decision naming a person (signed-in session or action link) ends the chain;
+  one by API key keeps it. Each agent an edit triggers starts its own chain:
+  two on one object make up to ten runs. No bound here stops a chain that
+  spreads across records (the rate on one record and any budget are the host's
+  ☁️). Give each agent a `condition` the other's answer leaves false.
 - **A background run needs an account and the switch** ☁️. Where the host
   serves `GET` / `PUT /api/v1/ai/agents/:agentName/background`, an
   organization administrator binds an AI service account (kind `agent`, never
@@ -58,8 +57,8 @@ export default defineAgent({
   `agent_disabled`, `agent_inactive`, `no_trigger` (none published),
   `no_account`, `account_suspended`, `account_retired`, `no_seat`, `paused`;
   `free_plan` and `no_seat` are the host's.
-- **Records saved earlier** ☁️: on that tab an administrator picks up to 500
-  and the published agent runs once on each. This needs no `trigger`.
+- **Records saved earlier** ☁️: on that tab an administrator picks up to 500;
+  the published agent runs once on each, `trigger` or not.
 - **The Runs tab** ☁️ shows each run's `trigger`: `test_panel`,
   `record_create`, `record_update` or `batch`. A run a check stopped is
   `skipped`, called no model and carries a `skipReason`; for a bound that is
@@ -79,9 +78,10 @@ export default defineAgent({
 - **`access` and `permissions` are removed** (19.1.0). No key names who may
   run an agent or a user to run as: it acts as the person who runs it, under
   their permission sets; a background run acts as the bound AI service
-  account. The parse refuses each; `os migrate meta --from 18 --write` deletes
-  both. A package whose `engines.protocol` floor is below 19.1.0 still
-  installs, with both deleted from its top-level `agents`.
+  account, never as whoever saved or picked the record. The parse refuses
+  each; `os migrate meta --from 19.0 --write` deletes both. A package whose
+  `engines.protocol` floor is below 19.1.0 still installs, both deleted from
+  top-level `agents`.
 - **Never overridden** by a package or environment: edit an agent in the
   package that wrote it, or add one under a new name.
 - **Not offered in chat**: `app.defaultAgent` takes `ask` or `build` only. No
