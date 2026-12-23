@@ -30,9 +30,10 @@
  */
 
 import type { FlowTriggerKind } from '@objectstack/spec/automation';
-import { SIBLING_GATES, type DeclaredConfigKey } from './json-schema-to-fields.js';
+import { SCREEN_FIELD_TYPES, SCREEN_FIELD_TYPE_SYNONYMS } from '@objectstack/spec/browser-safe';
+import { SIBLING_GATES, enumOptions, type DeclaredConfigKey } from './json-schema-to-fields.js';
 import type { RegistryAndDataValueSource, RegistryValueSource } from '../../../utils/approverValueSources.js';
-import { flowFieldZh, isZhLocale } from '../i18n.js';
+import { flowFieldZh, isZhLocale, type FlowColumnZh } from '../i18n.js';
 import { isUnsetFieldValue } from '../storedValue.js';
 
 export type FlowConfigFieldKind =
@@ -216,6 +217,13 @@ export interface FlowConfigColumn {
   /** What the column means, shown under it — a schema description lands here, never in `placeholder`. */
   help?: string;
   options?: Array<{ value: string; label: string }>;
+  /**
+   * For `kind: 'select'` — values the contract still accepts and {@link options}
+   * leaves out (the schema's `xEnumDeprecated`). It tells the two kinds of stored
+   * value the options do not hold apart: one listed here is deprecated, any other
+   * is a value the contract refuses.
+   */
+  deprecated?: string[];
   /** For `kind: 'reference'` — the picker data source (may be polymorphic). */
   ref?: FlowReferenceSpec;
   /**
@@ -959,7 +967,14 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
       columns: [
         { key: 'name', label: 'Name', kind: 'text', placeholder: 'discount' },
         { key: 'label', label: 'Label', kind: 'text', placeholder: 'Discount %' },
-        { key: 'type', label: 'Type', kind: 'text', placeholder: 'number' },
+        {
+          key: 'type',
+          label: 'Type',
+          kind: 'select',
+          help: 'What the user fills in. Leave it empty for a one-line text input.',
+          options: enumOptions([...SCREEN_FIELD_TYPES], [...SCREEN_FIELD_TYPE_SYNONYMS]),
+          deprecated: [...SCREEN_FIELD_TYPE_SYNONYMS],
+        },
         { key: 'required', label: 'Required', kind: 'boolean' },
         // A sibling-field shape (the flows guide's example): the predicate binds
         // this screen's own fields, never a run variable (objectui#10743).
@@ -1548,7 +1563,7 @@ function withUnmappedDeclaredKeys(
 /** Overlay a column's zh label / help / option labels (English is the fallback). */
 function localizeColumn(
   col: FlowConfigColumn,
-  cz: { label?: string; help?: string; placeholder?: string; opts?: Record<string, string> } | undefined,
+  cz: FlowColumnZh | undefined,
 ): FlowConfigColumn {
   if (!cz) return col;
   const out: FlowConfigColumn = { ...col };
@@ -1560,6 +1575,9 @@ function localizeColumn(
   if (col.placeholder && cz.placeholder) out.placeholder = cz.placeholder;
   if (col.options && cz.opts) {
     out.options = col.options.map((o) => ({ ...o, label: cz.opts![o.value] ?? o.label }));
+  }
+  if (col.columns && cz.cols) {
+    out.columns = col.columns.map((c) => localizeColumn(c, cz.cols![c.key]));
   }
   return out;
 }

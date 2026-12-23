@@ -495,14 +495,19 @@ export function FlowObjectListField({
         // enum member, e.g. the `role` approver type per
         // ADR-0090 D3) must still render, or editing a legacy row
         // would silently blank it. Surface it as selectable but
-        // flag it — it is not offered to fresh rows.
+        // flag it — it is not offered to fresh rows. A column that knows
+        // its deprecated values tells them from a value the contract
+        // never held (typed in the source view, say), which the save refuses.
+        const flag = col.deprecated && !col.deprecated.includes(current)
+          ? 'engine.form.notFound'
+          : 'engine.form.deprecated';
         const shown =
           current && !opts.some((o) => o.value === current)
             ? [
                 ...opts,
                 {
                   value: current,
-                  label: flagUnknownValue(current, t('engine.form.deprecated', locale), locale),
+                  label: flagUnknownValue(current, t(flag, locale), locale),
                 },
               ]
             : opts;
