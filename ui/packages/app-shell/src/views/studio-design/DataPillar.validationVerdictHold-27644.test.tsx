@@ -25,7 +25,7 @@ import { MemoryRouter } from 'react-router-dom';
 // first load is paid at import, not inside a test's clock.
 import '@objectstack/formula/eval-permissions';
 import '@objectstack/formula/formula-return';
-import '@objectstack/lint';
+import { validateValidationRuleOptionLabels } from '@objectstack/lint';
 import '@objectstack/metadata-core';
 import '@object-ui/plugin-detail';
 
@@ -506,5 +506,122 @@ describe('a refused Save with no draft left shows its reason at the rule and hol
     fireEvent.change(await rawGuard(), { target: { value: REFUSED } });
     await pressStudioSave();
     expect(server.sent).toHaveLength(2);
+  });
+});
+
+/**
+ * objectstack#44267 — a pending draft's read spells some rules by NAME
+ * (`validations.NAME.condition`, the finding on a compared option label), and
+ * the condition editor asks by position. The findings here are the publish
+ * rule's own (`@objectstack/lint`), served at the path it writes.
+ */
+describe('a pending draft whose refusal spells the rule by its name (objectstack#44267)', () => {
+  const LABEL = "record.status == 'Open'";
+  const VALUE = "record.status == 'open'";
+  const body = (rules: Array<Record<string, unknown>>) => ({
+    ...objectWith(ACCEPTED),
+    fields: [
+      { name: 'status', label: 'Status', type: 'select', options: [{ label: 'Open', value: 'open' }, { label: 'Closed', value: 'closed' }] },
+      { name: 'amount', label: 'Amount', type: 'number' },
+    ],
+    validations: rules,
+  });
+  const beside = { ...rule('record.amount != null'), name: 'beside', label: 'Beside' };
+  const script = (condition: unknown) => ({ ...rule(''), condition });
+  const conditional = (when: string, then: string) => ({
+    type: 'conditional', name: 'amount_cap', label: 'Amount cap', message: 'Too much', severity: 'error', active: true, when,
+    then: { type: 'script', name: 'inner', message: 'No', severity: 'error', condition: then },
+  });
+  const found = (draft: Record<string, unknown>) =>
+    validateValidationRuleOptionLabels({ objects: [draft] }).map((f) => ({
+      path: f.path.replace(/^objects\.showcase_task\./, ''), message: f.message, code: f.rule,
+    }));
+
+  let verdict: (draft: Record<string, unknown>) => Array<{ path: string; message: string; code: string }>;
+  let served: ((...args: never[]) => unknown) | undefined;
+  beforeEach(() => {
+    verdict = found;
+    served = vi.mocked(mockClient.getDraft as () => unknown).getMockImplementation();
+    vi.mocked(mockClient.getDraft as () => Promise<unknown>).mockImplementation(async () =>
+      server.draft && {
+        type: 'object', name: 'showcase_task',
+        item: { ...server.draft, _draft: true, _diagnostics: { valid: false, errors: verdict(server.draft) } },
+      });
+  });
+  afterEach(() => {
+    vi.mocked(mockClient.getDraft as () => unknown).mockImplementation(served as () => unknown);
+  });
+
+  /** The draft opened on the Validations tab, at the refused rule; the refusal's one finding. */
+  async function open(refused: Record<string, unknown>, path: string) {
+    const draft = body([beside, refused]);
+    const [finding, ...more] = found(draft);
+    expect(more).toEqual([]);
+    expect(finding!.path).toBe(path);
+    mount(draft);
+    await openRule();
+    return finding!;
+  }
+
+  it('shows at that rule\'s condition once, and at no other rule', async () => {
+    const { message } = await open(script(LABEL), 'validations.amount_cap.condition');
+    expect(await screen.findByTestId('cel-server-error')).toHaveTextContent(message);
+    expect(screen.getAllByText(message)).toHaveLength(1);
+
+    fireEvent.click(screen.getByText('Beside'));
+    await waitFor(() => expect(screen.queryByTestId('cel-server-error')).toBeNull());
+  });
+
+  it('a condition stored as its envelope reads as its source', async () => {
+    const { message } = await open(script({ dialect: 'cel', source: LABEL }), 'validations.amount_cap.condition');
+    expect(await screen.findByTestId('cel-server-error')).toHaveTextContent(message);
+  });
+
+  it('the index spelling shows the same', async () => {
+    verdict = (draft) => found(draft).map((f) => ({ ...f, path: 'validations.1.condition' }));
+    const { message } = await open(script(LABEL), 'validations.amount_cap.condition');
+    expect(await screen.findByTestId('cel-server-error')).toHaveTextContent(message);
+  });
+
+  it('a name two rules bear places nothing', async () => {
+    const draft = body([script(LABEL), { ...script(LABEL), label: 'Its twin' }]);
+    mount(draft);
+    await openRule();
+    await pause(100);
+    expect(screen.queryByTestId('cel-server-error')).toBeNull();
+  });
+
+  it('editing the condition ends it, the refused text put back shows it again and holds the Save', async () => {
+    await open(script(LABEL), 'validations.amount_cap.condition');
+    await screen.findByTestId('cel-server-error');
+    const box = await rawGuard();
+    fireEvent.change(box, { target: { value: VALUE } });
+    await waitFor(() => expect(screen.queryByTestId('cel-server-error')).toBeNull());
+    fireEvent.change(box, { target: { value: LABEL } });
+    expect(await screen.findByTestId('cel-server-error')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('studio-held-message')).toHaveTextContent('Amount cap'), AUTOSAVE);
+    await pressStudioSave();
+    expect(server.sent).toHaveLength(0);
+  });
+
+  it('switching the rule off, which the server lets through, releases the Save', async () => {
+    await open(script(LABEL), 'validations.amount_cap.condition');
+    await screen.findByTestId('cel-server-error');
+    fireEvent.click(screen.getByLabelText(t('engine.studio.rules.enabled', 'en')));
+    await waitFor(() => expect(screen.queryByTestId('cel-server-error')).toBeNull());
+    await pressStudioSave();
+    await waitFor(() => expect(server.sent).toHaveLength(1), AUTOSAVE);
+  });
+
+  it('a conditional rule\'s "when" shows at its condition', async () => {
+    const { message } = await open(conditional(LABEL, 'record.amount != null'), 'validations.amount_cap.when');
+    expect(await screen.findByTestId('cel-server-error')).toHaveTextContent(message);
+    expect(screen.queryByTestId('rule-server-error')).toBeNull();
+  });
+
+  it('a condition in its branch shows at the branch', async () => {
+    const { message } = await open(conditional('record.amount != null', LABEL), 'validations.amount_cap.then.inner.condition');
+    expect(await screen.findByTestId('rule-server-error')).toHaveTextContent(message);
+    expect(screen.queryByTestId('cel-server-error')).toBeNull();
   });
 });
