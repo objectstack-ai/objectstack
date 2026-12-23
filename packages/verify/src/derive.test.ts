@@ -7,7 +7,7 @@ import { Field, FieldType, STANDARD_UNITS, UNIT_DIMENSIONS, isMultiValueField, s
 // and the type-layer ratchet reads this file (`TEST_DEBT`, via the package's
 // tsconfig with the test exclusion lifted). The bare specifier here was
 // costing 1 × TS2835 plus one TS7006 per callback parameter in the file.
-import { deriveCrudCases, fixtureBody, laterBy, uniqueFields, vary } from './derive.js';
+import { deriveCrudCases, fillRelationalRefs, fixtureBody, laterBy, uniqueFields, vary } from './derive.js';
 
 // Verify writes only to its ephemeral store: an object on an external
 // datasource is blocked whatever its write gate says, and the reason names the
@@ -561,5 +561,104 @@ describe('deriveCrudCases: a text field that holds a unit code takes a standard 
     expect(fixtureBody(caseOf(fields).body!, { fields }, 1, 'u')).toEqual({ uom: 'KGM', qty: 7 });
     const optional = { ...fields, qty: quantity('uom', 'mass') };
     expect(fixtureBody(caseOf(optional).body!, { fields: optional }, 1, 'u')).toEqual({});
+  });
+});
+
+// The proof that the engine admits what is derived here is
+// `verify.required-user-field-44232.test.ts`.
+describe('deriveCrudCases: a reference to a user, and a field required only in one state (#44232)', () => {
+  const OPEN = "record.status == 'open'";
+  const status = { type: 'select', required: true, options: [{ label: 'Open', value: 'open' }, { label: 'Closed', value: 'closed' }] };
+  const title = { type: 'text' };
+  const derive = (objects: Record<string, Record<string, unknown>>) =>
+    deriveCrudCases({ objects: Object.entries(objects).map(([name, fields]) => ({ name, fields })) });
+  const caseOf = (fields: Record<string, unknown>) => derive({ rq_row: fields })[0]!;
+  const toUser = (field: string, multiple = false) => ({ field, target: 'sys_user', required: true, multiple });
+
+  it.each([
+    ['a user', { type: 'user', required: true }, false],
+    ['several users', { type: 'user', required: true, multiple: true }, true],
+    ['a lookup to sys_user', { type: 'lookup', required: true, reference: 'sys_user' }, false],
+  ])('%s, required, is a reference the caller fills, and blocks nothing', (_what, field, multiple) => {
+    const c = caseOf({ title, holder: field });
+    expect(c.blocked).toBeUndefined();
+    expect(c.relationalRefs).toEqual([toUser('holder', multiple)]);
+    expect(fillRelationalRefs(c, new Map([['sys_user', 'u1']])).body).toEqual({ title: 'verify-sample', holder: multiple ? ['u1'] : 'u1' });
+    expect(fillRelationalRefs(c, new Map()).missing).toContain('sys_user');
+  });
+
+  it('the field is filled when it is named `owner`, and a column the platform owns is not', () => {
+    expect(caseOf({ title, owner: { type: 'user', required: true } }).relationalRefs).toEqual([toUser('owner')]);
+    expect(caseOf({ title, owner_id: { type: 'user', required: true } }).relationalRefs).toEqual([]);
+    expect(caseOf({ title, owner: { type: 'user', required: true, readonly: true } }).relationalRefs).toEqual([]);
+  });
+
+  it('an object that requires one that requires a user is derived after it', () => {
+    const cases = derive({
+      rq_note: { task: { type: 'lookup', required: true, reference: 'rq_task' } },
+      rq_task: { holder: { type: 'user', required: true } },
+    });
+    expect(cases.map((c) => [c.object, c.blocked])).toEqual([['rq_task', undefined], ['rq_note', undefined]]);
+  });
+
+  it('an optional user is left out, and said to be', () => {
+    const c = caseOf({ title, holder: { type: 'user' }, host: { type: 'lookup', reference: 'sys_user' } });
+    expect(c.relationalRefs).toEqual([]);
+    expect(c.skippedFields?.map((s) => [s.name, s.reason])).toEqual([['holder', 'no-synth'], ['host', 'relation-target-external:sys_user']]);
+  });
+
+  it("a user whose requiredWhen holds on the sample is required, one whose condition does not is left out", () => {
+    const c = caseOf({ status, a: { type: 'user', requiredWhen: OPEN }, b: { type: 'user', requiredWhen: "record.status == 'closed'" } });
+    expect(c.relationalRefs).toEqual([toUser('a')]);
+    expect(c.skippedFields?.map((s) => s.name)).toEqual(['b']);
+  });
+
+  it('a condition is judged with the fields other conditions filled, and with the literal defaults the engine adds', () => {
+    expect(caseOf({ status, a: { type: 'user', requiredWhen: OPEN }, b: { type: 'user', requiredWhen: 'record.a != null' } }).relationalRefs)
+      .toEqual([toUser('a'), toUser('b')]);
+    const byDefault = { photo_kind: { type: 'image', defaultValue: 'x' }, a: { type: 'user', requiredWhen: "record.photo_kind == 'x'" } };
+    expect(caseOf(byDefault).relationalRefs).toEqual([toUser('a')]);
+    // The engine fills this one itself.
+    expect(caseOf({ status, a: { type: 'user', requiredWhen: OPEN, defaultValue: 'u9' } }).relationalRefs).toEqual([]);
+  });
+
+  it('a lookup whose requiredWhen holds puts its target first; one that cannot come first stays optional and blocks nothing', () => {
+    const zone = (more: Record<string, unknown> = {}) => ({ type: 'lookup', reference: 'rq_zone', requiredWhen: OPEN, ...more });
+    const order = (objects: Record<string, Record<string, unknown>>) =>
+      derive(objects).map((c) => [c.object, c.blocked, c.relationalRefs?.map((r) => r.required)]);
+    expect(order({ rq_claim: { status, zone: zone() }, rq_zone: { title } }))
+      .toEqual([['rq_zone', undefined, []], ['rq_claim', undefined, [true]]]);
+    // The target waits for this object, or is this object.
+    expect(order({ rq_claim: { status, zone: zone() }, rq_zone: { claim: { type: 'lookup', reference: 'rq_claim', required: true } } }))
+      .toEqual([['rq_claim', undefined, [false]], ['rq_zone', undefined, [true]]]);
+    expect(order({ rq_zone: { status, zone: zone() } })).toEqual([['rq_zone', undefined, [false]]]);
+    // The target cannot be created at all.
+    expect(order({ rq_claim: { status, zone: zone() }, rq_zone: { photo: { type: 'image', required: true } } })[0])
+      .toEqual(['rq_claim', undefined, [false]]);
+  });
+
+  it('a field of a declared value domain holds one of its members, and is not called plain text', () => {
+    const of = (valueDomain: string) => caseOf({ code: { type: 'text', valueDomain } });
+    expect(of('iso_4217_currency').body).toEqual({ code: 'USD' });
+    expect(of('iso_3166_alpha2').body).toEqual({ code: 'US' });
+    expect(of('iana_time_zone').body).toEqual({ code: 'UTC' });
+    expect(of('iso_4217_currency').asserts).toEqual([{ field: 'code', type: 'value-domain', value: 'USD', kind: 'equal' }]);
+    expect(caseOf({ code: { type: 'text' } }).asserts).toEqual([{ field: 'code', type: 'text', value: 'verify-sample', kind: 'equal' }]);
+  });
+
+  it('the smallest record carries a field whose condition holds on it, and no other optional field', () => {
+    const fields = { status, note: { type: 'text', requiredWhen: OPEN }, other: { type: 'text', requiredWhen: "record.status == 'closed'" }, more: title };
+    expect(fixtureBody(caseOf(fields).body!, { fields }, 1, 'u')).toEqual({ status: 'open', note: 'verify-sample' });
+    // A condition that reads a field the smallest record does not hold is judged on that record.
+    const unheld = { more: title, note: { type: 'text', requiredWhen: "record.more == 'verify-sample'" } };
+    expect(fixtureBody(caseOf(unheld).body!, { fields: unheld }, 1, 'u')).toEqual({});
+  });
+
+  it('…and the unit code beside a quantity it carries for that reason', () => {
+    const fields = {
+      status, uom: { type: 'text' },
+      weight: { type: 'number', requiredWhen: OPEN, unitConfig: { unitMode: 'record', unitField: 'uom', unitDimension: 'mass' } },
+    };
+    expect(fixtureBody(caseOf(fields).body!, { fields }, 1, 'u')).toEqual({ status: 'open', uom: 'KGM', weight: 7 });
   });
 });
