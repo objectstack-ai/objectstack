@@ -113,11 +113,10 @@ function kindOf(v: object): NodeKind {
 
 /**
  * The copy of the engine's result a body is shown, and the engine value behind
- * each object of it. It reads as the JSON form always has, with one repair: an
- * object the result holds twice (one related record under two rows) is shown in
- * both places, as one object, where the second place used to be dropped; and a
- * key holding `undefined` is there, as it is in process. A key that leads back to
- * its own holder is still left out.
+ * each object of it. It reads as the result's JSON form, except that an object
+ * the result holds twice (one related record under two rows) is shown in both
+ * places, as one object, and a key holding `undefined` is there, as it is in
+ * process. A key that leads back to its own holder is left out.
  *
  * Nodes are numbered in the order the sandbox half numbers them: an object
  * before what it holds, its keys in order.
@@ -238,7 +237,7 @@ class ShownResult {
   }
 }
 
-/** The tolerance the sandbox boundary has always had, for the tree a `toJSON` answers. */
+/** The sandbox boundary's tolerance, for the tree a `toJSON` answers. */
 function withoutBigIntOrCycle(): (this: unknown, key: string, value: unknown) => unknown {
   const seen = new WeakSet<object>();
   return function (_key, value) {
