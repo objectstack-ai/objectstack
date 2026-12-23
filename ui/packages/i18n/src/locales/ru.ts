@@ -2634,6 +2634,7 @@ const ru = {
     },
     initializing: "Открытие консоли…",
     wakingEnvironment: "Среда пробуждается… Первое открытие может занять около полуминуты.",
+    environmentUnreachable: "Среда сейчас недоступна",
     skipToContent: "Перейти к содержимому",
     breadcrumb: {
       system: "Система",

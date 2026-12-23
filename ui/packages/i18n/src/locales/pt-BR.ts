@@ -2565,6 +2565,7 @@ const pt = {
     },
     initializing: "Abrindo seu console…",
     wakingEnvironment: "Ativando seu ambiente… A primeira abertura pode levar cerca de meio minuto.",
+    environmentUnreachable: "Não é possível acessar o ambiente no momento",
     skipToContent: "Pular para o conteúdo",
     breadcrumb: {
       system: "Sistema",

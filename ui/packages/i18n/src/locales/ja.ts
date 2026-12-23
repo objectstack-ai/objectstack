@@ -2510,6 +2510,7 @@ const ja = {
     },
     initializing: "コンソールを開いています…",
     wakingEnvironment: "環境を起動しています。初回は 30 秒ほどかかることがあります…",
+    environmentUnreachable: "現在、環境に接続できません",
     skipToContent: "コンテンツへスキップ",
     breadcrumb: {
       system: "システム",

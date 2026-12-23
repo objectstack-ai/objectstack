@@ -2570,6 +2570,7 @@ const es = {
     },
     initializing: "Abriendo su consola…",
     wakingEnvironment: "Activando su entorno… La primera apertura puede tardar alrededor de medio minuto.",
+    environmentUnreachable: "No se puede acceder al entorno en este momento",
     skipToContent: "Saltar al contenido",
     breadcrumb: {
       system: "Sistema",

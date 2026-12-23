@@ -2508,6 +2508,7 @@ const ko = {
     },
     initializing: "콘솔을 여는 중…",
     wakingEnvironment: "환경을 깨우는 중입니다. 처음 열 때는 30초 정도 걸릴 수 있습니다…",
+    environmentUnreachable: "현재 환경에 연결할 수 없습니다",
     skipToContent: "본문으로 건너뛰기",
     breadcrumb: {
       system: "시스템",

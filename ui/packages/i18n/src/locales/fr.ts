@@ -2566,6 +2566,7 @@ const fr = {
     },
     initializing: "Ouverture de votre console…",
     wakingEnvironment: "Réveil de votre environnement… La première ouverture peut prendre environ une demi-minute.",
+    environmentUnreachable: "L’environnement est injoignable pour le moment",
     skipToContent: "Aller au contenu",
     breadcrumb: {
       system: "Système",

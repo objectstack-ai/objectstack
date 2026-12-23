@@ -2318,6 +2318,7 @@ const zhHant = {
     savedViewsUnreadable: "該列表為空是因為讀取失敗，而不是因為該物件沒有已儲存的檢視。請重試；如果反覆出現，請反饋此問題。",
     initializing: '正在開啟你的控制台…',
     wakingEnvironment: '環境正在喚醒，首次開啟可能需要半分鐘…',
+    environmentUnreachable: '暫時無法連線到環境',
     skipToContent: '跳到主要內容',
     search: '搜尋…',
     breadcrumb: {

@@ -2508,6 +2508,7 @@ const de = {
     },
     initializing: "Ihre Konsole wird geöffnet…",
     wakingEnvironment: "Ihre Umgebung wird aufgeweckt – das erste Öffnen kann etwa eine halbe Minute dauern…",
+    environmentUnreachable: "Die Umgebung ist derzeit nicht erreichbar",
     skipToContent: "Zum Inhalt springen",
     breadcrumb: {
       system: "System",

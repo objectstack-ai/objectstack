@@ -2730,6 +2730,7 @@ const en = {
     savedViewsUnreadable: 'This list is empty because it could not be read, not because this object has no saved views. Try again, and report this if it keeps happening.',
     initializing: 'Opening your console…',
     wakingEnvironment: 'Waking up your environment — the first open can take about half a minute…',
+    environmentUnreachable: 'The environment cannot be reached right now',
     skipToContent: 'Skip to content',
     search: 'Search…',
     breadcrumb: {

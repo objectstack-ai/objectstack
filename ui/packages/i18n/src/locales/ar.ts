@@ -2748,6 +2748,7 @@ const ar = {
     },
     initializing: "جارٍ فتح وحدة التحكم…",
     wakingEnvironment: "جارٍ تنشيط بيئتك… قد يستغرق الفتح الأول نحو نصف دقيقة.",
+    environmentUnreachable: "يتعذر الوصول إلى البيئة حاليًا",
     skipToContent: "الانتقال إلى المحتوى",
     breadcrumb: {
       system: "النظام",
