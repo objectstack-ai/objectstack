@@ -9,8 +9,8 @@
 /**
  * objectstack#44165 — a chat turn may have written, so whoever holds list rows
  * hears of it: when the turn finishes, fails or is stopped, and when the chat
- * closes while it runs. An approved write runs outside any turn and says so
- * itself; a rejected one writes nothing.
+ * closes while it runs. An approved write, in the chat or on the approvals page,
+ * runs outside any turn and says so itself; a rejected one writes nothing.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
@@ -18,6 +18,7 @@ import { subscribeActionWrites } from '@object-ui/core';
 import type { ChatbotEnhancedMessage } from '../ChatbotEnhanced';
 import { useHitlInChat } from '../useHitlInChat';
 import { useObjectChat } from '../useObjectChat';
+import { usePendingActions } from '../usePendingActions';
 
 const heard = vi.fn();
 let unsubscribe: () => void;
@@ -139,5 +140,37 @@ describe('a decision made in the chat (objectstack#44165)', () => {
 
   it('says nothing of a rejected one', async () => {
     expect(await decide(false, () => Response.json({ status: 'rejected', id: 'pa1' }))).toBe(0);
+  });
+});
+
+describe('a decision made on the approvals page (objectstack#44165)', () => {
+  /** Decide on a listed row while the decision route gives `reply`; what was heard is read when it has settled. */
+  async function decide(decision: 'approve' | 'reject', reply: () => Response) {
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return Response.json({ items: [], total: 0 });
+      expect(heard).not.toHaveBeenCalled();
+      return reply();
+    }));
+    const { result } = renderHook(() => usePendingActions({ pollInterval: 0 }));
+    let settled!: PromiseSettledResult<unknown>;
+    await act(async () => { [settled] = await Promise.allSettled([result.current[decision]('pa1')]); });
+    return { status: settled.status, times: heard.mock.calls.length };
+  }
+
+  it('tells of an approved write', async () => {
+    expect(await decide('approve', () => Response.json({ status: 'executed' }))).toEqual({ status: 'fulfilled', times: 1 });
+  });
+
+  it('tells of one that failed, and still throws', async () => {
+    expect(await decide('approve', () => Response.json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'no' } }, { status: 500 })))
+      .toEqual({ status: 'rejected', times: 1 });
+  });
+
+  it('tells of one that lost its answer', async () => {
+    expect(await decide('approve', () => { throw new TypeError('network down'); })).toEqual({ status: 'rejected', times: 1 });
+  });
+
+  it('says nothing of a rejected one', async () => {
+    expect(await decide('reject', () => Response.json({ status: 'rejected', id: 'pa1' }))).toEqual({ status: 'fulfilled', times: 0 });
   });
 });
