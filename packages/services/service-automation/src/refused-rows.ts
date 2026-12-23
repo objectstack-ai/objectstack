@@ -21,6 +21,9 @@
  * refusing it. A row the source deleted while it was refused leaves only the
  * second way. Such a run starts the list anew at its first commit: stopped
  * after it, whatever it had not read lies past the position, and is read next.
+ * A `connectorSource` that declares no `paging` reads one answer, which may be
+ * a first page: by D3's rule its read is not known to be complete, so it starts
+ * from the stored list ({@link RefusedRows.merge}) and removes only what it wrote.
  *
  * ⛔ An entry holds a code and a field name, never the import runner's
  * sentence: a cell error quotes the source value, and a refused write may carry
@@ -29,6 +32,7 @@
  * `setup.access` (`./sys-sync-run.object.ts`).
  */
 
+import { createHash } from 'node:crypto';
 import type { ImportRowResult } from '@objectstack/core';
 import { encodeSyncExternalId } from './sync-provenance-stamp.js';
 
@@ -36,12 +40,12 @@ import { encodeSyncExternalId } from './sync-provenance-stamp.js';
 export const RUN_REFUSED_ROWS = 50;
 /** The most open rows a mapping keeps. */
 export const OPEN_REFUSED_ROWS = 200;
-/** The longest key kept whole; a longer one is cut, and ends in `…`. */
+/** The longest key kept whole ({@link listedKeyOf}). */
 export const REFUSED_KEY_MAX = 255;
 
 /** One refused row. */
 export interface RefusedRow {
-    /** The source key, as `_sync_external_id` spells it. Absent when the row has none (a blank match key). */
+    /** The source key, as {@link listedKeyOf} spells it. Absent when the row has none (a blank match key). */
     key?: string;
     /** The import runner's code. */
     code: string;
@@ -67,6 +71,18 @@ export interface OpenRefusedRows {
 const TOKEN = /^[A-Za-z0-9_.:-]{1,64}$/;
 const FIELD = /^[A-Za-z0-9_.[\]$-]{1,255}$/;
 
+/**
+ * A source key as an entry holds it, and as a written row is looked up: whole,
+ * or, when it is too long or holds a character a JSON column refuses (NUL, half
+ * a surrogate pair), cut and cleaned, with `…` and a digest of the whole key
+ * behind it, so two keys that differ only past the cut stay two entries.
+ */
+export function listedKeyOf(key: string): string {
+    const kept = key.slice(0, REFUSED_KEY_MAX).replace(/\u0000|\p{Cs}/gu, '\uFFFD');
+    if (kept === key) return key;
+    return `${kept}…${createHash('sha256').update(JSON.stringify(key), 'utf8').digest('hex').slice(0, 12)}`;
+}
+
 /** What an entry is told apart by: its key, or, with none, its code and field. */
 function identityOf(row: RefusedRow): string {
     return row.key !== undefined ? `k:${row.key}` : `c:${row.code}:${row.field ?? ''}`;
@@ -75,7 +91,7 @@ function identityOf(row: RefusedRow): string {
 /** A thrown code or field is an author's or a driver's to spell: one that is not a name is not kept. */
 function refusalOf(result: ImportRowResult, key: string | undefined): RefusedRow {
     return {
-        ...(key === undefined ? {} : { key: key.length > REFUSED_KEY_MAX ? `${key.slice(0, REFUSED_KEY_MAX)}…` : key }),
+        ...(key === undefined ? {} : { key }),
         code: typeof result.code === 'string' && TOKEN.test(result.code) ? result.code : 'IMPORT_ROW_FAILED',
         ...(typeof result.field === 'string' && FIELD.test(result.field) ? { field: result.field } : {}),
     };
@@ -105,7 +121,7 @@ export class RefusedRows {
     private earlierMore = false;
     /** The run whose position, and open rows, this one resumed from. */
     resumedFrom: string | undefined;
-    /** Whether the open rows differ from those the run resumed with. */
+    /** Whether the open rows differ from those the run resumed with, or stored with its last position. */
     changed = false;
 
     constructor(private readonly runId: string | undefined) {}
@@ -120,7 +136,11 @@ export class RefusedRows {
         this.more = this.earlierMore = stored?.more === true;
     }
 
-    /** Take in the rows another run of the mapping left open while this one was reading. */
+    /**
+     * Take in the rows another run of the mapping left open: one that stored a
+     * position while this one was reading, or, for a full pull not known to be
+     * complete, the one that holds the position.
+     */
     merge(stored: OpenRefusedRows): void {
         for (const row of stored.rows) {
             const id = identityOf(row);
@@ -135,7 +155,8 @@ export class RefusedRows {
         rows.forEach((row, i) => {
             const result = results[i];
             if (!result) return;
-            const key = encodeSyncExternalId(matchFields.map((f) => row[f]));
+            const whole = encodeSyncExternalId(matchFields.map((f) => row[f]));
+            const key = whole === undefined ? undefined : listedKeyOf(whole);
             if (result.ok) {
                 if (key === undefined || (result.action !== 'created' && result.action !== 'updated')) return;
                 const id = `k:${key}`;

@@ -299,7 +299,7 @@ export const SysSyncRun = ObjectSchema.create({
       readonly: true,
       requiredPermissions: ['setup.access'],
       group: 'Outcome',
-      description: "Rows this pull or an earlier one refused that no pull has written since, up to 200, each with its key in the source, the reason code, the field, and the run and time that refused it last; `more: true` says there were more. Kept only on the run that holds the read position. A row leaves when a pull writes it, or when a full pull ends without refusing it, which is also the only way for a row the source has deleted and for one with no key. A key may be personal data, so only administrators read this.",
+      description: "Rows this pull or an earlier one refused that no pull has written since, up to 200, each with its key in the source, the reason code, the field, and the run and time that refused it last; `more: true` says there were more. Kept only on the run that holds the read position. A row leaves when a pull writes it, or when a full pull ends without refusing it, which is also the only way for a row the source has deleted and for one with no key; a full pull of a `connectorSource` that declares no `paging` removes only the rows it wrote. A key may be personal data, so only administrators read this.",
     }),
     open_refused_count: Field.number({
       label: 'Still Not Written',

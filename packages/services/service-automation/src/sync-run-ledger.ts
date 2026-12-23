@@ -70,11 +70,6 @@ export interface SyncRunEnd {
     refusedRows?: readonly RefusedRow[];
     /** [ADR-0153 D2] How many rows were refused and not written since when the run ended; absent on a failed run. */
     openRefusedCount?: number;
-    /**
-     * [ADR-0153 D2] The open rows, for a run that committed a position: `null`
-     * when none are left. Absent leaves the column as the last commit wrote it.
-     */
-    openRefusedRows?: OpenRefusedRows | null;
 }
 
 /** The read position the latest committed run of a mapping stored. */
@@ -165,9 +160,10 @@ export interface SyncRunLedger {
     openRefusedSince?(runId: string, scope: SyncRunScope, since: Date): Promise<OpenRefusedRows[]>;
     /**
      * [ADR-0153 D2] Replace the open rows on the run that holds `scope`'s read
-     * position, for a run that ended without committing one. `holder` names
-     * the run they were read from: once another run holds the position, nothing
-     * is written.
+     * position, for a run that ended without committing one, or changed them
+     * after its last commit. `holder` names the run they belong to (the one they
+     * were read from, or the run itself): once another run holds the position,
+     * nothing is written.
      */
     keepOpenRefused?(scope: SyncRunScope, open: OpenRefusedRows | undefined, holder?: string): Promise<void>;
     /** End the run. */
@@ -356,7 +352,6 @@ export class ObjectStoreSyncRunLedger implements SyncRunLedger {
             drift: end.drift ?? null,
             refused_rows: end.refusedRows?.length ? [...end.refusedRows] : null,
             open_refused_count: end.openRefusedCount ?? null,
-            ...(end.openRefusedRows !== undefined ? { open_refused_rows: end.openRefusedRows } : {}),
             failure_reason: end.failureReason ?? null,
             failure: end.failure ?? null,
         }, { where: { id: runId }, context: SYSTEM_CONTEXT });

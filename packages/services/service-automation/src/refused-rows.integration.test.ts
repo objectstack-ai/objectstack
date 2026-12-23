@@ -52,6 +52,8 @@ const stamp = (n: number): string => new Date(Date.UTC(2026, 0, 1) + n * 1000).t
 const rec = (id: string | null, at: number, seq = 1, extra: Rec = {}): Rec =>
     ({ id, name: `N ${id}`, updated_at: stamp(at), seq, born_on: '1990-01-01', ...extra });
 const WATERMARK = { watermark: { field: 'updated_at', param: 'since' }, deletePolicy: 'ignore' };
+/** One run with the watermark taken out: a full pull, complete because it declares that one answer holds everything. */
+const FULL = { paging: { style: 'none' }, deletePolicy: 'ignore' };
 
 async function onEngine(rows: Rec[]) {
     const ql = new ObjectQL();
@@ -144,7 +146,7 @@ describe('[ADR-0153 D2] a refused row older than a written one stays visible', (
         e.source.rows = [rec('new', 2)];
         expect((await e.pull()).run.status).toBe('degraded');
 
-        e.source.block = { deletePolicy: 'ignore' };
+        e.source.block = FULL;
         const full = await e.pull();
         expect(full.run).toMatchObject({ status: 'completed', open_refused_count: 0, watermark_committed: null });
         expect(full.open).toBeNull();
@@ -157,11 +159,46 @@ describe('[ADR-0153 D2] a refused row older than a written one stays visible', (
     it('a full pull that refuses the row again keeps it open', async () => {
         const e = await onEngine([rec('old', 1, 999), rec('new', 2)]);
         await e.pull();
-        e.source.block = { deletePolicy: 'ignore' };
+        e.source.block = FULL;
         const full = await e.pull();
         expect([full.run.status, keysOf(full.open), full.open?.rows[0].run]).toEqual(['degraded', ['old'], full.run.id]);
         e.source.block = WATERMARK;
         expect((await e.pull()).run.status).toBe('degraded');
+    });
+
+    it('a full pull with no declared paging may have read a first page only: it clears the rows it wrote, no others', async () => {
+        const e = await onEngine([rec('old', 1, 999), rec('fixed', 1, 999), rec('new', 2)]);
+        await e.pull();
+        e.source.block = { deletePolicy: 'ignore' };
+        e.source.rows = [rec('fixed', 1), rec('new', 2), rec('bad', 2, 999)];
+        const partial = await e.pull();
+        expect(partial.run).toMatchObject({ status: 'degraded', refused_count: 1, open_refused_count: 2 });
+        expect(partial.result.openRefused).toEqual({ rows: 1, atLeast: false });
+        expect(keysOf(partial.open).sort()).toEqual(['bad', 'old']);
+
+        // The same with a position stored: the source is read from its start again, by another watermark field.
+        e.source.block = { watermark: { field: 'born_on', param: 'born_since' }, deletePolicy: 'ignore' };
+        const restarted = await e.pull();
+        expect([restarted.run.watermark_from, restarted.run.watermark_committed, keysOf(restarted.open).sort()]).toEqual([null, '1990-01-01', ['bad', 'old']]);
+
+        e.source.block = FULL;
+        e.source.rows = [rec('fixed', 1), rec('new', 2)];
+        expect((await e.pull()).open).toBeNull();
+    });
+
+    it('a key too long to list whole, or with a character JSON columns refuse, still leaves when it is written', async () => {
+        const long = 'k'.repeat(300);
+        const e = await onEngine([rec(`${long}a`, 1, 999), rec(`${long}b`, 1, 999), rec('nul\u0000', 1, 999), rec('new', 2)]);
+        const first = await e.pull();
+        const keys = keysOf(first.open) as string[];
+        // Two keys that share their first 255 characters are two entries.
+        expect([new Set(keys).size, first.run.open_refused_count]).toEqual([3, 3]);
+        expect(keys.every((k) => k.length <= 268 && !k.includes('\u0000'))).toBe(true);
+        expect(first.run.refused_rows.map((r: Rec) => r.key)).toEqual(keys);
+
+        e.source.rows = [rec(`${long}a`, 3), rec('nul\u0000', 3), rec('new', 2)];
+        const second = await e.pull();
+        expect([second.run.status, keysOf(second.open)]).toEqual(['degraded', [keys[1]]]);
     });
 
     it('a run that writes nothing adds its refusal to the run that holds the position', async () => {
@@ -190,7 +227,7 @@ describe('[ADR-0153 D2] a refused row older than a written one stays visible', (
         expect([third.run.status, third.run.open_refused_count, third.open]).toEqual(['degraded', 0, { rows: [], more: true }]);
         expect(e.lines[e.lines.length - 1]).toContain('rows that an earlier pull refused may still not be written');
 
-        e.source.block = { deletePolicy: 'ignore' };
+        e.source.block = FULL;
         expect((await e.pull()).open).toBeNull();
     });
 
@@ -224,6 +261,42 @@ describe('[ADR-0153 D2] a refused row older than a written one stays visible', (
             e.source.rows = [rec('c', 6)];
         };
         expect(keysOf((await e.pull()).open)).toEqual(['late']);
+    });
+
+    it('a run that another one takes the position over from, before it closes, does not keep a second list', async () => {
+        const e = await onEngine([rec('old', 1, 999), rec('new', 2)]);
+        const commit = e.ledger.commit.bind(e.ledger);
+        let nested = false;
+        e.deps.runs!.commit = async (...args) => {
+            await commit(...args);
+            if (nested) return;
+            nested = true;
+            e.source.rows = [rec('newer', 3)];
+            await pullConnectorSource(e.deps, { mapping: PULL, context: SYS });
+        };
+        // `pull` expects the list on the run that holds the position, and nowhere else.
+        const { run, open } = await e.pull();
+        expect([(await e.runs()).length, run.id === (await e.runs()).find((r) => r.holds_position)!.id, keysOf(open)]).toEqual([2, false, ['old']]);
+    });
+
+    it('a full pull that stores no position keeps what a run that committed meanwhile left open', async () => {
+        const e = await onEngine([rec('a', 1)]);
+        await e.pull();
+        const seen = e.deps.runs!.describe.bind(e.ledger);
+        let nested = false;
+        e.source.block = FULL;
+        e.deps.runs!.describe = async (id, d) => {
+            await seen(id, d);
+            if (nested) return;
+            nested = true;
+            e.source.block = WATERMARK;
+            e.source.rows = [rec('late', 3, 999), rec('b', 5)];
+            await pullConnectorSource(e.deps, { mapping: PULL, context: SYS });
+            e.source.rows = [rec('a', 1)];
+        };
+        const full = await e.pull();
+        expect([full.run.status, full.result.openRefused, keysOf(full.open)]).toEqual(['degraded', { rows: 1, atLeast: false }, ['late']]);
+        expect((await e.pull()).run.status).toBe('degraded');
     });
 });
 
@@ -285,11 +358,14 @@ describe('[ADR-0153 D7] who reads the refused rows', () => {
     it.each(['refused_rows', 'open_refused_rows'])('a viewer\'s filter or sort on %s is refused, whether or not it would match', async (field) => {
         const { as } = await boot();
         const read = await as('usr_viewer');
-        const outcome = (q: Rec) => read(q).then((r) => `rows ${r.length}`, (e) => `${e.code}: ${e.message}`);
-        const match = await outcome({ where: { [field]: { $contains: 'person@example.test' } } });
-        const miss = await outcome({ where: { [field]: { $contains: 'nobody' } } });
-        expect(match).not.toMatch(/^rows/);
-        expect(miss).toBe(match);
-        expect(await outcome({ orderBy: [{ field, order: 'asc' }] })).not.toMatch(/^rows/);
+        const outcome = (reads: typeof read, q: Rec) => reads(q).then((r) => `rows ${r.length}`, (e) => String(e.code));
+        const admin = await as('usr_admin');
+        for (const where of [{ [field]: { $null: false } }, { [field]: { $exists: true } }]) {
+            // The filter itself is a legal one: the administrator's is answered.
+            expect(await outcome(admin, { where })).toBe('rows 1');
+            expect(await outcome(read, { where })).toBe('PERMISSION_DENIED');
+        }
+        expect(await outcome(read, { where: { [field]: null } })).toBe('PERMISSION_DENIED');
+        expect(await outcome(read, { orderBy: [{ field, order: 'asc' }] })).not.toMatch(/^rows/);
     });
 });
