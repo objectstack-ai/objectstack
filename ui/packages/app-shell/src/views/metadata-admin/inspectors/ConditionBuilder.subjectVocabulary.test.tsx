@@ -51,6 +51,9 @@ import '@objectstack/lint';
 import '@object-ui/core';
 import * as React from 'react';
 import { describe, it, expect, afterEach, beforeAll, vi } from 'vitest';
+// Reached through dynamic imports by the builder: their first load is paid here,
+// at collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
 import { render, cleanup, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -272,6 +275,7 @@ describe('#6296 DEFAULT-PATH INVARIANCE — the record-scoped consumers are unto
       'user.id',
       'user.email',
       'user.isPlatformAdmin',
+      'user.organizationId',
       // ⛔ no `user.role` (the legacy better-auth scalar) and no `user.isAdmin`
       // (a member the bag never carried); the bag half is pinned in
       // `ConditionBuilder.contextSubjectsBag.test.ts`.

@@ -172,6 +172,7 @@ import { validateActionLocations } from './validate-action-locations.js';
 import { validateObjectActionLayout } from './validate-object-action-layout.js';
 import { validateActionObjectBinding } from './validate-action-object-binding.js';
 import { validateActionVisibleOnlyGuard } from './validate-action-visible-only-guard.js';
+import { validateActionDeleteConfirmation } from './validate-action-delete-confirmation.js';
 import { validateFlowNodeExecutors } from './validate-flow-node-executors.js';
 import { validateFlowNotifyChannels } from './validate-flow-notify-channels.js';
 import { validateInertObjectDeclarations } from './validate-inert-object-declarations.js';
@@ -2422,17 +2423,18 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // refuses the rest; this rule refuses the dataset when it is published.
   // `ignore` (the default) never writes a matched row and is not judged. GATING on all three commands and
   // on the runtime `seed` door. [#41986] It also judges two writing datasets of
-  // one object in one package that name one key and set a column both name to
-  // different values (they rewrote the row on every load). On a composed
-  // multi-package stack a dataset a package body carries is judged in the
-  // per-package pass only: the union run leaves it to that pass, recognising
-  // it by content (the flattened copy of an additive stack included), so two
-  // packages are never judged against each other here and every door answers
-  // alike; top-level datasets no body carries are judged together by the
-  // union run. It needs the package's other
-  // datasets, so the runtime door, which sees the one `seed` item being
-  // written, cannot judge it: there the load refuses it instead, for datasets
-  // of one source (one `_packageId`, or none).
+  // one object that name one key and set a column both name to different
+  // values (they rewrote the row on every load). One package's datasets are
+  // judged by that package's own run. [#42086] Two package bodies of a composed
+  // stack are judged once, by the union run, in load order (dependency order,
+  // then `packages[]`), naming both packages; the earlier package's value
+  // stays (ruling 7865226946). A masked column (`secret`, `password`) is judged
+  // between two packages only: both setting it on one key is refused without
+  // comparing the values, named by its column alone. Top-level datasets no
+  // body carries are judged together by the union run, never against a body;
+  // the load judges that pair. The runtime door sees the one `seed` item being
+  // written, so there a clash with another dataset is the load's to refuse,
+  // by the environment's load order, as at every door that loads seeds.
   {
     name: 'validateSeedRepeatedKeys',
     tier: 'gating',
@@ -3945,6 +3947,24 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
       + 'the ensure door that creates a pair already refuses a base whose namespace has none (409) with its '
       + 'own sentence; this rule exists to give the author that answer before the package ships.',
     run: (stack) => validateCustomizationNamespace(stack),
+  },
+  // An action open to AI whose own declaration deletes (a `delete` /
+  // `deleteMany` in its script body, an `api` action's `method: 'DELETE'`,
+  // `mode: 'delete'`) without `ai.requiresConfirmation: true`: `run_action`
+  // runs it without holding the call for a person. ADVISORY: a delete that
+  // needs no person is legitimate. Reads nothing but the actions,
+  // so it runs on the runtime `action` door and on the `object` door, whose
+  // write carries inline `actions[]`; that is what puts it in a draft's publish
+  // verdict, the one an agent building over MCP reads.
+  {
+    name: 'validateActionDeleteConfirmation',
+    tier: 'advisory',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-action-delete-confirmation.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['action', 'object'],
+    run: (stack) => validateActionDeleteConfirmation(stack),
   },
 ];
 

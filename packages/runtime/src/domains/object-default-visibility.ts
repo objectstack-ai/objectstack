@@ -322,7 +322,15 @@ export async function handleObjectDefaultVisibilityRequest(
                 ),
             };
         }
-        const object = parts.length === 2 ? decodeURIComponent(parts[1]!) : undefined;
+        let object: string | undefined;
+        try {
+            object = parts.length === 2 ? decodeURIComponent(parts[1]!) : undefined;
+        } catch {
+            return {
+                handled: true,
+                response: deps.error('The object name in the path is not a valid URL-encoded segment.', 400, { code: 'VALIDATION_ERROR' }),
+            };
+        }
         const write = method === 'PUT' ? readWriteBody(body) : undefined;
 
         if (!context.environmentId) {

@@ -1,0 +1,201 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#42323, ADR-0150 D3/D4, ADR-0048] A delete removes the row the read at the
+ * same address serves, where that row is the environment's own package-less
+ * one. Two addresses reached another row, or none:
+ *
+ *  - **naming no package**, beside a stored row of a DISABLED package: the
+ *    read serves the environment's row (a disabled package holds no name),
+ *    and the delete removed the disabled package's row, the one package the
+ *    stored rows are bound to. Enabling the package again did not bring its
+ *    item back ({@link bareRemovalTakesEnvironmentRow}).
+ *  - **naming the package that ships the item**, which stores no row of its
+ *    own: the read serves the environment's row as that package's
+ *    customization, and the delete answered that nothing was deleted, so no
+ *    request naming the package could reset it ({@link environmentRowServedAt}).
+ *
+ * Both ask the read itself ({@link ProtocolHost.readMetaItemFace}) which stored
+ * row it serves ({@link servedStoredRowOf}). At the shipping package's address
+ * nothing is removed where the read refuses or serves anything else. Naming no
+ * package, one more case removes the package-less row though the read serves
+ * another item or none: only disabled packages hold rows beside it, and an
+ * enabled package ships the item ({@link bareRemovalTakesEnvironmentRow}).
+ *
+ * The removal at the shipping package's address runs the delete door once more
+ * on the environment's row ({@link asEnvironmentRowRemoval}), so the version
+ * compare, the history tombstone, the registry heal, the projection and the
+ * mutation event all name the row that is removed.
+ */
+
+import type { DeleteMetaItemRequest } from './protocol-door-requests.js';
+import { countedRowHolders } from './protocol-enabled-holders.js';
+import { shippingPackageIds } from './protocol-environment-rows.js';
+import { isPackageLessRow } from './protocol-exact-qualifier.js';
+import type { ProtocolHost } from './protocol-host.js';
+import { remainingRowsPhrase } from './protocol-authoring-refusals.js';
+import { memberOption } from './protocol-bundle-members.js';
+import { servedStoredRowOf } from './served-stored-row.js';
+
+/** The item, and the lifecycle state of the row, a delete addresses. */
+interface RemovalAddress {
+    readonly type: string;
+    readonly name: string;
+    readonly state: 'active' | 'draft';
+    readonly member?: string;
+}
+
+/**
+ * Is `error` the read's own refusal, so it serves no row here: a declared 4xx
+ * (two holders, not held by the package named, no pending draft), or the `501`
+ * of an engine whose registry cannot judge the address? Anything else is a
+ * read that did not happen.
+ */
+function readRefused(error: unknown): boolean {
+    const status = (error as { status?: unknown } | null | undefined)?.status;
+    return typeof status === 'number' && ((status >= 400 && status < 500) || status === 501);
+}
+
+/**
+ * Whether the read of `address` naming `packageId` (none: `undefined`) serves
+ * the environment's package-less row. A read that failed travels to the
+ * caller: it is never an answer about which row is served.
+ */
+async function readServesPackageLessRow(
+    host: Pick<ProtocolHost, 'readMetaItemFace'>,
+    address: RemovalAddress,
+    packageId: string | undefined,
+): Promise<boolean> {
+    let answer: unknown;
+    try {
+        answer = await host.readMetaItemFace({
+            type: address.type,
+            name: address.name,
+            ...(packageId !== undefined ? { packageId } : {}),
+            ...(address.state === 'draft' ? { state: 'draft' as const } : {}),
+            ...memberOption(address.member),
+        }, 'served');
+    } catch (error) {
+        if (!readRefused(error)) throw error;
+        return false;
+    }
+    const row = servedStoredRowOf(answer);
+    return row !== undefined && isPackageLessRow(row);
+}
+
+/**
+ * Whether a delete (or a draft discard) naming no package removes the
+ * environment's package-less row though other rows of the item are bound to
+ * packages (`holders`). Asked only where a package-less row is stored and one
+ * of the `holders` counts for nothing (a disabled package,
+ * {@link countedRowHolders}); with every holder enabled the delete's address
+ * is the read's already. Then:
+ *
+ *  - the read naming no package serves the package-less row; or
+ *  - every one of the `holders` counts for nothing and an enabled package
+ *    ships the item, so without the disabled packages the package-less row is
+ *    the one row stored ([#38753]: each door answers as it answers without the
+ *    disabled package). That read serves another item, or none, there: a
+ *    sealed type's package-less row is declined, and the draft read may
+ *    withhold the disabled package's draft instead of reaching the
+ *    environment's.
+ *
+ * A name only disabled packages hold is neither: its package-less row is
+ * hidden with them, and the delete's own refusal answers it.
+ */
+export async function bareRemovalTakesEnvironmentRow(
+    host: Pick<ProtocolHost, 'engine' | 'readMetaItemFace' | 'shippedArtifactsOf'>,
+    address: RemovalAddress,
+    rows: { readonly unbound: boolean },
+    holders: readonly string[],
+): Promise<boolean> {
+    if (!rows.unbound) return false;
+    const counted = countedRowHolders(host, address.type, address.name, holders);
+    if (counted.length === holders.length) return false;
+    if (await readServesPackageLessRow(host, address, undefined)) return true;
+    const shippers = shippingPackageIds(host.shippedArtifactsOf(address.type, address.name, undefined, address.member));
+    return counted.length === 0 && countedRowHolders(host, address.type, address.name, [...shippers]).length > 0;
+}
+
+/** The requests of {@link asEnvironmentRowRemoval}, by identity: no member of the request shape, so no transport can send it. */
+const ENVIRONMENT_ROW_REMOVALS = new WeakSet<object>();
+
+/** Whether `request` is the delete of the environment's own row that {@link asEnvironmentRowRemoval} built. */
+export function isEnvironmentRowRemoval(request: object): boolean {
+    return ENVIRONMENT_ROW_REMOVALS.has(request);
+}
+
+/** `request`, addressed to the environment's own row instead of the package it names. */
+function asEnvironmentRowRemoval(request: DeleteMetaItemRequest): DeleteMetaItemRequest {
+    const { packageId: _named, ...rest } = request;
+    ENVIRONMENT_ROW_REMOVALS.add(rest);
+    return rest;
+}
+
+/** The deletes that remove a package's own stored rows and nothing else, by identity. */
+const OWN_ROW_REMOVALS = new WeakSet<object>();
+
+/**
+ * Mark `request` as the removal of the named package's OWN stored row: the
+ * uninstall of a package, which deletes each row it read under that package.
+ * Where such a row is already gone it removes nothing, never the
+ * environment's row beside it.
+ */
+export function asOwnRowRemoval<T extends object>(request: T): T {
+    OWN_ROW_REMOVALS.add(request);
+    return request;
+}
+
+/** Whether `request` is one {@link asOwnRowRemoval} marked. */
+export function isOwnRowRemoval(request: object): boolean {
+    return OWN_ROW_REMOVALS.has(request);
+}
+
+/**
+ * Whether a delete naming `packageId`, which stores no row of the item,
+ * removes the environment's package-less row: `packageId` ships the item, the
+ * type takes an environment's customization, and the read naming `packageId`
+ * serves that row at this moment. `false` keeps the delete's answer that
+ * nothing was deleted: a package that does not ship the item, a sealed type,
+ * a disabled package, or a name the read refuses (`409`, two holders).
+ *
+ * `false` too where a delete naming no package is closed for this row
+ * ({@link ProtocolHost.packagelessOverlayWriteRefusal}, ADR-0146 D11): there
+ * the row moves into the package's customization pair, and naming the
+ * shipping package is no way around that close.
+ */
+export async function environmentRowServedAt(
+    host: Pick<ProtocolHost, 'isOverlayAllowed' | 'packagelessOverlayWriteRefusal' | 'readMetaItemFace' | 'shippedArtifactsOf'>,
+    address: { readonly type: string; readonly name: string; readonly member?: string },
+    packageId: string,
+): Promise<boolean> {
+    if (!host.isOverlayAllowed(address.type)) return false;
+    if (!shippingPackageIds(host.shippedArtifactsOf(address.type, address.name, undefined, address.member)).has(packageId)) return false;
+    const closed = await host.packagelessOverlayWriteRefusal({
+        type: address.type, name: address.name, state: 'active', ...memberOption(address.member),
+    }, 'delete');
+    if (closed) return false;
+    return readServesPackageLessRow(host, { ...address, state: 'active' }, packageId);
+}
+
+/**
+ * Remove the environment's row a delete naming the shipping package reached
+ * ({@link environmentRowServedAt}), and say so: the receipt is the delete of
+ * that row's own, with a message naming the environment's customization and
+ * what is still stored (`countedHolders`, the enabled packages' rows).
+ */
+export async function removeEnvironmentRowServedAt(
+    host: Pick<ProtocolHost, 'deleteMetaItemUnaudited'>,
+    request: DeleteMetaItemRequest,
+    packageId: string,
+    countedHolders: readonly string[],
+): ReturnType<ProtocolHost['deleteMetaItemUnaudited']> {
+    const receipt = await host.deleteMetaItemUnaudited(asEnvironmentRowRemoval(request));
+    if (receipt.reset !== true) return receipt;
+    const remains = countedHolders.length > 0 ? `; ${remainingRowsPhrase(countedHolders, false, 'row')}` : '';
+    return {
+        ...receipt,
+        message: `The environment's customization of ${request.type}/${request.name} was removed: package '${packageId}' ships the item, `
+            + `stores no row of its own, and served that customization${remains}. [seq=${receipt.seq}]`,
+    };
+}

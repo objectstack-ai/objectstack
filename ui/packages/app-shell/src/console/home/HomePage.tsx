@@ -83,7 +83,7 @@ import {
 import { MessageSquareText, Hammer, Store } from 'lucide-react';
 import { usePendingDrafts } from '../../preview/usePendingDrafts.js';
 import { usePublishAllDrafts } from '../../preview/usePublishAllDrafts.js';
-import { fetchPackages } from '../../views/studio-design/packages-io.js';
+import { fetchPackageSummaries } from '../../views/studio-design/packageSummaryRead.js';
 import { resolveAiApiBase } from '../../hooks/useAiSurface.js';
 import { isAiStudioEnabled, isMarketplaceEnabled } from '../../runtime-config.js';
 import { useNewPackageDoor } from '../../hooks/useNewPackageDoorPath.js';
@@ -339,8 +339,8 @@ const DRAFT_NAMES_SHOWN = 3;
 
 /**
  * The name Studio shows for the package `packageId` (objectui#13136): its
- * row's `name` in `fetchPackages()`, the package list the Studio top bar and
- * landing read. `_drafts` serves a draft's `packageId` and no package name
+ * row's `name` in `fetchPackageSummaries()`, the slim form of the package list
+ * the Studio top bar and landing read. `_drafts` serves a draft's `packageId` and no package name
  * (`ListDraftsResponseSchema`), so without this read the drafts row named the
  * package by its reverse-domain id where Studio names it.
  *
@@ -361,7 +361,7 @@ function usePackageName(packageId: string | null): string | undefined {
     const settle = (name: string) => {
       if (!cancelled) setAnswer({ packageId, name });
     };
-    fetchPackages().then(
+    fetchPackageSummaries().then(
       (packages) => settle(packages.find((p) => p.id === packageId)?.name ?? packageId),
       () => settle(packageId),
     );

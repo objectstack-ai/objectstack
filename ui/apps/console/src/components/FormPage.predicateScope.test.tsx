@@ -378,10 +378,21 @@ vi.mock('@object-ui/app-shell', async (importOriginal) => {
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useAuth: () => ({
+    session: sessionState.session,
     // The shape `AuthProvider` yields; `buildExpressionUser` normalises it into
     // the scope, which is why `positions` reaches `current_user` at all.
-    user: { id: 'u1', name: 'Kim', email: 'kim@example.com', positions: ['sales'] },
+    user: SESSION_USER,
   }),
+}));
+
+/**
+ * The organization the session is active in, as `get-session` answers it, over
+ * ONE user object: a switch moves the session and may keep the held user, so
+ * the route's memo has to follow the session (objectstack#42330).
+ */
+const { sessionState, SESSION_USER } = vi.hoisted(() => ({
+  sessionState: { session: { token: 'tok', activeOrganizationId: 'org_a' as string | null } },
+  SESSION_USER: { id: 'u1', name: 'Kim', email: 'kim@example.com', positions: ['sales'] },
 }));
 
 describe('#6110 hop 1 — `/forms/:name` publishes the SESSION principal', () => {
@@ -416,5 +427,43 @@ describe('#6110 hop 1 — `/forms/:name` publishes the SESSION principal', () =>
     await awaitForm();
     expect(screen.queryByText('Compensation')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument();
+  });
+
+  it('binds the session’s active organization, follows a switch, and answers when there is none (objectstack#42330)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      stubFetch([
+        {
+          match: '/meta/form/',
+          body: formItem([
+            { label: 'Basics', fields: ['priority'] },
+            { label: 'Org A only', visibleWhen: "current_user.organizationId == 'org_a'", fields: ['notes'] },
+          ]),
+        },
+        { match: '/meta/object/', body: BASE_SCHEMA },
+      ]),
+    );
+    const at = (active: string | null) => {
+      sessionState.session = { token: 'tok', activeOrganizationId: active };
+      return (
+        <MemoryRouter initialEntries={['/forms/showcase_task.edit']}>
+          <Routes>
+            <Route path="/forms/:name" element={<InternalFormRoute />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    };
+    const view = render(at('org_a'));
+    await awaitForm();
+    expect(screen.getByText('Org A only')).toBeInTheDocument();
+
+    // The same mount, the same user object, another organization. A predicate
+    // that FAULTED would show the section here: this form fails open.
+    view.rerender(at('org_b'));
+    expect(screen.queryByText('Org A only')).not.toBeInTheDocument();
+    view.rerender(at('org_a'));
+    expect(screen.getByText('Org A only')).toBeInTheDocument();
+    view.rerender(at(null));
+    expect(screen.queryByText('Org A only')).not.toBeInTheDocument();
   });
 });

@@ -324,6 +324,11 @@ export function devServeUiArg(ui: boolean): '--ui' | '--no-ui' {
  * names what it found, so this line points at it rather than carrying a second
  * copy of that wording, which would be wrong for the other five.
  *
+ * ⛔ It is printed only for a database `os dev` can upgrade in place, a local
+ * SQLite file. Any other (PostgreSQL, a remote libSQL) is refused by the upgrade
+ * without a copy, and that refusal is the whole message: a promise in front of
+ * it would be taken back one line later.
+ *
  * The copy's path is printed by the verdict lines below, from the upgrade's own
  * result.
  *
@@ -332,13 +337,17 @@ export function devServeUiArg(ui: boolean): '--ui' | '--no-ui' {
 export async function upgradeRefusedDevelopmentDatabase(io: {
   /** Writes one line for the developer. */
   print: (line: string) => void;
-  /** Copies the development database, then plans and applies the ceremony on it. */
+  /** The local SQLite file the development database is, or `null` when it is not one. */
+  sqliteFile: string | null;
+  /** Copies the development database, then plans and applies the ceremony on it; refuses one that is not a local SQLite file. */
   upgrade: () => Promise<DevelopmentUpgradeResult>;
 }): Promise<boolean> {
-  io.print(chalk.yellow(
-    '  ⟳ The organization-ownership boot guard refused this development database (the refusal above), so '
-      + 'os dev upgrades it in place, keeping a copy first…',
-  ));
+  if (io.sqliteFile) {
+    io.print(chalk.yellow(
+      '  ⟳ The organization-ownership boot guard refused this development database (the refusal above), so '
+        + 'os dev upgrades it in place, keeping a copy first…',
+    ));
+  }
   const result = await io.upgrade();
   for (const warning of result.warnings) io.print(chalk.yellow(`  ⚠ ${warning}`));
   for (const line of result.lines) io.print(result.ok ? chalk.green(`  ✓ ${line}`) : chalk.red(`  ✗ ${line}`));
@@ -1017,25 +1026,24 @@ export default class Dev extends Command {
         recover: async () => {
           if (ownershipUpgrade !== 'pending') return false;
           ownershipUpgrade = 'attempted';
+          const { resolveStandaloneDatabase } = await import('@objectstack/runtime');
+          let sqliteFile: string | null = null;
+          try {
+            sqliteFile = resolveStandaloneDatabase({ projectRoot: process.cwd(), databaseUrl: effectiveDb }).sqliteFile;
+          } catch {
+            sqliteFile = null;
+          }
           const ok = await upgradeRefusedDevelopmentDatabase({
             print: (line) => console.log(line),
-            upgrade: async () => {
-              const { resolveStandaloneDatabase } = await import('@objectstack/runtime');
-              let sqliteFile: string | null = null;
-              try {
-                sqliteFile = resolveStandaloneDatabase({ projectRoot: process.cwd(), databaseUrl: effectiveDb }).sqliteFile;
-              } catch {
-                sqliteFile = null;
-              }
-              return upgradeDevelopmentDatabase({
-                binPath,
-                databaseUrl: effectiveDb,
-                sqliteFile,
-                env: localEnv,
-                cwd: process.cwd(),
-                announce: (line) => console.log(chalk.yellow(`  ⚠ ${line}`)),
-              });
-            },
+            sqliteFile,
+            upgrade: async () => upgradeDevelopmentDatabase({
+              binPath,
+              databaseUrl: effectiveDb,
+              sqliteFile,
+              env: localEnv,
+              cwd: process.cwd(),
+              announce: (line) => console.log(chalk.yellow(`  ⚠ ${line}`)),
+            }),
           });
           if (ok) upgradedBoot = true;
           return ok;

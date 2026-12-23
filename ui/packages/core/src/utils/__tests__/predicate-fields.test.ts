@@ -329,8 +329,10 @@ describe('listViewPredicates — the fields an `undoable` action writes (objectu
   const refs = (view: Parameters<typeof listViewPredicates>[0]) =>
     collectPredicateFieldRefs(listViewPredicates(view));
 
-  it('harvests the `patch` keys of an undoable update', () => {
-    expect(refs({ rowActionDefs: [CLOSE] })).toEqual(['status']);
+  // The harvest also asks for `updated_at`, the row's version the Undo snapshot
+  // records (objectstack#42809).
+  it('harvests the `patch` keys of an undoable update, and the row\'s version', () => {
+    expect(refs({ rowActionDefs: [CLOSE] })).toEqual(['status', 'updated_at']);
   });
 
   it('harvests nothing written when the action is not `undoable` — nothing reads those keys off the row', () => {
@@ -355,7 +357,7 @@ describe('listViewPredicates — the fields an `undoable` action writes (objectu
           ],
         }],
       }),
-    ).toEqual(['seed_from', 'status', 'note', 'due_date', 'owner_ref']);
+    ).toEqual(['seed_from', 'status', 'note', 'due_date', 'owner_ref', 'updated_at']);
   });
 
   it('harvests the `bodyExtra` keys the console `api` handler writes', () => {
@@ -365,7 +367,7 @@ describe('listViewPredicates — the fields an `undoable` action writes (objectu
           name: 'archive', type: 'api', target: 'archive', undoable: true, bodyExtra: { archived: true },
         }],
       }),
-    ).toEqual(['archived']);
+    ).toEqual(['archived', 'updated_at']);
   });
 
   it('leaves out `recordId`, which both writers strip as the record address, and non-identifier keys', () => {
@@ -378,7 +380,7 @@ describe('listViewPredicates — the fields an `undoable` action writes (objectu
           params: [{ name: 'recordId' }, { name: 'outputs.comment' }],
         }],
       }),
-    ).toEqual(['status']);
+    ).toEqual(['status', 'updated_at']);
   });
 
   it('reaches the written keys on all three action lists, and reads nothing out of a malformed bag', () => {
@@ -393,7 +395,7 @@ describe('listViewPredicates — the fields an `undoable` action writes (objectu
           { name: 'e', undoable: true, patch: { d_field: 1 } },
         ],
       }),
-    ).toEqual(['a_field', 'b_field', 'c_field', 'd_field']);
+    ).toEqual(['a_field', 'updated_at', 'b_field', 'c_field', 'd_field']);
   });
 });
 

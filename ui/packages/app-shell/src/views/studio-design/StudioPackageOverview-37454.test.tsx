@@ -49,7 +49,7 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 // The surface's reach loads `@objectstack/lint` lazily; pay that load during
 // collection, not inside a case's clocked window (`check:test-source-alias`).
@@ -60,6 +60,7 @@ import '@objectstack/metadata-core';
 // The surface mounts the command palette, which reaches the record preview's
 // `lazy()` detail entry: its first load is paid at collection too.
 import '@object-ui/plugin-detail';
+import { setDisplayTimeZone } from '@object-ui/core';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 await loadStudioCatalogue('zh');
@@ -717,6 +718,21 @@ describe('the Publish history tab: the package’s publishes and one revert (obj
     if (locale === 'zh-CN') {
       expect(newest).toHaveTextContent('发布');
       expect(newest).toHaveTextContent('3 项');
+    }
+  });
+
+  it('a list on screen before the workspace’s zone arrives is drawn again in it (objectstack#43098)', async () => {
+    commits = { [OWN]: [{ id: 'c1', operation: 'apply', itemCount: 1, createdAt: '2026-12-21T21:04:05.000Z' }] };
+    // The page alone: nothing around it is drawn again for the zone.
+    renderPage(`/studio/${OWN}/overview?tab=history`);
+    const [entry] = await historyEntries();
+    const time = () => entry.querySelector('time')!;
+    try {
+      expect(time()).toHaveTextContent('Dec 21, 2026 9:04 pm');
+      act(() => setDisplayTimeZone('Asia/Shanghai'));
+      expect(time()).toHaveTextContent('Dec 22, 2026 5:04 am');
+    } finally {
+      act(() => setDisplayTimeZone(undefined));
     }
   });
 

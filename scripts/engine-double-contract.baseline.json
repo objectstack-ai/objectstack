@@ -237,14 +237,6 @@
     },
     {
       "file": "packages/plugins/plugin-approvals/src/approval-service.test.ts",
-      "verb": "delete",
-      "unguarded": 1,
-      "kind": "DEBT",
-      "why": "The package DOES depend on @objectstack/objectql, so this is a one-line pin — deferred only because this PR's slice is the gate plus the package #4434 came from, and an unmeasured suite flipping red belongs in its own PR.",
-      "closes": "open the fake's delete with assertEngineDeleteDispatch(opts) and run the package's suite"
-    },
-    {
-      "file": "packages/plugins/plugin-approvals/src/approval-service.test.ts",
       "verb": "update",
       "unguarded": 1,
       "kind": "DEBT",

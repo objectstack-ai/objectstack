@@ -18,6 +18,7 @@
  */
 
 import * as React from 'react';
+import { formatDateTimeStamp } from '@object-ui/core';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, RefreshCw, Loader2, RotateCcw } from 'lucide-react';
@@ -485,14 +486,13 @@ function HistoryActor({
   );
 }
 
+/**
+ * An event's time on the face the Audit log tab beside it draws: the shared
+ * timestamp in the workspace's zone (objectstack#43098). A value that is not a
+ * time is shown as it came.
+ */
 function formatWhen(at: string | number, locale: string): string {
-  try {
-    const d = typeof at === 'number' ? new Date(at) : new Date(at);
-    if (Number.isNaN(d.getTime())) return String(at);
-    return d.toLocaleString(locale);
-  } catch {
-    return String(at);
-  }
+  return Number.isNaN(new Date(at).getTime()) ? String(at) : formatDateTimeStamp(at, { locale });
 }
 
 function safeStringify(v: unknown): string {

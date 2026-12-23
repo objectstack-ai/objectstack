@@ -91,10 +91,25 @@ export function ServerUnreachable({ retrying, onRetry }: { retrying: boolean; on
 
 export function LoginPage() {
   const navigate = useNavigate();
-  const [params] = useSearchParams();
-  const redirect = params.get('redirect');
+  const [params, setParams] = useSearchParams();
   const { t } = useObjectTranslation();
-  const { user, getAuthConfig } = useAuth();
+  const { user, getAuthConfig, signOutReturnTo, clearSignOutReturnTo } = useAuth();
+  // objectstack#42893 — back from a sign-out that left through the identity
+  // provider and asked for a page (`signOut({ returnTo })`): this page is then
+  // opened for it, as an in-app sign-out opens it with `?redirect=`. An
+  // address with a `?redirect=` of its own keeps it.
+  const [returnTo] = useState(() => (params.has('redirect') ? null : signOutReturnTo));
+  const redirect = params.get('redirect') ?? returnTo;
+  useEffect(() => {
+    if (!signOutReturnTo) return;
+    clearSignOutReturnTo();
+    if (!returnTo) return;
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('redirect', returnTo);
+      return next;
+    }, { replace: true });
+  }, [signOutReturnTo, clearSignOutReturnTo, returnTo, setParams]);
 
   // The public auth config and where its read stands (objectui#11806):
   // `loading` until `getAuthConfig()` settles, `failed` once it rejected — the
