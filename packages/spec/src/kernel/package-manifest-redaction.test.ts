@@ -379,4 +379,17 @@ describe('a list entry nothing tells from another', () => {
     expect((restoreWithheldPackageValues(sent, body, served) as any).views)
       .toEqual([{ label: 'X' }, { label: 'Y' }, { label: 'Z', type: 'grid' }]);
   });
+
+  it.each([
+    ['without a name', {}],
+    ['under one name', { name: 'v' }],
+  ])('is never lost to one the caller was not served, %s', (_how, name) => {
+    const [wide, narrow, other] = [{ ...name, label: 'X', closed: true }, { ...name, label: 'X' }, { label: 'Z' }];
+    for (const views of [[wide, narrow, other], [narrow, wide, other]]) {
+      const body = { id: 'a', version: '1.0.0', views };
+      const served = { ...body, views: [narrow, other] };
+      const sent = { ...body, views: [narrow, { label: 'Z', type: 'grid' }] };
+      expect((restoreWithheldPackageValues(sent, body, served) as any).views).toEqual([views[0], views[1], { label: 'Z', type: 'grid' }]);
+    }
+  });
 });

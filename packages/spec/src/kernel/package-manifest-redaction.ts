@@ -265,12 +265,41 @@ function isPartOf(shown: unknown, full: unknown): boolean {
 /** Where an entry stands in the shown list, `null` when it was left out, `undefined` when nothing tells. */
 type Place = number | null | undefined;
 
+/**
+ * The line-up that keeps the order and has the most entries shown unchanged:
+ * where one entry holds every field of another, the one shown in full is the
+ * one that was served. `undefined` when no line-up places every shown entry.
+ */
+function lineUpInOrder(full: readonly unknown[], shown: readonly unknown[]): Place[] | undefined {
+  const leftOut = full.length - shown.length;
+  if (leftOut < 0) return undefined;
+  // `best[at][skipped]`: the unchanged entries from `at` on, with `skipped` left out before it; -1 when none fits.
+  const best = Array.from({ length: full.length + 1 }, () => new Array<number>(leftOut + 2).fill(-1));
+  best[full.length]![leftOut] = 0;
+  const taken = (at: number, skipped: number): number => {
+    const after = best[at + 1]![skipped]!;
+    if (at < skipped || after < 0 || !isPartOf(shown[at - skipped], full[at])) return -1;
+    return after + (same(shown[at - skipped], full[at]) ? 1 : 0);
+  };
+  for (let at = full.length - 1; at >= 0; at -= 1) {
+    for (let skipped = Math.min(at, leftOut); skipped >= 0; skipped -= 1) {
+      best[at]![skipped] = Math.max(taken(at, skipped), best[at + 1]![skipped + 1]!);
+    }
+  }
+  if (best[0]![0]! < 0) return undefined;
+  let skipped = 0;
+  return full.map((_entry, at) => {
+    if (taken(at, skipped) === best[at]![skipped]) return at - skipped;
+    skipped += 1;
+    return null;
+  });
+}
+
 /** Lines the entries of `full` up with `shown`: the same list in the same order, some entries left out and others narrowed. */
 function lineUp(full: readonly unknown[], shown: readonly unknown[]): Place[] {
   if (full.length === shown.length) return full.map((_entry, index) => index);
-  let next = 0;
-  const places = full.map((entry) => (next < shown.length && isPartOf(shown[next], entry) ? next++ : null));
-  if (next === shown.length) return places;
+  const places = lineUpInOrder(full, shown);
+  if (places) return places;
   const fullAt = placesByIdentity(full);
   const shownAt = placesByIdentity(shown);
   return full.map((entry) => {
