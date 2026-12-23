@@ -117,8 +117,11 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-// The source reaches a dynamic `import('@objectstack/lint')`: its first load is paid at collection (`check:test-source-alias`).
+// The source reaches these dynamic imports: their first load is paid at collection (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
 import { AutomationsPillar } from './StudioDesignSurface';
 import { StudioSaveHarness, pressStudioCancel, pressStudioSave } from './__tests__/studioSaveHarness';
 import { createEmptyDataSource } from './__tests__/emptyDataSource';
