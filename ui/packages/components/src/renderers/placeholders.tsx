@@ -8,10 +8,21 @@
 
 import React from 'react';
 import { ComponentRegistry } from '@object-ui/core';
+import { usePreviewMode } from '@object-ui/react';
 import { cn } from '../lib/utils';
 import { Box, FileQuestion } from 'lucide-react';
 
+/**
+ * The marker for a declared type that has no renderer yet.
+ *
+ * It is for the page's AUTHOR, who can find the block by it and remove it. An
+ * app user can do nothing with it, so outside a design surface
+ * ({@link usePreviewMode}) it draws nothing (objectstack#43737).
+ */
 export const PlaceholderRenderer = ({ schema, className }: any) => {
+  const designing = usePreviewMode();
+  if (!designing) return null;
+
   const type = schema.type;
   const isView = type.startsWith('view:');
   const isWidget = type.startsWith('widget:');
@@ -119,12 +130,14 @@ const PROTOCOL_COMPONENTS = [
 ];
 
 /**
- * Page blocks the Studio palette OFFERS but no package renders yet.
+ * Page blocks a stored page may hold with only the placeholder behind them.
+ * The Studio palette offers the two that `@object-ui/app-shell` renders
+ * (`nav:menu`, `global:search`) and not the other two (objectstack#43737).
  *
  * These are registered eagerly (see the side-effect call below, reached through
  * the `./renderers` barrel) rather than waiting for a host to opt in via
- * {@link registerPlaceholders} — which only `apps/console` does. A block Studio
- * advertises must not render a red "Unknown component type" panel in every
+ * {@link registerPlaceholders} — which only `apps/console` does. A block the
+ * page schema accepts must not render a red "Unknown component type" panel in every
  * other host just because that host didn't call an optional bootstrap (#2943).
  *
  * Deliberately NARROW: the rest of {@link PROTOCOL_COMPONENTS} stays opt-in so
@@ -165,13 +178,14 @@ function registerPlaceholder(type: string) {
 }
 
 /**
- * Register placeholders for the whole protocol vocabulary. Opt-in: hosts that
- * want every declared component to render *something* (the console's preview
- * gallery) call this; others keep the loud unknown-type error.
+ * Register placeholders for the whole protocol vocabulary. Opt-in: a host that
+ * calls this (the console) marks every declared type with no renderer on its
+ * design surfaces and draws nothing for it in the app; others keep the loud
+ * unknown-type error.
  */
 export function registerPlaceholders() {
     PROTOCOL_COMPONENTS.forEach(registerPlaceholder);
 }
 
-// Palette-offered page blocks render everywhere, in every host (see above).
+// These page blocks resolve everywhere, in every host (see above).
 PALETTE_PLACEHOLDER_BLOCKS.forEach(registerPlaceholder);
