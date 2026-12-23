@@ -2384,6 +2384,7 @@ export class AnalyticsService implements IAnalyticsService {
     context: ExecutionContext | undefined,
     tokenCtx: FilterTokenResolutionContext,
     scope: CubeScope,
+    admitted: ReadonlySet<string>,
   ): Promise<DatasetScopedStrategyContext> {
     const reads = this.cubeReads(scope);
     // [#12230] The dataset-scope channel (#10298) hands the strategy the
@@ -2407,6 +2408,11 @@ export class AnalyticsService implements IAnalyticsService {
     // [#20933] The set is derived ONCE here and handed to both questions, so
     // the objects admitted and the objects scoped are one value, not two calls.
     const objects = this.queryObjects(query, scope);
+    // The door already asked about the objects the request names, before any
+    // member was judged ({@link assertNamedObjectsAdmitted}); the read grant is
+    // asked here for the rest of the set, a dataset's own filter and an
+    // unresolved path included, so each object is asked about once per call.
+    const unasked = (set: ReadonlySet<string>): string[] => [...set].filter((object) => !admitted.has(object));
     // [#38253] A relationship hop that names no field (`account.a.b`): past it
     // the hop resolver names each object after its alias (`account__a`), and
     // the admission below judged that name — `403 PERMISSION_DENIED` naming an
@@ -2421,7 +2427,7 @@ export class AnalyticsService implements IAnalyticsService {
     if (gatedCube && undeclaredHops.length > 0) {
       const named = objectsBeforeUndeclaredHops(objects, undeclaredHops, this.cubeObjects(gatedCube));
       this.assertQueryObjectsExposed(named);
-      await this.assertReadAdmitted(named, context);
+      await this.assertReadAdmitted(unasked(named), context);
       this.assertDimensionJoinsBacked(query, gatedCube, scope.getCompiledDataset(query.cube!)?.allowedRelationships);
       this.assertRelationshipHopsDeclared(query, gatedCube, reads.getAllowedRelationships(query.cube!));
     }
@@ -2429,7 +2435,7 @@ export class AnalyticsService implements IAnalyticsService {
     // hops included, which only the resolved cube can name — ahead of the read
     // admission, in the data door's order: exposure first, permission second.
     this.assertQueryObjectsExposed(objects);
-    await this.assertReadAdmitted(objects, context);
+    await this.assertReadAdmitted(unasked(objects), context);
     // [#21120] …and the stored-metadata-body refusal — a hard product refusal,
     // not a permission check, so it runs ahead of (and independent of) the
     // field gate below whether or not a security provider is wired. A query
@@ -2887,6 +2893,76 @@ export class AnalyticsService implements IAnalyticsService {
   }
 
   /**
+   * The generic-exit gate's object half and the object-level read admission,
+   * asked at the cube doors ({@link queryIn}, {@link generateSqlIn}) BEFORE
+   * {@link ensureCube} judges a member. The refusals there are about the
+   * object's fields (their names, their declared types), so they are answers
+   * only a caller admitted to the object is owed: every other caller gets the
+   * admission's own answer, whatever its members name.
+   *
+   * Asked first over what the name alone reads: an authored cube's base object
+   * and declared joins, or the object a cube is inferred over. Then over every
+   * object a member reaches through a relationship path, read off the cube as
+   * {@link ensureCube} resolves it (inferred here for that reading alone, and
+   * registered nowhere). Past a hop that names no field there is no object to
+   * ask about ({@link objectsBeforeUndeclaredHops}).
+   *
+   * Answers the objects it admitted, which {@link callCtx} does not ask about
+   * again when it asks over the full {@link queryObjects} set.
+   */
+  private async assertNamedObjectsAdmitted(
+    query: AnalyticsQuery,
+    scope: CubeScope,
+    context: ExecutionContext | undefined,
+  ): Promise<ReadonlySet<string>> {
+    const name = query.cube!;
+    const authored = scope.getCube(name);
+    // [#3867] A name with no registered cube is about to be read as an object,
+    // and on the raw-SQL path as a physical table. Verify it names a registered
+    // object BEFORE that, and before the admission is asked about it, so an
+    // unknown name keeps its `404 CUBE_NOT_FOUND` for every caller. A
+    // registered Cube needs no such check: it was authored, and its `sql` is
+    // whatever it declares.
+    if (!authored) this.assertInferableCube(name);
+    const own = this.namedCubeObjects(name, scope);
+    this.assertQueryObjectsExposed(own);
+    await this.assertReadAdmitted(own, context);
+
+    const cube = authored ?? this.inferCubeFromQuery(query);
+    const related = objectsBeforeUndeclaredHops(
+      this.namedObjects(query, cube, scope),
+      this.undeclaredRelationshipHops(query, cube),
+      own,
+    );
+    for (const object of own) related.delete(object);
+    this.assertQueryObjectsExposed(related);
+    await this.assertReadAdmitted(related, context);
+    return new Set([...own, ...related]);
+  }
+
+  /**
+   * {@link assertNamedObjectsAdmitted} for the dataset door: the same two
+   * questions over the dataset's base object and every object its `include`
+   * paths reach, before its members are judged and before it is compiled, both
+   * of which refuse in words about those objects' fields and relationships. A
+   * path is followed to its first segment that names no relationship; the
+   * compiler refuses that one, to a caller admitted to every object before it.
+   */
+  private async assertDatasetObjectsAdmitted(dataset: Dataset, context: ExecutionContext | undefined): Promise<void> {
+    const objects = new Set<string>([dataset.object]);
+    for (const path of dataset.include ?? []) {
+      let object: string | undefined = dataset.object;
+      for (const relationship of path.split('.')) {
+        object = this.hopReference(object, relationship);
+        if (object === undefined) break;
+        objects.add(object);
+      }
+    }
+    this.assertQueryObjectsExposed(objects);
+    await this.assertReadAdmitted(objects, context);
+  }
+
+  /**
    * [#20917] The FIELD-LEVEL read gate, asked at this door for every field the
    * query names, BEFORE a strategy is selected — `NativeSQLStrategy` compiles
    * members straight into a statement no middleware sees, so the engine's field
@@ -3218,10 +3294,13 @@ export class AnalyticsService implements IAnalyticsService {
    * the two answers main's `_withheldFields` projection keeps an entry by.
    * Every other caller, and every caller when either answer is absent, is not
    * an admission or throws, keeps the typo sentence a field that does not
-   * exist gets: it is not told the field exists. The envelope (`code`, `status`, `field`, `object`, `param`, the
-   * member key) is the gate's either way. Asked at each public door that runs
-   * the gates ({@link query}, {@link queryDataset}, {@link generateSql}), so
-   * the gates stay synchronous and the question is asked only on a refusal.
+   * exist gets: it is not told the field exists. (Where the read admission is
+   * wired, a caller it does not admit to the object is refused before any
+   * field gate runs, so it never reaches this question.) The envelope
+   * (`code`, `status`, `field`, `object`, `param`, the member key) is the
+   * gate's either way. Asked at each public door that runs the gates
+   * ({@link query}, {@link queryDataset}, {@link generateSql}), so the gates
+   * stay synchronous and the question is asked only on a refusal.
    */
   private async discloseWithheldField(error: unknown, context: ExecutionContext | undefined): Promise<never> {
     const disclosure = error instanceof Error
@@ -3315,12 +3394,14 @@ export class AnalyticsService implements IAnalyticsService {
     // [#21156] The pre-inference cube: `undefined` here means the ad-hoc path
     // will mint one, so every member the caller named must stand on its own.
     const authorCube = scope.getCube(query.cube!);
+    // The read admission, ahead of every refusal that speaks of a field.
+    const admitted = await this.assertNamedObjectsAdmitted(query, scope, context);
     this.ensureCube(query, scope);
     // [#21156] Refuse a caller-named member that is not a column reference and
     // names no declared member — in every tier, before a strategy compiles it.
     // After `ensureCube` so a non-existent cube/object still answers 404 first.
     this.assertCallerMembersResolvable(query, authorCube, context, scope);
-    const ctx = await this.callCtx(query, context, tokenCtx, scope);
+    const ctx = await this.callCtx(query, context, tokenCtx, scope, admitted);
     let skip: Set<AnalyticsStrategy> | undefined;
     for (;;) {
       const strategy = this.resolveStrategy(query, ctx, skip);
@@ -3819,14 +3900,15 @@ export class AnalyticsService implements IAnalyticsService {
     context?: ExecutionContext,
     options?: { previewDrafts?: boolean; groupCount?: GroupCountRequest; rowRestriction?: RowRestrictionRequest },
   ): Promise<AnalyticsResult> {
+    // The generic-exit gate's object half, then the read admission, on every
+    // object the dataset declares, before it is judged or compiled and before
+    // the draft-preview branch reads seed rows.
+    await this.assertDatasetObjectsAdmitted(dataset, context);
     // [#21177] The dataset's own dimension/measure `field` text — inline or saved,
     // whichever branch supplied it — is judged here: a `field` that is not a
     // column reference is refused ahead of compile and the draft-preview branch,
     // so no such expression reaches a strategy (`PERMISSION_DENIED` / 403, the one
     // judge, every tier). See {@link assertDatasetFieldsJudgeable}.
-    // The generic-exit gate's object half, on the dataset's base object, before
-    // it is compiled and before the draft-preview branch reads seed rows.
-    this.assertQueryObjectsExposed([dataset.object]);
     this.assertDatasetFieldsJudgeable(dataset, context);
     const compiled = this.compile(dataset);
     // [ADR-0021, ADR-0149 D1] The selection names only the members the
@@ -4745,9 +4827,11 @@ export class AnalyticsService implements IAnalyticsService {
     // compile a caller-named non-column member into the statement it hands back
     // either. Pre-inference cube captured before `ensureCube`.
     const authorCube = scope.getCube(query.cube!);
+    // The read admission first, as `query()` asks it.
+    const admitted = await this.assertNamedObjectsAdmitted(query, scope, context);
     this.ensureCube(query, scope);
     this.assertCallerMembersResolvable(query, authorCube, context, scope);
-    const ctx = await this.callCtx(query, context, tokenCtx, scope);
+    const ctx = await this.callCtx(query, context, tokenCtx, scope, admitted);
     const strategy = this.resolveStrategy(query, ctx);
     this.assertDurationMeasuresServed(query, scope, strategy);
     this.logger.debug(`[Analytics] generateSql on cube "${query.cube}" → ${strategy.name}`);
@@ -4853,12 +4937,9 @@ export class AnalyticsService implements IAnalyticsService {
 
     if (!cube) {
       // [#3867] Auto-inference below sets `cube.sql = name`, so from here on
-      // the queried string IS a physical table name. Verify it names a
-      // registered object BEFORE that happens — otherwise `/analytics/query`
-      // is a way to aggregate over any table the connection can see, exactly
-      // the hole #3770 closed on the data path. A registered Cube needs no
-      // such check: it was authored, and its `sql` is whatever it declares.
-      this.assertInferableCube(name);
+      // the queried string IS a physical table name. Both doors have verified
+      // that it names a registered object ({@link assertNamedObjectsAdmitted})
+      // before they reach here.
       cube = this.inferCubeFromQuery(query);
       // [#4437] Validate the inferred measures' SOURCE FIELDS before the cube
       // is registered — a rejected query must leave no trace in the registry

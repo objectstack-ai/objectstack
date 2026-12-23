@@ -17,8 +17,9 @@
  * security service admits both to the object that owns the field
  * (`canReadObject`) and to that withheld field
  * (`getMetadataReadableWithheldFields`), the two answers the object schema
- * keeps a `_withheldFields` entry by; every other caller keeps the typo
- * sentence. Pinned here, on a REAL `ObjectQL` engine over a real `SqlDriver`
+ * keeps a `_withheldFields` entry by; a caller admitted to the object alone
+ * keeps the typo sentence, and one not admitted to the object is answered by
+ * the read admission, before any field is judged. Pinned here, on a REAL `ObjectQL` engine over a real `SqlDriver`
  * (SQLite) with a real `SchemaRegistry` package disable, through
  * `AnalyticsServicePlugin`'s own wiring, both strategies:
  *
@@ -34,7 +35,8 @@
  *     without the member) keep the same envelope and the typo sentence, and
  *     name no package;
  *   - THE OBJECT PIN: a caller admitted to the withheld field but not to the
- *     object that owns it is told no package either;
+ *     object that owns it gets the read admission's `PERMISSION_DENIED` / 403
+ *     on every read, which names no field and no package;
  *   - THE PER-FIELD AND CONTEXT PINS: the security double answers per caller
  *     and per field, so a caller admitted to one withheld field and not to
  *     another is told the package for the first alone, every question is
@@ -49,7 +51,7 @@
  *     query, dataset and SQL echo doors: with P off a column P adds is
  *     refused `INVALID_FIELD` / 400 with the measure envelope and no rows,
  *     the package sentence for an admitted caller and the typo sentence for
- *     every other; a misspelt column is refused `INVALID_FIELD` / 400 with
+ *     every other caller the object admits; a misspelt column is refused `INVALID_FIELD` / 400 with
  *     the typo sentence, with P off and on; with P on, and with P off for a
  *     duration over the object's own fields, nothing changes.
  */
@@ -353,24 +355,20 @@ describe.each(STRATEGIES)('a query over a field a disabled package withholds —
     },
   );
 
-  /** Where the object's own read admission speaks before any field gate, and answers for itself. */
-  const READ_ADMISSION_FIRST = new Set(['relationship-path dimension', 'cube door, relationship hop']);
+  /** The read admission's own answer for a caller not admitted to the object, asked ahead of every field gate. */
+  const expectObjectDenied = (answer: any, read: string) => {
+    expect({ read, code: answer.code, status: answer.status, object: answer.object, field: answer.field })
+      .toEqual({ read, code: 'PERMISSION_DENIED', status: 403, object: EXPENSE, field: undefined });
+    expect(answer.message, read).toBe(`[Analytics] Access denied: reading "${EXPENSE}" is not permitted for this user.`);
+    expect(answer.rows, read).toBeUndefined();
+    expect(answer.sql, read).toBeUndefined();
+  };
 
-  it('THE OBJECT PIN: with P off, a caller admitted to the withheld field but not to the object that owns it is told no package', async () => {
+  it('THE OBJECT PIN: with P off, a caller admitted to the withheld field but not to the object that owns it gets the read admission\'s denial on every read', async () => {
     objectRefused = [EXPENSE];
     try {
       const answers = await refusalsWithPOff('admit');
-      for (const [read, , envelope] of everyRead()) {
-        const answer = answers[read];
-        if (READ_ADMISSION_FIRST.has(read)) {
-          // The door's object read admission refuses ahead of these gates.
-          expect({ read, code: answer.code, status: answer.status, object: answer.object }).toEqual({ read, code: 'PERMISSION_DENIED', status: 403, object: EXPENSE });
-          expect(answer.message, read).not.toContain(P);
-          continue;
-        }
-        expect({ read, ...envelopeOf(answer, envelope) }).toEqual({ read, ...envelope });
-        expectTypoSentence(answer.message, read);
-      }
+      for (const [read] of everyRead()) expectObjectDenied(answers[read], read);
     } finally {
       objectRefused = [];
     }
@@ -499,7 +497,7 @@ describe.each(STRATEGIES)('a query over a field a disabled package withholds —
     },
   );
 
-  it('THE DURATION REFUSED PIN: with P off, another caller, and a caller admitted to the field but not the object, get the measure envelope, no rows and the typo sentence', async () => {
+  it('THE DURATION REFUSED PIN: with P off, another caller gets the measure envelope, no rows and the typo sentence, and a caller admitted to the field but not the object gets the read admission\'s denial', async () => {
     const other = await durationAnswersWithPOff(durationReads, 'admit', OTHER);
     objectRefused = [EXPENSE];
     let objectOnly: Record<string, any>;
@@ -511,8 +509,7 @@ describe.each(STRATEGIES)('a query over a field a disabled package withholds —
     for (const [read, , field] of durationReads) {
       expectDurationRefusal(other[read], `${read} (another caller)`, field);
       expectTypoSentence(other[read].message, `${read} (another caller)`);
-      expectDurationRefusal(objectOnly[read], `${read} (object refused)`, field);
-      expectTypoSentence(objectOnly[read].message, `${read} (object refused)`);
+      expectObjectDenied(objectOnly[read], `${read} (object refused)`);
     }
   });
 

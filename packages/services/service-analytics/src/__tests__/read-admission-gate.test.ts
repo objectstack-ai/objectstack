@@ -33,6 +33,7 @@
 import { describe, it, expect } from 'vitest';
 import { DatasetSchema } from '@objectstack/spec/ui';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import type { AnalyticsQuery, DatasetSelection } from '@objectstack/spec/contracts';
 import { AnalyticsService } from '../analytics-service.js';
 import { compileDataset } from '../dataset-compiler.js';
 
@@ -321,5 +322,182 @@ describe('analytics — the tenant wall reaches the inline dataset on the raw-SQ
     );
     await svc.queryDataset(memberCount, { measures: ['cnt'] }, CALLER);
     expect(seen.sql[0].params).toContain('org_a');
+  });
+});
+
+describe('analytics — the read admission is asked before any answer about an object\'s fields', () => {
+  /** What each object declares. `ledger` is the base object, `vault` the one its lookup points to. */
+  const DECLARED: Record<string, Record<string, { type: string }>> = {
+    ledger: {
+      title: { type: 'text' }, amount: { type: 'number' }, booked_at: { type: 'datetime' },
+      payload: { type: 'json' }, total: { type: 'formula' }, vault: { type: 'lookup' },
+    },
+    vault: { label: { type: 'text' }, contents: { type: 'json' }, opened_at: { type: 'datetime' } },
+  };
+  const TARGETS: Record<string, string> = { 'ledger.vault': 'vault' };
+
+  type Admit = (object: string) => boolean | Promise<boolean>;
+  const refusing = (...objects: string[]): Admit => (object) => !objects.includes(object);
+
+  function service(
+    capabilities: () => { nativeSql: boolean; objectqlAggregate: boolean; inMemory: boolean },
+    admitObjectRead: Admit,
+  ) {
+    const seen = { ran: 0, seeds: 0 };
+    const svc = new AnalyticsService({
+      queryCapabilities: capabilities,
+      admitObjectRead,
+      isRegisteredObject: (name) => name in DECLARED,
+      getObjectFieldNames: (name) => (DECLARED[name] ? Object.keys(DECLARED[name]) : undefined),
+      sourceFieldMeta: (object, field) => DECLARED[object]?.[field],
+      relationshipResolver: (object, field) => TARGETS[`${object}.${field}`],
+      draftRowsResolver: async () => {
+        seen.seeds++;
+        return [{ title: 'a', amount: 1 }];
+      },
+      executeRawSql: async () => { seen.ran++; return [{ count: 1 }]; },
+      executeAggregate: async () => { seen.ran++; return [{ count: 1 }]; },
+    });
+    return { svc, seen };
+  }
+
+  type Refusal = Error & { code?: string; status?: number; object?: string };
+  const refusalOf = (run: Promise<unknown>): Promise<Refusal | undefined> =>
+    run.then(() => undefined, (e: unknown) => e as Refusal);
+
+  /** The one denial, whatever the request asked: the object, and none of its fields. */
+  const expectDenied = (refusal: Refusal | undefined, object: string, seen: { ran: number }) => {
+    expect(refusal).toMatchObject({ code: 'PERMISSION_DENIED', status: 403, object });
+    expect(refusal!.message).toBe(
+      `[Analytics] Access denied: reading "${object}" is not permitted for this user.`,
+    );
+    expect(refusal).not.toHaveProperty('field');
+    expect(seen.ran).toBe(0);
+  };
+
+  /** One request per way a member of the base object can be wrong. */
+  const BASE_MEMBERS: ReadonlyArray<[string, Omit<AnalyticsQuery, 'cube'>]> = [
+    ['a dimension of an unknown field', { measures: ['count'], dimensions: ['nope'] }],
+    ['a measure of an unknown field', { measures: ['nope_sum'] }],
+    ['a filter on an unknown field', { measures: ['count'], where: { nope: 'x' } }],
+    ['a time dimension of an unknown field', { measures: ['count'], timeDimensions: [{ dimension: 'nope', granularity: 'month' }] }],
+    ['a dimension of a structured-JSON field', { measures: ['count'], dimensions: ['payload'] }],
+    ['a measure its field type refuses', { measures: ['title_sum'] }],
+    ['a relationship hop of an unknown field', { measures: ['count'], dimensions: ['nope.label'] }],
+    ['a member that is no column reference', { measures: ['count'], dimensions: ['amount + 1'] }],
+  ];
+
+  /** …and per way a member read through a relationship can be. */
+  const RELATED_MEMBERS: ReadonlyArray<[string, Omit<AnalyticsQuery, 'cube'>]> = [
+    ['a dimension of an unknown column', { measures: ['count'], dimensions: ['vault.nope'] }],
+    ['a dimension of a structured-JSON column', { measures: ['count'], dimensions: ['vault.contents'] }],
+    ['a filter on an unknown column', { measures: ['count'], where: { 'vault.nope': 'x' } }],
+    ['a further hop of an unknown field', { measures: ['count'], dimensions: ['vault.nope.label'] }],
+    ['a related column beside an unknown base field', { measures: ['nope_sum'], dimensions: ['vault.label'] }],
+  ];
+
+  const CUBE_DOORS = [
+    { door: 'query', run: (svc: AnalyticsService, q: AnalyticsQuery) => svc.query(q, CALLER) },
+    { door: 'generateSql', run: (svc: AnalyticsService, q: AnalyticsQuery) => svc.generateSql(q, CALLER) },
+  ] as const;
+
+  const ledgerDataset = (over: Record<string, unknown> = {}) => DatasetSchema.parse({
+    name: 'ledger_probe',
+    label: 'Ledger probe',
+    object: 'ledger',
+    dimensions: [{ name: 'by', field: 'title', type: 'string' }],
+    measures: [{ name: 'cnt', label: 'Count', aggregate: 'count' }],
+    ...over,
+  });
+  const byTitle: DatasetSelection = { dimensions: ['by'], measures: ['cnt'] };
+  const sumOf = (field: string) => ({ measures: [{ name: 'cnt', label: 'Sum', aggregate: 'sum', field }] });
+  const dimensionOf = (field: string) => ({ dimensions: [{ name: 'by', field, type: 'string' }] });
+
+  /** Every way a dataset over the base object can be wrong, at compile time or at query time. */
+  const BASE_DATASETS: ReadonlyArray<[string, Record<string, unknown>, DatasetSelection]> = [
+    ['a dimension of an unknown field', dimensionOf('nope'), byTitle],
+    ['a measure of an unknown field', sumOf('nope'), byTitle],
+    ['a measure its field type refuses', sumOf('title'), byTitle],
+    ['a dimension of a computed field', dimensionOf('total'), byTitle],
+    ['a dimension of a structured-JSON field', dimensionOf('payload'), byTitle],
+    ['an include of an unknown relationship', { include: ['nope'] }, byTitle],
+    ['a runtime filter on an unknown field', {}, { ...byTitle, runtimeFilter: { nope: 'x' } }],
+    ['a member the dataset does not declare', {}, { ...byTitle, dimensions: ['nope'] }],
+  ];
+
+  describe.each(STRATEGY_PATHS)('$label', ({ capabilities }) => {
+    describe.each(CUBE_DOORS)('$door', ({ run }) => {
+      it.each(BASE_MEMBERS)('refuses a caller with no read of the object, whatever it names — %s', async (_label, q) => {
+        const { svc, seen } = service(capabilities, refusing('ledger'));
+        expectDenied(await refusalOf(run(svc, { cube: 'ledger', ...q })), 'ledger', seen);
+      });
+
+      it.each(RELATED_MEMBERS)('refuses a caller with no read of the related object — %s', async (_label, q) => {
+        const { svc, seen } = service(capabilities, refusing('vault'));
+        expectDenied(await refusalOf(run(svc, { cube: 'ledger', ...q })), 'vault', seen);
+      });
+
+      it.each(BASE_MEMBERS)('answers SERVICE_UNAVAILABLE / 503 when the admission cannot be decided — %s', async (_label, q) => {
+        const { svc, seen } = service(capabilities, () => { throw new Error('exploded'); });
+        expect(await refusalOf(run(svc, { cube: 'ledger', ...q })))
+          .toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503, object: 'ledger' });
+        expect(seen.ran).toBe(0);
+      });
+
+      it('keeps the answer that lists the fields for a caller who may read the object', async () => {
+        const { svc } = service(capabilities, () => true);
+        const wrong: ReadonlyArray<[string, Omit<AnalyticsQuery, 'cube'>]> = [
+          ['dimensions', { measures: ['count'], dimensions: ['nope'] }],
+          ['measures', { measures: ['nope_sum'] }],
+          ['where', { measures: ['count'], where: { nope: 'x' } }],
+          ['timeDimensions', { measures: ['count'], timeDimensions: [{ dimension: 'nope', granularity: 'month' }] }],
+        ];
+        for (const [param, q] of wrong) {
+          const refusal = await refusalOf(run(svc, { cube: 'ledger', ...q }));
+          expect(refusal).toMatchObject({ code: 'INVALID_FIELD', status: 400, object: 'ledger', field: 'nope', param });
+          expect(refusal!.message).toContain(`known fields: ${Object.keys(DECLARED.ledger).sort().join(', ')}`);
+        }
+      });
+
+      it('answers a name that is no object the same way for every caller', async () => {
+        for (const admit of [() => true, () => false]) {
+          const { svc } = service(capabilities, admit);
+          expect(await refusalOf(run(svc, { cube: 'no_such_object', measures: ['count'] })))
+            .toMatchObject({ code: 'CUBE_NOT_FOUND', status: 404 });
+        }
+      });
+    });
+
+    describe.each([{ previewDrafts: false }, { previewDrafts: true }])('queryDataset, previewDrafts $previewDrafts', (options) => {
+      it.each(BASE_DATASETS)('refuses a caller with no read of the object, whatever it names — %s', async (_label, over, selection) => {
+        const { svc, seen } = service(capabilities, refusing('ledger'));
+        expectDenied(await refusalOf(svc.queryDataset(ledgerDataset(over), selection, CALLER, options)), 'ledger', seen);
+        expect(seen.seeds).toBe(0);
+      });
+
+      it.each([
+        ['an include past the related object', { include: ['vault.nope'] }, byTitle],
+        ['a dimension of an unknown related column', { include: ['vault'], ...dimensionOf('vault.nope') }, byTitle],
+        ['an include beside a measure its field type refuses', { include: ['vault'], ...sumOf('title') }, byTitle],
+      ] as ReadonlyArray<[string, Record<string, unknown>, DatasetSelection]>)(
+        'refuses a caller with no read of an included object — %s',
+        async (_label, over, selection) => {
+          const { svc, seen } = service(capabilities, refusing('vault'));
+          expectDenied(await refusalOf(svc.queryDataset(ledgerDataset(over), selection, CALLER, options)), 'vault', seen);
+          expect(seen.seeds).toBe(0);
+        },
+      );
+
+      it('keeps the answers that name the fields for a caller who may read the object', async () => {
+        const { svc } = service(capabilities, () => true);
+        const unknown = await refusalOf(svc.queryDataset(ledgerDataset(dimensionOf('nope')), byTitle, CALLER, options));
+        expect(unknown).toMatchObject({ code: 'INVALID_FIELD', status: 400, object: 'ledger', field: 'nope' });
+        expect(unknown!.message).toContain('known fields: ');
+        const typed = await refusalOf(svc.queryDataset(ledgerDataset(sumOf('title')), byTitle, CALLER, options));
+        expect(typed).toMatchObject({ code: 'DATASET_INVALID', status: 400 });
+        const hop = await refusalOf(svc.queryDataset(ledgerDataset({ include: ['nope'] }), byTitle, CALLER, options));
+        expect(hop).toMatchObject({ code: 'DATASET_INVALID', status: 400 });
+      });
+    });
   });
 });
