@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { DispatchCluster, DispatchLockHandle } from './dispatcher.js';
-import { DispatchLoop } from '@objectstack/core';
+import { DispatchLoop, runInRecordChangeChain } from '@objectstack/core';
 import { defaultEgressGuard, type EgressGuard } from '@objectstack/core/egress';
 import { classifyAttempt, sendOnce, type FetchImpl } from './http-sender.js';
 import type { HttpAckResult, HttpClaimCredential, HttpDelivery, IHttpOutbox } from './http-outbox.js';
@@ -281,7 +281,8 @@ export class HttpDispatcher {
             await handle.renew?.(this.opts.lockTtlMs);
             for (const row of claimed) {
                 if (handle.isHeld && !handle.isHeld()) break;
-                await this.processRow(row);
+                // Inside the row's own record-change chain: the call and the ack count on from it.
+                await runInRecordChangeChain(row.recordChangeChain, () => this.processRow(row));
             }
             return claimed.length;
         } finally {

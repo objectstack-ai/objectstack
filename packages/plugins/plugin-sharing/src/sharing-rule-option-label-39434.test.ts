@@ -81,7 +81,7 @@ const REPAIR_FIELDS: Fields = {
 
 const SHARE_FIELDS: Fields = fieldsOf(
   'organization_id', 'object_name', 'record_id', 'recipient_type', 'recipient_id', 'access_level',
-  'source', 'source_id', 'reason', 'granted_by', 'created_at', 'updated_at',
+  'source', 'source_id', 'grant_key', 'reason', 'granted_by', 'created_at', 'updated_at',
 );
 const RULE_FIELDS: Fields = {
   ...fieldsOf(
