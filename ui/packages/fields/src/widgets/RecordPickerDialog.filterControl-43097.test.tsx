@@ -298,3 +298,24 @@ describe('a picker that declares its own filter columns', () => {
     });
   });
 });
+
+describe('an entry that only leaves one record out by its id (#43730)', () => {
+  const NOT_A: Entries = [{ field: 'id', operator: 'ne', value: 'a' }];
+
+  it('alone: no filter button, and the record is not listed', async () => {
+    const ds = makeDataSource();
+    render(dialog(ds, { fieldsMeta: FIELDS, lookupFilters: NOT_A }));
+    await expectRows(['Deal B', 'Deal C', 'Deal D']);
+    expect(screen.queryByTestId('record-picker-filter-bar')).toBeNull();
+  });
+
+  it('beside another entry: the panel draws the other one only', async () => {
+    const columns = await columnsFor({ lookupFilters: [...CLOSED_FROM, ...NOT_A] });
+    expect(columns.map((c) => c.field)).toEqual(['close_date']);
+  });
+
+  it('a list of allowed ids still draws its control', async () => {
+    const columns = await columnsFor({ lookupFilters: [{ field: 'id', operator: 'in', value: ['a', 'b'] }, ...NOT_A] });
+    expect(columns.map((c) => [c.field, c.type])).toEqual([['id', 'select']]);
+  });
+});

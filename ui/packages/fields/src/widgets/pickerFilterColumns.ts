@@ -85,7 +85,18 @@ function optionsWithinLimit(options: FilterOption[], entries: readonly LookupFil
 }
 
 /**
- * One filter column per COLUMN the entries name: the panel holds one value per
+ * Does the entry only leave one record out by its id, as an edit form does for
+ * a `tree` field's own record? It says which record may not be picked, not
+ * what the rest can be narrowed by, so the panel draws no control for it. The
+ * query still carries it.
+ */
+function leavesOneRecordOut({ field, operator, value }: LookupFilterEntry): boolean {
+  return field === 'id' && operator === 'ne' && !Array.isArray(value);
+}
+
+/**
+ * One filter column per COLUMN the entries name, less the entries that only
+ * leave one record out ({@link leavesOneRecordOut}): the panel holds one value per
  * column, so a from/to range is one control.
  *
  * An `in` list decides the control, because its members are the only values
@@ -101,6 +112,7 @@ export function filterColumnsFromLimit(
 ): RecordPickerFilterColumn[] {
   const byColumn = new Map<string, LookupFilterEntry[]>();
   for (const entry of lookupFilters) {
+    if (leavesOneRecordOut(entry)) continue;
     const held = byColumn.get(entry.field);
     if (held) held.push(entry);
     else byColumn.set(entry.field, [entry]);
