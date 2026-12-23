@@ -417,9 +417,10 @@ export const SysApiKey = ObjectSchema.create({
     //    owner's membership in the organization ended. Nobody restores such a
     //    key from a user context, a platform administrator included: re-arming
     //    it would hand a non-member's credential back its access. A member mints
-    //    a new key instead. The platform does not stamp it itself: a host that
-    //    revokes a departed member's keys (a control plane removing someone from
-    //    the organization) writes it in the system context, beside
+    //    a new key instead. Written by plugin-auth when a membership ends
+    //    (`membership-ended-session.ts`) or an AI service account is retired
+    //    (`service-account-lifecycle.ts`), and by a host that removes the member
+    //    itself (a control plane), in the system context, beside
     //    `revoked: true`.
     //  - `administrator_suspended`: a platform administrator revoked a key that
     //    is not theirs (an administrator stopping an AI's or a person's key),
