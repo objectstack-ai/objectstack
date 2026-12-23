@@ -2966,7 +2966,8 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
   // write mode it set, and decided again for the new file. A kept mapping is
   // still shown by the summary and named by the import, so the preview grid is
   // re-derived from it for the new headers, never auto-mapped — an auto-map
-  // the server will not apply left the preview blank whenever the source headers do not resemble the field names.
+  // the server will not apply left the preview blank whenever the source
+  // headers do not resemble the field names.
   const handleFileLoaded = useCallback((h: string[], r: string[][], fromCsvFile: boolean) => {
     setHeaders(h); setRows(r); setCsvFile(fromCsvFile);
     const kept = chosenByHandRef.current ? activeMapping : null;
