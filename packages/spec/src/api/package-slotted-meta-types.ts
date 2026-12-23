@@ -64,13 +64,14 @@ export function isPackageSlottedMetaType(type: string): boolean {
  *    doors address the row that read serves (`historySlotOf`,
  *    `@objectstack/metadata-protocol`);
  *  - its versions saved before it joined name no package. They stay
- *    restorable only while one stored row holds the name, and are not
- *    back-filled.
+ *    restorable only while one stored row holds the name, or its rows are one
+ *    item (a declared override beside what it overrides, on `doc`, `view`,
+ *    `form` and `translation`), and are not back-filled.
  *
  * Joining is enough for the rest: `SysMetadataRepository` records the writing
  * package on each new version of a listed type, the three doors take
- * `?package=` and refuse a request naming none where two rows hold the name,
- * and the console names the package. It changes what those doors answer, so it
+ * `?package=` and refuse a request naming none where two rows hold the name
+ * and are not one item, and the console names the package. It changes what those doors answer, so it
  * is declared as a narrowing with an ADR-0087 entry.
  */
 export const PACKAGE_ADDRESSED_HISTORY_META_TYPES: readonly string[] = Object.freeze([
