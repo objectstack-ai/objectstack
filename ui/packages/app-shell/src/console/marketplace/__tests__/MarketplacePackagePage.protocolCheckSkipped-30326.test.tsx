@@ -48,6 +48,8 @@ vi.mock('../ConnectorCredentialsStep', () => ({
 
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../../runtime-config';
 import { MarketplacePackagePage } from '../MarketplacePackagePage';
+// The page reaches this lazily; warmed here so its first load is paid at import, not inside a test's bounded wait.
+import '@objectstack/formula/eval-permissions';
 
 const INSTALL_PATH = '/api/v1/marketplace/install-local';
 const MANIFEST_PATH = '/api/v1/marketplace/packages/pkg_psa/versions/latest/manifest';

@@ -39,6 +39,8 @@ import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-c
 // The page's package form reaches the CEL authoring helpers and the tool
 // binding fields, which load these lazily; warmed here so their first load is
 // paid at import, not inside a test's bounded wait.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 

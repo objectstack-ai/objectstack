@@ -64,6 +64,8 @@ vi.mock('../marketplaceApi', async (importOriginal) => ({
 import { ActiveOrganizationStorage } from '@object-ui/auth';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../../runtime-config';
 import { MarketplacePage } from '../MarketplacePage';
+// The page reaches this lazily; warmed here so its first load is paid at import, not inside a test's bounded wait.
+import '@objectstack/formula/eval-permissions';
 
 const INSTALL_PATH = '/api/v1/marketplace/install-local';
 const SERVER_MESSAGE = 'SERVER-ENGLISH sentinel: installed without a compatibility check.';
