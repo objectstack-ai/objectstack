@@ -291,9 +291,13 @@ describe('objectstack#43728 — 「Save as my view」 keeps every change the bar
     await saveAsMyView();
     await waitFor(() => expect(dataSource.create).toHaveBeenCalledTimes(1));
 
-    await waitFor(() => expect(shownBy(listProps.current!)).toEqual({ ...AS_DECLARED, ...change.shows }));
-    // The new view is the list on screen: nothing is left unsaved over it.
-    expect(screen.queryByTestId('list-draft-save')).toBeNull();
+    // The new view is the list on screen, and nothing is left unsaved over it.
+    // One wait for both: the unsaved list already shows the change, and the
+    // button can leave before the new view opens (objectstack#43934).
+    await waitFor(() => {
+      expect(screen.queryByTestId('list-draft-save')).toBeNull();
+      expect(shownBy(listProps.current!)).toEqual({ ...AS_DECLARED, ...change.shows });
+    });
   });
 });
 

@@ -1,5 +1,5 @@
 /**
- * The page bar of the Console `ObjectView` (`./ObjectView.tsx`), 44px tall
+ * The page bar of the Console `ObjectView` (`./ObjectView.tsx`), 48px tall
  * (objectstack#35548, `PageHeader`'s list posture): the object's icon tile
  * (objectstack#35985) and its plural name with the managed-by badge on the left.
  * Above a list it is the page's first row and carries no acts of its own

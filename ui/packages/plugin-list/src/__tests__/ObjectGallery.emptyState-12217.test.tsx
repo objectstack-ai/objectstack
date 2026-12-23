@@ -115,7 +115,7 @@ function mountListView(
   return render(
     withLocale(
       <SchemaRendererProvider dataSource={ds as unknown as DataSource}>
-        <ListView schema={schema} dataSource={ds as unknown as DataSource} />
+        <ListView schema={schema} dataSource={ds as unknown as DataSource} onAddRecord={vi.fn()} />
       </SchemaRendererProvider>,
       locale,
     ),
