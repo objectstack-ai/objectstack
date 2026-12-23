@@ -5221,6 +5221,10 @@ export async function selfTest() {
     const OPEN_FINDING = PASS().replace('No must-fix, no should-fix.', 'S1 (should-fix) — the read-back skips the label.');
     const draftOpen = await hand(board({ draft: true, comments: [row(501, '2026-11-08T14:00:00Z', RECORD()), row(502, '2026-11-08T14:10:00Z', OPEN_FINDING)] }), { argv: DRY, send: neverSend });
     t('⭐ a draft whose same-head PASS names an OPEN finding is told the record is not PASS, and `now H43` is quiet: the fix moves the head, so the flip is not what is owed', [draftOpen.exit, handoffOf(draftOpen.fake.board).state, draftOpen.text.includes('is not PASS: it reads PASS but names 1 open must-fix/should-fix finding(s)'), draftOpen.text.includes('② now H43 ✓'), draftOpen.text.includes('mark it ready'), draftOpen.text.includes('still a DRAFT')], [EXIT_USAGE, 'due', true, true, false, false], draftOpen.text.slice(-1500));
+    // There the bounce leg is quiet too (the newest record carries the open finding). With a clean record of an OLDER head
+    // posted after it, the bounce reads clear and the gate's records check alone keeps the clause off the page.
+    const draftOpenLate = await hand(board({ draft: true, comments: [...draftOpen.fake.board.comments, row(503, '2026-11-08T14:20:00Z', PASS(OLD_HEAD))] }), { argv: DRY, send: neverSend });
+    t('⭐ …and with the bounce leg CLEAR (a later clean record of an older head): still "not PASS", still `now H43 ✓`, still no "mark it ready"', [draftOpenLate.exit, handoffOf(draftOpenLate.fake.board).state, bounceOf(draftOpenLate.fake.board).state, draftOpenLate.text.includes('is not PASS: it reads PASS but names 1 open must-fix/should-fix finding(s)'), draftOpenLate.text.includes('② now H43 ✓'), draftOpenLate.text.includes('mark it ready')], [EXIT_USAGE, 'due', 'clear', true, true, false], draftOpenLate.text.slice(-1500));
     // The two suites are objectstack's (`HANDOFF_SUITES_REPOS`): in any other repository the test side is not judged,
     // and the door and both rows behave as they did before the suites were read (origin/main: a draft is handed over).
     const HOTCRM = ['--repo', 'objectstack-ai/hotcrm', ...argv.slice(2)];
