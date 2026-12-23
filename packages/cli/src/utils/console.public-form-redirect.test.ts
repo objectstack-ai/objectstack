@@ -272,13 +272,13 @@ describe('GET /forms/:slug — the request\'s query string travels to the page',
 });
 
 describe('GET /forms/:slug — a slug the door does not serve goes to the page that says so', () => {
-  for (const [label, door] of [
-    ['the door answers not-found', () => 'not-found'],
-    ['the door answers 500', () => 'fail'],
-    ['the door throws', () => 'throw'],
+  for (const [label, doorAnswer] of [
+    ['the door answers not-found', 'not-found'],
+    ['the door answers 500', 'fail'],
+    ['the door throws', 'throw'],
   ] as const) {
     it(`${label}: the redirect a served slug gets, not the JSON 404`, async () => {
-      const { answer, before, doorCalls } = await withAndWithout(`/forms/${OPEN}`, undefined, door);
+      const { answer, before, doorCalls } = await withAndWithout(`/forms/${OPEN}`, undefined, () => doorAnswer);
       // Without the plugin the visitor's whole page is this body.
       expect(before.status).toBe(404);
       expect(JSON.parse(before.body)).toEqual({
