@@ -484,6 +484,13 @@ export async function getServedPackageBody(packageId: string, versionId = 'lates
 export interface InstallResponse {
   installation?: { id: string; environment_id: string; package_id: string; version: string };
   message?: string;
+  /**
+   * objectstack#43811 — the addresses the installed app opens to callers who
+   * are not signed in, as the environment answered the control plane. Omitted
+   * when there is none; `null` when they were not read, which is also the
+   * answer while the environment has not taken the version up yet.
+   */
+  openAddresses?: OpenAddress[] | null;
   [k: string]: any;
 }
 
@@ -803,6 +810,13 @@ export interface CloudInstallationInfo {
   installationId: string;
   version: string;
   withSampleData: boolean;
+  /** objectstack#43811 — as on {@link InstallResponse}: omitted when there is none, `null` when they were not read. */
+  openAddresses?: OpenAddress[] | null;
+}
+
+/** The answer's `openAddresses`, its `null` kept apart from an answer without the key. */
+function openAddressesIn(data: { openAddresses?: OpenAddress[] | null }): Pick<CloudInstallationInfo, 'openAddresses'> {
+  return data.openAddresses === undefined ? {} : { openAddresses: data.openAddresses };
 }
 
 export async function getCloudInstalledVersion(
@@ -916,6 +930,7 @@ export async function getCloudInstallState(
           installationId: String(data.installationId ?? ''),
           version: String(data.version ?? 'installed'),
           withSampleData: data.withSampleData === true,
+          ...openAddressesIn(data),
         },
         copy: null,
       };
@@ -948,6 +963,7 @@ export async function getCloudInstallState(
         installationId: String(data.installationId ?? ''),
         version: String(data.version ?? 'installed'),
         withSampleData: data.withSampleData === true,
+        ...openAddressesIn(data),
       },
       copy: null,
     };

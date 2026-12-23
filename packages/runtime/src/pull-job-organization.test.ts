@@ -54,6 +54,8 @@ const bundle = (jobs: unknown[]) => ({
 });
 
 const WALLED = ['isolated', 'group'] as const;
+/** The walled postures a deployment can request; the judge above still reads both. */
+const BOOTABLE_WALLED = ['isolated'] as const;
 
 describe('judgePullJobOrganization / collectPullJobsWithoutOrganization', () => {
     it.each(WALLED)('%s: a pull job declaring none is refused, naming the job, its mapping and the key', (posture) => {
@@ -142,7 +144,7 @@ describe('the boot, through AppPlugin on the real kernel', () => {
         return { armed, cancel, refusal };
     }
 
-    it.each(WALLED)('%s, switch on: refused by name, with nothing armed — not even the app\'s other jobs', async (posture) => {
+    it.each(BOOTABLE_WALLED)('%s, switch on: refused by name, with nothing armed — not even the app\'s other jobs', async (posture) => {
         process.env.OS_TENANCY_POSTURE = posture;
         const { armed, cancel, refusal } = await boot([BODY_JOB, SCOPED_PULL, { ...PULL_JOB, name: 'orders_unscoped' }]);
 
@@ -155,7 +157,7 @@ describe('the boot, through AppPlugin on the real kernel', () => {
         expect(cancel).not.toHaveBeenCalled();
     });
 
-    it.each(WALLED)('%s: with the organization declared it boots, and the job is armed', async (posture) => {
+    it.each(BOOTABLE_WALLED)('%s: with the organization declared it boots, and the job is armed', async (posture) => {
         process.env.OS_TENANCY_POSTURE = posture;
         const { armed, refusal } = await boot([SCOPED_PULL]);
         expect(refusal).toBeUndefined();
@@ -184,7 +186,7 @@ describe('the boot, through AppPlugin on the real kernel', () => {
         expect(armed).toEqual(['orders_hourly']);
     });
 
-    it.each(WALLED)('%s, switch off: judges nothing and boots', async (posture) => {
+    it.each(BOOTABLE_WALLED)('%s, switch off: judges nothing and boots', async (posture) => {
         process.env.OS_TENANCY_POSTURE = posture;
         delete process.env[SCHEDULED_WORK_ENV];
         const { armed, refusal } = await boot([PULL_JOB]);
@@ -193,7 +195,7 @@ describe('the boot, through AppPlugin on the real kernel', () => {
     });
 
     it('a composition that can arm no pull is not refused: no job service, no automation service, one serving no pull', async () => {
-        process.env.OS_TENANCY_POSTURE = 'group';
+        process.env.OS_TENANCY_POSTURE = 'isolated';
         for (const opts of [{ job: false }, { automation: undefined }, { automation: { execute: vi.fn() } }]) {
             const { armed, refusal } = await boot([PULL_JOB], opts);
             expect(refusal, JSON.stringify(Object.keys(opts))).toBeUndefined();
@@ -202,17 +204,12 @@ describe('the boot, through AppPlugin on the real kernel', () => {
     });
 
     it('a pull job with a second defect of its own is still refused: its mapping is not declared', async () => {
-        process.env.OS_TENANCY_POSTURE = 'group';
+        process.env.OS_TENANCY_POSTURE = 'isolated';
         const { refusal } = await boot([{ ...PULL_JOB, pull: { mapping: 'orders_pul' } }]);
         expect(refusal).toMatchObject({ jobs: [{ name: 'orders_hourly', mapping: 'orders_pul' }] });
     });
 
-    it('a body or handler job with no organization never refuses: armed under group, skipped under isolated', async () => {
-        process.env.OS_TENANCY_POSTURE = 'group';
-        const group = await boot([BODY_JOB, HANDLER_JOB]);
-        expect(group.refusal).toBeUndefined();
-        expect(group.armed).toEqual(['nightly_body', 'nightly_fn']);
-
+    it('a body or handler job with no organization never refuses: it is skipped under isolated', async () => {
         process.env.OS_TENANCY_POSTURE = 'isolated';
         const isolated = await boot([BODY_JOB, HANDLER_JOB]);
         expect(isolated.refusal).toBeUndefined();
@@ -224,7 +221,7 @@ describe('the boot, through AppPlugin on the real kernel', () => {
         process.env.OS_TENANCY_POSTURE = 'single';
         expect((await boot([PULL_JOB], { policy: walled })).refusal).toBeInstanceOf(PullJobOrganizationMissingError);
 
-        process.env.OS_TENANCY_POSTURE = 'group';
+        process.env.OS_TENANCY_POSTURE = 'isolated';
         expect((await boot([PULL_JOB], { policy: { ...walled, enabled: false } })).refusal).toBeUndefined();
         expect((await boot([PULL_JOB], { policy: { ...walled, posture: 'single', runOwnership: 'unscoped' } })).refusal).toBeUndefined();
     });

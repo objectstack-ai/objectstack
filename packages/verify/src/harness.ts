@@ -132,16 +132,15 @@ interface InjectableApp {
  * `postureEnforcesWall` holds. See `BootOptions.multiTenant` for what that
  * walls and what the stand-in still does not give a fixture.
  *
- * `supportedPostures` is declared (ADR-0105 D12) so the stand-in entitles the
- * same set a runtime predating that seam does, rather than accidentally
- * exercising the narrowed-entitlement path.
+ * `supportedPostures` is declared (ADR-0105 D12) so the stand-in entitles what
+ * the real runtime entitles.
  */
 class SimulatedOrgScopingPlugin {
   readonly name = 'com.objectstack.verify.simulated-org-scoping';
   readonly version = '1.0.0';
   readonly type = 'standard';
   readonly providesServices = ['org-scoping'];
-  readonly supportedPostures = ['group', 'isolated'] as const;
+  readonly supportedPostures = ['isolated'] as const;
   async init(ctx: any): Promise<void> {
     ctx.registerService('org-scoping', this);
   }
@@ -335,8 +334,7 @@ export interface BootOptions {
    * stand-in for the `org-scoping` service instead of requiring the enterprise
    * package that no framework package may declare (ADR-0132's entitlement
    * boundary). The `tenancy` service then resolves a real, NON-DEGRADED
-   * `isolated` posture (`group` when the caller sets `OS_TENANCY_POSTURE` to
-   * it), which is what posture-gated seams key on — above all
+   * `isolated` posture, which is what posture-gated seams key on — above all
    * `POST /auth/organization/create`, which since #5261 refuses whenever the
    * EFFECTIVE posture has no organization wall.
    *
@@ -356,7 +354,7 @@ export interface BootOptions {
    *    verdict, `computeTenantLayer0Verdict`
    *    (`packages/core/src/security/tenant-layer0-verdict.ts`), which walls
    *    whenever `postureEnforcesWall` holds: `organization_id = active org`
-   *    under `isolated`, `IN accessible_org_ids` under `group`. SecurityPlugin
+   *    under `isolated`. SecurityPlugin
    *    keeps the shipped tenant RLS policies instead of stripping them.
    *
    * So a fixture that asserts one organization cannot read another's rows CAN
@@ -1142,7 +1140,7 @@ async function bootClaimed(
   // caller-provided value wins, mirroring the posture knob above; restored on
   // stop() alongside it.
   const bootRunsWalled =
-    requestIsolatedPosture || prevTenancyPosture === 'isolated' || prevTenancyPosture === 'group';
+    requestIsolatedPosture || prevTenancyPosture === 'isolated';
   const prevPlatformOwnerEmail = process.env.OS_PLATFORM_OWNER_EMAIL;
   const declareHarnessOwnerEmail = bootRunsWalled && !prevPlatformOwnerEmail;
   if (declareHarnessOwnerEmail) {

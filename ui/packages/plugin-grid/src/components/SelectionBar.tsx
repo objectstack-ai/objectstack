@@ -13,14 +13,20 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  useReportDrawnHeaderActions,
+  useReportListSelection,
+  type RecordHeaderDrawnAction,
+  type RecordHeaderDrawnActions,
 } from '@object-ui/components';
 import { Edit, MoreHorizontal, Trash2, X } from 'lucide-react';
 import type { BulkActionDef } from '@object-ui/types';
-import { useObjectTranslation, useRowPredicate } from '@object-ui/react';
+import { useObjectTranslation } from '@object-ui/react';
 import {
   RowActionInlineButton,
   RowActionMenuItems,
   formatActionLabel,
+  useBuiltinRowActionDisabled,
+  useRowActionDisabled,
   useRowActionPlan,
   type RowActionDef,
   type RowActionMenuPlan,
@@ -34,6 +40,7 @@ import {
   type OrderedBulkItem,
 } from './BulkActionBar';
 import { SelectionActionMenuEntries } from './RowContextMenu';
+import { useIsListPageGrid } from '../listPageScope';
 import { BULK_SELECT_ALL_MATCHING_CAP, exceedsBulkSelectAllMatchingCap } from '../bulkSelectAllMatchingCap';
 
 /**
@@ -134,14 +141,7 @@ const BuiltinButton: React.FC<{ menu: RowActionMenuProps; kind: 'edit' | 'delete
   menu, kind, label,
 }) => {
   const predicates = kind === 'edit' ? menu.editPredicates : menu.deletePredicates;
-  const disabledWhen = predicates?.disabledWhen;
-  const disabledByPredicate = useRowPredicate(disabledWhen, menu.row, {
-    fallback: false,
-    warnOnError: true,
-    label: `builtin:${kind}:disabledWhen`,
-    fields: menu.objectFields,
-  });
-  const disabled = !!menu.crudVerdictPending?.[kind] || (disabledWhen != null && disabledByPredicate);
+  const { disabled } = useBuiltinRowActionDisabled(kind, predicates, menu.row, menu.objectFields, !!menu.crudVerdictPending?.[kind]);
   const Icon = kind === 'edit' ? Edit : Trash2;
   return (
     <Button
@@ -157,6 +157,73 @@ const BuiltinButton: React.FC<{ menu: RowActionMenuProps; kind: 'edit' | 'delete
     </Button>
   );
 };
+
+/**
+ * objectstack#43809 — what the bar draws, told to the command palette: the
+ * bar's own order, labels, icons and handlers, More included. A component per
+ * entry of ONE record, because each entry's `disabled` is read by a hook, the
+ * one its button and its menu item read.
+ */
+interface ReportProps<K extends SingleRecordEntry['kind']> {
+  entry: Extract<SingleRecordEntry, { kind: K }>;
+  menu: RowActionMenuProps;
+  sink: RecordHeaderDrawnActions;
+  order: number;
+}
+
+const ReportRowAction: React.FC<ReportProps<'def'>> = ({ entry: { key, def }, menu, sink, order }) => {
+  const { isDisabled, disabledReason } = useRowActionDisabled(def, menu.row, menu.objectFields);
+  useReportDrawnHeaderActions(sink, [{
+    key,
+    label: def.label ?? formatActionLabel(def.name),
+    icon: def.icon,
+    destructive: def.variant === 'danger',
+    disabled: isDisabled,
+    disabledReason: disabledReason?.text,
+    run: () => { if (!isDisabled) menu.onActionDef?.(def, menu.row); },
+  }], order);
+  return null;
+};
+
+const ReportBuiltinAction: React.FC<ReportProps<'edit' | 'delete'> & { label: string }> = ({
+  entry: { key, kind }, menu, sink, order, label,
+}) => {
+  const { disabled, disabledReason } = useBuiltinRowActionDisabled(
+    kind,
+    kind === 'edit' ? menu.editPredicates : menu.deletePredicates,
+    menu.row,
+    menu.objectFields,
+    !!menu.crudVerdictPending?.[kind],
+  );
+  useReportDrawnHeaderActions(sink, [{
+    key,
+    label,
+    icon: kind === 'edit' ? 'square-pen' : DELETE_ICON,
+    destructive: kind === 'delete',
+    disabled,
+    disabledReason: disabledReason?.text,
+    run: () => {
+      if (disabled) return;
+      if (kind === 'edit') menu.onEdit?.(menu.row);
+      else menu.onDelete?.(menu.row);
+    },
+  }], order);
+  return null;
+};
+
+/** A legacy name or Change Owner: no predicate, so never off. */
+const ReportPlainAction: React.FC<{ id: string; label: string; run: () => void; sink: RecordHeaderDrawnActions; order: number }> = ({
+  id, label, run, sink, order,
+}) => {
+  useReportDrawnHeaderActions(sink, [{ key: id, label, disabled: false, run }], order);
+  return null;
+};
+
+/** The Lucide name of the glyph a destructive entry with no icon of its own draws. */
+const DELETE_ICON = 'trash-2';
+
+/** Where More draws an entry of ONE record: Change Owner, then its row menu's order. */
+const MORE_RANK: Record<SingleRecordEntry['kind'], number> = { changeOwner: 0, edit: 1, def: 2, legacy: 3, delete: 4 };
 
 /** The bar's More: a labelled button opening the actions that are not exposed. */
 const MoreMenu: React.FC<{ label: string; children: React.ReactNode; onOpen?: () => void }> = ({ label, children, onOpen }) => (
@@ -185,8 +252,10 @@ const SingleRecordActions: React.FC<{
   onCount: (n: number) => void;
   /** The bulk Change Owner, run on the one selected row; absent when the bar does not offer it. */
   onChangeOwner?: () => void;
+  /** Where the drawn actions are reported (objectstack#43809); absent off a list page. */
+  sink?: RecordHeaderDrawnActions;
 }> = ({
-  menu, fit, onCount, onChangeOwner,
+  menu, fit, onCount, onChangeOwner, sink,
 }) => {
   const { t } = useObjectTranslation();
   const plan = useRowActionPlan(menu, 0);
@@ -210,9 +279,35 @@ const SingleRecordActions: React.FC<{
   const rest_ = restPlan(plan, rest);
   const changeOwnerLabel = t('grid.changeOwner', { defaultValue: 'Change Owner' });
   const changeOwnerInMore = rest.some((entry) => entry.kind === 'changeOwner');
+  const editLabel = t('grid.edit', { defaultValue: 'Edit' });
+  const deleteLabel = t('grid.delete', { defaultValue: 'Delete' });
+  const drawn = [...exposed, ...[...rest].sort((a, b) => MORE_RANK[a.kind] - MORE_RANK[b.kind])];
   return (
     <>
       <Divider />
+      {sink && drawn.map((entry, order) => {
+        switch (entry.kind) {
+          case 'def':
+            return <ReportRowAction key={entry.key} entry={entry} menu={menu} sink={sink} order={order} />;
+          case 'edit':
+            return <ReportBuiltinAction key={entry.key} entry={entry} menu={menu} sink={sink} order={order} label={editLabel} />;
+          case 'delete':
+            return <ReportBuiltinAction key={entry.key} entry={entry} menu={menu} sink={sink} order={order} label={deleteLabel} />;
+          case 'changeOwner':
+            return <ReportPlainAction key={entry.key} id={entry.key} label={changeOwnerLabel} run={() => onChangeOwner?.()} sink={sink} order={order} />;
+          default:
+            return (
+              <ReportPlainAction
+                key={entry.key}
+                id={entry.key}
+                label={formatActionLabel(entry.name)}
+                run={() => menu.onAction?.(entry.name, menu.row)}
+                sink={sink}
+                order={order}
+              />
+            );
+        }
+      })}
       {exposed.map((entry) => {
         switch (entry.kind) {
           case 'def':
@@ -228,9 +323,9 @@ const SingleRecordActions: React.FC<{
               />
             );
           case 'edit':
-            return <BuiltinButton key={entry.key} menu={menu} kind="edit" label={t('grid.edit', { defaultValue: 'Edit' })} />;
+            return <BuiltinButton key={entry.key} menu={menu} kind="edit" label={editLabel} />;
           case 'delete':
-            return <BuiltinButton key={entry.key} menu={menu} kind="delete" label={t('grid.delete', { defaultValue: 'Delete' })} />;
+            return <BuiltinButton key={entry.key} menu={menu} kind="delete" label={deleteLabel} />;
           case 'changeOwner':
             return (
               <Button
@@ -287,7 +382,9 @@ const BulkActions: React.FC<{
   onActionDef?: (def: BulkActionDef, selectedRows: any[]) => void;
   fit: number;
   onCount: (n: number) => void;
-}> = ({ selectedRows, actions, actionDefs, pinned, objectFields, onAction, onActionDef, fit, onCount }) => {
+  /** Where the drawn actions are reported (objectstack#43809); absent off a list page. */
+  sink?: RecordHeaderDrawnActions;
+}> = ({ selectedRows, actions, actionDefs, pinned, objectFields, onAction, onActionDef, fit, onCount, sink }) => {
   const { t } = useObjectTranslation();
   const items = useBulkActionItems({ selectedRows, actions, actionDefs, objectFields });
   const ordered: OrderedBulkItem[] = orderSelectionMenuItems(items);
@@ -298,6 +395,21 @@ const BulkActions: React.FC<{
     ? planPinnedEntries(ordered, pinned, SELECTION_EXPOSED_ACTIONS).exposed.length
     : Math.min(ordered.length, SELECTION_EXPOSED_ACTIONS);
   React.useLayoutEffect(() => onCount(chosenCount), [chosenCount, onCount]);
+  useReportDrawnHeaderActions(
+    sink,
+    [...exposed, ...rest].map((entry): RecordHeaderDrawnAction => ({
+      key: entry.key,
+      label: entry.kind === 'def' ? entry.def.label ?? formatActionLabel(entry.def.name) : entry.legacy.label,
+      icon: (entry.kind === 'def' && entry.def.icon) || (entry.destructive ? DELETE_ICON : undefined),
+      destructive: entry.destructive,
+      disabled: false,
+      run: () => {
+        if (entry.kind === 'def') onActionDef?.(entry.def, selectedRows);
+        else onAction?.(entry.legacy.name, selectedRows);
+      },
+    })),
+    0,
+  );
   if (ordered.length === 0) return null;
   return (
     <>
@@ -484,10 +596,21 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
 }) => {
   const { t } = useObjectTranslation();
   const barRef = React.useRef<HTMLDivElement | null>(null);
+  const [bar, setBar] = React.useState<HTMLDivElement | null>(null);
+  const attachBar = React.useCallback((el: HTMLDivElement | null) => {
+    barRef.current = el;
+    setBar(el);
+  }, []);
   const [chosen, setChosen] = React.useState(SELECTION_EXPOSED_ACTIONS);
   const count = selectedRows.length;
   const single = count === 1 && !allMatchingSelected && !!singleRowMenu;
   const fit = useFittedCount(barRef, chosen, `${single ? 'one' : 'many'}:${count}`);
+  const overCap = exceedsBulkSelectAllMatchingCap(totalMatching);
+  // objectstack#43809 — a list page's selection is offered in the command
+  // palette too. The number is the one the bar states: what an action runs on.
+  const onListPage = useIsListPageGrid(bar);
+  const runsOn = allMatchingSelected ? (overCap ? BULK_SELECT_ALL_MATCHING_CAP : totalMatching ?? count) : count;
+  const sink = useReportListSelection(onListPage && count > 0 ? runsOn : null);
 
   React.useEffect(() => {
     if (!onClearSelection || (count === 0 && !open)) return undefined;
@@ -502,7 +625,6 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
 
   if (count === 0 && !open) return null;
 
-  const overCap = exceedsBulkSelectAllMatchingCap(totalMatching);
   const offerAll =
     !allMatchingSelected
     && !!onSelectAllMatching
@@ -514,7 +636,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
 
   return (
     <div
-      ref={barRef}
+      ref={attachBar}
       className="pointer-events-auto flex h-11 max-w-full items-center gap-1 overflow-hidden whitespace-nowrap rounded-xl border border-border bg-popover pl-3 pr-1.5 text-popover-foreground shadow-lg dark:border-foreground/20 dark:shadow-black/60 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-200"
       role="region"
       aria-label={t('grid.bulkActions', { defaultValue: 'Bulk actions' })}
@@ -577,6 +699,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
           menu={singleRowMenu!}
           fit={fit}
           onCount={setChosen}
+          sink={sink}
           onChangeOwner={
             onAction && actions.includes(CHANGE_OWNER_BULK_ACTION)
               ? () => onAction(CHANGE_OWNER_BULK_ACTION, selectedRows)
@@ -594,6 +717,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
           onActionDef={onActionDef}
           fit={fit}
           onCount={setChosen}
+          sink={sink}
         />
       )}
     </div>

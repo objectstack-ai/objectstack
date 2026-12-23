@@ -339,7 +339,7 @@ describe('[ADR-0126 §6 wall 3] install-local refuses an upgrade that would un-m
                 expect(new LocalManifestSource(dir).read(VENDOR).entry?.accessUpgradeConfirmation).toBeUndefined();
             });
 
-            for (const posture of ['isolated', 'group'] as const) {
+            for (const posture of ['isolated'] as const) {
                 it(`${posture}: the operator is refused 409 with the finding`, async () => {
                     const { install, register } = await mountWithV1(t.state(), { posture, caller: 'operator' });
                     const res = await install(makeC({ manifest: vendorBody('2.0.0', t.upgrade) }));
