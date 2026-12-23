@@ -112,6 +112,7 @@ import type { ActionContext, ActionDef, ActionParamDef, ActionResult, Confirmati
 import type { ConsoleActionDispatch } from '../consoleActionDispatch.js';
 import { useRecordApprovals, openApprovalOf, isSubmitterOf, recordClosedByLock } from '../hooks/useRecordApprovals.js';
 import { recordDeleteRefusedByLock } from './recordDeleteHeldByMaster.js';
+import { useRecordDuplicate } from './recordDuplicateHost.js';
 import { RecordAttachmentsPanel } from './RecordAttachmentsPanel.js';
 import { RecordApprovalsPanel, adminRescueTagParts, adminRescueTagText, stepDisplayText } from './RecordApprovalsPanel.js';
 import { ApprovalBandOnceScope, RecordStageMenu, RelatedListConditionsSlotContext } from '@object-ui/plugin-detail';
@@ -2688,6 +2689,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // the record page's one read below (`explain: ['transfer']`).
   const changeOwnerOffer = useRecordChangeOwnerOffer(objectDef, pureRecordId, pageRecord);
   const [changeOwnerOpen, setChangeOwnerOpen] = useState(false);
+  // objectstack#43804 — Duplicate, offered where New is and the object lets its records be copied.
+  const recordDuplicate = useRecordDuplicate({ object: objectDef, recordId: pureRecordId, dataSource, perms });
 
   // ─── The record page payload (objectstack#27627) ─────────────────────
   // Everything this page asks of the server when it opens, in ONE read
@@ -4680,6 +4683,28 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         order: 105,
         component: 'action:menu',
         onClick: handleToggleRecordFavorite,
+      } as any);
+    }
+    // objectstack#43804 — Duplicate, just ahead of Share: the object's create
+    // form, filled from this record. A closed or approval-locked record offers
+    // it too, since the copy is a new record and this one is only read.
+    if (recordDuplicate.offered && readablePageRecord) {
+      items.push({
+        name: 'sys_duplicate',
+        label: t('detail.duplicate', { defaultValue: 'Duplicate' }),
+        icon: 'copy',
+        type: 'script',
+        locations: ['record_page'],
+        variant: 'outline',
+        order: 108,
+        component: 'action:menu',
+        ...(recordDuplicate.disabled ? { disabled: true, disabledReason: predicateDisabledReason } : {}),
+        // The lists drawn as this record's related lists hold records of their
+        // own, and attachments belong to this record: neither is copied.
+        onClick: () => recordDuplicate.duplicate([
+          ...new Set((synthParts.related ?? []).map((list) => list.title).filter((title): title is string => !!title)),
+          ...(filesEnabled ? [t('detail.attachments', { defaultValue: 'Attachments' })] : []),
+        ]),
       } as any);
     }
     items.push({
