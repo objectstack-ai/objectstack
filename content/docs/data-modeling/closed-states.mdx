@@ -185,7 +185,9 @@ answers with, so a client that handles one handles both. The sentence a person
 reads arrives as the error's `userMessage`, in the caller's language. It names
 the record by its object's label and by the title the caller would be served
 under its own field permissions, never by an id, an API name or the state's
-value. A line write names the master by its object's label alone, and a write
+value. It says that the record cannot be changed or deleted in its current
+status, and does not call the record closed: an order locked once it is
+confirmed is not a closed order to the person reading. A line write names the master by its object's label alone, and a write
 that matched many rows uses the label form.
 
 The refusal carries nothing that says which lock refused. A page that wants to
