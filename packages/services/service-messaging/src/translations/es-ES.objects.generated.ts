@@ -188,6 +188,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "Error"
       },
+      record_change_chain: {
+        label: "Record Change Chain",
+        help: "How many record-change flow runs led to this delivery, and the newest of them. Empty when no such run did."
+      },
       created_at: {
         label: "Created At"
       },
@@ -431,6 +435,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "Error",
         help: "Why this row is not a delivered callout: the last transport error, or — on a row with 0 attempts — why the delivery could never be prepared."
+      },
+      record_change_chain: {
+        label: "Record Change Chain",
+        help: "How many record-change flow runs led to this delivery, and the newest of them. Empty when no such run did."
       },
       created_at: {
         label: "Created At"

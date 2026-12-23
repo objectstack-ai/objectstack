@@ -188,6 +188,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "الخطأ"
       },
+      record_change_chain: {
+        label: "سلسلة تغييرات السجلات",
+        help: "عدد عمليات تشغيل التدفقات الناتجة عن تغيير سجل التي أدّت إلى هذا التسليم، وأحدثها. فارغ إذا لم يكن هناك أي منها."
+      },
       created_at: {
         label: "تاريخ الإنشاء"
       },
@@ -431,6 +435,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "الخطأ",
         help: "سبب عدم كون هذا الصف استدعاءً مُسلَّمًا: آخر خطأ في النقل، أو — في صف بلا محاولات — سبب تعذّر تجهيز التسليم أصلًا."
+      },
+      record_change_chain: {
+        label: "سلسلة تغييرات السجلات",
+        help: "عدد عمليات تشغيل التدفقات الناتجة عن تغيير سجل التي أدّت إلى هذا التسليم، وأحدثها. فارغ إذا لم يكن هناك أي منها."
       },
       created_at: {
         label: "تاريخ الإنشاء"
