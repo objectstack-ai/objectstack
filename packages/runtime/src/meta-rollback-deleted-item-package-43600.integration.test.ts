@@ -161,7 +161,6 @@ const EXTRA: Record<string, Row> = {
   analytics_cube: { sql: 'qa_obj_a', measures: { n: { label: 'N', type: 'count', sql: 'id' } }, dimensions: { d: { label: 'D', type: 'string', sql: 'id' } } },
   book: { groups: [] },
   ai_context: { object: 'qa_obj_a' },
-  doc: { content: '# Doc' },
   connector: { type: 'api', authentication: { type: 'none' } },
   hook: { object: 'qa_obj_a', events: ['beforeInsert'], body: { language: 'js', source: 'return;' } },
   knowledge_source: { source: { kind: 'object', object: 'qa_obj_a', content: ['name'] } },
