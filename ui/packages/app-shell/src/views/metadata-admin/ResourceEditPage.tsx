@@ -202,6 +202,7 @@ import { useMetadataAreaHost } from './metadataAreaHost.js';
 import { studioCreateLandsInApp } from '../studio-design/studioAppEdit.js';
 import { createTakenSentence, findTakenIdentifier } from '../studio-design/StudioPillarKit.js';
 import { declarationOnlyAuthoredObject } from './sharing-rule-catalog.js';
+import { useDiscardQuestion } from '../../chrome/DiscardQuestion.js';
 import { useRegisterUnsavedEdits } from '../../chrome/unsavedEdits.js';
 import { useNavigationWrites } from '../../hooks/useNavigationSync.js';
 import { RefusalMessage } from '../../components/RefusalMessage.js';
@@ -2784,6 +2785,9 @@ function MetadataResourceEditPageImpl({
     item: string;
   } | null>(null);
 
+  // objectstack#43645 — Cancel asks first over an unsaved edit.
+  const discardQuestion = useDiscardQuestion();
+
   /** The item's own label from its loaded body, trimmed; empty when it carries none. */
   function ownItemLabel(): string {
     return typeof draft.label === 'string' ? draft.label.trim() : '';
@@ -3616,7 +3620,11 @@ function MetadataResourceEditPageImpl({
         <Button
           variant="ghost"
           size="sm"
-          onClick={doCancelEdit}
+          onClick={() =>
+            isDirty
+              ? discardQuestion.ask({ lost: [t('engine.studio.save.cancelLoses', locale)], onDiscard: doCancelEdit })
+              : doCancelEdit()
+          }
           disabled={saving}
           className="h-7 w-7 p-0"
           title={t('engine.cancel', locale)}
@@ -4616,6 +4624,7 @@ function MetadataResourceEditPageImpl({
           destructive-change confirmation above: two different 409s. */}
       {draftConflictDialog}
       {packageAskDialog}
+      {discardQuestion.dialog}
       {/* objectui#13333 — reset / delete / discard-draft / discard the AI's draft, asked in-app. */}
       <AlertDialog
         open={pendingConfirm !== null}

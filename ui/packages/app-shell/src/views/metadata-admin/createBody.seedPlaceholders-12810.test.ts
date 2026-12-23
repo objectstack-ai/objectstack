@@ -57,7 +57,7 @@ const PLACEHOLDERS: Record<string, Record<string, 'refused' | 'name' | 'omitted'
   agent: { name: 'name', label: 'refused', instructions: 'refused' },
   dashboard: { name: 'name', label: 'refused' },
   dataset: { name: 'name', label: 'refused', object: 'refused' },
-  email_template: { name: 'name', label: 'refused' },
+  email_template: { name: 'name', label: 'refused', subject: 'refused', bodyHtml: 'refused' },
   flow: { name: 'name', label: 'refused' },
   hook: { name: 'name', label: 'omitted', object: 'refused' },
   mapping: { name: 'name', label: 'omitted', targetObject: 'refused' },

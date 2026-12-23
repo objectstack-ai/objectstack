@@ -34,6 +34,7 @@ import { ObjectForm } from '@object-ui/plugin-form';
 import { SchemaRendererProvider, useAdapter, useMetadata } from '@object-ui/react';
 import { pickLocalized, useObjectTranslation } from '@object-ui/i18n';
 import { emitMetadataRefresh } from '../../../assistant/assistantBus.js';
+import { useDiscardQuestion } from '../../../chrome/DiscardQuestion.js';
 import { t, tFormat, useMetadataLocale } from '../../metadata-admin/i18n.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { useMetadataAreaHost } from '../../metadata-admin/metadataAreaHost.js';
@@ -421,8 +422,10 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
   const discard = async () => {
     if (!open) return;
     if (!open.hasDraft) {
-      // Nothing saved: the buffer goes back to what was read.
+      // Nothing saved: the buffer goes back to what was read. A new form was
+      // never read, so nothing of it is left and the host goes back to the list.
       if (open.base) setOpen({ ...open, model: publicFormModelOf({ ...open.base, name: open.name }), dirty: false });
+      else props.onDeleted?.();
       return;
     }
     if (!open.at) return;
@@ -440,6 +443,21 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
     } finally {
       setBusy(null);
     }
+  };
+
+  // objectstack#43645 — Discard asks first and says what goes: the edits not
+  // saved yet, and the saved draft with them where there is one. A form never
+  // published lives only in that draft, so it is deleted.
+  const discardQuestion = useDiscardQuestion();
+  const askDiscard = () => {
+    if (!open) return;
+    const lost: string[] = [];
+    if (open.dirty) lost.push(t('engine.studio.save.cancelLoses', locale));
+    if (open.hasDraft) {
+      const published = owners?.has(open.model.name) === true;
+      lost.push(t(published ? 'engine.studio.publicForms.discardDraft' : 'engine.studio.publicForms.discardDraftUnpublished', locale));
+    }
+    discardQuestion.ask({ lost, onDiscard: () => void discard() });
   };
 
   const remove = async () => {
@@ -549,7 +567,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
               )}
               {canWrite && (
                 <>
-                  <button type="button" className={smallBtn} onClick={() => void discard()} disabled={busy !== null || (!open.dirty && !open.hasDraft)} data-testid="public-form-discard">
+                  <button type="button" className={smallBtn} onClick={askDiscard} disabled={busy !== null || (!open.dirty && !open.hasDraft)} data-testid="public-form-discard">
                     {t('engine.studio.publicForms.discard', locale)}
                   </button>
                   <button
@@ -1013,6 +1031,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
           </aside>
         )}
       </div>
+      {discardQuestion.dialog}
     </div>
   );
 }
