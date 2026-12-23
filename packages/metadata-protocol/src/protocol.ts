@@ -61,6 +61,7 @@ import type {
     DeleteManyDataRequest,
     InstallPackageRequest,
     InstallPackageResponse,
+    DuplicatePackageResponse,
     ImportUnmanagedPackageRequest,
     EnsureCustomizationPackageRequest,
     EnsureCustomizationPackageResponse,
@@ -10514,6 +10515,12 @@ export class ObjectStackProtocolImplementation implements
      * keeps its name. A record entry's `name` that echoes its key (an object's
      * field) follows the key, and free text renames an object's name only as a
      * whole identifier, never inside a longer one (`x_iojn_customer` stays).
+     *
+     * A form's public address belongs to one form of the deployment, so a copied
+     * form carries no `sharing.publicLink`, whether the source form is switched
+     * on or off; it is in `copied[]`, and `notes[]` names it. When the source
+     * holds exactly one app and the caller names the copy, that app takes the
+     * name (`package-duplicate-notes.ts`).
      */
     async duplicatePackage(request: {
         sourcePackageId: string;
@@ -10521,14 +10528,7 @@ export class ObjectStackProtocolImplementation implements
         targetName?: string;
         targetNamespace?: string;
         actor?: string;
-    }): Promise<{
-        success: boolean;
-        copiedCount: number;
-        failedCount: number;
-        targetPackageId: string;
-        copied: Array<{ type: string; name: string }>;
-        failed: Array<{ type: string; name: string; error: string }>;
-    }> {
+    }): Promise<DuplicatePackageResponse> {
         // [#29985 codemod] The body moved to `protocol-package-commits.ts`; it reaches this class through `protocol-host.ts`.
         return ProtocolPackageCommitsFacet.duplicatePackage(protocolHost(this), request);
     }

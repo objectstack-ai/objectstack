@@ -2388,7 +2388,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.detail.exported': 'Package exported.',
   'engine.packages.detail.duplicate': 'Duplicate',
   'engine.packages.detail.duplicating': 'Duplicating…',
-  'engine.packages.detail.duplicated': 'Package duplicated into a new base.',
   // engine.studio.{access,if,data,auto,settings}, the data source pages
   // (engine.datasource, engine.externalDatasource, engine.datasourcePreview) and
   // the field types (engine.fieldType, engine.fieldTypeDesc, engine.fieldCategory)
@@ -2954,6 +2953,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.publicForms.title': 'Title',
   'engine.studio.publicForms.description': 'Description',
   'engine.studio.publicForms.address': 'Address',
+  'engine.studio.publicForms.addressOptional': 'This form has no public link, so visitors cannot open it. Enter an address and publish to give it one.',
   'engine.studio.publicForms.addressEmpty': 'Enter an address.',
   'engine.studio.publicForms.addressShape': 'Use 2 to 64 lowercase letters, digits and hyphens, such as contact-us.',
   'engine.studio.publicForms.addressTaken': 'Another form already uses this address. Choose a different one.',
@@ -4252,6 +4252,14 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.packageMenu.noChanges': 'Nothing has changed since the last publish.',
   'engine.studio.packageMenu.duplicateTitle': 'Duplicate “{name}” as a new package',
   'engine.studio.packageMenu.duplicateDescription': 'The copy is a new package you can change on its own. Its objects are renamed to the new package’s namespace.',
+  // objectstack#43598 — what a duplicate did, and the way to the copy.
+  'engine.studio.packageMenu.duplicateDone': '“{name}” is ready.',
+  'engine.studio.packageMenu.duplicatePartial': '“{name}” was created, but these items were not copied ({count}):',
+  'engine.studio.packageMenu.duplicateEmpty': '“{name}” was created, but it is empty: nothing was copied.',
+  'engine.studio.packageMenu.duplicateLinksRemoved': 'These forms were copied without their public link, which stays with the original: {forms}. To open one to visitors, give it a new address in the copy.',
+  'engine.studio.packageMenu.duplicateFormSeparator': ', ',
+  'engine.studio.packageMenu.duplicateOpen': 'Open the copy',
+  'engine.studio.packageMenu.duplicateClose': 'Close',
   'engine.studio.packageMenu.revertTitle': 'Revert “{name}” to its last publish?',
   'engine.studio.packageMenu.revertDescription': 'Every change made since the last publish is discarded, and the package goes back to its last published version. Discarded changes cannot be recovered.',
   'engine.studio.publishTitle': 'Review and publish every pending draft in this package together',
