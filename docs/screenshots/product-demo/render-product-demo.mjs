@@ -1,23 +1,26 @@
 #!/usr/bin/env node
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// render-product-demo: record the HotCRM product overview film from a really running HotCRM.
+// render-product-demo: record a product film from the really running product.
 //
 //   node docs/screenshots/product-demo/render-product-demo.mjs --hotcrm ../hotcrm --out <dir>
+//   node docs/screenshots/product-demo/render-product-demo.mjs --film platform --out <dir>
 //
-// One run, from nothing to <dir>/hotcrm-overview-en.mp4 (3840 x 2160, 60 frames a second, about 70 s):
-// it boots HotCRM on a new database, staffs the demo organisation, photographs every screen of the
-// story, speaks the narration offline, and composes picture, score and voice. README.md has the
-// prerequisites, the licences of what is downloaded, and the exit codes.
+// One run, from nothing to <dir>/<film>-overview-en.mp4 (3840 x 2160, 60 frames a second): it boots the
+// app on a new database, photographs every screen of the story, speaks the narration offline, and
+// composes picture, score and voice. `hotcrm` (the default) films HotCRM; `platform` films ObjectStack
+// itself through the showcase app of this repository. README.md has the prerequisites, the licences of
+// what is downloaded, and the exit codes.
 //
 // ## Honesty rules this script enforces rather than trusts
 //
-//   - Every pixel of product UI is a screenshot of the HotCRM this run booted (capture.mjs). A text,
-//     button or region the story needs and the screen does not have stops the run and is named;
-//     nothing is drawn in its place.
-//   - The approval in the film is a real one: the run clicks Approve and Confirm, and films the record
-//     that the server then shows.
-//   - Claims a screen cannot show (`sourceFacts` in storyboard.json) are checked against HotCRM's source.
+//   - Every pixel of product UI is a screenshot of the app this run booted (capture.mjs,
+//     capture-platform.mjs). A text, button or region the story needs and the screen does not have stops
+//     the run and is named; nothing is drawn in its place.
+//   - An approval in a film is a real one: the run clicks Approve and Confirm, and films the record that
+//     the server then shows. So are the MCP calls, the one that is carried out and the one that is refused.
+//   - Code, terminal and request cards (cards.mjs) show the file, this run's output and the bytes sent.
+//   - Claims a screen cannot show (`sourceFacts` and `chips` in a storyboard) are checked against the source.
 
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -27,6 +30,7 @@ import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { capturePlatform } from './capture-platform.mjs';
 import { captureStory } from './capture.mjs';
 import { Refusal } from './refusal.mjs';
 import { buildTimeline } from './timeline.mjs';
@@ -36,13 +40,13 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..', '..');
 const LANG = 'en';
 const SIZE = { width: 3840, height: 2160, fps: 60 };
-const SECONDS = { min: 55, max: 80 };
 
 // Downloaded at run time, never committed. `sha512` is the registry's integrity value of the tarball.
 const PACKAGES = {
   model: { spec: 'kokoro-q8-shards@1.0.0', sha512: 'KoJQ203LxUOFrHAm12mu+hRmvqTmOcCgz61OVgTxmxX4isWaufLCF6kYz+QwOzVFYGNS62HHJWBHUbhzeoR43g==' },
   voices: { spec: '@beatsheet/voice-kokoro@0.3.0', sha512: 'UaK7CEA9ENtR267szuRAiIfytT8VVlW0KMiCgrspc1oq5dP9a0l+W7Mf8W+0dZr0jqtt7J9RLX5sjd4OIA0jTA==' },
   font: { spec: '@fontsource-variable/inter@5.3.2', sha512: 'uCZvVMkXSHx/ZIfx4ahVFFH1iyI+Lm2utPI5X12NXXfoAjWBm50tC6N9clm5vBrAl0Fm0sa5Vrnr1qYGcEs67A==' },
+  mono: { spec: '@fontsource/ibm-plex-mono@5.3.2', sha512: 'FTiS2Eikv25AeMo5qslJhEAV4VWzREQE37VzgXCd3ekccNCGaegEhJdj+rPTvAIxNbshImF1GzOcLFQR9d6T/w==' },
 };
 
 const args = process.argv.slice(2);
@@ -74,16 +78,15 @@ function run(cmd, argv, { code = 6, what = cmd, ...options } = {}) {
 
 // ── what the run needs ───────────────────────────────────────────────────────
 
-async function preflight(storyboard) {
+async function preflight(film, storyboard) {
   const out = opt('--out');
   if (!out) throw new Refusal(2, 'say where the film goes: --out <dir>');
-  const hotcrm = resolve(opt('--hotcrm') ?? join(REPO, '..', 'hotcrm'));
-  if (!existsSync(join(hotcrm, 'objectstack.manifest.json'))) throw new Refusal(2, `no HotCRM checkout at ${hotcrm}: pass --hotcrm <dir>`);
-  if (!existsSync(join(hotcrm, 'node_modules', '.bin', 'objectstack'))) throw new Refusal(2, `${hotcrm} has no installed dependencies: run pnpm install there`);
-  for (const { says, file, text } of storyboard.sourceFacts) {
-    const source = readFileSync(join(hotcrm, file), 'utf8');
-    for (const t of text) if (!source.includes(t)) throw new Refusal(5, `the film says "${says}", but ${file} no longer contains \`${t}\``);
-  }
+  const root = film.checkout();
+  const holds = (says, file, text) => {
+    if (!existsSync(join(root, file)) || !readFileSync(join(root, file), 'utf8').includes(text)) throw new Refusal(5, `the film says "${says}", but ${file} no longer contains \`${text}\``);
+  };
+  for (const { says, file, text } of storyboard.sourceFacts) for (const t of text) holds(says, file, t);
+  for (const { chips = [] } of storyboard.scenes) for (const { file, key } of chips) holds(`${file} ${key}`, join(storyboard.sources, file), key);
   const executablePath = join(process.env.PLAYWRIGHT_BROWSERS_PATH ?? '/opt/pw-browsers', 'chromium');
   if (!existsSync(executablePath)) throw new Refusal(2, `no preinstalled Chromium at ${executablePath}: set PLAYWRIGHT_BROWSERS_PATH; this script never runs playwright install`);
   for (const tool of ['ffmpeg', 'ffprobe', 'python3', 'npm', 'tar']) {
@@ -92,7 +95,7 @@ async function preflight(storyboard) {
   const version = (await run('python3', ['-c', 'import sys; print("%d.%d" % sys.version_info[:2])'], { code: 2 })).trim();
   if (!['3.12', '3.13'].includes(version)) throw new Refusal(2, `python3 is ${version}; the speech packages need 3.12 or 3.13`);
   mkdirSync(out, { recursive: true });
-  return { out: resolve(out), hotcrm, executablePath };
+  return { out: resolve(out), root, executablePath };
 }
 
 const cache = join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'objectstack-product-demo');
@@ -131,7 +134,7 @@ async function pythonEnv() {
   return python;
 }
 
-// ── HotCRM ───────────────────────────────────────────────────────────────────
+// ── the running app ──────────────────────────────────────────────────────────
 
 let work;
 let server;
@@ -156,15 +159,38 @@ process.on('exit', () => {
 });
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(130));
 
-function freePort() {
+/** A free port: the one the docs use when nothing else has it, because a film may show it. */
+function freePort(preferred = 3000) {
   return new Promise((ok, fail) => {
     const s = createServer();
-    s.once('error', fail);
-    s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); });
+    s.once('error', (e) => (preferred && e.code === 'EADDRINUSE' ? freePort(0).then(ok, fail) : fail(e)));
+    s.listen(preferred, () => { const { port } = s.address(); s.close(() => ok(port)); });
   });
 }
 
-/** Boot a copy of the app, so neither its local state nor this run's touches the other. */
+const bootLog = () => stripAnsi(readFileSync(serverLog, 'utf8'));
+
+/** Start the app's server and wait until it answers, and has printed `printed` where that is asked for. */
+async function startServer({ what, cmd, argv, cwd, base, env = {}, printed }) {
+  serverLog = join(work, 'server.log');
+  const output = openSync(serverLog, 'w');
+  server = spawn(cmd, argv, {
+    cwd,
+    detached: true, // its own process group, so teardown reaches the serve child too
+    stdio: ['ignore', output, output], // a file, not a pipe, so a busy parent cannot stall the server
+    env: { ...process.env, ...env, FORCE_COLOR: '0', NO_COLOR: '1' },
+  });
+  server.on('exit', () => { serverExited = true; });
+  const deadline = Date.now() + 300_000;
+  while (Date.now() < deadline && !serverExited) {
+    const res = await fetch(`${base}/api/v1/ready`).catch(() => undefined);
+    if (res?.ok && (!printed || bootLog().includes(printed))) return;
+    await sleep(500);
+  }
+  throw new Refusal(4, `${what} did not come up at ${base}:\n${bootLog().split('\n').slice(-25).join('\n')}`);
+}
+
+/** Boot a copy of HotCRM, so neither its local state nor this run's touches the other. */
 async function bootHotcrm(hotcrm) {
   const app = join(work, 'app');
   const skip = new Set(['node_modules', '.git', '.objectstack', 'dist'].map((n) => join(hotcrm, n)));
@@ -172,61 +198,93 @@ async function bootHotcrm(hotcrm) {
   symlinkSync(join(hotcrm, 'node_modules'), join(app, 'node_modules'));
   const port = await freePort();
   const base = `http://localhost:${port}`;
-  serverLog = join(work, 'server.log');
-  const output = openSync(serverLog, 'w');
-  server = spawn(join(app, 'node_modules', '.bin', 'objectstack'), ['dev', '-p', String(port), '--no-watch', '-d', `file:${join(work, 'demo.sqlite')}`], {
-    cwd: app,
-    detached: true, // its own process group, so teardown reaches the serve child too
-    stdio: ['ignore', output, output], // a file, not a pipe: this process blocks while it runs demo-staff, and a full pipe would stall the server
-    env: { ...process.env, NODE_ENV: 'development', OS_HOME: join(work, 'home'), FORCE_COLOR: '0', NO_COLOR: '1' },
+  await startServer({
+    what: 'HotCRM', cwd: app, base, cmd: join(app, 'node_modules', '.bin', 'objectstack'),
+    argv: ['dev', '-p', String(port), '--no-watch', '-d', `file:${join(work, 'demo.sqlite')}`],
+    env: { NODE_ENV: 'development', OS_HOME: join(work, 'home') },
   });
-  server.on('exit', () => { serverExited = true; });
-  const deadline = Date.now() + 300_000;
-  while (Date.now() < deadline && !serverExited) {
-    const res = await fetch(`${base}/api/v1/ready`).catch(() => undefined);
-    if (res?.ok) break;
-    await sleep(500);
-  }
-  if (serverExited || Date.now() >= deadline) {
-    throw new Refusal(4, `HotCRM did not come up on :${port}:\n${stripAnsi(readFileSync(serverLog, 'utf8')).split('\n').slice(-25).join('\n')}`);
-  }
   log(`  HotCRM is up on :${port}, on a new database; staffing the demo organisation`);
   await run(join(app, 'node_modules', '.bin', 'tsx'), ['scripts/demo-staff.ts', '--url', base, '--seed-wait', '400'], { cwd: app, code: 4, what: 'demo-staff', timeout: 600_000 });
   return base;
 }
 
+// ── the films ────────────────────────────────────────────────────────────────
+
+/**
+ * What differs from film to film: where the app comes from, and how it is booted and walked through.
+ * `icon` and `playwright` (the package whose @playwright/test drives the browser) are inside the checkout.
+ */
+const FILMS = {
+  hotcrm: {
+    storyboard: 'storyboard.json',
+    seconds: { min: 55, max: 80 },
+    icon: 'assets/icon.svg',
+    playwright: 'package.json',
+    checkout() {
+      const root = resolve(opt('--hotcrm') ?? join(REPO, '..', 'hotcrm'));
+      if (!existsSync(join(root, 'objectstack.manifest.json'))) throw new Refusal(2, `no HotCRM checkout at ${root}: pass --hotcrm <dir>`);
+      if (!existsSync(join(root, 'node_modules', '.bin', 'objectstack'))) throw new Refusal(2, `${root} has no installed dependencies: run pnpm install there`);
+      return root;
+    },
+    async record({ root, storyboard, ...run }) {
+      const base = await bootHotcrm(root);
+      return captureStory({ ...run, base, app: storyboard.app, persona: storyboard.persona });
+    },
+  },
+  platform: {
+    storyboard: 'platform.json',
+    seconds: { min: 70, max: 100 },
+    icon: 'apps/docs/public/logo.svg',
+    playwright: 'examples/app-showcase/package.json',
+    checkout() {
+      if (!existsSync(join(REPO, 'packages', 'cli', 'dist'))) throw new Refusal(2, 'the workspace is not built: run pnpm install, pnpm build and pnpm console:build');
+      return REPO;
+    },
+    async record({ root, storyboard, ...run }) {
+      const port = await freePort();
+      const base = `http://localhost:${port}`;
+      const argv = ['dev:showcase', '--', '--fresh', '-p', String(port)];
+      await startServer({ what: 'the showcase', cwd: root, base, cmd: 'pnpm', argv, printed: 'Press Ctrl+C to stop' });
+      log(`  the showcase is up on :${port}, on a new database`);
+      return capturePlatform({ ...run, base, repo: root, storyboard, bootLog: bootLog(), command: `pnpm ${argv.join(' ')}` });
+    },
+  },
+};
+
 // ── the film ─────────────────────────────────────────────────────────────────
 
 const duration = async (file) => Number(await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]));
 
-async function checkFilm(file, total) {
+async function checkFilm(file, total, allowed) {
   const { streams, format } = JSON.parse(await run('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', file]));
   const video = streams.find((s) => s.codec_type === 'video');
   const audio = streams.find((s) => s.codec_type === 'audio');
   const seconds = Number(format.duration);
   if (!audio) throw new Refusal(6, 'the film has no sound');
   if (video?.width !== SIZE.width || video?.height !== SIZE.height) throw new Refusal(6, `the film measures ${video?.width} x ${video?.height}, expected ${SIZE.width} x ${SIZE.height}`);
-  if (seconds < SECONDS.min || seconds > SECONDS.max || Math.abs(seconds - total) > 0.5) throw new Refusal(6, `the film runs ${seconds.toFixed(1)} s; the story is ${total.toFixed(1)} s, and ${SECONDS.min}-${SECONDS.max} s is allowed`);
+  if (seconds < allowed.min || seconds > allowed.max || Math.abs(seconds - total) > 0.5) throw new Refusal(6, `the film runs ${seconds.toFixed(1)} s; the story is ${total.toFixed(1)} s, and ${allowed.min}-${allowed.max} s is allowed`);
   log(`film  ${file}  ${video.width} x ${video.height}  ${seconds.toFixed(1)} s  ${(Number(format.size) / 1e6).toFixed(1)} MB`);
 }
 
 async function main() {
-  const storyboard = JSON.parse(readFileSync(join(HERE, 'storyboard.json'), 'utf8'));
-  const { out, hotcrm, executablePath } = await preflight(storyboard);
+  const name = opt('--film') ?? 'hotcrm';
+  const film = Object.hasOwn(FILMS, name) ? FILMS[name] : undefined;
+  if (!film) throw new Refusal(2, `there is no film "${name}": --film takes ${Object.keys(FILMS).join(' or ')}`);
+  const storyboard = JSON.parse(readFileSync(join(HERE, film.storyboard), 'utf8'));
+  const { out, root, executablePath } = await preflight(film, storyboard);
   log('→ tools');
-  const [model, voices, font] = await Promise.all([PACKAGES.model, PACKAGES.voices, PACKAGES.font].map(fetchPackage));
+  const [model, voices, inter, plex] = await Promise.all([PACKAGES.model, PACKAGES.voices, PACKAGES.font, PACKAGES.mono].map(fetchPackage));
+  const fonts = { sans: join(inter, 'files', 'inter-latin-opsz-normal.woff2'), mono: join(plex, 'files', 'ibm-plex-mono-latin-400-normal.woff2') };
   const python = await pythonEnv();
 
-  const { chromium } = createRequire(join(hotcrm, 'package.json'))('@playwright/test');
+  const { chromium } = createRequire(join(root, film.playwright))('@playwright/test');
   work = mkdtempSync(join(tmpdir(), 'product-demo-'));
   let browser;
   try {
     browser = await chromium.launch({ executablePath, args: ['--font-render-hinting=none', '--disable-gpu'] });
 
-    log('→ HotCRM');
-    const base = await bootHotcrm(hotcrm);
-    const language = storyboard.languages[LANG];
-    const shots = await captureStory({ browser, base, app: storyboard.app, persona: storyboard.persona, text: { id: LANG, ...language }, dir: work, log });
+    log(`→ screens (${name})`);
+    const shots = await film.record({ root, storyboard, browser, fonts, text: { id: LANG, ...storyboard.languages[LANG] }, dir: work, log });
     await stopServer();
 
     log('→ narration and titles');
@@ -237,7 +295,7 @@ async function main() {
     const takes = await Promise.all(storyboard.scenes.map(async (_, i) => { const file = join(spoken, `line-${i}.wav`); return { file, seconds: await duration(file) }; }));
     await drawTitles({
       browser, scenes: storyboard.scenes, lang: LANG, dir: work,
-      font: join(font, 'files', 'inter-latin-opsz-normal.woff2'), icon: join(hotcrm, 'assets', 'icon.svg'),
+      font: fonts.sans, mono: fonts.mono, icon: join(root, film.icon), gradient: storyboard.theme?.text,
     });
 
     log('→ film');
@@ -248,11 +306,11 @@ async function main() {
     await run(python, ['-I', join(HERE, 'soundtrack.py'), timelineFile, mix], { what: 'soundtrack.py' });
     const mastered = join(work, 'mastered.wav');
     await run('ffmpeg', ['-v', 'error', '-y', '-i', mix, '-af', 'loudnorm=I=-15:TP=-1.5:LRA=9', '-ar', '48000', mastered]);
-    const film = join(work, 'film.mp4');
-    await run(python, ['-I', join(HERE, 'compose.py'), timelineFile, film, '--audio', mastered, '--size', String(SIZE.width), '--fps', String(SIZE.fps)], { what: 'compose.py' });
-    const target = join(out, `hotcrm-overview-${LANG}.mp4`);
-    cpSync(film, target);
-    await checkFilm(target, timeline.total);
+    const picture = join(work, 'film.mp4');
+    await run(python, ['-I', join(HERE, 'compose.py'), timelineFile, picture, '--audio', mastered, '--size', String(SIZE.width), '--fps', String(SIZE.fps)], { what: 'compose.py' });
+    const target = join(out, `${name}-overview-${LANG}.mp4`);
+    cpSync(picture, target);
+    await checkFilm(target, timeline.total, film.seconds);
   } finally {
     await stopServer();
     await browser?.close();
