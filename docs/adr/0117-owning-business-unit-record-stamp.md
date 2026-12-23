@@ -6,12 +6,13 @@
   不变量）进入协议。**D5、D2 的默认盖章策略、D8 的启用门粒度、D4 的权限位选择仍为
   Proposed**，见文末「未决问题」——合并本 ADR **不**构成对这四项的裁定，它们需各自单独评审。
   · **Amended**（2026-12-23，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)
-  的裁决记录 [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452)
-  与 [`7994842944`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7994842944)）——
+  的裁决记录 [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452)、
+  [`7994842944`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7994842944)
+  与 [`7998156414`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7998156414)）——
   上面列为 Proposed 的四项已由该裁决回答，答案与下文的 Proposed 文字不同；D7 要解决的问题改由规则 3、6
-  回答；D6 没有裁定。见 D1、D2、D4、D5、D6、D7、D8、「落地状态」与「未决问题」下带日期的注记。集团版
-  十条规则里的 1、2、3、6、7、8 写在这些注记里，其余四条写在 ADR-0057 与 ADR-0090 的同日注记里。下文
-  原文不改。
+  回答；D9 的开源与企业版分界按裁决的 D6 读；D6 没有裁定。见 D1 至 D9、「落地状态」与「未决问题」下带日期
+  的注记。集团版十条规则里的 1、2、3、6、7、8 写在这些注记里，其余四条写在 ADR-0057 与 ADR-0090 的同日
+  注记里。下文原文不改。
 - **日期**: 2026-07-31（提案）/ 2026-08-05（scoped 接受）
 - **裁定依据**: #4611（ADR-0105 D13 的「scoping field」无元数据落点）维护者 2026-08-05
   选 1 —— 加速 ADR-0117，使 promotion 获得可校验的后置条件。该裁定回答了本 ADR 未决问题
@@ -151,7 +152,9 @@
 >
 > 对上文其余两步的读法：
 >
-> - 第 ① 步（调用方显式传入）不受这两条规则影响，它的守卫见 D4 下的注记。
+> - 第 ① 步（调用方显式传入）：裁决记录列出的新建时的显式选择，是上面四个入口里的 "a choice at create, where the
+>   company field offers the companies the person reaches and the group"，其中集团这一项只对在集团任职的人开放。
+>   明细有带归属的主记录时，它的公司由规则 2 定，调用方传入的值不构成例外。
 > - 第 ③ 步的「拒绝插入」在规则 1 里没有对应的一支：找不到公司时留空，记录按规则 7 处理（D8 下的注记）。
 >   裁决记录另有一条写明没有裁定的建议："Proposed by this seat and not ruled: the company field has no default
 >   for a person with no company of his own, and the interface requires it." 本注记不把它写成规则。
@@ -163,6 +166,11 @@
 盖章中间件在服务端推导并校验；客户端传入的值一律被覆盖而非采信（与
 `organization_id` 现有的权威盖章纪律一致）。两个戳因此不可能互相矛盾，也不存在
 "把记录塞进别的公司"的写入路径。
+
+> **注记（2026-12-23，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）。**
+> 上文的「别的公司」指别的组织，也就是 `organization_id` 不同的记录。这条不变量和它的结论不变。集团版里公司是
+> 同一个组织内的业务单元，把记录从一家公司移到另一家公司是一条有守卫的写入路径，见 D4 下的注记。它不跨组织，
+> 所以不在这条不变量禁止的范围里。
 
 ### D4 写入守卫：归属变更是转移类操作
 
@@ -254,6 +262,9 @@ resolveScope(ctx, scope): Promise<ScopeResolution>
 > 「业务单元范围（unit depth）的修订，另行进行」。归属写到公司一级以后（D1 下的注记），提请裁决的评论
 > [`7989768321`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7989768321)（1a）对公司
 > 以内的说法是 "Nothing changes inside a company; department access stays live from the owner, as today."
+>
+> D6 起草时，`unit` / `unit_and_below` 档位按 `owning_business_unit_id` 过滤。这一列现在写的是公司，照原样实现，
+> 部门负责人的 `unit` 档位会得到整家公司的记录。本注记只指出这一点，D6 怎样修订由第 0-2 行定。
 
 ### D7 豁免：哪些对象不参与
 
@@ -293,7 +304,8 @@ resolveScope(ctx, scope): Promise<ScopeResolution>
 > - 规则 6 里的 "a position lookup" 是按岗位找人。裁决记录
 >   [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452) 的中文
 >   速读写的是「归集团的记录按岗位找人时不按公司筛」。
-> - 上文「`ownership` 为 `org` / `none` 的对象」不注入该列，这是 D1 表格已有的内容，本注记不改。
+> - 上文「`ownership` 为 `org` / `none` 的对象」不注入该列，这是 D1 表格已有的内容，本注记不改。这类对象没有
+>   归属可读。这样的对象自己是私有的，或者挂在私有的主记录之下时，公司层怎样适用，裁决没有回答，本注记不裁定。
 > - 归集团的共用记录不是 [ADR-0105](./0105-group-tenancy-posture-and-first-class-org-scope.md) D10 的分层
 >   主数据。D10 保持撤回，本注记不恢复它的任何部分。
 
@@ -345,6 +357,21 @@ unit 档用户眼前抹掉。因此：
 
 这与"结构开放、隔离与层级付费"的既有边界一致，也让无企业版许可的部署照样获得
 正确的部门归属与报表列。
+
+> **注记（2026-12-23，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)，裁决记录
+> [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452) 的 D6）。**
+> 上文把「回填与启用门」列在开源一侧。D8 下的注记把启用门读成按公司逐家隔离。两处连起来读，会得出公司隔离的
+> 开关在开源一侧，这不是裁决的意思。裁决原文："Direction kept: mark, filter, statistics, in-company uniqueness and
+> seller company in the open edition; isolation and the "who can see this company" list in the enterprise edition."，
+> 并写明 "Pricing is not decided here."
+>
+> 按这条裁决读 D9：
+>
+> - 归属这一列、按公司筛选和统计、公司内唯一性和卖方公司在开源一侧。回填属于专题的第一阶段，裁决记录对这一阶段写的是
+>   "every record knows its company; nobody's visibility changes; open and enterprise"。
+> - 公司隔离，也就是 D8 下注记里的开关，在企业版一侧。裁决记录对第二阶段写的是
+>   "companies can be isolated one by one; enterprise; one release"。
+> - 上文企业版一侧的层级解析不受本注记影响。定价没有裁定。
 
 ### D10 命名纪律
 
