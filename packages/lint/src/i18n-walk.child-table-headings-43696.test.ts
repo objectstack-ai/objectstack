@@ -115,6 +115,34 @@ describe('collectExpectedEntries: the child-table heading a master-detail block 
       expect(headings(closedWith(block(ownSections)))).toEqual([MAIN]);
       expect(headings(closedWith(block({ ...titled, fields: ['note'] })))).toEqual([MAIN]);
     });
+
+    it('is not asked for where the `formType` lays out no sections: `tabbed` with none, or a word this block refuses', () => {
+      const main = [{ name: 'main', label: 'Main', fields: ['name'] }];
+      for (const layout of [{ formType: 'tabbed' }, { formType: 'tabbed', sections: [] },
+        ...['wizard', 'drawer', 'modal'].flatMap((formType) => [{ formType }, { formType, sections: main }])]) {
+        expect(headings(closedWith(block({ ...titled, ...layout }))), JSON.stringify(layout)).toEqual([MAIN]);
+        // Without a `title`, the label heads the grid below the form.
+        expect(headings(closedWith(block(layout))), JSON.stringify(layout)).toEqual([MAIN, LINES]);
+      }
+      expect(headings(closedWith(block({ ...titled, formType: 'simple' })))).toEqual([MAIN, LINES]);
+    });
+
+    it('is asked for where a section written `{ group }` names a group that holds a field', () => {
+      const secret = {
+        ...CLOSED,
+        fields: { ...CLOSED.fields, code: { type: 'text', label: 'Code', hidden: true, group: 'secret' } },
+        fieldGroups: [...CLOSED.fieldGroups, { key: 'secret', label: 'Secret' }],
+      };
+      const of = (section: Record<string, unknown>, formType?: string) =>
+        headings({ objects: [secret, LINE], pages: [page(block({ ...titled, formType, sections: [section] }))] });
+      expect(of({ group: 'main' })).toEqual([MAIN, LINES]);
+      expect(of({ group: 'main', columns: 1 }, 'tabbed')).toEqual([MAIN, LINES]);
+      expect(of({ group: 'secret' })).toEqual([MAIN, LINES]);
+      // It draws nothing for a group with no field or no declaration, whatever `name` it carries too.
+      for (const section of [{ group: 'lines' }, { group: 'nope' }, { group: 'nope', name: 'main' }]) {
+        expect(of(section), JSON.stringify(section)).toEqual([MAIN]);
+      }
+    });
   });
 
   it('asks for no heading the block does not draw', () => {

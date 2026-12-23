@@ -58,6 +58,7 @@ import {
   canServeApiOperation,
   fieldGroupsPlaceRelationship,
   isGroupPlaceableRelationship,
+  readFieldGroupMembership,
   relatedListEntryName,
   relatedListNameCovers,
   resolveCrudAffordances,
@@ -73,6 +74,8 @@ export interface ChildTableParent {
   name: string;
   /** The field groups it is SERVED with, in order. */
   fieldGroups: readonly unknown[];
+  /** The fields it is served with, by name. */
+  fields: unknown;
   /** The object's own definition; absent for an object the stack does not define. */
   definition?: AnyRec;
   /** Its groups that draw a section of fields, each with those fields: they lead a field tab too. */
@@ -240,7 +243,8 @@ function masterDetailBlocks(pages: unknown): Map<string, AnyRec[]> {
  *    derived (`collectionHeading`). `relatedList: false` is not asked about:
  *    the entry, not the group, brings the table;
  *  - the tab, or the stop in the section navigation, the collection takes
- *    where the form draws a section of a declared group (`placeFormSlots`).
+ *    where the form draws a section of a declared group (`placeFormSlots`,
+ *    {@link sectionsAMasterDetailBlockDraws}).
  *    It is found by the AUTHORED relationship alone, so an entry without one
  *    is placed only by a group that names the bare child.
  *
@@ -256,12 +260,7 @@ function groupsAMasterDetailBlockNames(
   const firstPlacing = (child: string, field: string): AnyRec | undefined =>
     groups.find((group) => fieldGroupsPlaceRelationship([group], child, field));
 
-  const sections: unknown = block.sections;
-  const drawnSections = Array.isArray(sections) && sections.length > 0
-    ? sections.map((section: AnyRec | null) => section?.name)
-    : [...parent.fieldSections]
-      .filter(([, fields]) => !Array.isArray(block.fields) || block.fields.length === 0 || fields.some((name) => block.fields.includes(name)))
-      .map(([key]) => key);
+  const drawnSections = sectionsAMasterDetailBlockDraws(block, parent);
   const places = groups.some((group) => typeof group?.key === 'string' && drawnSections.includes(group.key));
 
   const named: Array<AnyRec | undefined> = [];
@@ -280,6 +279,33 @@ function groupsAMasterDetailBlockNames(
     if (places) named.push(firstPlacing(child, authored));
   }
   return named.filter((group): group is AnyRec => group !== undefined);
+}
+
+/**
+ * The name of each section a master-detail block's form draws and can place a
+ * collection among; none where its `formType` lays out no sections:
+ *
+ *  - unset or `simple`: the block's `sections`, else one per field group;
+ *  - `tabbed`: the block's `sections`, one tab each. With none it draws no
+ *    tabs, and every collection stays below the form;
+ *  - any other word (the spec refuses it on this block): none, as rendered.
+ *
+ * A section written `{ group }` is named by that group and by nothing else it
+ * carries, and only where the group holds a field, a hidden one included
+ * (`resolveSectionGroupReferences`).
+ */
+function sectionsAMasterDetailBlockDraws(block: AnyRec, parent: ChildTableParent): unknown[] {
+  const formType: unknown = block.formType || 'simple';
+  const authored: AnyRec[] = Array.isArray(block.sections) ? block.sections : [];
+  if (formType !== 'simple' && (formType !== 'tabbed' || authored.length === 0)) return [];
+  if (authored.length > 0) {
+    const { members } = readFieldGroupMembership({ fieldGroups: parent.fieldGroups, fields: parent.fields });
+    return authored.map((section: AnyRec | null) =>
+      typeof section?.group !== 'string' ? section?.name : members.get(section.group)?.length ? section.group : undefined);
+  }
+  return [...parent.fieldSections]
+    .filter(([, fields]) => !Array.isArray(block.fields) || block.fields.length === 0 || fields.some((name) => block.fields.includes(name)))
+    .map(([key]) => key);
 }
 
 /** The child's field a master-detail form takes for its link to `parent` (`findRelationshipField`): its first `master_detail`, else its first `lookup`; `''` for none. */
