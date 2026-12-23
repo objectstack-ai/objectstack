@@ -4207,7 +4207,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         : plural;
     const face = (
       <>
-        <ChevronLeft className="h-5 w-5 shrink-0" aria-hidden="true" />
+        <ChevronLeft className="h-5 w-5 shrink-0 rtl:rotate-180" aria-hidden="true" />
         <span className="truncate">{label}</span>
       </>
     );

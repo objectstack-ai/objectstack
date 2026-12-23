@@ -27,7 +27,7 @@ const zhHant = {
       load: "載入示例資料",
     },
       title: '應用市場',
-      subtitle: '瀏覽已通過稽核、釋出到 ObjectStack 目錄中的應用。點選應用檢視詳情並安裝到你的某個環境中。',
+      subtitle: '瀏覽已通過稽核、釋出到 ObjectStack 目錄中的應用。點選應用檢視詳情並安裝到你的系統。',
       searchPlaceholder: '按名稱或標識搜尋應用…',
       searchAria: '搜尋市場應用',
       installed: '已安裝',

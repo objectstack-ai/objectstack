@@ -1224,6 +1224,11 @@ function applyMutationsToInput(
  * `isSystem` to bypass, so it is denied FORBIDDEN even for an admin. A caller
  * that has no context to give gets the same identity-less behavior as before,
  * which is why the action path now always supplies one.
+ *
+ * No `upsert`, `updateMany` or `deleteMany`: the engine has no such call, so a
+ * body that names one is refused with the form that works (`quickjs-runner.ts`,
+ * `UNRUNNABLE_WRITE_FORMS`), here as over the engine's own repository. An
+ * `upsert` answered by `insert` would store a second record or fail on the id.
  */
 function buildEngineRepoFacade(ql: any, objectName: string, context?: any) {
   const withCtx = (opts?: any) =>
@@ -1241,10 +1246,6 @@ function buildEngineRepoFacade(ql: any, objectName: string, context?: any) {
     },
     async insert(data: any) { return ql.insert(objectName, data, withCtx(undefined)); },
     async update(data: any, opts?: any) { return ql.update(objectName, data, withCtx(opts)); },
-    async upsert(data: any, opts?: any) {
-      if (typeof ql.upsert === 'function') return ql.upsert(objectName, data, withCtx(opts));
-      return ql.insert(objectName, data, withCtx(undefined));
-    },
     async delete(opts?: any) { return ql.delete(objectName, withCtx(opts)); },
   };
 }

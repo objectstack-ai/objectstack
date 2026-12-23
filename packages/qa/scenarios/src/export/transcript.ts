@@ -23,7 +23,7 @@ import { gradeCardAnswer, type PersonaRunGrade } from '../score/index.js';
 import type { Truth } from '../truth.js';
 import { stepKey, type Recording, type StepRef } from '../runner/driver.js';
 import { citationLabels, namespacedScenario } from '../runner/namespace.js';
-import { hiddenValues, type QuestionResult } from '../runner/orchestrate.js';
+import { hiddenValues, type RunHalf } from '../runner/orchestrate.js';
 import type { ParsedTurn } from '../runner/transcript.js';
 import { ASK_MODE_NOT_EXPORTED } from './pass.js';
 import type { ScenarioRunRecord } from './record.js';
@@ -93,7 +93,7 @@ export function buildTranscript(original: LoadedScenario, record: ScenarioRunRec
       notShown.push({ mode: 'ask', reason: ASK_MODE_NOT_EXPORTED });
       continue;
     }
-    const runs: Array<[TranscriptHalf['phase'], { questions: QuestionResult[] } | undefined]> = [
+    const runs: Array<[TranscriptHalf['phase'], Pick<RunHalf, 'questions' | 'buildLabels'> | undefined]> = [
       ['run', mode.run],
       ['iterate-run', mode.iterate?.run],
     ];
@@ -115,6 +115,8 @@ export function buildTranscript(original: LoadedScenario, record: ScenarioRunRec
             question: q.question,
             ...(q.persona ? { persona: q.persona, hidden: { values: hiddenValues(scenario, q.persona) } } : {}),
             objectLabels: labels,
+            // The labels of the build this half ran on, as its record keeps them: a half recorded without them was graded without.
+            ...(half.buildLabels ? { buildLabels: half.buildLabels } : {}),
             // Graded as the run graded it: under the masking the record states (`env.schemaMasking`), never the
             // exporter's environment. Only `off` is a masking-off round; absent is the default, masked.
             ...(maskingOff ? { schemaMasking: 'off' as const } : {}),
