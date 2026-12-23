@@ -7,8 +7,9 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { stateMachineInitialValues, stateMachineNextValues } from '../validators/state-machine-next-values';
+import { isStateMachineField, stateMachineInitialValues, stateMachineNextValues } from '../validators/state-machine-next-values';
 import {
+  isStateMachineField as fromPackageRootIsField,
   stateMachineInitialValues as fromPackageRootInitial,
   stateMachineNextValues as fromPackageRoot,
 } from '../../index';
@@ -172,5 +173,25 @@ describe('stateMachineInitialValues', () => {
       ],
     };
     expect(sorted(stateMachineInitialValues(schema, 'status'))).toEqual(['active']);
+  });
+});
+
+describe('isStateMachineField (objectstack#43804)', () => {
+  it('is published from the package root', () => {
+    expect(fromPackageRootIsField).toBe(isStateMachineField);
+  });
+
+  it('names a governed field whatever the rule refuses: a warning or an update-only machine counts', () => {
+    expect(isStateMachineField(withRule({}), 'status')).toBe(true);
+    expect(isStateMachineField(withRule({ severity: 'warning' }), 'status')).toBe(true);
+    expect(isStateMachineField(withRule({ events: ['update'] }), 'status')).toBe(true);
+  });
+
+  it('does not name another field, an inactive rule, another rule type, or an object with no rules', () => {
+    expect(isStateMachineField(withRule({}), 'health')).toBe(false);
+    expect(isStateMachineField(withRule({ active: false }), 'status')).toBe(false);
+    expect(isStateMachineField(withRule({ type: 'script' }), 'status')).toBe(false);
+    expect(isStateMachineField({}, 'status')).toBe(false);
+    expect(isStateMachineField(null, 'status')).toBe(false);
   });
 });

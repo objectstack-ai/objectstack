@@ -1833,6 +1833,17 @@ export function renderQueueVerdict(result) {
 //   success, failure   a verdict: the run's jobs ran. A red one is read by
 //                      `main-push-red.mjs`, as before;
 //   cancelled          the replaced push, or a run somebody stopped: no base;
+//   success or         no base when `Test Core` or `Test UI` has no answer of its
+//   failure, untested  own. A run somebody stops by hand can end `failure` with
+//                      its shards cancelled and no `Test Core` job at all (run
+//                      51247813245, 2026-12-23): the cancelled shards'
+//                      packages went untested. `Test Core` can also be green
+//                      over cancelled shards: on a push the shard gate passes
+//                      a matrix cancelled before any shard attested. So a
+//                      cancelled shard of either suite is no answer, whatever
+//                      its aggregate says. The jobs of the run the rule picks
+//                      are read before it counts (`resolvePushBase`), and an
+//                      untested one is passed over;
 //   anything else,     no base either. The list is closed on purpose: a new
 //     or still running conclusion is passed over until somebody decides it.
 //
@@ -1857,6 +1868,10 @@ export function renderQueueVerdict(result) {
 export const PUSH_BASE_CONCLUSIONS = Object.freeze(['success', 'failure']);
 export const PUSH_BASE_WINDOW = 100;
 export const PUSH_BASE_RUN_PAGES = 2;
+// The two jobs that must have answered, by check-run name, and how many runs'
+// jobs are read before the answer is "no base".
+export const PUSH_BASE_VERDICT_JOBS = Object.freeze(['Test Core', 'Test UI']);
+export const PUSH_BASE_JOB_READS = 10;
 
 // The rule, over what was read. `history[0]` is the pushed head, then its
 // first-parent ancestors. `{ base, distance, runId, reason }`: `base` is '' and
@@ -1885,6 +1900,31 @@ export function pushBase({ history, runs, workflowFile = 'ci.yml' }) {
   return none(
     `none of the ${Math.max(history.length - 1, 0)} first-parent ancestor(s) read for ${short(head)} carries a push run that reached a verdict`
   );
+}
+
+// Why the jobs of a finished push run are no verdict of both suites, or null.
+export function untestedReason(jobs) {
+  for (const name of PUSH_BASE_VERDICT_JOBS) {
+    const job = (jobs ?? []).find((j) => j?.name === name);
+    if (!job) return `it has no \`${name}\` job`;
+    if (job.conclusion !== 'success' && job.conclusion !== 'failure') return `its \`${name}\` concluded ${job.conclusion}`;
+    const cut = jobs.find((j) => String(j?.name).startsWith(`${name} (`) && (!j.conclusion || j.conclusion === 'cancelled'));
+    if (cut) return `its \`${cut.name}\` concluded ${cut.conclusion}`;
+  }
+  return null;
+}
+
+// `pushBase`, with the jobs of the run it picks read before that run counts. An
+// untested run is dropped from the list and the rule is asked again. `readJobs`
+// takes a run id; a failed read throws, and both callers fall back on that.
+export async function resolvePushBase({ history, runs, readJobs }) {
+  let left = runs ?? [];
+  for (let read = 0; read < PUSH_BASE_JOB_READS; read += 1) {
+    const found = pushBase({ history, runs: left });
+    if (!found.base || untestedReason(await readJobs(found.runId)) === null) return found;
+    left = left.filter((run) => run?.id !== found.runId);
+  }
+  return { base: '', distance: null, runId: null, reason: `the ${PUSH_BASE_JOB_READS} nearest finished push runs carry no answer of both suites` };
 }
 
 // The first-parent history of `head`, head first, from the commits listing.
@@ -1916,7 +1956,7 @@ export async function runPushBase({ after, repo, token, fetchImpl = fetch, sleep
     const history = await readPushHistory({ repo, token, head: after, fetchImpl, budget });
     if (history.length < 2) return none(`the commits listing for ${short(after)} holds no first-parent ancestor`);
     const runs = await readRuns({ repo, token, file: 'ci.yml', event: 'push', pages: PUSH_BASE_RUN_PAGES, fetchImpl, budget });
-    return pushBase({ history, runs });
+    return await resolvePushBase({ history, runs, readJobs: (runId) => readRunJobs({ repo, token, runId, fetchImpl, budget }) });
   } catch (error) {
     return none(`the push runs on main could not be read (${error.message})`);
   }
@@ -2054,7 +2094,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the next snapshot card: identity, case and body': 13,
   'release gate: a borrowed push verdict': 15,
   'queue verdict: the push probe': 17,
-  'push base: the commit a push run diffs from': 13,
+  'push base: the commit a push run diffs from': 15,
 });
 const SELF_TEST_BATTERY_FLOOR = 12;
 const UNATTRIBUTED_BATTERY = '(no battery open)';
@@ -4190,9 +4230,12 @@ async function selfTest() {
     const line = firstParentLine(BP[0], commits);
     if (line.join() !== [BP[0], BP[1], BP[2]].join()) throw new Error(`push base: the first-parent line read ${line}`);
   });
-  const baseRoute = ({ commits = BP.map((sha, i) => ({ sha, parents: i + 1 < BP.length ? [{ sha: BP[i + 1] }] : [] })), commitsStatus = 200, runs = [basePush(1, 'cancelled'), basePush(2)], runsStatus = 200 } = {}) => (url) => {
+  const bothSuites = (core = 'success', ui = 'success') => [['Test Core', core], ['Test UI', ui]].filter(([, c]) => c).map(([name, conclusion]) => ({ name, conclusion }));
+  const baseRoute = ({ commits = BP.map((sha, i) => ({ sha, parents: i + 1 < BP.length ? [{ sha: BP[i + 1] }] : [] })), commitsStatus = 200, runs = [basePush(1, 'cancelled'), basePush(2)], runsStatus = 200, jobs = {}, jobsStatus = 200 } = {}) => (url) => {
     if (url === `https://api.github.com/repos/o/r/commits?sha=${BP[0]}&per_page=${PUSH_BASE_WINDOW}`) return { status: commitsStatus, body: commits };
     if (/\/actions\/workflows\/ci\.yml\/runs\?branch=main&event=push&status=completed&per_page=100&page=1$/.test(url)) return { status: runsStatus, body: { workflow_runs: runs } };
+    const listed = /\/actions\/runs\/(\d+)\/jobs\?filter=latest&per_page=100&page=1$/.exec(url);
+    if (listed) return { status: jobsStatus, body: { jobs: jobs[listed[1]] ?? bothSuites() } };
     return undefined;
   };
   const resolve = async (route = baseRoute(), extra = {}) => {
@@ -4201,9 +4244,10 @@ async function selfTest() {
     return { ...result, calls, rendered: renderPushBase(result, BP[0]) };
   };
   await check(async () => {
-    // The live read: one commits listing and one page of runs, and the outputs.
+    // The live read: one commits listing, one page of runs, the jobs of the run
+    // the rule picks, and the outputs.
     const r = await resolve();
-    if (r.base !== BP[2] || r.distance !== 2 || r.calls.length !== 2) throw new Error(`push base live: ${JSON.stringify(r)}`);
+    if (r.base !== BP[2] || r.distance !== 2 || r.calls.length !== 3) throw new Error(`push base live: ${JSON.stringify(r)}`);
     if (!r.rendered.output.startsWith(`base=${BP[2]}\ndistance=2\nreason=\n`)) throw new Error(`push base live: the outputs: ${r.rendered.output}`);
   });
   await check(async () => {
@@ -4213,6 +4257,8 @@ async function selfTest() {
     if (refused.base !== '' || !refused.reason.includes('could not be read')) throw new Error(`push base live: a refused read: ${JSON.stringify(refused)}`);
     const shapeless = await resolve(baseRoute({ commits: { message: 'x' } }));
     if (shapeless.base !== '' || !shapeless.reason.includes('no commit array')) throw new Error('push base live: a shapeless listing gave a base');
+    const jobless = await resolve(baseRoute({ jobsStatus: 403 }));
+    if (jobless.base !== '' || !jobless.reason.includes('could not be read')) throw new Error(`push base live: a run whose jobs were not read was a base: ${JSON.stringify(jobless)}`);
     const crash = await resolve(() => ({ throws: new Error('boom') }));
     if (crash.base !== '' || !crash.reason.includes('boom')) throw new Error('push base live: a crashed transport gave a base');
     const unauth = await resolve(baseRoute(), { token: '' });
@@ -4222,6 +4268,45 @@ async function selfTest() {
     if (!refused.rendered.output.startsWith('base=\ndistance=\nreason=') || !refused.rendered.lines[0].includes('NO BASE')) {
       throw new Error(`push base live: the outputs of no base: ${refused.rendered.output}`);
     }
+  });
+  await check(async () => {
+    // ⭐ A run stopped by hand that ends `failure` (51247813245): the shards are
+    // cancelled and `Test Core` has no job. It is passed over, and so is one
+    // whose suite was skipped or cancelled. A red suite is an answer.
+    const runs = [basePush(1, 'failure'), basePush(2)];
+    // ⭐ So is one whose green or red aggregate stands over a shard that was
+    // cancelled or never ended; a red or skipped shard changes nothing.
+    const shard = (suite, conclusion) => [...bothSuites(), { name: `${suite} (2/14)`, conclusion }];
+    const cases = [
+      [bothSuites(null), BP[2]],
+      [bothSuites('success', 'skipped'), BP[2]],
+      [bothSuites('cancelled'), BP[2]],
+      [bothSuites('failure'), BP[1]],
+      [shard('Test Core', 'cancelled'), BP[2]],
+      [shard('Test UI', 'cancelled'), BP[2]],
+      [shard('Test Core', null), BP[2]],
+      [shard('Test Core', 'failure'), BP[1]],
+      [shard('Test UI', 'skipped'), BP[1]],
+      [shard('Dogfood Regression Gate', 'cancelled'), BP[1]],
+    ];
+    for (const [stopped, want] of cases) {
+      const r = await resolve(baseRoute({ runs, jobs: { 901: stopped } }));
+      if (r.base !== want) throw new Error(`push base live: jobs ${JSON.stringify(stopped)} gave ${JSON.stringify(r)}`);
+    }
+  });
+  await check(async () => {
+    // Nothing but untested runs: no base, and the reads are bounded.
+    const history = Array.from({ length: PUSH_BASE_JOB_READS + 5 }, (_, i) => (i + 16).toString(16).padStart(40, '0'));
+    let reads = 0;
+    const got = await resolvePushBase({
+      history,
+      runs: history.slice(1).map((sha, i) => ({ ...basePush(1, 'failure'), id: i + 1, head_sha: sha })),
+      readJobs: async () => {
+        reads += 1;
+        return [];
+      },
+    });
+    if (got.base !== '' || reads !== PUSH_BASE_JOB_READS) throw new Error(`push base: ${reads} read(s) of untested runs gave ${JSON.stringify(got)}`);
   });
   await check(() => {
     // The CLI: with no token it answers NO BASE, exits 0 and writes the outputs.

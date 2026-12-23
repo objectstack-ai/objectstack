@@ -198,7 +198,7 @@ export function NotificationSettingsPage() {
   );
 
   // ADR-0167 D1 / D3 (objectstack#41436) — a settings page is a column page:
-  // the frame draws the 44px bar and the page's `h1` in the centred column.
+  // the frame draws the 48px bar and the page's `h1` in the centred column.
   const frame = {
     title: t('notificationSettings.title'),
     subtitle: t('notificationSettings.subtitle'),
