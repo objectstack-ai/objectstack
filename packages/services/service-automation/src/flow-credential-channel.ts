@@ -70,6 +70,14 @@
  *
  * A read that needs a row nobody can place is refused, and names the flow.
  *
+ * A flow whose name no package and no environment flow holds (one registered in
+ * code) uses only a row that names no package. A row that names a package
+ * answers there only while that package STORES an active flow of the name, asked
+ * of the store ({@link FlowCredentialOwnership.storedPackagesOf}): a kernel may
+ * run stored flows its registry does not list. While the store cannot say, the
+ * row is refused like one nobody can place. A row passed over is said once, by
+ * flow and step ({@link FlowCredentialNotices}).
+ *
  * ## The presence index
  *
  * The engine's registration check and binding decisions are synchronous, so
@@ -77,15 +85,21 @@
  * and kept current by every write this process makes. The value itself is
  * never cached: `resolve` reads the row at the moment of use, so a rotation
  * takes effect on the next post.
+ *
+ * Which packages store a flow no one holds is kept beside it, for the names
+ * that need it only: read with the index, dropped by every write of the name,
+ * and read again by the `resolve` that finds it missing.
  */
 
 import { createHash } from 'node:crypto';
 import { PackageScopedNameRefusedError, type PackageScopedRefusal, type PackageScopedResolution } from '@objectstack/core';
 import { customizationBasePackageId } from '@objectstack/spec/kernel';
+import type { Logger } from '@objectstack/spec/contracts';
 import { DATA_MIGRATION_FLAG_OBJECT, type DataMigrationFlag } from '@objectstack/spec/system';
 import type { FlowCredentialSource } from './engine.js';
 import {
     FLOW_METADATA_TYPE,
+    HTTP_SIGNING_SECRET_KEY,
     flowCredentialClassList,
     flowCredentialPositions,
     stripFlowCredentialValues,
@@ -180,8 +194,8 @@ interface ChannelRow {
 /** What a stored row says about whose it is — see the module header. */
 type RowClaim = 'owned' | 'placed' | 'earlier' | 'unplaced';
 
-/** What a row is to the flow a read or a write is for. */
-type RowStanding = 'own' | 'unplaced' | 'other';
+/** What a row is to the flow a read or a write is for. `unread`: which packages store the flow is not known. */
+type RowStanding = 'own' | 'unread' | 'unplaced' | 'other';
 
 /** A row's `flow_package`, `''` for one naming no package. */
 function rowPackage(row: Record<string, unknown>): string {
@@ -260,7 +274,7 @@ function standingOf(row: Pick<ChannelRow, 'flow_package' | 'claim'>, flowPackage
 
 /**
  * The row that answers for each position of `rows`: the flow's own; only
- * without one, a row nobody can place, which the caller refuses. Of two own
+ * without one, a row that cannot be placed, which the caller refuses. Of two own
  * rows the one this rule wrote answers.
  */
 function answering(rows: readonly ChannelRow[], standing: (row: ChannelRow) => RowStanding): Map<string, ChannelRow & { standing: RowStanding }> {
@@ -268,6 +282,7 @@ function answering(rows: readonly ChannelRow[], standing: (row: ChannelRow) => R
     const ranked = [
         ...judged.filter((row) => row.standing === 'own' && row.claim === 'owned'),
         ...judged.filter((row) => row.standing === 'own' && row.claim !== 'owned'),
+        ...judged.filter((row) => row.standing === 'unread'),
         ...judged.filter((row) => row.standing === 'unplaced'),
     ];
     const out = new Map<string, ChannelRow & { standing: RowStanding }>();
@@ -290,6 +305,13 @@ export interface FlowCredentialOwnership {
      * can look like one's, so no stored row is given an owner. Absent: yes.
      */
     isComplete?(): boolean;
+}
+
+/** Where the channel says that a stored row was passed over. */
+export interface FlowCredentialNotices {
+    readonly logger: Pick<Logger, 'warn'>;
+    /** The flow registered under `name` for no package, if there is one. */
+    registeredFlow(name: string): unknown;
 }
 
 /** What the boot pass found ({@link FlowCredentialChannel.settleStoredRows}). */
@@ -333,10 +355,20 @@ export class FlowCredentialChannel implements FlowCredentialSource {
     /** flow name → the ACTIVE rows the channel holds, whoever's they are. */
     private readonly activeIndex = new Map<string, readonly ChannelRow[]>();
 
-    /** @param ownership who holds a flow name; absent, a flow is known by its name alone and every row of it is its own. */
+    /** flow name → the packages that store an ACTIVE flow of it, for the names {@link needsStoring} asks about. Missing: not known. */
+    private readonly storing = new Map<string, ReadonlySet<string>>();
+
+    /** The flow steps whose passed-over row has been said. */
+    private readonly saidPassedOver = new Set<string>();
+
+    /**
+     * @param ownership who holds a flow name; absent, a flow is known by its name alone and every row of it is its own.
+     * @param notices where a passed-over row is said; absent, nowhere.
+     */
     constructor(
         private readonly resolveEngine: () => FlowCredentialEngine | undefined,
         private readonly ownership?: FlowCredentialOwnership,
+        private readonly notices?: FlowCredentialNotices,
     ) {}
 
     // ── whose flow ─────────────────────────────────────────────────────────
@@ -368,18 +400,65 @@ export class FlowCredentialChannel implements FlowCredentialSource {
     /**
      * {@link standingOf} for a read. With no package named, the flow is the
      * one holder's; where two or more hold the name nobody's row can be told
-     * from another's.
+     * from another's. Where nobody holds it, a row that names no package
+     * answers, and one that names a package only while that package stores an
+     * active flow of the name. With no registry to ask, a flow is known by its
+     * name alone.
      */
-    private standingForRead(row: ChannelRow, flowPackage: string | undefined, holders: readonly string[] | undefined): RowStanding {
+    private standingForRead(flowName: string, row: ChannelRow, flowPackage: string | undefined, holders: readonly string[] | undefined): RowStanding {
         if (flowPackage !== undefined) return standingOf(row, flowPackage, holders);
-        if (holders === undefined || holders.length === 0) return row.claim === 'unplaced' ? 'unplaced' : 'own';
-        return holders.length === 1 ? standingOf(row, holders[0], holders) : 'unplaced';
+        if (holders !== undefined && holders.length > 0) return holders.length === 1 ? standingOf(row, holders[0], holders) : 'unplaced';
+        if (holders !== undefined && row.flow_package !== '') {
+            const storing = this.storing.get(flowName);
+            if (storing === undefined) return 'unread';
+            if (!storing.has(row.flow_package)) return 'other';
+        }
+        return row.claim === 'unplaced' ? 'unplaced' : 'own';
     }
 
     /** The answering row of every position of `rows`, for a read of `flowName`. */
     private answeringRead(flowName: string, rows: readonly ChannelRow[], flowPackage: string | undefined): ReturnType<typeof answering> {
         const holders = this.holdersOf(flowName);
-        return answering(rows, (row) => this.standingForRead(row, flowPackage, holders));
+        return answering(rows, (row) => this.standingForRead(flowName, row, flowPackage, holders));
+    }
+
+    /** Does a read of `flowName` that names no package need to know which packages store the flow? */
+    private needsStoring(flowName: string, rows: readonly ChannelRow[]): boolean {
+        return rows.some((row) => row.flow_package !== '') && this.holdersOf(flowName)?.length === 0;
+    }
+
+    /** Ask the store which packages have an active flow `flowName`. Throws when it cannot be read; what was known is dropped first. */
+    private async readStoring(flowName: string): Promise<void> {
+        this.storing.delete(flowName);
+        const stored = await this.ownership?.storedPackagesOf?.(flowName, ['active']) ?? [];
+        this.storing.set(flowName, new Set(stored));
+    }
+
+    /**
+     * Say once per flow and step that a stored row was passed over, for the
+     * steps of the registered flow that name no credential themselves. ⛔ Never
+     * the package the row names, nor anything of its value.
+     */
+    private sayPassedOver(flowName: string, at?: { readonly nodeId: string; readonly key: string }): void {
+        const rows = this.activeIndex.get(flowName) ?? [];
+        if (this.notices === undefined || !this.needsStoring(flowName, rows)) return;
+        const answers = this.answeringRead(flowName, rows, undefined);
+        const flow = this.notices.registeredFlow(flowName);
+        // A flow being registered is not in the engine yet: its own ask says which step has none.
+        const asked = flow ? flowCredentialPositions(flow).filter((p) => p.form === 'absent') : at ? [at] : [];
+        for (const { nodeId, key } of asked) {
+            const position = positionKey(nodeId, key);
+            const said = JSON.stringify([flowName, nodeId]);
+            if (answers.has(position) || this.saidPassedOver.has(said) || !rows.some((row) => keyOf(row) === position)) continue;
+            this.saidPassedOver.add(said);
+            this.notices.logger.warn(
+                `[Automation] flow '${flowName}', step '${nodeId}': ${flowCredentialClassList([key])} stored under this flow's name is not used. `
+                    + 'No package holds this flow, and such a flow uses only a stored credential that names no package. '
+                    + `${key === HTTP_SIGNING_SECRET_KEY ? 'The step sends its requests unsigned' : 'The webhook is refused'} until it has one: `
+                    + 'put the credential in the code that registers the flow, or save the whole flow in a writable package.',
+                { flow: flowName, step: nodeId },
+            );
+        }
     }
 
     // ── the presence index ─────────────────────────────────────────────────
@@ -406,6 +485,16 @@ export class FlowCredentialChannel implements FlowCredentialSource {
         }
         this.activeIndex.clear();
         for (const [name, rows] of byFlow) this.activeIndex.set(name, rows);
+        for (const name of this.storing.keys()) if (!byFlow.has(name)) this.storing.delete(name);
+        await Promise.all([...byFlow].map(async ([name, rows]) => {
+            if (!this.needsStoring(name, rows)) return void this.storing.delete(name);
+            try {
+                await this.readStoring(name);
+            } catch {
+                // Not known: the rows are refused, not passed over, and `resolve` asks again and says why.
+            }
+            this.sayPassedOver(name);
+        }));
         return true;
     }
 
@@ -415,18 +504,29 @@ export class FlowCredentialChannel implements FlowCredentialSource {
         else this.activeIndex.set(flowName, rows);
     }
 
+    /** Index the ACTIVE rows of `flowName` after a write of the flow, which can change who stores it. */
+    private setWritten(flowName: string, rows: readonly ChannelRow[]): void {
+        this.setIndexed(flowName, rows);
+        this.storing.delete(flowName);
+    }
+
     /**
      * {@link FlowCredentialSource.holds}: does the channel hold this ACTIVE
-     * position? A row nobody can place counts: {@link resolve} refuses it, and
-     * it is never read as "no credential".
+     * position? A row nobody can place counts, and so does one the store has
+     * not answered for: {@link resolve} refuses it, and it is never read as
+     * "no credential".
      */
     holds(flowName: string, nodeId: string, key: string, flowPackage?: string): boolean {
-        return this.answeringRead(flowName, this.activeIndex.get(flowName) ?? [], flowPackage).has(positionKey(nodeId, key));
+        const held = this.answeringRead(flowName, this.activeIndex.get(flowName) ?? [], flowPackage).has(positionKey(nodeId, key));
+        if (!held && flowPackage === undefined) this.sayPassedOver(flowName, { nodeId, key });
+        return held;
     }
 
     /** {@link FlowCredentialSource.held}: every ACTIVE position the channel holds for a flow. */
     held(flowName: string, flowPackage?: string): Array<{ nodeId: string; key: string }> {
         const rows = [...this.answeringRead(flowName, this.activeIndex.get(flowName) ?? [], flowPackage).values()];
+        const unread = rows.filter((row) => row.standing === 'unread');
+        if (unread.length > 0) throw unreadStoringRefusal(flowName, unread.map((row) => row.credential_key));
         const unplaced = rows.filter((row) => row.standing === 'unplaced');
         if (unplaced.length > 0) throw unplacedRowRefusal(flowName, flowPackage, unplaced.map((row) => row.credential_key));
         return rows.map((row) => ({ nodeId: row.node_id, key: row.credential_key }));
@@ -459,7 +559,8 @@ export class FlowCredentialChannel implements FlowCredentialSource {
      * position, read at the moment of use. `undefined` for exactly one fact —
      * the channel holds no row there. Throws {@link FlowCredentialUnresolvableError}
      * when a row exists and does not come back (no crypto provider, a missing
-     * ciphertext row, an engine without the privileged dereference).
+     * ciphertext row, an engine without the privileged dereference), and when
+     * whose it is depends on the stored flows and those cannot be read.
      */
     async resolve(flowName: string, nodeId: string, key: string, flowPackage?: string): Promise<string | undefined> {
         const engine = this.resolveEngine();
@@ -471,8 +572,20 @@ export class FlowCredentialChannel implements FlowCredentialSource {
         const rows = await this.readRows(engine, flowName, 'active');
         // Keep the index honest with what the store says right now.
         this.setIndexed(flowName, rows);
+        let unreadCause: unknown;
+        if (flowPackage === undefined && !this.storing.has(flowName) && this.needsStoring(flowName, rows)) {
+            try {
+                await this.readStoring(flowName);
+            } catch (err) {
+                unreadCause = err;
+            }
+        }
         const row = this.answeringRead(flowName, rows, flowPackage).get(positionKey(nodeId, key));
-        if (!row) return undefined;
+        if (!row) {
+            if (flowPackage === undefined) this.sayPassedOver(flowName, { nodeId, key });
+            return undefined;
+        }
+        if (row.standing === 'unread') throw unreadStoringRefusal(flowName, [key], unreadCause);
         if (row.standing === 'unplaced') throw unplacedRowRefusal(flowName, flowPackage, [key]);
         if (typeof engine.resolveSecretField !== 'function') {
             throw new FlowCredentialUnresolvableError(
@@ -620,7 +733,7 @@ export class FlowCredentialChannel implements FlowCredentialSource {
             const packages = new Set<string>();
             const keys = new Set<string>();
             for (const flowPackage of this.holdersOf(name) ?? []) {
-                for (const row of answering(rows, (row) => this.standingForRead(row, flowPackage, this.holdersOf(name))).values()) {
+                for (const row of answering(rows, (row) => this.standingForRead(name, row, flowPackage, this.holdersOf(name))).values()) {
                     if (row.standing !== 'unplaced' || !asksFor(name, flowPackage, row.node_id, row.credential_key)) continue;
                     packages.add(flowPackage);
                     keys.add(row.credential_key);
@@ -634,6 +747,7 @@ export class FlowCredentialChannel implements FlowCredentialSource {
             else if (packages.size === 0 && [...drafts, ...rows].some((row) => row.claim === 'earlier')) report.undecided.push(name);
         }
         if (first) await this.recordFirstPass(engine);
+        for (const name of held.keys()) this.sayPassedOver(name);
         return report;
     }
 
@@ -761,7 +875,7 @@ export class FlowCredentialChannel implements FlowCredentialSource {
             if (this.isSpentBy(row, owner, holders) && (set.has(keyOf(row)) || !live.has(keyOf(row)))) await this.deleteRow(engine!, row);
         }
 
-        if (args.state === 'active') this.setIndexed(args.name, await this.readRows(engine!, args.name, 'active'));
+        if (args.state === 'active') this.setWritten(args.name, await this.readRows(engine!, args.name, 'active'));
         return stripFlowCredentialValues(args.body);
     }
 
@@ -887,7 +1001,7 @@ export class FlowCredentialChannel implements FlowCredentialSource {
         for (const row of rows) {
             if (this.isSpentBy(row, owner, holders) && (set.has(keyOf(row)) || !kept.has(keyOf(row)))) await this.deleteRow(engine, row);
         }
-        this.setIndexed(args.name, await this.readRows(engine, args.name, 'active'));
+        this.setWritten(args.name, await this.readRows(engine, args.name, 'active'));
         return { promoted, removed };
     }
 
@@ -928,7 +1042,7 @@ export class FlowCredentialChannel implements FlowCredentialSource {
                 await this.deleteRow(engine, row);
                 removed++;
             }
-            if (state === 'active') this.setIndexed(args.name, await this.readRows(engine, args.name, 'active'));
+            if (state === 'active') this.setWritten(args.name, await this.readRows(engine, args.name, 'active'));
         }
         return removed;
     }
@@ -994,6 +1108,15 @@ function unplacedRowRefusal(name: string, flowPackage: string | undefined, keys:
         `Flow '${name}'${flowPackage === undefined ? '' : ofPackage(flowPackage)}: ${flowCredentialClassList(keys)} was saved before `
             + `a flow credential belonged to one flow of one package, and more than one package has held a flow named '${name}', `
             + `so it is not used. ${SAVE_FLOW_CREDENTIAL_AGAIN}`,
+    );
+}
+
+/** The refusal of a read that cannot tell whether a stored row is this flow's: the stored flows could not be read. */
+function unreadStoringRefusal(name: string, keys: string[], cause?: unknown): FlowCredentialUnresolvableError {
+    return new FlowCredentialUnresolvableError(
+        `Flow '${name}': ${flowCredentialClassList(keys)} is not used, because the stored flows of this name could not be read`
+            + `${cause === undefined ? '' : ` (${(cause as Error)?.message ?? String(cause)})`}, so whose credential it is cannot be told. `
+            + 'It is read again at the next use.',
     );
 }
 

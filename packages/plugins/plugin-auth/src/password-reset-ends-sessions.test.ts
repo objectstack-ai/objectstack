@@ -34,17 +34,24 @@
  *    own `/change-password` clear names the user, both still as the system;
  *    the stamp is never credited to another session's holder, and the
  *    sign-in stamp and the emailed-link reset are unchanged;
+ *  - every door that ends an account's sessions ends all of them, however many
+ *    rows the account holds, with the tokens applications hold from them, and
+ *    answers an error when it could not;
  *  - [#33203] on a cloud-managed environment both reset doors and both
  *    request doors refuse every request with the managed 409, a platform
  *    administrator included: no credential is created, a password held does
  *    not move and still signs in, and no link or code is sent.
  */
 
+// Pays the first load of the egress module at collection, not inside a clocked test.
+import '@objectstack/core/egress';
 import { describe, it, expect, afterAll, afterEach, beforeEach, vi } from 'vitest';
+import { Hono } from 'hono';
 import { ObjectQL } from '@objectstack/objectql';
 import { PENDING_SSO_MESSAGES, PENDING_SSO_SOURCE } from './pending-sso-marker';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AuthManager } from './auth-manager.js';
+import { AuthPlugin } from './auth-plugin.js';
 import { runAdminSetUserPassword, type AdminUserEndpointDeps } from './admin-user-endpoints.js';
 import { authIdentityObjects } from './manifest.js';
 import { REVOKE_SESSIONS_ON_PASSWORD_RESET_RETIRED } from '@objectstack/spec/system';
@@ -1189,5 +1196,209 @@ describe('a pending, SSO-only person is refused at the reset doors', () => {
     const reset = await post(a.manager, '/reset-password', { token, newPassword: SECOND });
     expect(reset.status, await reset.clone().text()).toBe(200);
     expect(await credentialOf(a.engine)).toBeDefined();
+  }, 60_000);
+});
+
+describe("a door that ends an account's sessions ends every one, however many rows the account holds", () => {
+  const ADMIN = 'ends-every-session-admin@example.com';
+  /** Many rows, of each kind. */
+  const MANY = 130;
+  const LOGOUT = 'https://app-last.example.com/logout';
+  type Row = Record<string, any>;
+
+  interface Seeded extends Account {
+    userId: string;
+    rows: (object: string) => Promise<Row[]>;
+  }
+
+  /**
+   * An account signed in once, holding `ended` sessions that ended earlier and,
+   * stored after them, `held` sessions still in force. Each of those has
+   * `tokens` access tokens issued to applications; the last token of the last
+   * one belongs to an application of its own.
+   */
+  async function seeded(ended: number, held: number, tokens: number): Promise<Seeded> {
+    const a = await signedInAccount({ plugins: { admin: true, oidcProvider: true } });
+    const [user] = (await a.engine.find('sys_user', { where: { email: EMAIL }, limit: 1 }, SYS)) as Row[];
+    const now = Date.now();
+    const seq = (i: number) => String(i).padStart(4, '0');
+    const past = new Date(now - 60_000);
+    const future = new Date(now + 3_600_000);
+    const heldIds = Array.from({ length: held }, (_, i) => `ses_held_${seq(i)}`);
+    await a.engine.insert('sys_session', [
+      ...Array.from({ length: ended }, (_, i) => ({
+        id: `ses_ended_${seq(i)}`, token: `tok_ended_${i}`, user_id: user.id,
+        expires_at: past, revoked_at: past, revoke_reason: 'user_revoked',
+      })),
+      ...heldIds.map((id) => ({ id, token: `tok_${id}`, user_id: user.id, expires_at: future })),
+    ] as never, SYS);
+    await a.engine.insert('sys_oauth_application', [
+      { id: 'app_first', client_id: 'client_first', name: 'First', redirect_uris: '["https://app-first.example.com/cb"]' },
+      {
+        id: 'app_last', client_id: 'client_last', name: 'Last', redirect_uris: '["https://app-last.example.com/cb"]',
+        backchannel_logout_uri: LOGOUT,
+      },
+    ] as never, SYS);
+    const issued = heldIds.flatMap((id) => Array.from({ length: tokens }, (_, k) => ({
+      id: `at_${id}_${seq(k)}`, token: `hash_${id}_${k}`, client_id: 'client_first', session_id: id,
+      user_id: user.id, expires_at: future, scopes: '["openid"]',
+    })));
+    issued[issued.length - 1].client_id = 'client_last';
+    await a.engine.insert('sys_oauth_access_token', issued as never, SYS);
+    const rows = async (object: string) =>
+      (await a.engine.find(object, { where: { user_id: user.id }, limit: 5_000 }, SYS)) as Row[];
+    return { ...a, userId: String(user.id), rows };
+  }
+
+  const stillHeld = async (s: Seeded) => (await s.rows('sys_session'))
+    .filter((r) => String(r.id).startsWith('ses_held_') && !r.revoked_at).map((r) => r.id);
+  const unrevokedTokens = async (s: Seeded) => (await s.rows('sys_oauth_access_token')).filter((r) => !r.revoked).map((r) => r.id);
+
+  /** The cookie of an administrator signed in for the administrator's doors. */
+  async function administrator(s: Seeded): Promise<string> {
+    await s.engine.insert('sys_user', { id: 'usr_admin', email: ADMIN, name: 'Admin', role: 'admin', email_verified: true } as never, SYS);
+    const auth = (await s.manager.getAuthInstance()) as unknown as { $context: Promise<any> };
+    const ctx = await auth.$context;
+    await ctx.internalAdapter.createAccount({
+      userId: 'usr_admin', providerId: 'credential', accountId: 'usr_admin', password: await ctx.password.hash(FIRST),
+    });
+    const signedIn = await post(s.manager, '/sign-in/email', { email: ADMIN, password: FIRST });
+    expect(signedIn.status, await signedIn.clone().text()).toBe(200);
+    return cookieFrom(signedIn);
+  }
+
+  /**
+   * `POST` through the routes the plugin mounts, as a served deployment answers:
+   * some of an administrator's doors are the platform's own there, mounted ahead
+   * of better-auth's.
+   */
+  async function postMounted(s: Seeded, path: string, body: unknown, cookie: string): Promise<Response> {
+    const app = new Hono();
+    const ctx = {
+      registerService: vi.fn(),
+      getService: vi.fn((name: string) => (name === 'manifest' ? { register: vi.fn() } : undefined)),
+      getServices: vi.fn(() => new Map()),
+      hook: vi.fn(),
+      trigger: vi.fn(),
+      logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() },
+      getKernel: vi.fn(),
+    } as any;
+    const plugin = new AuthPlugin({ secret: SECRET });
+    await plugin.init(ctx);
+    (plugin as any).authManager = s.manager;
+    (plugin as any).registerAuthRoutes({ getRawApp: () => app, getPort: () => 0 }, ctx);
+    return app.request(`${AUTH}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: BASE, cookie },
+      body: JSON.stringify(body),
+    });
+  }
+
+  const DOORS: Array<{ door: string; run: (s: Seeded) => Promise<Response>; keepsTheCaller?: boolean }> = [
+    { door: '/revoke-other-sessions', keepsTheCaller: true, run: (s) => post(s.manager, '/revoke-other-sessions', {}, { cookie: s.earlier }) },
+    { door: '/revoke-sessions', run: (s) => post(s.manager, '/revoke-sessions', {}, { cookie: s.earlier }) },
+    {
+      door: '/change-password',
+      run: (s) => post(
+        s.manager, '/change-password',
+        { currentPassword: FIRST, newPassword: SECOND, revokeOtherSessions: true }, { cookie: s.earlier },
+      ),
+    },
+    { door: '/reset-password', run: async (s) => post(s.manager, '/reset-password', { token: await requestResetToken(s), newPassword: SECOND }) },
+    {
+      door: '/admin/revoke-user-sessions',
+      run: async (s) => post(s.manager, '/admin/revoke-user-sessions', { userId: s.userId }, { cookie: await administrator(s) }),
+    },
+    {
+      door: '/admin/ban-user',
+      run: async (s) => postMounted(s, '/admin/ban-user', { userId: s.userId }, await administrator(s)),
+    },
+  ];
+
+  /** Every application told a session ended, by the address it is told at. */
+  function toldApplications(): string[] {
+    const told: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      told.push(String(input instanceof Request ? input.url : input));
+      return new Response(null, { status: 200 });
+    });
+    return told;
+  }
+
+  it.each(DOORS)('$door, for an account with a long history of ended sessions', async ({ run, keepsTheCaller }) => {
+    const told = toldApplications();
+    const s = await seeded(MANY, 2, 1);
+    const res = await run(s);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await stillHeld(s)).toEqual([]);
+    expect(await unrevokedTokens(s)).toEqual([]);
+    expect(told).toEqual([LOGOUT]);
+    expect((await getSession(s.manager, s.earlier)).status).toBe(keepsTheCaller ? 200 : 401);
+  }, 60_000);
+
+  it.each(DOORS)('$door, for an account with many sessions in force', async ({ run }) => {
+    const told = toldApplications();
+    const s = await seeded(0, MANY, 1);
+    const res = await run(s);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await stillHeld(s)).toEqual([]);
+    expect(await unrevokedTokens(s)).toEqual([]);
+    expect(told).toEqual([LOGOUT]);
+  }, 60_000);
+
+  it('a session that ends takes every token issued in it, and tells every application holding one', async () => {
+    const told = toldApplications();
+    const s = await seeded(0, 1, MANY);
+    const res = await DOORS[0].run(s);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await s.rows('sys_oauth_access_token')).toHaveLength(MANY);
+    expect(await unrevokedTokens(s)).toEqual([]);
+    expect(told).toEqual([LOGOUT]);
+  }, 60_000);
+
+  it('an administrator ending one session by its id takes its tokens and tells its applications, and no other session', async () => {
+    const told = toldApplications();
+    const s = await seeded(0, 2, 1);
+    const res = await postMounted(s, '/sys-session/revoke', { sessionId: 'ses_held_0001' }, await administrator(s));
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await stillHeld(s)).toEqual(['ses_held_0000']);
+    const row = (await s.rows('sys_session')).find((r) => r.id === 'ses_held_0001');
+    expect(row?.revoke_reason).toBe('admin');
+    expect(await unrevokedTokens(s)).toEqual(['at_ses_held_0000_0000']);
+    expect(told).toEqual([LOGOUT]);
+  }, 60_000);
+
+  it('the concurrent-session limit counts every session in force, however many ended ones the account holds', async () => {
+    const s = await seeded(250, 5, 1);
+    (s.manager as any).config.maxConcurrentSessions = 1;
+    const res = await post(s.manager, '/sign-in/email', { email: EMAIL, password: FIRST });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await stillHeld(s)).toEqual([]);
+    expect((await getSession(s.manager, cookieFrom(res))).status).toBe(200);
+  }, 60_000);
+
+  it('the list of sessions in force names every one of them', async () => {
+    const s = await seeded(3, MANY, 1);
+    const res = await s.manager.handleRequest(new Request(`${AUTH}/list-sessions`, { headers: { origin: BASE, cookie: s.earlier } }));
+    expect(res.status, await res.clone().text()).toBe(200);
+    const ids = ((await res.json()) as Row[]).map((r) => r.id);
+    expect(ids.filter((id) => String(id).startsWith('ses_held_'))).toHaveLength(MANY);
+    expect(ids.filter((id) => String(id).startsWith('ses_ended_'))).toEqual([]);
+  }, 60_000);
+
+  it.each(['find', 'update'] as const)('answers an error when a session could not be read or ended (%s)', async (verb) => {
+    const s = await seeded(0, 3, 1);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const real = (s.engine as any)[verb].bind(s.engine);
+    const refused = vi.spyOn(s.engine as any, verb).mockImplementation(async (...args: any[]) => {
+      const [object, second] = args;
+      const hit = verb === 'find' ? second?.where?.user_id === s.userId : second?.id === 'ses_held_0002';
+      if (object === 'sys_session' && hit) throw new Error('store unavailable');
+      return real(...args);
+    });
+    const res = await DOORS[0].run(s);
+    refused.mockRestore();
+    expect(res.status).toBe(500);
+    expect(await stillHeld(s)).toContain('ses_held_0002');
   }, 60_000);
 });

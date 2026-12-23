@@ -1,5 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { randomUUID } from 'node:crypto';
 import type { Logger } from '@objectstack/spec/contracts';
 // [#10101] The SHARED platform-row organization resolver — the cloud#1395
 // ruling ("A platform row's organization is the SUBJECT record's organization;
@@ -12,6 +13,7 @@ import { createRecordOrganizationResolver, type RecordOrganizationResolver } fro
 import { keysetWalk } from '@objectstack/types';
 import { isTerminalRunStatus } from './engine.js';
 import { runOriginOf } from './runtime-identity.js';
+import { bindCalledRunMarks, type CalledRunMarks } from './called-run-mark.js';
 import type {
   ConsumedSuspensionDropNotice,
   RunRecord,
@@ -43,6 +45,10 @@ const TABLE = 'sys_automation_run';
 /** Prefix for terminal run-history row ids, keeping them disjoint from live
  *  suspended runs (which use the raw `runId`). */
 const HISTORY_PREFIX = 'run_';
+/** Prefix for the ids of the marks of called runs going on (./called-run-mark.ts), disjoint from both kinds above. */
+const ADVANCE_MARK_ID_PREFIX = 'adv_';
+/** `correlation` of such a mark: this, then the id of the run it marks. */
+const ADVANCE_MARK_CORRELATION_PREFIX = 'advancing:';
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 
 /**
@@ -179,6 +185,21 @@ export class InMemorySuspendedRunStore implements SuspendedRunStore {
   constructor(options?: { maxTerminalRunsPerFlow?: number }) {
     this.maxTerminalRunsPerFlow =
       options?.maxTerminalRunsPerFlow ?? DEFAULT_MAX_TERMINAL_RUNS_PER_FLOW;
+    const marks = new Map<string, string>();
+    bindCalledRunMarks(this, {
+      take: async (run) => {
+        const id = randomUUID();
+        marks.set(id, run.runId);
+        return id;
+      },
+      drop: async (id) => {
+        marks.delete(id);
+      },
+      clear: async (runId) => {
+        for (const [id, marked] of marks) if (marked === runId) marks.delete(id);
+      },
+      read: async (runId) => ({ parked: this.runs.has(runId), advancing: [...marks.values()].includes(runId) }),
+    });
   }
 
   async save(run: SuspendedRun): Promise<void> {
@@ -336,6 +357,60 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
     this.maxTerminalRunsPerFlow =
       options?.maxTerminalRunsPerFlow ?? DEFAULT_MAX_TERMINAL_RUNS_PER_FLOW;
     this.recordOrgResolver = createRecordOrganizationResolver(engine);
+    // Without a delete() a mark could never be removed, so none is kept.
+    if (typeof engine.delete === 'function') bindCalledRunMarks(this, this.calledRunMarks());
+  }
+
+  /** The marks of called runs going on, kept beside the pauses: ./called-run-mark.ts is their contract. */
+  private calledRunMarks(): CalledRunMarks {
+    return {
+      take: async (run) => {
+        const now = new Date().toISOString();
+        const paused = this.serialize(run);
+        const id = `${ADVANCE_MARK_ID_PREFIX}${randomUUID()}`;
+        await this.engine.insert(
+          TABLE,
+          {
+            id,
+            organization_id: paused.organization_id,
+            flow_name: run.flowName,
+            ...(run.flowPackage ? { flow_package: run.flowPackage } : {}),
+            flow_version: run.flowVersion ?? null,
+            node_id: run.nodeId,
+            node_type: run.nodeType ?? null,
+            status: 'running',
+            correlation: ADVANCE_MARK_CORRELATION_PREFIX + run.runId,
+            started_at: run.startedAt,
+            created_at: now,
+            updated_at: now,
+          },
+          { context: SYSTEM_CTX },
+        );
+        return id;
+      },
+      drop: async (id) => {
+        await this.engine.delete!(TABLE, { where: { id }, context: SYSTEM_CTX });
+      },
+      clear: async (runId) => {
+        const correlation = ADVANCE_MARK_CORRELATION_PREFIX + runId;
+        const rows = await this.engine.find(TABLE, { where: { correlation }, context: SYSTEM_CTX });
+        for (const row of Array.isArray(rows) ? rows : []) {
+          if (row?.correlation !== correlation) continue;
+          await this.engine.delete!(TABLE, { where: { id: row.id }, context: SYSTEM_CTX });
+        }
+      },
+      read: async (runId) => {
+        const correlation = ADVANCE_MARK_CORRELATION_PREFIX + runId;
+        const rows = await this.engine.find(TABLE, {
+          where: { $or: [{ id: runId }, { correlation }] }, context: SYSTEM_CTX,
+        });
+        const found = Array.isArray(rows) ? rows : [];
+        return {
+          parked: found.some((row) => row?.id === runId),
+          advancing: found.some((row) => row?.correlation === correlation),
+        };
+      },
+    };
   }
 
   async save(run: SuspendedRun): Promise<void> {
@@ -377,7 +452,9 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
       where: { id: runId }, limit: 1, context: SYSTEM_CTX,
     });
     const row = Array.isArray(rows) ? rows[0] : null;
-    return row ? this.deserialize(row) : null;
+    // Only a paused row is a suspended run: the table's other rows (history,
+    // the marks of ./called-run-mark.ts) carry ids of their own.
+    return row && (row.status ?? 'paused') === 'paused' ? this.deserialize(row) : null;
   }
 
   async delete(runId: string): Promise<void> {
