@@ -203,14 +203,14 @@ describe.each(CASES)('today() in a predicate: $name (#44023)', ({ now, timezone,
 
     it('through a multi-row update, on the days the rows already hold', async () => {
       seed(object, { id: 'a', day: DAY, note: null }, { id: 'b', day: DAY, note: null });
-      expect(await refusals(() => engine.update(object, { note: 'x' }, { where: { day: DAY }, multi: true, context } as any))).toEqual(expected);
+      expect(await refusals(() => engine.update(object, { note: 'x' }, { where: { day: DAY }, multi: true, context }))).toEqual(expected);
       expect([...storeFor(object).values()].map((r) => r.note)).toEqual(past ? [null, null] : ['x', 'x']);
     });
   });
 
   it('the formula field on the same record gives the same answer', async () => {
     seed('ruled', { id: 'a', day: DAY, note: null });
-    const row = await engine.findOne('ruled', { where: { id: 'a' }, context } as any);
+    const row = await engine.findOne('ruled', { where: { id: 'a' }, context });
     expect(row!.is_past).toBe(past);
   });
 
@@ -226,7 +226,7 @@ describe.each(CASES)('today() in a predicate: $name (#44023)', ({ now, timezone,
 
     it('through a multi-row update', async () => {
       seed('locked', { id: 'a', day: DAY, amount: 1 }, { id: 'b', day: DAY, amount: 1 });
-      await engine.update('locked', { amount: 2, note: 'x' }, { where: { day: DAY }, multi: true, context } as any);
+      await engine.update('locked', { amount: 2, note: 'x' }, { where: { day: DAY }, multi: true, context });
       expect([...storeFor('locked').values()].map((r) => [r.amount, r.note])).toEqual([[kept, 'x'], [kept, 'x']]);
     });
 
@@ -245,7 +245,7 @@ describe.each(CASES)('today() in a predicate: $name (#44023)', ({ now, timezone,
     it('on a master-detail reference, through a multi-row update', async () => {
       seed('header', { id: 'open', status: 'open' }, { id: 'paid', status: 'paid' });
       seed('line', { id: 'a', day: DAY, header: 'open', amount: 1 }, { id: 'b', day: DAY, header: 'open', amount: 1 });
-      await engine.update('line', { header: 'paid', amount: 2 }, { where: { day: DAY }, multi: true, context } as any);
+      await engine.update('line', { header: 'paid', amount: 2 }, { where: { day: DAY }, multi: true, context });
       expect([...storeFor('line').values()]).toEqual([expect.objectContaining(landed), expect.objectContaining(landed)]);
     });
   });
@@ -293,13 +293,13 @@ describe.each(CASES)('today() in a predicate: $name (#44023)', ({ now, timezone,
       const ran = bind(event, PAST);
       await engine.update('hooked', { id: 'a', note: 'x' }, { context });
       expect(ran).toEqual(past ? [event] : []);
-      await engine.update('hooked', { note: 'y' }, { where: { day: DAY }, multi: true, context } as any);
+      await engine.update('hooked', { note: 'y' }, { where: { day: DAY }, multi: true, context });
       expect(ran).toEqual(past ? [event, event, event] : []);
     });
 
     it('on a read, which binds no record', async () => {
       const ran = bind('beforeFind', `date("${DAY}") < today()`);
-      await engine.find('hooked', { context } as any);
+      await engine.find('hooked', { context });
       expect(ran).toEqual(past ? ['beforeFind'] : []);
     });
   });
