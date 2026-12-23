@@ -99,13 +99,14 @@ import { markFilterSubtreeProvenance } from '@objectstack/spec/data';
 // for one defect class is what that module exists to prevent.
 import {
   BUILTIN_OPERATION_MESSAGES,
+  itemTranslateOptions,
   operationMessageTranslationKey,
+  registeredItemOwnerPackageId,
   renderOperationMessage,
   resolveBundleLocale,
   StorageNameMapping,
   translateObject,
   type ObjectLike,
-  type ResolveOptions,
   type TranslationBundle,
 } from '@objectstack/spec/system';
 // [#19989] The engine's own update-dispatch predicate, asked rather than
@@ -354,15 +355,23 @@ export function denialTranslator(
   return undefined;
 }
 
+/** [#43800] The package that owns `objectName`, off the engine's registry; `undefined` when none does or none can be asked. */
+function objectOwnerPackageId(ctx: PluginContext, objectName: string | undefined): string | undefined {
+  if (objectName === undefined) return undefined;
+  try {
+    return registeredItemOwnerPackageId(ctx.getService<{ registry?: unknown }>('objectql')?.registry, 'object', objectName);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * [#34030] An object document with the labels a refusal's `userMessage` names,
  * in `locale`, put there by `translateObject` (`@objectstack/spec/system`) —
  * the translator the metadata route serves the object with, over the same
  * bundle (every locale the i18n service holds) and the same `ResolveOptions`
- * (`metaTranslateOptions` in rest): the request's locale, the DECLARED
- * fallback chain (`getFallbackLocale()`), and the authored language — the
- * declared `sourceLocale` (`getSourceLocale()`), else `defaultLocale`
- * (`getDefaultLocale()`). So a request in the authored language reads the
+ * (`metaItemTranslateOptions` in rest), by the package that owns the
+ * object (`itemTranslateOptions`, #43800). So a request in the authored language reads the
  * label as written, never the `defaultLocale` row `t()` falls to. ⛔ No key is
  * spelled here.
  *
@@ -395,16 +404,7 @@ export function denialLabels<T extends ObjectLike>(ctx: PluginContext, doc: T, l
       if (data && typeof data === 'object') bundle[code] = data;
     }
     const negotiated = resolveBundleLocale(offered, locale) ?? locale;
-    const fallback = typeof i18n.getFallbackLocale === 'function' ? i18n.getFallbackLocale() : undefined;
-    const source = typeof i18n.getSourceLocale === 'function' ? i18n.getSourceLocale() : undefined;
-    const authored = typeof source === 'string' && source.length > 0
-      ? source
-      : typeof i18n.getDefaultLocale === 'function' ? i18n.getDefaultLocale() : undefined;
-    const options: ResolveOptions = {
-      locale: negotiated,
-      ...(typeof fallback === 'string' && fallback.length > 0 ? { fallbackChain: [fallback] } : {}),
-      ...(typeof authored === 'string' && authored.length > 0 ? { defaultLocale: authored } : {}),
-    };
+    const options = itemTranslateOptions(i18n, negotiated, objectOwnerPackageId(ctx, doc.name));
     return translateObject(doc, Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined, options);
   } catch {
     // i18n is optional (ADR-0029 D8 registers it from another plugin, possibly

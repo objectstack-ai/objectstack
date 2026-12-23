@@ -68,7 +68,7 @@ const ja = {
       grantConfirmAction: "全員に付与",
     },
     title: "アプリマーケットプレイス",
-    subtitle: "ObjectStackカタログに公開された承認済みアプリを参照します。アプリをクリックして詳細を表示し、環境にインストールしてください。",
+    subtitle: "ObjectStackカタログに公開された承認済みアプリを参照します。アプリをクリックして詳細を表示し、お使いのシステムにインストールしてください。",
     searchPlaceholder: '名前またはアプリIDでアプリを検索…',
     searchAria: "マーケットプレイスアプリを検索",
     installed: "インストール済み",
@@ -296,6 +296,13 @@ const ja = {
         sampleLanguageAll: 'アプリに含まれるすべての言語',
         languageMismatch: 'サンプルデータは、表示中の{{console}}ではなく{{seed}}で読み込まれます。ご利用の言語で読み込むには、先に組織の言語を設定してからインストールしてください。',
         languageSettings: '「言語と地域」を開く',
+      },
+      openAddresses: {
+        opens: "このアプリは、サインインなしで誰でも呼び出せるアドレスを {{count}} 件公開します:",
+        opens_one: "このアプリは、サインインなしで誰でも呼び出せるアドレスを {{count}} 件公開します:",
+        opens_other: "このアプリは、サインインなしで誰でも呼び出せるアドレスを {{count}} 件公開します:",
+        new: "新規",
+        unread: "アプリはインストールされましたが、サインインなしで誰でも呼び出せるアドレスを読み取れませんでした。公開されているアドレスがある可能性があります。読み取れるようになると、アプリのマーケットプレイスページに表示されます。理由はサーバーログを確認してください。",
       },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy

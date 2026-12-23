@@ -10,17 +10,17 @@ import { AUTH_PRIMARY_BUTTON_CLASS, AuthErrorBanner, AuthFormHeader } from '@obj
 import { Card } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import {
-  ssoCallbackRefusalMessage,
+  refusedSignInNotice,
   ssoCallbackTechnicalDetail,
   type SsoCallbackError,
 } from './ssoCallbackRefusal';
 
 /**
- * Where a signed-in person goes on to from {@link RefusedAddressNotice}: the
+ * Where a signed-in person goes on to from {@link RefusedSignInNotice}: the
  * Account app, which every signed-in person can open. Never `/`, whose landing
- * may open the very system that was refused and start the same sign-in again.
+ * may open the very system the sign-in was for and start it again.
  */
-export const REFUSED_ADDRESS_WAY_ON = '/apps/account';
+export const REFUSED_SIGN_IN_WAY_ON = '/apps/account';
 
 /**
  * The code and the server's description of a refused sign-in, written for
@@ -42,29 +42,27 @@ export function RefusalTechnicalDetails({ error }: { error: SsoCallbackError }) 
 }
 
 /**
- * What a person who arrives ALREADY signed in reads when the sign-in service
- * refused the address of the system they were signing in to
- * (`isRefusedAddress`). The page stays here until they press the one way on:
+ * What a person who arrives ALREADY signed in reads when a sign-in was refused
+ * (`holdsSignedInPerson`). The page stays here until they press the one way on:
  * going on by itself would drop the reason and, where the console's landing
- * opens that system, start the refused sign-in over.
+ * opens the system the sign-in was for, start the refused sign-in over.
  */
-export function RefusedAddressNotice({ error, onContinue }: { error: SsoCallbackError; onContinue: () => void }) {
+export function RefusedSignInNotice({ error, onContinue }: { error: SsoCallbackError; onContinue: () => void }) {
   const { t } = useObjectTranslation();
+  const { title, message } = refusedSignInNotice(t, error);
   return (
     <Card
-      data-testid="refused-address-notice"
+      data-testid="refused-sign-in-notice"
       className="flex flex-col gap-5 rounded-xl border-border/60 px-7 py-7 shadow-sm shadow-primary/5"
     >
-      <AuthFormHeader
-        title={t('auth.login.errors.ssoAddressRefusedTitle', { defaultValue: 'The system could not be opened' })}
-      />
+      <AuthFormHeader title={title} />
       <div className="flex flex-col gap-1.5">
-        <AuthErrorBanner message={ssoCallbackRefusalMessage(t, error)} />
+        <AuthErrorBanner message={message} />
         <RefusalTechnicalDetails error={error} />
       </div>
       <button
         type="button"
-        data-testid="refused-address-continue"
+        data-testid="refused-sign-in-continue"
         onClick={onContinue}
         className={AUTH_PRIMARY_BUTTON_CLASS}
       >

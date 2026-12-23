@@ -863,7 +863,7 @@ export function FilePreviewDialog({
         onMouseDown={keepInside}
         data-testid="file-preview-dialog"
       >
-        <div className="flex min-w-0 items-center gap-1 pr-10">
+        <div className="flex min-w-0 items-center gap-1 pe-10">
           <DialogTitle className="min-w-0 flex-1 truncate text-base" title={file.name}>
             {file.name || t('fields.filePreview.title')}
           </DialogTitle>

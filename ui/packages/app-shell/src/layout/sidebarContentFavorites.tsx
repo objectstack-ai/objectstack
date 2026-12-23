@@ -369,7 +369,7 @@ export function AllFavoritesEntry({
         : t('sidebar.favoritesUnowned', { defaultValue: 'Other' });
 
   const header = (titleNode: React.ReactNode) => (
-    <div className={cn('flex items-baseline gap-2 border-b px-3 py-2', isMobile && 'pr-12')}>
+    <div className={cn('flex items-baseline gap-2 border-b px-3 py-2', isMobile && 'pe-12')}>
       {titleNode}
       <span
         data-testid="all-favorites-count"

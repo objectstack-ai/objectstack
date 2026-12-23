@@ -72,7 +72,7 @@ const es = {
       grantConfirmAction: "Conceder a todos",
     },
     title: "Marketplace de aplicaciones",
-    subtitle: "Explore aplicaciones aprobadas publicadas en el catálogo de ObjectStack. Haga clic en una aplicación para ver detalles e instalarla en uno de sus entornos.",
+    subtitle: "Explore aplicaciones aprobadas publicadas en el catálogo de ObjectStack. Haga clic en una aplicación para ver detalles e instalarla en su sistema.",
     searchPlaceholder: 'Buscar aplicaciones por nombre o ID de aplicación…',
     searchAria: "Buscar aplicaciones del marketplace",
     installed: "Instalado",
@@ -309,6 +309,14 @@ const es = {
         sampleLanguageAll: 'todos los idiomas que incluye la aplicación',
         languageMismatch: 'Los datos de ejemplo se cargarán en {{seed}}, no en {{console}}, el idioma en que lee. Para cargarlos en su idioma, configure primero el idioma de la organización y luego instale.',
         languageSettings: 'Abrir Idioma y región',
+      },
+      openAddresses: {
+        opens: "Esta aplicación abre {{count}} dirección(es) que cualquiera puede llamar sin iniciar sesión:",
+        opens_one: "Esta aplicación abre {{count}} dirección que cualquiera puede llamar sin iniciar sesión:",
+        opens_many: "Esta aplicación abre {{count}} de direcciones que cualquiera puede llamar sin iniciar sesión:",
+        opens_other: "Esta aplicación abre {{count}} direcciones que cualquiera puede llamar sin iniciar sesión:",
+        new: "Nueva",
+        unread: "La aplicación está instalada, pero no se pudo leer cuáles de sus direcciones puede llamar cualquiera sin iniciar sesión. Es posible que abra algunas. La página de la aplicación en el marketplace las mostrará cuando se puedan leer; el registro del servidor indica el motivo.",
       },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy

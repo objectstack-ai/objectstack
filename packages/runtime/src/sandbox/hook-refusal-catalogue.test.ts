@@ -122,6 +122,31 @@ describe('[#26170] a declared code is answered with the catalogue entry', () => 
     });
 });
 
+describe('[#43800] which languages a refusal is read in follows the package that ships the hook', () => {
+    const OWNER = 'com.example.sales';
+    /** A service whose `t()` falls back to zh-CN, and that says what each package declared. */
+    const fallingBack = (declared: Record<string, string>, packageId?: string) => {
+        const service = i18nService({
+            t: (key) => (key === 'hooks.credit_guard.refusals.CREDIT_LIMIT.message' ? ZH : key),
+            getTranslations: (locale) =>
+                (locale === 'zh-CN' ? { hooks: { credit_guard: { refusals: { CREDIT_LIMIT: { message: ZH } } } } } : {}),
+            getPackageSourceLocale: (id) => declared[id],
+        });
+        return Object.assign(() => service, packageId ? { packageId } : {});
+    };
+    const sentenceIn = async (locale: string, i18n: () => HookRefusalI18nService | undefined) =>
+        mapDataError(await rejectionOf(boundHook(throwing('CREDIT_LIMIT'), { i18n })(ctx(locale))), 'order').body.userMessage;
+
+    it('no source language declared: a caller of a third language reads the declared message, a zh-CN one the translation', async () => {
+        expect(await sentenceIn('en', fallingBack({}, OWNER))).toBe(REFUSALS.CREDIT_LIMIT.message);
+        expect(await sentenceIn('zh-CN', fallingBack({}, OWNER))).toBe(ZH);
+    });
+
+    it('CONTROL: declared, the same caller reads the fallback, as before', async () => {
+        expect(await sentenceIn('en', fallingBack({ [OWNER]: 'en' }, OWNER))).toBe(ZH);
+    });
+});
+
 describe('[#26170] an undeclared code is refused loudly at run time', () => {
     it('a code the catalogue does not declare is a 500 fault naming the hook and the code', async () => {
         const err = await rejectionOf(boundHook(

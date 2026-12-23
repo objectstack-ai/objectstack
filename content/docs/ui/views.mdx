@@ -543,7 +543,8 @@ a list opens a clicked record by its name (the full page) or by the side-panel i
 it (the drawer), and the console's New and Edit entries open the record form
 themselves. The old `split`, `drawer` and `modal` values were removed in
 `@objectstack/spec` 18.3.0 and are refused with the fix; run
-`os migrate meta --from 17` to rewrite existing sources.
+`os migrate meta --from 18.2` to list the edits for existing sources (from 17 for an app
+still on 17.x).
 
 ### Section Configuration
 
@@ -619,7 +620,8 @@ the page. A ⌘/Ctrl or middle click on the name opens the page in a new tab.
 one that declares nothing. `none` keeps its meaning, the rows open nothing; prefer
 `navigation: { preventNavigation: true }` for that. Omit the key. `modal`, `split` and `popover`
 were removed in @objectstack/spec 18.3.0 (ADR-0087 D2): a stored value is refused with its fix,
-and `os migrate meta --from 17` drops it. `none` and `preventNavigation` hold on a phone too,
+and `os migrate meta --from 18.2` lists the edit that drops it from your sources (from 17 for
+an app still on 17.x). `none` and `preventNavigation` hold on a phone too,
 where a list draws each row as a card showing only some of its columns, so the columns a card
 does not show are unreachable there: declare either only where the rows need no detail view.
 

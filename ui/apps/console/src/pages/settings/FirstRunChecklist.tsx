@@ -115,7 +115,12 @@ import {
   type ChecklistField,
   type OrganizationBasics,
 } from './firstRunChecklistLogic';
-import { useFirstRunChecklist, type ChecklistRowState, type FirstRunChecklistData } from './firstRunChecklistState';
+import {
+  useFirstRunChecklist,
+  useFirstRunChecklistEntry,
+  type ChecklistRowState,
+  type FirstRunChecklistData,
+} from './firstRunChecklistState';
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -461,10 +466,17 @@ export function FirstRunChecklist({
   const { t, language } = useObjectTranslation();
   const { actionLabel } = useObjectLabel();
   const data = useFirstRunChecklist();
+  const entry = useFirstRunChecklistEntry();
   const labels = useSettingsLabel(LOCALIZATION_NAMESPACE);
   const aiLabels = useSettingsLabel(AI_NAMESPACE);
 
   const [editing, setEditing] = useState(false);
+  // A Home card can be drawn from the device's kept answers: opening its form
+  // reads them, so a form another administrator has since filled closes.
+  const openForm = () => {
+    entry?.readNow();
+    setEditing(true);
+  };
   // Whether the rows that are done are drawn: folded on every visit, except in
   // the dialog, which is opened to look back at them.
   const [showDone, setShowDone] = useState(placement === 'dialog');
@@ -510,7 +522,7 @@ export function FirstRunChecklist({
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => setEditing(true)}
+                onClick={openForm}
                 data-testid="first-run-checklist-set-organization_basics"
               >
                 {done ? t('console.firstRunChecklist.change') : t('console.firstRunChecklist.set')}
@@ -740,7 +752,7 @@ export function FirstRunChecklist({
                       size="sm"
                       variant="outline"
                       className="h-7 shrink-0"
-                      onClick={() => setEditing(true)}
+                      onClick={openForm}
                       data-testid={`first-run-checklist-set-${id}`}
                     >
                       {t('console.firstRunChecklist.set')}
@@ -759,6 +771,7 @@ export function FirstRunChecklist({
             <button
               type="button"
               onClick={() => {
+                entry?.readNow();
                 setShowDone(true);
                 setUnfolded(true);
               }}
@@ -792,7 +805,10 @@ export function FirstRunChecklist({
           size="sm"
           variant="ghost"
           className="shrink-0 gap-0.5 px-1.5 text-primary"
-          onClick={() => setUnfolded(true)}
+          onClick={() => {
+            entry?.readNow();
+            setUnfolded(true);
+          }}
           aria-expanded={false}
           data-testid="first-run-checklist-continue"
         >
@@ -820,11 +836,11 @@ export function FirstRunChecklist({
       data-folded={foldable ? 'false' : undefined}
       aria-labelledby="first-run-checklist-title"
     >
-      {/* The dialog's own X sits in this row's top-right corner. Below `sm`
+      {/* The dialog's own X sits in this row's top corner, at the end of the line. Below `sm`
           it is a 44px target 4px off the edge, and its focus ring reaches
           52px in from the dialog's edge, so the row keeps 56px clear
-          (`px-4` plus `max-sm:pr-10`) and the progress is never under it. */}
-      <div className={cn('flex shrink-0 items-start justify-between gap-4', dialog && 'pr-8 max-sm:pr-10')}>
+          (`px-4` plus `max-sm:pe-10`) and the progress is never under it. */}
+      <div className={cn('flex shrink-0 items-start justify-between gap-4', dialog && 'pe-8 max-sm:pe-10')}>
         <div className="min-w-0">
           <h2 id="first-run-checklist-title" className="text-base font-medium tracking-tight">
             {t('console.firstRunChecklist.title')}

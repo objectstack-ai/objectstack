@@ -13,6 +13,7 @@ import {
   isDrillEnabled,
   columnIdentity,
   columnHeader,
+  columnRequestFields,
 } from '@object-ui/core';
 import type { DataTableSchema, ObjectDataTableSchema, TableColumn } from '@object-ui/types';
 import { normalizeTableColumnType } from '@object-ui/types';
@@ -653,7 +654,8 @@ export function computeLookupExpand(
     const accessors = cols
       .map((c: any) => (typeof c === 'string' ? c : (c?.accessorKey || columnIdentity(c))))
       .filter(Boolean);
-    for (const acc of accessors) {
+    // A column of the related record (`<lookup>.<field>`) asks for its lookup.
+    for (const acc of columnRequestFields(accessors, fieldsByName)) {
       const def = fieldsByName[acc];
       if (def && isLookupType(def.type)) out.add(acc);
     }

@@ -71,6 +71,7 @@ import {
 } from './widgets.js';
 import { useMetadataLocale, t, tFormat, translateSchemaIssue, translateEnumOption, translateSchemaFieldLabel, translateSchemaFieldHelp, type SupportedLocale } from './i18n.js';
 import { flatRowFieldSpec } from './flat-row-field-spec.js';
+import { OpenRowListEditor, isOpenRowList } from './OpenRowListEditor.js';
 import type { SchemaIssueDetail } from './i18n.js';
 import { prettifyFieldName as prettify, untranslatedFieldLabel } from './field-source-label.js';
 import { describeIssuePath, issuePathHead, issuePathRest, splitRowIssues, useIssuePrefixRegister } from './issuePath.js';
@@ -536,6 +537,26 @@ function repeaterRowSchema(items: JsonSchema | undefined, row: unknown): JsonSch
   } as JsonSchema;
 }
 
+/** Whether any property of a row schema holds an array, in any union arm. */
+function hasListColumn(rowSchema: JsonSchema): boolean {
+  return Object.values((rowSchema.properties ?? {}) as Record<string, JsonSchema>).some((column) =>
+    [column, ...(unionMembers(column) ?? [])].some((arm) => arm?.type === 'array'),
+  );
+}
+
+/**
+ * Whether a row's list column is edited as names: its items are a union that
+ * takes a bare string (a book group's `pages`: a doc name or a node object) and
+ * no entry held is anything else. A list holding an object keeps the face its
+ * entries resolve to, since a tag can show only a name.
+ */
+function isNameListColumn(column: JsonSchema, value: unknown): boolean {
+  if (column.type !== 'array') return false;
+  if (!unionMembers(column.items as JsonSchema)?.some((arm) => arm?.type === 'string')) return false;
+  if (value == null || typeof value === 'string') return true;
+  return Array.isArray(value) && value.every((entry) => typeof entry === 'string');
+}
+
 /**
  * Infer widget name from FormFieldSpec.type (Data.FieldType) and schema.
  * Priority: explicit widget > type-based inference > schema-based inference > default.
@@ -604,7 +625,10 @@ function inferWidget(
   // 3. Infer from JSON Schema
   if (schema) {
     const type = schema.type;
-    
+
+    // Rows that declare no properties have no columns: they are edited as JSON.
+    if (isOpenRowList(schema)) return 'json';
+
     // Array of enum → multi-select of the allowed values (picker, not free
     // text). Checked before the generic string-array case because a Zod
     // `z.enum` serialises as `items: { type: 'string', enum: [...] }`.
@@ -613,8 +637,13 @@ function inferWidget(
     // Array of strings → string-tags
     if (type === 'array' && schema.items?.type === 'string') return 'string-tags';
     
-    // Array of objects → master-detail
-    if (type === 'array' && schema.items?.type === 'object') return 'master-detail';
+    // Array of objects → master-detail, a table whose cells hold one scalar
+    // each. A row that holds a list has no such cell: it takes the per-row
+    // inputs of the `object-rows` face, where every column resolves its own
+    // widget as it would outside a row.
+    if (type === 'array' && schema.items?.type === 'object') {
+      return hasListColumn(schema.items) ? undefined : 'master-detail';
+    }
     
     // Object → object-fields
     if (type === 'object') return INFERRED_OBJECT_WIDGET;
@@ -996,6 +1025,9 @@ export function resolveFieldFace({
   /** The row schema of an array-of-object face, or undefined if it isn't one. */
   const objectRowSchema = (s: JsonSchema | undefined): JsonSchema | undefined => {
     if (s?.type !== 'array' || !s.items || typeof s.items !== 'object') return undefined;
+    // A list mixing names and objects has no row face for its names: editing
+    // one would spread the string into an object.
+    if (Array.isArray(value) && value.some((entry) => entry != null && typeof entry !== 'object')) return undefined;
     const itemSchema = resolveUnionBranch(
       s.items as JsonSchema,
       Array.isArray(value) && value.length ? value[0] : undefined,
@@ -2672,7 +2704,10 @@ function FieldControl({
         // through `controlNaming` (objectui#10367).
         required={required}
         schema={schema}
-        value={value}
+        // The tag input reads only an array, so a bare string stored under a
+        // list key would vanish. Shown as one tag it can be read and removed;
+        // nothing is written until the author edits.
+        value={face.widget === 'string-tags' && typeof value === 'string' && value !== '' ? [value] : value}
         onChange={onChange}
         readOnly={readOnly}
         context={widgetContext}
@@ -2747,6 +2782,11 @@ function FieldControl({
             {tFormat('engine.form.fallbackJson', locale, { widget: face.hint })}
           </div>
         </div>
+      );
+    }
+    if (isOpenRowList(schema)) {
+      return (
+        <OpenRowListEditor id={id} ariaLabelledBy={ariaLabelledBy} required={required} value={value} onChange={onChange} readOnly={readOnly} />
       );
     }
     return (
@@ -3309,7 +3349,11 @@ function RepeaterField({
       ? specs
           .filter((s) => !unionRows || s.field in rowProps)
           .map((s) => (unionRows && s.required === undefined && rowRequires(s.field) ? { ...s, required: true } : s))
-      : derivePropertyNames(rowItems).map((f) => (rowRequires(f) ? { field: f, required: true } : { field: f }));
+      : derivePropertyNames(rowItems).map((f) => ({
+          field: f,
+          ...(rowRequires(f) ? { required: true } : {}),
+          ...(isNameListColumn(rowProps[f] ?? {}, row?.[f]) ? { widget: 'string-tags' } : {}),
+        }));
     // The discriminator decides every other input the row shows, so it is
     // drawn first rather than after the members' shared inputs.
     const own = disc
