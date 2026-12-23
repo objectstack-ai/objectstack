@@ -15,6 +15,8 @@
  * when it is followed is pinned where the doors live:
  * `packages/runtime/src/domains/refused-save-names-the-way-43562.test.ts`.
  */
+// Pays the lint root's first load at collection, never inside a clocked case.
+import './lint-root-preload.testkit.js';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
 import { ObjectStackProtocolImplementation } from './protocol.js';

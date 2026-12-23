@@ -110,7 +110,7 @@ async function boot() {
     /** `PUT /security/…`. */
     const putSecurity = async (path: string, body: unknown) => answered(await rig.dispatcher.handleSecurity(path, 'PUT', body, {}, ADMIN()));
     /** The active rows stored under a type. */
-    const stored = async (type: string) => ((await rig.engine.find('sys_metadata', { where: { type }, context: { isSystem: true } } as any)) ?? [])
+    const stored = async (type: string) => ((await rig.engine.find('sys_metadata', { where: { type }, context: { isSystem: true } })) ?? [])
         .map((r: any) => ({ name: r.name, package_id: r.package_id ?? null, state: r.state }));
     /** The item as shipped, changed in place: the save every case below starts from. */
     const editInPlace = (type: string, packageId?: string) => {
