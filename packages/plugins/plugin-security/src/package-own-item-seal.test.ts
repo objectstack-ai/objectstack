@@ -462,8 +462,8 @@ describe('[#34402] restoring, undoing and deleting a package\'s own X beside ano
 
       it(`${order} · ${type}: rolling back hr's own X to v1 restores v1 (FROM NOT_OVERRIDABLE)`, async () => {
         const { engine, registry, protocol } = await savedTwice();
-        // A `page` is not stored per package: its history is the name's alone, so the rollback names none.
-        expect(await settle(protocol.rollbackMetaItem({ type, name: X, toVersion: 1, ...(type === 'flow' ? { packageId: HR } : {}) }))).toBeNull();
+        // Two packages hold X, so the rollback names hr; named bare it is refused naming both (#42948).
+        expect(await settle(protocol.rollbackMetaItem({ type, name: X, toVersion: 1, packageId: HR }))).toBeNull();
         expect(stored(engine)).toEqual([{ name: X, package_id: HR, state: 'active', caption: 'hr v1' }]);
         expect(crmShipped(registry, type)).toBe('Shipped by crm');
       }, 30_000);
@@ -473,7 +473,7 @@ describe('[#34402] restoring, undoing and deleting a package\'s own X beside ano
         // Rows stored for crm, as a row stored before the seal would be bound.
         for (const [key, row] of engine.rows) if (row.__table === 'sys_metadata') engine.rows.set(key, { ...row, package_id: CRM });
         for (const h of engine.historyRows) h.package_id = CRM;
-        const err = await settle(protocol.rollbackMetaItem({ type, name: X, toVersion: 1, ...(type === 'flow' ? { packageId: CRM } : {}) }));
+        const err = await settle(protocol.rollbackMetaItem({ type, name: X, toVersion: 1, packageId: CRM }));
         expect(envelope(err)).toEqual(['NOT_OVERRIDABLE', 403]);
         expect(stored(engine).map((r) => r.caption)).toEqual(['hr v2']);
       }, 30_000);

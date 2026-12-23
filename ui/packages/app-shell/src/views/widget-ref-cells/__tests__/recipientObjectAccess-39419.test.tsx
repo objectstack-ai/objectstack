@@ -26,7 +26,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MetadataCtx, SchemaRendererProvider, type MetadataContextValue } from '@object-ui/react';
-import { EXPLAIN_BATCH_MAX_RECORD_IDS } from '@objectstack/spec/security';
+import { EXPLAIN_BATCH_MAX_RECORD_IDS } from '@objectstack/spec/browser-safe';
 import { I18nProvider } from '@object-ui/i18n';
 // Imported at module scope: the registered cell loads this face lazily.
 import { RecipientCellFace } from '../WidgetRefCellFaces';
