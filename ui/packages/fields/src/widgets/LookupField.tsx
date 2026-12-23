@@ -125,6 +125,12 @@ function isHeldUnavailable(option: LookupOption | undefined): boolean {
   return !!option && HELD_UNAVAILABLE in option;
 }
 
+/** The lock the list cell draws beside the same words; a failed read, which says nothing about access, draws an alert. */
+function HeldUnavailableIcon({ option, className }: { option: LookupOption | undefined; className?: string }) {
+  const Icon = (option as { [HELD_UNAVAILABLE]?: string } | undefined)?.[HELD_UNAVAILABLE] === 'failed' ? AlertCircle : Lock;
+  return <Icon className={cn('size-3.5 shrink-0', className)} aria-hidden="true" data-testid="lookup-held-unavailable" />;
+}
+
 /** Page size for the quick-select popover typeahead */
 const LOOKUP_PAGE_SIZE = 50;
 
@@ -1247,8 +1253,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
       : t('grid.recordUnavailable', {
           object: refObjectSchema?.label || objectLabel({ name: referenceTo!, label: referenceTo! }),
         });
-    const option: LookupOption & { [HELD_UNAVAILABLE]: true } = { value: raw, label, [HELD_UNAVAILABLE]: true };
-    return option;
+    return { value: raw, label, [HELD_UNAVAILABLE]: outcome } as LookupOption;
   };
   const drawnOption = (raw: any) => resolveSelectedOption(raw) ?? heldUnavailableOption(raw);
 
@@ -2031,9 +2036,6 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     [readListMore],
   );
 
-  // The lock the list cell draws beside the same words.
-  const unavailableIcon = <Lock className="size-3.5 shrink-0" aria-hidden="true" data-testid="lookup-held-unavailable" />;
-
   if (readonly) {
     if (!selectedOptions.length) {
       if (hydrating) {
@@ -2055,7 +2057,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
         <div className="flex flex-wrap gap-1">
           {selectedOptions.map((opt, idx) => (
             <Badge key={idx} variant="outline" className={isHeldUnavailable(opt) ? 'gap-1 text-muted-foreground' : undefined}>
-              {isHeldUnavailable(opt) && unavailableIcon}
+              {isHeldUnavailable(opt) && <HeldUnavailableIcon option={opt} />}
               {opt?.label || opt?.[displayField]}
             </Badge>
           ))}
@@ -2066,7 +2068,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     if (isHeldUnavailable(selectedOptions[0])) {
       return (
         <span className="inline-flex min-w-0 max-w-full items-center gap-1 text-sm text-muted-foreground">
-          {unavailableIcon}
+          <HeldUnavailableIcon option={selectedOptions[0]} />
           <span className="truncate">{selectedOptions[0]?.label}</span>
         </span>
       );
@@ -2148,10 +2150,9 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
           data-testid="lookup-hydrating"
         />
       ) : showsUnavailable && !dependenciesMissing ? (
-        <Lock
-          className={cn('size-4 shrink-0 text-muted-foreground', compact ? 'mr-1.5' : 'mr-2')}
-          aria-hidden="true"
-          data-testid="lookup-held-unavailable"
+        <HeldUnavailableIcon
+          option={selectedOptions[0]}
+          className={cn('size-4 text-muted-foreground', compact ? 'mr-1.5' : 'mr-2')}
         />
       ) : pickerVariant === 'search' && showsSingleValue && !dependenciesMissing ? (
         // The avatar the single-select chip used to draw (objectui#10433's
@@ -2695,7 +2696,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
             }
             return (
               <Badge key={idx} variant="outline" className="gap-1">
-                {isHeldUnavailable(opt) && unavailableIcon}
+                {isHeldUnavailable(opt) && <HeldUnavailableIcon option={opt} />}
                 {chipLabel}
                 {chipsRemovable && (
                   <button
