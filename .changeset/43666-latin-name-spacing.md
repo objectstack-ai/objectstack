@@ -13,6 +13,6 @@ A Chinese message that names a thing now reads the way Chinese is typeset, whate
 
 - **It holds for every Chinese message by itself.** Where a translation puts a name directly beside Chinese characters, the space comes from the name. Before, five messages named in a list had it. A space or a quotation mark written in the translation stays as written, and a plain number or a time such as 「5分钟前」 gets no space.
 - **The organization, marketplace and developer pages** no longer have a stray space around a Chinese name in 25 more messages, such as 「确定要退出客户中心吗？」.
-- **`@object-ui/i18n` exports `interpolateNames(template, values)`**, for code that gets a translated sentence first and fills the names in later. It spaces names as `t()` does. The history of a record, the dialog for a record someone else changed, and the metadata viewer use it.
+- **`@object-ui/i18n` exports `interpolateNames(template, values)`**, for code that gets a translated sentence first and fills the names in later. It spaces names as `t()` does in Chinese. It judges by the characters, not by the language, so it is meant for Chinese sentences: a name beside Japanese kanji would get a space too. The history of a record, the dialog for a record someone else changed, and the metadata viewer use it.
 
 Nothing to migrate.

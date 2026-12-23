@@ -276,8 +276,11 @@ function fillHoles(template: string, values: Readonly<Record<string, unknown>>, 
 /**
  * Fill a message's `{{name}}` holes outside `t()`, for code that translates the
  * sentence first and learns the names later. A name is spaced from Chinese text
- * the way `t()` spaces it, so both paths render the same sentence. A template
- * with no Han text beside a hole is filled as it is.
+ * the way `t()` spaces it in a Chinese pack, so both paths render the same
+ * sentence. It judges by the characters and does not know the language, so it is
+ * meant for Chinese sentences: it would also space a name from Japanese kanji,
+ * which `t()` does not. A template with no Han text beside a hole is filled as it
+ * is.
  */
 export function interpolateNames(template: string, values: Readonly<Record<string, string | number>>): string {
   return fillHoles(template, values, true);
