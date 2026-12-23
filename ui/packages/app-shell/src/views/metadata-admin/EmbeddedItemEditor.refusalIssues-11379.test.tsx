@@ -20,7 +20,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MetadataClient, type MetadataError } from '@object-ui/data-objectstack';
 
 const FIELD_SCHEMA = {
@@ -118,6 +118,28 @@ describe('EmbeddedItemEditor — a refused parent save is read off the parsed er
       expect(mocks.save).toHaveBeenCalledTimes(1);
     },
   );
+
+  it('names the problems no field of the sub-form shows, and only those (objectstack#43585)', async () => {
+    const issues = [
+      { path: PARENT_PATH, message: ISSUE_MESSAGE, code: 'custom' },
+      { path: 'fields.amount.scale', message: 'Scale is below zero', code: 'custom' },
+      { path: 'nameField', message: 'No such field', code: 'custom' },
+    ];
+    mocks.save.mockRejectedValueOnce(
+      await parsedRefusal(422, { error: 'object/sales_order failed spec validation', code: 'INVALID_METADATA', issues }),
+    );
+
+    openAmountField();
+
+    await waitFor(() =>
+      expect(screen.queryByTestId('embedded-item-error')?.textContent?.split('\n')).toEqual([
+        'Validation failed (3 issues).',
+        'scale: Scale is below zero',
+        'nameField: No such field',
+      ]),
+    );
+    expect(screen.getAllByText(ISSUE_MESSAGE)).toHaveLength(1);
+  });
 
   it('CONTROL: a non-422 refusal shows the server message as the banner', async () => {
     const message = 'The metadata store is temporarily unavailable.';
