@@ -34,6 +34,8 @@ const COPY = en.console.settingsView;
 interface Served {
   /** The banner's severity, or null while nothing uses the currency. */
   banner: 'info' | 'warning' | 'error' | null;
+  /** The banner's text, where it is not the in-use one. */
+  bannerText?: string;
   currency: { value: string | null; source: string; locked: boolean; lockedReason?: string };
   fiscalYearStart: string;
 }
@@ -78,7 +80,7 @@ function page() {
               type: 'info_banner',
               id: 'live_status',
               label: `Default currency locked: ${served.currency.value}`,
-              bannerText: 'In use by 1 exchange rate.',
+              bannerText: served.bannerText ?? 'In use by 1 exchange rate.',
               bannerSeverity: served.banner,
             }]
           : []),
@@ -205,6 +207,18 @@ describe.each([
     await waitFor(() => expect(control()).toBeDisabled());
     expect(screen.getByTestId('settings-unsaved-count')).toHaveTextContent('1');
     expect(screen.getByLabelText('Fiscal year start')).toHaveValue('07-01');
+  });
+});
+
+describe('SettingsView: the default currency locked by its record alone (objectstack#42881)', () => {
+  it('the page gives the reason the server states, and the row carries no environment chip', async () => {
+    served.currency = RECORDED;
+    served.bannerText = 'This database has recorded USD.';
+    await renderPage();
+    expect(await screen.findByText('This database has recorded USD.')).toBeInTheDocument();
+    expect(control()).toBeDisabled();
+    expect(within(row()).getByTestId('settings-in-use-lock-badge')).toBeInTheDocument();
+    expect(within(row()).queryByText(COPY.envLockBadge)).toBeNull();
   });
 });
 
