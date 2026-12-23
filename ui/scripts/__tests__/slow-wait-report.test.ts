@@ -17,7 +17,7 @@ function install(elapsed: number) {
   };
   let time = 0;
   const now = () => (time += elapsed);
-  const current = () => ({ testPath: '/somewhere/x.test.tsx', currentTestName: 'suite > case' });
+  const current = () => ({ file: '/somewhere/x.test.tsx', name: 'suite > case' });
   const again = () => installSlowWaitReport(library, current, now, (line) => lines.push(line));
   again();
   return { lines, again, run: (cb: () => unknown) => config.asyncWrapper(cb) };

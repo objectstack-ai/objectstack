@@ -49,8 +49,9 @@ interface TestingLibrary {
 }
 
 interface CurrentCase {
-  testPath?: string;
-  currentTestName?: string;
+  file?: string;
+  /** Absent in a `beforeAll` / `afterAll`, which runs in no case. */
+  name?: string;
 }
 
 const INSTALLED = Symbol.for('object-ui.slow-wait-report');
@@ -76,7 +77,7 @@ export function installSlowWaitReport(
 
   const reported: AsyncWrapper & { [INSTALLED]?: true } = async (cb) => {
     // Read at the start: a wait nobody awaited can settle in the next case.
-    const { testPath, currentTestName } = currentCase();
+    const { file, name } = currentCase();
     const caller = new Error();
     const start = now();
     try {
@@ -86,8 +87,8 @@ export function installSlowWaitReport(
       if (ms > OLD_ASYNC_UTIL_LIMIT_MS && !calledByUserEvent(caller)) {
         print(
           slowWaitLine('testing-library', ms, OLD_ASYNC_UTIL_LIMIT_MS, [
-            fromRoot(testPath ?? '(unknown file)'),
-            currentTestName ?? '(outside a case)',
+            fromRoot(file ?? '(unknown file)'),
+            name ?? '(outside a case)',
           ]),
         );
       }
