@@ -4794,7 +4794,8 @@ the command prints that order too, and never re-sorts what the read answered.
 - **Who can export.** The same callers who can read a single package's export:
   `studio.access` or `setup.access`. Each item comes as its own read serves it to
   that caller, so export with `studio.access`: without it a skill leaves without
-  its `instructions`.
+  its `instructions`. An item the caller may not open is not in the file; the
+  `leftOut` list counts it under the reason `not_readable`.
 
 **Options:**
 

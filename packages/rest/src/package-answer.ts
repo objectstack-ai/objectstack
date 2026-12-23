@@ -59,13 +59,15 @@ export interface PackageAnswerRules {
 /**
  * What of a package an answer carries: an installed package (a registry
  * record, or its manifest), or an assembled `export`, whose items were already
- * read through their own served read and whose envelope has three keys an
- * installed manifest does not.
+ * read through their own served read and whose envelope has keys an installed
+ * manifest does not. An export is a package on its way to another environment,
+ * so it carries its starting data to the callers the type `seed` is served to,
+ * and names what it leaves out (`PackageExportManifestSchema`, `leftOut`).
  */
 export type PackageAnswerForm = 'package' | 'export';
 
-/** The keys of an assembled export that are its own, not the manifest's. */
-const EXPORT_ONLY_KEYS = ['label', 'withheldMaps', 'viewItems'] as const;
+/** The keys an assembled export answers by its own contract, not as the manifest's. */
+const EXPORT_OWN_KEYS = ['label', 'withheldMaps', 'leftOut', 'viewItems', 'data'] as const;
 
 /** The collections of a manifest whose key is not in `PLURAL_TO_SINGULAR`, and the type each holds. */
 const FURTHER_COLLECTIONS: Readonly<Record<string, string>> = {
@@ -80,7 +82,7 @@ function redactPackage(body: Dict, form: PackageAnswerForm): Dict {
     if (form === 'package') return redactor(body).item;
     const rest: Dict = { ...body };
     const own: Dict = {};
-    for (const key of EXPORT_ONLY_KEYS) {
+    for (const key of EXPORT_OWN_KEYS) {
         if (rest[key] === undefined) continue;
         own[key] = rest[key];
         delete rest[key];
@@ -126,7 +128,10 @@ export function packageAnswerOf(
 ): <T>(body: T, form?: PackageAnswerForm) => Promise<T> {
     const sources = memoizedSources(requestSources);
 
-    const narrowItems = async (type: string, items: unknown, packageId: unknown): Promise<unknown> => {
+    /** `leave` is told how many items of a type this caller is not served. */
+    type Leave = (type: string, count: number) => void;
+
+    const narrowItems = async (type: string, items: unknown, packageId: unknown, leave: Leave): Promise<unknown> => {
         // A doc and a book are judged by the package they belong to, which an
         // item inside its own manifest does not state.
         const stamp = (item: Dict): Dict =>
@@ -159,7 +164,22 @@ export function packageAnswerOf(
             kept.push([key, document]);
         }
         if (!changed) return items;
+        leave(type, entries.length - kept.length);
         return Array.isArray(items) ? kept.map(([, item]) => item) : Object.fromEntries(kept);
+    };
+
+    /** An export's starting data: a seed its own type's door refuses this caller keeps its address, without its records. */
+    const narrowSeeds = async (seeds: unknown, caller: MetaReadGateCaller | undefined, leave: Leave): Promise<unknown> => {
+        if (!Array.isArray(seeds)) return seeds;
+        const refusedType = rules.typeReadRefusal('GET', 'seed', caller) !== undefined;
+        const judge = rules.itemReadGate(sources, 'seed', '', seeds.filter(isDict), rules.policy);
+        return Promise.all(seeds.map(async (seed) => {
+            if (!isDict(seed) || !Array.isArray(seed.records) || seed.records.length === 0) return seed;
+            const verdict = refusedType ? undefined : await judge(seed);
+            if (verdict?.kind === 'serve') return verdict.document;
+            leave('seed', 1);
+            return { ...seed, records: [] };
+        }));
     };
 
     /** A contribution's entries, pruned as the same entries of an app of this package are. */
@@ -176,17 +196,22 @@ export function packageAnswerOf(
         }));
     };
 
-    const narrowManifest = async (manifest: Dict, caller: MetaReadGateCaller | undefined): Promise<Dict> => {
+    const narrowManifest = async (manifest: Dict, caller: MetaReadGateCaller | undefined, leave: Leave): Promise<Dict> => {
         const out: Dict = {};
         for (const [key, value] of Object.entries(manifest)) {
             const type = Object.prototype.hasOwnProperty.call(PLURAL_TO_SINGULAR, key)
                 ? PLURAL_TO_SINGULAR[key]
                 : Object.prototype.hasOwnProperty.call(FURTHER_COLLECTIONS, key) ? FURTHER_COLLECTIONS[key] : undefined;
-            if (type !== undefined && rules.typeReadRefusal('GET', type, caller)) continue;
-            if (key === 'navigationContributions') {
+            if (type !== undefined && rules.typeReadRefusal('GET', type, caller)) {
+                if (value !== null && typeof value === 'object') leave(type, Object.keys(value).length);
+                continue;
+            }
+            if (key === 'data') {
+                out[key] = await narrowSeeds(value, caller, leave);
+            } else if (key === 'navigationContributions') {
                 out[key] = await narrowContributions(value);
             } else if (type !== undefined && value !== null && typeof value === 'object') {
-                out[key] = await narrowItems(type, value, manifest.id);
+                out[key] = await narrowItems(type, value, manifest.id, leave);
             } else {
                 out[key] = value;
             }
@@ -201,10 +226,19 @@ export function packageAnswerOf(
         const caller = await sources.resolveCaller();
         // The system reads every part, without its credentials like everyone.
         if ((caller as { isSystem?: unknown } | undefined)?.isSystem === true) return served as T;
+        const left = new Map<string, number>();
+        const leave: Leave = (type, count) => {
+            if (count > 0) left.set(type, (left.get(type) ?? 0) + count);
+        };
         if (isDict(served.manifest)) {
-            return { ...served, manifest: await narrowManifest(served.manifest, caller) } as T;
+            return { ...served, manifest: await narrowManifest(served.manifest, caller, leave) } as T;
         }
-        return ('manifest' in served ? served : await narrowManifest(served, caller)) as T;
+        if ('manifest' in served) return served as T;
+        const narrowed = await narrowManifest(served, caller, leave);
+        if (form !== 'export' || left.size === 0) return narrowed as T;
+        // An export names what it does not carry: here the type and the count, never a name.
+        const leftOut = [...left].map(([type, count]) => ({ type, count, reason: 'not_readable' }));
+        return { ...narrowed, leftOut: [...(Array.isArray(narrowed.leftOut) ? narrowed.leftOut : []), ...leftOut] } as T;
     };
 }
 

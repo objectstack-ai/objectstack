@@ -28,6 +28,7 @@ import { createOpenAuthoringRegistry } from './mcp-authoring.js';
 const PKG = 'com.acme.mybase';
 const SECRET = 'S3CRET';
 const PROMPT = 'THE-INSTRUCTIONS';
+const ROW = 'A-SEEDED-ROW';
 
 const manifest = () => ({
     id: PKG, name: 'My Base', namespace: 'mybase', version: '1.0.0', type: 'app',
@@ -37,7 +38,7 @@ const manifest = () => ({
     ],
     webhooks: [{ name: 'w', url: 'https://x.test', secret: SECRET }],
     skills: [{ name: 's', label: 'S', instructions: PROMPT }],
-    data: [{ object: 'mybase_lead', records: [{ name: SECRET }] }],
+    data: [{ object: 'mybase_lead', records: [{ name: ROW }] }],
     devLogins: [{ email: 'a@b.test', password: SECRET }],
 });
 const settings = () => ({ apiKey: SECRET });
@@ -153,6 +154,13 @@ describe('the `/packages` doors', () => {
         },
     );
 
+    // The seed rows travel with an export (#43948), and with nothing else.
+    it.each(Object.keys(PACKAGE_DOORS))('%s carries the starting data if it is an export, and only then', async (route) => {
+        for (const held of route.startsWith('GET ') ? [SETUP, AUTHOR] : [AUTHOR]) {
+            expect((await driveDispatcher(route, held)).text.includes(ROW)).toBe(route.endsWith('/export'));
+        }
+    });
+
     it('keep the verdicts the read doors stamp', async () => {
         const one = await driveDispatcher('GET /packages/:id', SETUP);
         expect(one.data).toMatchObject({ writable: true, disableable: expect.any(Boolean) });
@@ -241,6 +249,7 @@ describe('the `/meta/package` reads', () => {
         const reader = await drive(SETUP);
         expect(reader.text).not.toContain(SECRET);
         expect(reader.text).not.toContain(PROMPT);
+        expect(author.text + reader.text).not.toContain(ROW);
         // A door that answers a package answers the same parts to both.
         expect(reader.text.includes('"manifest"')).toBe(author.text.includes('"manifest"'));
     });

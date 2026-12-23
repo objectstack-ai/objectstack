@@ -17,7 +17,7 @@ import {
     STORED_VERSION_DOOR_POLICY,
     type MetaItemReadGateSources,
 } from './meta-item-read-gate.js';
-import { manifestKeepingWithheld } from './package-answer.js';
+import { manifestKeepingWithheld, packageAnswerOf } from './package-answer.js';
 import { registerPackageRoutes } from './package-routes.js';
 
 const BOOKS = [{ name: 'inside', _packageId: 'com.example.crm', audience: { systemPermission: 'crm.docs' }, groups: [{ key: 'g', include: '*' }] }];
@@ -106,7 +106,53 @@ describe('a package answer', () => {
             skills: manifest().skills, viewItems: [{ name: 'v', requiredPermissions: ['crm.board'] }],
         };
         const served = await createPackageAnswer(sources(holding('setup.access')))(exported, 'export');
-        expect(served).toEqual({ ...exported, skills: [{ name: 's', label: 'S' }], viewItems: [] });
+        expect(served).toEqual({
+            ...exported, skills: [{ name: 's', label: 'S' }], viewItems: [], leftOut: [{ type: 'view', count: 1, reason: 'not_readable' }],
+        });
+    });
+
+    it('carries the starting data of an export, and of no other answer', async () => {
+        const body = { id: 'com.example.crm', version: '1.0.0', data: [{ object: 'crm_lead', records: [{ name: 'R' }] }] };
+        const one = createPackageAnswer(sources(holding('setup.access')));
+        expect(await one(body, 'export')).toEqual(body);
+        expect(await one(body)).toEqual({ ...body, data: [{ object: 'crm_lead', records: [] }] });
+    });
+
+    it('carries the starting data of an export to the callers the type `seed` is served to', async () => {
+        const seeds = [{ object: 'crm_lead', mode: 'upsert', records: [{ name: 'R' }] }, { object: 'crm_task', records: [] }];
+        const body = { id: 'com.example.crm', version: '1.0.0', data: seeds };
+        const refusal = { status: 403, code: 'PERMISSION_DENIED', message: 'no' } as const;
+        const rules = { typeReadRefusal: metaTypeReadRefusal, itemReadGate: createMetaItemReadGate, policy: STORED_VERSION_DOOR_POLICY };
+        const caller = holding('setup.access');
+        // Today the type's own door serves it to every reader of a package.
+        expect(metaTypeReadRefusal('GET', 'seed', caller)).toBeUndefined();
+        expect(await packageAnswerOf(rules, sources(caller))(body, 'export')).toEqual(body);
+        // Refused there, by the type or for the item, it is refused here.
+        const left = {
+            ...body, data: [{ ...seeds[0], records: [] }, seeds[1]], leftOut: [{ type: 'seed', count: 1, reason: 'not_readable' }],
+        };
+        const byType = { ...rules, typeReadRefusal: (_m: unknown, type: unknown) => (type === 'seed' ? refusal : undefined) };
+        const byItem = { ...rules, itemReadGate: () => async () => ({ kind: 'refuse', refusal: { reason: 'absent' } }) as never };
+        for (const refusing of [byType, byItem]) {
+            expect(await packageAnswerOf(refusing, sources(caller))(body, 'export')).toEqual(left);
+        }
+    });
+
+    it('names in an export how many items of a type it leaves out for the caller, and no name of them', async () => {
+        const exported = {
+            id: 'com.example.crm', version: '1.0.0', dashboards: manifest().dashboards, datasources: manifest().datasources,
+            leftOut: [{ type: 'external_catalog', count: 1, reason: 'database_snapshot' }],
+        };
+        const narrowed: any = await createPackageAnswer(sources(holding('setup.access')))(exported, 'export');
+        expect(narrowed.leftOut).toEqual([
+            ...exported.leftOut,
+            { type: 'dashboard', count: 1, reason: 'not_readable' },
+            { type: 'datasource', count: 1, reason: 'not_readable' },
+        ]);
+        const { leftOut: _none, ...whole } = exported;
+        const reader = createPackageAnswer(sources(holding('setup.access', 'crm.board', 'manage_platform_settings')));
+        expect(await reader(whole, 'export')).not.toHaveProperty('leftOut');
+        expect(await createPackageAnswer(sources(holding('setup.access')))(whole)).not.toHaveProperty('leftOut');
     });
 
     it('reads each list once for a whole list of packages, and changes no input', async () => {
