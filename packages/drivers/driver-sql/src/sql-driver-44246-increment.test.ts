@@ -1,0 +1,261 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * #44246: `SqlDriver.incrementById`, the driver half of "take 3 if there are 3".
+ *
+ * Runs on SQLite, and on PostgreSQL and MySQL where the live cells are
+ * provisioned. The concurrency cases use one driver per buyer on the live
+ * dialects, so each buyer is a session of its own.
+ */
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { SqlDriver } from '../src/index.js';
+import { DIALECT_CELLS, PG_CELL, declareDialectCell, type DialectCell } from './live-dialect-matrix.testkit.js';
+
+const TABLE = 'os44246_stock';
+const SHAPE = {
+  name: TABLE,
+  tenancy: { enabled: true },
+  fields: {
+    organization_id: { type: 'string' },
+    status: { type: 'string' },
+    qty: { type: 'number' },
+    value: { type: 'currency' },
+    stars: { type: 'rating' },
+  },
+} as any;
+
+function suite(cell: DialectCell) {
+  describe(`sql-driver: incrementById (${cell.label}) [#44246]`, () => {
+    let driver: SqlDriver;
+    const others: SqlDriver[] = [];
+    const stored = async (id = 'r1') => (await driver.findOne(TABLE, { where: { id } }))!;
+
+    beforeEach(async () => {
+      driver = new SqlDriver(cell.config());
+      await driver.execute(`drop table if exists ${TABLE}`).catch(() => {});
+      await driver.initObjects([SHAPE]);
+      await driver.create(TABLE, { id: 'r1', organization_id: 'org_a', status: 'open', qty: 10, value: 100, stars: 2 });
+    });
+    afterEach(async () => {
+      while (others.length > 0) await others.pop()!.disconnect();
+      await driver.execute(`drop table if exists ${TABLE}`).catch(() => {});
+      await driver.disconnect();
+    });
+
+    it('takes an amount away, and answers the row as it wrote it', async () => {
+      const row = await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: -3, min: 0 } } });
+      expect(row).toMatchObject({ id: 'r1', qty: 7, value: 100, status: 'open' });
+      expect(await stored()).toEqual(row);
+    });
+
+    it('allows a result equal to a bound, and writes nothing past it', async () => {
+      expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: -11, min: 0 } } })).toBeNull();
+      expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: 1, max: 10 } } })).toBeNull();
+      expect((await stored()).qty).toBe(10);
+      expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: 2, max: 12 } } })).toMatchObject({ qty: 12 });
+      expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: -12, min: 0 } } })).toMatchObject({ qty: 0 });
+    });
+
+    it('without a bound, writes a result below zero', async () => {
+      expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: -11 } } })).toMatchObject({ qty: -1 });
+    });
+
+    it('writes several fields and ordinary values together, or none of them', async () => {
+      expect(await driver.incrementById(TABLE, 'r1', {
+        increment: { qty: { by: -3, min: 0 }, value: { by: -101, min: 0 } },
+        set: { status: 'sold' },
+      })).toBeNull();
+      expect(await stored()).toMatchObject({ qty: 10, value: 100, status: 'open' });
+      expect(await driver.incrementById(TABLE, 'r1', {
+        increment: { qty: { by: -3, min: 0 }, value: { by: -30, min: 0 } },
+        set: { status: 'sold' },
+      })).toMatchObject({ qty: 7, value: 70, status: 'sold' });
+    });
+
+    it('stamps updated_at on a write, and leaves the caller\'s values untouched', async () => {
+      await driver.update(TABLE, 'r1', { updated_at: '2020-01-01T00:00:00.000Z' }, { preserveAudit: true });
+      const set = { status: 'sold' };
+      const row = await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: -1 } }, set });
+      expect(new Date(row!.updated_at as string).getTime()).toBeGreaterThan(Date.parse('2025-01-01'));
+      expect(set).toEqual({ status: 'sold' });
+    });
+
+    it('never reads an empty field as 0', async () => {
+      await driver.create(TABLE, { id: 'empty', organization_id: 'org_a', qty: null });
+      expect(await driver.incrementById(TABLE, 'empty', { increment: { qty: { by: 5 } }, set: { status: 'x' } })).toBeNull();
+      expect(await stored('empty')).toMatchObject({ qty: null, status: null });
+    });
+
+    it('writes only where the condition holds', async () => {
+      expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: 1 } }, where: { status: 'closed' } })).toBeNull();
+      expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: 1 } }, where: { qty: 9 } })).toBeNull();
+      expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: 1 } }, where: { status: 'open', qty: 10 } })).toMatchObject({ qty: 11 });
+    });
+
+    it('answers a missing row, and another organization\'s row, with null', async () => {
+      expect(await driver.incrementById(TABLE, 'nope', { increment: { qty: { by: 1 } } })).toBeNull();
+      expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: 1 } } }, { tenantId: 'org_b' })).toBeNull();
+      expect((await stored()).qty).toBe(10);
+      expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: 1 } } }, { tenantId: 'org_a' })).toMatchObject({ qty: 11 });
+    });
+
+    // [stored, by, how many times, what is left]. SQLite stores a float: a plain `q + ?` there fails
+    // the first three and 4.35; rounding to 15 digits loses the cents of 12345678901234.56.
+    it.each([
+      [0.3, -0.1, 3, 0],
+      [1.1, -0.1, 11, 0],
+      [1000000.1, -1000000, 1, 0.1],
+      [0.7, -0.7, 1, 0],
+      [4.35, -0.01, 435, 0],
+      [1234567890123.45, -0.01, 1, 1234567890123.44],
+      [12345678901234.56, -0.01, 1, 12345678901234.55],
+      [1000000000000, 0.001, 1, 1000000000000.001],
+      [0.001, 1000000000000, 1, 1000000000000.001],
+    ])('decimals: %d changed by %d, %d times, leaves %d', async (start, by, times, left) => {
+      await driver.update(TABLE, 'r1', { qty: start });
+      for (let i = 0; i < times; i++) {
+        expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by, min: 0 } } }), `step ${i + 1}`).not.toBeNull();
+      }
+      expect((await stored()).qty).toBe(left);
+    }, 60_000);
+
+    it('keeps small and large numbers whole', async () => {
+      await driver.update(TABLE, 'r1', { qty: 1e-7, value: 999999999999999 });
+      expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: 1e-7 }, value: { by: -1 } } }))
+        .toMatchObject({ qty: 2e-7, value: 999999999999998 });
+    });
+
+    it('whole numbers are exact up to 2^53, the largest a JavaScript number counts to', async () => {
+      await driver.update(TABLE, 'r1', { qty: Number.MAX_SAFE_INTEGER - 1 });
+      expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: 1 } } })).toMatchObject({ qty: Number.MAX_SAFE_INTEGER });
+      expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: -9007199254740990, min: 0 } } })).toMatchObject({ qty: 1 });
+    });
+
+    it('a whole-number column takes whole amounts only', async () => {
+      await expect(driver.incrementById(TABLE, 'r1', { increment: { stars: { by: 0.5 } } })).rejects.toThrow(/whole number/);
+      expect(await driver.incrementById(TABLE, 'r1', { increment: { stars: { by: 1, max: 5 } } })).toMatchObject({ stars: 3 });
+    });
+
+    it.each([
+      ['no field', { increment: {} }],
+      ['no change at all', undefined],
+      ['by 0', { increment: { qty: { by: 0 } } }],
+      ['by missing', { increment: { qty: {} } }],
+      ['by as text', { increment: { qty: { by: '3' } } }],
+      ['by NaN', { increment: { qty: { by: Number.NaN } } }],
+      ['min not finite', { increment: { qty: { by: 1, min: Number.NEGATIVE_INFINITY } } }],
+      ['min above max', { increment: { qty: { by: 1, min: 5, max: 4 } } }],
+      ['one field twice', { increment: { qty: { by: 1 } }, set: { qty: 4 } }],
+    ])('refuses a malformed change before any statement: %s', async (_name, change) => {
+      await expect(driver.incrementById(TABLE, 'r1', change as any)).rejects.toThrow(TypeError);
+      expect((await stored()).qty).toBe(10);
+    });
+
+    it('joins the caller\'s transaction', async () => {
+      const trx = await driver.beginTransaction();
+      expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: -4 } } }, { transaction: trx })).toMatchObject({ qty: 6 });
+      await driver.rollback(trx);
+      expect((await stored()).qty).toBe(10);
+    });
+
+    it.each([
+      { buyers: 20, by: -1, stock: 10, sold: 10, left: 0 },
+      { buyers: 40, by: -3, stock: 50, sold: 16, left: 2 },
+    ])('$buyers buyers of $by with $stock in stock: $sold sales, $left left', async ({ buyers, by, stock, sold, left }) => {
+      await driver.update(TABLE, 'r1', { qty: stock });
+      for (let i = 0; cell.live && i < buyers; i++) {
+        const buyer = new SqlDriver(cell.config());
+        others.push(buyer);
+        await buyer.initObjects([SHAPE]);
+      }
+      const answers = await Promise.all(Array.from({ length: buyers }, (_, i) =>
+        (others[i] ?? driver).incrementById(TABLE, 'r1', { increment: { qty: { by, min: 0 } } })));
+      const written = answers.filter((row) => row !== null).map((row) => row!.qty as number);
+      expect(written).toHaveLength(sold);
+      expect((await stored()).qty).toBe(left);
+      // Each buyer is answered its own result, never a later buyer's.
+      expect(written.sort((a, b) => b - a)).toEqual(Array.from({ length: sold }, (_, i) => stock + by * (i + 1)));
+    }, 120_000);
+  });
+}
+
+for (const cell of DIALECT_CELLS) declareDialectCell(cell, 'increment [#44246]', suite);
+
+/** A PostgreSQL table built before number columns were `numeric` still holds `real`. */
+declareDialectCell(PG_CELL, 'increment on a real column [#44246]', (cell) => {
+  it('keeps every digit the column is read with', async () => {
+    const driver = new SqlDriver(cell.config());
+    try {
+      await driver.execute(`drop table if exists ${TABLE}`);
+      await driver.initObjects([SHAPE]);
+      await driver.execute(`alter table ${TABLE} alter column qty type real`);
+      await driver.create(TABLE, { id: 'r1', organization_id: 'org_a', qty: 1234567.9 });
+      expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: -3, min: 0 } } })).toMatchObject({ qty: 1234564.9 });
+      await driver.update(TABLE, 'r1', { qty: 0.7 });
+      expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: -0.7, min: 0 } } })).toMatchObject({ qty: 0 });
+    } finally {
+      await driver.execute(`drop table if exists ${TABLE}`);
+      await driver.disconnect();
+    }
+  });
+});
+
+describe('sql-driver: incrementById finds its table and columns as update() does [#44246]', () => {
+  let driver: any;
+  const open = (extra: object = {}) => {
+    driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true, pool: { min: 1, max: 1 }, ...extra } as any);
+    return driver;
+  };
+  afterEach(async () => { await driver?.disconnect(); });
+
+  it('a rotated object: the shard that holds the row', async () => {
+    const object = {
+      name: 'os44246_rot',
+      fields: { hits: { type: 'number' }, created_at: { type: 'datetime' } },
+      lifecycle: { class: 'telemetry', storage: { strategy: 'rotation', shards: 3, unit: 'day' } },
+    };
+    const day = Date.parse('2036-08-01T12:00:00.000Z');
+    await open().initObjects([object]);
+    await driver.rotateShards(object, day);
+    await driver.create('os44246_rot', { id: 'old', hits: 1, created_at: new Date(day) });
+    await driver.rotateShards(object, day + 86_400_000);
+    await driver.create('os44246_rot', { id: 'new', hits: 1, created_at: new Date(day + 86_400_000) });
+    expect(await driver.incrementById('os44246_rot', 'old', { increment: { hits: { by: 2 } } })).toMatchObject({ id: 'old', hits: 3 });
+    expect(await driver.incrementById('os44246_rot', 'gone', { increment: { hits: { by: 2 } } })).toBeNull();
+    expect(await driver.findOne('os44246_rot', { where: { id: 'new' } })).toMatchObject({ hits: 1 });
+  });
+
+  it('a federated object: the remote key and columns its columnMap names', async () => {
+    await open({ schemaMode: 'external' }).connect();
+    await driver.execute('create table legacy_part (id integer, CODE text primary key, ON_HAND float, LABEL text)');
+    await driver.execute("insert into legacy_part values (1, 'B', 5, 'bolt'), (2, 'A', 5, 'anchor')");
+    driver.registerExternalObject({
+      name: 'part',
+      external: { remoteName: 'legacy_part', columnMap: { CODE: 'id', ON_HAND: 'qty', LABEL: 'label' } },
+      fields: { qty: { type: 'number' }, label: { type: 'text' } },
+    });
+    expect(await driver.incrementById('part', 'A', { increment: { qty: { by: -5, min: 0 } }, set: { label: 'gone' }, where: { label: 'anchor' } }))
+      .toMatchObject({ id: 'A', qty: 0, label: 'gone' });
+    expect(await driver.findOne('part', { where: { id: 'B' } })).toMatchObject({ qty: 5, label: 'bolt' });
+  });
+
+  it('a table without updated_at: the change lands unstamped', async () => {
+    await open().initObjects([{ name: 'os44246_bare', fields: { qty: { type: 'number' } } }]);
+    await driver.execute('alter table os44246_bare drop column updated_at');
+    driver.tablesWithTimestamps.delete('os44246_bare');
+    driver.updatedAtColumnState.set('os44246_bare', 'presumed');
+    await driver.execute("insert into os44246_bare (id, qty) values ('r1', 5)");
+    expect(await driver.incrementById('os44246_bare', 'r1', { increment: { qty: { by: -5, min: 0 } } })).toMatchObject({ qty: 0 });
+    expect(await driver.incrementById('os44246_bare', 'r1', { increment: { qty: { by: -5, min: 0 } } })).toBeNull();
+  });
+});
+
+describe('sql-driver: incrementById where it is not implemented [#44246]', () => {
+  it.each(['mssql', 'oracledb'])('%s is refused, NOT_IMPLEMENTED / 501, before any connection', async (client) => {
+    const driver = Object.create(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }));
+    Object.defineProperty(driver, 'config', { value: { client } });
+    await expect(driver.incrementById(TABLE, 'r1', { increment: { qty: { by: 1 } } }))
+      .rejects.toMatchObject({ code: 'NOT_IMPLEMENTED', status: 501 });
+  });
+});

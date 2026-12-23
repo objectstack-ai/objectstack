@@ -151,6 +151,8 @@
     "DeletePreconditionOptions (interface)",
     "DeployExecutionResult (interface)",
     "DriverAggregateQuery (type)",
+    "DriverIncrement (interface)",
+    "DriverIncrementChange (interface)",
     "DriverQuery (type)",
     "EMBEDDER_SERVICE (const)",
     "EffectiveAccess (interface)",
