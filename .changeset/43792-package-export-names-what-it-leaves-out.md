@@ -20,4 +20,8 @@ Translations made in a customization package (`….custom`) are named as left ou
 
 An unmanaged install now accepts a package whose email template exists in several languages. Before, it refused such a package as two items with one name.
 
+Two installs refuse a new export, and say why. An unmanaged install refuses an app that adds choices to a shared picklist, because a copy cannot carry them; install such an app managed. A server older than this version refuses a file that has a `leftOut` list when it installs it unmanaged or as a customization package; update that server first.
+
+The menu entries an installed app adds to another app are still missing from its export and are not in the list.
+
 Nothing to migrate. Export a package again to get the complete file.

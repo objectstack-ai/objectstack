@@ -535,7 +535,7 @@ Whole-deployment export, the answer of `GET /packages/export` (`os package expor
 | :--- | :--- | :--- | :--- |
 | **type** | `string` | ✅ | Metadata type of the items left out, singular (e.g. `datasource`). |
 | **count** | `integer` | ✅ | How many items of the type were left out for this reason. |
-| **names** | `string[]` | optional | The names of those items. Absent when the reader may not read items of the type; `count` still says how many. |
+| **names** | `string[]` | optional | The names of those items. Absent when the reader may not read items of the type, and when no item has a name; an item with no name is counted and not listed. `count` always says how many. |
 | **reason** | `Enum<'connection_details' \| 'database_snapshot' \| 'customization_package' \| …>` | ✅ | Why they were left out. `connection_details`: a datasource holds the connection details of this environment, so it is set up again in the target environment. `database_snapshot`: a catalog read from a connected database, read again from the database in the target environment. `customization_package`: an install of a customization package does not accept items of this type, so they are made again in the target environment. `no_language`: a translation that does not say which language it is for. `not_supported`: this version of the export cannot carry the type. |
 
 

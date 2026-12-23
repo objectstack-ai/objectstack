@@ -290,7 +290,8 @@ export const PackageExportManifestSchema = lazySchema(() => z.object({
     type: z.string().min(1).describe('Metadata type of the items left out, singular (e.g. `datasource`).'),
     count: z.number().int().positive().describe('How many items of the type were left out for this reason.'),
     names: z.array(z.string()).optional().describe(
-      'The names of those items. Absent when the reader may not read items of the type; `count` still says how many.',
+      'The names of those items. Absent when the reader may not read items of the type, and when no item has a '
+      + 'name; an item with no name is counted and not listed. `count` always says how many.',
     ),
     reason: z.enum([
       'connection_details',
