@@ -192,6 +192,59 @@ describe('FormPage — the later submit outcome supersedes the earlier one', () 
 });
 
 /**
+ * objectstack#43218: the environment was still starting and executed nothing.
+ * The page says so once, above the buttons, and keeps what was typed. The two
+ * body shapes a server answers with are both read.
+ */
+describe('FormPage: a submit the starting environment did not execute', () => {
+  const retry = { code: 'SERVICE_UNAVAILABLE', retryable: true, retryAfterSeconds: 15 };
+  const refusing = (body: unknown) => {
+    const answers = stubFetchRefusingFirst(0, publicPayload());
+    return vi.fn(async (url: string, init?: RequestInit) =>
+      init?.method === 'POST'
+        ? ({
+            ok: false,
+            status: 503,
+            statusText: 'Service Unavailable',
+            text: async () => JSON.stringify(body),
+            json: async () => body,
+          } as unknown as Response)
+        : answers(url, init));
+  };
+  const posts = (fetchStub: ReturnType<typeof refusing>) =>
+    fetchStub.mock.calls.filter(([, init]) => init?.method === 'POST').length;
+
+  it.each([
+    ['flat', { error: 'The environment is starting.', ...retry }],
+    ['wrapped', { success: false, error: { message: 'The environment is starting.', ...retry } }],
+  ])('says it was not submitted, keeps the value, one request (%s body)', async (_shape, body) => {
+    const fetchStub = refusing(body);
+    vi.stubGlobal('fetch', fetchStub);
+    renderPublic();
+    await screen.findByLabelText(/Title/);
+    await userEvent.type(screen.getByLabelText(/Title/), 'Ship it');
+    await userEvent.click(screen.getByRole('button', { name: /Submit/ }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('this save was not submitted');
+    expect(screen.getByRole('alert')).toHaveTextContent('Click "Submit" again');
+    expect(screen.getByLabelText(/Title/)).toHaveValue('Ship it');
+    expect(screen.getByRole('button', { name: /Submit/ })).toBeEnabled();
+    expect(onScreen()).toEqual([]);
+    expect(posts(fetchStub)).toBe(1);
+  });
+
+  it('a plain 503 stays a failure', async () => {
+    vi.stubGlobal('fetch', refusing({ error: 'Service Unavailable' }));
+    renderPublic();
+    await screen.findByLabelText(/Title/);
+    await userEvent.click(screen.getByRole('button', { name: /Submit/ }));
+    await waitFor(() => expect(onScreen()).toHaveLength(1));
+    expect(onScreen()[0].type).toBe('error');
+    expect(screen.queryByText(/was not submitted/)).toBeNull();
+  });
+});
+
+/**
  * objectstack-ai/objectstack#40503 — an internal submit names the record it
  * wrote (`ux-conventions.write-feedback`), as the primary New dialog does:
  * `Task "Quarterly review" created`, through the shared `recordSaveMessage`.

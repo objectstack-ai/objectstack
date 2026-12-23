@@ -547,6 +547,31 @@ function Section({ collapsed, children }: { collapsed: boolean; children: ReactN
 }
 ```
 
+### notExecutedSaveMessage / isNotExecutedAnswer
+
+A save sent while the environment is still starting is answered `503` with
+`retryable: true` and `retryAfterSeconds`: nothing was executed.
+`isNotExecutedAnswer(error)` tells that answer apart, and
+`notExecutedSaveMessage(error, t, options)` returns the sentence for it, or
+`null` for every other failure. Every built-in form and inline editor asks it; a
+custom save surface does the same before its own error handling:
+
+```tsx
+try {
+  await dataSource.update('order', id, values);
+} catch (error) {
+  // `button` is the label of the button to press again ("Save" when left out);
+  // `null` for a surface that saves by itself and has no such button.
+  const notice = notExecutedSaveMessage(error, t, { button: 'Create' });
+  setError(notice ?? extractWriteErrorMessage(error));
+}
+```
+
+Keep what the person typed and do not send the save again by yourself. Ask only
+about the error of the write, not about a read made after it. A request that got
+no answer (a dropped connection, a timeout) and a plain `503` are never this
+answer: the server may have written the record.
+
 ### RelatedRecordActionsProvider / useRelatedRecordActions
 
 The host's navigation seam for low-level renderers that have no router. The

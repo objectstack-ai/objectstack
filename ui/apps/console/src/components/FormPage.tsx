@@ -174,6 +174,7 @@ import {
   isExternalWriteRefusal,
   extractFieldErrors,
   isPermissionError,
+  notExecutedSaveMessage,
   unmarkedRefusalLines,
   usePredicateScope,
   type ApiFetch,
@@ -2060,6 +2061,9 @@ class WriteRefusal extends Error {
   code?: string;
   details?: unknown;
   userMessage?: string;
+  /** The declared retry fields (`ApiErrorSchema`), read by `isNotExecutedAnswer`. */
+  retryable?: boolean;
+  retryAfterSeconds?: number;
 
   constructor(verb: 'Submit' | 'Create' | 'Update' | 'Load', status: number, body: string) {
     let parsed: unknown;
@@ -2075,12 +2079,21 @@ class WriteRefusal extends Error {
             details?: unknown;
             message?: unknown;
             userMessage?: unknown;
+            retryable?: unknown;
+            retryAfterSeconds?: unknown;
             error?: unknown;
           })
         : null;
     const wrapped =
       envelope?.error && typeof envelope.error === 'object'
-        ? (envelope.error as { code?: unknown; details?: unknown; message?: unknown; userMessage?: unknown })
+        ? (envelope.error as {
+            code?: unknown;
+            details?: unknown;
+            message?: unknown;
+            userMessage?: unknown;
+            retryable?: unknown;
+            retryAfterSeconds?: unknown;
+          })
         : null;
     // A body that is not JSON is the server's sentence when it reads as one:
     // plain text, not a markup page a proxy answered in its place.
@@ -2102,6 +2115,10 @@ class WriteRefusal extends Error {
       (m): m is string => typeof m === 'string' && m.trim() !== '',
     );
     if (marked) this.userMessage = marked;
+    const retryable = envelope.retryable ?? wrapped?.retryable;
+    if (typeof retryable === 'boolean') this.retryable = retryable;
+    const retryAfterSeconds = envelope.retryAfterSeconds ?? wrapped?.retryAfterSeconds;
+    if (typeof retryAfterSeconds === 'number') this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -2669,6 +2686,8 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
   const [loading, setLoading] = useState(true);
   /** One string, or one line per reason a server refusal marked on no row. */
   const [error, setError] = useState<string | string[] | null>(null);
+  /** The "not submitted" line while it is what `error` says: drawn as a warning. */
+  const [notExecutedNotice, setNotExecutedNotice] = useState<string | null>(null);
   /**
    * The load answered "no such form" ({@link FormNotFoundError}). Its own flag
    * rather than a string in `error`, because the page draws a localized state
@@ -3205,6 +3224,18 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
           break;
       }
     } catch (err: any) {
+      // The environment was still starting and executed nothing
+      // (objectstack#43218): the page says so once, above the buttons, with
+      // every value kept. The refused write alone is asked about.
+      const notExecuted = err instanceof WriteRefusal && err.verb !== 'Load'
+        ? notExecutedSaveMessage(err, t, { button: submitButton.label || t('publicForm.submit') })
+        : null;
+      setNotExecutedNotice(notExecuted);
+      if (notExecuted) {
+        toast.dismiss(outcomeToastId);
+        setError(notExecuted);
+        return;
+      }
       // The fields the server's refusal names, read by the record dialog's
       // reader (see `WriteRefusal`), marked where this form draws them. A
       // field the form does not draw marks nothing; the banner still says it.
@@ -3715,7 +3746,12 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
         {error && (
           <div
             id={errorBannerId}
-            className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+            role={error === notExecutedNotice ? 'alert' : undefined}
+            className={
+              error === notExecutedNotice
+                ? 'rounded-md border border-warning/40 bg-warning-subtle p-3 text-sm text-warning-subtle-foreground'
+                : 'rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive'
+            }
           >
             {refusalContent(error)}
           </div>
