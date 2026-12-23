@@ -224,6 +224,26 @@ describe('the language is negotiated against the server locales first (objectsta
     expect(consoleLabel).toBe(server);
   });
 
+  it('a zh-TW console on a zh-CN-authored stack shows the authored Chinese, as the server does, and fetches no en (objectstack#43803)', async () => {
+    // The stack offers Traditional Chinese, but its bundle does not name this flow.
+    const OFFERED = [...ALIAS_LOCALES, { code: 'zh-Hant', label: 'zh-Hant', isDefault: false }];
+    const asked = serve({ locales: OFFERED, sourceLocale: 'zh-CN', fallbackChain: ['en'] }, { 'zh-TW': ZH, en: EN });
+    const { instance } = await loaded('zh-TW');
+    const options = flowsResolveOptions(instance, 'zh-TW');
+    const authored = { name: FLOW, label: '交易审核 (authored)' };
+    const consoleLabel = translateFlow<{ name: string; label?: string }>(authored, activeFlowsBundle(instance, 'zh-TW', FLOW), options).label;
+    const server = translateFlow<{ name: string; label?: string }>(
+      authored,
+      { 'zh-Hant': ZH, en: EN } as unknown as TranslationBundle,
+      { locale: 'zh-Hant', fallbackChain: ['en'], defaultLocale: 'zh-CN' },
+    ).label;
+    expect(server).toBe('交易审核 (authored)');
+    expect(consoleLabel).toBe(server);
+    // Its own bundle still answers where it translates.
+    expect(flowLabelTranslations(activeFlowsBundle(instance, 'zh-TW', FLOW), FLOW, 'zh-TW', options)?.stepLabel({ id: 'score_deal', type: 'script' })).toBe('评分');
+    expect(askedEn(asked)).toBe(0);
+  });
+
   it('a ja console on a stack holding ja-JP resolves as ja-JP and still reads the fallback', async () => {
     const asked = serve(
       { locales: [...LOCALES.filter((l) => l.code !== 'ja-JP'), { code: 'ja-JP', label: 'ja-JP', isDefault: false }], sourceLocale: 'zh-CN', fallbackChain: ['en'] },

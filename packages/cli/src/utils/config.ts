@@ -74,6 +74,15 @@ export interface LoadedConfig {
    * no conversion.
    */
   stackConversions: readonly ConversionNotice[];
+
+  /**
+   * Absolute path of every file the bundler read to build the config module —
+   * the config itself and each project file its imports reach. A file missing
+   * here is one no import reaches, which `findUnloadedMetadataFiles`
+   * (`./unloaded-metadata-files.ts`) reports. Packages are external to the
+   * bundle and are not listed.
+   */
+  loadedFiles: readonly string[];
 }
 
 /**
@@ -790,11 +799,11 @@ function authoredArgumentOf(value: unknown): unknown {
 export async function bundleConfigModule(
   absolutePath: string,
   plugins?: Plugin[],
-): Promise<{ mod: any }> {
+): Promise<{ mod: any; loadedFiles: string[] }> {
   const cwd = process.cwd();
   let bundle: EvaluatedConfigBundle | undefined;
   try {
-    return await bundleRequire({
+    const { mod, dependencies } = await bundleRequire({
       filepath: absolutePath,
       cwd,
       external: BUNDLE_REQUIRE_EXTERNALS,
@@ -809,6 +818,8 @@ export async function bundleConfigModule(
         return dynamicImport(outfile, ctx);
       },
     });
+    // The bundler names its inputs relative to the directory it ran in.
+    return { mod, loadedFiles: dependencies.map((file) => path.resolve(cwd, file)) };
   } catch (error) {
     if (isRawZodError(error)) throw configLoadRefusal(error, absolutePath, bundle, cwd);
     throw error;
@@ -891,7 +902,7 @@ export async function loadConfig(source?: string, options?: LoadConfigOptions): 
   const absolutePath = resolveConfigPath(source);
   const start = Date.now();
 
-  const { mod } = await bundleConfigModule(
+  const { mod, loadedFiles } = await bundleConfigModule(
     absolutePath,
     options?.authoredSource ? [authoredSourcePlugin(absolutePath)] : undefined,
   );
@@ -968,6 +979,7 @@ export async function loadConfig(source?: string, options?: LoadConfigOptions): 
     shadowedNamedExports,
     stackProvenance,
     stackConversions,
+    loadedFiles,
   };
 }
 

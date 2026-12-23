@@ -3081,7 +3081,7 @@ const en = {
     },
     commandPalette: {
       title: 'Command palette',
-      placeholder: 'Type a command or search…',
+      placeholder: 'Search, or type what you want to do…',
       noResults: 'No results found.',
       searching: 'Searching…',
       records: 'Records',
@@ -3109,6 +3109,14 @@ const en = {
       enterApplyTheme: 'Apply theme',
       enterOpen: 'Open',
       currentPage: 'Current page',
+      // The groups at the top: what the page behind the palette offers
+      // (objectstack#43809). `{{n}}`, not `{{count}}`: no plural family.
+      thisRecord: 'This record',
+      currentView: 'Current view',
+      selectedRows: 'Selected ({{n}})',
+      onSelectedRows: 'on {{n}} selected',
+      selectionChip: '{{n}} {{object}} selected',
+      moveHint: 'Select',
       formerName: 'Formerly {{keyword}}',
       navActions: 'Run an action',
       runsMarker: 'Runs',
@@ -3513,6 +3521,10 @@ const en = {
         truncated: 'Not every user field was counted; this AI service account may hold more.',
         report: 'Handed over {{updated}}, {{failed}} could not be moved, {{remaining}} still held.',
       },
+    },
+    // objectstack#43870 — what the ban dialog says on an AI service-account row, in place of the action's own description.
+    banDialog: {
+      agentDescription: 'Ban this AI service account? Its API keys are refused at once and until it is resumed. After this ban, only a platform administrator can resume it, and its accountable owner must be an active member of its organization. The same keys then work again.',
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {

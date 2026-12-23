@@ -519,6 +519,11 @@ export function useObjectGridGenerateColumns({
               ? (row: any) => <RelatedColumnCell face={related} row={row} insideLink={!!isLinked} inGridColumn />
               : withheld ? null : recordPointerFace(col.field, baseInferredType, objectDefField, dataSource);
 
+            // Auto-infer alignment from field type if not explicitly set. The link
+            // cell below reads it too.
+            const effectiveType = inferredType || col.type;
+            const inferredAlign = col.align || (alignsAsNumber(effectiveType, objectDefField?.returnType) ? 'right' as const : undefined);
+
             if ((col.link && col.action) || (isPrimaryField && col.action)) {
               // Both link and action: link takes priority for navigation, action executes on secondary interaction
               cellRenderer = (value: any, row: any) => {
@@ -534,6 +539,7 @@ export function useObjectGridGenerateColumns({
                     recordId={rowRecordId(row)}
                     wrap={col.wrap}
                     trailing={adornsLink ? recordLinkAdornment?.(row) : undefined}
+                    align={inferredAlign}
                   >
                     {displayContent}
                   </LinkCell>
@@ -554,6 +560,7 @@ export function useObjectGridGenerateColumns({
                     recordId={rowRecordId(row)}
                     wrap={col.wrap}
                     trailing={adornsLink ? recordLinkAdornment?.(row) : undefined}
+                    align={inferredAlign}
                   >
                     {displayContent}
                   </LinkCell>
@@ -647,10 +654,6 @@ export function useObjectGridGenerateColumns({
                 );
               };
             }
-
-            // Auto-infer alignment from field type if not explicitly set
-            const effectiveType = inferredType || col.type;
-            const inferredAlign = col.align || (alignsAsNumber(effectiveType, objectDefField?.returnType) ? 'right' as const : undefined);
 
             // Determine if column should be hidden on mobile
             const isEssential = colIndex === 0;
@@ -793,6 +796,7 @@ export function useObjectGridGenerateColumns({
                   objectName={schema.objectName}
                   recordId={rowRecordId(row)}
                   trailing={recordLinkAdornment?.(row)}
+                  align={inferredAlign}
                 >
                   {displayContent}
                 </LinkCell>
@@ -807,6 +811,7 @@ export function useObjectGridGenerateColumns({
                 objectName={schema.objectName}
                 recordId={rowRecordId(row)}
                 trailing={recordLinkAdornment?.(row)}
+                align={inferredAlign}
               >
                 {value != null && value !== '' ? String(value) : <EmptyValue />}
               </LinkCell>

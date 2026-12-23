@@ -2856,7 +2856,7 @@ const ru = {
     },
     commandPalette: {
       title: "Палитра команд",
-      placeholder: "Введите команду или поиск…",
+      placeholder: "Поиск или нужное действие…",
       noResults: "Результаты не найдены.",
       objects: "Объекты",
       packages: "Пакеты",
@@ -2881,6 +2881,12 @@ const ru = {
       enterApplyTheme: "Применить тему",
       enterOpen: "Открыть",
       currentPage: "Текущая страница",
+      thisRecord: "Эта запись",
+      currentView: "Текущее представление",
+      selectedRows: "Выбрано ({{n}})",
+      onSelectedRows: "выбрано: {{n}}",
+      selectionChip: "Выбрано: {{n}} · {{object}}",
+      moveHint: "Выбрать",
       formerName: "Ранее {{keyword}}",
       navActions: "Выполнить действие",
       runsMarker: "Выполняет",
@@ -2956,6 +2962,9 @@ const ru = {
         truncated: 'Подсчитаны не все пользовательские поля; у этой служебной учётной записи ИИ может быть больше записей.',
         report: 'Передано: {{updated}}, не удалось перенести: {{failed}}, осталось: {{remaining}}.',
       },
+    },
+    banDialog: {
+      agentDescription: 'Заблокировать эту служебную учётную запись ИИ? Её ключи API сразу перестанут приниматься, пока учётную запись не возобновят. После этой блокировки возобновить её может только администратор платформы, а ответственное лицо должно быть активным участником её организации. Затем те же ключи снова начнут работать.',
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
