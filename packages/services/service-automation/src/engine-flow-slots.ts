@@ -852,7 +852,28 @@ export class FlowSlotsModule {
         return this.armedFlowPackage(caller) ?? null;
     }
 
-    /** The body of `AutomationEngine#deferredNameCallerPackage`; the method's docblock there is its contract. */
+    /**
+     * [ADR-0150 D3] The package to record beside a name the run of `context`
+     * hands on to be resolved LATER, outside the run, or `null` to record none:
+     * the `notify` step's email template, which the delivery resolves.
+     *
+     * A flow a package ships answers its shipper ({@link flowCallerPackage}).
+     * A flow a package STORES (made in Studio, no loader ships it) is asked by
+     * the rule its `subflow` call follows: the name keeps the meaning it has
+     * for a caller with no package, and only where THAT is refused is it the
+     * package's. `resolve` answers the name for a caller package (`null`: no
+     * package). So the stored package is recorded
+     *
+     * - where `resolve(null)` is a refusal: two packages hold the name;
+     * - where both callers mean one package's item, so recording it changes
+     *   nothing now, and keeps the name's meaning when a second package comes
+     *   to hold it before the delivery (a copy made while the send is queued).
+     *
+     * Everywhere else none is recorded: a name only a package outside the
+     * stored package's dependencies holds, or the environment authored, keeps
+     * resolving as it did. A flow of no package and an environment override of
+     * a packaged flow record none, whatever `resolve` answers. Read-only.
+     */
     deferredNameCallerPackage(
         context: AutomationContext | undefined,
         resolve: (callerPackageId: string | null) => PackageScopedResolution | undefined,
