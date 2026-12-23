@@ -310,6 +310,14 @@ const pt = {
         languageMismatch: 'Os dados de exemplo serão carregados em {{seed}}, não em {{console}}, o idioma em que você está lendo. Para carregá-los no seu idioma, defina primeiro o idioma da organização e depois instale.',
         languageSettings: 'Abrir Idioma e região',
       },
+      openAddresses: {
+        opens: "Este aplicativo abre {{count}} endereço(s) que qualquer pessoa pode chamar sem fazer login:",
+        opens_one: "Este aplicativo abre {{count}} endereço que qualquer pessoa pode chamar sem fazer login:",
+        opens_many: "Este aplicativo abre {{count}} de endereços que qualquer pessoa pode chamar sem fazer login:",
+        opens_other: "Este aplicativo abre {{count}} endereços que qualquer pessoa pode chamar sem fazer login:",
+        new: "Novo",
+        unread: "O aplicativo está instalado, mas não foi possível ler quais dos seus endereços qualquer pessoa pode chamar sem fazer login. Ele pode abrir alguns. A página do aplicativo no marketplace os listará quando puderem ser lidos; o log do servidor informa o motivo.",
+      },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy
     // this environment holds (MarketplacePackagePage).

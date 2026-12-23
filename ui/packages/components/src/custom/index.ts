@@ -79,6 +79,7 @@ export {
 export * from './empty-state-link';
 export { MobileDialogContent } from './mobile-dialog-content';
 export * from './dialog-viewport-gutter';
+export { PAGE_BAR_HEIGHT } from './page-bar-height';
 export { HorizontalOverflowBox, type HorizontalOverflowBoxProps } from './horizontal-overflow';
 export { PINNED_RIGHT_SEAM_SHADOW_CLASSES } from './use-horizontal-overflow';
 export { WithheldFieldsNotice, type WithheldFieldsNoticeProps } from './withheld-fields-notice';
