@@ -4554,7 +4554,9 @@ const ObjectSchemaBase = strictObject(
    *     first-admin bootstrap. Also carries `owning_business_unit_id`.
    *   - `business_unit` — owned by an org UNIT, not by a person (inventory,
    *     equipment ledgers, departmental budgets): `owner_id` is NOT injected,
-   *     `owning_business_unit_id` IS. [ADR-0117 D1]
+   *     `owning_business_unit_id` IS. [ADR-0117 D1] Not with `sharingModel:
+   *     'private'`: a private object needs an owner the platform can read, so
+   *     a save or publish refuses the pair (`private-object-owner.ts`).
    *   - `org` / `none` — no per-record owner of EITHER kind (Dataverse-style
    *     catalog / junction tables); neither anchor is injected. (Platform-managed
    *     tables — `managedBy` set, or the `sys_` namespace — skip ownership
