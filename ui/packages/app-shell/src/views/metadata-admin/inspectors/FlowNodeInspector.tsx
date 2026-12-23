@@ -504,6 +504,20 @@ export function FlowNodeInspector({
     setRefusalShownFor(shownNodeId);
     setRemoveRefusedId(null);
   }
+  // objectstack#43592 — and the Advanced box shows the selected node's own JSON.
+  // The effect below follows `extraJson`, which reads the same for two nodes
+  // with no extra keys, so text left unfinished on one node stayed in the box
+  // for the next, where completing it saved it. Keyed by the selection, not the
+  // node id: two container regions may each hold a node of one id.
+  const shownSelection = `${selection.kind}:${selection.id}`;
+  const [advShownFor, setAdvShownFor] = React.useState(shownSelection);
+  if (advShownFor !== shownSelection) {
+    setAdvShownFor(shownSelection);
+    setAdvText(extraJson);
+    setAdvError(null);
+    setAdvOpen(extraJson.trim() !== '');
+    setAdvReveal(false);
+  }
   React.useEffect(() => {
     setAdvText(extraJson);
     setAdvError(null);

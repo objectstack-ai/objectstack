@@ -1353,6 +1353,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.condition.optionLabelLiteral': '记录中存的是选项值“{value}”，不是它的标签“{label}”：按现在的写法，这个比较区分不出任何记录。',
   'engine.inspector.condition.optionUnknownLiteral': '“{value}”不是该字段的选项值。记录中存的是选项值，按现在的写法，这个比较区分不出任何记录。',
   'engine.inspector.condition.optionUseValue': '改用 {value}',
+  'engine.inspector.optionValue.labelLiteral': '“{label}”是选项的标签，记录中存的是它的选项值“{value}”。',
+  'engine.inspector.optionValue.unknownLiteral': '“{value}”不是该字段的选项。',
   'engine.inspector.condition.add': '添加条件',
   'engine.inspector.condition.op.equals': '等于',
   'engine.inspector.condition.op.notEquals': '不等于',
@@ -4613,6 +4615,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.flowSim.run': '运行',
   'engine.flowSim.step': '单步',
   'engine.flowSim.continue': '继续',
+  'engine.flowSim.runAnyway': '仍然运行',
   'engine.flowSim.reset': '重置',
   'engine.flowSim.add': '添加',
   'engine.flowSim.resumeBranch': '沿“{branch}”分支继续',
@@ -4634,6 +4637,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.flowSim.status.paused': '已暂停',
   'engine.flowSim.status.done': '完成',
   'engine.flowSim.status.error': '错误',
+  'engine.flowSim.status.notStarted': '不会启动',
   // objectui#10835 — the Debug run's step records (see the en rows).
   'engine.flowSim.stepStatus.ok': '正常',
   'engine.flowSim.stepStatus.mocked': '已模拟',
@@ -4643,6 +4647,12 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.flowSim.edge.error': '错误',
   'engine.flowSim.note.stepLimit': '超出步数上限({max}) —— 流程中可能存在死循环。',
   'engine.flowSim.note.nodeNotFound': '节点 “{id}” 不存在。',
+  // objectstack#43579 — the start condition (see the en rows).
+  'engine.flowSim.note.startConditionMet': '满足开始条件：{condition}',
+  'engine.flowSim.note.startConditionNotMet': '按这些值，流程不会启动。开始条件不成立：{condition}',
+  'engine.flowSim.note.startConditionFailed':
+    '开始条件无法求值，运行在此失败。请检查条件的写法，并在“设置变量”中填写它用到的每个字段（变更前的值写在 previous 中）。',
+  'engine.flowSim.note.startConditionIgnored': '已跳过开始条件继续运行。实际使用时，流程不会通过这个条件：{condition}',
   'engine.flowSim.note.resumed': '已继续。',
   'engine.flowSim.note.decisionTaken': '决策:{decision} → {taken}。',
   'engine.flowSim.note.decisionNoneTaken': '未走任何出向连线',
