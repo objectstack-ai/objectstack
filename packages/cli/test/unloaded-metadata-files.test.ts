@@ -25,8 +25,10 @@ import { cleanStack } from './helpers/clean-stack.js';
 import { linkSpec } from './helpers/define-stack-fixture.js';
 // Paid at collection, not inside a clocked case: the commands reach these through dynamic imports.
 import '@objectstack/objectql/core';
+import '@objectstack/platform-objects/identity';
 import '@objectstack/plugin-security';
 import '@objectstack/runtime';
+import '@objectstack/spec/migrations';
 
 const CLI_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..');
 const RULE = 'metadata-file-not-loaded';
