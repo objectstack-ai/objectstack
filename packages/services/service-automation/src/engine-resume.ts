@@ -14,6 +14,7 @@
 
 import type { FlowRunSummary } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult, ResumeSignal, ScreenSpec } from '@objectstack/spec/contracts';
+import type { HandedOverResult } from './handed-over-result.js';
 import type { FlowInnerRefusal } from '@objectstack/spec/api';
 import { hasReservedVariableKeySegment } from './scope-key-segments.js';
 import type { StepLogEntry } from './engine-run-log.js';
@@ -282,6 +283,15 @@ export interface SuspendedRun {
     correlation?: string;
     /** Screen the run paused on (screen-flow runtime), for re-fetch + UI render. */
     screen?: ScreenSpec;
+    /**
+     * On a pause kept for a restore, or put back by one: the result the run it
+     * waited for had handed over when a later step failed. The next resume of
+     * the restored pause takes it, once. Absent when no result was handed over
+     * (the run it waited for failed or was cancelled), and on every other
+     * pause. A host store returns it as it was saved; where it does not, the
+     * resume after a restore is refused, not given an empty result.
+     */
+    handedOver?: HandedOverResult;
 }
 
 /**

@@ -1229,7 +1229,7 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore, ParksSus
             : null,
       // [ADR-0138] The run's origin, read off its context as its log entry reads it.
       trigger_origin: runOriginOf(run.context) ?? null,
-      variables_json: JSON.stringify(run.variables ?? {}),
+      variables_json: storedVariables(run),
       steps_json: JSON.stringify(run.steps ?? []),
       context_json: JSON.stringify(run.context ?? {}),
       screen_json: run.screen ? JSON.stringify(run.screen) : null,
@@ -1253,7 +1253,7 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore, ParksSus
       flowChecksum: readFlowChecksum(row),
       nodeId: String(row.node_id ?? ''),
       nodeType: row.node_type ?? undefined,
-      variables: parseJson<Record<string, unknown>>(row.variables_json, {}),
+      ...readStoredVariables(row),
       steps: parseJson<SuspendedRun['steps']>(row.steps_json, []),
       context: parseJson<SuspendedRun['context']>(row.context_json, {}),
       startedAt,
@@ -1263,6 +1263,20 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore, ParksSus
       screen: parseJson<SuspendedRun['screen']>(row.screen_json, undefined as any),
     };
   }
+}
+
+/** The key `variables_json` keeps a pause's {@link SuspendedRun.handedOver} under, beside the run's variables. */
+const HANDED_OVER_KEY = '$handedOver';
+
+/** `variables_json` of `run`: its variables, and the result kept with its pause. */
+function storedVariables(run: SuspendedRun): string {
+  return JSON.stringify(run.handedOver ? { ...run.variables, [HANDED_OVER_KEY]: run.handedOver } : run.variables ?? {});
+}
+
+/** What {@link storedVariables} wrote, taken apart again: the result is never one of the run's variables. */
+function readStoredVariables(row: any): Pick<SuspendedRun, 'variables' | 'handedOver'> {
+  const { [HANDED_OVER_KEY]: handedOver, ...variables } = parseJson<Record<string, unknown>>(row.variables_json, {});
+  return handedOver ? { variables, handedOver: handedOver as SuspendedRun['handedOver'] } : { variables };
 }
 
 /**
@@ -1291,7 +1305,7 @@ function serializeConsumedSuspension(
     active_ms: null,
   };
   if (!run) return empty;
-  const variables_json = JSON.stringify(run.variables ?? {});
+  const variables_json = storedVariables(run);
   const context_json = JSON.stringify(run.context ?? {});
   const screen_json = run.screen ? JSON.stringify(run.screen) : null;
   const bytes = variables_json.length + context_json.length + (screen_json?.length ?? 0);
@@ -1421,7 +1435,7 @@ function deserializeConsumedSuspension(row: any): SuspendedRun | undefined {
     flowChecksum: readFlowChecksum(row),
     nodeId: String(row.node_id ?? ''),
     nodeType: row.node_type ?? undefined,
-    variables: parseJson<Record<string, unknown>>(row.variables_json, {}),
+    ...readStoredVariables(row),
     steps: parseJson<SuspendedRun['steps']>(row.steps_json, []),
     context: parseJson<SuspendedRun['context']>(row.context_json, {}),
     startedAt,

@@ -93,6 +93,12 @@ const FLOWS = [
     twice('judged_twice', { signed: 'no' }),
     again,
     twice('judged_twice_no_default'),
+    flow('judged_top', [node('call', 'subflow', { flowName: 'judged', outputVariable: 'result' }), node('after', 'after')]),
+    flow('batch_signing', [each('signing'), node('after', 'after')]),
+    flow('then_sign', [node('call', 'subflow', { flowName: 'signing', outputVariable: 'result' }), node('after', 'after'), node('own', 'sign')]),
+    flow('unnamed', [node('set', 'set'), node('call', 'subflow', { flowName: 'signing' }), node('tell', 'tell')]),
+    flow('unnamed_top', [node('call', 'subflow', { flowName: 'unnamed', outputVariable: 'result' }), node('after', 'after')]),
+    flow('unnamed_twice', [node('set', 'set'), node('call', 'subflow', { flowName: 'unnamed_top' }), node('tell', 'tell')]),
     flow('inner', [screen('form', 'note'), node('work', 'work'), node('sign', 'sign')]),
     flow('outer', [node('call', 'subflow', { flowName: 'inner', outputVariable: 'result' }), node('after', 'after')]),
     flow('top', [node('call', 'subflow', { flowName: 'outer', outputVariable: 'result' }), node('after', 'after')]),
@@ -108,6 +114,12 @@ let dir: string;
 let trail: string[];
 /** While set, `work` waits for it. */
 let hold: Promise<void> | undefined;
+/** While set, `work` fails. */
+let broken = false;
+/** While set, the steps after a call fail. */
+let laterFails = false;
+/** The names of the variables the steps after a call saw. */
+let names: string[] = [];
 
 async function boot() {
     const kernel = new ObjectKernel({ logger: { level: 'silent' } } as never);
@@ -128,12 +140,14 @@ async function boot() {
         async execute() {
             trail.push('work');
             await hold;
-            return { success: true };
+            return broken ? { success: false, error: 'work failed' } : { success: true };
         },
     } as never);
     engine.registerNodeExecutor({
         type: 'after',
         async execute(_node: unknown, variables: Map<string, unknown>) {
+            names.push(...variables.keys());
+            if (laterFails) throw new Error('mail server down');
             trail.push(`after:${JSON.stringify(variables.get('result') ?? null)}`);
             return { success: true };
         },
@@ -143,7 +157,12 @@ async function boot() {
         variables.set('result', { signed: 'yes' });
         return { success: true };
     } } as never);
+    engine.registerNodeExecutor({ type: 'tell', async execute(_node: unknown, variables: Map<string, unknown>) {
+        trail.push(`tell:${JSON.stringify([variables.get('result'), variables.get('call.output')])}`);
+        return { success: true };
+    } } as never);
     engine.registerNodeExecutor({ type: 'other', async execute(_node: unknown, variables: Map<string, unknown>) {
+        if (laterFails) throw new Error('mail server down');
         trail.push(`other:${JSON.stringify([variables.get('result'), variables.get('note') ?? null])}`);
         return { success: true };
     } } as never);
@@ -169,6 +188,8 @@ const called = async (p: Process, flowName: string) =>
     (await rows(p)).find((r) => r.flow_name === flowName && r.status === 'paused')!.id as string;
 const signed = (value: string) => ({ variables: { signed: value }, [RESUME_AUTHORITY_SERVICE]: true }) as never;
 const note = { variables: { note: 'n' } } as never;
+/** A resume that gives a result, a value and an output of its own. */
+const own = { variables: { result: { signed: 'yes' }, note: 'own' }, output: { output: { signed: 'yes' }, signed: 'yes' } };
 
 /** Hold `work`; answers its release. */
 function holdWork(): () => void {
@@ -185,6 +206,8 @@ beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'os-called-flow-'));
     trail = [];
     hold = undefined;
+    broken = laterFails = false;
+    names = [];
     a = await boot();
     b = await boot();
 });
@@ -330,7 +353,6 @@ describe('a calling flow waits for the flow it called', () => {
         }
     });
 
-    const own = { variables: { result: { signed: 'yes' }, note: 'own' }, output: { output: { signed: 'yes' }, signed: 'yes' } };
     it.each([
         ['a value', 'judged', 'signing', own],
         ['a branch', 'judged_labels', 'signing', { ...own, branchLabel: 'signed' }],
@@ -348,6 +370,38 @@ describe('a calling flow waits for the flow it called', () => {
             expect((await b.engine.resume(runs.outer, signal as never)).success).toBe(true);
             expect(trail.filter((step) => step !== 'sign')).toEqual(['other:[{"signed":"no"},null]']);
         }
+    });
+
+    it('also when that run really failed, and the calling run could not be read to end with it', async () => {
+        const runs = await start('judged_form', 'inner');
+        const find = a.ql.find.bind(a.ql);
+        const outage = vi.spyOn(a.ql, 'find').mockImplementation(((object: string, query: any, ...rest: any[]) =>
+            query?.where?.id === runs.outer ? Promise.reject(new Error('connection lost')) : (find as any)(object, query, ...rest)) as never);
+        broken = true;
+        expect((await a.engine.resume(runs.inner, note)).success).toBe(false);
+        outage.mockRestore();
+        await vi.waitFor(async () => expect((await rows(b)).find((r) => r.id === `run_${runs.inner}`)?.status).toBe('failed'));
+        expect(await pausedAt(b, runs.outer)).toBe('call');
+
+        expect((await b.engine.resume(runs.outer, { ...own, variables: { note: 'own' } } as never)).success).toBe(true);
+        expect(trail).toEqual(['work', 'other:[{"signed":"no"},null]']);
+    });
+
+    it('and one level down, when the resume comes from the topmost calling run', async () => {
+        const runs = await start('judged_top', 'signing');
+        expect(await a.engine.cancelRun(runs.inner, 'withdrawn')).toBe(true);
+        expect((await b.engine.resume(runs.outer, own as never)).success).toBe(true);
+        expect(trail).toEqual(['sign', 'other:[{"signed":"no"},null]', 'after:{}']);
+    });
+
+    it.each([
+        ['started directly', 'unnamed', []],
+        ['called by a step that names one', 'unnamed_top', ['after:{}']],
+        ['two calls down from a step that names one', 'unnamed_twice', ['after:{}', 'tell:[{"signed":"yes"},{}]']],
+    ])('a step that names no output variable leaves every variable of its flow as it was: %s', async (_name, caller, then) => {
+        await start(caller, 'signing');
+        expect((await b.engine.resume(await called(a, 'signing'), signed('changed'))).success).toBe(true);
+        expect(trail.filter((step) => step !== 'set' && step !== 'sign')).toEqual(['tell:[{"signed":"yes"},{"signed":"changed"}]', ...then]);
     });
 
     it.each([
@@ -433,6 +487,127 @@ describe('a calling flow waits for the flow it called', () => {
             expect(other.success).toBe(false);
             expect(trail).toEqual(['work', 'sign', 'after:{"signed":"yes"}']);
         }
+    });
+});
+
+describe('a restored pause keeps the result that was handed to it', () => {
+    /** `caller` took the result of `signing`, and the step after that failed. */
+    async function stranded(caller: string, through: 'called' | 'caller' = 'called') {
+        const started = await a.engine.execute(caller, {} as never);
+        const outer = started.runId!;
+        for (let left = caller === 'batch_signing' ? 2 : 1; left > 0; left--) {
+            laterFails = left === 1;
+            const inner = await called(a, 'signing');
+            await a.engine.resume(through === 'called' ? inner : outer, signed('yes'));
+        }
+        await vi.waitFor(async () => expect((await rows(a)).some((r) => r.id === `run_${outer}` && r.status === 'failed')).toBe(true));
+        laterFails = false;
+        trail = [];
+        return outer;
+    }
+    const other = { variables: { result: { signed: 'no' }, note: 'own' }, output: { output: { signed: 'no' } }, branchLabel: 'nope' };
+
+    it.each([
+        ['a called flow', 'judged', 'called', 'after:{"signed":"yes"}'],
+        ['a called flow, resumed through the calling run', 'judged', 'caller', 'after:{"signed":"yes"}'],
+        ['a batch, after its last item', 'batch_signing', 'called', 'after:[{"signed":"yes"},{"signed":"yes"}]'],
+    ] as const)('and goes on with it, whatever the resume sends: %s', async (_name, caller, through, went) => {
+        for (const p of [a, b]) for (const signal of [undefined, other]) {
+            const outer = await stranded(caller, through);
+            expect(await p.engine.restoreConsumedSuspension(outer)).toMatchObject({ restored: true });
+            expect((await p.engine.resume(outer, signal as never)).success).toBe(true);
+            expect(trail).toEqual([went]);
+        }
+    });
+
+    it('as often as the step after it fails, and at every level of a nested call', async () => {
+        const outer = await stranded('judged');
+        for (const p of [a, b]) {
+            await p.engine.restoreConsumedSuspension(outer);
+            laterFails = true;
+            expect((await p.engine.resume(outer)).status).toBe('stranded');
+            laterFails = false;
+        }
+        await b.engine.restoreConsumedSuspension(outer);
+        expect((await b.engine.resume(outer)).success).toBe(true);
+        expect(trail).toEqual(['after:{"signed":"yes"}']);
+
+        const top = await stranded('judged_top');
+        expect((await b.engine.restoreConsumedSuspension(top)).chain).toHaveLength(2);
+        expect((await b.engine.resume(top)).success).toBe(true);
+        expect(trail).toEqual(['after:{"signed":"yes"}', 'after:{}']);
+    });
+
+    it('once: the next pause, and the next call of the same step, do not find it', async () => {
+        const outer = await stranded('then_sign');
+        await b.engine.restoreConsumedSuspension(outer);
+        expect((await b.engine.resume(outer)).status).toBe('paused');
+        expect((await rows(b)).find((r) => r.id === outer)).toMatchObject({ node_id: 'own', variables_json: expect.not.stringContaining('$handedOver') });
+
+        const cycle = await stranded('judged_again');
+        await b.engine.restoreConsumedSuspension(cycle);
+        expect((await b.engine.resume(cycle)).status).toBe('paused');
+        expect(await a.engine.cancelRun((await rows(a)).find((r) => r.id === cycle)!.correlation.slice('subflow:'.length), 'withdrawn')).toBe(true);
+        expect((await b.engine.resume(cycle)).success).toBe(true);
+        expect(trail).toEqual(['after:{"signed":"yes"}', 'sign', 'other:[{"signed":"no"},null]']);
+    });
+
+    it('a called run that was cancelled leaves none to keep', async () => {
+        const runs = await start('judged', 'signing');
+        expect(await a.engine.cancelRun(runs.inner, 'withdrawn')).toBe(true);
+        laterFails = true;
+        expect((await a.engine.resume(runs.outer)).status).toBe('stranded');
+        laterFails = false;
+        await vi.waitFor(async () => expect((await rows(a)).some((r) => r.id === `run_${runs.outer}`)).toBe(true));
+        await b.engine.restoreConsumedSuspension(runs.outer);
+        expect((await b.engine.resume(runs.outer, own as never)).success).toBe(true);
+        expect(trail).toEqual(['sign', 'other:[{"signed":"no"},null]']);
+    });
+
+    it.each(['judged', 'batch_signing'])('with none kept for a run that completed, nothing moves, and the run is cancelled and started again: %s', async (caller) => {
+        const outer = await stranded(caller);
+        const history = (await rows(a)).find((r) => r.id === `run_${outer}`)!;
+        const { $handedOver, ...variables } = JSON.parse(history.variables_json);
+        expect($handedOver).toMatchObject({ output: { signed: 'yes' } });
+        await a.ql.update(TABLE, { id: history.id, variables_json: JSON.stringify(variables) }, { context: SYSTEM } as never);
+        await b.engine.restoreConsumedSuspension(outer);
+        for (const signal of [undefined, own]) {
+            expect(await b.engine.resume(outer, signal as never)).toMatchObject({
+                success: false, code: 'RESUME_CHILD_PENDING', error: expect.stringMatching(/cancel run/),
+            });
+        }
+        expect(trail).toEqual([]);
+        expect(await b.engine.cancelRun(outer, 'start again')).toBe(true);
+    });
+
+    it('and while the history of the called run cannot be read, nothing moves and the same resume works later', async () => {
+        const runs = await start('judged', 'signing');
+        expect(await a.engine.cancelRun(runs.inner, 'withdrawn')).toBe(true);
+        await vi.waitFor(async () => expect((await rows(a)).some((r) => r.id === `run_${runs.inner}`)).toBe(true));
+        const find = b.ql.find.bind(b.ql);
+        const outage = vi.spyOn(b.ql, 'find').mockImplementation(((object: string, query: any, ...rest: any[]) =>
+            JSON.stringify(query?.where ?? {}).includes(`run_${runs.inner}`) ? Promise.reject(new Error('connection lost')) : (find as any)(object, query, ...rest)) as never);
+        expect(await b.engine.resume(runs.outer)).toMatchObject({ success: false, code: 'STORE_UNAVAILABLE' });
+        expect(await pausedAt(a, runs.outer)).toBe('call');
+        outage.mockRestore();
+        expect((await b.engine.resume(runs.outer)).success).toBe(true);
+        expect(trail).toEqual(['sign', 'other:[{"signed":"no"},null]']);
+    });
+
+    it.each(['judged', 'batch_signing'])('is no variable of the run, for a step or for a read of the run: %s', async (caller) => {
+        const outer = await stranded(caller);
+        const seen = async () => JSON.stringify([
+            await b.engine.getRun(outer), await b.engine.listRuns(caller), b.engine.listSuspendedRuns(), await b.engine.suspensionOf(outer),
+        ]);
+        expect(await seen()).not.toContain('handedOver');
+        await b.engine.restoreConsumedSuspension(outer);
+        expect(await seen()).not.toContain('handedOver');
+        expect(await b.engine.resume(outer, { variables: { $handedOver: { runId: 'x' } } } as never)).toMatchObject({ success: false, code: 'INVALID_SIGNAL' });
+        names = [];
+        expect((await b.engine.resume(outer)).success).toBe(true);
+        expect(names).toContain('result');
+        expect(names.filter((name) => name.includes('handedOver'))).toEqual([]);
+        expect(await seen()).not.toContain('handedOver');
     });
 });
 
