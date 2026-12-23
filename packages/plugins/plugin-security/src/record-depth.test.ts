@@ -140,6 +140,14 @@ describe('a post\'s write depth counts with a write the post grants on the objec
     );
   });
 
+  it('the read an edit or a delete needs may come from another post', () => {
+    const [edits, deletes] = [{ allowRead: false }, { allowRead: false, allowEdit: false, allowDelete: true }].map((grants) => set('writer', 'unit', grants));
+    for (const writer of [edits!, deletes!]) {
+      expect(write([writer, at('writer', 'west')], [set('reader', undefined, { allowEdit: false }), at('everyone', null)]))
+        .toEqual({ scope: 'unit', legs: [{ scope: 'unit', units: ['west'] }] });
+    }
+  });
+
   it('manager at A (edit and delete) and editor without delete at B: the write depth is one value, both units', () => {
     const manager = set('manager', 'unit', { allowDelete: true });
     const editor = set('editor', 'unit');

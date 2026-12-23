@@ -55,7 +55,7 @@ export interface PermissionSetHolding {
 }
 
 /** What the rule asks of the permission evaluator. */
-type DepthEvaluator = Pick<PermissionEvaluator, 'getEffectiveScope' | 'getDeclaredScope' | 'checkObjectPermission'>;
+type DepthEvaluator = Pick<PermissionEvaluator, 'getEffectiveScope' | 'getDeclaredScope' | 'statesWriteGrant'>;
 
 /** The depth of a principal whose holdings could not be read: their own records. */
 const OWN_RECORDS: RecordDepth = Object.freeze({ scope: 'own' });
@@ -77,10 +77,11 @@ export const DEPTH_READING_WRITES = ['update', 'delete', 'transfer', 'purge'] as
 /**
  * Does a post, by its own permission sets, grant a write on `object`? Modify All
  * grants each of {@link DEPTH_READING_WRITES}, and one of them is enough: the
- * write depth is one value for every write.
+ * write depth is one value for every write. The read an edit or a delete also
+ * needs may come from another post.
  */
 function postGrantsWrite(evaluator: DepthEvaluator, object: string, sets: PermissionSet[], opts: { isPrivate?: boolean }): boolean {
-  return DEPTH_READING_WRITES.some((operation) => evaluator.checkObjectPermission(operation, object, sets, opts));
+  return DEPTH_READING_WRITES.some((operation) => evaluator.statesWriteGrant(operation, object, sets, opts));
 }
 
 /** The depth one post brings, from the sets it holds. */
