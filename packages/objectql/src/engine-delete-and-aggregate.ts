@@ -221,6 +221,8 @@ export class DeleteAndAggregateFacet {
     // hook, default or validation runs, so a refusal costs nothing.
     this.enforceTransactionOrigin(object, driver, 'delete', options?.context?.transaction);
 
+    // An empty condition on a `multi: true` delete is refused first — see update().
+    refuseNullWhereMultiWrite(object, 'delete', options, resolveEngineDeleteDispatch(options as EngineDeleteDispatchInput | undefined).kind);
     // Fold the `filter` alias into `where` first — same reasoning as update()
     // above (#4346): unfolded, a `multi: true` delete with `{ filter }` had no
     // predicate on its AST and emptied the table.

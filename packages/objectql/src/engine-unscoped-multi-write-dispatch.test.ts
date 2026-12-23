@@ -23,8 +23,9 @@
  * half a suite must not take on trust.
  *
  * Pinned here, against the REAL engine, for EACH write verb:
- *   1. the dispatch CONDITION — `where` absent or `null` is unscoped;
- *      `where: {}` and a real predicate are scoped and get NO extra dispatch;
+ *   1. the dispatch CONDITION — an absent `where` is unscoped; `where: {}` and
+ *      a real predicate are scoped and get NO extra dispatch; a `where` that is
+ *      present but `undefined` or `null` is refused before any dispatch;
  *   2. the dispatched SHAPE — whole-operation: `input.id` undefined, the
  *      caller's raw `options` (the `hook.zod.ts` upper-bound read),
  *      `dispatch.mode === 'record'`, the batch `scope` identity-shared;
@@ -291,7 +292,7 @@ describe('[#9719] the whole-operation dispatch on an unscoped predicate delete',
     expect(driver.calls).toContain('deleteMany:att');
   });
 
-  it("dispatches on `where: null` — the handler contract's other unscoped spelling", async () => {
+  it('a `where: null` is refused before the dispatch, so the handler never sees it', async () => {
     const { engine, driver } = await boot();
     seed(driver, 'att', [{ id: 'a1', status: 'x', owner: 'u1' }]);
     const seen: Seen[] = [];
@@ -301,8 +302,11 @@ describe('[#9719] the whole-operation dispatch on an unscoped predicate delete',
       { object: 'att', dispatchUnscopedMultiWrite: true },
     );
 
-    await engine.delete('att', { multi: true, where: null, context: { userId: 'u1' } } as any);
-    expect(seen[0]).toMatchObject({ id: undefined, where: null, multi: true, mode: 'record' });
+    await expect(engine.delete('att', { multi: true, where: null, context: { userId: 'u1' } } as any))
+      .rejects.toMatchObject({ code: 'INVALID_FILTER', status: 400 });
+    expect(seen).toEqual([]);
+    expect(driver.calls).toEqual([]);
+    expect(rowsIn(driver, 'att')).toBe(1);
   });
 
   it('the whole-operation `scope` is identity-shared with the per-row contexts', async () => {
@@ -538,7 +542,7 @@ describe('[#9974] the whole-operation dispatch on an unscoped predicate update',
     expect(driver.calls).toContain('updateMany:att');
   });
 
-  it("dispatches on `where: null` — the handler contract's other unscoped spelling", async () => {
+  it('a `where: null` is refused before the dispatch, so the handler never sees it', async () => {
     const { engine, driver } = await boot();
     seed(driver, 'att', [{ id: 'a1', status: 'x', owner: 'u1' }]);
     const seen: Seen[] = [];
@@ -548,8 +552,11 @@ describe('[#9974] the whole-operation dispatch on an unscoped predicate update',
       { object: 'att', dispatchUnscopedMultiWrite: true },
     );
 
-    await engine.update('att', { status: 'z' }, { multi: true, where: null, context: { userId: 'u1' } } as any);
-    expect(seen[0]).toMatchObject({ id: undefined, where: null, multi: true, mode: 'record' });
+    await expect(engine.update('att', { status: 'z' }, { multi: true, where: null, context: { userId: 'u1' } } as any))
+      .rejects.toMatchObject({ code: 'INVALID_FILTER', status: 400 });
+    expect(seen).toEqual([]);
+    expect(driver.calls).toEqual([]);
+    expect(rowsIn(driver, 'att')).toBe(1);
   });
 
   it('the whole-operation `scope` is identity-shared with the per-row contexts', async () => {
@@ -712,5 +719,81 @@ describe('[#9974] the id slot is not a lever on the update whole-operation conte
     await expect(
       engine.update('att', { status: 'z' }, { multi: true, context: { userId: 'u1' } } as any),
     ).rejects.toMatchObject({ event: 'beforeUpdate' });
+  });
+});
+
+/**
+ * A condition that is PRESENT but empty on a `multi: true` write. The caller
+ * meant to give one: `where: ctx.input.filter` with nothing in it reached every
+ * row and answered success.
+ */
+describe('a present but empty condition on a multi write is refused, on both verbs', () => {
+  const VERBS = {
+    update: (engine: ObjectQL, options: unknown) => engine.update('att', { status: 'z' }, options as any),
+    delete: (engine: ObjectQL, options: unknown) => engine.delete('att', options as any),
+  } as const;
+  const EMPTY: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
+    ['where: undefined', { where: undefined }],
+    ['where: null', { where: null }],
+    ['filter: undefined', { filter: undefined }],
+    ['filter: null', { filter: null }],
+    ['both spellings empty', { where: null, filter: undefined }],
+  ];
+  const EVERY_ROW: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
+    ['no condition key', {}],
+    ['where: {}', { where: {} }],
+    ['where: [] (documented as no filter)', { where: [] }],
+  ];
+  const ONE_ROW: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
+    ['where', { where: { owner: 'u1' } }],
+    ['filter', { filter: { owner: 'u1' } }],
+    ['an empty where beside a real filter', { where: undefined, filter: { owner: 'u1' } }],
+    ['a real where beside an empty filter', { where: { owner: 'u1' }, filter: undefined }],
+  ];
+  const ROWS = [{ id: 'a1', status: 'x', owner: 'u1' }, { id: 'a2', status: 'y', owner: 'u2' }];
+  const untouched = (driver: any) => ROWS.filter((r) => driver.stores.get('att')!.get(r.id)?.status === r.status).map((r) => r.id);
+
+  for (const verb of ['update', 'delete'] as const) {
+    it.each(EMPTY)(`${verb}: %s is INVALID_FILTER / 400, names both ways out, and reaches no driver`, async (_label, condition) => {
+      const { engine, driver } = await boot();
+      seed(driver, 'att', ROWS);
+      const refusal = await VERBS[verb](engine, { ...condition, multi: true }).then(
+        () => { throw new Error('expected a refusal'); },
+        (e: unknown) => e as { code?: unknown; status?: unknown; message: string },
+      );
+      expect(refusal).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
+      expect(refusal.message).toContain(`${verb}('att')`);
+      expect(refusal.message).toContain('Give a condition');
+      expect(refusal.message).toContain('where: {}');
+      expect(driver.calls).toEqual([]);
+      expect(untouched(driver)).toEqual(['a1', 'a2']);
+    });
+
+    it.each(EVERY_ROW)(`${verb}: %s still reaches every row`, async (_label, condition) => {
+      const { engine, driver } = await boot();
+      seed(driver, 'att', ROWS);
+      await expect(VERBS[verb](engine, { ...condition, multi: true })).resolves.toBe(2);
+      expect(untouched(driver)).toEqual([]);
+    });
+
+    it.each(ONE_ROW)(`${verb}: %s still selects its rows`, async (_label, condition) => {
+      const { engine, driver } = await boot();
+      seed(driver, 'att', ROWS);
+      await expect(VERBS[verb](engine, { ...condition, multi: true })).resolves.toBe(1);
+      expect(untouched(driver)).toEqual(['a2']);
+    });
+  }
+
+  it('an update addressed by its payload id writes that one row, whatever its empty where says', async () => {
+    const { engine, driver } = await boot();
+    seed(driver, 'att', ROWS);
+    await engine.update('att', { id: 'a1', status: 'z' }, { where: undefined, multi: true } as any);
+    expect(untouched(driver)).toEqual(['a2']);
+  });
+
+  it('a read keeps reading `where: null` as no filter', async () => {
+    const { engine, driver } = await boot();
+    seed(driver, 'att', ROWS);
+    await expect(engine.find('att', { where: null } as any)).resolves.toHaveLength(2);
   });
 });
