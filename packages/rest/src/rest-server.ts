@@ -3877,11 +3877,25 @@ export class RestServer {
         p: RestProtocol,
         withItemWriteVerdict = false,
     ): MetaItemReadGateSources {
+        const audience = this.metaReadAudienceSources(environmentId, req, withItemWriteVerdict);
         return {
-            ...this.metaReadAudienceSources(environmentId, req, withItemWriteVerdict),
+            ...audience,
             ...this.metaListSource(p, environmentId),
             serviceProbe: (caller) => this.serviceProbeFor((caller as any)?.__kernel),
             navPruneLogged: this.navPruneLogged,
+            // [#42700] The dataset arm: the REQUEST's environment's analytics
+            // service, the one its dataset query door answers from.
+            navDatasetReads: {
+                protocol: p,
+                ...(environmentId ? { environmentId } : {}),
+                resolveAnalyticsService: async () => (
+                    this.analyticsServiceProvider?.(await this.resolveRequestEnvironmentId(environmentId, req))
+                ),
+                resolveSecurityService: audience.resolveSecurityService,
+                resolveDataEngine: async () => (
+                    this.objectQLProvider?.(await this.resolveRequestEnvironmentId(environmentId, req))
+                ),
+            },
             isItemOfDisabledPackage: async ({ type, name, packageId, member }) => {
                 if (typeof p.getMetaItem !== 'function') return false;
                 // [#30218] The REQUEST's environment's engine, through the

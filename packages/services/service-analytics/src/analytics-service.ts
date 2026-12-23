@@ -3793,6 +3793,52 @@ export class AnalyticsService implements IAnalyticsService {
   }
 
   /**
+   * [#42700] Whether EVERY query of `dataset` is refused to the caller in
+   * `context` because that caller may not read an object behind it: the base
+   * object or an `include` target. This is the verdict a menu asks before it
+   * serves an entry that opens on the dataset.
+   *
+   * It answers `true` for one state only, and it asks the gates the query asks,
+   * through the same methods: the dataset compiles, every object behind it is
+   * declared and served by the API, and the object read grant answered a denial
+   * (`403 PERMISSION_DENIED`). Every other state answers `false`:
+   *
+   * - the caller may read every object;
+   * - the dataset is refused for every caller: it does not compile, its `field`
+   *   text is not judgeable, or an object behind it is not registered, is
+   *   switched off for the API or belongs to a disabled package. That is an
+   *   author's defect, not a fact about this caller;
+   * - a gate reached no verdict (a provider threw), or this service does not
+   *   carry the admission hooks ({@link hasPluginWiredAdmission}).
+   *
+   * {@link admitDatasetCatalogEntry} answers the first and the second state of
+   * a dataset it does not admit alike, and it judges each dimension and measure
+   * as well, which this question does not need: a field the caller may not read
+   * takes a member away, not the dataset.
+   */
+  async isDatasetReadRefused(dataset: Dataset, context?: ExecutionContext): Promise<boolean> {
+    if (!this.hasPluginWiredAdmission()) return false;
+    const mayRead = this.readAdmissionProvider!;
+    try {
+      // The common answer first, before anything is compiled: with no `include`
+      // the base object is all that is judged.
+      const baseReadable = await mayRead(dataset.object, context);
+      if (baseReadable && !dataset.include?.length) return false;
+      this.assertDatasetFieldsJudgeable(dataset, context);
+      const objects = this.cubeObjects(this.compile(dataset).cube);
+      for (const object of objects) if (!this.objectDeclarationProvider!(object)) return false;
+      this.assertQueryObjectsExposed(objects);
+      if (!baseReadable) return true;
+      for (const object of objects) if (object !== dataset.object && !(await mayRead(object, context))) return true;
+      return false;
+    } catch {
+      // Refused for every caller, or a gate that reached no verdict. The query
+      // door reports both when somebody runs the query.
+      return false;
+    }
+  }
+
+  /**
    * [ADR-0149 D2] The author-surface report for a dataset or member the
    * catalogue leaves out for EVERY caller: logged once per name, at `warn`
    * (a functional degradation — the member is missing from the AI's

@@ -96,6 +96,7 @@ import { logError, logWarn } from './log.js';
 import { listUnopenedBookDocs, warnUnopenedBookDocs, warnUnreachedBookDocs } from './book-unreached-docs.js';
 import type { UnopenedBookDoc } from './book-unreached-docs.js';
 import { metaRepresentationCaching } from './meta-representation-validator.js';
+import { resolveNavDatasetAdmission, type NavDatasetAdmissionGate, type NavDatasetReads } from './meta-app-nav-dataset-admission.js';
 // [#23072] The recognition sentence and the arity rule's portable halves, for
 // the by-name doors' query decision ({@link metaItemQueryRefusal}).
 import { unknownQueryParamRefusalMessage } from './query-allowlist.js';
@@ -222,6 +223,13 @@ export interface MetaItemReadGateSources extends MetaReadGateAudienceSources, Me
     serviceProbe(caller: MetaReadGateCaller | undefined): ((name: string) => Promise<boolean>) | null;
     /** Where the nav-servability prune log records what it has already said (one line per key). */
     readonly navPruneLogged: Set<string>;
+    /**
+     * [#42700] What the app navigation's dataset arm reads: the protocol, and
+     * the analytics service whose verdict it asks
+     * (`./meta-app-nav-dataset-admission.ts`). Absent, the arm judges nothing
+     * and every entry is served.
+     */
+    readonly navDatasetReads?: NavDatasetReads;
     /**
      * [#7557, #24210] Does the by-name read withhold this item because its
      * owning package is disabled? Withheld means the plain read, under the
@@ -1174,6 +1182,11 @@ export function withheldSkillInstructions(stored: unknown, served: unknown): str
  * - [#19790] DOCS AUDIENCE (ADR-0046 §6.7): drops a `type: 'doc'` entry the
  *   caller may not read — see `docAudienceGate`. Fails CLOSED, unlike the
  *   two gates above: no gate means every `doc` entry is dropped.
+ * - [#42700] DATASET ADMISSION: drops a `type: 'dashboard'` entry, and a
+ *   `type: 'report'` entry that names its report, when this caller is refused
+ *   EVERY dataset behind it — see `datasetAdmissionGate`, built by
+ *   `./meta-app-nav-dataset-admission.ts`. Fails OPEN: one readable part, or
+ *   anything undecided, keeps the entry.
  *
  * NOT gated here: `visible` (CEL) at any level, and `requiresObject` — both
  * are still evaluated client-side only. That asymmetry is deliberate and
@@ -1191,6 +1204,12 @@ export function withheldSkillInstructions(stored: unknown, served: unknown): str
  * object this layer cannot find is therefore SERVED, not pruned — the
  * `requiresObject` pin and #3770's "no declared policy ⇒ nothing to
  * enforce" both survive unchanged.
+ *
+ * Nor is a `type: 'object'` entry whose object this caller may not READ: the
+ * console leaves that one out, from the permissions it already holds
+ * (`ui/packages/app-shell/src/utils/navObjectReadGate.ts`). It cannot do the
+ * same for a dashboard or a report, whose datasets it does not know, which is
+ * why the dataset arm is here.
  *
  * `app` is `null` when the app should be withheld from the user entirely, and
  * a shallow copy with filtered `navigation` / `areas` otherwise — the original
@@ -1251,6 +1270,7 @@ export function filterAppForUserWithReason(
     serviceGate?: (name: string) => boolean,
     servabilityGate?: NavServabilityGate,
     docAudienceGate?: NavDocAudienceGate,
+    datasetAdmissionGate?: NavDatasetAdmissionGate,
 ): { app: any | null; withheld?: 'unpublished' | 'permission' | 'service' } {
     if (!item || typeof item !== 'object') return { app: item };
     // ADR-0045 §3 (as revised 2026-08, #4829) — the publish gate. An
@@ -1308,6 +1328,9 @@ export function filterAppForUserWithReason(
             // why a whole APP was withheld, and an app this arm empties is
             // still served, exactly as one emptied by `requiredPermissions`.
             if (e.type === 'doc' && (!docAudienceGate || !docAudienceGate(e))) continue;
+            // [#42700] DATASET ADMISSION — a dashboard or a named report this
+            // caller is refused every dataset of (`./meta-app-nav-dataset-admission.ts`).
+            if (datasetAdmissionGate && !datasetAdmissionGate(e)) continue;
             // [#7912] SERVABILITY — the gate this filter had no vocabulary
             // for. A `type: 'object'` entry names its destination in
             // `objectName`; the object's own `enable` block decides whether
@@ -1443,8 +1466,9 @@ export function filterAppForUser(
     serviceGate?: (name: string) => boolean,
     servabilityGate?: NavServabilityGate,
     docAudienceGate?: NavDocAudienceGate,
+    datasetAdmissionGate?: NavDatasetAdmissionGate,
 ): any | null {
-    return filterAppForUserWithReason(item, sysPerms, serviceGate, servabilityGate, docAudienceGate).app;
+    return filterAppForUserWithReason(item, sysPerms, serviceGate, servabilityGate, docAudienceGate, datasetAdmissionGate).app;
 }
 
 /**
@@ -1855,8 +1879,8 @@ async function docGateKind(
  *    caller. `permission` → `403 PERMISSION_DENIED` (#8013, the one
  *    withheld reason the ruling lets report itself); `unpublished` and
  *    `service` → the absence answer (ADR-0045 §3: an unpublished app is
- *    externally unobservable). [#7912] The servability gate and [#19790] the
- *    docs-audience entry arm ride along.
+ *    externally unobservable). [#7912] The servability gate, [#19790] the
+ *    docs-audience entry arm and [#42700] the dataset entry arm ride along.
  *    [ruling 5856774816] Under `app: 'author-exempt'` — the layered view,
  *    `/diff` and [#20290] the plain read's `?state=draft` — a caller who
  *    may write the app is served it as stored, unpruned, and every other
@@ -1938,6 +1962,7 @@ export function createMetaItemReadGate(
             serviceGate?: (n: string) => boolean;
             servabilityGate?: NavServabilityGate;
             docAudienceGate?: NavDocAudienceGate;
+            datasetAdmissionGate?: NavDatasetAdmissionGate;
             /** [ruling 5856774816] Serve the stored app unpruned — see `MetaReadGatePolicy.app`. */
             authorExempt: boolean;
         };
@@ -1970,7 +1995,11 @@ export function createMetaItemReadGate(
             const docAudienceGate = authorExempt
                 ? undefined
                 : await resolveNavDocAudience(sources, documents);
-            return { ctx, sysPerms, serviceGate, servabilityGate, docAudienceGate, authorExempt };
+            // [#42700] Likewise the dataset arm, over the same documents.
+            const datasetAdmissionGate = authorExempt
+                ? undefined
+                : await resolveNavDatasetAdmission(sources.navDatasetReads, ctx, documents, sources.serviceProbe(ctx));
+            return { ctx, sysPerms, serviceGate, servabilityGate, docAudienceGate, datasetAdmissionGate, authorExempt };
         })());
         return async (document) => {
             if (document == null) return serve(document);
@@ -1978,7 +2007,7 @@ export function createMetaItemReadGate(
             if (!gateInputs) return serve(document);
             const gated = filterAppForUserWithReason(
                 document, gateInputs.sysPerms, gateInputs.serviceGate,
-                gateInputs.servabilityGate, gateInputs.docAudienceGate);
+                gateInputs.servabilityGate, gateInputs.docAudienceGate, gateInputs.datasetAdmissionGate);
             if (gated.app == null) {
                 // [#8013] A PERMISSION denial is reported as one —
                 // everything else keeps answering absence. See
@@ -2183,8 +2212,8 @@ export function createMetaItemReadGate(
  *
  *  - `app` — for an authenticated caller, {@link filterAppForUser} over every
  *    app, all of them judged with ONE set of per-request inputs: the ADR-0057
- *    D10 service probe, [#7912] the nav-servability gate and [#19790] the
- *    docs-audience entry arm. An app withheld for ANY reason is left out — on
+ *    D10 service probe, [#7912] the nav-servability gate, [#19790] the
+ *    docs-audience entry arm and [#42700] the dataset entry arm. An app withheld for ANY reason is left out — on
  *    a list, unpublished, `requiredPermissions` and an absent service all
  *    mean "not in your list" (the by-name read is where they differ, #8013).
  *    An anonymous caller's list is returned untouched, as it always was: the
@@ -2251,8 +2280,13 @@ export function createMetaListReadGate(
             // [#19790] Likewise once for the whole list: books, holdings and
             // the doc corpus are per-request facts about this caller.
             const docAudienceGate = await resolveNavDocAudience(sources, items);
+            // [#42700] Likewise once: each dashboard, report and dataset is
+            // judged once, however many apps' entries open it.
+            const datasetAdmissionGate = await resolveNavDatasetAdmission(
+                sources.navDatasetReads, ctx, items, sources.serviceProbe(ctx));
             return items
-                .map((it: any) => filterAppForUser(it, sysPerms, serviceGate, servabilityGate, docAudienceGate))
+                .map((it: any) => filterAppForUser(
+                    it, sysPerms, serviceGate, servabilityGate, docAudienceGate, datasetAdmissionGate))
                 .filter((it: any) => it != null);
         };
     }

@@ -162,6 +162,14 @@ Links to a dashboard:
 { id: 'nav_analytics', type: 'dashboard', label: 'Analytics', dashboardName: 'sales_overview', icon: 'bar-chart' }
 ```
 
+A member who may read none of the data behind a dashboard does not see its entry:
+the server leaves it out of the app it returns when every widget reads a dataset
+that member is refused. One widget they can read, or one that needs no data, keeps
+the entry. So does anything the server cannot decide, such as a dataset that is
+missing or broken. A `report` entry with a `reportName` follows the same rule, and
+a direct link still opens the page, which says there is no access. `visible` and
+`requiredPermissions` still apply and can only narrow further.
+
 ### Page Navigation
 
 Links to a custom page:
