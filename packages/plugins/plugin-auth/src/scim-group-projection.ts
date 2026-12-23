@@ -301,12 +301,15 @@ export async function nameProjectedPermissionSets(engine: IDataEngine): Promise<
       fields: ['id', 'permission_set'],
     }),
   );
+  const setOf = new Map(mappings.map((mapping) => [text(mapping.id), text(mapping.permission_set)]));
+  if (setOf.size === 0) return 0;
+  // One read for every mapping: `role` carries no index.
+  const stale = rowsOf(await system.find(PROJECTION_GRANT_OBJECT, { where: { role: { $in: [...setOf.keys()] } }, fields: ['role'] }));
   let named = 0;
-  for (const mapping of mappings) {
-    const set = text(mapping.permission_set);
-    const stale = set ? await system.findOne(PROJECTION_GRANT_OBJECT, { where: { role: text(mapping.id) }, fields: ['id'] }) : null;
-    if (!stale) continue;
-    await system.update(PROJECTION_GRANT_OBJECT, { role: set }, { where: { role: text(mapping.id) }, multi: true, context: { isSystem: true } });
+  for (const mappingId of new Set(stale.map((record) => text(record.role)))) {
+    const set = setOf.get(mappingId);
+    if (!set) continue;
+    await system.update(PROJECTION_GRANT_OBJECT, { role: set }, { where: { role: mappingId }, multi: true, context: { isSystem: true } });
     named += 1;
   }
   return named;

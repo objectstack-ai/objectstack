@@ -589,6 +589,22 @@ describe('the projection record names the permission set it stands for', () => {
     expect(await grantsOf(h, alice.userId)).toEqual([projected(SALES)]);
   });
 
+  it('one connection moved to another organization: each group grants the set in its own mapping\'s organization alone', async () => {
+    const { h, alice } = await pushed();
+    const jade = await provision(h, 'jade');
+    await pushGroup(h, { displayName: 'Field Sales' }, [jade.scimId]);
+    const ORG_B = 'org_scim_30959_b';
+    await revokeScimConnectionCredential(h.engine as never, h.credentialId);
+    await mintScimConnectionCredential(h.engine as never, SECRET, { connectionId: CONNECTION, organizationId: ORG_B });
+
+    // The save re-projects the connection's users, through the vendor.
+    const second = await saveMapping(h, { connectionId: CONNECTION, groupDisplayName: 'Field Sales', permissionSet: SALES });
+    expect((second.body as unknown as { data: { organizationId: string } }).data.organizationId).toBe(ORG_B);
+
+    expect(await grantsOf(h, alice.userId), 'the first group\'s member').toEqual([projected(SALES)]);
+    expect(await grantsOf(h, jade.userId), 'the second group\'s member').toEqual([{ ...projected(SALES), organization_id: ORG_B }]);
+  });
+
   it('a set the group is not mapped to grants nothing, and neither does a group that is not stored', async () => {
     const { h, groupId } = await pushed();
     const hugo = await provision(h, 'hugo');
