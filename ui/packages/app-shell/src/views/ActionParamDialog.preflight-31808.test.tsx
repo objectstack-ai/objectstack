@@ -282,6 +282,75 @@ describe('a read that does not answer holds Confirm (objectstack#31808)', () => 
   });
 });
 
+describe('a refused read shows the answer\'s own sentence (objectstack#44049)', () => {
+  const SENTENCE = 'Install "Starter" first.';
+  const refused = (error: Record<string, unknown>) =>
+    new Response(JSON.stringify({ success: false, error }), {
+      status: 422,
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    });
+
+  it('draws `error.userMessage` alone, and Confirm stays held by the required seed', async () => {
+    apiFetch = vi.fn(async () => refused({ code: 'MISSING_DEPENDENCY', message: 'dep app.starter absent', userMessage: SENTENCE }));
+    const { api } = await openDialog(installAction());
+    type('environment_id', env);
+    type('version', '2.0.0');
+    await waitFor(() => expect(panel().getAttribute('data-status')).toBe('failed'));
+    expect(within(panel()).getByRole('alert').textContent).toBe(SENTENCE);
+    fireEvent.click(confirm());
+    await waitFor(() => expect(screen.getByText(/actionDialog\.requiredError/)).toBeTruthy());
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: an answer without one keeps the panel\'s sentence and the technical reason', async () => {
+    apiFetch = vi.fn(async () => refused({ code: 'MISSING_DEPENDENCY', message: 'dep app.starter absent' }));
+    await openDialog(installAction());
+    type('environment_id', env);
+    type('version', '2.0.0');
+    await waitFor(() => expect(panel().getAttribute('data-status')).toBe('failed'));
+    const alert = within(panel()).getByRole('alert');
+    expect(alert.textContent).toContain('actionDialog.preflight.failed');
+    expect(alert.textContent).toContain('answered 422');
+    expect(alert.textContent).not.toContain('dep app.starter absent');
+  });
+});
+
+describe('an optional seeded param is drawn only while it has a value (objectstack#44049)', () => {
+  const optionalAction = () => ({
+    ...installAction(),
+    params: PARAMS.map((p) => (p.name === 'confirm_schema_upgrade' ? { ...p, required: false } : p)),
+  });
+  const seededRow = () => screen.queryByTestId('param-carry-over-confirm_schema_upgrade');
+
+  it.each([['null', null], ['an empty string', '']])('an answer that seeds %s draws no row, and Confirm runs', async (_what, seed) => {
+    apiFetch = vi.fn(async () => answer(plan(seed as string)));
+    const { api, outcome } = await openDialog(optionalAction());
+    // Nothing is seeded before the read either.
+    expect(seededRow()).toBeNull();
+    type('environment_id', env);
+    type('version', '2.0.0');
+    await waitFor(() => expect(panel().getAttribute('data-status')).toBe('ready'));
+    expect(seededRow()).toBeNull();
+    expect(screen.queryByText('Schema change confirmation')).toBeNull();
+    fireEvent.click(confirm());
+    await outcome;
+    const [dispatched] = api.mock.calls[0] as unknown as [{ params: Record<string, unknown> }];
+    expect(dispatched.params.confirm_schema_upgrade).toBe(seed);
+  });
+
+  it('CONTROL: an answer that seeds a value draws the row', async () => {
+    await openDialog(optionalAction());
+    type('environment_id', env);
+    type('version', '2.0.0');
+    await waitFor(() => expect(seededRow()).toBeTruthy());
+  });
+
+  it('CONTROL: a required seeded param is drawn while empty, since it holds Confirm', async () => {
+    await openDialog(installAction());
+    expect(seededRow()).toBeTruthy();
+  });
+});
+
 describe('a read that may not be sent is not sent (objectstack#31808)', () => {
   it('a block the spec refuses (another origin) is drawn as refused and never read', async () => {
     const { api } = await openDialog(installAction({ read: { url: 'https://evil.example/plan?v=${param.version}' } }));

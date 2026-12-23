@@ -73,13 +73,16 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  cn,
 } from '@object-ui/components';
 import {
   useSafeTranslate,
   declaredUserMessage,
   extractFieldErrors,
   extractWriteErrorMessage,
+  notExecutedSaveMessage,
 } from '@object-ui/react';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { isMissingForRequired } from '@object-ui/core';
 import { FieldEditWidget } from './FieldEditWidget.js';
 import type { RequiredWhenPromptField } from './requiredWhenPrompt.js';
@@ -163,6 +166,7 @@ export function RequiredFieldsDialog({
   submitLabel,
 }: RequiredFieldsDialogProps): React.ReactElement {
   const tt = useSafeTranslate();
+  const { t } = useObjectTranslation();
   // Each change is its own collection, and that is enforced by MOUNTING rather
   // than by a reset effect: hosts render this component only while a change is
   // pending, so cancelling or saving unmounts it and the next change starts
@@ -176,6 +180,8 @@ export function RequiredFieldsDialog({
   const [serverErrors, setServerErrors] = React.useState<Record<string, string>>({});
   const [addedFields, setAddedFields] = React.useState<RequiredFieldsDialogField[]>([]);
   const [footLines, setFootLines] = React.useState<string[]>([]);
+  // The foot lines say "not submitted, try again", not a failure.
+  const [notExecuted, setNotExecuted] = React.useState(false);
   const [sending, setSending] = React.useState(false);
   const busy = !!submitting || sending;
   const submitRef = React.useRef<HTMLButtonElement>(null);
@@ -200,7 +206,11 @@ export function RequiredFieldsDialog({
   const liveRecord = React.useMemo(() => ({ ...judged, ...values }), [judged, values]);
 
   const presentRefusal = (err: unknown) => {
-    const { entries, fallback } = refusalOf(err);
+    // The environment was still starting and executed nothing
+    // (objectstack#43218): the values stay, and the foot says so as a warning.
+    const starting = notExecutedSaveMessage(err, t, { button: submitLabel });
+    setNotExecuted(starting !== null);
+    const { entries, fallback } = starting !== null ? { entries: [], fallback: starting } : refusalOf(err);
     const byField: Record<string, string> = {};
     const added: RequiredFieldsDialogField[] = [];
     const lines: string[] = [];
@@ -346,7 +356,16 @@ export function RequiredFieldsDialog({
         </div>
 
         {footLines.length > 0 && (
-          <div role="alert" className="flex flex-col gap-1 text-sm text-destructive" data-required-fields-refusal="">
+          <div
+            role="alert"
+            className={cn(
+              'flex flex-col gap-1 text-sm',
+              notExecuted
+                ? 'rounded-md border border-warning/40 bg-warning-subtle px-3 py-2 text-warning-subtle-foreground'
+                : 'text-destructive',
+            )}
+            data-required-fields-refusal=""
+          >
             {footLines.map((line) => <p key={line} className="break-words">{line}</p>)}
           </div>
         )}

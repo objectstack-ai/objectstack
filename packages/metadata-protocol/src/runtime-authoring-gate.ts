@@ -78,6 +78,7 @@ import {
     type Manifest as SduiManifest,
 } from '@objectstack/sdui-parser';
 import type { RuntimeAuthoringIssue } from '@objectstack/spec/api';
+import { WEBHOOK_WITHOUT_TRIGGERS } from '@objectstack/spec/kernel';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import { findHierarchyScopeGrants, type TenancyPosture } from '@objectstack/spec/security';
 // [#21476] The ONE answer to "can this open public form take anonymous intake
@@ -1646,6 +1647,13 @@ export function evaluateRuntimeAuthoringGate(args: {
      */
     heldFlowVariableNames?: ReadonlySet<string>;
     /**
+     * [#43823] On a `webhook` write: the live webhook it replaces is itself
+     * active and without a trigger, as the impure caller read it. Then
+     * `webhook/without-triggers` is an advisory here, not a refusal. Ignored on
+     * every other write type. Absent, the finding refuses.
+     */
+    replacesNeverFiringWebhook?: boolean;
+    /**
      * [ADR-0164 D1, point 1] On an `agent` write: every skill the deployment
      * holds as the impure caller read them (registry and stored rows folded),
      * `complete` when its registry could list. The batch's own skill drafts
@@ -1732,7 +1740,7 @@ export function evaluateRuntimeAuthoringGate(args: {
         )
         : undefined;
 
-    const result = withHeldFlowVariableNames(runRuntimeAuthoringRules({
+    const ruled = runRuntimeAuthoringRules({
         type: args.type,
         // [#33378] An object write is judged with its own package's extension
         // of it folded on (published, or this batch's draft), as the build
@@ -1804,7 +1812,20 @@ export function evaluateRuntimeAuthoringGate(args: {
                 },
             }
             : {}),
-    }), args.body, args.type === 'flow' ? args.heldFlowVariableNames : undefined);
+    });
+    // [#43823] An active webhook with no trigger, written over a live one that
+    // already is one: the rule's finding is said and does not refuse, so the
+    // webhook published before the rule reached this door can still be edited.
+    const heldWebhookFindings = args.type === 'webhook' && args.replacesNeverFiringWebhook === true
+        ? ruled.errors.filter((finding) => finding.rule === WEBHOOK_WITHOUT_TRIGGERS)
+        : [];
+    const judged = heldWebhookFindings.length === 0 ? ruled : {
+        ...ruled,
+        errors: ruled.errors.filter((finding) => !heldWebhookFindings.includes(finding)),
+        advisories: [...ruled.advisories, ...heldWebhookFindings.map((finding) => ({ ...finding, severity: 'warning' as const }))],
+    };
+    // [#43647] The same for a flow variable name the live flow already binds.
+    const result = withHeldFlowVariableNames(judged, args.body, args.type === 'flow' ? args.heldFlowVariableNames : undefined);
 
     // [#6285] The gate-local refusal, folded into the SAME verdict set as the
     // 26 shared rules — deliberately not a second envelope, a second hatch or a

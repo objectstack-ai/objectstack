@@ -106,7 +106,7 @@ function protocolOver({ live, shipped }: { live?: Rec; shipped?: Rec } = {}) {
     const protocol = new ObjectStackProtocolImplementation(engine as never, () => new Map(), 'env_1') as any;
     const stored = (state: string) => rowsOf('sys_metadata').filter((r) => r.state === state).map((r) => JSON.parse(r.metadata));
     const save = (item: Rec, mode?: string) => protocol.saveMetaItem({ ...at, item, ...(mode ? { mode } : {}) });
-    return { protocol, stored, save };
+    return { protocol, stored, save, rowsOf };
 }
 
 const refusal = (write: Promise<unknown>): Promise<any> =>
@@ -150,6 +150,38 @@ describe('#43647 — a flow in use with such a name is still edited', () => {
         const res = await protocol.publishMetaItem(at);
         expect(ruled(res.advisories)).toEqual([['flows[0].variables.0.name', 'warning']]);
         expect(stored('active')).toEqual([expect.objectContaining({ label: 'Edited' })]);
+    });
+
+    it.each([['under the package', at], ['naming none', { type: 'flow', name: 'pay' }]])(
+        'a publish that names no package finds the live flow too: the draft saved %s', async (_how, address) => {
+            const { protocol, stored } = protocolOver({ live: pay(['金额']) });
+            await protocol.saveMetaItem({ ...address, item: pay(['金额'], { label: 'Edited' }), mode: 'draft' });
+            const res = await protocol.publishMetaItem({ type: 'flow', name: 'pay' });
+            expect(ruled(res.advisories)).toEqual([['flows[0].variables.0.name', 'warning']]);
+            expect(stored('active')).toEqual([expect.objectContaining({ label: 'Edited' })]);
+        });
+
+    it('a draft stored with no package, beside the live flow in a package: the draft and its publish agree', async () => {
+        const { protocol, stored, rowsOf } = protocolOver({ live: pay(['金额']) });
+        rowsOf('sys_metadata').push({
+            id: 'unbound', type: 'flow', name: 'pay', state: 'draft', package_id: null, metadata: JSON.stringify(pay(['金额'], { label: 'Edited' })),
+        });
+        const judged = await protocol.draftPublishJudgement({ type: 'flow', name: 'pay', packageId: null });
+        expect(judged.refusals).toEqual([]);
+        expect(ruled(judged.advisories)).toEqual([['flows[0].variables.0.name', 'warning']]);
+        const draft = await protocol.getMetaItem({ ...at, state: 'draft' });
+        expect(draft.item._diagnostics?.valid).not.toBe(false);
+        expect(ruled((await protocol.publishMetaItem({ type: 'flow', name: 'pay' })).advisories)).toEqual([['flows[0].variables.0.name', 'warning']]);
+        expect(stored('active')).toEqual([expect.objectContaining({ label: 'Edited' })]);
+    });
+
+    it('CONTROL: naming no package excuses no new name, in the draft or its publish', async () => {
+        const { protocol, stored } = protocolOver({ live: pay(['金额']) });
+        await protocol.saveMetaItem({ type: 'flow', name: 'pay', item: pay(['a b']), mode: 'draft' });
+        const draft = await protocol.getMetaItem({ ...at, state: 'draft' });
+        expect(draft.item._diagnostics?.valid).toBe(false);
+        expect(ruled((await refusal(protocol.publishMetaItem({ type: 'flow', name: 'pay' }))).issues)).toEqual([['flows[0].variables.0.name', 'error']]);
+        expect(stored('active')).toEqual([pay(['金额'])]);
     });
 
     it('the held name may be set in a new place; another unreadable name beside it is refused', async () => {

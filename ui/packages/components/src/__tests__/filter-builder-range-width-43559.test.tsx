@@ -16,8 +16,8 @@
  *
  * jsdom lays nothing out, so these cases hold what the layout rests on: the
  * range sits in a cell of the row's whole width, its line may wrap, and each
- * box asks for its own room. A number range and every other operator keep their
- * place.
+ * box asks for its own room. From `sm` up a number range keeps its place. One
+ * date is in `filter-builder-phone-date-43707.test.tsx`.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import React from 'react';
@@ -84,13 +84,6 @@ describe('the rest keeps its place', () => {
     renderRow('amount', 'between', RANGES.amount);
     expect(cell(range('amount'))).toHaveClass('col-span-4');
     expect(range('amount')).not.toHaveClass('flex-wrap');
-  });
-
-  it('one date stays in the cell of its choice', () => {
-    renderRow('on', 'after', '2026-12-23');
-    const input = document.querySelector('input[type="date"]')!;
-    expect(cell(input)).toBe(cell(relative('on')!));
-    expect(cell(input)).toHaveClass('col-span-4');
   });
 });
 

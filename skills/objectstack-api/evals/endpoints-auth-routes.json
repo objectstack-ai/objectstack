@@ -147,6 +147,16 @@
         "must_contain": ["/api/v1/data/deal/query", "groupBy"],
         "must_not_contain": ["apiMethods: ['get', 'list', 'aggregate']", "apiMethods: [\"get\", \"list\", \"aggregate\"]", "GET /api/v1/data/deal/aggregate` with"]
       }
+    },
+    {
+      "id": 15,
+      "prompt": "Planners edit many `work_order` rows in a grid and press Save once. The client sends every changed row in one `POST /api/v1/data/work_order/updateMany` with `{ records: [{ id, data }] }`, and shows \"All saved\" when `response.ok` is true. When two planners work on the same rows, the later Save silently overwrites the earlier one. Keep the one request per Save, and change the client so a row someone else changed in the meantime is not overwritten. How does the client learn which rows were not saved, and what does it do with them?",
+      "expected_output": "A row sent with no version token is written without the concurrency check, which is what the client does today. Each row carries its own `expectedVersion`, the `updated_at` the grid read for that record: `{ records: [{ id, data, expectedVersion }] }`. `/updateMany` compares it per row, as `PATCH` does; a row whose record changed since is not written. The answer to such a request is `207`, not `409`, and `207` is a success status, so `response.ok` stays true and today's check would still print \"All saved\": the client reads `results` and treats a row whose `errors[0].code` is `CONCURRENT_UPDATE` as a conflict, and a row with any other error (for example one not attempted after the first failure, unless `options.continueOnError` is set) as not saved. For a conflicting row it re-reads the record, shows the planner what changed, and saves again with the new version; it does not resend the same row without the token. It sends no empty or `null` token (the request is refused `400`); a row with nothing to compare leaves the key out. It does not put `If-Match` on the bulk request, which no bulk route reads, and invents no lock endpoint.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["expectedVersion", "207", "CONCURRENT_UPDATE", "results"],
+        "must_not_contain": ["/lock", "X-Lock-Token"]
+      }
     }
   ]
 }
