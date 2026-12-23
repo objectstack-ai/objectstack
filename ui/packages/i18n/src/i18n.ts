@@ -213,69 +213,93 @@ function fallbackLanguagesFor(fallbackLanguage: string): Record<string, string[]
 }
 
 /**
- * The keys whose interpolated object name is spaced from the Chinese text
- * around it, and the option that carries the name. Opt-in by key: every other
- * key, and every static string, renders exactly as authored.
+ * How a Chinese message spaces the names it is filled with (#30126, #43666).
  *
- * A Chinese title such as `新建{{object}}` reads `新建联系人` for a translated
- * label, which is right, and `新建Repair Ticket` for a label with no Chinese
- * translation, which is not: Chinese typesetting puts a space between Han text
- * and a Latin word. The space is decided by the VALUE, at render time, because
- * the pack cannot know which label it will meet. The pack keeps the plain
- * `{{object}}` spelling (no format spec), the one spelling the provider-less
- * fallback interpolator can also resolve.
+ * Chinese typesetting puts a space between Han text and a Latin word, and none
+ * between two Chinese words: `新建联系人`, but `新建 Repair Ticket`. The pack
+ * cannot know which name a hole will meet, so the VALUE decides, at render
+ * time, and the way the pack spells the hole says whether it is asked:
+ *
+ * - `新建{{object}}`: the hole touches the Han text. It takes a name, and the
+ *   name gets a space on each side where it begins or ends in a Latin letter
+ *   or a digit.
+ * - `第 {{index}} 行`, `“{{name}}”`: a space or a mark stands between. That is
+ *   how the pack writes a number, a code, an address, a file name or a quoted
+ *   name, and it renders exactly as authored.
+ *
+ * So a new message gets this by its spelling alone. Two kinds of value are
+ * left as authored even where they touch the text: one with no letter in it
+ * (`3分钟前`), and one that fills a hole of {@link WORDED_TIME_HOLES}.
  */
-export const CJK_LATIN_SPACED_KEYS: Readonly<Record<string, string>> = {
-  'form.createTitle': 'object',
-  'form.editTitle': 'object',
-  'form.viewTitle': 'object',
-  'console.ai.recordWriteCreateTitle': 'object',
-  'console.ai.recordWriteUpdateTitle': 'object',
-};
-
-/** The languages whose packs the spacing applies to. */
-const CJK_LATIN_SPACED_LANGUAGES: ReadonlySet<string> = new Set(['zh']);
-
-const CJK_CHAR = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const HAN = /\p{Script=Han}/u;
 const LATIN_OR_DIGIT = /[\p{Script=Latin}\p{Nd}]/u;
+const LETTER = /\p{L}/u;
+
+/** Holes filled with a time already put into Chinese words, such as `5分钟前`: a digit at its edge begins no name. */
+const WORDED_TIME_HOLES: ReadonlySet<string> = new Set(['time', 'when', 'duration']);
+
+/** The one hole spelling the packs may use (see `fallbackInterpolation.ts`). */
+const HOLE = /\{\{(\w+)\}\}/gu;
 
 /**
- * Put one space between `value` and a CJK character it touches in `text`, on
- * each side where `value`'s edge character is a Latin letter or a digit.
- * `新建Repair Ticket` → `新建 Repair Ticket`; `新建联系人` is unchanged, and so
- * is a side that already has a space or punctuation.
+ * Fill the `{{name}}` holes of `template` from `values`, once, left to right.
+ * A hole with no value stays. With `spaced`, a name that touches Han text of
+ * the template is spaced from it as described above.
  */
-export function spaceLatinValueFromCjk(text: string, value: string): string {
-  if (!value || !text.includes(value)) return text;
-  const chars = Array.from(value);
-  const padStart = LATIN_OR_DIGIT.test(chars[0]);
-  const padEnd = LATIN_OR_DIGIT.test(chars[chars.length - 1]);
-  if (!padStart && !padEnd) return text;
-  const parts = text.split(value);
-  let out = parts[0];
-  for (let i = 1; i < parts.length; i += 1) {
-    const before = Array.from(out).pop() ?? '';
-    const after = Array.from(parts[i])[0] ?? '';
-    out += (padStart && CJK_CHAR.test(before) ? ' ' : '') + value + (padEnd && CJK_CHAR.test(after) ? ' ' : '') + parts[i];
+function fillHoles(template: string, values: Readonly<Record<string, unknown>>, spaced: boolean): string {
+  let out = '';
+  let end = 0;
+  for (const match of template.matchAll(HOLE)) {
+    const [hole, name] = match;
+    const value = values[name];
+    out += template.slice(end, match.index);
+    end = match.index + hole.length;
+    if (value === undefined || value === null) {
+      out += hole;
+      continue;
+    }
+    const text = String(value);
+    if (!spaced || !LETTER.test(text) || WORDED_TIME_HOLES.has(name)) {
+      out += text;
+      continue;
+    }
+    const chars = Array.from(text);
+    const before = Array.from(template.slice(0, match.index)).pop() ?? '';
+    const after = String.fromCodePoint(template.codePointAt(end) ?? 0);
+    out += (HAN.test(before) && LATIN_OR_DIGIT.test(chars[0]) ? ' ' : '')
+      + text
+      + (HAN.test(after) && LATIN_OR_DIGIT.test(chars[chars.length - 1]) ? ' ' : '');
   }
-  return out;
+  return out + template.slice(end);
 }
 
-/** The i18next post-processor that applies {@link CJK_LATIN_SPACED_KEYS}. */
+/**
+ * Fill a message's `{{name}}` holes outside `t()`, for code that translates the
+ * sentence first and learns the names later. A name is spaced from Chinese text
+ * the way `t()` spaces it, so both paths render the same sentence. A template
+ * with no Han text beside a hole is filled as it is.
+ */
+export function interpolateNames(template: string, values: Readonly<Record<string, string | number>>): string {
+  return fillHoles(template, values, true);
+}
+
+/** The i18next post-processor that spaces the names in a Chinese message. */
 const CJK_LATIN_SPACING_PROCESSOR = 'objectui-cjk-latin-spacing';
 
 const cjkLatinSpacingProcessor = {
   type: 'postProcessor' as const,
   name: CJK_LATIN_SPACING_PROCESSOR,
-  process(value: string, keys: string | string[], options: Record<string, unknown>, translator: { language?: string }): string {
-    if (typeof value !== 'string') return value;
-    const key = Array.isArray(keys) ? keys[0] : keys;
-    const option = typeof key === 'string' ? CJK_LATIN_SPACED_KEYS[key] : undefined;
-    if (!option) return value;
-    const lng = typeof options?.lng === 'string' ? options.lng : translator?.language;
-    if (!lng || !CJK_LATIN_SPACED_LANGUAGES.has(lng.split('-')[0])) return value;
-    const name = options?.[option];
-    return typeof name === 'string' ? spaceLatinValueFromCjk(value, name) : value;
+  process(value: string, _key: string | string[], options: Record<string, unknown>): string {
+    // `res` is the pack's own text for the key that answered, and `usedLng` the
+    // pack it came from (`postProcessPassResolved`): an English text that
+    // answers for a missing Chinese one is not touched.
+    const resolved = options?.i18nResolved as { res?: unknown; usedLng?: string } | undefined;
+    const template = resolved?.res;
+    if (typeof value !== 'string' || typeof template !== 'string') return value;
+    if (resolved?.usedLng?.split('-')[0] !== 'zh' || !template.includes('{{')) return value;
+    // Refilled only where a plain fill gives i18next's own answer: a text it
+    // filled in another way (a format, a nested key) stays as i18next made it.
+    return fillHoles(template, options, false) === value ? fillHoles(template, options, true) : value;
   },
 };
 
@@ -338,6 +362,7 @@ export function createI18n(config: I18nConfig = {}): I18nInstance {
     fallbackLng: fallbackLanguagesFor(fallbackLanguage),
     resources: mergedResources,
     postProcess: [CJK_LATIN_SPACING_PROCESSOR],
+    postProcessPassResolved: true,
     interpolation: {
       escapeValue: false, // React already escapes
       ...interpolation,

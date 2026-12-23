@@ -77,7 +77,7 @@ describe('form renderer — built-in select empty state speaks the session local
     renderFormIn('zh', gatedSelect);
 
     // `Select {{fields}} first` with the controlling field's label interpolated.
-    expect(screen.getByText('请先选择Country')).toBeInTheDocument();
+    expect(screen.getByText('请先选择 Country')).toBeInTheDocument();
     expect(screen.queryByText(/select .* first/i)).not.toBeInTheDocument();
   });
 
@@ -87,7 +87,7 @@ describe('form renderer — built-in select empty state speaks the session local
     // flip to English mid-interaction, in the same widget, same session).
     renderFormIn('zh', gatedSelect);
 
-    expect(screen.getByText('请先选择Country')).toBeInTheDocument();
+    expect(screen.getByText('请先选择 Country')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/country/i), { target: { value: 'jp' } });
 

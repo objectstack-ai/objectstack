@@ -173,7 +173,7 @@ describe('NavigationOverlay sr-only description (objectstack#5506)', () => {
   it('reads the zh bundle value under a zh session', () => {
     renderDrawer('zh', { title: 'Acme Corp' });
 
-    expect(screen.getByText('Acme Corp的记录详情浮层。')).toBeTruthy();
+    expect(screen.getByText('Acme Corp 的记录详情浮层。')).toBeTruthy();
     expect(screen.queryByText('Record detail overlay for Acme Corp.')).toBeNull();
   });
 

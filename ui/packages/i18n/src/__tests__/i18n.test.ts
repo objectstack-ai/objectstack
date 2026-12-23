@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
-import { I18N_PROBE_FLAG, CJK_LATIN_SPACED_KEYS, spaceLatinValueFromCjk } from '../i18n';
+import { I18N_PROBE_FLAG, interpolateNames } from '../i18n';
 import {
   createI18n,
   getDirection,
@@ -509,9 +509,45 @@ describe('zh titles space a Latin object name from the Han text around it (#3012
     expect(i18n.t('form.createTitle', { object: 'Repair Ticket' })).toBe(title.replace('{{object}}', ' Repair Ticket'));
   });
 
-  it('is opt-in by key: a key outside the table renders as authored', () => {
-    expect(CJK_LATIN_SPACED_KEYS['form.createSuccess']).toBeUndefined();
-    expect(zh().t('form.createSuccess', { object: 'Repair Ticket' })).toBe('Repair Ticket创建成功');
+  // #43666: the spelling of the hole asks for it, not a list of keys.
+  it.each([
+    // [tag, a Chinese name, a Latin name, Latin first and Chinese last, a name with digits]
+    ['zh', '客户管理已启用', 'HotCRM 已启用', 'CRM客户已启用', '2026预算已启用', '预算2026 已启用'],
+    ['zh-Hans', '客户管理已启用', 'HotCRM 已启用', 'CRM客户已启用', '2026预算已启用', '预算2026 已启用'],
+    ['zh-Hant', '客户管理已啟用', 'HotCRM 已啟用', 'CRM客户已啟用', '2026预算已啟用', '预算2026 已啟用'],
+  ])('%s: one message opening with a name, by the name it meets', (tag, chinese, latin, mixed, digitsFirst, digitsLast) => {
+    const i18n = createI18n({ defaultLanguage: tag, detectBrowserLanguage: false });
+    const say = (name: string) => i18n.t('appManagement.toast.appEnabled', { name });
+    expect(say('客户管理')).toBe(chinese);
+    expect(say('HotCRM')).toBe(latin);
+    expect(say('CRM客户')).toBe(mixed);
+    expect(say('2026预算')).toBe(digitsFirst);
+    expect(say('预算2026')).toBe(digitsLast);
+  });
+
+  it('two names in one message are each spaced by their own edges', () => {
+    const moved = (card: string, column: string) => zh().t('kanban.dnd.moved', { card, column });
+    expect(moved('SEO plan', '进行中')).toBe('SEO plan 已移到进行中。');
+    expect(moved('内容待办', 'Done')).toBe('内容待办已移到 Done。');
+    expect(moved('CRM客户', 'CRM客户')).toBe('CRM客户已移到 CRM客户。');
+  });
+
+  it('adds no space where the pack wrote a space or a mark, nor beside a value that is no name', () => {
+    const i18n = zh();
+    // a quoted name, and a path the pack already sets off
+    expect(i18n.t('detail.activityFieldChanged', { field: 'Status', old: 'open', new: 'closed' })).toBe('将 Status 从“open”改为“closed”');
+    expect(i18n.t('fields.file.remove', { name: 'a.pdf' })).toBe('移除 a.pdf');
+    // a bare number, and a time already in Chinese words
+    expect(i18n.t('detail.minutesAgo', { count: 5 })).toBe('5分钟前');
+    expect(i18n.t('home.appOpened', { time: '5分钟前' })).toBe('5分钟前打开');
+  });
+
+  it('an English text that answers for a missing Chinese one is not touched', () => {
+    const i18n = createI18n({
+      defaultLanguage: 'zh', detectBrowserLanguage: false,
+      resources: { en: { probe: { only: '中文{{name}}中文' } } },
+    });
+    expect(i18n.t('probe.only', { name: 'Acme' })).toBe('中文Acme中文');
   });
 
   it('touches no other language', () => {
@@ -521,12 +557,11 @@ describe('zh titles space a Latin object name from the Han text around it (#3012
     expect(en.t('form.createTitle', { object: 'Repair Ticket' })).toBe('Create Repair Ticket');
   });
 
-  it('spaces each side by its own edge character', () => {
-    expect(spaceLatinValueFromCjk('新建Repair Ticket', 'Repair Ticket')).toBe('新建 Repair Ticket');
-    expect(spaceLatinValueFromCjk('Repair Ticket创建成功', 'Repair Ticket')).toBe('Repair Ticket 创建成功');
-    expect(spaceLatinValueFromCjk('新建2026预算', '2026预算')).toBe('新建 2026预算');
-    expect(spaceLatinValueFromCjk('新建预算A', '预算A')).toBe('新建预算A');
-    expect(spaceLatinValueFromCjk('新建 Repair Ticket', 'Repair Ticket')).toBe('新建 Repair Ticket');
-    expect(spaceLatinValueFromCjk('新建“Repair Ticket”', 'Repair Ticket')).toBe('新建“Repair Ticket”');
+  it('interpolateNames fills a sentence outside t() the same way', () => {
+    expect(interpolateNames('{{admin}}代{{user}}操作', { admin: 'Dev Admin', user: '王工' })).toBe('Dev Admin 代王工操作');
+    expect(interpolateNames('“{{admin}}”代 {{user}} 操作', { admin: 'Dev Admin', user: 'Ada' })).toBe('“Dev Admin”代 Ada 操作');
+    expect(interpolateNames('{{admin}} on behalf of {{user}}', { admin: 'Ada', user: 'Bo' })).toBe('Ada on behalf of Bo');
+    // a hole with no value stays, and a name that spells a hole is not filled again
+    expect(interpolateNames('{{admin}}代{{user}}操作', { admin: '{{user}}' })).toBe('{{user}}代{{user}}操作');
   });
 });

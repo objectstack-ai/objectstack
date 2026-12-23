@@ -43,7 +43,7 @@ import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
-import { I18nProvider } from '@object-ui/i18n';
+import { I18nProvider, interpolateNames } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { RecordFormPage } from './RecordFormPage';
 import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
@@ -286,8 +286,8 @@ describe('the ADR-0105 write-target badge resolves from the locale packs (#3517)
     // reverting to English.
     const badge = await badgeIn('zh-Hans');
     expect(badge).toHaveTextContent(
-      String(builtInLocales['zh-Hans'].form.createTargetOrg).replace('{{org}}', 'Acme Inc'),
+      interpolateNames(String(builtInLocales['zh-Hans'].form.createTargetOrg), { org: 'Acme Inc' }),
     );
-    expect(badge).toHaveTextContent('创建到Acme Inc');
+    expect(badge).toHaveTextContent('创建到 Acme Inc');
   });
 });
