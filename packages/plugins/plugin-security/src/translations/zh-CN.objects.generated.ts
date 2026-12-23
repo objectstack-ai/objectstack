@@ -158,15 +158,15 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_audience_binding_suggestion: {
     label: "受众绑定建议",
     pluralLabel: "受众绑定建议",
-    description: "应用包建议把它的某个权限集授予每位登录的人，以及对该建议的决定。",
+    description: "软件包建议把它的某个权限集授予每位登录的人，以及对该建议的决定。",
     fields: {
       id: {
         label: "建议 ID",
         help: "该条建议的 UUID。"
       },
       package_id: {
-        label: "应用包",
-        help: "提供所建议权限集的应用包。"
+        label: "软件包",
+        help: "提供所建议权限集的软件包。"
       },
       permission_set_name: {
         label: "权限集",
@@ -178,7 +178,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       anchor: {
         label: "受众锚点",
-        help: "应用包建议绑定到的受众锚点岗位。",
+        help: "软件包建议绑定到的受众锚点岗位。",
         options: {
           everyone: "全体成员",
           guest: "访客"
