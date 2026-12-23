@@ -354,3 +354,151 @@ describe('a date axis over the report period is the same with chart.showEmptyGro
     expect(runs[1].data).toEqual(MONTHS);
   });
 });
+
+/**
+ * objectstack#44212 — a custom period naming ONE end filters by that end. The
+ * `dateRange` array is two bounds, so one end goes out as a filter on the
+ * object field the date dimension reads, joined to the `runtimeFilter` of every
+ * query, and the drill list composes the same filter.
+ */
+describe('a custom period naming one end filters by that end (objectstack#44212)', () => {
+  /** The dimension reads a field of another name: the filter must name the FIELD. */
+  const DIMENSIONS = [
+    { name: 'stage', type: 'string', field: 'stage' },
+    { name: 'close_date', type: 'date', field: 'closed_on' },
+  ];
+  const DECLARED = { dimension: 'close_date', defaultRange: 'custom' };
+  const CHART = { type: 'bar', xAxis: 'stage', yAxis: 'amount' };
+
+  /** Answers like the server: a named object, raw grouped values, a month bucket range. */
+  function makeDrillSource() {
+    const selections: any[] = [];
+    return {
+      selections,
+      queryDataset: vi.fn(async (_dataset: string, selection: any) => {
+        selections.push(selection);
+        const byMonth = (selection.dimensions as string[]).includes('close_date');
+        return {
+          rows: [{ stage: 'Won', close_date: '2026-03', amount: 10 }],
+          fields: [{ name: 'stage', label: 'Stage' }, { name: 'close_date', label: 'Close' }, { name: 'amount', label: 'Amount', aggregate: 'sum' }],
+          object: 'opportunity',
+          dimensionFields: { stage: 'stage' },
+          drillRawRows: [{ stage: 'won' }],
+          ...(byMonth ? { drillRanges: [{ close_date: { field: 'closed_on', gte: '2026-03-01', lt: '2026-04-01' } }] } : {}),
+          drillScopes: { amount: {} },
+        };
+      }),
+    };
+  }
+
+  function renderPeriod(report: Record<string, unknown>, opts: { failRead?: boolean; onDrill?: (args: any) => void } = {}) {
+    ComponentRegistry.register('chart', () => null);
+    const src = makeDrillSource();
+    const served = makeApiFetch(DIMENSIONS as any);
+    const apiFetch = opts.failRead
+      ? vi.fn(async () => new Response('{}', { status: 503 }))
+      : served.apiFetch;
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
+        <SchemaRendererProvider dataSource={undefined} apiFetch={apiFetch}>
+          <DatasetReportRenderer report={{ ...BASE, ...report }} dataSource={src as any} onDrill={opts.onDrill} />
+        </SchemaRendererProvider>
+      </I18nProvider>,
+    );
+    return { src, apiFetch };
+  }
+
+  const setEnd = (label: 'From' | 'To', value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  it.each([
+    ['only an end', 'To', { closed_on: { $lte: '2026-03-15' } }],
+    ['only a start', 'From', { closed_on: { $gte: '2026-03-15' } }],
+  ] as const)('%s: the table and the chart both carry it, on the field the dimension reads', async (_name, label, expected) => {
+    const { src, apiFetch } = renderPeriod({ chart: CHART, dateRange: DECLARED });
+    await waitFor(() => expect(src.selections).toHaveLength(2));
+    for (const selection of src.selections) {
+      expect(selection).not.toHaveProperty('timeDimensions');
+      expect(selection).not.toHaveProperty('runtimeFilter');
+    }
+    // Neither end: nothing to read the field for.
+    expect(apiFetch).not.toHaveBeenCalled();
+
+    setEnd(label, '2026-03-15');
+    await waitFor(() => expect(src.selections).toHaveLength(4));
+    for (const selection of src.selections.slice(2)) {
+      expect(selection.runtimeFilter).toEqual(expected);
+      expect(selection).not.toHaveProperty('timeDimensions');
+    }
+    // The totals row is asked of the same, filtered query.
+    expect(src.selections.slice(2).some((s) => s.totals)).toBe(true);
+  });
+
+  it('both ends stay the timeDimensions window, with no filter', async () => {
+    const { src } = renderPeriod({ dateRange: DECLARED });
+    await waitFor(() => expect(src.selections).toHaveLength(1));
+    setEnd('To', '2026-03-15');
+    await waitFor(() => expect(src.selections).toHaveLength(2));
+    setEnd('From', '2026-03-01');
+    await waitFor(() => expect(src.selections).toHaveLength(3));
+    expect(src.selections[2].timeDimensions).toEqual([{ dimension: 'close_date', dateRange: ['2026-03-01', '2026-03-15'] }]);
+    expect(src.selections[2]).not.toHaveProperty('runtimeFilter');
+  });
+
+  it('joins the report\'s own runtimeFilter, on a cross-tab and with the dimension left out', async () => {
+    const { src } = renderPeriod({
+      type: 'matrix',
+      columns: ['close_date'],
+      runtimeFilter: { region: 'emea' },
+      dateRange: { defaultRange: 'custom' },
+    });
+    await waitFor(() => expect(src.selections).toHaveLength(1));
+    expect(src.selections[0].runtimeFilter).toEqual({ region: 'emea' });
+    setEnd('To', '2026-03-15');
+    await waitFor(() => expect(src.selections).toHaveLength(2));
+    expect(src.selections[1].runtimeFilter).toEqual({ $and: [{ region: 'emea' }, { closed_on: { $lte: '2026-03-15' } }] });
+  });
+
+  it('a drill-down stays inside the end: an ungrouped date, and a month bucket the end cuts', async () => {
+    const onDrill = vi.fn();
+    const { src } = renderPeriod({ dateRange: DECLARED }, { onDrill });
+    await waitFor(() => expect(src.selections).toHaveLength(1));
+    setEnd('To', '2026-03-15');
+    await waitFor(() => expect(src.selections).toHaveLength(2));
+    fireEvent.click(await screen.findByText('Won'));
+    expect(onDrill).toHaveBeenCalledTimes(1);
+    expect(onDrill.mock.calls[0][0].objectFilter).toEqual({ $and: [{ closed_on: { $lte: '2026-03-15' } }, { stage: 'won' }] });
+    cleanup();
+
+    const onMonthDrill = vi.fn();
+    const month = renderPeriod({ rows: ['close_date'], dateRange: DECLARED }, { onDrill: onMonthDrill });
+    await waitFor(() => expect(month.src.selections).toHaveLength(1));
+    setEnd('To', '2026-03-15');
+    await waitFor(() => expect(month.src.selections).toHaveLength(2));
+    fireEvent.click(await screen.findByTestId('dataset-drill-row'));
+    const { objectFilter } = onMonthDrill.mock.calls[0][0];
+    expect(JSON.stringify(objectFilter)).toContain(JSON.stringify({ closed_on: { $lte: '2026-03-15' } }));
+    expect(JSON.stringify(objectFilter)).toContain('"$lt":"2026-04-01"');
+  });
+
+  it('「Compare with previous period」 needs both ends', async () => {
+    const { src } = renderPeriod({ chart: CHART, dateRange: DECLARED });
+    await waitFor(() => expect(src.selections).toHaveLength(2));
+    setEnd('To', '2026-03-15');
+    await waitFor(() => expect(src.selections).toHaveLength(4));
+    expect(screen.getByRole('switch')).toBeDisabled();
+    setEnd('From', '2026-03-01');
+    await waitFor(() => expect(src.selections).toHaveLength(6));
+    expect(screen.getByRole('switch')).toBeEnabled();
+  });
+
+  it('a dataset definition that cannot be read says the period is not applied, and draws no numbers', async () => {
+    const { src } = renderPeriod({ dateRange: DECLARED }, { failRead: true });
+    await waitFor(() => expect(src.selections).toHaveLength(1));
+    setEnd('To', '2026-03-15');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('HTTP 503');
+    expect(screen.queryByText('Won')).toBeNull();
+    expect(src.selections).toHaveLength(1);
+  });
+});

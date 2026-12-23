@@ -1850,6 +1850,7 @@ const zh = {
       to: '结束',
       comparePrevious: '和上一期对比',
       datasetUnreadable: '该报表的时间范围未指定维度，且无法读取数据集“{{dataset}}”以确定其日期维度（{{reason}}）。',
+      fieldUnreadable: '无法应用该时间范围：无法读取数据集“{{dataset}}”（{{reason}}）。请填写两个日期，或重试。',
       noSingleDateDimension: '该报表的时间范围未指定维度，而数据集“{{dataset}}”声明了 {{total}} 个日期维度（{{found}}），这里需要恰好一个。请在报表的 dateRange.dimension 中指定日期维度。',
     },
     aggregate: {
