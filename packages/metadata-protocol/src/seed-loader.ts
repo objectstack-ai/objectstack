@@ -57,13 +57,13 @@ import { createHash } from 'node:crypto';
 // the row that holds them; an id-shaped file value that names no file refused.
 import { SeedDatasetFiles, type SeedFileClaims } from './seed-files.js';
 import type { SeedLandingResult } from './seed-applied-landed.js';
+// [#44314] The totals of the parents a load's found rows point to.
+import { SeedLoadTotals, uncheckedTotalsLine } from './seed-load-totals.js';
 // [#41938] A record that repeats the key of an earlier record of its dataset.
 import {
   SeedDatasetKeys, SeedLoadKeys, aheadSeedClaims, crossDatasetSeedKeyRefusal, repeatedSeedKeyRefusal, seedDatasetsAhead, seedLoadKeySlot,
   type SeedWriteClaim,
 } from './seed-repeated-key.js';
-// [#44314] The totals of the parents a load's found rows point to.
-import { SeedLoadTotals, uncheckedTotalsLine } from './seed-load-totals.js';
 
 interface Logger {
   info(message: string, meta?: Record<string, any>): void;
@@ -1621,6 +1621,27 @@ export class SeedLoaderService implements ISeedLoaderService {
     // 7. Build final result
     const durationMs = Date.now() - startTime;
     return this.buildResult(config, graph, allResults, allErrors, durationMs);
+  }
+
+  /**
+   * [#44314] Bring the roll-ups of the parents this load's FOUND rows point to
+   * up to date (`seed-load-totals.ts`). A total that cannot be repaired, or
+   * checked, never fails the load: it is counted on its object's result and in
+   * the load's total, and said, as one a write left stale is.
+   */
+  private async repairFoundTotals(results: SeedLoadResultParsed[]): Promise<void> {
+    await this.totals.repair(this.engine, (objectName, failures, wrong) => {
+      const before = this.summariesStale;
+      const cause = failures[0]?.error instanceof Error ? failures[0].error : undefined;
+      if (wrong) {
+        this.reportStaleSummaries(objectName, { message: cause?.message, failures });
+      } else {
+        this.summariesStale += failures.length;
+        this.logger.error(uncheckedTotalsLine(objectName, failures), cause, { object: objectName, summariesStale: failures.length });
+      }
+      const result = results.filter((r) => r.object === objectName).pop();
+      if (result) result.summariesStale += this.summariesStale - before;
+    });
   }
 
   /**
@@ -4582,30 +4603,6 @@ export class SeedLoaderService implements ISeedLoaderService {
         })),
       },
     );
-  }
-
-  /**
-   * [#44314] Bring the roll-ups of the parents this load's FOUND rows point to
-   * up to date (`seed-load-totals.ts`). A total that cannot be repaired, or
-   * checked, never fails the load: it is counted on its object's result and in
-   * the load's total, and said, as one a write left stale is.
-   */
-  private async repairFoundTotals(results: SeedLoadResultParsed[]): Promise<void> {
-    await this.totals.repair(this.engine, (objectName, failures, wrong) => {
-      const before = this.summariesStale;
-      if (wrong) {
-        const cause = failures[0]?.error;
-        this.reportStaleSummaries(objectName, { message: cause instanceof Error ? cause.message : undefined, failures });
-      } else {
-        this.summariesStale += failures.length;
-        const cause = failures[0]?.error;
-        this.logger.error(uncheckedTotalsLine(objectName, failures), cause instanceof Error ? cause : undefined, {
-          object: objectName, summariesStale: failures.length,
-        });
-      }
-      const result = results.filter((r) => r.object === objectName).pop();
-      if (result) result.summariesStale += this.summariesStale - before;
-    });
   }
 
   private async writeRecord(
