@@ -105,6 +105,7 @@ import {
 } from './ssoCallbackRefusal';
 import { REFUSED_ADDRESS_WAY_ON, RefusalTechnicalDetails, RefusedAddressNotice } from './RefusedAddressNotice';
 import {
+  clearPromptLoginStart,
   decideDirectSignIn,
   directSignInStartUrl,
   isWrongAccountRefusal,
@@ -363,6 +364,10 @@ export function LoginPage() {
   // arrival); a note that cannot be kept holds instead.
   const [promptLoginRestarted] = useState(readPromptLoginRestart);
   const [restartUnnoted, setRestartUnnoted] = useState(false);
+  const signedIn = user !== null;
+  useEffect(() => {
+    if (signedIn) clearPromptLoginStart();
+  }, [signedIn]);
   const directSignInDecision =
     configRead === 'known' && typeof window !== 'undefined'
       ? decideDirectSignIn({
