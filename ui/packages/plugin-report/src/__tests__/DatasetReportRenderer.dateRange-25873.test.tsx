@@ -518,7 +518,7 @@ describe('a custom period naming one end filters by that end (objectstack#44212)
     const { src } = renderPeriod({ dateRange: DECLARED }, { dimensions });
     await waitFor(() => expect(src.selections).toHaveLength(1));
     setEnd('To', '2026-03-15');
-    expect(await screen.findByRole('alert')).toHaveTextContent('close_date');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('close_date'));
     expect(screen.queryByText('Won')).toBeNull();
     expect(src.selections).toHaveLength(1);
   });
@@ -527,8 +527,7 @@ describe('a custom period naming one end filters by that end (objectstack#44212)
     const { src } = renderPeriod({ dateRange: DECLARED }, { failRead: true });
     await waitFor(() => expect(src.selections).toHaveLength(1));
     setEnd('To', '2026-03-15');
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('HTTP 503');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('HTTP 503'));
     expect(screen.queryByText('Won')).toBeNull();
     expect(src.selections).toHaveLength(1);
   });
