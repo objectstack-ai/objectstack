@@ -174,6 +174,27 @@ export const SECURITY_CBP_MASTER_REFERENCE_HIDDEN_EXPLANATION: RuleExplanation =
   ],
 };
 
+export const SECURITY_PRIVATE_NO_READABLE_OWNER_EXPLANATION: RuleExplanation = {
+  rule: 'security-private-no-readable-owner',
+  covers: 'why a private object cannot be owned by a business unit yet',
+  paragraphs: [
+    '`sharingModel: \'private\'` means the owner of a record plus the people it is shared with, so a private ' +
+      'object needs an owner the platform can read. `ownership: \'user\'` (the default) gives every record one, ' +
+      '`owner_id`. `ownership: \'business_unit\'` says the owner is a unit, named by ' +
+      '`owning_business_unit_id` (ADR-0117 D1), and that is not an owner the platform can read yet.',
+    'So the two together are refused where an object is saved live or published (Studio, the metadata API, ' +
+      'MCP) and by `os validate`, `os build` and `os lint`. The pair is allowed again when the platform can ' +
+      'read the owning unit of a record. A draft still saves.',
+    'Choose by who should read the records. For one person and the people they share with, declare ' +
+      '`ownership: \'user\'`. For every member who holds read on the object, keep `ownership: ' +
+      '\'business_unit\'` and declare \'public_read\' or \'public_read_write\'. For a detail whose access ' +
+      'follows its master, declare \'controlled_by_parent\'.',
+    'An object already stored or installed with the pair keeps loading, and the server names it in a warning ' +
+      'at start; its next publish is refused until one of the two keys changes. An object owned by a unit ' +
+      'that declares no `sharingModel` is the `security-owd-unset` error, whose fix line names the same choices.',
+  ],
+};
+
 export const SECURITY_SYNCED_PRIVATE_UNREADABLE_EXPLANATION: RuleExplanation = {
   rule: 'security-synced-private-unreadable',
   covers: 'why members read no row of a private synced object',
