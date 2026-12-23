@@ -98,10 +98,11 @@
  *
  * Two packages may each ship an app of one name (ADR-0048), and an app is its
  * name and its package. So a card, its selection and its delete confirmation
- * are keyed by `appIdentityKey`, which is the app's name while nobody shares
- * it; Set default demotes every other default, a same-named one included
- * (`isSameApp`); Open goes to the app's own address (`appAddressSegment`); and
- * Edit names the package when the name is shared.
+ * are keyed by both (`appKey`). The key is read off the app alone, never off
+ * the list, so a ticked card stays ticked when the app it shared its name with
+ * is deleted. Set default demotes every other default, a same-named one
+ * included (`isSameApp`); Open goes to the app's own address
+ * (`appAddressSegment`); and Edit names the package when the name is shared.
  */
 
 import { useState, useCallback } from 'react';
@@ -132,7 +133,6 @@ import type { ObjectStackClient } from '@objectstack/client';
 import {
   ConsolePageHeader,
   appAddressSegment,
-  appIdentityKey,
   isSameApp,
   sharesAppName,
   useMetadata,
@@ -181,6 +181,14 @@ function owningPackage(app: { _packageId?: unknown }): string | undefined {
   return typeof packageId === 'string' && packageId !== '' && packageId !== PACKAGELESS_SENTINEL
     ? packageId
     : undefined;
+}
+
+/**
+ * The one string a card, its selection and its delete confirmation know an app
+ * by: its package and its name (objectstack#43777).
+ */
+function appKey(app: { name?: unknown; _packageId?: unknown }): string {
+  return `${owningPackage(app) ?? ''}/${String(app.name ?? '')}`;
 }
 
 /**
@@ -409,12 +417,6 @@ export function AppManagementPage() {
     );
   });
 
-  /** The one string a card, its selection and its delete confirmation know an app by. */
-  const appKey = useCallback(
-    (app: any): string => appIdentityKey(apps, app) ?? '',
-    [apps],
-  );
-
   const toggleSelect = useCallback((key: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -430,7 +432,7 @@ export function AppManagementPage() {
     } else {
       setSelectedIds(new Set(filteredApps.map(appKey)));
     }
-  }, [selectedIds.size, filteredApps, appKey]);
+  }, [selectedIds.size, filteredApps]);
 
   const handleToggleActive = useCallback(async (app: any) => {
     const meta = metaClient();
@@ -582,7 +584,7 @@ export function AppManagementPage() {
       await refresh();
       setProcessing(false);
     }
-  }, [confirmDelete, appKey, refresh, metaClient, t, appTitle, unknownError]);
+  }, [confirmDelete, refresh, metaClient, t, appTitle, unknownError]);
 
   const handleBulkToggle = useCallback(async (active: boolean) => {
     const meta = metaClient();
@@ -643,7 +645,7 @@ export function AppManagementPage() {
       await refresh();
       setProcessing(false);
     }
-  }, [apps, appKey, selectedIds, refresh, metaClient, readAuthored, t, appTitle, unknownError]);
+  }, [apps, selectedIds, refresh, metaClient, readAuthored, t, appTitle, unknownError]);
 
   return (
     <div>
@@ -729,7 +731,11 @@ export function AppManagementPage() {
             const title = appTitle(app);
 
             return (
-              <Card key={key} className={!isActive ? 'opacity-60' : ''} data-testid={`app-card-${key}`}>
+              <Card
+                key={key}
+                className={!isActive ? 'opacity-60' : ''}
+                data-testid={`app-card-${sharesAppName(apps, app) ? key : app.name}`}
+              >
                 <CardContent className="flex items-center gap-3 py-3 px-4">
                   <Checkbox
                     id={`select-app-${key}`}

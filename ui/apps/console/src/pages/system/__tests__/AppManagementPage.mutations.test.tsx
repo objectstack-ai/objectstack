@@ -569,11 +569,48 @@ describe('Two apps of one name are two cards', () => {
     expect(screen.getByTestId('address').textContent).toBe('/apps/crm_app');
   });
 
-  it('a card nobody shares a name with keeps its name as its key', () => {
+  it('a ticked card stays ticked when the app it shares its name with is deleted', async () => {
+    refresh.mockImplementationOnce(async () => {
+      apps.value = [VENDOR_B, OPS];
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByLabelText('Select Vendor B'));
+    await user.click(screen.getByLabelText('Delete Vendor A'));
+    await user.click(screen.getByLabelText('Confirm delete Vendor A'));
+    await waitFor(() => expect(screen.queryByText('Vendor A')).not.toBeInTheDocument());
+    expect(screen.getByLabelText('Select Vendor B')).toBeChecked();
+
+    await user.click(screen.getByRole('button', { name: 'Disable' }));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('1 apps disabled'));
+    expect(saves()).toEqual([{ name: 'crm_app', label: 'Vendor B', packageId: 'com.vendor.b' }]);
+  });
+
+  it('two packages\' second apps of one name are two selections', async () => {
+    apps.value = [
+      { name: 'main_a', label: 'Main A', _packageId: 'com.vendor.a' },
+      VENDOR_A,
+      { name: 'main_b', label: 'Main B', _packageId: 'com.vendor.b' },
+      VENDOR_B,
+    ];
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByLabelText('Select Vendor A'));
+    expect(screen.getByLabelText('Select Vendor A')).toBeChecked();
+    expect(screen.getByLabelText('Select Vendor B')).not.toBeChecked();
+
+    await user.click(screen.getByRole('button', { name: 'Disable' }));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('1 apps disabled'));
+    expect(saves()).toEqual([{ name: 'crm_app', label: 'Vendor A', packageId: 'com.vendor.a' }]);
+  });
+
+  it('a card nobody shares a name with keeps its name as its test id', () => {
     renderPage();
     expect(screen.getByTestId('app-card-ops_app')).toBeInTheDocument();
-    expect(screen.getByTestId('app-card-com.vendor.a')).toBeInTheDocument();
-    expect(screen.getByTestId('app-card-com.vendor.b')).toBeInTheDocument();
+    expect(screen.getByTestId('app-card-com.vendor.a/crm_app')).toBeInTheDocument();
+    expect(screen.getByTestId('app-card-com.vendor.b/crm_app')).toBeInTheDocument();
   });
 });
 

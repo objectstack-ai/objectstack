@@ -17,4 +17,4 @@ Two packages may each ship an app of one name. The console's menus already tell 
 
 An app whose name no other app has behaves as before, its requests and links included.
 
-`@object-ui/app-shell` also exports `appAddressSegment`, `appIdentityKey`, `isSameApp` and `sharesAppName`, the readings its own menus use for "which app is this": an app is its name and its package.
+`@object-ui/app-shell` also exports `appAddressSegment`, `isSameApp` and `sharesAppName`, the readings its own menus use for "which app is this": an app is its name and its package.

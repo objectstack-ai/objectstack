@@ -48,7 +48,6 @@ export {
   matchAppBySegment,
   appAddressSegment,
   isSameApp,
-  appIdentityKey,
   sharesAppName,
   filterActiveApps,
   resolveHostAppSegment,

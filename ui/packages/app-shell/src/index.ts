@@ -133,9 +133,9 @@ export { resolveHostAppSegment, appRouteSegment, filterActiveApps } from './util
 // served label.
 export { matchAppBySegment } from './utils/index.js';
 // objectstack#43777 — an app is its name AND its package. The console's app
-// management page keys and compares its cards, and opens and edits each app,
-// with the readings the shell's own menus use.
-export { appAddressSegment, appIdentityKey, isSameApp, sharesAppName } from './utils/index.js';
+// management page compares, opens and edits its apps with the readings the
+// shell's own menus use.
+export { appAddressSegment, isSameApp, sharesAppName } from './utils/index.js';
 export { useServedAppLabel } from './hooks/useServedAppLabel.js';
 // objectstack#32667 — which app OWNS a record of an object (the app a link to
 // the record, or to a page about it, opens under), as opposed to which app
