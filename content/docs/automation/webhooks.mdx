@@ -268,8 +268,14 @@ What is not refused:
 - A **managed** install of a package that ships one is not refused, and neither
   is a restart. The webhook is listed and does not fire.
 
-A `sys_webhook` row created in Setup is a record, not metadata, and is not
-judged by this rule.
+A `sys_webhook` row created in Setup or over `/api/v1/data/sys_webhook` is a
+record, and its own validation rule refuses the same thing: saving an active
+one with no trigger answers `400 VALIDATION_FAILED` with the reason on the
+Triggers field and stores nothing. It judges creating one, switching one on and
+clearing the triggers of an active one. A switched-off one saves without
+triggers, and a row stored active with no trigger before the rule is still
+read, edited, repaired, switched off and deleted. Older text forms of
+`triggers` that name an event (`create,update`) count as having one.
 
 ### Objects a webhook cannot subscribe to
 
