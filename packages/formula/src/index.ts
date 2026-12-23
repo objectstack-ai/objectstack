@@ -68,6 +68,10 @@ export {
   TEMPLATE_FORMATTERS,
   MAIL_TEMPLATE_FORMATTERS,
   formatValue,
+  // Whether a hole reads a variable bound under a name, and the plain name a raw
+  // text makes: one copy, read by `@objectstack/lint` and Studio's name boxes.
+  isTemplateReadableName,
+  toTemplateReadableName,
   judgeHoleFormatter,
   CURRENCY_ARGUMENT_RULE,
   // `option:object.field`, a mail template's own formatter: the rule sentence

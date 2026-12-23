@@ -629,11 +629,14 @@ function baseString(value: unknown): string {
   }
 }
 
+/** The keys a hole's path is read by, in order: `items[0].name` is `items`, `0`, `name`. */
+function pathSegments(path: string): string[] {
+  return path.replace(/\[(\w+)\]/g, '.$1').split('.').filter(Boolean);
+}
+
 function resolvePath(scope: Record<string, unknown>, path: string): unknown {
-  const normalized = path.replace(/\[(\w+)\]/g, '.$1');
-  const segments = normalized.split('.').filter(Boolean);
   let cursor: unknown = scope;
-  for (const seg of segments) {
+  for (const seg of pathSegments(path)) {
     if (cursor == null || typeof cursor !== 'object') return undefined;
     cursor = (cursor as Record<string, unknown>)[seg];
   }
@@ -659,6 +662,33 @@ interface ParsedHole {
  * scope binds resolves to nothing, like every other unknown path.
  */
 const PATH_ONLY_RE = /^[\w$.[\]]+$/;
+
+/**
+ * Whether a `{{ name }}` hole reads the variable bound under exactly `name`.
+ *
+ * Derived from the hole's own reading, never a second grammar: the name must be
+ * a path a hole admits ({@link PATH_ONLY_RE}), and the keys that path is read
+ * by must spell the name back. `a.b` does (a dotted name is read through its
+ * nested value); `a[0]`, `a..b` and `a.` do not, because the hole reads another
+ * key. A name led by a digit, or with a `$` inside, is readable and stays so.
+ */
+export function isTemplateReadableName(name: string): boolean {
+  return PATH_ONLY_RE.test(name) && pathSegments(name).join('.') === name;
+}
+
+/**
+ * The plain variable name `raw` makes, for a name box that takes only
+ * characters a hole reads, and for the name a refusal suggests: each blank
+ * character becomes `_`, every character outside ASCII letters, digits and `_`
+ * is dropped, and leading digits are dropped so the name is an identifier in an
+ * expression too. The letters keep their case.
+ *
+ * `''` when nothing of `raw` is left. Every other answer satisfies
+ * {@link isTemplateReadableName}, which admits more (`a.b`, `1a`).
+ */
+export function toTemplateReadableName(raw: string): string {
+  return raw.replace(/\s/g, '_').replace(/\W/g, '').replace(/^\d+/, '');
+}
 
 /**
  * Parse a hole's inner content into a path + optional single formatter.

@@ -54,6 +54,7 @@ import {
     type RuntimeStackContext,
     type StoredObjectExtension,
 } from '@objectstack/lint/runtime';
+import { withHeldFlowVariableNames } from './flow-variable-names-held.js';
 // The ONE declaration of "which `config` key on which container node type holds
 // a nested region" (#4401, `spec/src/automation/region-slots.ts`). Four passes
 // already walk regions over this table — three in `spec`, one in `lint` — and
@@ -1638,6 +1639,13 @@ export function evaluateRuntimeAuthoringGate(args: {
      */
     toolRecordReach?: NonNullable<Parameters<typeof runRuntimeAuthoringRules>[0]['toolRecordReach']>;
     /**
+     * [#43647] On a `flow` write: the variable names the live flow it replaces
+     * already binds and no `{{ }}` hole reads, as the impure caller read them.
+     * `flow-variable-name-unreadable` is an advisory here for those names, not a
+     * refusal. Absent, every such name refuses.
+     */
+    heldFlowVariableNames?: ReadonlySet<string>;
+    /**
      * [ADR-0164 D1, point 1] On an `agent` write: every skill the deployment
      * holds as the impure caller read them (registry and stored rows folded),
      * `complete` when its registry could list. The batch's own skill drafts
@@ -1724,7 +1732,7 @@ export function evaluateRuntimeAuthoringGate(args: {
         )
         : undefined;
 
-    const result = runRuntimeAuthoringRules({
+    const result = withHeldFlowVariableNames(runRuntimeAuthoringRules({
         type: args.type,
         // [#33378] An object write is judged with its own package's extension
         // of it folded on (published, or this batch's draft), as the build
@@ -1796,7 +1804,7 @@ export function evaluateRuntimeAuthoringGate(args: {
                 },
             }
             : {}),
-    });
+    }), args.body, args.type === 'flow' ? args.heldFlowVariableNames : undefined);
 
     // [#6285] The gate-local refusal, folded into the SAME verdict set as the
     // 26 shared rules — deliberately not a second envelope, a second hatch or a
