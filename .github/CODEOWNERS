@@ -25,19 +25,27 @@
 # carry a line of their own, which the same self-test demands. A
 # Tier H row carrying the register's low-risk arm (`lowRisk`: the two skills
 # catalogs and the root ADR tree) has NO line here and reds if one is added:
-# the relay's per-pull review plan reads the arm and decides who is asked
-# (ruling record 6891850019).
+# the arm decides per pull whether a person is asked at all (ruling record
+# 6891850019), and the seat's hand-off stroke (`label-write.mjs --handoff`)
+# asks only on a Tier H reading of that pull.
 # Change the constant or the register first; this file follows in the same PR.
 #
 # What routing buys, and what it does not: GitHub requests a code owner's
 # review when a pull is opened READY or marked ready for review. A DRAFT open
 # requests nobody — measured on this repository's own Tier H pulls, where the
-# request arrived at `ready_for_review` and never at the draft create. Every
-# seat-driven Tier H pull is opened draft and stays draft until the approval,
-# so the fleet relay requests the same accounts itself at `pr_create` and
-# `pr_ready` (scripts/pm/fleet-write/ops.mjs, "The governed-review follow-up");
-# this file is the platform half — for a pull opened ready or readied by hand —
-# and the entry a ruleset's "require review from Code Owners" can bind to. A
+# request arrived at `ready_for_review` and never at the draft create. A
+# seat-driven Tier H pull is opened draft; its seat marks it ready once ACCEPT
+# and a contract review PASS for its head are on record, only so that
+# `Test Core` and `Test UI`, which a draft does not run, run on that head
+# (AGENTS.md Prime Directive #14). At that flip GitHub itself still notifies
+# the code owner of every row below that the pull touches — before the two
+# suites are green, and whatever the fleet does: that notice is the
+# platform's, it is not the hand-off. The fleet relay requests nobody
+# (scripts/pm/fleet-write/ops.mjs, "`pr_ready` requests nobody"); the one
+# request a seat makes is the hand-off stroke (`label-write.mjs --handoff`),
+# sent only for a ready pull with both suites green on its head. This file is
+# the platform half, and the entry a ruleset's "require review from Code
+# Owners" can bind to. A
 # code owner without write access is ignored by GitHub without a word:
 # `GET /repos/{owner}/{repo}/codeowners/errors` reads this file's own verdict.
 #

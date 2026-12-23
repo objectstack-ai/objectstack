@@ -397,7 +397,10 @@
  * this script only surfaces the list, it judges nothing.
  *
  * The pre-merge line of defense is DISCIPLINE, not machinery: agent seats
- * never flip ready, never enqueue, never arm auto-merge on a governed PR
+ * never enqueue and never arm auto-merge on a governed PR before its tier's
+ * record, and a seat flips a Tier H one ready only once ACCEPT and a same-head
+ * contract review PASS are on record, so that the two suites a draft does not
+ * run (`Test Core`, `Test UI`) run on it
  * (AGENTS.md Prime Directive #14; pm-dispatch SKILL.md ACCEPT fork). The
  * per-PR check that used to sit beside that discipline — `ADR maintainer
  * approval`, `.github/workflows/adr-merge-approval.yml` +
@@ -546,10 +549,11 @@
  * are Tier H as before.
  *
  * The two readers that decide no landing chain the split too, on the same
- * reading: the relay's review-request plan (`governedReviewPlan`,
- * `fleet-write/execute.mjs`) requests the approvers for a `.claude/**` pull
+ * reading: the hand-off door (`label-write.mjs --handoff`, which takes this
+ * tool's `--pr` reading) requests the approvers for a `.claude/**` pull
  * the split reads Tier H, and the half-states patrol's landing row H43 lists
- * it. The record conjunct holds only where the queue's record leg would
+ * it. (The relay's own review-request plan chained it too, until `pr_ready`
+ * stopped requesting anybody.) The record conjunct holds only where the queue's record leg would
  * clear the same comment — it stands at its face's tier and reads a clean
  * PASS (`recordLeg`, `ruleChangeRecordReasons`) — so no reader prints Tier S
  * over a record the queue refuses.
@@ -586,9 +590,10 @@
  * `ui-skills-catalog` rows KEEP `tier: H` — every path-only reader (`--test`,
  * `--branch`, the prose gate) answers exactly as before, while the CODEOWNERS
  * mirror reads the arm and keeps both rows out of the file (ruling record
- * 6891850019) — and carry `lowRisk`, scoped to objectstack. The relay's review plan is not
- * path-only from #33540: `governedReviewPlan` (`scripts/pm/fleet-write/execute.mjs`)
- * reads the arm with its readers. A READING of the pull request
+ * 6891850019) — and carry `lowRisk`, scoped to objectstack. No reader that asks a person is
+ * path-only: the hand-off door (`label-write.mjs --handoff`) takes this tool's `--pr` reading, arm
+ * included (the relay's own review plan read the arm from #33540 until `pr_ready` stopped requesting
+ * anybody). A READING of the pull request
  * (`lowRiskArmVerdict`: every changed path, the body, the label names, the
  * timeline, the fork predicate and the changesets read at the head) moves them
  * to Tier S only when ALL hold:
@@ -3895,7 +3900,9 @@ export function renderTestVerdict(verdict) {
   return (
     `${head}\n` +
     `  ⛔  GOVERNED — a human merge is the review record for this PR (#9495 regime).\n` +
-    `      No seat flips it ready, enqueues it, or arms auto-merge (AGENTS.md Prime Directive #14).\n` +
+    `      No seat enqueues it or arms auto-merge; its seat flips it ready only once ACCEPT and a same-head contract\n` +
+    `      review PASS are on record, so that \`Test Core\` and \`Test UI\` run — a draft runs neither (AGENTS.md Prime\n` +
+    `      Directive #14).\n` +
     `      One hit governs the whole PR — 「混合 diff 一条命中即整 PR 分叉」; proportion is not a question.\n` +
     `      ⚖️ landing tier: H(人合) — ${GOVERNED_TIERS[GOVERNED_TIER_H].landing}.\n` +
     `${lines.join('\n')}${clear}\n` +
@@ -3938,9 +3945,11 @@ export function renderSizeLines(size) {
   return (
     `  ⛔  HUMAN MERGE OR AUTHORIZED APPROVAL — ${reading} > ${t}: over the human-merge line (maintainer ruling 2026-09-18;\n` +
     `      generated files INCLUDED — no exemption for regen artefacts, docs builds or reverts). The same terminal\n` +
-    `      as a Tier H governed diff: no seat flips it ready, enqueues it, or arms auto-merge until an account in\n` +
+    `      as a Tier H governed diff: no seat enqueues it or arms auto-merge until an account in\n` +
     `      GOVERNED_APPROVERS has APPROVED it, on ANY commit (${SIZE_LIFT_RULING}) — then the OWNING seat lands it\n` +
-    `      through the queue; the maintainer's own merge is the other landing. ACCEPT on the card,\n` +
+    `      through the queue; the maintainer's own merge is the other landing. Its seat flips it ready earlier only as a\n` +
+    `      Tier H diff's does: ACCEPT and a same-head contract review PASS on record, so that \`Test Core\` and\n` +
+    `      \`Test UI\` run. ACCEPT on the card,\n` +
     `      \`pm:awaiting-merge\` on the PR, the final 维护者速读, review requested from GOVERNED_APPROVERS.`
   );
 }

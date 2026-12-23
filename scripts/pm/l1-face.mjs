@@ -81,6 +81,7 @@ import { closingKeywordTargets, DECISION_INBOX_LABEL, DEFAULT_SWEEP_REPO, h7Part
 import { readClause2Line, readMetadataProtocolLine } from './clause2-line.mjs';
 import { addedExports, addedPackKeys, dirsUp, entrySourceMatchers, I18N_LOCALE_FILE, publishedWidenings, widenSentence } from './l1-face-widening.mjs';
 import { ghApi, readAllPages } from './gh-pages.mjs';
+import { notRunText } from './check-expected-skips.mjs';
 import { landDogfoodMarkers } from './label-write.mjs';
 import { DOGFOOD_LANE_CHECK, DOGFOOD_LANE_LABEL, DOGFOOD_LANE_WORKFLOW, dogfoodLaneCheckVerdict, dogfoodLaneFilesVerdict } from './land-dogfood-lane.mjs';
 import { fixtureReaders, gitLsRemote, newestRunPerName, readPrState } from './pr-state.mjs';
@@ -378,7 +379,7 @@ export function readFace({ repo, number, get = ghApi, lsRemote = gitLsRemote, sl
   else if (checks.kind === 'empty') item('all-checks', NOT_MEASURED, `no check-run on ${short(head)} yet`);
   else {
     const failed = checks.other.filter((o) => o.conclusion !== 'neutral');
-    const text = `${checks.success} success · ${checks.expected_skips} expected-skip name(s) · ${checks.unexpected_skips.length} unexpected skip${checks.unexpected_skips.length ? ` (${checks.unexpected_skips.join(', ')})` : ''} · ${failed.length} failed${failed.length ? ` (${failed.map((f) => `${f.name}=${f.conclusion}`).join(', ')})` : ''} · ${checks.pending.length} pending${checks.pending.length ? ` (${checks.pending.join(', ')})` : ''}${checks.superseded?.length ? ` · ${checks.superseded.length} superseded run(s) dropped, the newest of each name judged` : ''}`;
+    const text = `${checks.success} success · ${checks.expected_skips} expected-skip name(s) · ${checks.unexpected_skips.length} unexpected skip${checks.unexpected_skips.length ? ` (${checks.unexpected_skips.join(', ')})` : ''} · ${failed.length} failed${failed.length ? ` (${failed.map((f) => `${f.name}=${f.conclusion}`).join(', ')})` : ''} · ${checks.pending.length} pending${checks.pending.length ? ` (${checks.pending.join(', ')})` : ''}${checks.superseded?.length ? ` · ${checks.superseded.length} superseded run(s) dropped, the newest of each name judged` : ''}${checks.not_run?.length ? ` · ⚠️ ${notRunText(checks.not_run, pr.draft === true)}` : ''}`;
     item('all-checks', failed.length || checks.unexpected_skips.length ? FLAG : checks.pending.length ? NOT_MEASURED : OK, `at ${short(head)} (pr-state) — ${text}`);
   }
   {
@@ -674,7 +675,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // 21 → 25 (#42042): every `Clause-②:` line read — a mixed body in both orders, a bare `no` first, the one-line control.
   'declarations: Clause-②, Metadata-protocol and the Skills-docs line they owe': 25,
   // Raised 7 → 13 with the lane: a marked PR is judged on the lane's check run at the head and on its own file list.
-  'gate evidence at the head: the floor checks, every other check via pr-state, dogfood owed': 14,
+  // Raised 14 → 16: the all-checks row names the two suites a draft has not run.
+  'gate evidence at the head: the floor checks, every other check via pr-state, dogfood owed': 16,
   '+0/-0: the blob decides': 5,
   'the face and the CLI: the unread footer, exits and usage': 8,
 });
@@ -857,6 +859,11 @@ export function selfTest() {
     t('⭐ a superseded red under a newer green of the same name: both check items judge the newest (pr-state\'s reading), the reverse order flags', [v(healed, 'floor-checks'), v(healed, 'all-checks'), at(healed, 'all-checks').evidence.includes('1 superseded run(s) dropped'), v(read(fixture(runs(timed('Lint & Repo Gates', 'success', '2026-11-28T23:26:00Z', 1), timed('Lint & Repo Gates', 'failure', '2026-11-28T23:33:00Z', 2), run('TypeScript Type Check')))), 'floor-checks')], [OK, OK, true, FLAG]);
     const skip = read(fixture(runs(run('Lint & Repo Gates'), run('TypeScript Type Check'), run('Build Docs', 'skipped'), run('Lint UI', 'skipped'))));
     t('⭐ every other check is pr-state\'s judgement: an expected skip passes, an unexpected one flags', [v(skip, 'all-checks'), at(skip, 'all-checks').evidence.includes('1 unexpected skip (Lint UI)')], [FLAG, true]);
+    // ⭐ A draft carries no run under either required suite name: the row is still OK (L1 reads a draft), and says so.
+    const HELD_ROSTER = [{ name: 'Build Docs', reason: 'docs filter' }, { name: 'Test Core (not run on a draft)', context: 'Test Core', reason: 'draft' }, { name: 'Test UI (not run on a draft)', context: 'Test UI', reason: 'draft' }];
+    const heldDraft = read(fixture({ roster: HELD_ROSTER, check_runs: { [HEAD]: [run('Lint & Repo Gates'), run('TypeScript Type Check'), run('Test Core (not run on a draft)', 'skipped'), run('Test UI (not run on a draft)', 'skipped')] } }));
+    t('⭐ a draft with every other check green: all-checks is ok and its evidence says the two suites have NOT run', [v(heldDraft, 'all-checks'), at(heldDraft, 'all-checks').evidence.includes('⚠️ NOT RUN on this head: Test Core, Test UI (a draft does not run them; marking the PR ready starts them)')], [OK, true]);
+    t('a head that carries both suite names says nothing of the kind', at(read(fixture({ roster: HELD_ROSTER, check_runs: { [HEAD]: [run('Lint & Repo Gates'), run('TypeScript Type Check'), run('Test Core'), run('Test UI')] } })), 'all-checks').evidence.includes('NOT RUN'), false);
     t('a pending check leaves all-checks not measured', v(read(fixture(runs(run('Lint & Repo Gates'), run('TypeScript Type Check'), run('Test Core', null, 'queued')))), 'all-checks'), NOT_MEASURED);
     const BANG = { title: 'feat(pm)!: x' };
     const NARROWING = { body: bodyOf('Part of #500', 'Clause-②: yes (narrowing)', 'Metadata-protocol: narrowed', 'Skills-docs: none — internal') };

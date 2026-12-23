@@ -290,9 +290,10 @@ See `ui/AGENTS.md` for the app-id / localStorage / auth gotchas.
 
     **Authoring stays open to every seat** — drafting, pushing, opening and revising the PR. What is reserved is the
     **landing**: on such a PR ⛔ never merge, ⛔ never queue, ⛔ never arm auto-merge, ⛔ never flip it out of draft
-    to make any of those possible — judged on the PR's **file list**, not its description; a **mixed diff is not a
+    — judged on the PR's **file list**, not its description; a **mixed diff is not a
     proportion question**, one path hit is enough; to land the rest, split off the governed files. **One Tier H path
-    makes the whole PR Tier H.** **Tier H** (人合: every row outside Tier S): those four lift only for an authorized
+    makes the whole PR Tier H.** **Tier H** (人合: every row outside Tier S): the flip lifts on a recorded ACCEPT and same-head
+    review PASS, only to run `Test Core` and `Test UI`, which a draft skips; the rest only for an authorized
     APPROVED review by an account in `GOVERNED_APPROVERS`, on ANY commit and not dismissed; that word is spent once per
     PR — the OWNING seat then lands it, later pushes included; the click stays the maintainer's. **Tier S**
     (席内达档 L2 审核落地: `.claude/**`, objectstack workflow edits (`readWorkflowDiff`), skills-only wording
@@ -306,8 +307,8 @@ See `ui/AGENTS.md` for the app-id / localStorage / auth gotchas.
     a hand-authored sibling keeps it governed. ⛔ **No agent seat submits an approving review on a governed-surface PR,
     under any account**. An authorized account's enqueue is a review record too: ⛔ never a seat's.
 
-    **Already armed or queued when you read this?** Disable auto-merge AND convert it back to **draft**, which disarms
-    an unqueued PR; a queued one's landing seat sends the relay's `pr_dequeue`; any other seat, or a stroke that does
+    **Already armed or queued when you read this?** Disable auto-merge AND convert it back to **draft**;
+    a queued one's landing seat sends the relay's `pr_dequeue`; any other seat, or a stroke that does
     not land, asks the maintainer at once — then confirm from the remote that it is in neither the queue nor
     `origin/main`. **Draft is no barrier by itself — the barrier is this directive**, and a spent approval or a
     standing record IS the review record, ⛔ not a relaxation. Behind it: the queue guard refuses a governed diff
@@ -429,8 +430,8 @@ write; never a token in a remote URL, a `git config` value on disk or a log line
 **State on your PR that you did not set belongs to another actor — ask, never "correct"
 it** ([why](docs/agents/multi-agent-discipline.md#unsigned-writes-under-one-identity)). A rewritten body is
 evidence about the body and of nothing else —
-⛔ never extend it to the draft flag, which flipped back destroys an unqueued PR's
-auto-merge at once (§7's draft-flip re-arm note), invisibly. Read the timeline event's
+⛔ never extend it to the draft flag: flipped back, it silently drops an unqueued PR's
+auto-merge (§7). Read the timeline event's
 actor, or ask; undo only once you know who set it and why.
 
 **Write the attribution footer in the form the surface keeps — blank line, rule, ONE footer line:**
@@ -502,7 +503,7 @@ Even inside your own worktree, operate defensively:
    ([why](docs/agents/multi-agent-discipline.md#what-the-merge-queue-does-with-your-pr)).
 
    ⛔ **These classes of PR never enter this path on green alone:** (a) a diff touching any **governed surface**
-   (**Prime Directive #14**, which names them and holds the current list — **this file and `CLAUDE.md` are on it**,
+   (**Prime Directive #14** — **this file and `CLAUDE.md` are on it**,
    so re-read it, never recall it); (b) the **Version Packages** PR, or any PR whose merge performs a
    release (**Prime Directive #15**); (c) a PR whose **changed lines exceed 3,000** (`additions + deletions`,
    generated files included) — it lands as a Tier H surface does (**Prime Directive #14**), except a
@@ -518,7 +519,7 @@ Even inside your own worktree, operate defensively:
    `Dogfood Regression Gate` and `Temporal Conformance (live PG + MySQL)`; any other check is advisory
    ([why](docs/agents/multi-agent-discipline.md#advisory-checks-ride-through)). A required context is matched by
    check-run name, so a rename detaches its gate silently — treat those names as contract. **Two speeds** —
-   PR runs carry the fast set (a draft's without `Test Core` and `Test UI`: marking it ready starts both, an armed
+   PR runs carry the fast set (a draft's, and so its green at arming, without `Test Core` and `Test UI`: marking it ready starts both, an armed
    PR waits), queue runs add the dogfood shards and skip both suites; `main`'s scheduled runs carry the full
    battery, a push run both suites and the main-only jobs
    ([detail](docs/agents/multi-agent-discipline.md#two-speeds-which-runs-carry-which-battery)). **Main-red:** a
