@@ -161,6 +161,8 @@ export const CONDITION_SCOPE_BY_METADATA_TYPE = {
   position_extension: 'none',
   position: 'none',
   report: 'none',
+  /** objectstack#43587 registers `seed`; `SeedSchema` declares no condition key. */
+  seed: 'none',
   skill: 'none',
   tool: 'none',
   translation: 'none',

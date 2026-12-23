@@ -1,6 +1,6 @@
 ---
 title: 18.1.0
-description: "Release notes and upgrade checklist for 18.1.0, the first minor of the v18 line: a minor that carries breaking changes. ADR-0131 finishes (an organization-less row confers nothing), a production os serve with no organization object is refused, nine metadata narrowings with automatic conversions, one federation rule at every datasource door, and an unreadable SQLite file is refused instead of replaced."
+description: "Release notes and upgrade checklist for 18.1.0, the first minor of the v18 line: a minor that carries breaking changes. ADR-0131 finishes (an organization-less row confers nothing), a production os serve with no organization object is refused, nine metadata narrowings that os migrate meta carries, one federation rule at every datasource door, and an unreadable SQLite file is refused instead of replaced."
 ---
 
 <Callout type="info">
@@ -8,8 +8,8 @@ description: "Release notes and upgrade checklist for 18.1.0, the first minor of
 CHANGELOGs (version commit `e649c2d91e`, #25606): 73 packages carry one, and
 together they hold **265 distinct entries**. The five sections below use the
 grouping the GitHub Release body uses, and the counts are that grouping's:
-**82** need you to act, **9** are converted for you, **50** add capabilities,
-**2** declare a semantic change, and **122** are other fixes. The
+**82** need you to act, **9** carry an `os migrate meta` entry, **50** add
+capabilities, **2** declare a semantic change, and **122** are other fixes. The
 [upgrade checklist](#upgrade-checklist) was walked on 2026-10-24 from 18.0.0;
 each line it measured says so. A refusal it did not reach is described as its
 changeset describes it.
@@ -36,11 +36,11 @@ changeset describes it.
 - **A production `os serve` with no organization object is refused.**
   `--no-server` no longer gets round it (`ab488d9`, #25155), and neither does a
   `@objectstack/plugin-auth` that fails to load (`b2e964f`, #25231).
-- **Nine metadata narrowings come with a conversion** that `os migrate meta`
-  and the stored-row loaders apply: the `addRecord` block, `user` fields that
-  reference another object, `has()` in `visibleWhen`, the `Field.select`
-  shorthand, turso `encryptionKey`, the docs-viewer keys, `external` on a
-  managed datasource, and `sys_notification_subscription`.
+- **Nine metadata narrowings come with an `os migrate meta` entry.** The
+  `addRecord` block and turso `encryptionKey` are converted. The others are
+  listed for you to edit: `user` fields that reference another object, `has()`
+  in `visibleWhen`, the `Field.select` shorthand, the docs-viewer keys,
+  `external` on a managed datasource, and `sys_notification_subscription`.
 - **One federation rule at every datasource door.** An object's `external`
   binding on a managed datasource is refused at parse, at `defineStack`, at the
   metadata save doors, at `composeStacks`, at the datasource admin API and by
@@ -451,12 +451,44 @@ unchanged.**
 
 ### Converted for you by `os migrate meta`
 
-Nine narrowings carry an ADR-0087 conversion on the protocol-18 step. A live
-author is refused at parse, with the prescription. Stored rows and built
-artifacts are converted where they load, and `os migrate meta --from 17` lists
-the edits for your sources (`--write` applies the ones it can trace to one
-literal). `os migrate meta --stored` lists and rewrites a deployment's stored
-rows.
+Nine narrowings carry an ADR-0087 entry on the protocol-18 step. A live author
+is refused at parse, with the prescription. 18.1.0 adds three conversions:
+`add-record-enabled-defaulted`, `add-record-mode-form-view-removed` and
+`turso-config-encryption-key-removed`. For those, stored rows and built
+artifacts are converted where they load, and `os migrate meta --stored` lists
+and rewrites a deployment's stored rows. Every other id in the table is a change
+you make by hand. `os migrate meta --from 17` lists both kinds for your sources.
+
+#### On an app already on 18, read the list and do not write it [#migrate-meta-on-18]
+
+⚠️ Do not add `--write` to `os migrate meta --from 17` on an app that is already
+on 18. The command replays the whole protocol-18 step, and one of its older
+changes is for flows written on 17. On a `decision` node with no `mode` and two
+or more outgoing edges that carry a condition, it writes `mode: 'inclusive'`. On
+18, a decision with no `mode` takes the first edge whose condition holds. With
+`mode: 'inclusive'`, it takes every edge whose condition holds.
+
+- **Run the command without `--write`, and make this release's edits by hand.**
+  It names each edit with its id in parentheses, and the table below names the
+  ids 18.1.0 added.
+- **Leave out the edits marked `flow-decision-mode-inclusive-explicit`.** They
+  are for an app still on 17.x.
+- **No 18.x release has a narrower start.** `--from 18` replays nothing, and
+  `--from 18.0` is refused (`Expected an integer but received: 18.0`), by 18.1.0
+  through 18.6.0 and by 19.0.0. The start that names a release, such as
+  `--from 18.2` in
+  [Upgrading](/docs/upgrading#one-command-covers-every-major-you-skipped),
+  needs a CLI newer than 19.0.0.
+- **A refusal can name the same command with `--write`.** The same limit
+  applies to it.
+- **If you already ran it with `--write` on 18**, look for each
+  `mode: 'inclusive'` it added, and delete the ones where only the first branch
+  that matches should run.
+
+For an app still on 17.x, `--from 17 --write` is right: it keeps those flows
+branching the way they did on 17.
+
+#### The nine narrowings
 
 | Change | ADR-0087 id | The fix |
 | :--- | :--- | :--- |
@@ -744,15 +776,17 @@ from the changesets.
 ```bash
 os validate
 os build
-os migrate meta --from 17     # the step-18 conversions, listed for your sources
+os migrate meta --from 17     # lists the protocol-18 step; no --write on an 18 app
 ```
 
 On the walk's app, `os validate` and `os build` passed on 18.1.0 with no
 edit. `os migrate meta --from 17` exited `0` and printed
 `417 manual change(s) require your judgment` (18.0.0 printed 406): read it as a
 list to search, as on 18.0.0. `--from 18` replays nothing, and says so
-(`No migration step exists for protocol 18 → 18`), so keep `--from 17`.
-*Measured in the walk.*
+(`No migration step exists for protocol 18 → 18`), so `--from 17` is the start
+that lists this release's entries. *Measured in the walk.* **Do not add
+`--write` to it on an app already on 18**: it would also change how some flows
+branch ([why](#migrate-meta-on-18)).
 
 Fix each refusal with the line in
 [Breaking changes you must act on](#breaking-changes-you-must-act-on) and

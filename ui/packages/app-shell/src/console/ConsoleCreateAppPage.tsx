@@ -30,6 +30,7 @@ import * as React from 'react';
 import { CreateAppPage } from '@object-ui/plugin-designer';
 import { usePackageCreateAsk } from '../views/metadata-admin/PackageCreateAsk.js';
 import { translateMetadataType, useMetadataLocale } from '../views/metadata-admin/i18n.js';
+import { withHeldSaveAdvisories } from '../providers/saveAdvisoryToast.js';
 import { useMetadataClient } from '../views/metadata-admin/useMetadata.js';
 import { publishCreated, publishSavedItem } from '../views/studio-design/studioSaveBar.js';
 import { appNameTakenRefusal } from '../views/studio-design/newAppDoor.js';
@@ -44,27 +45,31 @@ export function ConsoleCreateAppPage() {
       const typeLabel = translateMetadataType('app', locale, 'App');
       const packageId = await ask({ typeLabel, type: 'app' });
       if (!packageId) return false;
-      let receipt: unknown;
-      try {
-        receipt = await client.save('app', name, app, { mode: 'draft', packageId, ifNoneMatch: '*', createOnly: true });
-      } catch (err) {
-        throw (await appNameTakenRefusal(client, err, name, packageId, locale)) ?? err;
-      }
-      // objectstack#37440 — pinned to the draft this create wrote (its receipt);
-      // objectstack#36963 — and `If-None-Match: *`: a same-name app another
-      // writer holds since the draft write (published, or written into this
-      // draft) refuses the publish, which takes the create's draft back.
-      const live = await publishSavedItem(
-        client,
-        { type: 'app', name, packageId, draftVersion: draftReceiptVersion(receipt) },
-        false,
-        publishCreated,
-      );
-      if (!live.ok) {
-        const error = 'error' in live ? live.error : new Error(`app/${name}: not published`);
-        throw (await appNameTakenRefusal(client, error, name, packageId, locale)) ?? error;
-      }
-      return true;
+      // objectstack#43060 — the draft's advisory findings wait for the publish:
+      // a refusal (thrown) drops them, never "Saved" beside it.
+      return withHeldSaveAdvisories({ type: 'app', name }, async () => {
+        let receipt: unknown;
+        try {
+          receipt = await client.save('app', name, app, { mode: 'draft', packageId, ifNoneMatch: '*', createOnly: true });
+        } catch (err) {
+          throw (await appNameTakenRefusal(client, err, name, packageId, locale)) ?? err;
+        }
+        // objectstack#37440 — pinned to the draft this create wrote (its receipt);
+        // objectstack#36963 — and `If-None-Match: *`: a same-name app another
+        // writer holds since the draft write (published, or written into this
+        // draft) refuses the publish, which takes the create's draft back.
+        const live = await publishSavedItem(
+          client,
+          { type: 'app', name, packageId, draftVersion: draftReceiptVersion(receipt) },
+          false,
+          publishCreated,
+        );
+        if (!live.ok) {
+          const error = 'error' in live ? live.error : new Error(`app/${name}: not published`);
+          throw (await appNameTakenRefusal(client, error, name, packageId, locale)) ?? error;
+        }
+        return true;
+      }, () => true);
     },
     [ask, client, locale],
   );

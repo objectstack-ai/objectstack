@@ -123,6 +123,28 @@ describe('console flow labels follow a declared fallback chain (objectstack#3680
   });
 });
 
+describe('the flows that read the chain are the ones the server names (objectstack#43800)', () => {
+  const treeNaming = (flowNames: string[] | undefined) =>
+    reader({ fr: withDeclaredFlowsFallback(
+      { app: { flows: FR_FLOWS } },
+      { fallbackChain: ['en'], defaultLocale: 'zh-CN', ...(flowNames ? { flowNames } : {}), bundles: { en: { flows: EN_FLOWS } } },
+    ) });
+
+  it('a flow not named reads the active language, then nothing, as the server does', () => {
+    const i18n = treeNaming(['another_flow']);
+    expect(activeFlowsBundle(i18n, 'fr', FLOW)).toEqual({ fr: { flows: FR_FLOWS } });
+    const t = consoleLabels(i18n, 'fr');
+    expect(t?.flowLabel).toBeUndefined();
+    expect(t?.stepLabel(approval)).toBeUndefined();
+    expect(t?.stepLabel(plainNode)).toBe('Noter');
+  });
+
+  it('a flow named, or a server that names none, reads the chain', () => {
+    expect(consoleLabels(treeNaming([FLOW]), 'fr')?.flowLabel).toBe('Deal review');
+    expect(consoleLabels(treeNaming(undefined), 'fr')?.flowLabel).toBe('Deal review');
+  });
+});
+
 describe('no declared chain: unchanged (objectstack#36809)', () => {
   it('the requested locale, then nothing — the caller keeps the authored label', () => {
     expect(undeclaredTree).not.toHaveProperty(DECLARED_FLOWS_FALLBACK_KEY);

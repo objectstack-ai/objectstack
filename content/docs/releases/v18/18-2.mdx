@@ -8,8 +8,9 @@ description: "Release notes and upgrade checklist for 18.2.0, the first release 
 `27f38ada49` (#25640) consumed, each placed by `classifyReleaseBullet` in
 `scripts/release-github-releases.mjs`, the function that groups the GitHub
 Release body. The five sections below use its five headings, in its order, and
-its counts: **52** need you to act, **7** are converted for you, **41** add
-capabilities, **3** declare a semantic change, and **128** are other fixes.
+its counts: **52** need you to act, **7** carry an `os migrate meta` entry,
+**41** add capabilities, **3** declare a semantic change, and **128** are other
+fixes.
 Every changeset is listed once, under its section. The version commit wrote an
 `## 18.2.0` section into 111 CHANGELOGs, and the same function places each of
 their distinct entries in the section this page lists it under. Each package's
@@ -36,7 +37,7 @@ has not been walked.
 - ⚠️ **A minor that breaks.** 59 of the 231 changesets are declared breaking:
   15 graded `minor` because they narrow the metadata protocol, and 44 graded
   `patch` under the level rule (#25105, ruling A). 52 of them need you to act;
-  7 are converted by `os migrate meta`. Read
+  7 carry an `os migrate meta` entry. Read
   [the version number](#the-version-number-is-not-the-signal).
 - **One access rule for a file reference.** A record write claims or copies
   only a file its caller may read, and is refused at the field when it names
@@ -411,13 +412,17 @@ names what you do; the CHANGELOG entry carries the full before and after.
 
 ### 自动迁移 — converted for you by `os migrate meta` [#migrated-for-you]
 
-Seven breaking changes carry an ADR-0087 registration on the protocol-18 step, and
-`os migrate meta` does each one: it converts what has one meaning and lists
-the rest for you. A live author of a narrowing is refused at parse, with the
+Seven breaking changes carry an ADR-0087 registration on the protocol-18 step.
+Two of them have a conversion, `permission-modify-all-allow-delete-false-to-true`
+and `translation-locale-tag-canonicalized`; the other five are listed for you to
+edit by hand. A live author of a narrowing is refused at parse, with the
 prescription.
-`os migrate meta --from 17` lists the edits for your sources (`--write`
-applies the ones it can trace to one literal), and `os migrate meta --stored`
-lists and rewrites a deployment's stored rows.
+`os migrate meta --from 17` lists the edits for your sources, and
+`os migrate meta --stored` lists and rewrites a deployment's stored rows.
+**On an app already on 18, do not add `--write` to the first command**: it
+would also change how some flows branch
+([why](/docs/releases/v18/18-1#migrate-meta-on-18)). Make by hand the edits
+whose ids are in the table.
 
 | Change | ADR-0087 id | What `os migrate meta` does, and what is left to you |
 | :--- | :--- | :--- |
@@ -425,7 +430,7 @@ lists and rewrites a deployment's stored rows.
 | An SLA escalation's `escalateTo` naming a `team:`, `department:` or `org_membership_level:` address, or the prefix ADR-0090 D3 retired, is refused (`9993165`, #26154) | `approval-escalation-dead-target-refused` | lists each one; no conversion, because only you know who was meant. Write a position name, `position:NAME`, a user id or an email; the retired prefix becomes `position:` |
 | The package upgrade model leaves `@objectstack/spec`: `UpgradePlanSchema` and its family, `IPackageService.planUpgrade` / `upgrade` / `rollback` / `getSnapshot`, and `PackageUpgradeResponse.data.plan` (`557973d`, #25757) | `kernel-package-upgrade-family-retired` | lists it; nothing ever read or produced these shapes. Delete the imports. A new version over an installed package is `POST /api/v1/packages` with `overwrite: true`; the package rollback served is `POST /api/v1/packages/:id/rollback` with a `commitId` |
 | `PackageDependency.optional` and `AppManifest.dependencies` are tombstones (`436d284`, #26401) | `dependency-unread-spellings-retired` | lists it; nothing read either key. Delete the key, and declare each dependency with its range in `manifest.dependencies` |
-| A locale must be a BCP-47 tag: `zh_CN`, a padded value or a language name is refused (`39a78b1`, #25983) | `translation-locale-tag-canonicalized`, `translation-locale-non-tag-refused` | rewrites `zh_CN` to `zh-CN` and trims whitespace, in stored rows and with `--from 17 --write` in sources; any other value is reported as a TODO. Replace a language name with its tag |
+| A locale must be a BCP-47 tag: `zh_CN`, a padded value or a language name is refused (`39a78b1`, #25983) | `translation-locale-tag-canonicalized`, `translation-locale-non-tag-refused` | rewrites `zh_CN` to `zh-CN` and trims whitespace in stored rows, and lists the same edit for your sources; any other value is reported as a TODO. Replace a language name with its tag |
 | A `runAs: 'system'` hook or a `type: 'script'` action whose sandboxed JS body writes `sys_user_position`, `sys_user_permission_set`, `sys_invitation` or `sys_member` is refused at save, not only when it runs (`07586f5`, #26430) | `hook-action-body-system-identity-assignment-write-refused` | lists each one; no conversion, because the route is your choice. Set the hook's `runAs` to `'user'`, or move an action's grant into a `runAs: 'user'` flow; use the organization endpoints for invitations and memberships |
 | `PositionGrantVia` loses `'name'`, and Setup → Positions drops its "(by name)" badge (`9494dd8`, #26398) | `position-grant-via-name-retired` | lists it; no server serves the value. Delete a branch that compares with `'name'`, and name the set in the position's `permissionSets` |
 
@@ -957,8 +962,12 @@ the exact refusal.
 ```bash
 os validate
 os build
-os migrate meta --from 17     # the protocol-18 step, with this release's seven entries
+os migrate meta --from 17     # lists the protocol-18 step; no --write on an 18 app
 ```
+
+`--from 17` lists the whole protocol-18 step, this release's entries among
+them. **On an app already on 18, do not add `--write`**: it would also change
+how some flows branch ([why](/docs/releases/v18/18-1#migrate-meta-on-18)).
 
 Fix each refusal with its line in [需手动处理](#action-required) or
 [自动迁移](#migrated-for-you). The ones an app is most likely to meet:

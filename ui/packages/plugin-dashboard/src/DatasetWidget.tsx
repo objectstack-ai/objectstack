@@ -117,6 +117,7 @@ import { DatasetQueryCoalescerContext } from './datasetQueryBatch';
 import { metricDrillFilter, readMeasureDrillScope, withoutRangeWindows } from './metricDrill';
 import { sharedMeasureDrillScope, scopeDrillFilter, nestWidgetFilterPaths } from './measureDrill';
 import { measuredFieldsOf } from './drillConditions';
+import { pivotAxisOrder, type AxisPosition } from './pivotAxisOrder';
 import { specDefaultWidgetType } from './widgetDispatch';
 import { DASHBOARD_WIDGET_MULTI_MEASURE_TYPES } from '@objectstack/spec/ui';
 import { SnakeCaseIdentifierSchema } from '@objectstack/spec/shared';
@@ -171,12 +172,16 @@ export { pivotRowId, pivotCellKey };
  * only; the `id`s are opaque keys built by `pivotBucketId` from the RAW values
  * and are deliberately untouched by it, so a locale change can never re-key a
  * cell (which would break the `cellIndex` lookup and drill-through with it).
+ *
+ * `positionFor` puts both axes in the order their fields declare their options
+ * in (`pivotAxisOrder`). Without it the headers keep the order the rows arrived in.
  */
 export function buildPivot(
   rows: Array<Record<string, unknown>>,
   rowDims: string[],
   colDim: string,
   locale?: string,
+  positionFor?: (dim: string) => AxisPosition,
 ): {
   rowHeaders: Array<{ id: string; labels: string[] }>;
   colHeaders: Array<{ id: string; label: string }>;
@@ -184,6 +189,8 @@ export function buildPivot(
 } {
   const rowHeaders: Array<{ id: string; labels: string[] }> = [];
   const colHeaders: Array<{ id: string; label: string }> = [];
+  const rowValues: unknown[][] = [];
+  const colValues: unknown[][] = [];
   const rowSeen = new Set<string>();
   const colSeen = new Set<string>();
   const cellIndex = new Map<string, number>();
@@ -198,11 +205,16 @@ export function buildPivot(
     // one-element tuple costs nothing and keeps one encoding for one kind of id.
     const rid = pivotBucketId(rowDims.map((d) => pivotDimensionValue(row[d])));
     const cid = pivotBucketId([pivotDimensionValue(row[colDim])]);
-    if (!rowSeen.has(rid)) { rowSeen.add(rid); rowHeaders.push({ id: rid, labels: rowDims.map((d) => formatDimensionValue(row[d], locale)) }); }
-    if (!colSeen.has(cid)) { colSeen.add(cid); colHeaders.push({ id: cid, label: formatDimensionValue(row[colDim], locale) }); }
+    if (!rowSeen.has(rid)) { rowSeen.add(rid); rowValues.push(rowDims.map((d) => row[d])); rowHeaders.push({ id: rid, labels: rowDims.map((d) => formatDimensionValue(row[d], locale)) }); }
+    if (!colSeen.has(cid)) { colSeen.add(cid); colValues.push([row[colDim]]); colHeaders.push({ id: cid, label: formatDimensionValue(row[colDim], locale) }); }
     cellIndex.set(pivotCellKey(rid, cid), index);
   });
-  return { rowHeaders, colHeaders, cellIndex };
+  if (!positionFor) return { rowHeaders, colHeaders, cellIndex };
+  return {
+    rowHeaders: pivotAxisOrder(rowValues, rowDims.map(positionFor)).map((i) => rowHeaders[i]),
+    colHeaders: pivotAxisOrder(colValues, [positionFor(colDim)]).map((i) => colHeaders[i]),
+    cellIndex,
+  };
 }
 
 /** Column the executor attaches a comparison window's value under. */
@@ -1378,6 +1390,23 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     };
   }, [dimensionMeta, fieldOptionLabel, isTable]);
 
+  // objectstack#42846 — a pivot's rows and columns in their fields' declared
+  // option order, as the charts above and the report matrix read. An explicit
+  // `options.sortBy` is the author's order and is kept as the dataset answered it.
+  const pivotPositionFor = useMemo(() => {
+    if (!isMatrix || sortable || !dimensionMeta) return undefined;
+    const { metaByPath, relabel } = dimensionMeta;
+    const positions = new Map<string, AxisPosition>();
+    for (const { dim, path } of relabel) {
+      const meta = metaByPath[path];
+      const rank = buildCategoryRank(
+        buildCategoryOrder(localizeFieldOptions(meta?.options, dimensionOptionTranslator(meta, fieldOptionLabel))),
+      );
+      if (rank) positions.set(dim, (value) => declaredOptionPosition(value, rank));
+    }
+    return (dim: string): AxisPosition => positions.get(dim) ?? null;
+  }, [isMatrix, sortable, dimensionMeta, fieldOptionLabel]);
+
   // objectui#12528 — a tile handed a `heading` draws it in every state, so a
   // loading, refused or failed tile still says which KPI it is. Only the
   // answered tile knows its measure label; it draws the row itself, below.
@@ -1804,7 +1833,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     // (an avg/min/max can't be recombined). With <2 dimensions a cross-tab is
     // meaningless, so it degrades to the flat grouped table.
     if (isMatrix) {
-      const pivot = buildPivot(displayRows, rowDims, colDim, displayLocale);
+      const pivot = buildPivot(displayRows, rowDims, colDim, displayLocale, pivotPositionFor);
       // Single measure → one column per across-bucket; multiple → bucket × measure.
       const cellCols = pivot.colHeaders.flatMap((col) =>
         values.map((m) => ({ col, measure: m, header: values.length === 1 ? col.label : `${col.label} · ${headerLabel(m)}` })),
