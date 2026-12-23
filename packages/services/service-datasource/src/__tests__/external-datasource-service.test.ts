@@ -1,6 +1,8 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
+// Module-top so the first load is paid during collection, not inside a clocked case.
+import '@objectstack/driver-sql';
 import type { IntrospectedSchema } from '@objectstack/spec/contracts';
 // The prefix rule's ONE authored message source — refusal pins below compute
 // their expected text from it rather than copying strings, so the assertion
