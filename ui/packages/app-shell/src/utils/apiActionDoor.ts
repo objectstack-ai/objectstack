@@ -346,6 +346,21 @@ export async function saveAttachmentAnswer(res: AttachmentReadable): Promise<Sav
   return { filename, size: blob.size };
 }
 
+/**
+ * Whether the action may have renamed an organization through a route of the
+ * deployment's own (objectstack#43980): it ran on an organization record, it
+ * declares `refreshAfter: true`, which says that it changed that record, and
+ * its target is outside `/api/v1/auth/`. An auth endpoint is judged by its path
+ * alone, so an invitation sent from the same record costs no extra read.
+ */
+function rewritesOrganizationRecord(input: ApiActionDoorInput, target: string, method: string): boolean {
+  return input.objectName === 'sys_organization'
+    && input.recordId != null
+    && input.action.refreshAfter === true
+    && method.toUpperCase() !== 'GET'
+    && !target.startsWith('/api/v1/auth/');
+}
+
 /** Send a declared same-origin api click through the action door. */
 export async function sendApiActionThroughDoor(input: ApiActionDoorInput): Promise<ApiActionDoorExchange> {
   let answered: { res: { ok: boolean; status: number }; json: unknown; download?: SavedAttachment } | undefined;
@@ -388,7 +403,9 @@ export async function sendApiActionThroughDoor(input: ApiActionDoorInput): Promi
     const target = String(input.action.target ?? '');
     const method = input.action.method ?? 'POST';
     if (movesActiveOrganization(target, method)) notifyActiveOrganizationMayHaveMoved();
-    else if (changesOrganizationDetails(target, method)) notifyOrganizationDetailsMayHaveChanged();
+    else if (changesOrganizationDetails(target, method) || rewritesOrganizationRecord(input, target, method)) {
+      notifyOrganizationDetailsMayHaveChanged();
+    }
   }
   return answered ? { answered: true, ...answered } : { answered: false, result };
 }

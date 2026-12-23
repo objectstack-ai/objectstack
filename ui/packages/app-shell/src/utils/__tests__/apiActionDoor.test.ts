@@ -109,7 +109,7 @@ describe('sendApiActionThroughDoor — a declared organization move raises the o
     notifyDetails = vi.mocked(auth.notifyOrganizationDetailsMayHaveChanged);
   });
 
-  async function hintsFor(action: Record<string, unknown>, fetch: unknown = okFetch): Promise<number> {
+  async function hintsFor(action: Record<string, unknown>, fetch: unknown = okFetch, subject: { objectName?: string; recordId?: unknown } = {}): Promise<number> {
     notify.mockClear();
     notifyDetails.mockClear();
     await sendApiActionThroughDoor({
@@ -119,6 +119,7 @@ describe('sendApiActionThroughDoor — a declared organization move raises the o
       objectName: 'sys_organization',
       recordId: 'org_a',
       params: {},
+      ...subject,
     });
     return notify.mock.calls.length;
   }
@@ -147,6 +148,25 @@ describe('sendApiActionThroughDoor — a declared organization move raises the o
     expect(notifyDetails).not.toHaveBeenCalled();
     await hintsFor({ name: 'ban_user', type: 'api', target: '/api/v1/auth/admin/ban-user' });
     expect(notifyDetails).not.toHaveBeenCalled();
+  });
+
+  it('an action that refreshes the organization record it ran on raises it whatever route it calls (objectstack#43980)', async () => {
+    const own = { name: 'rename', type: 'api', target: '/api/v1/cloud/organizations/org_a/rename', refreshAfter: true };
+    const details = async (...args: Parameters<typeof hintsFor>) => {
+      expect(await hintsFor(...args)).toBe(0);
+      return notifyDetails.mock.calls.length;
+    };
+    expect(await details(own)).toBe(1);
+
+    // Each part of the rule on its own.
+    expect(await details({ ...own, refreshAfter: false })).toBe(0);
+    expect(await details({ ...own, refreshAfter: undefined })).toBe(0);
+    expect(await details({ ...own, method: 'GET' })).toBe(0);
+    expect(await details(own, refusedFetch)).toBe(0);
+    expect(await details(own, okFetch, { objectName: 'crm_lead' })).toBe(0);
+    expect(await details(own, okFetch, { recordId: undefined })).toBe(0);
+    // An auth endpoint is judged by its path: an invitation renames nothing.
+    expect(await details({ ...own, target: '/api/v1/auth/organization/invite-member' })).toBe(0);
   });
 
   it('a refused door call raises nothing, and a declared GET never does', async () => {
