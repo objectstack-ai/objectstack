@@ -72,8 +72,8 @@ async function boot(schemaMode?: 'external') {
           ...(external ? { external } : {}),
         },
       }),
-    titles: async () => ((await engine.find(NAME, {}, CTX as any)) as any[]).map((row) => row.title),
-    insert: (title: string) => engine.insert(NAME, { title }, CTX as any),
+    titles: async () => ((await engine.find(NAME, {}, CTX)) as any[]).map((row) => row.title),
+    insert: (title: string) => engine.insert(NAME, { title }, CTX),
     table: (name: string) => knex(name).select('id', 'title'),
   };
 }
