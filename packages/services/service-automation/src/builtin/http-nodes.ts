@@ -266,6 +266,7 @@ export function registerHttpNodes(engine: AutomationEngine, ctx: PluginContext, 
                 try {
                     held = await engine.resolveFlowCredential(flowName, node.id, HTTP_SIGNING_SECRET_KEY);
                 } catch (err) {
+                    ctx.logger.warn(`[http] node '${node.id}': the request was not sent. ${(err as Error)?.message ?? String(err)}`);
                     return refuseNode(
                         `http '${node.id}': its signing secret is held by the flow credential store and could not be ` +
                             `read (${(err as Error)?.message ?? String(err)}), so the request cannot carry ` +

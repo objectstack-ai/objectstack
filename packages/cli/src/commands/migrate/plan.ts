@@ -43,6 +43,12 @@ import {
   type NullableTenantColumnsReport,
 } from '../../utils/nullable-tenant-columns.js';
 import {
+  collectUndeclaredUniqueIndexes,
+  renderUndeclaredUniqueIndexes,
+  undeclaredUniqueIndexCount,
+  type UndeclaredUniqueIndexesReport,
+} from '../../utils/undeclared-unique-indexes.js';
+import {
   collectSchemaSyncIndexes,
   describeUnsettledIndexes,
   renderSchemaSyncIndexes,
@@ -140,6 +146,13 @@ import {
  * leaves it as it is. The last three are work of their own, so a plan with
  * nothing else to apply still lists one that is missing or refused; the two
  * guards it then does not (`utils/schema-sync-indexes.ts` says why).
+ *
+ * [#43090] Nor about a UNIQUE index no metadata declares, left by a declaration
+ * that is gone or made by an operator: it refuses rows either way. Each is listed
+ * in its own section with the statement a person may run, and under `--json` as
+ * `undeclaredUniqueIndexes`. It is not drift (`utils/undeclared-unique-indexes.ts`
+ * says why): the change count and the exit code do not move, but a plan with
+ * nothing else to say does not call the schema "in sync" while one is listed.
  */
 export default class MigratePlan extends Command {
   static override description =
@@ -308,6 +321,17 @@ export default class MigratePlan extends Command {
         normalize: normalizeRows,
       });
 
+      // [#43090] The UNIQUE indexes nothing declares. Beside the drift and never
+      // in it, and computed before the "in sync" return below for the same
+      // reason: a leftover one is what a drift-free plan is otherwise blind to.
+      const { readUndeclaredUniqueIndexes } = await import('@objectstack/driver-sql');
+      const undeclaredUniqueIndexes: UndeclaredUniqueIndexesReport = await collectUndeclaredUniqueIndexes({
+        drivers: stack.drivers,
+        databaseOf: (driver) => stack.databaseOf(driver),
+        composition: stack.composition,
+        read: (driver) => readUndeclaredUniqueIndexes(driver as unknown as Parameters<typeof readUndeclaredUniqueIndexes>[0]),
+      });
+
       // [ADR-0120 D5e, advisory form] Installation-wide uniques on app objects
       // are a decision point under the `isolated` posture — organizations there
       // are separate CUSTOMERS. The HARD gate runs at app install; this covers
@@ -373,6 +397,9 @@ export default class MigratePlan extends Command {
           // never in `changes`. Present whenever a SQL driver was found, so
           // `columns: []` (read, none nullable) is not `unreadable`.
           nullableTenantColumns,
+          // [#43090] Not drift either: never counted in `total` and never in
+          // `changes`. `indexes: []` (read, none) is not `unreadable`.
+          undeclaredUniqueIndexes,
           ...(uniqueScopeAdvisory.length > 0
             ? {
                 uniqueScopeAdvisory: {
@@ -478,6 +505,14 @@ export default class MigratePlan extends Command {
         console.log('');
       }
 
+      // [#43090] Its own block too: what refuses rows here that no metadata asks for.
+      const undeclaredLines = renderUndeclaredUniqueIndexes(undeclaredUniqueIndexes);
+      if (undeclaredLines.length > 0) {
+        printInfo(undeclaredLines[0]!);
+        for (const line of undeclaredLines.slice(1)) console.log(chalk.dim(`      ${line}`));
+        console.log('');
+      }
+
       if (drift.length === 0 && pending.length === 0 && !schemaSyncIndexesAreWork(schemaSyncIndexes)) {
         for (const line of renderSchemaSyncIndexes(schemaSyncIndexes)) console.log(line);
         // [#13028] "In sync" is a claim about the objects this plan EXAMINED.
@@ -502,8 +537,14 @@ export default class MigratePlan extends Command {
         } else {
           // [#42938] A refused or unread index is listed above: not "in sync".
           const unsettled = describeUnsettledIndexes(schemaSyncIndexes);
+          const undeclared = undeclaredUniqueIndexCount(undeclaredUniqueIndexes);
           if (unsettled) printWarning(unsettled);
-          else printSuccess('Physical schema is in sync with metadata — nothing to migrate.');
+          // [#43090] Every declaration is met, but the database also holds a rule none of them makes.
+          else if (undeclared > 0) {
+            printWarning(
+              `Nothing to migrate, but ${undeclared} UNIQUE index(es) no metadata declares still refuse rows (see above).`,
+            );
+          } else printSuccess('Physical schema is in sync with metadata — nothing to migrate.');
         }
         console.log('');
         return;

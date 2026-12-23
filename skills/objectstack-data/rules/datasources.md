@@ -12,26 +12,29 @@ aborts on it.
 ## `schemaMode` — who owns the schema
 
 | Mode | Meaning |
-|:--|:--|
+|:-|:-|
 | `managed` (default) | ObjectStack owns the schema; DDL + migrations allowed. |
-| `external` | A mature external DB ObjectStack does **not** own; DDL forbidden; boot mismatch **fails**. |
+| `external` | An external DB ObjectStack does **not** own; DDL forbidden; boot mismatch **fails**. |
 | `validate-only` | Like `external`, but a mismatch **warns**. |
 
 ## Federated (external) objects
 
 Each binds to its remote table via `external`:
 
-```typescript
+<!-- os:check -->
+```ts
+import { ObjectSchema } from '@objectstack/spec/data';
+
 ObjectSchema.create({
   name: 'ext_customer',
   datasource: 'warehouse',
   sharingModel: 'public_read',
   external: {
-    remoteName: 'customers',        // remote TABLE
-    // remoteSchema: 'public',      // schema/namespace (pg/mysql)
+    remoteName: 'customers', // remote TABLE
+    // remoteSchema: 'public', // pg/mysql schema
     // columnMap: { cust_region: 'region' }, // remoteColumn → localField
   },
-  fields: { id: { type: 'text' }, name: { type: 'text' }, region: { type: 'text' } },
+  fields: { id: { type: 'text' }, region: { type: 'text' } },
 });
 ```
 
@@ -47,9 +50,9 @@ ObjectSchema.create({
 
 A declared datasource connects at boot when it is **meaningfully addressed**:
 
-1. it is **external** (`schemaMode !== 'managed'`), **or**
-2. an object **explicitly** binds via `object.datasource === <name>`, **or**
-3. it sets **`autoConnect: true`**, **or**
+1. it is **external** (`schemaMode !== 'managed'`), or
+2. an object **explicitly** binds via `object.datasource === <name>`, or
+3. it sets **`autoConnect: true`**, or
 4. a **`datasourceMapping` rule routes at least one object to it**.
 
 ⚠️ A `datasourceMapping` rule is **routing, not a hint**: a target that cannot

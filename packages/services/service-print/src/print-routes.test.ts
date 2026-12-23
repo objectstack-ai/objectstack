@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiErrorSchema, envelopeViolations } from '@objectstack/spec/api';
 import { BUILTIN_OPERATION_MESSAGES } from '@objectstack/spec/system';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import type { ChromiumDriver } from './chromium-driver.js';
+import { createChromiumDriver, type ChromiumDriver, type ChromiumLauncher } from './chromium-driver.js';
 import type { PrintPlacementResolution } from './config.js';
 import { currentCredentialUseClient, hashApiKey } from '@objectstack/core';
 import { PRINT_RECORDS_ROUTE, pdfContentDisposition, registerPrintRoutes } from './print-routes.js';
@@ -59,6 +59,8 @@ interface DoorSetup {
   page?: Record<string, unknown>;
   /** Hand the door this service instead of a real `PrintService`. */
   service?: IPrintService;
+  /** Compose the real `PrintService` over this driver instead of the recording stand-in. */
+  driver?: ChromiumDriver;
   /** Replace the tenancy-posture read the resolver awaits (a rejection fails the caller's resolution). */
   resolveTenancyPosture?: () => Promise<undefined>;
 }
@@ -113,7 +115,7 @@ function door(setup: DoorSetup = {}) {
     placement: setup.placement ?? CONFIGURED,
     driver:
       (setup.placement ?? CONFIGURED).state === 'configured'
-        ? ({ placement: 'local', probe: async () => ({ version: 'stand-in' }), renderPdf } as unknown as ChromiumDriver)
+        ? (setup.driver ?? ({ placement: 'local', probe: async () => ({ version: 'stand-in' }), renderPdf } as unknown as ChromiumDriver))
         : null,
     getEngine: () =>
       ({
@@ -406,6 +408,123 @@ describe('the print door — the refusals card ③ pins, relayed through the doo
     expect(envelope(answer)).toEqual(['INTERNAL_ERROR', 500]);
     expect(answer.body.error.message).not.toContain('/srv/secret');
     expect(logged.errors()).toContain('/srv/secret');
+  });
+});
+
+describe('the print door — a print browser lost after it answered, and found again', () => {
+  /**
+   * The real driver over a staged playwright launcher whose browser can be
+   * taken away and given back: the remote endpoint refuses the connection,
+   * the local executable no longer launches.
+   */
+  function stagedBrowser() {
+    const engine = { up: true };
+    const page = {
+      goto: async () => undefined,
+      waitForFunction: async () => undefined,
+      evaluate: async () => true,
+      pdf: async () => PDF,
+    };
+    const browser = {
+      version: () => '141.0.0.0',
+      newContext: async () => ({ addCookies: async () => undefined, newPage: async () => page, close: async () => undefined }),
+      close: async () => undefined,
+    };
+    const down = (what: string) => new Error(`${what}: connect ECONNREFUSED 10.0.0.7:9222`);
+    const launcher = {
+      launchServer: async () => {
+        if (!engine.up) throw new Error('browserType.launchServer: Failed to launch: spawn /staged/chromium ENOENT');
+        return { wsEndpoint: () => 'ws://127.0.0.1:40001/x', close: async () => undefined, kill: async () => undefined };
+      },
+      connect: async () => browser,
+      connectOverCDP: async () => {
+        if (!engine.up) throw down('browserType.connectOverCDP');
+        return browser;
+      },
+    } as unknown as ChromiumLauncher;
+    return { engine, launcher: async () => launcher };
+  }
+
+  const ENDPOINT_SECRET = 'endpoint-secret-4410';
+  const TOKEN = 'bearer-token-0c3e-do-not-echo';
+  const PLACEMENTS: Array<[string, PrintPlacementResolution]> = [
+    ['local', CONFIGURED],
+    [
+      'remote',
+      {
+        state: 'configured',
+        resolved: {
+          placement: 'remote',
+          target: `wss://browser.example.com/devtools?key=${ENDPOINT_SECRET}`,
+          consoleUrl: 'http://127.0.0.1:3000/_console',
+          token: TOKEN,
+        },
+      },
+    ],
+  ];
+
+  for (const [label, placement] of PLACEMENTS) {
+    it(`${label}: ready → browser gone → 503 print_engine_unavailable and status unavailable → browser back → 200 and ready`, async () => {
+      const staged = stagedBrowser();
+      if (placement.state !== 'configured') throw new Error('unreachable');
+      const driver = createChromiumDriver(placement.resolved, staged.launcher, { closeGraceMs: 50 });
+      const d = door({ placement, driver });
+      expect((await d.ready()).state).toBe('ready');
+      const body = { ...INVOICE, recordId: 'inv_alice' };
+
+      staged.engine.up = false;
+      const logged = quietFaultLog();
+      const lost = await d.call({ bearer: 'alice', body });
+      logged.restore();
+      expect(envelope(lost)).toEqual(['SERVICE_UNAVAILABLE', 503]);
+      // The console's browser-print fallback reads this answer: the engine-unavailable sentence.
+      expect(lost.body.error.message).toBe(BUILTIN_OPERATION_MESSAGES.en.print_engine_unavailable);
+      expect(d.revoke).toHaveBeenCalledTimes(1);
+      const status = d.real.status();
+      expect(status.state).toBe('unavailable');
+      for (const text of [status.reason ?? '', JSON.stringify(lost.body), logged.errors()]) {
+        expect(text).not.toContain(ENDPOINT_SECRET);
+        expect(text).not.toContain(TOKEN);
+      }
+
+      staged.engine.up = true;
+      const back = await d.call({ bearer: 'alice', body });
+      expect(back.status).toBe(200);
+      expect(back.bytes).toEqual(PDF);
+      expect(d.real.status().state).toBe('ready');
+    });
+  }
+
+  it('a failure after the browser opened still answers 500 print_failed, and the engine stays ready', async () => {
+    const staged = stagedBrowser();
+    const failing = async () => {
+      const l = await staged.launcher();
+      return {
+        ...l,
+        connect: async () => ({
+          version: () => '141.0.0.0',
+          newContext: async () => ({
+            addCookies: async () => undefined,
+            newPage: async () => ({
+              goto: async () => {
+                throw new Error('net::ERR_ABORTED loading the console');
+              },
+            }),
+            close: async () => undefined,
+          }),
+          close: async () => undefined,
+        }),
+      } as unknown as ChromiumLauncher;
+    };
+    if (CONFIGURED.state !== 'configured') throw new Error('unreachable');
+    const d = door({ driver: createChromiumDriver(CONFIGURED.resolved, failing, { closeGraceMs: 50 }) });
+    await d.ready();
+    const logged = quietFaultLog();
+    const answer = await d.call({ bearer: 'alice', body: { ...INVOICE, recordId: 'inv_alice' } });
+    logged.restore();
+    expect(envelope(answer)).toEqual(['INTERNAL_ERROR', 500]);
+    expect(answer.body.error.message).toBe(BUILTIN_OPERATION_MESSAGES.en.print_failed);
+    expect(d.real.status().state).toBe('ready');
   });
 });
 

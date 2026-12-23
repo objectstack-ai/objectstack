@@ -42,9 +42,10 @@
  * approvals door in the READER's language (`admin-rescue-note.ts`). The note
  * is `approvalAdminRescueNote` around `{{reason}}`, and the reason is one
  * clause per approver entry that resolved to no one (`{{type}}` is the
- * approver type's machine token, `{{value}}` its configured value), joined by
- * `approvalAdminRescueReasonSeparator`. The `en` note, rendered, is the
- * `comment` the row stores. `approvalAdminRescueSubmitterExcluded` is the
+ * approver type's word, `approvalApproverType*`, where the catalog holds one,
+ * else its machine token; `{{value}}` its configured value), joined by
+ * `approvalAdminRescueReasonSeparator`. The `en` sentences, with the type's
+ * token, are the `comment` the row stores. `approvalAdminRescueSubmitterExcluded` is the
  * clause for a slate that named only the submitter of a node that sets
  * `excludeSubmitter`.
  *
@@ -64,8 +65,8 @@
  * by `approvalNoApproverSlotSeparator`. A slot's `{{type}}` is its approver
  * type's word (`approvalApproverType*`) where the catalog holds one, else the
  * type's machine token, and its `{{value}}` is a position's label where one is
- * known, else the configured value. The `en` words ARE the machine tokens, so
- * the English the row stores reads as it always did. The decision door's
+ * known, else the configured value. The English the row stores names the type
+ * by its machine token; an `en` reader reads the word. The decision door's
  * refusal of the submitter ends with the same `en` sentence, and the
  * submitter's notice carries it under `approvalNoApproverTitle`: for a slate
  * of one slot as `approvalNoApproverHoldingSlot`, the same sentence with the
@@ -236,7 +237,7 @@ const enSentences = {
   approvalApproverTypePosition: 'position',
   approvalApproverTypeTeam: 'team',
   approvalApproverTypeDepartment: 'department',
-  approvalApproverTypeOrgMembershipLevel: 'org_membership_level',
+  approvalApproverTypeOrgMembershipLevel: 'organization membership level',
   approvalNoApproverSlot: "{{type}} '{{value}}'",
   approvalNoApproverSlotSeparator: ', ',
   approvalNoApproverHoldingSlot: "No one else can approve this request yet. An organization administrator must add a member who holds {{type}} '{{value}}'; that member can then decide it.",
@@ -1258,7 +1259,7 @@ export const ruMessages: ApprovalMessages = {
   approvalCommentTitle: 'Новый комментарий к согласованию',
   approvalAdminRescueNote: 'Передано администраторам этой организации, так как список согласующих никого не указал: {{reason}}.',
   approvalAdminRescuePositionUnheld: 'должность «{{value}}» никто не занимает',
-  approvalAdminRescueSlotUnresolved: '{{type}} «{{value}}» не указал ни на кого',
+  approvalAdminRescueSlotUnresolved: 'через {{type}} «{{value}}» никого найти не удалось',
   approvalAdminRescueNoApprover: 'ни один согласующий узла не указал на человека',
   approvalAdminRescueFallbackUnresolved: 'резервные согласующие этого этапа тоже ни на кого не указали',
   approvalAdminRescueFallbackUndeclared: 'этап передаёт такой запрос резервным согласующим, но они не указаны',

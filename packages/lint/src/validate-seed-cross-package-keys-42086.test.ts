@@ -127,6 +127,24 @@ describe('[#42086] seed-record-key-repeated across two packages of one compositi
     expect(JSON.stringify(finding)).not.toContain('sk-same');
   });
 
+  /** What the hint says after the remedy, whichever columns clash. */
+  const ORDER = ' Which value the load keeps follows the load order: a package loads after the packages it depends on, '
+    + 'and reordering packages[] changes it only where neither depends on the other.';
+  const SAME_VALUE = "one of the two packages stops setting the column on this record, gives it the same value, or makes its dataset 'ignore'.";
+  it.each([
+    ['plain columns alone: the same value is offered', { n: 10, m: 1 }, { n: 20, m: 2 }, `Keep one value: ${SAME_VALUE}`],
+    ['masked columns alone: it is not', { api_key: 'sk-first', pass: 'pw-1' }, { api_key: 'sk-second', pass: 'pw-2' },
+      "Keep one value: one of the two packages stops setting the column on this record, or makes its dataset 'ignore'."],
+    ['a masked and a plain column: it is offered for the plain one, by name', { api_key: 'sk-first', n: 10 }, { api_key: 'sk-second', n: 20 },
+      'Keep one value per column: one of the two packages stops setting the column on this record, or makes its dataset '
+      + "'ignore'. Giving both the same value settles 'n' only: a masked column is refused whatever its values."],
+  ])('[#39769] the hint offers only what settles the clash: %s', (_label, first, second, remedy) => {
+    const composed = two([seed('upsert', [{ name: 'e', ...first }])], [seed('upsert', [{ name: 'e', ...second }])]);
+    const [finding, ...rest] = findingsOf(unionOf(composed));
+    expect(rest).toEqual([]);
+    expect(finding.hint).toBe(remedy + ORDER);
+  });
+
   it('L2 S3: a dependent listed ahead of its base in packages[] is still judged after it (dependency order)', () => {
     const composed = two([seed('upsert', [{ name: 'e', n: 10 }])], [seed('upsert', [{ name: 'e', n: 20 }])]);
     // The add-on (packages[1]) is listed first; the order the union fold hands the rule is the resolver's.

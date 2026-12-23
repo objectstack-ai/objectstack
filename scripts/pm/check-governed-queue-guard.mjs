@@ -206,11 +206,59 @@
  * on the LAST page), and a newest queue event that is a REMOVAL — the entry this
  * build judges not yet on the timeline, so the add before it is an entry that
  * already left — all leave the approval leg to decide alone, on its own exit
- * code. ⚖️ The accepted cost, stated where it is paid: as with an approval on
- * any commit, a push made after the click and before the entry lands is not
- * re-reviewed here; and the click counts for THAT entry only — a seat's
- * re-enqueue after an ejection is a new entry by a seat account, which needs
- * the approval or another such click.
+ * code, unless the STANDING enqueue below holds. ⚖️ The accepted cost, stated
+ * where it is paid: as with an approval on any commit, a push made after the
+ * click and before the entry lands is not re-reviewed here. Until 2026-12-22 the
+ * click counted for THAT entry only, so a seat's re-enqueue after an ejection
+ * needed the approval or another such click; that half is superseded below.
+ *
+ * ## The STANDING enqueue — an earlier authorized enqueue is the approval (2026-12-22)
+ *
+ * The 2026-10-26 reading made an ejection outside the diff cost a second click:
+ * the queue ejected the pull request, the seat's re-entry was a new entry by an
+ * unauthorized account, and the guard refused it (measured on #42620: enqueued
+ * by `os-zhuang` at 2026-12-21T21:56:46Z, ejected by a 503 in an unrelated gate,
+ * the seat's re-entry at 2026-12-22T00:10:22Z refused, the second click at
+ * 00:12:31Z). The question, from `os-steve` in his seat's fleet project
+ * (card #42835), verbatim and untranslated: 「os-zhuang 曾经点过的入队，可以认为是
+ * 批准吗」, then 「立卡」. The maintainer's ruling (ruling record 7950930396,
+ * 2026-12-22), on the decision card that asked 「os-zhuang 点过一次入队,之后重新入队
+ * 还算已批准吗?」, verbatim and untranslated:
+ *
+ *   > 算,任何提交都算
+ *
+ * So the `merge_group` leg ALSO passes a governed pull request when its timeline
+ * holds an `added_to_merge_queue` event whose actor is in `GOVERNED_APPROVERS`,
+ * earlier than this entry: a STANDING approval for that pull request, ON ANY
+ * HEAD — the 2026-09-04 any-commit reading, applied to the click. Every event
+ * the timeline carries precedes this build, so "earlier than this entry" is any
+ * authorized add on the timeline that is not this entry's own (that one is the
+ * 2026-10-26 reading, unchanged and read first). What still voids it, as for an
+ * APPROVED review: a LATER review by that same account — later by its
+ * `submitted_at` against the click's `created_at`, the list's order only the
+ * fallback (`voidFollowsClick`) — whose state is `changes_requested`, or
+ * `dismissed`, because the timeline answers a dismissed CHANGES_REQUESTED as
+ * `dismissed` and its earlier state is not on the event, so
+ * a dismissal cannot revive what the request voided (a dismissed approval by the
+ * account voids it too: the cost of failing closed on a reading that cannot tell
+ * the two apart); a later authorized add starts a new standing click. A
+ * voiding-state review whose author cannot be read voids every authorized add
+ * it is later than, for the same reason. An unreadable or truncated timeline is
+ * UNDETERMINED, exactly as above: ⛔ never a pass. ⛔ No new gate: this widens
+ * the enqueue leg's pass and nothing else — the entry still carries the
+ * `authorized` state the size lift and the narrowed leg's human half already
+ * read, with `basis: 'standing'` and the account that made this entry beside
+ * it, so the log says which click it rode on. The reading is
+ * `standingEnqueueFromTimeline`, composed with the entry reading by
+ * `enqueueVerdictFromTimeline`, which the post-merge audit reads too (its cut
+ * keeps `reviewed` events by `submitted_at`, so the void is seen there);
+ * `enqueuerFromTimeline` keeps its meaning (who made THIS entry), which
+ * `check-handover.mjs` reads.
+ * ⚖️ The accepted cost is the one the 2026-09-04 ruling already accepted: a
+ * push after the click is not re-reviewed by this guard, and the seat lands it
+ * from there — 「席位落地 … 踢出/变基同法」. The normative half is unchanged: ⛔
+ * no agent seat enqueues under an authorized account, so the earlier click on
+ * the timeline can only be the maintainer's.
  *
  * ⚖️ THE COST: one timeline read per governed pull request the approval did
  * not satisfy — never for one it did (MONOTONE, read SECOND, and a Tier S
@@ -663,7 +711,8 @@
  *   0  CLEAR    — nothing governed in the diff (no API call was made), or every
  *                 governed PR carries an authorized APPROVED review (on ANY
  *                 commit — 2026-09-04) or was enqueued by an authorized
- *                 account (2026-10-26), or this is the `pull_request`
+ *                 account (2026-10-26; this entry, or an earlier one that
+ *                 stands — 2026-12-22), or this is the `pull_request`
  *                 early-warning run.
  *   3  REFUSED  — governed, and at least one governed PR carries no authorized
  *                 APPROVED review (none at all, unauthorized account, dismissed
@@ -864,6 +913,11 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // Raised 28 → 30 with the timeline reader's `Link` header: a short page that names a next page is followed, and
   // a next page named on every answer throws at the page limit.
   '⭐ the 2026-10-26 ENQUEUE leg: an authorized enqueuer is the human review': 30,
+  // The standing enqueue (maintainer ruling 2026-12-22, ruling record 7950930396): the card's three cases, the
+  // voids, what never counts, any head, the entry reading untouched, the size lift, the recorded words.
+  // Raised 20 → 26 with the L2 review's two should-fix findings: the void read by time (four cases) and the
+  // standing wording pinned on the size and governed legs (two).
+  '⭐ the 2026-12-22 STANDING enqueue: an earlier authorized enqueue is the approval, on any head': 26,
   '⭐ the cheap early-warning leg: commits and trees, toolchain on demand': 20,
   '⭐ the workflows split at the queue (ruling record 6722205630)': 30,
   // Raised 54 → 72 with the arm's record stage: the record's `Security-touching:` line (control, absent line, `yes`,
@@ -906,7 +960,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
 // Raised 31 → 32 with its ADR leg battery (#33539): one battery, one row.
 // Raised 32 → 34 with the two #35321 batteries (the declaration split at the queue, the narrowed leg): two rows.
 // Raised 34 → 35 with the base-instruments battery (maintainer ruling 2026-11-21): one battery, one row.
-const SELF_TEST_BATTERY_FLOOR = 35;
+// Raised 35 → 36 with the STANDING enqueue battery (maintainer ruling 2026-12-22): one battery, one row.
+const SELF_TEST_BATTERY_FLOOR = 36;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -1731,6 +1786,102 @@ export function undeterminedEnqueue(reason) {
   return { state: 'undetermined', login: null, at: null, reason: String(reason ?? 'unknown error') };
 }
 
+// ── the STANDING enqueue (maintainer ruling 2026-12-22, 「算,任何提交都算」 — see the header) ──
+
+/**
+ * The timeline event a submitted review leaves (`user`, lowercase `state`, `submitted_at`; no `created_at`). Measured
+ * 2026-12-22. Its PLACEMENT, measured 2026-12-22 over the REST timelines of 106 objectstack pull requests that carry a
+ * review: 109 `reviewed` events, and none sits before a `created_at`-dated event older than its own `submitted_at`, so
+ * none of them was placed by an earlier draft time. ⚠️ No review in that set was drafted well before it was submitted
+ * (the REST API shows a draft time only through inline comments, and these reviews carry none), so where a review
+ * drafted before an enqueue and submitted after it is placed is NOT MEASURED: `voidFollowsClick` reads time first
+ * for that reason, and never the placement alone.
+ */
+export const REVIEWED_EVENT = 'reviewed';
+/** The review states that void a standing enqueue: a request for changes, and a dismissal, which hides the state it replaced. */
+export const STANDING_VOIDING_REVIEW_STATES = Object.freeze(['changes_requested', 'dismissed']);
+
+/**
+ * Is this voiding review LATER than this click? Pure. ⭐ Time first: a review's
+ * `submitted_at` against the click's `created_at` when both parse — the same
+ * instant counts as later (fail closed: it cannot show the review came first).
+ * Position is the fallback, read only when the two cannot both be dated: a
+ * review placed after the click is later. ⛔ A review placed BEFORE the click
+ * whose own time does not parse is the placement this compare exists for (one
+ * drafted before the click and submitted after it, were the list ordered by
+ * when the review was started), so it is read as later: voided, never a pass.
+ * The one reading position alone still trusts is an undated click with a dated
+ * review before it.
+ */
+export function voidFollowsClick(review, click) {
+  const reviewed = Date.parse(review?.at ?? '');
+  const clicked = Date.parse(click?.at ?? '');
+  if (Number.isFinite(reviewed) && Number.isFinite(clicked)) return reviewed >= clicked;
+  if (review.index > click.index) return true;
+  return !Number.isFinite(reviewed);
+}
+
+/**
+ * Does an EARLIER authorized enqueue stand on this timeline? Pure. Per account
+ * in `GOVERNED_APPROVERS` its newest `added_to_merge_queue` (by position) is
+ * the click read, and a review by that account in a
+ * `STANDING_VOIDING_REVIEW_STATES` state that is LATER than it
+ * (`voidFollowsClick`: by time, position the fallback) voids it — so a review
+ * the list places before the click but submitted after it still voids it. A
+ * voiding-state review whose author cannot be read voids every click it is later
+ * than. Answers `{ state: 'stands', login, at }` for the newest click that
+ * stands, else `{ state: 'none', reason }` — never a pass on a list it cannot
+ * read. Head shas are not read: the ruling counts the click on any head.
+ */
+export function standingEnqueueFromTimeline(events) {
+  if (!Array.isArray(events)) return { state: 'none', login: null, at: null, reason: 'the timeline was not a list of events' };
+  const clicks = new Map();
+  const voids = [];
+  events.forEach((event, index) => {
+    const kind = String(event?.event ?? '');
+    if (kind === ENQUEUE_EVENT) {
+      const login = typeof event?.actor?.login === 'string' ? event.actor.login : '';
+      if (GOVERNED_APPROVERS.includes(login)) clicks.set(login, { login, at: typeof event.created_at === 'string' ? event.created_at : null, index });
+    } else if (kind === REVIEWED_EVENT) {
+      const state = String(event?.state ?? '').toLowerCase();
+      if (!STANDING_VOIDING_REVIEW_STATES.includes(state)) return;
+      const login = typeof event?.user?.login === 'string' && event.user.login !== '' ? event.user.login : null;
+      voids.push({ state, at: typeof event.submitted_at === 'string' ? event.submitted_at : null, login, index });
+    }
+  });
+  const voidOf = (click) => voids.findLast((v) => (v.login === null || v.login === click.login) && voidFollowsClick(v, click)) ?? null;
+  const judged = [...clicks.values()].map((click) => ({ ...click, by: voidOf(click) })).sort((a, b) => b.index - a.index);
+  const standing = judged.find((c) => c.by === null);
+  if (standing) return { state: 'stands', login: standing.login, at: standing.at };
+  if (judged.length === 0) return { state: 'none', login: null, at: null, reason: 'no earlier enqueue by an account in GOVERNED_APPROVERS is on the timeline' };
+  const { login, by } = judged[0];
+  return {
+    state: 'none',
+    login: null,
+    at: null,
+    reason: `the earlier enqueue by ${login} is voided by a later review in state \`${by.state}\`${by.login === null ? ' whose author could not be read' : ''} (${by.at ?? 'undated'})`,
+  };
+}
+
+/**
+ * The enqueue leg's whole verdict off one timeline: THIS entry's enqueuer first
+ * (2026-10-26, unchanged), then — only when that did not authorize it — the
+ * standing enqueue (2026-12-22). Pure. A standing click answers `authorized`
+ * with `basis: 'standing'` and `entry`, the reading of who made this entry, so
+ * every reader of `state` (the governed leg, the size lift, the narrowed leg's
+ * human half) widens with it and the log names both accounts. Anything else is
+ * the entry reading as before, with the standing reading's reason beside it.
+ */
+export function enqueueVerdictFromTimeline(events) {
+  const entry = authorizedEnqueueVerdict(enqueuerFromTimeline(events));
+  if (entry.state === 'authorized') return { ...entry, basis: 'entry' };
+  const standing = standingEnqueueFromTimeline(events);
+  if (standing.state === 'stands') {
+    return { state: 'authorized', basis: 'standing', login: standing.login, at: standing.at, entry: { state: entry.state, login: entry.login, reason: entry.reason ?? null } };
+  }
+  return { ...entry, standing: { state: standing.state, reason: standing.reason } };
+}
+
 /**
  * Is this governed pull request SATISFIED?
  *
@@ -1976,6 +2127,17 @@ export function renderGuardVerdict(verdict) {
           '            re-review the push that moved the head; the post-merge audit is what reads that landing.',
         );
       }
+    } else if (entry.enqueue?.state === 'authorized' && entry.enqueue.basis === 'standing') {
+      // ⭐ The STANDING enqueue (2026-12-22): the log names the earlier click it
+      // rode on AND who made this entry, so the cost the ruling accepted is
+      // visible at the moment it is paid.
+      const made = entry.enqueue.entry?.login ? `this entry was made by ${entry.enqueue.entry.login}` : `this entry's enqueuer is UNDETERMINED (${entry.enqueue.entry?.reason ?? 'no reading'})`;
+      lines.push(
+        `        ✅ a STANDING enqueue by an authorized account: ${entry.enqueue.login} (\`${ENQUEUE_EVENT}\` at ${entry.enqueue.at ?? 'an undated event'}, an EARLIER entry) —`,
+        `           ${made}. Maintainer ruling 2026-12-22 (「算,任何提交都算」): an earlier authorized`,
+        '           enqueue is a standing approval for this pull request, on any head, until that account requests changes.',
+        '           ⛔ This gate did NOT re-review what was pushed after that click.',
+      );
     } else if (entry.enqueue?.state === 'authorized') {
       // ⭐ The ENQUEUE leg (2026-10-26): the log names the leg and the account,
       // so the post-merge audit's "does the maintainer recognise every entry"
@@ -2030,6 +2192,7 @@ export function renderGuardVerdict(verdict) {
           ? `        ⛔ enqueued by ${entry.enqueue.login}, outside GOVERNED_APPROVERS — only an enqueue from an authorized account is the maintainer's hand (2026-10-26)`
           : `        ⛔ enqueuer UNDETERMINED — ${entry.enqueue.reason}; never a pass, so the approval leg above decided alone`,
       );
+      if (entry.enqueue.standing?.reason) lines.push(`        ⛔ no STANDING enqueue either (2026-12-22) — ${entry.enqueue.standing.reason}`);
     }
     if (entry.record !== undefined && entry.record.state !== 'stands' && !entrySatisfied(entry)) {
       const served = entry.record.served ?? null;
@@ -2166,9 +2329,18 @@ export function renderGuardVerdict(verdict) {
     // APPROVED review, so the approval sentence below would be a false claim.
     const viaEnqueue = verdict.entries.filter((e) => satisfiedBy(e) === 'enqueue');
     const enqueueClear = [
-      `      The ENQUEUE leg satisfied ${viaEnqueue.length} of them: ${viaEnqueue.map((e) => `#${e.pr} (enqueued by ${e.enqueue.login})`).join(', ')} —`,
-      '      each was put in this queue by an account in GOVERNED_APPROVERS, and the maintainer\'s own "Merge when',
-      '      ready" IS the human review (maintainer ruling 2026-10-26, 「大部分我还是希望入队，但是我想省掉 Approve」).',
+      `      The ENQUEUE leg satisfied ${viaEnqueue.length} of them: ${viaEnqueue.map((e) => `#${e.pr} (${e.enqueue.basis === 'standing' ? `a standing enqueue by ${e.enqueue.login}, 2026-12-22` : `enqueued by ${e.enqueue.login}`})`).join(', ')} —`,
+      ...(viaEnqueue.some((e) => e.enqueue.basis === 'standing')
+        ? [
+            '      each was put in this queue by an account in GOVERNED_APPROVERS, or rides a STANDING enqueue such an account',
+            '      made on an EARLIER entry (maintainer ruling 2026-12-22, ruling record 7950930396, 「算,任何提交都算」: on any',
+            '      head, until that account requests changes); the maintainer\'s own "Merge when ready" IS the human review',
+            '      (maintainer ruling 2026-10-26, 「大部分我还是希望入队，但是我想省掉 Approve」).',
+          ]
+        : [
+            '      each was put in this queue by an account in GOVERNED_APPROVERS, and the maintainer\'s own "Merge when',
+            '      ready" IS the human review (maintainer ruling 2026-10-26, 「大部分我还是希望入队，但是我想省掉 Approve」).',
+          ]),
       '      ⛔ No agent seat enqueues or arms auto-merge on an unapproved governed PR, under any account; the',
       '      post-merge audit (`node scripts/pm/check-governed-merges.mjs`) lists these landings and the maintainer',
       '      recognises each enqueuer, exactly as for an approver.',
@@ -2250,8 +2422,9 @@ export function renderGuardVerdict(verdict) {
     '           reads the approver too. Or the maintainer\'s own "Merge when ready" from an account in',
     '           GOVERNED_APPROVERS: that enqueue IS the review (2026-10-26, 「大部分我还是希望入队，但是我想省掉',
     '           Approve」), and the entry it makes clears here with no APPROVED review — ⛔ no seat enqueues or',
-    '           arms auto-merge under such an account in its place, and a seat\'s re-enqueue after an ejection is',
-    '           a new entry that needs the approval or another such click. ⛔ Otherwise, unapproved, the',
+    '           arms auto-merge under such an account in its place. Such an enqueue on record STANDS for that pull',
+    '           request on any head (2026-12-22, 「算,任何提交都算」) until that account later requests changes, so',
+    '           the seat re-enqueues after an ejection or a rebase as after an approval. ⛔ Otherwise, unapproved, the',
     '           maintainer\'s own direct merge (人工直合) is the remaining landing, and it IS the',
     '           Merge button\'s bypass-rules option — offered only while ruleset `main` configures a bypass actor',
     '           (#19344); the audit log records it.',
@@ -2893,7 +3066,7 @@ export async function runGuard({ event, repo, rows, fetchReviews, fetchPull, fet
           const events = await fetchTimeline(entry.pr);
           // ⭐ Kept for the low-risk skills arm (S1): a removed `security` label is on this same timeline.
           timelines.set(entry.pr, Array.isArray(events) ? { measured: true, reason: null, events } : { measured: false, reason: 'the timeline answered no list', events: null });
-          enqueues.set(entry.pr, authorizedEnqueueVerdict(enqueuerFromTimeline(events)));
+          enqueues.set(entry.pr, enqueueVerdictFromTimeline(events));
         } catch (error) {
           const why = `the timeline could not be read (${String(error?.message ?? error).split('\n')[0]})`;
           timelines.set(entry.pr, { measured: false, reason: why, events: null });
@@ -3167,7 +3340,7 @@ export async function runSizeGuard({ event, repo, rows, namedPull = null, fetchP
           } else {
             try {
               apiCalls += 1;
-              enqueue = authorizedEnqueueVerdict(enqueuerFromTimeline(await fetchTimeline(pr)));
+              enqueue = enqueueVerdictFromTimeline(await fetchTimeline(pr));
             } catch (error) {
               enqueue = undeterminedEnqueue(`the timeline could not be read (${String(error?.message ?? error).split('\n')[0]})`);
             }
@@ -3259,6 +3432,17 @@ export function renderSizeVerdict(verdict) {
         '        (additions + deletions, generated files INCLUDED) — and nothing lifts it: ' + noLift(entry.approval) + '.',
         '        This pull request lands by an authorized APPROVED review and then the OWNING seat, by the maintainer\'s',
         '        own enqueue from an account in GOVERNED_APPROVERS, or by a HUMAN MERGE.',
+        `        read from: ${entry.verdict.size.source ?? '(source not recorded)'}`,
+      );
+    } else if (entry.state === 'lifted' && entry.verdict.size.lifted?.enqueuedBy?.basis === 'standing') {
+      // ⭐ The STANDING enqueue (2026-12-22): an earlier click, never this entry's own — the log says so, names who
+      // made this entry, and cites the ruling that counts the click on any head.
+      lines.push(
+        '',
+        `  #${entry.pr} — ✅ ${numbers(entry)} EXCEEDS the human-merge line ${entry.verdict.size.threshold}, LIFTED by a STANDING`,
+        `        enqueue from an authorized account: ${renderLiftApprovals(entry.verdict.size.lifted)} — ${entry.verdict.size.lifted.ruling},`,
+        '        verbatim 「算,任何提交都算」 — an earlier authorized enqueue is a standing approval for this pull request, on any',
+        '        head, until that account requests changes. ⛔ This gate did NOT re-review what was pushed after that click.',
         `        read from: ${entry.verdict.size.source ?? '(source not recorded)'}`,
       );
     } else if (entry.state === 'lifted' && entry.verdict.size.lifted?.enqueuedBy) {
@@ -3356,8 +3540,9 @@ export function renderSizeVerdict(verdict) {
     '               a landing on size, as it lists a lifted one;',
     '           (c) OR the maintainer\'s own "Merge when ready" from an account in GOVERNED_APPROVERS (2026-10-26):',
     '               that enqueue IS the human review, and this check passes on it with no APPROVED review. ⛔ No seat',
-    '               enqueues or arms auto-merge under such an account in its place; a seat\'s own re-enqueue after an',
-    '               ejection is a new entry and needs (a) or another such click.',
+    '               enqueues or arms auto-merge under such an account in its place; such an earlier enqueue STANDS',
+    '               (2026-12-22, 「算,任何提交都算」), so the seat\'s re-enqueue after an ejection passes on it until',
+    '               that account later requests changes.',
     '',
     '      When the governed-surface leg above ALSO refused, both limbs fired on this group: the exit code is',
     '      the governed leg\'s (precedence governed > size, pinned) and this limb stands regardless.',
@@ -3654,7 +3839,12 @@ export function narrowedReading({ pr, body = null, changesets = null, approval =
     else if (record.state === 'not-pass') reasons.push(`its contract-review record does not read a clean PASS: ${record.verdictReason ?? 'no reason recorded'}`);
     else reasons.push(`its contract-review record does not stand (${record.state})`);
   }
-  return { pr, state: reasons.length === 0 ? 'cleared' : unreadable ? 'unreadable' : 'refused', declarations, reasons, by: human, record: exempt ? null : record ?? null, release };
+  // ⭐ The enqueue the human half rode (2026-12-22): its account, and `basis` with who made THIS entry, so the log
+  // never presents a standing click as this entry's own enqueue.
+  const enqueued = human === 'enqueue'
+    ? { login: enqueue.login ?? null, at: enqueue.at ?? null, basis: enqueue.basis === 'standing' ? 'standing' : 'entry', entry: enqueue.basis === 'standing' ? { login: enqueue.entry?.login ?? null, reason: enqueue.entry?.reason ?? null } : null }
+    : null;
+  return { pr, state: reasons.length === 0 ? 'cleared' : unreadable ? 'unreadable' : 'refused', declarations, reasons, by: human, enqueue: enqueued, record: exempt ? null : record ?? null, release };
 }
 
 /**
@@ -3737,7 +3927,7 @@ export async function runNarrowedGuard({ event, repo, rows, namedPull = null, fe
       else {
         try {
           apiCalls += 1;
-          enqueue = authorizedEnqueueVerdict(enqueuerFromTimeline(await fetchTimeline(pr)));
+          enqueue = enqueueVerdictFromTimeline(await fetchTimeline(pr));
         } catch (error) {
           enqueue = undeterminedEnqueue(`the timeline could not be read (${why(error)})`);
         }
@@ -3839,7 +4029,9 @@ export function renderNarrowedVerdict(verdict) {
         ? 'an authorized APPROVED review'
         : entry.by === 'ruled'
           ? `the ruled-narrowing arm in its place (${RULED_NARROWING_RULING}: a \`${RULING_REF_KEY}:\` line and the narrowing declared in its body, \`${RULING_REF_VERIFIED_KEY}: yes\` and \`Security-touching: no\` on its record, no governed path, no card ever labelled \`security\`)`
-          : "the maintainer's own enqueue from an authorized account";
+          : entry.enqueue?.basis === 'standing'
+            ? `a STANDING enqueue from an authorized account (${entry.enqueue.login} at ${entry.enqueue.at ?? 'an undated event'}, an EARLIER entry; ${entry.enqueue.entry?.login ? `this entry was made by ${entry.enqueue.entry.login}` : `this entry's enqueuer is UNDETERMINED (${entry.enqueue.entry?.reason ?? 'no reading'})`} — maintainer ruling 2026-12-22, ruling record 7950930396, 「算,任何提交都算」: on any head, until that account requests changes)`
+            : "the maintainer's own enqueue from an authorized account";
       if (entry.release?.skip === true) lines.push('', `  #${entry.pr} — ✅ declares a narrowing only as the changelog the release bot rendered from changesets each reviewed on its own pull, so it owes the human half alone, and that is on record: ${human}. No contract-review record is owed (${entry.release.reason}).`, ...declared(entry));
       else lines.push('', `  #${entry.pr} — ✅ declares a narrowing, and both halves are on record: ${human}, and a PASS contract review for its head (${entry.record?.where ?? 'a'} comment ${entry.record?.id ?? '(no id)'}).`, ...declared(entry));
     } else {
@@ -7534,7 +7726,7 @@ export async function selfTest() {
   assert('the-NEWEST-add-is-the-one-read', enqueuerFromTimeline([added(SEAT), removed(), added(GOVERNED_APPROVERS[0], '2026-10-26T16:00:00Z')]).login === GOVERNED_APPROVERS[0]);
   assert('⛔ an-enqueue-by-the-account-removed-2026-11-17-is-UNAUTHORIZED', authorizedEnqueueVerdict(enqueuerFromTimeline([added(RETIRED_APPROVER)])).state === 'unauthorized');
   const staleAdd = authorizedEnqueueVerdict(enqueuerFromTimeline([added(GOVERNED_APPROVERS[0]), removed()]));
-  assert('⛔ a-newest-queue-event-that-is-a-REMOVAL-is-UNDETERMINED-an-earlier-authorized-add-is-never-carried-onto-a-re-entry', staleAdd.state === 'undetermined' && /not recorded there yet/.test(staleAdd.reason), JSON.stringify(staleAdd));
+  assert('⛔ the-ENTRY-reading-of-a-newest-queue-event-that-is-a-REMOVAL-is-UNDETERMINED-the-earlier-add-is-never-read-as-this-entrys-enqueuer', staleAdd.state === 'undetermined' && /not recorded there yet/.test(staleAdd.reason), JSON.stringify(staleAdd));
   assert('⛔ no-add-event-a-non-list-and-an-actorless-add-are-all-UNDETERMINED',
     ['undetermined'].includes(authorizedEnqueueVerdict(enqueuerFromTimeline([])).state) &&
       authorizedEnqueueVerdict(enqueuerFromTimeline({ message: 'Not Found' })).state === 'undetermined' &&
@@ -7571,7 +7763,11 @@ export async function selfTest() {
   assert('⛔ FIXTURE-4 an-UNREADABLE-enqueuer-with-NO-review-is-REFUSED-on-the-approval-legs-code-and-names-UNDETERMINED',
     unreadEnqueuer.exitCode === EXIT_REFUSED_UNAPPROVED && unreadEnqueuer.entries[0].enqueue.state === 'undetermined' &&
       /enqueuer UNDETERMINED — the timeline could not be read \(HTTP 502\)/.test(unreadEnqueuerText), unreadEnqueuerText);
-  assert('⛔ a-STALE-authorized-add-before-a-removal-is-REFUSED', (await enqueueRun(async () => [], timelineOf([added(GOVERNED_APPROVERS[0]), removed()]))).exitCode === EXIT_REFUSED_UNAPPROVED);
+  // ⭐ Superseded 2026-12-22 (「算,任何提交都算」): this shape REFUSED until then. The entry reading above still answers
+  // UNDETERMINED for it; the standing reading is what now clears it (the STANDING battery below pins the rest).
+  const staleAddRun = await enqueueRun(async () => [], timelineOf([added(GOVERNED_APPROVERS[0]), removed()]));
+  assert('⭐ an-earlier-authorized-add-before-a-removal-now-CLEARS-as-a-STANDING-enqueue-not-as-this-entrys-enqueuer',
+    staleAddRun.exitCode === EXIT_CLEAR && staleAddRun.entries[0].enqueue.basis === 'standing' && staleAddRun.entries[0].enqueue.entry.state === 'undetermined', renderGuardVerdict(staleAddRun));
   assert('⛔ no-timeline-reader-at-all-is-UNDETERMINED-never-a-pass', (await enqueueRun(async () => [], undefined)).exitCode === EXIT_REFUSED_UNAPPROVED);
   const reviewsDown = async () => { throw new Error('HTTP 503'); };
   assert('an-authorized-enqueue-satisfies-ALONE-even-when-the-review-list-cannot-be-read', (await enqueueRun(reviewsDown, timelineOf([added(GOVERNED_APPROVERS[0])]))).exitCode === EXIT_CLEAR);
@@ -7626,6 +7822,131 @@ export async function selfTest() {
   assert('⛔ a-TRUNCATED-timeline-THROWS-rather-than-answering-an-older-add-as-the-newest', truncated instanceof Error && /never reached/.test(truncated.message), String(truncated?.message));
   const denied = await makeTimelineReader({ apiUrl: 'https://api.example', slug: 'o/r', token: null, fetchImpl: async () => ({ ok: false, status: 403, json: async () => ({}) }) })(9).then(() => null, (error) => error);
   assert('⛔ a-non-2xx-THROWS-and-the-caller-reads-it-as-UNDETERMINED', denied instanceof Error && /HTTP 403/.test(denied.message));
+
+  // ── the STANDING enqueue (maintainer ruling 2026-12-22, 「算,任何提交都算」) ──
+  //
+  // An earlier `added_to_merge_queue` by an account in GOVERNED_APPROVERS is a
+  // standing approval for the pull request, on any head, until that account
+  // requests changes later. The card's three cases first (passes, none on
+  // record, unreadable), then what voids it, what never counts, and the legs
+  // that read the same `authorized` state.
+  battery('⭐ the 2026-12-22 STANDING enqueue: an earlier authorized enqueue is the approval, on any head');
+  {
+    const Z = GOVERNED_APPROVERS[0];
+    const reviewed = (login, state, at = '2026-12-21T23:00:00Z') => ({ event: REVIEWED_EVENT, user: login === null ? null : { login }, state, submitted_at: at });
+    const ejectedThenSeat = (...between) => [added(Z, '2026-12-21T21:56:46Z'), removed('2026-12-21T22:21:30Z'), ...between, added(SEAT, '2026-12-22T00:10:22Z')];
+    // The measured #42620 shape (2026-12-22, REST): the maintainer's click, the queue's ejection, the seat's re-entry.
+    const MEASURED_42620 = [
+      { event: 'ready_for_review', actor: { login: Z }, created_at: '2026-12-21T21:56:42Z' },
+      added(Z, '2026-12-21T21:56:46Z'),
+      { event: DEQUEUE_EVENT, actor: { login: 'github-merge-queue[bot]' }, created_at: '2026-12-21T22:21:30Z' },
+      added(SEAT, '2026-12-22T00:10:22Z'),
+    ];
+    const measured = await enqueueRun(async () => [], timelineOf(MEASURED_42620));
+    const measuredText = renderGuardVerdict(measured);
+    assert('⭐ CARD-1 an-EARLIER-authorized-enqueue-PASSES-a-later-entry-a-SEAT-made-the-measured-42620-shape',
+      measured.exitCode === EXIT_CLEAR && measured.conclusion === 'cleared' && satisfiedBy(measured.entries[0]) === 'enqueue' &&
+        measured.entries[0].enqueue.basis === 'standing' && measured.entries[0].enqueue.login === Z && measured.entries[0].enqueue.at === '2026-12-21T21:56:46Z' &&
+        measured.entries[0].enqueue.entry.state === 'unauthorized' && measured.entries[0].enqueue.entry.login === SEAT, measuredText);
+    assert('and-its-log-names-the-STANDING-click-the-account-that-made-THIS-entry-and-the-ruling',
+      measuredText.includes(`a STANDING enqueue by an authorized account: ${Z}`) && measuredText.includes(`this entry was made by ${SEAT}`) &&
+        measuredText.includes('「算,任何提交都算」') && measuredText.includes(`a standing enqueue by ${Z}, 2026-12-22`) && !measuredText.includes('carries an APPROVED review by an'), measuredText);
+    const noneOnRecord = await enqueueRun(async () => [], timelineOf([added(SEAT), removed(), added(SEAT, '2026-10-26T16:00:00Z')]));
+    const noneText = renderGuardVerdict(noneOnRecord);
+    assert('⛔ CARD-2 NO-authorized-enqueue-on-record-is-REFUSED-on-3-and-says-no-STANDING-enqueue-either',
+      noneOnRecord.exitCode === EXIT_REFUSED_UNAPPROVED && noneOnRecord.entries[0].enqueue.state === 'unauthorized' &&
+        noneText.includes(`enqueued by ${SEAT}, outside GOVERNED_APPROVERS`) && /no STANDING enqueue either \(2026-12-22\) — no earlier enqueue by an account in GOVERNED_APPROVERS/.test(noneText), noneText);
+    const unread = await enqueueRun(async () => [], async () => { throw new Error('HTTP 502'); });
+    assert('⛔ CARD-3a an-UNREADABLE-timeline-is-UNDETERMINED-and-REFUSED-never-a-standing-pass',
+      unread.exitCode === EXIT_REFUSED_UNAPPROVED && unread.entries[0].enqueue.state === 'undetermined' && unread.entries[0].enqueue.basis === undefined, renderGuardVerdict(unread));
+    // Truncated: the maintainer's click is on page 1, and the walk cannot reach the last page.
+    const truncatedReader = makeTimelineReader({ apiUrl: 'https://api.example', slug: 'o/r', token: null, fetchImpl: fakeFetch([[added(Z)], [removed()], [added(SEAT)]]), perPage: 1, maxPages: 2 });
+    const cut = await enqueueRun(async () => [], truncatedReader);
+    assert('⛔ CARD-3b a-TRUNCATED-timeline-whose-FIRST-page-holds-the-authorized-click-is-REFUSED-never-a-standing-pass',
+      cut.exitCode === EXIT_REFUSED_UNAPPROVED && cut.entries[0].enqueue.state === 'undetermined' && /never reached/.test(cut.entries[0].enqueue.reason), JSON.stringify(cut.entries[0].enqueue));
+    assert('⛔ a-non-list-timeline-is-no-standing-reading', standingEnqueueFromTimeline({ message: 'Not Found' }).state === 'none' && enqueueVerdictFromTimeline(null).state === 'undetermined');
+    // What voids it: a LATER changes request by THAT account, a later dismissal, a later one nobody can attribute.
+    const voidedRun = await enqueueRun(async () => [], timelineOf(ejectedThenSeat(reviewed(Z, 'changes_requested'))));
+    assert('⛔ a-LATER-CHANGES_REQUESTED-by-that-account-VOIDS-it-REFUSED-on-3-naming-the-review',
+      voidedRun.exitCode === EXIT_REFUSED_UNAPPROVED && /voided by a later review in state `changes_requested`/.test(renderGuardVerdict(voidedRun)), renderGuardVerdict(voidedRun));
+    assert('⛔ a-later-DISMISSED-review-by-that-account-voids-it-a-dismissal-hides-the-state-it-replaced',
+      standingEnqueueFromTimeline(ejectedThenSeat(reviewed(Z, 'dismissed'))).state === 'none' && (await enqueueRun(async () => [], timelineOf(ejectedThenSeat(reviewed(Z, 'DISMISSED'))))).exitCode === EXIT_REFUSED_UNAPPROVED);
+    assert('⛔ a-later-voiding-review-whose-AUTHOR-cannot-be-read-voids-every-authorized-click-before-it',
+      standingEnqueueFromTimeline(ejectedThenSeat(reviewed(null, 'changes_requested'))).state === 'none' && /author could not be read/.test(standingEnqueueFromTimeline(ejectedThenSeat(reviewed(null, 'changes_requested'))).reason));
+    assert('a-CHANGES_REQUESTED-BEFORE-the-click-does-not-void-it-and-a-NEW-click-after-a-void-stands-again',
+      standingEnqueueFromTimeline([reviewed(Z, 'changes_requested', '2026-12-21T20:00:00Z'), ...ejectedThenSeat()]).state === 'stands' &&
+        standingEnqueueFromTimeline([...ejectedThenSeat(reviewed(Z, 'changes_requested')), added(Z, '2026-12-22T00:12:31Z'), removed('2026-12-22T00:20:00Z'), added(SEAT, '2026-12-22T00:30:00Z')]).at === '2026-12-22T00:12:31Z');
+    // The void is decided by TIME, the list's order only the fallback (the L2 review's S2): a review drafted before
+    // the click and submitted after it may sit before the click in the list, and it still voids the click.
+    assert('⛔ a-review-SUBMITTED-AFTER-the-click-but-PLACED-BEFORE-it-in-the-list-VOIDS-it',
+      standingEnqueueFromTimeline([reviewed(Z, 'changes_requested', '2026-12-21T22:00:00Z'), ...ejectedThenSeat()]).state === 'none' &&
+        /voided by a later review in state `changes_requested` \(2026-12-21T22:00:00Z\)/.test(standingEnqueueFromTimeline([reviewed(Z, 'changes_requested', '2026-12-21T22:00:00Z'), ...ejectedThenSeat()]).reason) &&
+        enqueueVerdictFromTimeline([reviewed(Z, 'changes_requested', '2026-12-21T22:00:00Z'), ...ejectedThenSeat()]).state === 'unauthorized');
+    assert('a-review-SUBMITTED-BEFORE-the-click-does-not-void-it-wherever-the-list-places-it',
+      standingEnqueueFromTimeline([reviewed(Z, 'changes_requested', '2026-12-21T21:00:00Z'), ...ejectedThenSeat()]).state === 'stands' &&
+        standingEnqueueFromTimeline(ejectedThenSeat(reviewed(Z, 'changes_requested', '2026-12-21T21:00:00Z'))).state === 'stands');
+    assert('⛔ FAIL-CLOSED a-review-at-the-SAME-instant-or-UNDATED-voids-it-wherever-it-sits-and-position-alone-decides-only-for-an-undated-click',
+      standingEnqueueFromTimeline([reviewed(Z, 'changes_requested', '2026-12-21T21:56:46Z'), ...ejectedThenSeat()]).state === 'none' &&
+        standingEnqueueFromTimeline([reviewed(Z, 'changes_requested', 'not a date'), ...ejectedThenSeat()]).state === 'none' &&
+        standingEnqueueFromTimeline([reviewed(Z, 'changes_requested', null), ...ejectedThenSeat()]).state === 'none' &&
+        standingEnqueueFromTimeline(ejectedThenSeat(reviewed(Z, 'changes_requested', null))).state === 'none' &&
+        standingEnqueueFromTimeline([reviewed(Z, 'changes_requested', '2026-12-21T21:00:00Z'), { ...added(Z), created_at: null }, removed(), added(SEAT)]).state === 'stands' &&
+        standingEnqueueFromTimeline([{ ...added(Z), created_at: null }, reviewed(Z, 'changes_requested', '2026-12-21T21:00:00Z'), removed(), added(SEAT)]).state === 'none');
+    assert('voidFollowsClick-reads-time-first-and-the-list-order-only-as-the-fallback',
+      voidFollowsClick({ at: '2026-12-22T00:00:01Z', index: 0 }, { at: '2026-12-22T00:00:00Z', index: 5 }) === true &&
+        voidFollowsClick({ at: '2026-12-21T23:59:59Z', index: 9 }, { at: '2026-12-22T00:00:00Z', index: 5 }) === false &&
+        voidFollowsClick({ at: null, index: 9 }, { at: '2026-12-22T00:00:00Z', index: 5 }) === true &&
+        voidFollowsClick({ at: null, index: 0 }, { at: '2026-12-22T00:00:00Z', index: 5 }) === true &&
+        voidFollowsClick({ at: '2026-12-21T23:59:59Z', index: 0 }, { at: null, index: 5 }) === false);
+    assert('⛔ CONTROL-another-accounts-changes-request-and-the-maintainers-COMMENT-or-APPROVAL-do-not-void-it',
+      ['os-sales', SEAT].every((login) => standingEnqueueFromTimeline(ejectedThenSeat(reviewed(login, 'changes_requested'))).state === 'stands') &&
+        ['commented', 'approved'].every((state) => standingEnqueueFromTimeline(ejectedThenSeat(reviewed(Z, state))).state === 'stands'));
+    // What never counts: an earlier enqueue by any account outside the set, the retired approver included.
+    const sales = await enqueueRun(async () => [], timelineOf([added('os-sales'), removed(), added(SEAT, '2026-10-26T16:00:00Z')]));
+    assert('⛔ CARD-5 a-NON-authorized-EARLIER-enqueue-does-not-count-REFUSED-on-3',
+      sales.exitCode === EXIT_REFUSED_UNAPPROVED && standingEnqueueFromTimeline([added('os-sales'), removed(), added(SEAT)]).state === 'none', renderGuardVerdict(sales));
+    assert('⛔ an-earlier-enqueue-by-the-account-removed-2026-11-17-and-an-actorless-add-do-not-count',
+      standingEnqueueFromTimeline([added(RETIRED_APPROVER), removed(), added(SEAT)]).state === 'none' &&
+        standingEnqueueFromTimeline([{ event: ENQUEUE_EVENT, actor: null }, removed(), added(SEAT)]).state === 'none');
+    // On any head: commits and a force-push after the click change nothing, and no head sha is read.
+    const olderHead = await enqueueRun(async () => [], timelineOf(ejectedThenSeat({ event: 'committed', sha: 'f'.repeat(40) }, { event: 'head_ref_force_pushed', actor: { login: SEAT }, created_at: '2026-12-21T23:30:00Z' })));
+    assert('⭐ CARD-6 an-authorized-enqueue-on-an-OLDER-head-still-COUNTS-after-a-push-and-a-force-push',
+      olderHead.exitCode === EXIT_CLEAR && olderHead.entries[0].enqueue.basis === 'standing' && olderHead.entries[0].approval.headSha === HEAD, renderGuardVerdict(olderHead));
+    // The entry reading is untouched: THIS entry's authorized enqueuer is still `entry`, and `enqueuerFromTimeline`
+    // (read by check-handover.mjs as "in the queue") still answers who made this entry, never the standing click.
+    assert('the-2026-10-26-ENTRY-basis-is-unchanged-and-read-FIRST', enqueueVerdictFromTimeline([added(SEAT), removed(), added(Z, '2026-10-26T16:00:00Z')]).basis === 'entry' &&
+      enqueueVerdictFromTimeline([added(Z), removed(), added(Z, '2026-10-26T16:00:00Z')]).at === '2026-10-26T16:00:00Z');
+    assert('⛔ enqueuerFromTimeline-still-reads-THIS-entry-only', enqueuerFromTimeline(MEASURED_42620).login === SEAT && enqueuerFromTimeline([added(Z), removed()]).state === 'undetermined');
+    assert('⛔ CONTROL-the-approval-leg-is-still-read-FIRST-and-the-timeline-never-read-when-it-clears',
+      satisfiedBy((await enqueueRun(async () => [approvedAt(Z, OLD)], noTimeline)).entries[0]) === 'review');
+    // The SIZE lift reads the same `authorized` state: an oversized pull a seat re-entered on a standing click is lifted.
+    const bigStanding = await runSizeGuard({ repo: REPO, event: EVENT_MERGE_GROUP, rows: [row(18971, ['packages/x.ts'])], fetchPull: async () => pull(HEAD, { size: BIG }), fetchReviews: async () => [], fetchTimeline: timelineOf(MEASURED_42620) });
+    const bigVoided = await runSizeGuard({ repo: REPO, event: EVENT_MERGE_GROUP, rows: [row(18971, ['packages/x.ts'])], fetchPull: async () => pull(HEAD, { size: BIG }), fetchReviews: async () => [], fetchTimeline: timelineOf(ejectedThenSeat(reviewed(Z, 'changes_requested'))) });
+    assert('⭐ the-SIZE-limb-is-LIFTED-by-a-standing-click-and-a-voided-one-lifts-nothing',
+      bigStanding.exitCode === EXIT_CLEAR && bigStanding.entries[0].state === 'lifted' && bigVoided.exitCode === EXIT_REFUSED_OVERSIZED, renderSizeVerdict(bigVoided));
+    // ...and the size line says it rode an EARLIER click, names who made THIS entry and cites the 2026-12-22 ruling —
+    // for an oversized pull with nothing governed it is the only line the log prints (the L2 review's S1).
+    const bigStandingText = renderSizeVerdict(bigStanding);
+    assert('⭐ the-SIZE-log-names-a-STANDING-click-as-standing-with-THIS-entrys-enqueuer-and-the-ruling-never-as-this-entrys-own-enqueue',
+      bigStanding.entries[0].verdict.size.lifted.enqueuedBy.basis === 'standing' && bigStanding.entries[0].verdict.size.lifted.enqueuedBy.entry.login === SEAT &&
+        bigStandingText.includes('LIFTED by a STANDING') && bigStandingText.includes(`${Z} (a STANDING enqueue at 2026-12-21T21:56:46Z, an EARLIER entry; this entry was made by ${SEAT})`) &&
+        bigStandingText.includes('ruling record 7950930396') && bigStandingText.includes('「算,任何提交都算」') &&
+        !bigStandingText.includes("LIFTED by the maintainer's own") && !bigStandingText.includes('the enqueue IS the human review') &&
+        bigEnqueuedText.includes("LIFTED by the maintainer's own") && !bigEnqueuedText.includes('STANDING'), bigStandingText);
+    // The governed leg's summary sentence no longer says every entry was put in the queue by an authorized account
+    // when one rode a standing click; an entry-only clear keeps its sentence byte-for-byte.
+    assert('⭐ the-governed-SUMMARY-says-a-STANDING-click-rode-the-entry-and-an-entry-only-clear-keeps-its-sentence',
+      measuredText.includes('or rides a STANDING enqueue such an account') && measuredText.includes('ruling record 7950930396') &&
+        !measuredText.includes('each was put in this queue by an account in GOVERNED_APPROVERS, and the maintainer') &&
+        byMaintainerText.includes('each was put in this queue by an account in GOVERNED_APPROVERS, and the maintainer\'s own "Merge when') && !byMaintainerText.includes('STANDING'), measuredText);
+    // The ruling is recorded verbatim in the header, and the remedy text no longer tells the seat to wait for a second click.
+    const own = readFileSync(fileURLToPath(import.meta.url), 'utf8');
+    const guardText = renderGuardVerdict(noneOnRecord);
+    assert('the-header-records-the-ruling-VERBATIM-and-its-record-id', own.includes('> 算,任何提交都算') && own.includes('ruling record 7950930396') && own.includes('还算已批准吗?」'));
+    assert('⛔ the-remedy-text-says-the-seat-re-enqueues-on-a-standing-click-never-another-such-click',
+      guardText.includes('re-enqueues after an ejection or a rebase as after an approval') && !guardText.includes('another such click') &&
+        !renderSizeVerdict(await runSizeGuard({ repo: REPO, event: EVENT_MERGE_GROUP, rows: [row(18971, ['packages/x.ts'])], fetchPull: async () => pull(HEAD, { size: BIG }), fetchReviews: async () => [], fetchTimeline: timelineOf([added(SEAT)]) })).includes('another such click'), guardText);
+  }
 
   // ── the CODEOWNERS mirror ─────────────────────────────────────────────────
   //
@@ -8439,6 +8760,27 @@ export async function selfTest() {
         const seat = await narrowRun({ timeline: [{ ...enqueued[0], actor: { login: 'os-sales' } }], comments: [recordComment()] });
         return withRecord.exitCode === EXIT_CLEAR && withRecord.entries[0].by === 'enqueue' && without.exitCode === EXIT_REFUSED_NARROWED && seat.exitCode === EXIT_REFUSED_NARROWED;
       })());
+    // 2026-12-22 (「算,任何提交都算」): an EARLIER authorized enqueue stands for the human half too, and still owes the record.
+    assert('⭐ a-STANDING-earlier-authorized-enqueue-is-the-human-half-under-a-seat-re-entry-and-still-owes-the-record',
+      await (async () => {
+        const reEntry = [...enqueued, { event: 'removed_from_merge_queue', actor: { login: 'github-merge-queue[bot]' }, created_at: '2026-11-19T05:30:00Z' }, { ...enqueued[0], actor: { login: 'os-sales' }, created_at: '2026-11-19T06:00:00Z' }];
+        const withRecord = await narrowRun({ timeline: reEntry, comments: [recordComment()] });
+        const without = await narrowRun({ timeline: reEntry });
+        return withRecord.exitCode === EXIT_CLEAR && withRecord.entries[0].by === 'enqueue' && without.exitCode === EXIT_REFUSED_NARROWED;
+      })());
+    // ...and its log says it rode an EARLIER click, names who made THIS entry and cites the ruling — never the
+    // 2026-10-26 words that would present the earlier click as this entry's own enqueue (the L2 review's S1).
+    assert('⭐ the-narrowed-log-names-a-STANDING-click-as-standing-with-THIS-entrys-enqueuer-and-the-ruling-and-THIS-entrys-own-click-keeps-its-words',
+      await (async () => {
+        const reEntry = [...enqueued, { event: 'removed_from_merge_queue', actor: { login: 'github-merge-queue[bot]' }, created_at: '2026-11-19T05:30:00Z' }, { ...enqueued[0], actor: { login: 'os-sales' }, created_at: '2026-11-19T06:00:00Z' }];
+        const standingText = renderNarrowedVerdict(await narrowRun({ timeline: reEntry, comments: [recordComment()] }));
+        const entryRun = await narrowRun({ timeline: enqueued, comments: [recordComment()] });
+        const entryText = renderNarrowedVerdict(entryRun);
+        return standingText.includes(`a STANDING enqueue from an authorized account (${GOVERNED_APPROVERS[0]} at 2026-11-19T05:00:00Z, an EARLIER entry; this entry was made by os-sales`) &&
+          standingText.includes('ruling record 7950930396, 「算,任何提交都算」') && !standingText.includes("the maintainer's own enqueue from an authorized account") &&
+          entryRun.entries[0].enqueue?.basis === 'entry' && entryText.includes("both halves are on record: the maintainer's own enqueue from an authorized account,") && !entryText.includes('STANDING')
+          ? true : JSON.stringify({ standingText, entryText });
+      })() === true);
     assert('⛔ an-unauthorized-a-dismissed-and-a-superseded-approval-are-not-the-human-half',
       await (async () => {
         const out = [];

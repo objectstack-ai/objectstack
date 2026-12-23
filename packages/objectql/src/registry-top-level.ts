@@ -723,13 +723,18 @@ type ServedObjectLayer = 'served' | 'code';
  * [#34901] `includeDisabledExtensions` is `asEnabled` for EVERY disabled
  * package at once: no `extend` contribution is withheld, so the fold is the
  * one the storage layer keeps ({@link SchemaRegistry.getStorageObject}). The
- * runtime authoring gate reads it on a `view` write ONLY (and a served view's
- * lint reads the same fold), so a field a disabled package adds is judged a
- * real, stored field rather than an unknown one wherever the view names it (a
- * column, a sort, a filter, a grouping level, a searchable field or a form
- * section): the view the owner ships keeps naming it, and re-enabling the
- * package serves it again with no write. A name no contributor declares is
- * unknown either way.
+ * runtime authoring gate takes a disabled package's withheld fields from it on
+ * a `view`, `form`, `dataset`, `report` or `dashboard` write ONLY (the types
+ * `JUDGED_AGAINST_STORAGE_FOLD` names in `@objectstack/metadata-protocol`'s
+ * `protocol-authoring-gate.ts`, the authority; a served view's and a served
+ * form's lint reads the same fold), so a field a disabled package adds is
+ * judged a real, stored field rather than an unknown one wherever such an item
+ * names it: the item keeps naming it, and re-enabling the package serves it
+ * again with no write. A field a disabled package REDECLARES is judged as
+ * served, and by this fold's definition only where that refuses (#42179). A
+ * name no contributor declares is unknown either way. A flow, a formula or a
+ * validation rule stays out: written while the package is off, it would read
+ * or write a value the served object does not carry.
  */
 export interface ObjectExtensionFoldOptions {
   withoutExtensionsOf?: string;

@@ -23,7 +23,7 @@
  *     amounts through the field renderer's own formatters).
  */
 
-import { toDisplayDate } from '@object-ui/core';
+import { getDisplayTimeZone, isCalendarDay, toDisplayDate } from '@object-ui/core';
 import type { NumberFieldMetadata } from '@object-ui/types';
 import type { FieldCurrencyConfig } from '@object-ui/i18n';
 import {
@@ -321,13 +321,16 @@ function formatScalar(def: AuditFieldDef | undefined, value: unknown, ctx: Audit
   if (type === 'date' || type === 'datetime') {
     // The shared parse step, never `new Date(value)`: a date-only value is UTC
     // midnight to the engine and read back below in the viewer's zone, one day
-    // early west of UTC (objectui#10183). The faces stay this helper's own.
+    // early west of UTC (objectui#10183). The faces stay this helper's own. An
+    // instant is written in the workspace's zone, as the record's fields write
+    // it (objectstack#43356); a date-only value keeps the day it names.
     const d = toDisplayDate(value as string | number);
     if (!Number.isNaN(d.getTime())) {
+      const timeZone = isCalendarDay(d) ? undefined : getDisplayTimeZone();
       try {
         return type === 'date'
-          ? d.toLocaleDateString(ctx.locale)
-          : d.toLocaleString(ctx.locale, { dateStyle: 'medium', timeStyle: 'short' });
+          ? d.toLocaleDateString(ctx.locale, { timeZone })
+          : d.toLocaleString(ctx.locale, { dateStyle: 'medium', timeStyle: 'short', timeZone });
       } catch {
         return String(value);
       }
