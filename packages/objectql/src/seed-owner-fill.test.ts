@@ -325,6 +325,37 @@ describe('[#44126] a sample row refused with its owner', () => {
     expect(reported).toEqual([expect.stringContaining('returned 0 record(s) for 1 input row(s)')]);
   });
 
+  describe('a batch of several rows on a driver that writes it row by row', () => {
+    beforeEach(() => {
+      d.driver.bulkCreate = async (o: string, batch: Row[]) => {
+        const stored: Row[] = [];
+        for (const row of batch) stored.push(await d.driver.create(o, row));
+        return stored;
+      };
+    });
+
+    it('refused for one row by an index that includes the owner: no row before it is stored twice', async () => {
+      const { result, withoutOwner } = await load([{
+        object: 'pair', externalId: 'sku', records: [{ name: 'P', sku: 'S-1' }, { name: 'P', sku: 'S-2' }, { name: 'Q', sku: 'S-3' }],
+      }]);
+
+      expect(result.summary).toMatchObject({ totalInserted: 3, totalErrored: 0 });
+      const stored = rows('pair').sort((a, b) => a.sku.localeCompare(b.sku));
+      expect(stored.map((r) => [r.sku, r.owner_id ?? null])).toEqual([['S-1', 'usr_installer'], ['S-2', null], ['S-3', 'usr_installer']]);
+      expect(withoutOwner).toEqual([{ object: 'pair', insertedIds: [stored[1]!.id] }]);
+    });
+
+    it('a hook that throws a unique violation once every row is stored is still reported', async () => {
+      const message = 'UNIQUE constraint failed: log.code';
+      engine.registerHook('afterInsert', () => { throw Object.assign(new Error(message), { code: 'DUPLICATE_RECORD', cause: { code: 'SQLITE_CONSTRAINT_UNIQUE' } }); }, { object: 'plain' });
+
+      const { result, reported } = await load([{ object: 'plain', records: [{ name: 'A' }, { name: 'B' }] }]);
+
+      expect(result.errors).toHaveLength(2);
+      expect(reported).toEqual([message, message]);
+    });
+  });
+
   it('a unique index that includes the owner costs the row its owner, never the row', async () => {
     d.storeFor('pair').set('old', { id: 'old', name: 'P', sku: 'S-1', owner_id: 'usr_installer' });
 
