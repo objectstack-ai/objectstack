@@ -1036,9 +1036,22 @@ which is the layer that owns that knowledge.
 > 16. **No zone, or `UTC`: byte-identical to before**, which is also the
 >     rollback, as for every Phase 2 slice (*Rollback*). A zone the runtime
 >     cannot resolve reads as UTC, as the token resolver already reads it
->     (`calendarPartsInTzOrUtc`). Work whose context carries no zone, an
+>     (`calendarPartsInTzOrUtc`). ~~Work whose context carries no zone, an
 >     anonymous request or a flow today, stays on UTC, where its tokens are
->     already named.
+>     already named.~~ —
+>     **amended 2026-12-23 (PR #43902), after this note was accepted** — On a
+>     host with a settings service, the engine now gives a context that carries
+>     no zone but names a user or the system, as a flow's does, its
+>     organization's zone by item 14's cascade, before it names a filter's
+>     tokens and bounds its days, so a flow reads a day as a request in its
+>     organization does. Where that context names no organization, the cascade
+>     reads no organization's setting and the zone is the deployment's default,
+>     not UTC; under `single`, if the deployment holds exactly one organization
+>     (ADR-0131 D9), that organization's setting is read as if the context had
+>     named it. An anonymous request, whose context names neither a user nor
+>     the system, stays on UTC, where its tokens are already named; and only
+>     the engine completes a context, so an analytics seam reads the zone a
+>     query names, or the one its context came with.
 > 17. **A day starts at its first instant in the zone, never at "local
 >     midnight".** Africa/Cairo, Asia/Beirut, America/Santiago, America/Havana
 >     and Atlantic/Azores skip midnight on a spring-forward day, and the
