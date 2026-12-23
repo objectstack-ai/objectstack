@@ -275,14 +275,16 @@ export interface AnalyticsResult {
      * `selection.timeDimensions[].dateRange` window filters every row, so its
      * dimension gets an entry on every row: the window the query filtered by,
      * a preset as resolved in the reference timezone, an explicit `[a, b]`
-     * with a bare-day `b` running to the start of the next day. When the
+     * with a bare-day `b` running to the start of the next day, each bare
+     * day starting, on a `datetime` field, where that day starts in the
+     * reference timezone. When the
      * windowed field is also a bucket's field, the bucket's entry is narrowed
      * to the part inside the window (an edge bucket can be wider than it),
      * and the window gets no entry of its own.
      *
      * `gte` and `lt` are `YYYY-MM-DD` calendar days, except for a dimension
      * whose source field is `datetime`: those are ISO-8601 instants, a
-     * bucket's at midnight in the reference timezone (the selection's
+     * bucket's at the start of a day in the reference timezone (the selection's
      * `timezone`, else the request's, else UTC). A row whose bucket value is
      * `null` gets no bucket entry. A window with no exact half-open spelling
      * gets no entry: an explicit end that is an instant, or one on the last

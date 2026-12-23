@@ -1198,7 +1198,15 @@ export function inContextDay(
   lowering: FilterLoweringOptions,
   context: Parameters<typeof filterTokenContextFrom>[0],
 ): FilterLoweringOptions {
-  const timezone = context?.timezone;
+  return lowering.dayZone ? lowering : inZoneDay(lowering, context?.timezone);
+}
+
+/**
+ * [ADR-0053 D-D1 item 14] `lowering`, with a bare day read in `timezone`: the
+ * zone an aggregate names for itself, `UTC` included, whose buckets are in the
+ * same zone. {@link inContextDay} keeps it over the context's.
+ */
+export function inZoneDay(lowering: FilterLoweringOptions, timezone: string | undefined): FilterLoweringOptions {
   const isDeclaredDatetimeColumn = lowering.isDatetimeColumn;
   if (!timezone || isDeclaredDatetimeColumn === undefined) return lowering;
   return { ...lowering, dayZone: { timezone, isDeclaredDatetimeColumn } };

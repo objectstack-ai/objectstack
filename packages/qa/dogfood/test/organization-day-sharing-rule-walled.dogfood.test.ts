@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { defineStack } from '@objectstack/spec';
+import type { ISharingRuleService } from '@objectstack/spec/contracts';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 
 const SYS = { isSystem: true } as const;
@@ -60,12 +61,11 @@ describe('a sharing rule that names a day, under a wall', () => {
   const previous = process.env.OS_TENANCY_POSTURE;
   const organizationId = {} as Record<string, string>;
   const recordId = {} as Record<string, string>;
-  let storedRuleIds: string[] = [];
+  const storedRuleIds: string[] = [];
 
   const boot = async () => {
     stack = await bootStack(fixture as never, { multiTenant: 'posture-only', databaseFile: join(dir, 'day.db') });
     ql = await stack.kernel.getServiceAsync('objectql');
-    await (stack.kernel.getService('sharingRules') as any)?.declaredRuleBackfillSettled?.();
   };
   /** Per organization, the records `source` shares. */
   const shared = async (source: string) => {
@@ -88,8 +88,10 @@ describe('a sharing rule that names a day, under a wall', () => {
     process.env.OS_TENANCY_POSTURE = 'isolated';
     dir = mkdtempSync(join(tmpdir(), 'organization-day-walled-'));
     await boot();
-    const settings = stack.kernel.getService('settings') as any;
-    const rules = stack.kernel.getService('sharingRules') as any;
+    const settings = stack.kernel.getService('settings') as {
+      set(namespace: string, key: string, value: unknown, ctx: Record<string, unknown>): Promise<unknown>;
+    };
+    const rules = stack.kernel.getService('sharingRules') as ISharingRuleService;
     for (const { slug, zone } of ORGANIZATIONS) {
       const email = `${slug}@verify.test`;
       const token = await stack.signUp(email);
@@ -104,7 +106,7 @@ describe('a sharing rule that names a day, under a wall', () => {
       const rule = await rules.defineRule({
         name: `${slug.replace('-', '_')}_before`, label: 'Before the day', object: OBJECT,
         criteria: { starts_at: { $lt: D } }, recipientType: 'user', recipientId: user, accessLevel: 'read',
-      }, context);
+      }, context as never);
       storedRuleIds.push(String(rule.id));
       for (const name of NAMES) {
         const row = await ql.insert(OBJECT, { name, starts_at: at(RECORDS[name]), reader_id: user, owner_id: owner, organization_id: organization }, { context });
@@ -124,8 +126,8 @@ describe('a sharing rule that names a day, under a wall', () => {
   });
 
   it('an evaluation of the packaged rule keeps exactly what the saves granted', async () => {
-    const rules = stack.kernel.getService('sharingRules') as any;
-    const pass = await rules.evaluateRule(DECLARED, SYS);
+    const rules = stack.kernel.getService('sharingRules') as ISharingRuleService;
+    const pass = await rules.evaluateRule(DECLARED, SYS as never);
     expect(pass).toMatchObject({ matchedRecords: 4, grantsCreated: 0, grantsRevoked: 0 });
     expect(await declared()).toEqual(expected);
   });
