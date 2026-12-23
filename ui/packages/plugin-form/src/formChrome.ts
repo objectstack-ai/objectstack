@@ -41,6 +41,11 @@ const FORM_CHROME_DEFAULTS = {
   'common.cancel': 'Cancel',
   'form.created': 'Created',
   'form.saved': 'Saved',
+  // The line a page's create form shows after a save, and its link
+  // (`createdRecordLine.tsx`, objectstack#43805). Both are the packs' existing
+  // words for exactly this, not keys of the form's own.
+  'home.build.blankApp.created': 'Created “{{name}}”.',
+  'notifications.switcher.arrivalOpen': 'View',
   'form.savedNamed': '{{title}} saved',
   'form.errorLoading': 'Error loading form',
   'form.navigateRefused':

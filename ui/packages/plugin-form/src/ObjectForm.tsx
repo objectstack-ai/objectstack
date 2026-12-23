@@ -42,6 +42,7 @@ import {
 import { TabbedForm } from './TabbedForm';
 import { WizardForm } from './WizardForm';
 import { useFormChromeTranslation } from './formChrome';
+import { CreatedRecordLine, sitsInPage, usePageCreate } from './createdRecordLine';
 import { MasterDetailForm } from './MasterDetailForm';
 import {
   applyAutoLayout,
@@ -825,7 +826,15 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
     useRecordInvalidation(schema.objectName, schema.recordId, readsRecord);
   // The same verdict reaches a hosting master-detail form, when one provides a
   // reporter (`formDirtyReport.ts`): its close guard counts the header's input.
-  const handleDirtyChange = useReportedDirtyChange(onBusDirtyChange);
+  const reportDirtyChange = useReportedDirtyChange(onBusDirtyChange);
+  // objectstack#43805 — a create form that sits in a page clears after a save
+  // and says what it created, until the next entry is started.
+  const pageCreate = sitsInPage(schema, dataSource);
+  const { created, recordCreated, nextEntryStarted, once } = usePageCreate();
+  const handleDirtyChange = useCallback((dirty: boolean) => {
+    nextEntryStarted(dirty);
+    reportDirtyChange(dirty);
+  }, [nextEntryStarted, reportDirtyChange]);
   // The `recordRefetch` value the fetch effect last ran for — a run that moved
   // it is a re-read IN PLACE and must not enter the loading branch.
   const appliedRecordRefetchRef = React.useRef(0);
@@ -1262,8 +1271,8 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
     [perms, schema.objectName, schema.mode, objectSchema, deniedDescription, previousValues, finalDefaultValues],
   );
 
-  // Handle form submission
-  const handleSubmit = useCallback(async (formData: any, e?: any) => {
+  // One save of the form's values, with what follows it.
+  const save = useCallback(async (formData: any, e?: any) => {
     // An upload is still in flight (objectui#10166). A `file`/`image` value is
     // only its fileId once the presigned upload settles, so writing now stores
     // the record WITHOUT the attachment and reports success — the silent loss
@@ -1510,6 +1519,11 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
             schema.successMessage || (schema.mode === 'create' ? t('form.created') : t('form.saved')),
             { description: t('form.navigateRefused') },
           );
+        } else if (pageCreate) {
+          // The line in the form is this save's feedback. An authored
+          // `successMessage` is still toasted.
+          if (schema.successMessage) toast.success(schema.successMessage);
+          recordCreated(result ?? {});
         } else {
           toast.success(schema.successMessage || (schema.mode === 'create' ? t('form.created') : t('form.saved')));
         }
@@ -1526,7 +1540,13 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
       
       throw err;
     }
-  }, [schema, dataSource, perms, objectSchema, saveWithOcc, initialData, schemaDefaults, uploadGate.uploading, uploadGate.reason, recordSaved, t]);
+  }, [schema, dataSource, perms, objectSchema, saveWithOcc, initialData, schemaDefaults, uploadGate.uploading, uploadGate.reason, recordSaved, t, pageCreate, recordCreated]);
+
+  // Handle form submission
+  const handleSubmit = useCallback(
+    (formData: any, e?: any) => (pageCreate ? once(() => save(formData, e)) : save(formData, e)),
+    [pageCreate, once, save],
+  );
 
   // Handle form cancellation
   const handleCancel = useCallback(() => {
@@ -1649,9 +1669,15 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
   // `submitBehavior` is declared. ONE rule, read by both the sectioned and the
   // flat `form` node below — the sectioned node used to carry none, so a
   // grouped form kept the saved record's values while the flat one cleared
-  // (objectstack#27602).
-  const resetOnSubmit = schema.submitBehavior?.kind === 'continue'
+  // (objectstack#27602). A create form that sits in a page and declares neither
+  // clears too, and `resetOnSuccess: false` keeps the values (objectstack#43805).
+  const resetOnSubmit = pageCreate
+    || schema.submitBehavior?.kind === 'continue'
     || (!schema.submitBehavior && schema.resetOnSuccess && schema.mode === 'create');
+
+  const createdLine = created != null && (
+    <CreatedRecordLine objectName={schema.objectName} objectSchema={objectSchema} record={created} />
+  );
 
   // If sections are provided (explicitly, or derived from the object's
   // `fieldGroups`) for the simple form, render them as full-width, optionally
@@ -1861,6 +1887,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
             record={loading ? null : initialData}
             objectSchema={objectSchema}
           />
+          {createdLine}
           {/* Sticky, so the sections stay one click away down a long page. */}
           <FormSectionNav items={sectionNav.items} className="sticky top-0 z-10 mb-4 bg-background" />
           <SchemaRenderer
@@ -2068,6 +2095,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
             record={loading ? null : initialData}
             objectSchema={objectSchema}
           />
+        {createdLine}
         <SchemaRenderer schema={formSchema} />
         <UploadInFlightNotice gate={uploadGate} />
         {conflictDialog}
