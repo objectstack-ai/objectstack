@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 90 — spawns the real producer once per single-cause fixture: 24 spawns of the built CLI, one per case leg, each a distinct (command, flags, fixture) triple across `os validate` / `os build` / `os lint` over eight fixtures; no CI reading of this shape yet: the 106 s median of ten full merge_group runs of 2026-12-22 x the local before/after ratio 63.8 s -> 41.6 s (best of three each) = 69 s, x 1.25, rounded up
+// test-budget: 110 — spawns the real producer once per single-cause fixture: 24 spawns of the built CLI, one per case leg, each a distinct (command, flags, fixture) triple across `os validate` / `os build` / `os lint` over eight fixtures; first CI reading of this shape 82.4 s (Test Core of head 93ecef0b, PR #43765), x 1.25, rounded up
 
 /**
  * The ADR-0087 conversions a stack PRODUCER applied reach `os validate` and
