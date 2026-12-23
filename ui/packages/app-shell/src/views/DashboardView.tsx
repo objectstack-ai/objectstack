@@ -596,6 +596,7 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
               published={edit.published}
               shipped={edit.shipped}
               datasetPublish={edit.datasetPublish}
+              namesTranslated={edit.namesTranslated}
             />
          )}
 

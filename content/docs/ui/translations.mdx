@@ -261,6 +261,23 @@ Only `translation` items saved in the pair count, not an authored translation
 in no package. `GET /meta/:type/:name`, `GET /meta/:type` and the book tree
 `GET /meta/book/:name/tree` serve the same label.
 
+The Console writes such a translation itself. In an installed app's design
+mode, the name or description of a dashboard or report, the title of a
+dashboard card, or the name or description of a joined report's block, typed in
+a language other than the source language, is saved in the pair as that
+language's translation, in the item `<name>_dashboard_<locale>` or
+`<name>_report_<locale>`. The text the other languages read stays as it was,
+and a line in the editor says in which language the new text shows. Emptying
+the box removes the pair's text for that language. Typed in the source
+language, the text itself changes. A card or block added in the same edit is
+stored as typed, for every language. Restoring the shipped item removes these
+translations too.
+
+In a package that can be written, a name is stored as typed and every language
+reads it, except where the box was showing a translation: the edit is then
+stored under the author's language only, and the box says when a translation
+may still answer ahead of it.
+
 Objects follow the same rule for their `label`, `pluralLabel` and
 `description`: a value that differs from the owning package's declaration (a
 label an [object extension](/docs/data-modeling/object-extensions) contributes,

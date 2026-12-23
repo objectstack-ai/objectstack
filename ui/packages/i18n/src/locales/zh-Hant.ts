@@ -223,6 +223,8 @@ const zhHant = {
     noPermissionToEdit: '您沒有編輯{{object}}的權限，欄位均為只讀。',
     noPermissionToEditRecord: '您沒有編輯此記錄的權限，欄位均為只讀。',
     submitFailed: '儲存失敗，請重試。',
+    environmentStarting: '環境正在喚醒，這次儲存沒有提交。你填寫的內容都還在，請稍後再點「{{button}}」。',
+    environmentStartingNoButton: '環境正在喚醒，這次儲存沒有提交。你填寫的內容還在，請稍後再試。',
     noPermissionToOpenRecord: '您沒有權限檢視這條記錄。',
     recordNotFoundOrHidden: '這條記錄不存在，或者您沒有權限檢視它。',
     openRecordFailed: '無法開啟這條記錄，請重試。',
@@ -2957,6 +2959,16 @@ const zhHant = {
       transferRefused: '交接被拒絕：{{message}}',
       report: '已交接 {{updated}} 條，{{failed}} 條未能移交，仍有 {{remaining}} 條在此人手上。',
       failure: '{{object}} {{id}}：{{message}}',
+      agent: {
+        title: '此 AI 服務賬號手上的記錄',
+        loading: '正在統計此 AI 服務賬號手上的記錄…',
+        countFailed: '無法統計此 AI 服務賬號手上的記錄：{{message}}',
+        noClient: '此處無法統計此 AI 服務賬號手上的記錄。',
+        summary: '你可讀取的記錄中有 {{total}} 條在此 AI 服務賬號手上：擁有 {{owned}} 條，被指派 {{assigned}} 條。',
+        none: '此 AI 服務賬號手上沒有你可讀取的記錄。',
+        truncated: '並非所有使用者欄位都已統計，此 AI 服務賬號手上可能還有更多記錄。',
+        report: '已交接 {{updated}} 條，{{failed}} 條未能移交，仍有 {{remaining}} 條在此 AI 服務賬號手上。',
+      },
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
@@ -3286,6 +3298,8 @@ const zhHant = {
         ssoAddressRefused: "登入服務不接受你要登入的系統的地址。重試也無法解決，請告知管理員。",
         ssoAddressRefusedTitle: "無法開啟該系統",
         ssoAddressRefusedContinue: "前往我的賬號",
+        signInStopped: "這次登入沒有完成，但你的賬號在這裡仍處於登入狀態。如果再次出現，請告知管理員。",
+        signInStoppedTitle: "登入未完成",
         linkEmailMismatch: "該賬號未關聯：它的郵箱地址與你當前登入賬號的郵箱地址不一致。請關聯使用相同郵箱地址的賬號。",
         linkAlreadyLinkedToOtherUser: "該賬號未關聯：它已關聯到本系統中的另一個使用者。請關聯其他賬號，或先以它所關聯的使用者登入，在那裡解除關聯。",
         linkUnableToLink: "無法關聯該賬號。請確認它的郵箱地址已在該登入服務中完成驗證，然後重試。如果仍然失敗，請聯絡管理員。",
@@ -4923,6 +4937,7 @@ const zhHant = {
     redirectPending: '正在跳轉…',
     loading: '正在載入表單…',
     requiredFields: '必填項：{{fields}}',
+    unavailable: '此表單不存在，或已停止接受提交。',
   },
   effectiveAccess: {
     title: '實際生效的權限集',

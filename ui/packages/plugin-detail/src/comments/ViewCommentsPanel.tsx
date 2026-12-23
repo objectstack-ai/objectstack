@@ -16,7 +16,7 @@ import { CommentAuthorAvatar } from '../CommentAuthorAvatar';
 import { CommentsFilterMenu } from './CommentsFilterMenu';
 import type { CommentThreadFilter } from './commentThreads';
 import { formatCommentTime } from './commentTime';
-import { splitCommentMentions } from './commentMentions';
+import { CommentText } from './CommentText';
 
 /** One person who replied in a thread, as the threads read names them. */
 export interface ViewCommentReplier {
@@ -265,8 +265,8 @@ interface ViewCommentCardProps {
 
 /**
  * One thread's card: the object's icon and the record's name, then the
- * thread's first comment (its author, when, the text with its mentions
- * highlighted) and 「N 条回复」 with the latest repliers' faces. The comment,
+ * thread's first comment (its author, when, the text with its formatting
+ * and mentions) and 「N 条回复」 with the latest repliers' faces. The comment,
  * or 「N 条回复」, expands the thread in place; the record's name opens the
  * record and expands nothing.
  */
@@ -319,7 +319,6 @@ const ViewCommentCard: React.FC<ViewCommentCardProps> = ({
     );
   }
 
-  const parts = splitCommentMentions(comment.body ?? '', mentionLabels);
   return (
     <div className={cn('px-4 py-3', resolved && 'opacity-80')} data-view-comment-card={thread.id} data-view-comment-expanded="false">
       {recordRow}
@@ -338,17 +337,9 @@ const ViewCommentCard: React.FC<ViewCommentCardProps> = ({
             {formatCommentTime(comment.createdAt, t, locale)}
           </span>
         </span>
-        {parts.length > 0 && (
+        {comment.body && (
           <span className="mt-0.5 line-clamp-3 block whitespace-pre-wrap break-words pl-7 text-sm leading-5 text-foreground" data-comment-body="">
-            {parts.map((part, index) =>
-              part.mention ? (
-                <span key={index} className="rounded-sm bg-primary/10 px-0.5 font-medium text-primary" data-comment-mention="">
-                  {part.text}
-                </span>
-              ) : (
-                <React.Fragment key={index}>{part.text}</React.Fragment>
-              ),
-            )}
+            <CommentText text={comment.body ?? ''} mentionLabels={mentionLabels} inline />
           </span>
         )}
       </button>

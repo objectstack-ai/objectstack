@@ -42,7 +42,7 @@ import React from 'react';
  * cross-tabulates, which is orthogonal to how many rows reached it.
  */
 vi.mock('../PivotTable', () => ({
-  PivotTable: ({ schema }: any) => (
+  OrderedPivotTable: ({ schema }: any) => (
     <div data-testid="pivot" data-row-count={String((schema.data ?? []).length)} />
   ),
 }));

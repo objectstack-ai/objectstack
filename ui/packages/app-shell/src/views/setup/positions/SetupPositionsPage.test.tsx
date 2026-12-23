@@ -62,6 +62,8 @@ import type { AccessImpactAnswer, AccessImpactPerson } from '@objectstack/spec/s
 import type { ServedPermissionSet, ServedPosition } from './positionsModel.js';
 import type { SuggestedBinding } from '../../../services/suggestedBindingsApi.js';
 import { fill, positionsCopy } from './positionsCopy.js';
+import { ACCESS_WORD_FALLBACK, scopeWordValues } from '../accessVocabularyWords.js';
+import { i18nWithServedMessages, SCOPES_REWORDED } from '../__tests__/accessVocabularyServed.js';
 import { draftPublishDoor, type DraftPublishDoor } from '../../__tests__/draftPublishDoor-37440';
 
 const held = vi.hoisted(() => ({ canWrite: true, locale: 'zh-CN', fetch: vi.fn(), objects: [] as unknown[] }));
@@ -1579,8 +1581,20 @@ describe('[#42649] 「添加权限」 offers only the record scopes this deploym
     add();
     const copy = positionsCopy(locale);
     const set = fill(copy['single.label'], { position: '销售代表' });
-    expect((await screen.findByTestId('position-single-error')).textContent).toBe(fill(copy['single.scopeNotEnforced'], { set }));
+    const sentence = fill(copy['single.scopeNotEnforced'], { ...scopeWordValues(ACCESS_WORD_FALLBACK), set });
+    await waitFor(() => expect(screen.getByTestId('position-single-error').textContent).toBe(sentence));
     expect(adjustDoor.sent).toEqual([]);
+  });
+
+  it.each(['zh-CN', 'en-US'])('[#43150] the options and the refusal say each scope in the served word (%s)', async (locale) => {
+    held.locale = locale;
+    i18nWithServedMessages(locale, SCOPES_REWORDED);
+    await openDialog(enforced(true));
+    expect([...scopeSelect().options].slice(1).map((o) => o.textContent)).toEqual(['S1', 'S2', 'S3', 'S4', 'S5']);
+    refusePublish('hierarchy-scope-capability-required');
+    add();
+    await waitFor(() => expect(screen.getByTestId('position-single-error').textContent).toMatch(/S2.*S3.*S4.*S1.*S5/));
+    expect(screen.getByTestId('position-single-error').textContent).not.toMatch(/\{|Own|epartment|organization”|本人|本部门|全组织/);
   });
 
   it('CONTROL — a refusal that names another rule as well keeps the server\'s sentence', async () => {
