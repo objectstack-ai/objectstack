@@ -25,7 +25,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
-import { positionsCopy } from './positionsCopy.js';
+import { fill, positionsCopy } from './positionsCopy.js';
+import { ACCESS_WORD_FALLBACK, scopeWordValues } from '../accessVocabularyWords.js';
+import { i18nWithServedMessages, SCOPES_REWORDED } from '../__tests__/accessVocabularyServed.js';
 import { PositionsContext, type PositionsContextValue } from './positionsUi.js';
 import type { ServedPermissionSet, ServedPosition } from './positionsModel.js';
 import type { PositionObjectAccessAnswer } from './positionWhat.js';
@@ -150,8 +152,8 @@ describe('[#41279] 能做什么 draws the server answer', () => {
         (k) => within(row).getByTestId(`position-what-${k}`).getAttribute('data-granted'),
       );
     expect(granted(account)).toEqual(['yes', 'yes', 'yes', 'no', 'no', 'no']);
-    expect(within(account).getByTestId('position-what-read-scope')).toHaveTextContent(ZH['what.scope.unit']);
-    expect(within(account).getByTestId('position-what-write-scope')).toHaveTextContent(ZH['what.scope.own']);
+    expect(within(account).getByTestId('position-what-read-scope')).toHaveTextContent(ACCESS_WORD_FALLBACK['scope.unit']);
+    expect(within(account).getByTestId('position-what-write-scope')).toHaveTextContent(ACCESS_WORD_FALLBACK['scope.own']);
     expect(within(account).getByTestId('position-what-from')).toHaveTextContent('CRM 销售用户');
     const opp = within(table).getByTestId('position-what-row-crm_opportunity');
     expect(granted(opp)).toEqual(['yes', 'no', 'no', 'no', 'yes', 'no']);
@@ -159,9 +161,19 @@ describe('[#41279] 能做什么 draws the server answer', () => {
     expect(within(opp).getByTestId('position-what-read-scope')).toHaveTextContent(ZH['what.scope.default']);
     expect(within(opp).queryByTestId('position-what-write-scope')).toBeNull();
     // The department level carries the open-source note.
-    expect(screen.getByText(`* ${ZH['what.scope.levelHint']}`)).toBeInTheDocument();
+    expect(screen.getByText(`* ${fill(ZH['what.scope.levelHint'], scopeWordValues(ACCESS_WORD_FALLBACK))}`)).toBeInTheDocument();
     expect(screen.getByText(ZH['what.rulesNote'])).toBeInTheDocument();
     expect(screen.getByText(ZH['what.readOnlyHint'])).toBeInTheDocument();
+  });
+
+  it('[#43150] the record scopes and the note on them are in the served words', async () => {
+    i18nWithServedMessages('zh-CN', SCOPES_REWORDED);
+    held.describe.mockResolvedValue(answer());
+    renderTab(REP);
+    const account = within(await screen.findByTestId('position-what-table')).getByTestId('position-what-row-crm_account');
+    expect(within(account).getByTestId('position-what-read-scope')).toHaveTextContent('S3');
+    expect(within(account).getByTestId('position-what-write-scope')).toHaveTextContent('S1');
+    expect(screen.getByText(/^\* 「S3 \/ S4」.*「S1」。$/)).toBeInTheDocument();
   });
 
   it('包含全体成员的权限 asks the server again, and marks the sets everyone brings', async () => {
