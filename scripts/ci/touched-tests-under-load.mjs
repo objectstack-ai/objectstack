@@ -226,18 +226,36 @@ export function buildTargets(files, manifests) {
   return [...targets].sort();
 }
 
+/**
+ * Whether the build must write `.d.ts` files. They are most of a cold build
+ * (ci.yml measured 5m59s with them and 1m24s without), so the build skips them
+ * as Test Core does, and keeps them for the same two packages, whose tests read
+ * them (`DTS_READERS` in ci.yml). Test UI always has them, so a ui file that
+ * names the TypeScript compiler or a declaration file keeps them too.
+ */
+export function needsDeclarations(files, read) {
+  return files.some((f) => ['@objectstack/cli', '@objectstack/metadata'].includes(f.pkg)
+    || (f.cwd === UI && /['"]typescript['"]|\.d\.ts/.test(read(f.path))));
+}
+
 function plan({ base, out }) {
   const manifests = workspacePackages(REPO_ROOT).map((p) => ({ ...p, name: p.manifest.name }));
-  const planned = planFiles(changedPaths(REPO_ROOT, base), manifests, (p) => readFileSync(join(REPO_ROOT, p), 'utf8'));
-  writeJson(join(out, 'plan.json'), { ...planned, build: buildTargets(planned.files, manifests) });
+  const read = (p) => readFileSync(join(REPO_ROOT, p), 'utf8');
+  const planned = planFiles(changedPaths(REPO_ROOT, base), manifests, read);
+  writeJson(join(out, 'plan.json'), {
+    ...planned,
+    build: buildTargets(planned.files, manifests),
+    declarations: needsDeclarations(planned.files, read),
+  });
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `files=${planned.files.length}\n`);
   console.log(`${planned.files.length} touched test file(s) to run, ${planned.skipped.length} not run by rule`);
 }
 
 function build({ out }) {
-  const { build: targets } = readJson(join(out, 'plan.json'));
+  const { build: targets, declarations } = readJson(join(out, 'plan.json'));
   const args = ['turbo', 'run', 'build', ...targets.map((t) => `--filter=${t}`), '--concurrency=4', '--log-order=stream'];
-  const { status, error } = spawnSync('pnpm', args, { cwd: REPO_ROOT, stdio: 'inherit' });
+  const env = declarations ? process.env : { ...process.env, OS_SKIP_DTS: '1' };
+  const { status, error } = spawnSync('pnpm', args, { cwd: REPO_ROOT, stdio: 'inherit', env });
   if (error) throw error;
   if (status !== 0) throw new Error(`the build of what the touched tests need exited ${status}`);
 }
@@ -622,7 +640,7 @@ export function parseArgs(argv) {
 // ---------------------------------------------------------------------------
 
 const SELF_TEST_BATTERIES = Object.freeze({
-  '1. The list: which touched files run, and where': 8,
+  '1. The list: which touched files run, and where': 9,
   '2. One run: what vitest reported, read as one result': 12,
   '3. Five runs: tiers, skips and the cost limit': 7,
   '4. The report: a flaky file is named and a steady one is not': 12,
@@ -672,6 +690,13 @@ async function selfTest() {
   same('the rest are named with a reason', planned.skipped.map((s) => s.reason), [REASON.browser, REASON.browser, REASON.unowned]);
   same('a package builds itself, ui builds what it depends on here', buildTargets(planned.files, packages), ['@objectstack/core', '@objectstack/spec']);
   same('a package file alone builds nothing of ui', buildTargets([planned.files[0]], packages), ['@objectstack/core']);
+  const declares = (pkg, cwd, text) => needsDeclarations([{ path: 'x', pkg, cwd }], () => text);
+  same('declarations are built only for a test that reads them', [
+    declares('@objectstack/core', 'packages/core', "import ts from 'typescript'"),
+    declares('@objectstack/cli', 'packages/cli', ''),
+    declares('@object-ui/types', UI, "import ts from 'typescript'"),
+    declares('@object-ui/types', UI, "import { it } from 'vitest'"),
+  ], [false, true, true, false]);
   const f = (pkg, path) => ({ pkg, path });
   same('one package keeps to one lane', laneOut([f('x', 1), f('y', 2), f('x', 3), f('z', 4)], 2).map((l) => l.map((e) => e.path)), [[1, 3], [2, 4]]);
   same('a processor list is read', parseCpuList('0-2,5\n'), [0, 1, 2, 5]);

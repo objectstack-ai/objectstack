@@ -89,8 +89,9 @@ jobs:
         timeout-minutes: 8
         uses: ./.github/actions/setup-workspace
 
-      # Restore-only, from the dogfood job's entries on `main`: the widest build
-      # closure one cache entry holds. A pull request never writes the cache.
+      # Restore-only, from one Test Core shard's entries on `main`: that shard
+      # builds without declarations, as this job does unless a touched test reads
+      # them. A pull request never writes the cache.
       - name: Restore Turbo cache
         if: steps.setup.outcome == 'success'
         continue-on-error: true
@@ -98,10 +99,10 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: .turbo/cache
-          key: ${{ runner.os }}-turbo-dogfood-1-main-${{ github.sha }}
+          key: ${{ runner.os }}-turbo-test-2-main-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-turbo-dogfood-1-main-
-            ${{ runner.os }}-turbo-dogfood-
+            ${{ runner.os }}-turbo-test-2-main-
+            ${{ runner.os }}-turbo-test-
 
       - name: Build what those test files need
         id: build
