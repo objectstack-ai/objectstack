@@ -272,6 +272,38 @@ describe('ExtensionSignUpBoot (#42788)', () => {
       expect(warnings[0]).toContain('so the server keeps it');
     });
 
+    it.each<[string, Record<string, unknown>, string]>([
+      ['a requiredWhen that is true for the tried row', { requiredWhen: when(REFUSES) }, 'requiredWhen'],
+      ['a requiredWhen that is false for it', { requiredWhen: when("record.email.startsWith('stranger')") }, 'requiredWhen'],
+      ['a visibleWhen that is true for it', { required: true, visibleWhen: when(REFUSES) }, 'visibleWhen'],
+      ['a visibleWhen that is false for it', { required: true, visibleWhen: when("record.email.startsWith('stranger')") }, 'visibleWhen'],
+      ['a visibleWhen nobody can evaluate', { required: true, visibleWhen: when('noSuchFunction(record.email)') }, 'visibleWhen'],
+    ])('hides no NOT NULL that stops everyone: %s', async (_what, over, stays) => {
+      const { errors, fields } = await judged({ acme_code: { type: 'text', label: 'Code', storage: { notNull: true }, ...over } });
+      expect(fields.acme_code.storage?.notNull).toBeUndefined();
+      expect(fields.acme_code[stays]).toEqual(over[stays]);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain('`storage.notNull`');
+    });
+
+    it('hides no other demand that stops everyone', async () => {
+      const { errors, warnings, fields } = await judged({ acme_code: { type: 'text', label: 'Code', required: true, visibleWhen: when(REFUSES), requiredWhen: when('true') } });
+      expect(fields.acme_code.requiredWhen).toBeUndefined();
+      expect(fields.acme_code.required).toBe(true);
+      expect(errors).toHaveLength(1);
+      expect(warnings).toHaveLength(1);
+    });
+
+    it('says nothing about a kept demand on a field that is not loaded', async () => {
+      const { judge, errors, warnings, served } = boot(code({ storage: { notNull: true }, requiredWhen: when(REFUSES) }), { columns: ['id'] });
+      await judge.settle({ beforeSchemaSync: true });
+      await judge.settle({ beforeSchemaSync: false });
+      judge.report();
+      expect(served().fields.acme_code).toBeUndefined();
+      expect(errors).toHaveLength(1);
+      expect(warnings).toEqual([]);
+    });
+
     it('is kept on one of the object\'s own fields declared again', async () => {
       const { errors, warnings, fields } = await judged({ banned: { type: 'text', label: 'Again', requiredWhen: when(REFUSES) } });
       expect(fields.banned.requiredWhen).toBeDefined();
@@ -289,6 +321,22 @@ describe('ExtensionSignUpBoot (#42788)', () => {
       expect(fields.acme_code.required ?? fields.acme_code.requiredWhen).toBeUndefined();
       expect(errors).toHaveLength(1);
     });
+  });
+
+  it.each<[string, Record<string, unknown>, string]>([
+    ['required, another package\'s hook', { required: true }, 'com.acme.gate'],
+    ['unique with a fixed default, its own hook', { unique: true, defaultValue: 'x' }, APP],
+  ])('loads a refused field that a hook may write, without the setting: %s', async (_what, body, packageId) => {
+    const { ql, judge, errors, served } = boot(code(body), { columns: ['id'] });
+    await judge.settle({ beforeSchemaSync: true });
+    expect(served().fields.acme_code).toBeUndefined();
+    ql.registerHook('beforeInsert', async () => {}, { object: 'sys_user', packageId });
+    expect(await judge.settle({ beforeSchemaSync: false })).toEqual([{ object: 'sys_user', packageId: APP }]);
+    judge.report();
+    expect(served().fields.acme_code).toBeDefined();
+    expect(served().fields.acme_code.required).toBeUndefined();
+    expect(errors).toHaveLength(1);
+    expect(errors[0]!.includes('if it fills the field, people can sign up')).toBe(packageId !== APP);
   });
 
   it('keeps `unique` on a NOT NULL field with a fixed default where a hook may fill it', async () => {

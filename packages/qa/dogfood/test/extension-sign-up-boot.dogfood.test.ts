@@ -64,6 +64,8 @@ const REFUSED: Array<[string, Extension[]]> = [
   ['a computed default above its own max', user({ type: 'number', max: 5, defaultValue: cel('3 + 4') })],
   ['storage.notNull', user({ storage: { notNull: true } })],
   ['required and storage.notNull', user({ required: true, storage: { notNull: true } })],
+  ['storage.notNull, with a requiredWhen that only some people meet',
+    user({ storage: { notNull: true }, requiredWhen: cel("record.email.startsWith('stranger')") })],
   ['unique, constant default', user({ unique: true, defaultValue: 'x' })],
   ['a unique index over a constant default', user({ defaultValue: 'x' }, index(['acme_code']))],
 ];
@@ -365,9 +367,20 @@ describe('a hook that fills the field (#42788)', () => {
     });
   }, 60_000);
 
-  it('of another package: the field is still refused', async () => {
-    await on({ packages: { [APP]: user({ required: true }) }, onStart: fill({ packageId: 'com.other' }) }, async (server) => {
+  it.each<[string, Extension[], string]>([
+    ['required, of another package', user({ required: true }), 'com.other'],
+    ['storage.notNull, of another package', user({ storage: { notNull: true } }), 'com.other'],
+    ['unique with a constant default, of its own package', user({ unique: true, defaultValue: 'x' }), APP],
+    ['a default longer than its maxLength, of its own package', user({ maxLength: 8, defaultValue: 'far too long' }), APP],
+  ])('the setting is ignored, and the field is there for the hook to write: %s', async (_what, extensions, packageId) => {
+    let n = 0;
+    const onStart: ServerOptions['onStart'] = (ql) => {
+      ql.registerHook('beforeInsert', async (h: any) => { h.input.data.acme_code = `hook-${n++}`; }, { object: 'sys_user', packageId });
+    };
+    await on({ packages: { [APP]: extensions }, onStart }, async (server) => {
       expect(about(server.errors)).toHaveLength(1);
+      await everyWayIn(server);
+      expect((await server.ql.findOne('sys_user', { where: { email: 'second@example.com' }, ...SYSTEM }))?.acme_code).toMatch(/^hook-/);
     });
   }, 60_000);
 });

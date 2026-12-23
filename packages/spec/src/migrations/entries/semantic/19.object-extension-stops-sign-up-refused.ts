@@ -16,10 +16,11 @@ export const entry: SemanticMigration = {
     + 'for every new person. Also one that declares a field of the object itself again and changes more than its '
     + 'display properties, whether or not that stops a sign-up. Judged by `os validate`, `os build` and the package '
     + 'install door (`POST /api/v1/marketplace/install-local`). A server that starts with such a package ignores the '
-    + 'setting, or does not load a field that has no column yet, and logs an error on every start. It serves two of '
-    + 'them as written: a field of the object itself declared again in a way that does not stop every sign-up (with a '
-    + 'warning if it may stop some of them), and a field that a hook registered in code fills (with a '
-    + 'warning).',
+    + 'setting, or does not load a field that has no column yet, and logs an error on every start. It serves as '
+    + 'written what does not stop every sign-up: a field of the object itself declared again in such a way, a field '
+    + 'that a `beforeInsert` hook the package registers in code may fill, a `required`, `requiredWhen` or '
+    + '`storage.notNull` whose condition or default differs from one sign-up to the next, and a `unique` that cannot '
+    + 'be ignored without losing what a hook writes. It logs a warning for each that may still stop sign-ups.',
   replacement:
     'Give the field a default that is not empty and that its own rules accept, or drop the setting and collect the '
     + 'value after sign-up. For a unique key, drop the default or add a field that differs per person, such as '
