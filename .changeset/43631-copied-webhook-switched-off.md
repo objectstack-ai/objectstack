@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': minor
+'@objectstack/spec': patch
 '@objectstack/metadata-protocol': patch
 '@object-ui/app-shell': patch
 '@object-ui/i18n': patch
