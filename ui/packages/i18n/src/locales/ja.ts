@@ -1342,6 +1342,7 @@ const ja = {
     exportNotPermitted: "これらのレコードをエクスポートする権限がありません。必要な場合は管理者にお問い合わせください。",
     exportColumnsLeftOut: "エクスポートしたファイルには次の列が含まれていません：{{columns}}。これらの列の元のレコードをエクスポートする権限がありません。必要な場合は管理者にお問い合わせください。",
     exportColumnsNotPermitted: "ファイルはエクスポートされませんでした。次の列の元のレコードをエクスポートする権限がありません：{{columns}}。必要な場合は管理者にお問い合わせください。",
+    exportColumnsSwitchedOff: "次の列はエクスポートできません：{{columns}}。これらの列の元のレコードはエクスポートの対象外です。",
     noObject: "オブジェクトが指定されていません。{{property}} または dataSource.object を設定してください。",
   },
   designer: {

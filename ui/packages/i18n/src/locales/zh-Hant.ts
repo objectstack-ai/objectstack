@@ -1360,6 +1360,7 @@ const zhHant = {
     exportNotPermitted: '你沒有匯出這些記錄的權限。如需匯出，請聯絡管理員。',
     exportColumnsLeftOut: '匯出的檔案不含這些列：{{columns}}。你沒有匯出它們所屬記錄的權限。如需匯出，請聯絡管理員。',
     exportColumnsNotPermitted: '沒有匯出檔案。你沒有匯出這些列所屬記錄的權限：{{columns}}。如需匯出，請聯絡管理員。',
+    exportColumnsSwitchedOff: '這些列不能匯出：{{columns}}。它們所屬的記錄不開放匯出。',
     noObject: '未指定物件：請設定 {{property}} 或 dataSource.object。',
   },
   designer: {

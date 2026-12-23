@@ -260,8 +260,7 @@ export interface DataActionRouteHost {
     enforceApiAccess: RestServer['enforceApiAccess'];
     enforceImportTemplateGates: RestServer['enforceImportTemplateGates'];
     enforceExportPermission: RestServer['enforceExportPermission'];
-    mayExportObject: RestServer['mayExportObject'];
-    refuseExport: RestServer['refuseExport'];
+    exportDenial: RestServer['exportDenial'];
     translateMetaItem: RestServer['translateMetaItem'];
     resolveMessageTranslator: RestServer['resolveMessageTranslator'];
     resolveSecurityService: RestServer['resolveSecurityService'];
@@ -1592,15 +1591,15 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     sendEnvelopeError(res, 400, 'INVALID_FIELD', relatedColumnRefusal(related.refused));
                     return;
                 }
-                // The caller's export permission on each object those columns read.
+                // What a direct export of each object those columns read answers this caller.
                 const relatedExport = related && await judgeRelatedExport(
                     related.columns, objectName,
-                    (target) => this.mayExportObject(req, environmentId, target, context),
+                    (target) => this.exportDenial(req, p, environmentId, target, context),
                     () => this.resolveSecurityService(environmentId, req),
                     context,
                 );
                 if (relatedExport && 'refused' in relatedExport) {
-                    this.refuseExport(res, relatedExport.refused.object, relatedExport.refused.name);
+                    relatedExport.refused.denial(res, relatedExport.refused.column.name);
                     return;
                 }
                 if (related) {

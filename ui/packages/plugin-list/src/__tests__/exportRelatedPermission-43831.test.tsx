@@ -10,6 +10,8 @@
  * [#43831] The export of a list that shows columns of a related object the
  * user may read but not export. The export door refuses a whole file that
  * names one, so the list and the grid leave those columns out and say which.
+ * The same for an object whose own API settings switch its export off, which
+ * reaches the Console as an operation set without `export`.
  */
 
 import type React from 'react';
@@ -33,6 +35,8 @@ const ALL = ['name', 'customer.industry', 'customer.city'];
 
 const READ_ONLY = { allowRead: true, allowExport: false };
 const EXPORTABLE = { allowRead: true, allowExport: true };
+const SWITCHED_OFF = { ...EXPORTABLE, apiOperations: ['get'] };
+const SWITCHED_OFF_WORDS = 'These columns can’t be exported: Customer › Industry, Customer › City. The records they come from are not open to export.';
 
 type Access = { account?: Record<string, unknown>; fields?: Record<string, unknown> };
 
@@ -100,6 +104,28 @@ describe.each(['list', 'grid'] as const)('[#43831] the %s\'s export of related c
     // A screen reader is told: the toasts stand in a live region.
     expect(document.querySelector('[data-sonner-toast]')!.closest('[aria-live="polite"]')).not.toBeNull();
   });
+
+  it('leaves out the columns of an object whose own export is switched off, and does not speak of a permission', async () => {
+    const { asked } = mount(kind, { account: SWITCHED_OFF });
+    await exportCsv();
+    await waitFor(() => expect(toasts()).toEqual([SWITCHED_OFF_WORDS]));
+    expect(asked()).toEqual([['name']]);
+  });
+
+  it('makes no file when only such columns are listed, and says so', async () => {
+    const { exportDownload } = mount(kind, { account: SWITCHED_OFF }, [INDUSTRY, CITY]);
+    fireEvent.click(await screen.findByRole('button', { name: /^export$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /export as csv/i }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(SWITCHED_OFF_WORDS));
+    expect(exportDownload).not.toHaveBeenCalled();
+  });
+
+  it.each<[number, string]>([[404, 'OBJECT_API_DISABLED'], [405, 'OBJECT_API_METHOD_NOT_ALLOWED']])(
+    'reads the server\'s %i %s of a related column the same way', async (status, code) => {
+      mount(kind, { account: EXPORTABLE }, COLUMNS, Object.assign(new Error('refused'), { status, code, column: 'customer.industry' }));
+      await exportCsv();
+      await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(SWITCHED_OFF_WORDS.replace(', Customer › City', '')));
+    });
 
   it.each<[string, Access, string[]]>([
     ['every column when the related object may be exported', { account: EXPORTABLE }, ALL],

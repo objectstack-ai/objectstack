@@ -270,6 +270,12 @@ Both answer alike:
   answer names the related object in `object` and the column in `column`. Leave
   the column out and the export runs. The lookup itself (`account`) needs no
   second permission: it writes the related record's name.
+- The same holds for a related object whose own API settings switch its export
+  off: the export answers what a direct export of that object does
+  (`404 OBJECT_API_DISABLED` for `enable.apiEnabled: false`,
+  `405 OBJECT_API_METHOD_NOT_ALLOWED` for `enable.apiMethods` without the
+  export) and names the column in `column`. A caller who may not read the
+  object gets the empty cell.
 - Any other dotted name answers `400 INVALID_FIELD`, before any row is written.
 
 The export's `filter` and `orderby` do not take the dotted form.

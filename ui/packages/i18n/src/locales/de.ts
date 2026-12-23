@@ -1342,6 +1342,7 @@ const de = {
     exportNotPermitted: "Sie haben keine Berechtigung, diese Datensätze zu exportieren. Wenden Sie sich an Ihren Administrator, wenn Sie sie exportieren müssen.",
     exportColumnsLeftOut: "Die exportierte Datei enthält diese Spalten nicht: {{columns}}. Sie haben keine Berechtigung, die Datensätze zu exportieren, aus denen diese Spalten stammen. Wenden Sie sich an Ihren Administrator, wenn Sie sie exportieren müssen.",
     exportColumnsNotPermitted: "Es wurde keine Datei exportiert. Sie haben keine Berechtigung, die Datensätze zu exportieren, aus denen diese Spalten stammen: {{columns}}. Wenden Sie sich an Ihren Administrator, wenn Sie sie exportieren müssen.",
+    exportColumnsSwitchedOff: "Diese Spalten können nicht exportiert werden: {{columns}}. Die Datensätze, aus denen sie stammen, sind nicht für den Export freigegeben.",
     noObject: "Kein Objekt angegeben: Legen Sie {{property}} oder dataSource.object fest.",
   },
   designer: {

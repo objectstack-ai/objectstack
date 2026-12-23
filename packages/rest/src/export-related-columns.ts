@@ -30,13 +30,14 @@
  * all leave the same cell: empty in csv and xlsx, `null` in json. The header is
  * the same in every case too.
  *
- * ## Whose export permission the file needs
+ * ## Whose export the file needs
  *
  * That of the exported object, and that of every object a related column reads
- * ({@link judgeRelatedExport}). A caller who may read the related object but not
- * export it is refused the whole file, by the door's own export refusal. A
- * caller who may not read it is never refused: the refusal would say more than
- * an empty cell does.
+ * ({@link judgeRelatedExport}). Where a direct export of the related object
+ * would be refused, by its own API settings (`enable.apiEnabled`,
+ * `enable.apiMethods`) or by the caller's export permission, a caller who may
+ * read it is refused the whole file with that same answer. A caller who may not
+ * read it is never refused: the refusal would say more than an empty cell does.
  */
 
 import {
@@ -153,35 +154,37 @@ export async function planRelatedColumns(
 }
 
 /**
- * Judge the related columns by the caller's export permission on each object
- * they read, once per object.
+ * Judge the related columns by what a direct export of each object they read
+ * answers this caller, once per object.
  *
- * `{ refused }` is a column whose value the caller may read but not export: the
- * door refuses the file before it writes anything. `{ empty }` holds the columns
- * whose value the caller may do neither with. They read as an empty value does,
- * so nothing tells such an object apart from one with no value to show.
+ * `{ refused }` is a column whose value the caller may read, with that answer:
+ * the door sends it, naming the column, before it writes anything.
+ * `{ empty }` holds the columns whose value the caller may do neither with.
+ * They read as an empty value does, so nothing tells such an object apart from
+ * one with no value to show.
  *
- * The export permission is asked first and settles most requests alone; a
- * refusal then waits for the answer that the caller can read the value. So the
- * file holds related values only of objects the caller may export.
+ * The export question is asked first and settles most requests alone; a refusal
+ * then waits for the answer that the caller can read the value. So the file
+ * holds related values only of objects the caller may export.
  *
- * @param exported - The exported object, whose own permission the door asked.
- * @param mayExport - The door's export question for one object.
+ * @param exported - The exported object, which the door judged already.
+ * @param exportDenial - How a direct export of one object is refused, or `null`.
  */
-export async function judgeRelatedExport(
+export async function judgeRelatedExport<Denial>(
   columns: readonly RelatedExportColumn[],
   exported: string,
-  mayExport: (object: string) => Promise<boolean>,
+  exportDenial: (object: string) => Promise<Denial | null>,
   security: () => Promise<Partial<ISecurityService> | undefined>,
   context: SecurityContext | undefined,
-): Promise<{ refused: RelatedExportColumn } | { empty: ReadonlySet<string> }> {
+): Promise<{ refused: { column: RelatedExportColumn; denial: Denial } } | { empty: ReadonlySet<string> }> {
   const empty = new Set<string>();
   for (const object of new Set(columns.map((column) => column.object))) {
-    if (object === exported || await mayExport(object)) continue;
+    const denial = object === exported ? null : await exportDenial(object);
+    if (!denial) continue;
     const reads = await readableFieldTest(await security(), object, context);
     const read = columns.filter((column) => column.object === object);
     const refused = read.find((column) => reads(column.field));
-    if (refused) return { refused };
+    if (refused) return { refused: { column: refused, denial } };
     for (const { name } of read) empty.add(name);
   }
   return { empty };
@@ -202,6 +205,7 @@ export function relatedColumnRefusal(name: string): string {
  * for `canReadObject`, and so is a service that cannot say; the column is then
  * empty, which neither hands the value out nor tells the caller anything. A
  * service without `canReadObject` is asked `explain`, the contract's fallback.
+ * With no service at all there are no permissions, and everything is readable.
  *
  * The fields of a readable object: no answer, or a throw, counts as readable.
  * The refusal names an object the caller can read, so it gives nothing away.
@@ -211,16 +215,17 @@ async function readableFieldTest(
   object: string,
   context: SecurityContext | undefined,
 ): Promise<(field: string) => boolean> {
+  if (!security) return () => true;
   try {
-    const reads = typeof security?.canReadObject === 'function'
+    const reads = typeof security.canReadObject === 'function'
       ? await security.canReadObject(object, context)
-      : (await security?.explain?.({ object, operation: 'read' }, context))?.allowed;
+      : (await security.explain?.({ object, operation: 'read' }, context))?.allowed;
     if (reads !== true) return () => false;
   } catch {
     return () => false;
   }
   try {
-    const fields = await security?.getReadableFields?.(object, context);
+    const fields = await security.getReadableFields?.(object, context);
     return (field) => !fields || fields.includes(field);
   } catch {
     return () => true;

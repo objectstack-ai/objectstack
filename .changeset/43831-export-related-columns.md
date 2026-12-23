@@ -22,9 +22,10 @@ Metadata-protocol: none
 - **A related record or field the caller may not read leaves the cell empty**, exactly as an empty value does (`null` in json).
 - **Any other dotted name answers `400 INVALID_FIELD`**, as above, before any row is written.
 - **A related column needs the export permission of its own object.** A caller who may read the related object but not export it is refused the whole file, before the first byte, with the door's own `403 EXPORT_NOT_PERMITTED`; the answer names the object and the column (`object`, `column`). A caller who may not read the related object, or that field, is not refused: the cell is empty, as above. The lookup column itself, which writes the related record's name, needs nothing more than before.
+- **An object whose own API settings switch its export off gives no related column either.** With `enable.apiEnabled: false`, or `enable.apiMethods` that leave the export out, the file is refused with the answer a direct export of that object gives (`404 OBJECT_API_DISABLED`, `405 OBJECT_API_METHOD_NOT_ALLOWED`), and the answer names the column.
 
-The export button of a list and of a grid sends the related columns the list shows; before, the file carried the lookup in their place. Columns of an object the user may read but not export are left out of the file, and a notice names them. When no column is left, no file is made and the list says why. An export that names no related column is unchanged.
+The export button of a list and of a grid sends the related columns the list shows; before, the file carried the lookup in their place. Columns of an object the user may read but not export are left out of the file, and a notice names them; so are the columns of an object whose export is switched off. When no column is left, no file is made and the list says why. An export that names no related column is unchanged.
 
 An export that fails after being run from the "Import / Export" menu of a list is now said on a toast: the menu has closed by then, so its message was not seen.
 
-`@object-ui/core` exports `columnExportFields`, the columns a list hands the export door, and `columnsNotExportable`, the ones among them the user may read but not export.
+`@object-ui/core` exports `columnExportFields`, the columns a list hands the export door, and `columnsNotExportable`, the ones among them the user may read but not export, by why; `columnsLeftOutText` says that in the reader's words, and `relatedColumnRefused` reads it off the door's refusal.

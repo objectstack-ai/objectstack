@@ -75,7 +75,7 @@ import {
   AlertDialogTitle,
   WithheldFieldsNotice,
 } from '@object-ui/components';
-import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, columnExportFields, columnsNotExportable, EXPORT_NOTICE_MS, parseRelatedColumn, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, type AffordanceVerdict } from '@object-ui/core';
+import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, columnExportFields, columnsNotExportable, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, parseRelatedColumn, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, type AffordanceVerdict } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
@@ -2403,12 +2403,12 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       const cols = generateColumns().filter((c) => c.accessorKey !== '_actions');
       const listed = columnExportFields(cols.map((c) => c.accessorKey), objectSchema?.fields);
       const leftOut = columnsNotExportable(listed, objectSchema?.fields, perms);
-      const fields = listed.filter((name) => !leftOut.includes(name));
+      const fields = listed.filter((name) => !leftOut.notPermitted.includes(name) && !leftOut.switchedOff.includes(name));
       const labelsOf = (names: readonly string[]) => names
         .map((name) => cols.find((c) => c.accessorKey === name)?.header || name)
         .join(t('validation.formInvalidJoiner'));
-      if (leftOut.length > 0 && fields.length === 0) {
-        setExportError(t('view.exportColumnsNotPermitted', { columns: labelsOf(leftOut) }));
+      if (listed.length > 0 && fields.length === 0) {
+        setExportError(columnsLeftOutText(leftOut, false, t, labelsOf));
         return;
       }
 
@@ -2453,19 +2453,18 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           URL.revokeObjectURL(url);
           setShowExport(false);
           // On a toast: the menu that ran the export has closed by now.
-          if (leftOut.length > 0) {
-            toast.warning(t('view.exportColumnsLeftOut', { columns: labelsOf(leftOut) }), { duration: EXPORT_NOTICE_MS });
-          }
+          const notice = columnsLeftOutText(leftOut, true, t, labelsOf);
+          if (notice) toast.warning(notice, { duration: EXPORT_NOTICE_MS });
         } catch (err) {
           // Surface the failure instead of swallowing it (e.g. permission denied
           // or a server error) — the toolbar shows the message.
           console.error('ObjectGrid export failed:', err);
           // A refusal says the Console's sentence, never the server's text, and
           // names the related column it is about when there is one.
-          const column = (err as { column?: string } | null)?.column;
-          setExportError(isPermissionError(err)
-            ? column ? t('view.exportColumnsNotPermitted', { columns: labelsOf([column]) }) : t('view.exportNotPermitted')
-            : err instanceof Error ? err.message : String(err));
+          const refused = relatedColumnRefused(err);
+          setExportError(refused ? columnsLeftOutText(refused, false, t, labelsOf)
+            : isPermissionError(err) ? t('view.exportNotPermitted')
+              : err instanceof Error ? err.message : String(err));
         } finally {
           setExportBusy(false);
         }

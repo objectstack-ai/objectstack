@@ -1364,6 +1364,7 @@ const fr = {
     exportNotPermitted: "Vous n'avez pas la permission d'exporter ces enregistrements. Contactez votre administrateur si vous pensez devoir pouvoir le faire.",
     exportColumnsLeftOut: "Le fichier exporté ne contient pas ces colonnes : {{columns}}. Vous n'avez pas la permission d'exporter les enregistrements dont elles proviennent. Contactez votre administrateur si vous pensez devoir pouvoir le faire.",
     exportColumnsNotPermitted: "Aucun fichier n'a été exporté. Vous n'avez pas la permission d'exporter les enregistrements dont proviennent ces colonnes : {{columns}}. Contactez votre administrateur si vous pensez devoir pouvoir le faire.",
+    exportColumnsSwitchedOff: "Ces colonnes ne peuvent pas être exportées : {{columns}}. Les enregistrements dont elles proviennent ne sont pas ouverts à l'exportation.",
     noObject: "Aucun objet indiqué : définissez {{property}} ou dataSource.object.",
   },
   designer: {

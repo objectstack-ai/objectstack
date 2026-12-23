@@ -70,7 +70,7 @@ import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
 import type { DataTableSchema, DependsOnInput, HeldListAsk, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
-import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsNotExportable, EXPORT_NOTICE_MS, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
+import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsNotExportable, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLocale, pickLocalized, recordCurrencyField, recordCurrencyReadField } from '@object-ui/i18n';
 // Two resolvers, two vocabularies — the repo spells the distinction into the
 // NAMES (objectui#4167). `resolveInlineI18nLabel` is the spec's own
@@ -1687,7 +1687,8 @@ export const LIST_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'view.exportNotPermitted': 'You don’t have permission to export these records. Contact your administrator if you think you should be able to.',
   'view.exportColumnsLeftOut': 'The exported file leaves out {{columns}}. You don’t have permission to export the records these columns come from. Contact your administrator if you think you should be able to.',
   'view.exportColumnsNotPermitted': 'No file was exported. You don’t have permission to export the records these columns come from: {{columns}}. Contact your administrator if you think you should be able to.',
-  // Between the column names of the two sentences above.
+  'view.exportColumnsSwitchedOff': 'These columns can’t be exported: {{columns}}. The records they come from are not open to export.',
+  // Between the column names of the three sentences above.
   'validation.formInvalidJoiner': ', ',
   'list.color': 'Color',
   'list.rowColor': 'Row Color',
@@ -6860,12 +6861,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       setExportError(text);
       if (menuCloses) toast.error(text, { duration: EXPORT_NOTICE_MS });
     };
+    const labelsOf = (names: readonly string[]) => names.map(columnLabel).join(t('validation.formInvalidJoiner'));
     const showExportFailure = (err: unknown) => {
       console.error('ListView export failed:', err);
-      const column = (err as { column?: string } | null)?.column;
-      sayExportFailure(isPermissionError(err)
-        ? column ? t('view.exportColumnsNotPermitted', { columns: columnLabel(column) }) : t('view.exportNotPermitted')
-        : err instanceof Error ? err.message : String(err));
+      const refused = relatedColumnRefused(err);
+      sayExportFailure(refused ? columnsLeftOutText(refused, false, t, labelsOf)
+        : isPermissionError(err) ? t('view.exportNotPermitted')
+          : err instanceof Error ? err.message : String(err));
     };
 
     // Server-streamed path: csv / xlsx / json via dataSource.exportDownload.
@@ -6886,10 +6888,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       const listed = columnExportFields(effectiveFields, objectDef?.fields)
         .filter((f) => !refersToDraftOnlyField(f, queryDropFields));
       const leftOut = columnsNotExportable(listed, objectDef?.fields, affordancePerms);
-      const fields = listed.filter((f) => !leftOut.includes(f));
-      const leftOutLabels = leftOut.map(columnLabel).join(t('validation.formInvalidJoiner'));
-      if (leftOut.length > 0 && fields.length === 0) {
-        sayExportFailure(t('view.exportColumnsNotPermitted', { columns: leftOutLabels }));
+      const fields = listed.filter((f) => !leftOut.notPermitted.includes(f) && !leftOut.switchedOff.includes(f));
+      if (listed.length > 0 && fields.length === 0) {
+        sayExportFailure(columnsLeftOutText(leftOut, false, t, labelsOf));
         return;
       }
 
@@ -6942,9 +6943,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           URL.revokeObjectURL(url);
           setShowExport(false);
           // On a toast: the menu that ran the export has closed by now.
-          if (leftOut.length > 0) {
-            toast.warning(t('view.exportColumnsLeftOut', { columns: leftOutLabels }), { duration: EXPORT_NOTICE_MS });
-          }
+          const notice = columnsLeftOutText(leftOut, true, t, labelsOf);
+          if (notice) toast.warning(notice, { duration: EXPORT_NOTICE_MS });
         } catch (err) {
           showExportFailure(err);
         } finally {

@@ -18,6 +18,7 @@
 
 import { isMultiValueField, objectPermissionGrants, referenceTargetOf } from '@objectstack/spec/browser-safe';
 import { columnIdentity } from './column-identity.js';
+import { isObjectExportOffered } from './managedBy.js';
 import { parentRelationshipFieldDef } from './parent-scope.js';
 import type { FieldContainerLike } from './predicate-record.js';
 
@@ -130,12 +131,24 @@ export const EXPORT_NOTICE_MS = 10_000;
 export interface RelatedExportPermissions {
   effectiveObjects?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   checkField: (object: string, field: string, action: 'read') => boolean;
+  getObjectApiOperations: (object: string) => readonly string[] | undefined;
+}
+
+/** The related columns an export goes without, by why. */
+export interface RelatedColumnsLeftOut {
+  /** The user holds no export permission on their object. */
+  notPermitted: readonly string[];
+  /** Their object's own API settings switch its export off, for everyone. */
+  switchedOff: readonly string[];
 }
 
 /**
  * The related columns among `names` whose object this user may read but not
  * export. The export door refuses a whole file that names one, so a list
  * leaves them out of it and says so.
+ *
+ * The server's operation set of an object goes without `export` for both
+ * reasons, so a user who holds the export permission is refused by the setting.
  *
  * Every other column is sent. That holds for an object the permission table
  * does not name, which the server judges, and for a value the user may not
@@ -145,18 +158,53 @@ export function columnsNotExportable(
   names: readonly string[],
   fields: FieldContainerLike,
   permissions: RelatedExportPermissions,
-): string[] {
+): RelatedColumnsLeftOut {
   const { effectiveObjects } = permissions;
-  return names.filter((name) => {
+  const notPermitted: string[] = [];
+  const switchedOff: string[] = [];
+  for (const name of names) {
     const related = parseRelatedColumn(name, fields);
-    if (!related) return false;
+    if (!related) continue;
     const { target, field } = related;
     // The server keys its objects lowercase.
     const held = effectiveObjects?.[target.toLowerCase()] ?? effectiveObjects?.[target];
     const grants = (verb: 'allowRead' | 'allowExport') =>
       objectPermissionGrants(held as Parameters<typeof objectPermissionGrants>[0], verb);
-    return grants('allowRead') && permissions.checkField(target, field, 'read') && !grants('allowExport');
-  });
+    if (!grants('allowRead') || !permissions.checkField(target, field, 'read')) continue;
+    if (!grants('allowExport')) notPermitted.push(name);
+    else if (!isObjectExportOffered(null, permissions.getObjectApiOperations(target))) switchedOff.push(name);
+  }
+  return { notPermitted, switchedOff };
+}
+
+/** The column the export door refused a file for, by why; `null` for any other failure. */
+export function relatedColumnRefused(err: unknown): RelatedColumnsLeftOut | null {
+  const { column, code } = (err ?? {}) as { column?: unknown; code?: unknown };
+  if (typeof column !== 'string') return null;
+  return code === 'EXPORT_NOT_PERMITTED'
+    ? { notPermitted: [column], switchedOff: [] }
+    : { notPermitted: [], switchedOff: [column] };
+}
+
+/**
+ * What a list says of the columns its export goes without: one sentence for
+ * each reason, `''` when there is none.
+ *
+ * @param made - Whether a file was made without them.
+ * @param labelsOf - The columns' labels, joined as the reader's language does.
+ */
+export function columnsLeftOutText(
+  { notPermitted, switchedOff }: RelatedColumnsLeftOut,
+  made: boolean,
+  t: (key: string, options: { columns: string }) => string,
+  labelsOf: (names: readonly string[]) => string,
+): string {
+  const sentences: string[] = [];
+  if (notPermitted.length > 0) {
+    sentences.push(t(made ? 'view.exportColumnsLeftOut' : 'view.exportColumnsNotPermitted', { columns: labelsOf(notPermitted) }));
+  }
+  if (switchedOff.length > 0) sentences.push(t('view.exportColumnsSwitchedOff', { columns: labelsOf(switchedOff) }));
+  return sentences.join(' ');
 }
 
 /**

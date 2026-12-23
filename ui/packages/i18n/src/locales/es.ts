@@ -1369,6 +1369,7 @@ const es = {
     exportNotPermitted: "No tiene permiso para exportar estos registros. Contacte a su administrador si cree que debería poder hacerlo.",
     exportColumnsLeftOut: "El archivo exportado no incluye estas columnas: {{columns}}. No tiene permiso para exportar los registros de los que provienen. Contacte a su administrador si cree que debería poder hacerlo.",
     exportColumnsNotPermitted: "No se exportó ningún archivo. No tiene permiso para exportar los registros de los que provienen estas columnas: {{columns}}. Contacte a su administrador si cree que debería poder hacerlo.",
+    exportColumnsSwitchedOff: "Estas columnas no se pueden exportar: {{columns}}. Los registros de los que provienen no están disponibles para exportación.",
     noObject: "No se ha indicado ningún objeto: define {{property}} o dataSource.object.",
   },
   designer: {

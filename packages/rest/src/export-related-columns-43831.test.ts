@@ -10,7 +10,10 @@
  * layer that withholds it on a deployed server. The member reads the deals and
  * most accounts; not account `a_hidden` (its row), not `tax_id` (its field),
  * and nothing of the vault object. The member reads the sites too, but not
- * their `door_code`, and holds no export permission on them.
+ * their `door_code`, and holds no export permission on them. Two more objects
+ * have their own export switched off for everyone: `erc_plan` is not on the API
+ * at all, and `erc_quote` leaves `list` out of its API methods. The member reads
+ * both, but not the twin of each (`*_shut`).
  *
  * `POST` on the same path runs the same handler; its two cases hold the dotted
  * name and the refusal through a JSON body.
@@ -37,6 +40,8 @@ const MEMBER_SET = PermissionSetSchema.parse({
     '*': { allowRead: true, allowExport: true },
     erc_vault: { allowRead: false },
     erc_site: { allowRead: true },
+    erc_plan_shut: { allowRead: false },
+    erc_quote_shut: { allowRead: false },
   },
   fields: {
     'erc_account.tax_id': { readable: false, editable: false },
@@ -49,8 +54,28 @@ const MEMBER_CTX = {
   tenantId: DEFAULT_ORGANIZATION_ID, org_user_ids: ['usr_member'],
 };
 
+/** The objects of an order: two whose own API settings switch their export off, and the unreadable twin of each. */
+const SWITCHED_OFF = [
+  ...['erc_plan', 'erc_plan_shut'].map((name) => ({ name, enable: { apiEnabled: false } })),
+  ...['erc_quote', 'erc_quote_shut'].map((name) => ({ name, enable: { apiMethods: ['get'] } })),
+].map((o) => ({
+  ...o, label: o.name, sharingModel: 'public_read_write', nameField: 'title',
+  fields: {
+    title: { name: 'title', type: 'text', label: 'Title' }, tier: { name: 'tier', type: 'text', label: 'Tier' },
+  },
+}));
+
 const OBJECTS = [
   SysUser,
+  ...SWITCHED_OFF,
+  {
+    name: 'erc_order', label: 'Order', sharingModel: 'public_read_write',
+    fields: {
+      name: { name: 'name', type: 'text', label: 'Name' },
+      ...Object.fromEntries(['plan', 'plan_shut', 'quote', 'quote_shut', 'account'].map((name) =>
+        [name, { name, type: 'lookup', label: name, reference: `erc_${name}` }])),
+    },
+  },
   {
     name: 'erc_account', label: 'Account', sharingModel: 'public_read_write', nameField: 'name',
     fields: {
@@ -135,6 +160,7 @@ function makeRes() {
 }
 
 let engine: ObjectQL;
+let rest: RestServer;
 let route: any;
 let postRoute: any;
 let caller: Record<string, unknown> = MEMBER_CTX;
@@ -148,9 +174,9 @@ async function ask(query: Record<string, unknown>, headers: Record<string, strin
   await route.handler({ params: { object }, query: { orderby: 'name:asc', ...query }, headers } as any, res);
   return { status: res._status ?? 200, body: res._json, headers: sent, buffer: buffer() };
 }
-async function post(body: Record<string, unknown>) {
+async function post(body: Record<string, unknown>, object = 'erc_deal') {
   const { res, headers, buffer } = makeRes();
-  await postRoute.handler({ params: { object: 'erc_deal' }, query: {}, body: { orderby: { name: 'asc' }, ...body }, headers: {} } as any, res);
+  await postRoute.handler({ params: { object }, query: {}, body: { orderby: { name: 'asc' }, ...body }, headers: {} } as any, res);
   return { status: res._status ?? 200, body: res._json, headers, buffer: buffer() };
 }
 const csv = async (fields: string, headers?: Record<string, string>) => {
@@ -216,11 +242,17 @@ beforeAll(async () => {
     { id: 'd4', name: 'D4', account: 'a_hidden', partner: 'a_hidden' },
   ], system);
 
+  for (const { name } of SWITCHED_OFF) await engine.insert(name, [{ id: 'x1', title: 'Held', tier: 'gold' }], system);
+  await engine.insert('erc_order', [
+    { id: 'o1', name: 'O1', plan: 'x1', plan_shut: 'x1', quote: 'x1', quote_shut: 'x1', account: 'a_tech' },
+    { id: 'o2', name: 'O2' },
+  ], system);
+
   const protocol = new ObjectStackProtocolImplementation(engine as any);
   findData = vi.spyOn(protocol as any, 'findData');
   const noop = () => {};
   const server = { get: noop, post: noop, put: noop, delete: noop, patch: noop, use: noop, listen: async () => {}, close: async () => {} };
-  const rest = new RestServer(server as any, protocol as any, { api: { requireAuth: false } } as any);
+  rest = new RestServer(server as any, protocol as any, { api: { requireAuth: false } } as any);
   (rest as any).resolveExecCtx = async () => caller;
   security = services.security;
   (rest as any).resolveSecurityService = async () => security;
@@ -389,7 +421,7 @@ describe('[#43831] the export permission of the related object', () => {
     // A granted export is the whole answer: the read questions are not asked.
     const service = vi.fn();
     const columns = ['x', 'y'].map((field) => ({ name: `a.${field}`, lookup: 'a', field, object: 't' }));
-    expect(await judgeRelatedExport(columns, 'deal', async () => true, service, undefined)).toEqual({ empty: new Set() });
+    expect(await judgeRelatedExport(columns, 'deal', async () => null, service, undefined)).toEqual({ empty: new Set() });
     expect(service).not.toHaveBeenCalled();
   });
 
@@ -424,16 +456,90 @@ describe('[#43831] the export permission of the related object', () => {
 
   it('a service without `canReadObject` answers through `explain`; one that cannot say leaves the column empty', async () => {
     const column = { name: 'a.x', lookup: 'a', field: 'x', object: 't' };
-    const judge = (answers: object) => judgeRelatedExport([column], 'deal', async () => false, async () => answers, undefined);
+    const refused = { refused: { column, denial: 'no' } };
+    const judge = (answers: object) => judgeRelatedExport([column], 'deal', async () => 'no', async () => answers, undefined);
     const explain = (allowed: boolean) => vi.fn(async () => ({ allowed }) as never);
     const yes = explain(true);
-    expect(await judge({ explain: yes, getReadableFields: async () => ['x'] })).toEqual({ refused: column });
+    expect(await judge({ explain: yes, getReadableFields: async () => ['x'] })).toEqual(refused);
     expect(yes).toHaveBeenCalledWith({ object: 't', operation: 'read' }, undefined);
     expect(await judge({ explain: explain(false) })).toEqual({ empty: new Set(['a.x']) });
     expect(await judge({})).toEqual({ empty: new Set(['a.x']) });
     // The object is readable, so a refusal gives nothing away: no answer about the field refuses.
     for (const getReadableFields of [undefined, async () => undefined, async () => { throw new Error('store down'); }]) {
-      expect(await judge({ canReadObject: async () => true, getReadableFields })).toEqual({ refused: column });
+      expect(await judge({ canReadObject: async () => true, getReadableFields })).toEqual(refused);
+    }
+  });
+});
+
+describe('[#43831] a related object whose own API settings switch its export off', () => {
+  const REQUESTS = [
+    ['csv', (fields: string[], filter?: object) => ask({ format: 'csv', fields: fields.join(','), ...(filter && { filter: JSON.stringify(filter) }) }, {}, 'erc_order')],
+    ['xlsx', (fields: string[], filter?: object) => ask({ format: 'xlsx', fields: fields.join(','), ...(filter && { filter: JSON.stringify(filter) }) }, {}, 'erc_order')],
+    ['json', (fields: string[], filter?: object) => ask({ format: 'json', fields: fields.join(','), ...(filter && { filter: JSON.stringify(filter) }) }, {}, 'erc_order')],
+    ['POST', (fields: string[], filter?: object) => post({ format: 'csv', fields, ...(filter && { filter }) }, 'erc_order')],
+  ] as const;
+
+  describe.each([
+    ['`apiEnabled: false`', 'plan', 404, 'OBJECT_API_DISABLED', 'x1'],
+    ['`apiMethods` without the export', 'quote', 405, 'OBJECT_API_METHOD_NOT_ALLOWED', 'Held'],
+  ])('%s', (_what, lookup, code, word, lookupCell) => {
+    it.each(REQUESTS)('%s: refuses the file before its first byte with the answer of a direct export, column named', async (_format, request) => {
+      const own = await ask({}, {}, `erc_${lookup}`);
+      expect(own, 'control: the direct export').toMatchObject({ status: code, body: { code: word, object: `erc_${lookup}` } });
+      const { status, body, headers, buffer } = await request(['name', 'account.industry', `${lookup}.tier`]);
+      expect({ status, body }).toEqual({
+        status: code,
+        body: { ...own.body, error: `${own.body.error}, so the column "${lookup}.tier" cannot be exported`, column: `${lookup}.tier` },
+      });
+      expect(headers).not.toHaveProperty('Content-Disposition');
+      expect(buffer).toHaveLength(0);
+      expect(findData).not.toHaveBeenCalled();
+      expect(audited).toEqual([]);
+    });
+
+    it.each(REQUESTS)('%s: a caller who may not read the object gets the bytes of an empty value', async (format, request) => {
+      const [held, none] = await Promise.all(['O1', 'O2'].map((name) => request([`${lookup}_shut.tier`], { name })));
+      expect(held).toMatchObject({ status: 200, body: undefined });
+      if (format === 'xlsx') {
+        const cells = await Promise.all([held, none].map(async ({ buffer }) =>
+          (await loadXlsxWorkbook(buffer)).worksheets[0].getSheetValues()));
+        expect(cells[0]).toEqual(cells[1]);
+      } else {
+        expect(held.buffer.toString('utf8')).toBe(none.buffer.toString('utf8'));
+      }
+      expect(held.buffer.toString('utf8')).not.toContain('gold');
+    });
+
+    // An object that is not on the API is never expanded, so its lookup writes the id it holds.
+    it('the lookup itself writes what it always wrote', async () => {
+      const { status, buffer } = await ask({ fields: `name,${lookup}` }, {}, 'erc_order');
+      expect(status).toBe(200);
+      expect(buffer.toString('utf8')).toContain(`O1,${lookupCell}\r\n`);
+    });
+
+    it('refuses with no security service registered too, as the direct export does', async () => {
+      const registered = security;
+      security = undefined;
+      try {
+        expect(await ask({ fields: `${lookup}.tier` }, {}, 'erc_order')).toMatchObject({ status: code, body: { code: word } });
+      } finally {
+        security = registered;
+      }
+    });
+  });
+
+  it('is asked once for each related object, and of the exported object alone when no related column is named', async () => {
+    const read = vi.spyOn(rest as any, 'loadObjectItem');
+    const asked = () => read.mock.calls.splice(0).map(([, , object]) => object);
+    try {
+      await ask({ fields: 'name,account.industry,account.founded,plan_shut.tier,plan_shut.title' }, {}, 'erc_order');
+      expect(asked()).toEqual(['erc_order', 'erc_account', 'erc_plan_shut']);
+      await ask({ fields: 'name,account,plan' }, {}, 'erc_order');
+      expect(asked()).toEqual(['erc_order']);
+      await ask({ fields: 'parent_account.industry' }, {}, 'erc_account');
+      expect(asked(), 'the exported object was judged at the door').toEqual(['erc_account']);
+    } finally {
+      read.mockRestore();
     }
   });
 });

@@ -1675,6 +1675,8 @@ const en = {
     // An export of related columns: some of their objects may be read but not exported.
     exportColumnsLeftOut: 'The exported file leaves out {{columns}}. You don\u2019t have permission to export the records these columns come from. Contact your administrator if you think you should be able to.',
     exportColumnsNotPermitted: 'No file was exported. You don\u2019t have permission to export the records these columns come from: {{columns}}. Contact your administrator if you think you should be able to.',
+    // The same, where the object's own settings switch its export off. Said with a file made and without one.
+    exportColumnsSwitchedOff: 'These columns can\u2019t be exported: {{columns}}. The records they come from are not open to export.',
     // objectui#11605 — an object-bound block whose node names its object in
     // neither place (no own key, no `dataSource.object`). `{{property}}` is the
     // block's object key (`objectName`), interpolated and never translated; the

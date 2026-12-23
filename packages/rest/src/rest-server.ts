@@ -563,6 +563,11 @@ function deniedConjunctName(
     return undefined;
 }
 
+/** What an export refusal of a related column's object adds to its sentence: the column it stops. */
+function columnCannotBeExported(column: string | undefined): string {
+    return column === undefined ? '' : `, so the column ${JSON.stringify(column)} cannot be exported`;
+}
+
 /**
  * Pure per-object API-exposure check: given an object's `enable` block, decide
  * whether `operation` is denied on the *external* REST surface (ADR-0049 /
@@ -2862,14 +2867,7 @@ export class RestServer {
     ): Promise<boolean> {
         const objectName = req?.params?.object;
         if (!objectName) return false;
-        // [#24031] The ONE object this gate judges, read by name — never the
-        // whole object list, whose decoration diagnosed every object on every
-        // request. A protocol with no by-name read is asked the list.
-        const obj = await this.loadObjectItem(p, environmentId, objectName);
-        // [#3770] Unknown object → no declared exposure policy to enforce here;
-        // the data path's registry gate 404s it. See the doc comment above.
-        if (!obj) return false;
-        const denial = apiAccessDenialFromEnable(obj.enable, objectName, operation, opts);
+        const denial = await this.apiAccessDenial(p, environmentId, objectName, operation, opts);
         if (denial) {
             res.status(denial.status).json(denial.body);
             return true;
@@ -2893,6 +2891,23 @@ export class RestServer {
             return true;
         }
         return false;
+    }
+
+    /** The exposure answer of {@link enforceApiAccess} for one object: its refusal, or `null` when the object exposes the operation. */
+    private async apiAccessDenial(
+        p: RestProtocol,
+        environmentId: string | undefined,
+        objectName: string,
+        operation: string,
+        opts?: ApiAccessOpts,
+    ): Promise<{ status: number; body: Record<string, unknown> } | null> {
+        // [#24031] The ONE object this gate judges, read by name — never the
+        // whole object list, whose decoration diagnosed every object on every
+        // request. A protocol with no by-name read is asked the list.
+        const obj = await this.loadObjectItem(p, environmentId, objectName);
+        // [#3770] Unknown object → no declared exposure policy to enforce here;
+        // the data path's registry gate 404s it. See `enforceApiAccess`.
+        return obj ? apiAccessDenialFromEnable(obj.enable, objectName, operation, opts) : null;
     }
 
     /**
@@ -2990,10 +3005,31 @@ export class RestServer {
     }
 
     /**
-     * The export question of {@link enforceExportPermission} for one object,
-     * with its fail stance. The export door also asks it of each object its
-     * related columns read (`judgeRelatedExport`, `./export-related-columns.ts`).
+     * How a direct export of `objectName` is refused, or `null`: by the
+     * object's own API settings first, then by the caller's permission, as the
+     * export door asks them of its `:object`. Asked of each object the related
+     * columns read (`judgeRelatedExport`, `./export-related-columns.ts`); the
+     * answer sends that refusal with the column named in it.
      */
+    private async exportDenial(
+        req: any,
+        p: RestProtocol,
+        environmentId: string | undefined,
+        objectName: string,
+        context: any,
+    ): Promise<((res: any, column: string) => void) | null> {
+        const closed = await this.apiAccessDenial(p, environmentId, objectName, 'export');
+        if (closed) {
+            return (res, column) => {
+                const body = { ...closed.body, error: `${String(closed.body.error)}${columnCannotBeExported(column)}`, column };
+                res.status(closed.status).json(body);
+            };
+        }
+        if (await this.mayExportObject(req, environmentId, objectName, context)) return null;
+        return (res, column) => this.refuseExport(res, objectName, column);
+    }
+
+    /** The export question of {@link enforceExportPermission} for one object, with its fail stance. */
     private async mayExportObject(
         req: any,
         environmentId: string | undefined,
@@ -3011,10 +3047,9 @@ export class RestServer {
 
     /** The one refusal of the export axis. `column` is the related column that reads `objectName`, if one does. */
     private refuseExport(res: any, objectName: string, column?: string): void {
-        const consequence = column === undefined ? '' : `, so the column ${JSON.stringify(column)} cannot be exported`;
         res.status(403).json({
             code: 'EXPORT_NOT_PERMITTED',
-            error: `Export is not permitted on object '${objectName}' for this user${consequence}`,
+            error: `Export is not permitted on object '${objectName}' for this user${columnCannotBeExported(column)}`,
             object: objectName,
             ...(column === undefined ? {} : { column }),
         });
@@ -6183,8 +6218,7 @@ export class RestServer {
             enforceApiAccess: (...a) => this.enforceApiAccess(...a),
             enforceImportTemplateGates: (...a) => this.enforceImportTemplateGates(...a),
             enforceExportPermission: (...a) => this.enforceExportPermission(...a),
-            mayExportObject: (...a) => this.mayExportObject(...a),
-            refuseExport: (...a) => this.refuseExport(...a),
+            exportDenial: (...a) => this.exportDenial(...a),
             translateMetaItem: (...a) => this.translateMetaItem(...a),
             resolveMessageTranslator: (...a) => this.resolveMessageTranslator(...a),
             resolveSecurityService: (...a) => this.resolveSecurityService(...a),
