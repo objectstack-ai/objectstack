@@ -461,8 +461,8 @@ async function tryFind(
   fields?: readonly string[],
   /**
    * [#29281] The order to read in. Omitted asks for none — every read but the
-   * membership completion read ({@link readOrganizationMembersToCompletion}),
-   * which pages by id and so must say so rather than trust a driver's default.
+   * completion reads ({@link readRowsByIdToCompletion}),
+   * which page by id and so must say so rather than trust a driver's default.
    */
   orderBy?: ReadonlyArray<{ readonly field: string; readonly order: 'asc' | 'desc' }>,
 ): Promise<any[]> {
@@ -1236,39 +1236,92 @@ function warnOrganizationMembersOutgrewFirstRead(ql: unknown, organizationId: st
  * the membership's tail, and nothing is read after it.
  */
 async function readOrganizationMembersToCompletion(ql: any, organizationId: string): Promise<any[]> {
-  const members: any[] = [];
-  const seen = new Set<unknown>();
-  let after: unknown;
-  let reads = 0;
-  for (;;) {
-    const where = after === undefined
-      ? { organization_id: organizationId }
-      : { organization_id: organizationId, id: { $gt: after } };
-    const page = await tryFind(ql, 'sys_member', where, ORG_MEMBERS_PAGE_ROWS, undefined, ORG_MEMBER_PAGE_COLUMNS, ORG_MEMBER_PAGE_ORDER);
-    reads += 1;
-    const full = page.length >= ORG_MEMBERS_PAGE_ROWS;
-    for (const row of page) {
-      const id = row?.id;
-      const hasId = id !== undefined && id !== null && id !== '';
-      if ((hasId && seen.has(id)) || (!hasId && full)) {
-        throw new AuthzStoreUnavailableError('sys_member', new Error(
-          `The organization ${organizationId} membership read by id cannot continue past page ${reads}: `
-          + `${hasId ? `it returned the row ${String(id)} again, so the driver did not honour the cursor` : 'a row of a full page carries no id to resume after'}. `
-          + 'The membership cannot be read to completion.',
-        ));
-      }
-      if (hasId) seen.add(id);
-      members.push(row);
-    }
-    if (!full) break;
-    after = page[page.length - 1].id;
-  }
+  const { rows: members, reads } = await readRowsByIdToCompletion(
+    ql, 'sys_member', { organization_id: organizationId }, ORG_MEMBERS_PAGE_ROWS, ORG_MEMBER_PAGE_COLUMNS,
+    `organization ${organizationId} membership`,
+  );
   // A membership of exactly the bound filled the first read without outgrowing
   // it: its list was already complete, and there is nothing to say.
   if (members.length > ORG_MEMBERS_FIRST_READ_ROWS) {
     warnOrganizationMembersOutgrewFirstRead(ql, organizationId, members.length, reads);
   }
   return members;
+}
+
+/**
+ * The keyset walk {@link readOrganizationMembersToCompletion} and
+ * {@link completePrincipalRows} share: every row of `object` matching `where`, in
+ * pages of `pageRows` ordered by `id`, or a thrown
+ * {@link AuthzStoreUnavailableError} — never a list cut short. `subject` names
+ * what was being read, for the error.
+ */
+async function readRowsByIdToCompletion(
+  ql: any,
+  object: string,
+  where: Record<string, unknown>,
+  pageRows: number,
+  columns: readonly string[] | undefined,
+  subject: string,
+): Promise<{ rows: any[]; reads: number }> {
+  const rows: any[] = [];
+  const seen = new Set<unknown>();
+  let after: unknown;
+  let reads = 0;
+  for (;;) {
+    const page = await tryFind(
+      ql, object, after === undefined ? where : { ...where, id: { $gt: after } }, pageRows, undefined, columns, ORG_MEMBER_PAGE_ORDER,
+    );
+    reads += 1;
+    const full = page.length >= pageRows;
+    for (const row of page) {
+      const id = row?.id;
+      const hasId = id !== undefined && id !== null && id !== '';
+      if ((hasId && seen.has(id)) || (!hasId && full)) {
+        throw new AuthzStoreUnavailableError(object, new Error(
+          `The ${subject} read by id cannot continue past page ${reads}: `
+          + `${hasId ? `it returned the row ${String(id)} again, so the driver did not honour the cursor` : 'a row of a full page carries no id to resume after'}. `
+          + 'It cannot be read to completion.',
+        ));
+      }
+      if (hasId) seen.add(id);
+      rows.push(row);
+    }
+    if (!full) break;
+    after = page[page.length - 1].id;
+  }
+  return { rows, reads };
+}
+
+/** One page of {@link completePrincipalRows}'s read. */
+const PRINCIPAL_ROWS_PAGE_ROWS = 1000;
+
+/** The first wave's bounds on a principal's own rows; see {@link completePrincipalRows}. */
+const PRINCIPAL_FIRST_READ_ROWS = { sys_member: 200, sys_user_position: 200, sys_user_permission_set: 100 } as const;
+
+/**
+ * Every row of `object` held by `userId` — the memberships, position
+ * assignments or permission-set grants §3 to §6 resolve from — given the
+ * `first` read of them, bounded by {@link PRINCIPAL_FIRST_READ_ROWS}.
+ *
+ * A principal under the bound issues that one read. A read that came back AT
+ * it is a first page, not the holding, and is read again to completion: a held
+ * row can narrow as well as grant (a membership of the external population
+ * withholds the baseline, a set's field row or row policy restricts what
+ * another set opens), so a list cut short could answer with more than the
+ * principal holds.
+ */
+async function completePrincipalRows(
+  ql: any,
+  object: keyof typeof PRINCIPAL_FIRST_READ_ROWS,
+  userId: string,
+  first: any[],
+  columns: readonly string[],
+): Promise<any[]> {
+  if (first.length < PRINCIPAL_FIRST_READ_ROWS[object]) return first;
+  const { rows } = await readRowsByIdToCompletion(
+    ql, object, { user_id: userId }, PRINCIPAL_ROWS_PAGE_ROWS, ['id', ...columns], `principal's ${object} rows`,
+  );
+  return rows;
 }
 
 /**
@@ -2780,16 +2833,21 @@ export async function resolveUserAuthzGrants(
   // here and raised in §6a: a switched-off permission set grants nothing,
   // whoever holds it.
   const platformAdminConfig = resolvePlatformAdminEmails();
-  const [, members, userPositionRows, orgMembersLeg, upsRowsAll, ledgerLeg] = await Promise.all([
+  const [, firstMembers, firstUserPositionRows, orgMembersLeg, firstUpsRows, ledgerLeg] = await Promise.all([
     getUserRow(),
-    tryFind(ql, 'sys_member', { user_id: userId }, 200, undefined, MEMBER_ROW_COLUMNS),
-    tryFind(ql, 'sys_user_position', { user_id: userId }, 200, undefined, POSITION_ROW_COLUMNS),
+    tryFind(ql, 'sys_member', { user_id: userId }, PRINCIPAL_FIRST_READ_ROWS.sys_member, undefined, MEMBER_ROW_COLUMNS),
+    tryFind(ql, 'sys_user_position', { user_id: userId }, PRINCIPAL_FIRST_READ_ROWS.sys_user_position, undefined, POSITION_ROW_COLUMNS),
     tenantId ? tryFind(ql, 'sys_member', { organization_id: tenantId }, ORG_MEMBERS_FIRST_READ_ROWS, undefined, ORG_MEMBER_PAGE_COLUMNS) : Promise.resolve([] as any[]),
-    tryFind(ql, 'sys_user_permission_set', { user_id: userId }, 100, undefined, GRANT_ROW_COLUMNS),
+    tryFind(ql, 'sys_user_permission_set', { user_id: userId }, PRINCIPAL_FIRST_READ_ROWS.sys_user_permission_set, undefined, GRANT_ROW_COLUMNS),
     readCatalogLedgerRows(ql).then(
       (rows): { ok: true; rows: any[] } => ({ ok: true, rows }),
       (error: unknown): { ok: false; error: unknown } => ({ ok: false, error }),
     ),
+  ]);
+  const [members, userPositionRows, upsRowsAll] = await Promise.all([
+    completePrincipalRows(ql, 'sys_member', userId, firstMembers, MEMBER_ROW_COLUMNS),
+    completePrincipalRows(ql, 'sys_user_position', userId, firstUserPositionRows, POSITION_ROW_COLUMNS),
+    completePrincipalRows(ql, 'sys_user_permission_set', userId, firstUpsRows, GRANT_ROW_COLUMNS),
   ]);
 
   // [ADR-0151 D3] An AI service account is the agent principal of its own
