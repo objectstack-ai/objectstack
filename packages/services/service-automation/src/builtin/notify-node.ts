@@ -9,7 +9,9 @@ import {
 } from '@objectstack/plugin-auth/rate-limit-storage';
 import { defineActionDescriptor, isExpressionEnvelopeShaped, NotifyConfigSchema } from '@objectstack/spec/automation';
 import type { NotifyConfigParsed, NotifyEmailFieldRecipientParsed } from '@objectstack/spec/automation';
+import { resolvePackageScopedName, type PackageScopedResolution } from '@objectstack/objectql';
 import type { AutomationEngine } from '../engine.js';
+import { packageScopedRegistryOf } from '../connector-package-scope.js';
 import { renderTextSlot, type VariableMap } from './template.js';
 import { parseNodeConfig } from './parse-config.js';
 import { resolveKernelCache } from './kernel-cache.js';
@@ -844,7 +846,7 @@ function resolveStringSlot(
 /**
  * [ADR-0150 D3, #31699] A node's literal `payload` without the key the
  * delivery reads as the template's caller package: only the engine names it
- * (`AutomationEngine.flowCallerPackage`), so an authored key can never resolve
+ * (`AutomationEngine.deferredNameCallerPackage`), so an authored key can never resolve
  * the template from another package.
  */
 function withoutTemplateCallerPackage(payload: unknown): Record<string, unknown> {
@@ -854,17 +856,17 @@ function withoutTemplateCallerPackage(payload: unknown): Record<string, unknown>
 }
 
 /**
- * [ADR-0150 D3, #31699 contract review F-A] Whether a node's literal `payload`
- * carries a template reference the delivery channels take the template path
- * on (`payload.template`, a non-blank string, read exactly as the email and
- * inbox channels read it). Such a reference is resolved from the flow's armed
+ * [ADR-0150 D3, #31699 contract review F-A] The template reference a node's
+ * literal `payload` carries, which the delivery channels take the template path
+ * on (`payload.template`, a non-blank string, trimmed, read exactly as the email
+ * and inbox channels read it), or `undefined` when it carries none. Such a reference is resolved from the flow's armed
  * package like `template:` is, so this spelling never resolves the name
  * environment-wide from a packaged flow.
  */
-function literalPayloadTemplate(payload: unknown): boolean {
-    if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return false;
+function literalPayloadTemplate(payload: unknown): string | undefined {
+    if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return undefined;
     const template = (payload as { template?: unknown }).template;
-    return typeof template === 'string' && template.trim() !== '';
+    return typeof template === 'string' ? toStr(template) : undefined;
 }
 
 export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext): void {
@@ -885,6 +887,18 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
         } catch {
             return undefined;
         }
+    };
+    // [ADR-0150 D3] What the template name means for a caller package, over the
+    // registry the delivery's template loader resolves it from. `undefined` in a
+    // composition with no such registry: nothing is recorded there.
+    const resolveTemplateName = (name: string, callerPackageId: string | null): PackageScopedResolution | undefined => {
+        let registry: ReturnType<typeof packageScopedRegistryOf>;
+        try {
+            registry = packageScopedRegistryOf(ctx.getService<{ registry?: unknown }>('objectql')?.registry);
+        } catch {
+            return undefined;
+        }
+        return registry && resolvePackageScopedName(registry, { type: 'email_template', name, callerPackageId });
     };
     // [#25571] The store the per-address email-field counter counts in: the
     // kernel `cache` service, resolved when a send is COUNTED (it registers
@@ -1164,14 +1178,19 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
             const template = toStr(cfg.template);
             // [ADR-0150 D3, #31699] The package the template name resolves
             // from at delivery: the package whose own body of this flow is
-            // armed, never a stamp on the definition. An environment-authored
-            // flow (or an environment override of a packaged one) names none,
-            // and the delivery resolves the name as a caller with no package.
+            // armed, never a stamp on the definition. A flow a Studio package
+            // stores names that package where the name would be refused without
+            // it (two packages hold it) or means the same with it
+            // (`deferredNameCallerPackage`). A flow of no package (or an
+            // environment override of a packaged one) names none, and the
+            // delivery resolves the name as a caller with no package.
             // A template reference written in the literal `payload` (which the
             // channels read just the same) names it too.
-            const templateCallerPackageId = template || literalPayloadTemplate(cfg.payload)
-                ? engine.flowCallerPackage(context)
-                : null;
+            const referencedTemplate = template ?? literalPayloadTemplate(cfg.payload);
+            const templateCallerPackageId = referencedTemplate === undefined
+                ? null
+                : engine.deferredNameCallerPackage(context, (callerPackageId) =>
+                    resolveTemplateName(referencedTemplate, callerPackageId));
             const templateData = cfg.templateData
                 ? resolveValueSlotMap(engine, cfg.templateData, variables, 'templateData', context)
                 : undefined;

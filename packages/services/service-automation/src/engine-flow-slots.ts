@@ -45,6 +45,11 @@ import type { RunModule } from './engine-run.js';
 import type { EnablementModule } from './engine-enablement.js';
 import type { FlowCatalogModule } from './engine-flow-catalog.js';
 
+/** The package a resolution answers with, or `undefined` for every other answer. */
+function packageHolderOf(resolution: PackageScopedResolution | undefined): string | undefined {
+    return resolution?.status === 'resolved' && resolution.holder.kind === 'package' ? resolution.holder.packageId : undefined;
+}
+
 export class FlowSlotsModule {
     /**
      * [ADR-0150 D4, #31696] Which `(package, name)` slot each key of
@@ -845,6 +850,22 @@ export class FlowSlotsModule {
         const caller = this.flowKeyOfRun(context);
         if (caller === undefined) return null;
         return this.armedFlowPackage(caller) ?? null;
+    }
+
+    /** The body of `AutomationEngine#deferredNameCallerPackage`; the method's docblock there is its contract. */
+    deferredNameCallerPackage(
+        context: AutomationContext | undefined,
+        resolve: (callerPackageId: string | null) => PackageScopedResolution | undefined,
+    ): string | null {
+        const shipper = this.flowCallerPackage(context);
+        if (shipper !== null) return shipper;
+        const caller = this.flowKeyOfRun(context);
+        const stored = caller === undefined ? null : this.storedFlowPackage(caller);
+        if (stored === null) return null;
+        const bare = resolve(null);
+        if (bare?.status === 'refused') return stored;
+        const own = resolve(stored);
+        return packageHolderOf(bare) !== undefined && packageHolderOf(bare) === packageHolderOf(own) ? stored : null;
     }
 
     /** The body of `AutomationEngine#armedFlowPackage`; the method's docblock there is its contract. */
