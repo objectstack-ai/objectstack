@@ -35,7 +35,7 @@ const rule = (condition: string, name = 'acme_rule') => ({
   validations: [{ type: 'script', name, message: 'Refused by acme', condition: cel(condition) }],
 });
 
-/** Everything the sign-in library's tables must still accept: sign-up, sign-in, an administrator's new user, a system write. */
+/** Everything the sign-in library's tables must still accept: sign-up, sign-in, an administrator's new user and import, a system write. */
 async function everyWayIn(server: SignUpServer): Promise<void> {
   expect(await twoSignUps(server)).toEqual([200, 200]);
   // The declared platform owner is an administrator once their address is verified.
@@ -48,6 +48,11 @@ async function everyWayIn(server: SignUpServer): Promise<void> {
     email: 'made@example.com', password: 'S3cure!Passw0rd-42788', name: 'made', role: 'user',
   }, { cookie });
   expect(created.status, await created.clone().text()).toBe(200);
+  const imported = await server.route('admin/import-users', {
+    format: 'json', passwordPolicy: 'temporary', mode: 'insert', rows: [{ email: 'imported@example.com', name: 'imported' }],
+  }, { cookie });
+  expect(imported.status, await imported.clone().text()).toBe(200);
+  expect(await server.ql.findOne('sys_user', { where: { email: 'imported@example.com' }, ...SYSTEM }), await imported.text()).toBeTruthy();
   expect((await server.ql.find('sys_member', { ...SYSTEM })).length).toBeGreaterThan(0);
 }
 
@@ -188,12 +193,14 @@ describe('a rule or a limit that refuses only some people: it is kept, with a wa
     });
   }, 60_000);
 
-  it('only some devices may start a session', async () => {
-    const packages = { [APP]: [{ extend: 'sys_session', ...rule("record.user_agent == 'agent'") }] };
-    await on({ packages }, async (server) => {
+  it('only one address range may start a session', async () => {
+    const file = databaseFile();
+    await on({ file }, async (server) => { expect(await server.signUp('owner')).toBe(200); });
+    const packages = { [APP]: [{ extend: 'sys_session', ...rule("!record.ip_address.startsWith('10.0.')") }] };
+    await on({ file, packages }, async (server) => {
       kept(server, "'acme_rule'");
-      expect((server.ql.registry.getObject('sys_session') as any).validations.map((v: any) => v.name)).toContain('acme_rule');
-      await everyWayIn(server);
+      expect((await server.signIn('owner', '203.0.113.9')).status).not.toBe(200);
+      expect((await server.signIn('owner', '10.0.0.7')).status).toBe(200);
     });
   }, 60_000);
 

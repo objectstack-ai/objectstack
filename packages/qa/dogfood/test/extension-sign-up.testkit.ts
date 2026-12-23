@@ -86,9 +86,12 @@ export interface SignUpServer {
   /** What the boot logged, by level. */
   errors: string[];
   warnings: string[];
-  auth(path: string, body: unknown, headers?: Record<string, string>): Promise<Response>;
+  /** A route of the sign-in library, from the client address `from`. */
+  auth(path: string, body: unknown, headers?: Record<string, string>, from?: string): Promise<Response>;
+  /** A route the platform mounts itself, such as `admin/import-users`. */
+  route(path: string, body: unknown, headers?: Record<string, string>): Promise<Response>;
   signUp(who: string): Promise<number>;
-  signIn(who: string): Promise<Response>;
+  signIn(who: string, from?: string): Promise<Response>;
   /** Registers these packages on the running server, as an install or a reload does. */
   install(packages: Record<string, readonly Extension[]>): Promise<void>;
   stop(): Promise<void>;
@@ -98,6 +101,12 @@ export async function startServer(options: ServerOptions = {}): Promise<SignUpSe
   const driver = new SqlDriver({
     client: 'better-sqlite3', connection: { filename: options.file ?? databaseFile() }, useNullAsDefault: true,
   });
+  // The auth plugin mounts its own routes on the HTTP server's raw app. Nothing listens here: `route` calls the handler.
+  type Handler = (c: { req: { raw: Request; path: string }; json(body: unknown, status?: number): Response }) => Promise<Response>;
+  const posts = new Map<string, Handler>();
+  const mount = (): void => {};
+  const rawApp = { get: mount, all: mount, use: mount, post: (path: string, handler: Handler) => { posts.set(path, handler); } };
+  const httpServer = { get: mount, post: mount, put: mount, patch: mount, delete: mount, use: mount, getRawApp: () => rawApp };
   const errors: string[] = [];
   const warnings: string[] = [];
   const register = (ctx: { getService(name: string): any }, packages: Record<string, readonly Extension[]> = {}): void => {
@@ -114,6 +123,7 @@ export async function startServer(options: ServerOptions = {}): Promise<SignUpSe
       ctx.logger.error = (message: string) => { errors.push(message); };
       ctx.logger.warn = (message: string) => { warnings.push(message); };
       ctx.registerService('driver.default', driver);
+      ctx.registerService('http-server', httpServer);
     },
   } as never);
   await kernel.use(new ObjectQLPlugin());
@@ -145,14 +155,21 @@ export async function startServer(options: ServerOptions = {}): Promise<SignUpSe
       }
     }
   }
-  const auth = (path: string, body: unknown, headers: Record<string, string> = {}): Promise<Response> =>
-    manager.handleRequest(new Request(`${BASE}/api/v1/auth/${path}`, {
+  const request = (path: string, body: unknown, headers: Record<string, string> = {}): Request =>
+    new Request(`${BASE}/api/v1/auth/${path}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: BASE, ...headers },
       body: JSON.stringify(body),
-    }));
+    });
+  const auth: SignUpServer['auth'] = (path, body, headers, from) =>
+    manager.handleRequest(request(path, body, headers), from === undefined ? undefined : { remoteAddress: from });
   return {
     ql, driver, errors, warnings, auth,
+    async route(path, body, headers) {
+      const raw = request(path, body, headers);
+      const { pathname } = new URL(raw.url);
+      return posts.get(pathname)!({ req: { raw, path: pathname }, json: (answer, status) => Response.json(answer, { status }) });
+    },
     async signUp(who) {
       const email = `${who}@example.com`;
       // Past the first account, only an invited person may sign up.
@@ -163,7 +180,7 @@ export async function startServer(options: ServerOptions = {}): Promise<SignUpSe
       }, SYSTEM);
       return (await auth('sign-up/email', { email, password: PASSWORD, name: who, invitationId })).status;
     },
-    signIn: (who) => auth('sign-in/email', { email: `${who}@example.com`, password: PASSWORD }),
+    signIn: (who, from) => auth('sign-in/email', { email: `${who}@example.com`, password: PASSWORD }, {}, from),
     async install(packages) {
       register(kernel, packages);
       await ql.syncSchemas();
