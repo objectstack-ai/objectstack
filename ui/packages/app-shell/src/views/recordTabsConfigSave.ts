@@ -32,18 +32,15 @@
 import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
 import { saveObjectChange } from '../layout/designModeObjectSave.js';
-import {
-  ensureCustomizationPackage,
-  fetchListedPackageManifests,
-  type ListedPackageManifest,
-} from './studio-design/packages-io.js';
+import { ensureCustomizationPackage, type ListedPackageSummary } from './studio-design/packages-io.js';
+import { fetchListedPackageSummaries } from './studio-design/packageSummaryRead.js';
 import type { RecordTabsCatalog, RecordTabsDraft } from './recordTabsConfigModel.js';
 import type { ExtensionArrangementDoors } from './objectExtensionArrangementSave.js';
 import { OBJECT_EXTENSION_TYPE, objectExtensionBodyOf } from './studio-design/customizeOverride.js';
 
 /** The doors the save goes through; the defaults are the console's own. */
 export interface RecordTabsSaveDoors {
-  readonly listPackages: () => Promise<ReadonlyMap<string, Pick<ListedPackageManifest, 'writable'>>>;
+  readonly listPackages: () => Promise<ReadonlyMap<string, Pick<ListedPackageSummary, 'writable'>>>;
   /** The ensure door: the base's paired `.custom` package, created on first use. */
   readonly ensureCustomization: ExtensionArrangementDoors['ensureCustomization'];
   readonly client: {
@@ -85,7 +82,7 @@ export type RecordTabsSaveTarget =
  */
 export function resolveRecordTabsSaveTarget(
   packageId: string,
-  manifests: ReadonlyMap<string, Pick<ListedPackageManifest, 'writable'>>,
+  manifests: ReadonlyMap<string, Pick<ListedPackageSummary, 'writable'>>,
 ): RecordTabsSaveTarget | null {
   const listed = manifests.get(packageId);
   if (!listed) return null;
@@ -145,7 +142,7 @@ export async function saveRecordTabs(
 /** The console's doors, around `client` (`useMetadataClient()`). */
 export function consoleRecordTabsDoors(client: RecordTabsSaveDoors['client']): RecordTabsSaveDoors {
   return {
-    listPackages: fetchListedPackageManifests,
+    listPackages: fetchListedPackageSummaries,
     ensureCustomization: ensureCustomizationPackage,
     client,
     refreshed: emitMetadataRefresh,

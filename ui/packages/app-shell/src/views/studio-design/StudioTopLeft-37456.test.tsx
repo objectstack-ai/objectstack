@@ -41,6 +41,10 @@ import { MemoryRouter } from 'react-router-dom';
 // The switcher's create dialog reaches celAuthoring's dynamic lint import; pay
 // that load during collection, never inside a clocked case (check:test-source-alias).
 import '@objectstack/lint';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 
 const reads = vi.hoisted(() => ({
   pkgs: [] as Array<{ id: string; name: string; writable: boolean; namespace: string | null; kernel?: true }>,
@@ -54,10 +58,9 @@ vi.mock('./customizeOverride.js', async (importOriginal) => ({
   useCustomizeDoorWalled: () => walled.value,
 }));
 
-vi.mock('./packages-io.js', async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
-  return { ...actual, fetchPackages: async () => reads.pkgs };
-});
+vi.mock('./packageSummaryRead.js', () => ({
+  fetchPackageSummaries: async () => reads.pkgs ,
+}));
 
 vi.mock('@object-ui/react', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();

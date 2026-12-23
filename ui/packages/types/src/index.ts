@@ -1067,6 +1067,8 @@ export type {
   RowTableColumn,
   RowTableSecondaryPart,
   RowTableRowAction,
+  RowTableRequestRowAction,
+  RowTableObjectRowAction,
   RowTableRowActionParam,
   RowTableBlockProps,
   RowTableBlockSchema,

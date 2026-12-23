@@ -124,6 +124,7 @@ import { pullDatasourceSource, type DatasourcePullResult } from './datasource-pu
 import { markSyncPullWrite } from '@objectstack/objectql';
 import { carriesSyncProvenanceColumns, mappedSyncProvenanceTarget, stampSyncProvenance } from './sync-provenance-stamp.js';
 import { incrementalSourceDeleteRefusal } from '@objectstack/spec/data';
+import { syncSourceOf, syncSourceRowsOf, type OwnSyncRuns } from './sync-source-identity.js';
 import { SyncDeleteMarker, syncDeletePolicyOf, syncDeletePolicyRefusal, type SyncDeletesNote } from './sync-delete-mark.js';
 import { addBatch, emptySummary, targetNotSynced, targetWithoutSyncColumns, type SyncPullDeletes } from './datasource-pull.js';
 import {
@@ -247,6 +248,12 @@ export interface SyncRunHandle {
     describe(description: SyncRunDescription): Promise<void>;
     /** The position the latest committed run of this mapping (its package and name) in this organization stored. */
     lastCommitted(): Promise<SyncRunPosition | undefined>;
+    /**
+     * [ADR-0153 D4] Of `runIds`, the ones this mapping's holder ran: how a row
+     * with no `_sync_source_package`, last written before the column existed,
+     * is attributed. Absent when no ledger keeps runs, or the ledger cannot say.
+     */
+    readonly ownRuns?: OwnSyncRuns;
     /** Store the position the run reached: at a window's end (ADR-0153 D2, invariant 8), or a connector source's last page. */
     commit(position: string | number): Promise<void>;
     /** What the run read and wrote so far: the counts a run that stops part-way is closed with. */
@@ -581,6 +588,18 @@ async function openSyncRun(deps: ConnectorPullDeps, opts: ConnectorPullOptions):
                 throw unavailable('the read position the last run committed could not be read, so the pull did not start', nothingRead);
             }
         },
+        ...(ledger.ownRuns ? {
+            ownRuns: async (runIds: readonly string[]) => {
+                try {
+                    return await ledger.ownRuns!(scope, runIds);
+                } catch {
+                    throw unavailable(
+                        'the records of the runs that wrote its rows could not be read, so the pull stopped before it marked deletes',
+                        'What it wrote before stays written.',
+                    );
+                }
+            },
+        } : {}),
         commit: async (position) => {
             try {
                 await ledger.commit(id, scope, position);
@@ -982,7 +1001,7 @@ async function pullOnce(
     const runStartedAt = new Date().toISOString();
     const marker = stampsProvenance
         ? new SyncDeleteMarker({
-            protocol, ...(environmentId ? { environmentId } : {}), mapping: mappingName, targetObject: objectName,
+            protocol, ...(environmentId ? { environmentId } : {}), rows: syncSourceRowsOf(run), targetObject: objectName,
             policy: deletePolicy, readContext, writeContext, runStartedAt,
         })
         : undefined;
@@ -1004,7 +1023,7 @@ async function pullOnce(
     const land = async (page: ConnectorPage): Promise<void> => {
         const rows = stampsProvenance
             ? stampSyncProvenance(page.rows, matchFields, {
-                mapping: mappingName, runId: run.id, pulledAt: new Date().toISOString(),
+                source: syncSourceOf(mappingName, run.scope.mappingPackage), runId: run.id, pulledAt: new Date().toISOString(),
             })
             : page.rows;
         const ran = await runImport({

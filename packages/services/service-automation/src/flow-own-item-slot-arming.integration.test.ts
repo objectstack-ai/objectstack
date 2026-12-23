@@ -662,7 +662,7 @@ describe("a stored flow calls the name another package also holds as its own pac
         expect(JSON.stringify(state)).toContain(FLOW);
     }, 60_000);
 
-    it("CONTROL: a stored flow's notify step still names no package for its template, as before", async () => {
+    it("CONTROL: a stored flow's notify step names no package for a template no package holds, as before", async () => {
         const app = await live();
         const emitted: Array<{ payload?: Record<string, unknown> }> = [];
         app.context().registerService('messaging', {

@@ -169,7 +169,7 @@ describe('SharedRecordPage — a shared non-chat record renders as read-only row
     shareServer('account', { id: 'acc_1', is_active: true, is_vip: false }, ['ssn']);
     renderLink('zh');
 
-    expect(await screen.findByText('分享的 account')).toBeInTheDocument();
+    expect(await screen.findByText('分享的account')).toBeInTheDocument();
     expect(valueOf('Is Active')).toBe(zh.common.yes);
     expect(valueOf('Is Vip')).toBe(zh.common.no);
     expect(screen.getByText(zh.sharedRecord.redactedFields.replace('{{fields}}', 'ssn'))).toBeInTheDocument();

@@ -6340,7 +6340,6 @@ export class AuthPlugin implements Plugin {
             {
               getApi: () => manager.getApi(),
               getAuthContext: () => manager.getAuthContext(),
-              getDataEngine: () => manager.getDataEngine(),
               handleVendorRequest: handleWithTransportOf(c),
             },
             basePath,
