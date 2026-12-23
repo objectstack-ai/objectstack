@@ -282,6 +282,9 @@ type BlockObjectArms = (props: Record<string, unknown>) => unknown[];
  *  - `record:line_items` — `childObject`, the object whose rows the panel
  *    lists and whose schema it reads, and `parentObject`, the object the
  *    panel's save writes the parent leg to.
+ *  - `row-table` — the `object` of each `rowActions` entry of
+ *    `type: 'object_action'`, whose declared action the block draws and runs
+ *    (objectstack#41401).
  *
  * ⛔ `record:related_list`'s `add.picker.object` is not here: the panel reads
  * it only once the user opens the picker, never while the page renders, so
@@ -290,6 +293,8 @@ type BlockObjectArms = (props: Record<string, unknown>) => unknown[];
 const BLOCK_OBJECT_ARMS: ReadonlyMap<string, BlockObjectArms> = new Map<string, BlockObjectArms>([
   ['element:metadata_viewer', (props) => (props.type === 'state_machine' ? [props.object] : [])],
   ['record:line_items', (props) => [props.childObject, props.parentObject]],
+  ['row-table', (props) => (Array.isArray(props.rowActions) ? props.rowActions : [])
+    .map((action) => (isRecord(action) && action.type === 'object_action' ? action.object : undefined))],
 ]);
 
 /**
