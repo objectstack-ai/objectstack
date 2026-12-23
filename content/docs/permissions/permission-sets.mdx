@@ -145,6 +145,9 @@ gets each one's depth in its own unit, and a position's `writeScope` counts only
 where the position itself, a direct grant or the `everyone` baseline also grants
 a write on the object
 ([how they add up](/docs/permissions/positions#record-depth-with-several-positions)).
+A `readScope` has no such condition: a permission set that declares one and
+grants no `allowRead` still brings its depth, and the read grant may come from
+any other position or grant the user holds. Alone, it lets nobody read.
 
 > **Open-core boundary (ADR-0016).** `own` and `org` are open-source. The
 > hierarchy-relative scopes (`own_and_reports` / `unit` / `unit_and_below`)

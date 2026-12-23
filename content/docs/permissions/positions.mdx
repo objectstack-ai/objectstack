@@ -100,6 +100,8 @@ read post by post, and what the posts bring adds up:
   not count for it. The depth stays the post's: a permission set granted
   directly to one user, with the edit grant and no depth, makes the
   `writeScope` of their position count in that position's unit only.
+- **A post's read depth has no such condition**: the grant to read may come from
+  any post.
 - **`org` depth, View All and Modify All cover the whole organization** and
   ignore the unit. Permission bits combine across every post, as they always
   have.

@@ -130,6 +130,14 @@ describe('a post\'s write depth counts with a write granted on the object by the
     expect(read([without('unit'), at('viewer', 'west')], lead)).toEqual({ scope: 'unit', legs: [{ scope: 'unit', units: ['east', 'west'] }] });
   });
 
+  it('a read depth counts with a read granted by any post: a set that declares one and grants no read brings it', () => {
+    const scoped = set('scoped', undefined, { allowRead: false, allowEdit: false, readScope: 'unit' });
+    const reader = set('reader', undefined, { allowEdit: false });
+    for (const post of [at('clerk', 'east'), at('org_admin', null), at('everyone', null), at(null, null)]) {
+      expect(read([scoped, at('viewer', 'west')], [reader, post])).toEqual({ scope: 'unit', legs: [{ scope: 'unit', units: ['west'] }] });
+    }
+  });
+
   it.each([
     ['allowEdit', true], ['allowDelete', true], ['allowTransfer', true], ['manageRecycleBin', true], ['modifyAllRecords', true],
     ['allowRestoreOwnDeleted', false], ['allowCreate', false], ['viewAllRecords', false],
@@ -211,6 +219,14 @@ describe('the posts a set is held through, from the context\'s addresses', () =>
     ]);
     expect(held.map((h) => h.posts)).toEqual([[at('lead', 'east')], [at('lead', 'west')], [at(null, null)]]);
   });
+
+  it('a set known to come from the person\'s grants that their addresses no longer name is held through no post', () => {
+    const [kept, ended, seeded] = [set('kept', 'unit'), set('lead', 'unit', {}, 'com.alpha'), set('lead', 'unit', {}, 'com.beta')];
+    const held = holdingsAt([kept, ended, seeded], [{ packageId: null, name: 'kept', posts: [at('kept', 'east')] }], [
+      { packageId: null, name: 'kept' }, { packageId: 'com.alpha', name: 'lead' },
+    ]);
+    expect(held.map((h) => h.posts)).toEqual([[at('kept', 'east')], [], [at(null, null)]]);
+  });
 });
 
 /** An engine double: the person's posts, in one organization, over a catalog that declares `lead`. */
@@ -274,6 +290,33 @@ describe('the depth of a context', () => {
     const ql = store([{ position: 'lead', business_unit_id: 'east' }]);
     expect(await resolveRecordDepth(host(ql), 'read', OBJ, context(), [LEAD, set('seeded', 'unit')])).toEqual({
       scope: 'unit_and_below', legs: [{ scope: 'unit', units: null }, { scope: 'unit_and_below', units: ['east'] }],
+    });
+  });
+
+  describe('a context older than the read: a set it addresses without posts, which the person no longer holds', () => {
+    const older = (...names: string[]) => ({ permissions: ['lead', ...names], permissionSetAddresses: names.map((name) => ({ packageId: null, name })) });
+    const EAST = { scope: 'unit_and_below', legs: [{ scope: 'unit_and_below', units: ['east'] }] };
+
+    it('brings no depth: the person\'s own records, or what their other posts bring', async () => {
+      const ended = set('ended', 'unit');
+      expect(await resolveRecordDepth(host(store([])), 'read', OBJ, context(older('lead')), [LEAD])).toEqual({ scope: 'own' });
+      expect(await resolveRecordDepth(host(store([])), 'write', OBJ, context(older('lead')), [LEAD])).toEqual({ scope: 'own' });
+      const h = host(store([{ position: 'lead', business_unit_id: 'east' }]));
+      expect(await resolveRecordDepth(h, 'read', OBJ, context(older('lead', 'ended')), [LEAD, ended])).toEqual(EAST);
+    });
+
+    it('adds no write grant to the write depth of another post', async () => {
+      const claim = set('lead', 'unit_and_below', { allowEdit: false });
+      const edits = set('ended');
+      const h = host(store([{ position: 'lead', business_unit_id: 'east' }]));
+      expect(await resolveRecordDepth(h, 'write', OBJ, context(older('lead', 'ended')), [claim, edits])).toEqual({ scope: 'own' });
+      // CONTROL: the same set, given by name, adds it.
+      expect(await resolveRecordDepth(h, 'write', OBJ, context(older('lead')), [claim, edits])).toEqual(EAST);
+    });
+
+    it('a set given by name beside it keeps its depth, held without a unit', async () => {
+      expect(await resolveRecordDepth(host(store([])), 'read', OBJ, context(older('lead')), [LEAD, set('seeded', 'unit')]))
+        .toEqual({ scope: 'unit', legs: [{ scope: 'unit', units: null }] });
     });
   });
 

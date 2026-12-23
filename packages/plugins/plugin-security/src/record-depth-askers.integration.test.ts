@@ -22,7 +22,9 @@
  * the east subtree and holds, in the west unit, a post that states an
  * organization-wide write depth and grants no write. Dot holds, in the west
  * unit, a post that states a unit write depth and grants no write, and the
- * edit grant directly.
+ * edit grant directly. Una holds, in the west unit, a post that states a unit
+ * read depth and grants no read, and the read grant directly; Uma holds that
+ * post alone.
  */
 
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
@@ -50,7 +52,7 @@ const SUBTREE: Record<string, string[]> = {
 const OWN_UNITS: Record<string, string[]> = { pat: ['bu_home'], lee: ['bu_home'], dot: ['bu_home'] };
 /** Everyone below each person on the manager chain. */
 const REPORTS: Record<string, string[]> = { gil: ['rita'] };
-const HOLDERS = ['pat', 'lee', 'gil', 'kim', 'dot', 'max', 'ros', 'cam'];
+const HOLDERS = ['pat', 'lee', 'gil', 'kim', 'dot', 'max', 'ros', 'cam', 'una', 'uma'];
 const OWNERS = ['dot', 'ed', 'eve', 'gil', 'hana', 'kim', 'lee', 'nora', 'pat', 'rita', 'wes'];
 
 /** The person, and everyone each leg answers. */
@@ -97,6 +99,7 @@ const SETS = [
   { name: 'qa_rd_review', objects: { [ACCOUNT]: { allowRead: true, readScope: 'unit_and_below', writeScope: 'unit_and_below' }, [CONTACT]: crud } },
   { name: 'qa_rd_manage', objects: { [ACCOUNT]: { ...crud, readScope: 'unit', writeScope: 'unit' } } },
   { name: 'qa_rd_edit', objects: { [ACCOUNT]: { ...crud, allowDelete: false, readScope: 'unit', writeScope: 'unit' } } },
+  { name: 'qa_rd_scope', objects: { [ACCOUNT]: { readScope: 'unit' } } },
   { name: 'qa_rd_agent', objects: { [ACCOUNT]: crud, [CONTACT]: crud } },
 ].map((set) => PermissionSetSchema.parse(set));
 const POSITIONS = [
@@ -107,6 +110,7 @@ const POSITIONS = [
   { name: 'qa_rd_reviewer', label: 'Reviewer', permissionSets: ['qa_rd_review'] },
   { name: 'qa_rd_manager', label: 'Manager', permissionSets: ['qa_rd_manage'] },
   { name: 'qa_rd_editor', label: 'Editor', permissionSets: ['qa_rd_edit'] },
+  { name: 'qa_rd_scoped', label: 'Scoped', permissionSets: ['qa_rd_scope'] },
   { name: 'qa_rd_lead_two', label: 'Lead, second unit', permissionSets: ['qa_rd_lead'] },
 ];
 
@@ -162,8 +166,9 @@ beforeAll(async () => {
     post('max', 'qa_rd_manager', 'bu_east'), post('max', 'qa_rd_editor', 'bu_west'),
     post('ros', 'qa_rd_lead', null), post('ros', 'qa_rd_viewer', 'bu_west'),
     post('cam', 'qa_rd_lead', 'bu_east_1'), post('cam', 'qa_rd_viewer', 'bu_west'),
+    post('una', 'qa_rd_scoped', 'bu_west'), post('uma', 'qa_rd_scoped', 'bu_west'),
   ]);
-  await insert('sys_user_permission_set', [{ id: 'g_dot', user_id: 'dot', permission_set: 'qa_rd_agent', organization_id: ORG }]);
+  await insert('sys_user_permission_set', ['dot', 'una'].map((user_id) => ({ id: `g_${user_id}`, user_id, permission_set: 'qa_rd_agent', organization_id: ORG })));
   await insert(ACCOUNT, OWNERS.map((owner) => ({ id: `a_${owner}`, name: owner, owner_id: owner })));
 
   const services: Record<string, unknown> = {
@@ -303,6 +308,13 @@ describe.each(Object.keys(EXPECTED))('%s: a depth is read post by post', (who) =
       expect(await allowed(async (recordId) =>
         (await security.explain({ object: ACCOUNT, operation: 'update', recordId }, agentFor(who))).record?.visible)).toEqual(expected.writes);
     });
+  });
+});
+
+describe('a read depth on a set that grants no read', () => {
+  it('counts in its post\'s unit when another post grants the read, and grants no read by itself', async () => {
+    expect(await reads(await requestOf('una'))).toEqual(['wes']);
+    expect(await succeeds(async () => reads(await requestOf('uma')))).toBe(false);
   });
 });
 

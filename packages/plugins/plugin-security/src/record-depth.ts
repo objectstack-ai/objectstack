@@ -17,7 +17,9 @@
  *  2. A post's write depth counts when its sets, together with the direct
  *     grants and the `everyone` baseline, grant a write on the object
  *     ({@link postGrantsWrite}). Another position's post and a membership role
- *     do not add their write grant. The depth itself stays the post's own.
+ *     do not add their write grant. The depth itself stays the post's own. A
+ *     read depth has no such condition: a set that declares a `readScope` and
+ *     grants no read brings it, and the read grant may come from any post.
  *  3. The depths of the posts add up. A `unit` / `unit_and_below` depth applies
  *     in the post's unit, and in the person's own units for a post without one.
  *     `own_and_reports` follows the manager chain and is a leg of its own, so
@@ -194,13 +196,15 @@ export function recordDepthOver(
 /** An address a context carries for one held set, `posts` included where its producer stated them. */
 type HeldAddress = Pick<PermissionSetAddress, 'packageId' | 'name' | 'posts'>;
 
+const addressKey = ({ packageId, name }: HeldAddress): string => permissionSetAddressKey(packageId, name);
+
 /** The addresses that state their posts, by set; `undefined` when any does not, or there are none. */
 function statedPosts(addresses: unknown): Map<string, readonly HeldPost[]> | undefined {
   if (!Array.isArray(addresses) || addresses.length === 0) return undefined;
   const posts = new Map<string, readonly HeldPost[]>();
   for (const address of addresses as HeldAddress[]) {
     if (!Array.isArray(address?.posts)) return undefined;
-    posts.set(permissionSetAddressKey(address.packageId, address.name), address.posts);
+    posts.set(addressKey(address), address.posts);
   }
   return posts;
 }
@@ -209,15 +213,22 @@ function statedPosts(addresses: unknown): Map<string, readonly HeldPost[]> | und
  * [ADR-0090 Addendum] `sets` with the posts `addresses` states for each. A set
  * no address explains (a name a caller seeded, a baseline applied by name) is
  * held through a post without a unit, the one the direct grants are.
+ *
+ * `granted` are the addresses of sets known to come from the person's own
+ * grants, where `addresses` was read later than the sets. A set only `granted`
+ * names is one the person's grants no longer bring: it is held through no
+ * post, so it brings no depth, and no write grant at another post.
  */
 export function holdingsAt(
   sets: readonly PermissionSet[],
   addresses: unknown,
+  granted?: unknown,
 ): PermissionSetHolding[] {
   const stated = statedPosts(addresses) ?? new Map<string, readonly HeldPost[]>();
+  const fromGrants = new Set((Array.isArray(granted) ? (granted as HeldAddress[]) : []).map(addressKey));
   return sets.map((set) => {
-    const { packageId, name } = catalogEntryAddress({ name: set.name, packageId: (set as { _packageId?: string })._packageId });
-    return { set, posts: stated.get(permissionSetAddressKey(packageId, name)) ?? [UNSTATED_POST] };
+    const key = addressKey(catalogEntryAddress({ name: set.name, packageId: (set as { _packageId?: string })._packageId }));
+    return { set, posts: stated.get(key) ?? (fromGrants.has(key) ? [] : [UNSTATED_POST]) };
   });
 }
 
@@ -273,6 +284,13 @@ function readHeldAddresses(host: RecordDepthHost, context: any): Promise<readonl
  * without legs, that is it. If the read fails the principal reaches their own
  * records.
  *
+ * The posts read are the ones held now, and the context may be older: a flow
+ * run stored without them keeps the sets it started with. A set the context
+ * addresses came from the person's grants, so when the read does not explain
+ * it, its assignment has ended ({@link holdingsAt}, `granted`). A name the
+ * context does not address was given to it by name. A scope answered without
+ * the read needs no unit, and stands as it does for a run stored with its posts.
+ *
  * A context acting on behalf of a person answers the scope alone: its own depth
  * is a ceiling, held at no post, and the person's depth is resolved from the
  * person's own context (ADR-0090 D10).
@@ -288,6 +306,7 @@ export async function resolveRecordDepth(
   const evaluator = host.permissionEvaluator;
   if (context?.onBehalfOf?.userId) return { scope: evaluator.getEffectiveScope(opClass, object, [...sets], opts) };
   let addresses: unknown = context?.permissionSetAddresses;
+  let granted: unknown;
   if (context?.userId && statedPosts(addresses) === undefined) {
     const depthOver = (postOf: (index: number) => HeldPost) =>
       recordDepthOver(evaluator, opClass, object, sets.map((set, i) => ({ set, posts: [postOf(i)] })), opts);
@@ -295,9 +314,10 @@ export async function resolveRecordDepth(
     if (!together.legs && depthOver((i) => ({ position: String(i), unit: null })).scope === together.scope) return together;
     const read = await readHeldAddresses(host, context);
     if (read === null) return OWN_RECORDS;
+    granted = addresses;
     addresses = read;
   }
-  return recordDepthOver(evaluator, opClass, object, holdingsAt(sets, addresses), opts);
+  return recordDepthOver(evaluator, opClass, object, holdingsAt(sets, addresses, granted), opts);
 }
 
 /** A unit's name for a reader, or its id where no name was read. */
