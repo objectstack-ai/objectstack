@@ -329,6 +329,61 @@ describe('DelegatedAdminGate — direct grants (sys_user_permission_set)', () =>
     })).rejects.toThrow(/not strictly contained/);
   });
 
+  describe('a scope that covers no unit contains no scope a grant hands out', () => {
+    // The delegate holds `east`, which allowlists `west_sub`, and `west`, which
+    // contains the scope `west_sub` carries.
+    const scope = (businessUnit: string, includeSubtree: boolean, assignablePermissionSets: string[]) =>
+      ({ businessUnit, includeSubtree, manageAssignments: true, assignablePermissionSets });
+    const SETS = [
+      { name: 'west_lead', objects: {}, adminScope: scope('west', true, ['sales_user']) },
+      { name: 'east_lead', objects: {}, adminScope: scope('east', true, ['sales_user', 'west_sub']) },
+    ];
+    beforeEach(() => {
+      h.SETS.delegate = SETS;
+      h.tables.sys_permission_set.push({ id: 'ps_wsub', name: 'west_sub', admin_scope: JSON.stringify(scope('west', false, ['sales_user'])) });
+      h.tables.sys_position.push({ id: 'pos_wsub', name: 'west_sub_pos' });
+      h.tables.sys_position_permission_set.push({ id: 'b_wsub', position_id: 'pos_wsub', permission_set_id: 'ps_wsub' });
+    });
+    const west = () => h.tables.sys_business_unit.find((u) => u.id === 'bu_west');
+    const answers = async () => {
+      const ctx = h.ctxOf('delegate');
+      const answerOf = (run: Promise<unknown>) => run.then(() => 'admitted', (e: any) => [e.status, e.code]);
+      const report = await h.gate.describeDelegableScope(SETS as any, ctx);
+      return {
+        grant: await answerOf(h.gate.assert({
+          object: 'sys_user_permission_set', operation: 'insert', context: ctx,
+          data: { user_id: 'u_east_1', permission_set: 'west_sub' },
+        })),
+        assignment: await answerOf(insertAssignment(ctx, { user_id: 'u_east_1', position: 'west_sub_pos', business_unit_id: 'bu_es' })),
+        offered: report.assignablePositions.includes('west_sub_pos'),
+        // The scope that covers its unit is not affected.
+        own: await answerOf(insertAssignment(ctx, { user_id: 'u_east_1', position: 'sales_rep', business_unit_id: 'bu_es' })),
+      };
+    };
+    const REFUSED = { grant: [403, 'PERMISSION_DENIED'], assignment: [403, 'PERMISSION_DENIED'], offered: false, own: 'admitted' };
+
+    it('one unit has the name of the containing scope: the grant is admitted', async () => {
+      expect(await answers()).toEqual({ grant: 'admitted', assignment: 'admitted', offered: true, own: 'admitted' });
+    });
+
+    it('no unit has it: the grant is refused', async () => {
+      west().name = 'west_coast';
+      expect(await answers()).toEqual(REFUSED);
+    });
+
+    it('two units have it: the grant is refused', async () => {
+      h.tables.sys_business_unit.push({ ...west(), id: 'bu_west_2' });
+      expect(await answers()).toEqual(REFUSED);
+    });
+
+    it('a delegate whose only scope covers no unit is offered no position', async () => {
+      const report = () => h.gate.describeDelegableScope([SETS[0]] as any, h.ctxOf('delegate'));
+      expect((await report()).assignablePositions).toEqual(['sales_rep']);
+      west().name = 'west_coast';
+      expect(await report()).toMatchObject({ assignablePositions: [], placeableBusinessUnitIds: [] });
+    });
+  });
+
   // [#23488] `manageBindings` / `authorEnvironmentSets` are retired: no door
   // honoured either, so the containment comparison reads neither. Both scopes
   // below are what a stored row the D2 conversion has not yet rewritten could

@@ -1115,8 +1115,8 @@ export class DelegatedAdminGate {
     }));
 
     // Placement needs `manageAssignments` — a scope without it is an
-    // allowlist that places nobody.
-    const placing = held.filter((h) => h.scope.manageAssignments);
+    // allowlist that places nobody — and a unit to place into.
+    const placing = held.filter((h) => h.scope.manageAssignments && h.subtree.size > 0);
     const placeableBusinessUnitIds = [...new Set(placing.flatMap((h) => [...h.subtree]))];
 
     // A position is assignable when it distributes a set and at least ONE
@@ -2034,8 +2034,10 @@ export class DelegatedAdminGate {
     if (!carried) return null;
     // NOTE: containment needs resolved subtrees — checked synchronously against
     // the pre-resolved held scopes. Grant paths compare conservatively by
-    // definition (name + flags + allowlist).
+    // definition (name + flags + allowlist). A scope that covers no unit
+    // approves nothing, so it contains no scope either.
     for (const s of held) {
+      if (s.subtree.size === 0) continue;
       if (this.definitionContainsStrictly({ ...s.scope, allowed: s.allowed }, carried, setRowOrDef.assignableHolders)) return null;
     }
     return `granting ${unnamed ?? `set '${setRowOrDef.name ?? '?'}'`} would hand out an adminScope not strictly contained by yours`;

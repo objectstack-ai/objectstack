@@ -13,6 +13,7 @@ Metadata-protocol: none
 **BREAKING** for a delegated administrator whose `adminScope.businessUnit` is a name that two or more business units of the same organization have. Such a scope approves nothing until the names differ. Inactive units count.
 
 - Unless another of its scopes allows the write, its holder is refused `403 DELEGATION_SCOPE_VIOLATION` on position assignments and direct permission-set grants. The scope covers no unit and no user in `GET /api/v1/security/my-delegable-scope`, in the business units it lets its holder read, and in access explanations.
+- Such a scope contains no other scope: a permission set that carries an `adminScope` is granted only where a held scope that covers a unit strictly contains the carried one, and is refused `403` otherwise. `GET /api/v1/security/my-delegable-scope` lists no position for a scope that covers no unit.
 - A scope whose name is one unit of the organization works as before. Units of the same name in other organizations do not matter.
 - The refusal of a scope that covers no unit says that its business unit does not resolve to exactly one business unit of the active organization, so an administrator can see what to repair.
 
