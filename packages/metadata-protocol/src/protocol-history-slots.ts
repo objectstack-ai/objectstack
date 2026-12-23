@@ -5,10 +5,10 @@
  *
  * A type these doors address by package
  * (`PACKAGE_ADDRESSED_HISTORY_META_TYPES`, `@objectstack/spec/api`: every type
- * stored per `(package, name)`, and [#42948 ruling 7951138762] `dashboard`,
- * `report`, `app`, `page`, `hook`, `book` and `analytics_cube`) keeps
- * one `sys_metadata` row per package for a name, and its versions are
- * numbered per name across those rows (`sys_metadata_history`'s unique
+ * stored per `(package, name)`, [#42948 ruling 7951138762] `dashboard`,
+ * `report`, `app`, `page`, `hook`, `book` and `analytics_cube`, and [#43568]
+ * `doc`) keeps one `sys_metadata` row per package for a name, and its versions
+ * are numbered per name across those rows (`sys_metadata_history`'s unique
  * `(type, name, version)`). So the name's change log interleaves every
  * holder's versions, and a version number alone does not say whose row it may
  * be restored into. `historyMetaItem` and `rollbackMetaItem` ask this module
@@ -74,17 +74,22 @@
  * has one row slot and two holders. The slot alone answered that row, so the
  * rollback wrote an earlier version over the other package's item.
  *
- * [#42948] The seven types outside `PACKAGE_SLOTTED_STORE_TYPES` record a
- * version's package since that change, so every older version of theirs is
- * attributed to none: the sole-slot rule above decides those, with no
- * back-fill (ruling 7517889498).
+ * [#42948, #43568] The eight types outside `PACKAGE_SLOTTED_STORE_TYPES`
+ * record a version's package since they joined the list, so every older
+ * version of theirs is attributed to none: the sole-slot rule above decides
+ * those, with no back-fill (ruling 7517889498). So a version a deleted copy
+ * saved before that change still counts as the one remaining holder's.
  *
- * Named bare, those seven ask their row slots and never the registry's
+ * Named bare, those eight ask their row slots and never the registry's
  * resolver: a package that ships the name in code is a holder to their
  * rollback alone, beside another package's own item (above). The history and
  * the diff of one stored row beside a shipper are read as before, and so are
  * all three doors of an environment's overlay of a name two packages ship,
- * which the bare read serves. The ruling refuses neither.
+ * which the bare read serves. The ruling refuses neither. A `doc` counts its
+ * row slots alone on all three doors: it is no package-scoped type (ADR-0150
+ * D1, bucket 1), so neither {@link ownItemHoldersRefusal} nor the
+ * disabled-holders judgment above judges it, and the seal refuses `403` a
+ * rollback of a package's row beside a shipper instead.
  *
  * Every other type is not addressed by package on these doors: `?package=` is
  * refused `400 VALIDATION_ERROR` there, as `?member=` is on a type with no

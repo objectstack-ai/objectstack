@@ -990,6 +990,10 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       // identifier-quote pin, which calls `analytics.query(` twice on the real
       // AnalyticsService (receiver `service`).
       'packages/services/service-analytics/src/__tests__/native-sql-mysql-identifier-quote.test.ts',
+      // [#43343] And its next sibling: the ledger carries a NOT_SDK row for
+      // service-analytics' pin for a rating compared with a decimal, which calls
+      // `analytics.query(` once on the real AnalyticsService (receiver `service`).
+      'packages/services/service-analytics/src/__tests__/native-sql-rating-fraction-43343.test.ts',
     ],
     heldBy: {
       // `scripts/**` is rostered TODAY through the census's own
