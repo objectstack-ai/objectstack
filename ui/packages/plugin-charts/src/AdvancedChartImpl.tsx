@@ -3504,11 +3504,19 @@ function AdvancedChartImplInner({
     );
   }
 
+  // Recharts keeps its marks in the order they were first added, so a chart
+  // that stays mounted while a refresh brings a new series draws that series
+  // last, in its bars and in its legend, whatever the declared order says
+  // (objectstack#42846). Keyed by the ordered series, the chart is rebuilt when
+  // a series joins, leaves or moves, and only then: new values for the same
+  // series keep the mounted chart.
+  const seriesOrderKey = JSON.stringify(series.map((s: any) => String(s.dataKey)));
+
   // Radar chart
   if (chartType === 'radar') {
     return (
       <ChartContainer config={config} className={className} {...containerProps}>
-        <RadarChart data={data}>
+        <RadarChart key={seriesOrderKey} data={data}>
           <PolarGrid />
           <PolarAngleAxis dataKey={categoryAxisKey} tick={AXIS_TICK_STYLE} {...(categories.repeats ? { tickFormatter: categoryLabelOf } : {})} />
           <PolarRadiusAxis tick={AXIS_TICK_STYLE} />
@@ -3739,7 +3747,7 @@ function AdvancedChartImplInner({
             happens at chart level because that is the only place the CATEGORY
             is known — a line/area item handler is handed the curve's props and
             no datum. */}
-        <ComposedChart ref={setChartSurface} data={data} {...(showDataLabels ? { margin: DATA_LABEL_CHART_MARGIN } : {})} {...comboClickProps}>
+        <ComposedChart key={seriesOrderKey} ref={setChartSurface} data={data} {...(showDataLabels ? { margin: DATA_LABEL_CHART_MARGIN } : {})} {...comboClickProps}>
           <CartesianGrid {...gridProps} {...valueAxisIdFor(valueAxesHaveIds, categoriesRunDown)} />
           <XAxis dataKey={categoryAxisKey} {...xAxisCommonProps} />
           {/* A combo always draws both value axes (an authored combo binds an
@@ -3864,7 +3872,7 @@ function AdvancedChartImplInner({
     <ChartFrame title={title} subtitle={subtitle}>
     <ChartFootnote note={joinNotes(xPositionNote, yPositionNote)}>
     <ChartContainer config={config} className={className} {...containerProps}>
-      <ChartComponent ref={setChartSurface} data={data} layout={isHorizontal ? 'vertical' : 'horizontal'} {...(showDataLabels && !isHorizontal ? { margin: DATA_LABEL_CHART_MARGIN } : {})} {...cartesianClickProps}>
+      <ChartComponent key={seriesOrderKey} ref={setChartSurface} data={data} layout={isHorizontal ? 'vertical' : 'horizontal'} {...(showDataLabels && !isHorizontal ? { margin: DATA_LABEL_CHART_MARGIN } : {})} {...cartesianClickProps}>
         <defs>
           {gradColors.map((c) => (
             <React.Fragment key={gslug(c)}>

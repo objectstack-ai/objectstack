@@ -10,7 +10,7 @@ Each page now has its own form: text typed on one page is no longer in the form 
 
 This is the new default for a form that says nothing about what follows a save. A form that declares `submitBehavior`, `resetOnSuccess` or `navigateOnSuccess` does what it did before. To keep the saved values on the page, declare `resetOnSuccess: false`.
 
-The line takes the place of the "Created" toast; an authored `successMessage` is still toasted. A reader who may not read the object's records gets the line without the link. Dialogs, drawers, edit forms, public forms, and any host that passes `onSuccess` or `submitHandler` are unchanged, and so are forms laid out as tabs, as a wizard, or with child rows.
+The line takes the place of the "Created" toast; an authored `successMessage` is still toasted. A reader who may not read the object's records gets the line without the link. Dialogs, drawers, edit forms, public forms, and any host that passes `onSuccess` or `submitHandler` are unchanged, and so are forms with child rows.
 
 Clause-②: no
 Metadata-protocol: semantic

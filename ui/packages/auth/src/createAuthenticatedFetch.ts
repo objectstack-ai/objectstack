@@ -9,7 +9,12 @@
 import { TokenStorage } from './createAuthClient.js';
 import { authGateEvents, detectAuthGate } from './auth-gate-events.js';
 import { sessionEndEvents } from './session-end-events.js';
-import { movesActiveOrganization, organizationChangeEvents } from './organization-change-events.js';
+import {
+  changesOrganizationDetails,
+  movesActiveOrganization,
+  organizationChangeEvents,
+  organizationDetailsEvents,
+} from './organization-change-events.js';
 import { ActiveOrganizationStorage } from './ActiveOrganizationStorage.js';
 import { takeEarlyBootRead } from './earlyBootReads.js';
 
@@ -238,8 +243,12 @@ export function createAuthenticatedFetch(
     // over this lane (a metadata `type: 'api'` action) may have moved the
     // session's active organization on the server. `AuthProvider` reads the
     // session once and adopts what the server names; see the module header.
-    if (isApiCall && response.ok && movesActiveOrganization(url, init?.method ?? (typeof Request !== 'undefined' && input instanceof Request ? input.method : undefined))) {
-      organizationChangeEvents.emit();
+    // objectstack#43980 — an update may have renamed one; the provider then
+    // reads the organization list once.
+    if (isApiCall && response.ok) {
+      const method = init?.method ?? (typeof Request !== 'undefined' && input instanceof Request ? input.method : undefined);
+      if (movesActiveOrganization(url, method)) organizationChangeEvents.emit();
+      else if (changesOrganizationDetails(url, method)) organizationDetailsEvents.emit();
     }
     return response;
   };

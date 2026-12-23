@@ -194,12 +194,13 @@ Within the bundle, matching walks `resolveLocaleAmong`'s five steps
 (`es-MX` → `es-ES`, the first registered variant). The table step only adds
 answers for the table's aliases: a bundle with no `zh-Hant` still serves
 `zh-TW` its `zh-CN` strings. If
-nothing matches, the request walks the stack's **declared** fallback locale
-(`fallbackLocale`, else `defaultLocale`), and finally the literal label on the
-metadata. **Translation lookup never throws** — a missing string degrades to
+nothing matches and the package that owns the metadata declares `i18n`, the
+request walks the stack's **declared** fallback locale (`fallbackLocale`, else
+`defaultLocale`), and finally the literal label on the metadata. Metadata of a
+package that declares no `i18n` skips the fallback. **Translation lookup never throws** — a missing string degrades to
 the next best text.
 
-Two rules keep the declaration honest (#14882, #15711):
+Four rules keep the declaration honest (#14882, #15711, #43800, #43803):
 
 - **The authored label is the source locale's text.** A request for the
   language the inline labels are written in — `sourceLocale` when declared,
@@ -209,9 +210,23 @@ Two rules keep the declaration honest (#14882, #15711):
   serves its authored Chinese to a `zh-CN` request, and its `en` bundle to
   everyone else. Shipping a `zh-CN` bundle (`os i18n extract --locales=zh-CN`)
   still works and still wins; it is optional.
+- **The same language in another script or region reads it too.** A `zh-TW`
+  request on a stack authored in `zh-CN`, or `fr-CA` on one authored in `fr`, is
+  answered from its own bundle, then the inline `label:`, before the `en`
+  fallback (#43803). A declared fallback in that same language still comes before the inline
+  text. Nothing is converted between scripts: ship a `zh-Hant` bundle to serve
+  Traditional text.
 - **Nothing falls to `en` unless it was declared.** The chain is what the
   stack declares; a caller of the `@objectstack/spec/system` resolvers that
   declares no `fallbackChain` gets "requested locale, then the authored label".
+- **A package answers for its own labels.** The fallback is walked only for
+  metadata whose package has an `i18n` block. Without one, nobody said which
+  language the labels are written in, so one `en` translation serves `en`
+  requests and every other request reads the inline `label:`. Another package's
+  block does not count. A stack that ships several packages in one artifact has
+  one block for all of them, unless a package carries its own. Metadata that
+  belongs to no package, such as an object made in the environment itself, reads
+  like a package without a block, even when the stack declares a fallback.
 
 Resolved labels are served straight from the REST metadata endpoints (the
 locale is part of the ETag), so the Console and any SDUI client get translated
@@ -223,9 +238,10 @@ the same chain. `GET /api/v1/i18n/locales` names the declared chain as
 and the Console fetches each fallback locale's `flows` group once, on the
 first flow-label read in that language. It first matches its own language against the locales that
 answer lists, as the server matches a request's locale, so a `zh-Hans` Console
-on a stack authored in `zh-CN` reads the authored Chinese and walks no chain. A flow label the active locale lacks then reads the fallback
+on a stack authored in `zh-CN` reads the authored Chinese and walks no chain, and a `zh-TW` one reads it before `en`. A flow label the active locale lacks then reads the fallback
 locale's text before the authored one, as the server's own reads do; with no
-declared chain it reads the active locale, then the authored label.
+declared chain, or for a flow the same answer leaves out of `fallbackFlows` (its
+package declares no `i18n`), it reads the active locale, then the authored label.
 
 ### An edit beats the packaged catalog
 
@@ -474,7 +490,7 @@ never reports a `zh-CN` gap.
 The runtime reads `sourceLocale` too (#33634): its authored-label rule above
 keys on it, so in this setup an `en` request answers the English inline label
 without walking the fallback chain, a `zh-CN` request is served the `zh-CN`
-rows, and any other locale walks the declared fallback (`fallbackLocale`, else
+rows, and any other language walks the declared fallback (`fallbackLocale`, else
 `defaultLocale`) before it reaches the inline text. No `fallbackLocale: 'en'`
 is needed to keep an `en` request on the authored text.
 
@@ -560,8 +576,8 @@ Honest limits worth knowing before you plan around them:
     console's screen-flow runner;
   - the flow's own `label` names the flow in the runner's header, above the
     step's heading, and in the completion toast. A locale the bundle does not
-    cover reads the declared fallback locale's label, then the label authored
-    on the flow, and a backend that serves no label shows the flow's API name.
+    cover reads the declared fallback locale's label (when the flow's package
+    declares `i18n`), then the label authored on the flow, and a backend that serves no label shows the flow's API name.
 
   A `successMessage` authored on the flow replaces the completion sentence, so
   the translated label appears in the toast only when the flow declares none.

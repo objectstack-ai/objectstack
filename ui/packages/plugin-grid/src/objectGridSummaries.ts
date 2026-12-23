@@ -36,14 +36,13 @@ function withoutRelatedSummaries(columns: ListColumn[] | undefined, fields: Whol
 }
 
 export function useObjectGridSummaries({
-  schema, dataSource, objectName, objectSchema, objectFields, objectTypesPending, data, hasInlineData,
+  schema, dataSource, objectName, objectFields, objectTypesPending, data, hasInlineData,
   externalManualPagination, hostCountIsWindow = false, hostFindParams, hostRowCount, lastFindParamsRef, totalMatching, refreshKey, serverPage,
   fetchWindow, serverGroupedFetch, isGrouped, summaryPicks,
 }: {
   schema: ObjectGridSchema;
   dataSource: DataSource | undefined;
   objectName: string | undefined;
-  objectSchema: { fields?: Parameters<typeof useScopedColumnSummary>[2] } | null;
   /** The grid's field catalogue (`objectSchema.fields`, else the host's) and whether it is still awaited. */
   objectFields: WholeSetSummaryFields;
   objectTypesPending: boolean;
@@ -173,7 +172,9 @@ export function useObjectGridSummaries({
   const { summaries, hasSummary } = useScopedColumnSummary(
     summaryColumns,
     data,
-    objectSchema?.fields,
+    // The same catalogue the rows are drawn from: a figure over rows already on
+    // screen has its currency from the first frame (objectstack#43826).
+    objectFields as Parameters<typeof useScopedColumnSummary>[2],
     footerRowsAreTheSet ? 'rows' : (wholeSetSummary.status === 'answered' ? 'whole' : 'page'),
     wholeSetSummary.row,
   );

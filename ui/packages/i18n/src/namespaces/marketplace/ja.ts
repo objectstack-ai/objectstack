@@ -68,7 +68,7 @@ const ja = {
       grantConfirmAction: "全員に付与",
     },
     title: "アプリマーケットプレイス",
-    subtitle: "ObjectStackカタログに公開された承認済みアプリを参照します。アプリをクリックして詳細を表示し、環境にインストールしてください。",
+    subtitle: "ObjectStackカタログに公開された承認済みアプリを参照します。アプリをクリックして詳細を表示し、お使いのシステムにインストールしてください。",
     searchPlaceholder: '名前またはアプリIDでアプリを検索…',
     searchAria: "マーケットプレイスアプリを検索",
     installed: "インストール済み",

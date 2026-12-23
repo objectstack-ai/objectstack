@@ -1541,7 +1541,11 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "필드"
       },
       "sort.order": {
-        label: "방향"
+        label: "방향",
+        options: {
+          asc: "오름차순",
+          desc: "내림차순"
+        }
       },
       searchableFields: {
         label: "검색 가능 필드",
@@ -1870,7 +1874,11 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "필드"
       },
       "interfaceConfig.sort.order": {
-        label: "방향"
+        label: "방향",
+        options: {
+          asc: "오름차순",
+          desc: "내림차순"
+        }
       },
       "interfaceConfig.levels": {
         label: "수준",
@@ -2955,7 +2963,11 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "정렬 기준"
       },
       "order.direction": {
-        label: "방향"
+        label: "방향",
+        options: {
+          asc: "오름차순",
+          desc: "내림차순"
+        }
       },
       drilldown: {
         label: "드릴다운",

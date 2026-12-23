@@ -1774,7 +1774,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
       return (
         <Dialog open onOpenChange={(v) => !v && setDrillEvent(null)}>
           <DialogContent className="max-w-4xl">
-            <DialogHeader className="flex-row items-center justify-between gap-4 pr-8">
+            <DialogHeader className="flex-row items-center justify-between gap-4 pe-8">
               <DialogTitle>{title}</DialogTitle>
               {escapeHatch}
             </DialogHeader>
@@ -1786,7 +1786,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
     return (
       <Sheet open onOpenChange={(v) => !v && setDrillEvent(null)}>
         <SheetContent side="right" className="w-full sm:max-w-2xl md:max-w-3xl lg:max-w-4xl flex flex-col">
-          <SheetHeader className="flex-row items-center justify-between gap-4 pr-8">
+          <SheetHeader className="flex-row items-center justify-between gap-4 pe-8">
             <SheetTitle>{title}</SheetTitle>
             {escapeHatch}
           </SheetHeader>

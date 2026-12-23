@@ -32,7 +32,7 @@ const zh = {
       load: "载入示例数据",
     },
       title: '应用市场',
-      subtitle: '浏览已通过审核、发布到 ObjectStack 目录中的应用。点击应用查看详情并安装到你的某个环境中。',
+      subtitle: '浏览已通过审核、发布到 ObjectStack 目录中的应用。点击应用查看详情并安装到你的系统。',
       searchPlaceholder: '按名称或标识搜索应用…',
       searchAria: '搜索市场应用',
       installed: '已安装',

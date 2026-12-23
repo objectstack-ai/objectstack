@@ -51,8 +51,11 @@ function boot() {
         listRegisteredActions: () => [],
         getSchema: (name: string) => served[name],
         registry: { getObject: (name: string) => served[name], getItem: () => undefined },
+        // [#40212] `u_admin` is served too: `set_user_manager`'s `managerId`
+        // param names it, and the door reads a reference param's id as the caller.
         find: vi.fn(async (_object: string, q: any) =>
-            q?.where?.id === 'u_target' ? [{ id: 'u_target', email: 'target@example.test', banned: false, source: 'local' }] : []),
+            q?.where?.id === 'u_target' ? [{ id: 'u_target', email: 'target@example.test', banned: false, source: 'local' }]
+            : q?.where?.id === 'u_admin' ? [{ id: 'u_admin' }] : []),
         insert: vi.fn(), update: vi.fn(), delete: vi.fn(),
         isActionEnabled: () => true,
     };
@@ -292,7 +295,9 @@ describe('[ruling E] list_actions marks an organization action the caller\'s mem
             listRegisteredActions: () => [],
             getSchema: (name: string) => IDENTITY[name],
             registry: { getObject: (name: string) => IDENTITY[name], getItem: () => undefined },
-            find: vi.fn(async () => [row]),
+            // [#40212] Answers the id asked for: a reference param's id (`teamId: 'x'`)
+            // is read as the caller at the door, like the subject row.
+            find: vi.fn(async (_object: string, q: any) => [{ ...row, ...(typeof q?.where?.id === 'string' ? { id: q.where.id } : {}) }]),
             insert: vi.fn(), update: vi.fn(), delete: vi.fn(),
             isActionEnabled: () => true,
         };

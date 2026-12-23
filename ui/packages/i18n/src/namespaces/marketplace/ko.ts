@@ -68,7 +68,7 @@ const ko = {
       grantConfirmAction: "모두에게 부여",
     },
     title: "앱 마켓플레이스",
-    subtitle: "ObjectStack 카탈로그에 게시된 승인된 앱을 탐색하세요. 앱을 클릭하여 세부 정보를 보고 환경 중 하나에 설치하세요.",
+    subtitle: "ObjectStack 카탈로그에 게시된 승인된 앱을 탐색하세요. 앱을 클릭하여 세부 정보를 보고 시스템에 설치하세요.",
     searchPlaceholder: '이름 또는 앱 ID로 앱 검색…',
     searchAria: "마켓플레이스 앱 검색",
     installed: "설치됨",

@@ -68,7 +68,7 @@ const de = {
       grantConfirmAction: "Allen gewähren",
     },
     title: "App-Marktplatz",
-    subtitle: "Durchsuchen Sie genehmigte Apps, die im ObjectStack-Katalog veröffentlicht wurden. Klicken Sie auf eine App, um Details zu sehen und sie in eine Ihrer Umgebungen zu installieren.",
+    subtitle: "Durchsuchen Sie genehmigte Apps, die im ObjectStack-Katalog veröffentlicht wurden. Klicken Sie auf eine App, um Details zu sehen und sie in Ihrem System zu installieren.",
     searchPlaceholder: 'Apps nach Name oder App-ID suchen…',
     searchAria: "Marktplatz-Apps suchen",
     installed: "Installiert",

@@ -51,10 +51,17 @@ function esbuildOfTsup() {
   return createRequire(fromRoot.resolve('tsup'))('esbuild');
 }
 
-/** Node built-ins the runtime has stay imports; the two it lacks and every npm package become a stub that throws. */
+/**
+ * Node built-ins the runtime has stay imports; the two it lacks and every npm package become a stub that throws.
+ *
+ * So does every `import()`. The relay's modules load that way what only their self-tests, the seat's own checks and the
+ * governed-review rows need, and the service takes none of those ops. Bundled, they would also never finish loading:
+ * `check-half-states.mjs` awaits one at its top level, and in one file that closes a circle of modules waiting on each other.
+ */
 const workerImports = {
   name: 'worker-imports',
   setup(build) {
+    build.onResolve({ filter: /.*/ }, ({ kind }) => (kind === 'dynamic-import' ? { path: NO_PACKAGE } : undefined));
     build.onResolve({ filter: /^[^./]/ }, ({ path, kind }) => {
       if (kind === 'entry-point') return undefined;
       const builtin = path.replace(/^node:/, '');

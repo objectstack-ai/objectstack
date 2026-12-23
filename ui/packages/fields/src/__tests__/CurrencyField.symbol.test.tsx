@@ -84,6 +84,12 @@ describe('CurrencyField adornment — USD is byte-identical at the display-local
     expect(adornment(container)).toBe('$');
   });
 
+  it('`ar` draws `US$` in the symbol\'s own order, with no mark in the text (objectstack#43900)', () => {
+    const { container } = renderField({ currency: 'USD' }, { locale: 'ar' });
+    expect(adornment(container)).toBe('US$');
+    expect(container.querySelector('div.relative > span')).toHaveAttribute('dir', 'auto');
+  });
+
   it('the tenant default currency reaches the adornment too (ADR-0053)', () => {
     const { container } = renderField({}, { tenantCurrency: 'USD' });
     expect(adornment(container)).toBe('$');

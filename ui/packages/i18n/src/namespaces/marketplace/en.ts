@@ -30,7 +30,7 @@ const en = {
       load: "Load sample data",
     },
     title: 'App Marketplace',
-      subtitle: 'Browse approved apps published to the ObjectStack catalog. Click an app to view details and install it into one of your environments.',
+      subtitle: 'Browse approved apps published to the ObjectStack catalog. Click an app to view details and install it into your system.',
       searchPlaceholder: 'Search apps by name or app ID…',
       searchAria: 'Search marketplace apps',
       installed: 'Installed',

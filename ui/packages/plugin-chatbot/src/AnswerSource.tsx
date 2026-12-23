@@ -127,7 +127,10 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> =>
  * One `field: comparand` entry as rows, or `null` when it does not lower. A
  * comparand whose keys are all field names is a condition on a lookup's
  * record (`{ project: { client: ID } }` reads `project.client`), lowered
- * under the dotted path.
+ * under the dotted path. Several operators on one field all have to hold, so
+ * each is a row of its own, but for `$gte` with `$lte`: both bounds are
+ * inclusive, which is what `$between` means, so the pair is lowered as one.
+ * `$gt` and `$lt` leave their bound out and never join a range.
  */
 function lowerCondition(field: string, comparand: unknown): FilterRow[] | null {
   if (field.startsWith('$')) return null;
@@ -145,9 +148,16 @@ function lowerCondition(field: string, comparand: unknown): FilterRow[] | null {
     }
     return rows;
   }
-  if (entries.length !== 1) return null;
-  const row = lowerOperator(field, entries[0][0], entries[0][1]);
-  return row ? [row] : null;
+  const { $gte, $lte, ...others } = comparand;
+  const operators: Array<[string, unknown]> =
+    isScalar($gte) && isScalar($lte) ? [['$between', [$gte, $lte]], ...Object.entries(others)] : entries;
+  const rows: FilterRow[] = [];
+  for (const [op, value] of operators) {
+    const row = lowerOperator(field, op, value);
+    if (!row) return null;
+    rows.push(row);
+  }
+  return rows;
 }
 
 /** One `{ $op: value }` comparand as a row, or `null` when the table does not name the operator. */
@@ -189,7 +199,9 @@ function lowerConditions(node: Record<string, unknown>): FilterRow[] | null {
  * rows: a flat object of field conditions (AND), or a lone `$and` / `$or` of
  * such objects. Anything else (a nested group, `$not`, a field reference, an
  * operator the table does not name) is `null`, and the block draws the
- * filter as served instead of guessing at its meaning.
+ * filter as served instead of guessing at its meaning. A member of an `$or`
+ * must be exactly one row: several are an AND of their own, and none matches
+ * every record, neither of which rows joined by "or" can say.
  */
 function lowerSourceFilter(
   filter: Record<string, unknown>,
@@ -199,14 +211,16 @@ function lowerSourceFilter(
   if (keys.length === 1 && (keys[0] === '$and' || keys[0] === '$or')) {
     const list = filter[keys[0]];
     if (!Array.isArray(list) || list.length === 0) return null;
+    // An `$or` of one member is that member.
+    const logic = keys[0] === '$or' && list.length > 1 ? 'or' : 'and';
     const rows: FilterRow[] = [];
     for (const item of list) {
       if (!isPlainObject(item)) return null;
       const lowered = lowerConditions(item);
-      if (!lowered) return null;
+      if (!lowered || (logic === 'or' && lowered.length !== 1)) return null;
       rows.push(...lowered);
     }
-    return { logic: keys[0] === '$or' ? 'or' : 'and', rows };
+    return { logic, rows };
   }
   const rows = lowerConditions(filter);
   return rows ? { logic: 'and', rows } : null;
