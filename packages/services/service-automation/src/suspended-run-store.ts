@@ -635,7 +635,7 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore, ParksSus
 
   /** {@link ParksSuspensionIfAbsent}: ./suspension-park-if-absent.ts is its contract and its body. */
   parkIfAbsent(run: SuspendedRun): Promise<SuspensionParkOutcome> {
-    return parkRowIfAbsent(this.engine, TABLE, run.runId, this.serialize(run), SYSTEM_CTX);
+    return parkRowIfAbsent(this.engine, run.runId, this.serialize(run));
   }
 
   /**

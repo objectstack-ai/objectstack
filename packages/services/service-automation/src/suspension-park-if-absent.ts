@@ -20,6 +20,10 @@
 import type { SuspendedRun, SuspendedRunStore } from './engine.js';
 import type { SuspendedRunStoreEngine } from './suspended-run-store.js';
 
+/** The table `ObjectStoreSuspendedRunStore` keeps its pauses in, and the context it writes them under. */
+const TABLE = 'sys_automation_run';
+const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
+
 /**
  * What {@link ParksSuspensionIfAbsent.parkIfAbsent} answers: `'parked'` when
  * THIS call wrote the pause, `'present'` when the store already held a pause
@@ -79,19 +83,17 @@ export function parksSuspensionIfAbsent(
  */
 export async function parkRowIfAbsent(
     engine: SuspendedRunStoreEngine,
-    table: string,
     runId: string,
     row: Record<string, unknown>,
-    context: unknown,
 ): Promise<SuspensionParkOutcome> {
     const held = async (): Promise<boolean> => {
-        const rows = await engine.find(table, { where: { id: runId }, limit: 1, context });
+        const rows = await engine.find(TABLE, { where: { id: runId }, limit: 1, context: SYSTEM_CTX });
         return Array.isArray(rows) && rows[0] != null;
     };
     if (await held()) return 'present';
     const now = new Date().toISOString();
     try {
-        await engine.insert(table, { ...row, created_at: now, updated_at: now }, { context });
+        await engine.insert(TABLE, { ...row, created_at: now, updated_at: now }, { context: SYSTEM_CTX });
         return 'parked';
     } catch (err) {
         let present: boolean;
