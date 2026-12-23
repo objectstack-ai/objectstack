@@ -149,6 +149,19 @@ describe('resolveHomePath', () => {
     );
   });
 
+  it('the last app is the one the record names when two packages share its name (objectstack#43614)', () => {
+    const A = { name: 'sales', _packageId: 'com.vendor.a' };
+    const B = { name: 'sales', _packageId: 'com.vendor.b' };
+    expect(resolveHomePath([A, B, WORKBENCH], 'com.vendor.b')).toBe('/apps/com.vendor.b');
+    expect(resolveHomePath([A, B, WORKBENCH], 'com.vendor.a')).toBe('/apps/com.vendor.a');
+    // A record written before the name was shared holds the name alone.
+    expect(resolveHomePath([A, B, WORKBENCH], 'sales')).toBe('/apps/com.vendor.a');
+    expect(resolveHomePath([{ ...A, hidden: true }, B, WORKBENCH], 'sales')).toBe('/apps/com.vendor.b');
+    // A record written while it was shared still names its app once it is not.
+    expect(resolveHomePath([B, WORKBENCH], 'com.vendor.b')).toBe('/apps/com.vendor.b');
+    expect(resolveHomePath([A, { ...B, hidden: true }, WORKBENCH], 'com.vendor.b')).toBe('/apps/com.objectstack.workbench');
+  });
+
   it('a removed, hidden or switched-off last app is no answer', () => {
     const apps = [{ name: 'a' }, { name: 'h', hidden: true }, { name: 'off', active: false }, WORKBENCH];
     expect(resolveHomePath(apps, 'gone')).toBe('/apps/com.objectstack.workbench');
