@@ -20,4 +20,4 @@ Two cell saves on one row in quick succession, the first of them a new related r
 
 The wide toolbar (`compactToolbar: false`) keeps its short tick list and does not offer related fields.
 
-New for hosts: `@object-ui/plugin-grid` exports `useRelatedFieldChoices`.
+New for hosts: `@object-ui/plugin-grid` exports `useRelatedFieldChoices`. `ListView`'s `onAddedFieldsChange` can now hand over a dotted name (`account.industry`), which the host appends to `schema.columns` like any other.

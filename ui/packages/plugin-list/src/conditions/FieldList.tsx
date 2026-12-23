@@ -351,7 +351,7 @@ export function FieldList({
         {managing && section === 'hidden' && onShow && (
           <EyeOff className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         )}
-        {(section === 'addable' || section === 'related') && <Plus className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
+        {(section === 'addable' || section === 'related') && <Plus className="ms-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
       </>
     );
     // 44 px below `sm` (WCAG 2.5.5), as the row's own buttons and the search are (objectstack#43935).
@@ -479,7 +479,7 @@ export function FieldList({
               })}
           >
             <ChevronRight
-              className={cn('h-3.5 w-3.5 transition-transform', openLookups.has(field.value) && 'rotate-90')}
+              className={cn('h-3.5 w-3.5 transition-transform', openLookups.has(field.value) ? 'rotate-90' : 'rtl:rotate-180')}
               aria-hidden="true"
             />
           </button>
@@ -515,7 +515,7 @@ export function FieldList({
             <React.Fragment key={f.value}>
               {renderRow(f, key, i)}
               {open && (
-                <li className="pl-5" data-testid={`${testId}-related-${f.value}`}>
+                <li className="ps-5" data-testid={`${testId}-related-${f.value}`}>
                   {open.fields.length === 0 ? (
                     <p className="px-2 py-1.5 text-xs text-muted-foreground" role="status">
                       {t('listConditions.fieldList.relatedLoading')}
@@ -534,6 +534,8 @@ export function FieldList({
     );
 
   const empty = rows.length === 0;
+  // A search that found nothing yet, with related fields still on their way.
+  const searchPending = !!q && [...groups.values()].some((g) => g.pending);
   const placeholder = searchPlaceholder ?? t('listConditions.fieldList.search');
 
   return (
@@ -562,7 +564,7 @@ export function FieldList({
         {section(relatedMatches, t('listConditions.fieldList.related'), 'related')}
         {empty && (
           <p className="px-2 py-3 text-center text-xs text-muted-foreground" data-testid={`${testId}-empty`}>
-            {t('listConditions.fieldList.empty')}
+            {t(searchPending ? 'listConditions.fieldList.relatedLoading' : 'listConditions.fieldList.empty')}
           </p>
         )}
       </div>

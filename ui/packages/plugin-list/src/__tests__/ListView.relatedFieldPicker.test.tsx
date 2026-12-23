@@ -171,8 +171,13 @@ describe('adding a field of the related record', () => {
     fireEvent.click(addColumn);
     fireEvent.click(await screen.findByRole('button', { name: 'Fields of Account' }));
     expect(screen.getByTestId('options-fields-related-account')).toHaveTextContent('Loading fields…');
+    // A search before the answer does not say that nothing matches.
+    search('industry');
+    expect(screen.getByTestId('options-fields-empty')).toHaveTextContent('Loading fields…');
     answer(DEFS.account);
-    await waitFor(() => expect(offeredUnder('account')).toContain('Industry'));
+    await screen.findByTestId('options-fields-item-account.industry');
+    search('no such field');
+    expect(screen.getByTestId('options-fields-empty')).toHaveTextContent('No field matches');
   });
 
   it('does not offer a related column as a field to colour rows by', async () => {
