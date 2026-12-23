@@ -122,10 +122,11 @@ export function useStreamedWindow(): {
 }
 
 /**
- * Whether a read holds a turn to its end, stopped or not: one of the turn's
- * rows carries the end, and it is not the one the turn had before this request ran
- * it on. A row of the turn alone says less: the person's message is stored
- * when the turn starts. Read as a reload reads it, through `extractTurnEnd`.
+ * Whether a read holds a turn to its end: one of the turn's rows carries the
+ * end, and it is not the one the turn had before this request ran it on. A row
+ * alone says less, because the person's message is stored when the turn starts,
+ * and the answer is no sign either, because a stopped turn often stores none.
+ * The end is read as a reload reads it, through `extractTurnEnd`.
  */
 function holdsTurnEnd(rows: ConversationRead['messages'], { turnId, lastEnd }: SentTurn): boolean {
   if (!turnId) return false;
