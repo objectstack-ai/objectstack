@@ -102,13 +102,14 @@ async function holds(stack: VerifyStack, token: string) {
   const app = await ok(stack, token, 'GET', '/meta/app/showcase_app');
   const group = (app.item ?? app).navigation.find((item: any) => item.id === 'grp_workspace');
   const rows = await ok(stack, token, 'GET', '/data/menus_item');
-  const kinds = await ok(stack, token, 'GET', '/meta/kind');
+  // Refused as an unknown type while no package has registered a kind.
+  const kinds = await call(stack, token, 'GET', '/meta/kind');
   const listed = await ok(stack, token, 'GET', '/packages');
   const row = (listed.packages ?? listed).find((p: any) => p.manifest?.id === MENUS);
   return {
-    entries: group.children.filter((item: any) => item.objectName === 'menus_item').map((item: any) => `${item.id} ${item.label}`),
+    entries: (group?.children ?? []).filter((item: any) => item.objectName === 'menus_item').map((item: any) => `${item.id} ${item.label}`),
     codes: rows.records.map((r: any) => r.code).sort(),
-    kinds: (kinds.items ?? kinds).map((k: any) => k.id).filter((id: string) => id === 'menus.kind'),
+    kinds: (kinds.body?.data?.items ?? kinds.body?.items ?? []).map((k: any) => k.id).filter((id: string) => id === 'menus.kind'),
     type: row.manifest.type,
     description: row.manifest.description,
   };
@@ -139,7 +140,7 @@ describe('dogfood: an exported package keeps its menu entries in other apps and 
       target.install = await ok(stack, token, 'POST', INSTALL, { manifest: source.menus });
       target.holds = await holds(stack, token);
       target.reexport = await ok(stack, token, 'GET', `/packages/${MENUS}/export`);
-      target.unmanaged = await ok(stack, token, 'POST', INSTALL, { manifest: source.starter, installMode: 'unmanaged' });
+      target.unmanaged = await call(stack, token, 'POST', INSTALL, { manifest: source.starter, installMode: 'unmanaged' });
       target.refused = await call(stack, token, 'POST', INSTALL, { manifest: source.menus, installMode: 'unmanaged' });
     } finally {
       await stack.stop();
@@ -180,7 +181,8 @@ describe('dogfood: an exported package keeps its menu entries in other apps and 
   });
 
   it('the unchanged file installs unmanaged when the package permits it, and one with menu entries is refused with that reason', () => {
-    expect(target.unmanaged.installMode).toBe('unmanaged');
+    expect(target.unmanaged.status, JSON.stringify(target.unmanaged.body)).toBe(200);
+    expect(target.unmanaged.body.data.installMode).toBe('unmanaged');
     expect(target.refused.status).toBe(422);
     expect(target.refused.body.error.code).toBe('UNMANAGED_INSTALL_UNCOPYABLE');
     expect(target.refused.body.error.details.findings.map((f: any) => f.key)).toEqual(['contributes', 'navigationContributions']);
