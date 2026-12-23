@@ -10,7 +10,8 @@
  * stored rows of a stand-in driver.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { SeedLoaderService } from '@objectstack/metadata-protocol';
 import { ObjectQL } from './engine.js';
 import { OWNERSHIP_QUEUE_SOURCE_SLOT } from './assignment-rules.js';
 import { SEED_OWNER_FILL, fillSeedOwner, seedOwnerFillOf } from './seed-owner-fill.js';
@@ -22,7 +23,8 @@ const FILL = { userId: 'usr_installer' };
 /** What the seed loader writes under. */
 const SEED = { isSystem: true, skipTriggers: true, seedReplay: true };
 
-function makeDriver() {
+/** `unique`: the unique indexes per object, a `null` never equal to another, as a SQL store has it. */
+function makeDriver(unique: Record<string, string[][]> = {}) {
   const stores = new Map<string, Map<string, Row>>();
   const storeFor = (o: string) => { if (!stores.has(o)) stores.set(o, new Map()); return stores.get(o)!; };
   const equal = (row: Row, where: any) => Object.entries(where ?? {}).every(([k, v]) => {
@@ -38,7 +40,13 @@ function makeDriver() {
       return typeof ast?.limit === 'number' ? rows.slice(0, ast.limit) : rows;
     },
     async findOne(o: string, ast: any) { return [...storeFor(o).values()].find((r) => equal(r, ast?.where)) ?? null; },
-    async create(o: string, data: Row) { const row = { ...data, id: data.id ?? `r_${++n}` }; storeFor(o).set(row.id, row); return { ...row }; },
+    async create(o: string, data: Row) {
+      const taken = (unique[o] ?? []).find((columns) => columns.every((c) => data[c] != null)
+        && [...storeFor(o).values()].some((r) => columns.every((c) => r[c] === data[c])));
+      // Spelled as knex spells it, statement first: that is what the engine cuts on a copy of the error.
+      if (taken) throw Object.assign(new Error(`insert into \`${o}\` (\`name\`) values ('${data.name}') - UNIQUE constraint failed: ${taken.map((c) => `${o}.${c}`).join(', ')}`), { code: 'SQLITE_CONSTRAINT_UNIQUE' });
+      const row = { ...data, id: data.id ?? `r_${++n}` }; storeFor(o).set(row.id, row); return { ...row };
+    },
     async bulkCreate(o: string, rows: Row[]) { return Promise.all(rows.map((r) => driver.create(o, r))); },
     async update(o: string, id: string, data: Row) { const row = { ...storeFor(o).get(id), ...data, id }; storeFor(o).set(id, row); return { ...row }; },
     async delete(o: string, id: string) { return storeFor(o).delete(id); },
@@ -199,5 +207,130 @@ describe('[#44126] the rows of an owned seed load', () => {
       expect(owned('deal', 'A').owner_id).toBe('usr_installer');
       expect(owned('note', 'by-hook')).toEqual({ owner_id: null, created_by: null });
     });
+  });
+});
+
+/**
+ * The two halves together: the loader over the engine, on a driver without
+ * transactions (a remote Turso database is one), where nothing takes a stored
+ * row back.
+ */
+describe('[#44126] a sample row refused with its owner', () => {
+  let engine: ObjectQL;
+  let d: ReturnType<typeof makeDriver>;
+  let logger: Record<'info' | 'warn' | 'error' | 'debug', ReturnType<typeof vi.fn>>;
+
+  const rows = (object: string) => [...d.storeFor(object).values()];
+  const load = async (seeds: Array<{ object: string; records: Row[]; externalId?: string }>) => {
+    const loader = new SeedLoaderService(engine as never, { getObject: async (n: string) => engine.registry.getObject(n) } as never, logger as never, { ownerUserId: 'usr_installer' });
+    const result = await loader.load({
+      seeds: seeds.map((seed) => ({ externalId: 'name', mode: 'upsert', ...seed })),
+      config: { dryRun: false, haltOnError: false, multiPass: true, defaultMode: 'upsert', batchSize: 1000, transaction: false },
+    } as never);
+    return { result, reported: logger.error!.mock.calls.map((c) => (c[1] as Error | undefined)?.message), withoutOwner: loader.insertsWithoutOwner() };
+  };
+
+  beforeEach(async () => {
+    engine = new ObjectQL();
+    d = makeDriver({ pair: [['name', 'owner_id']], gauge: [['sku']], gauge_tree: [['sku']] });
+    delete d.driver.beginTransaction;
+    engine.registerDriver(d.driver, true);
+    await engine.init();
+    logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+    const text = (label: string) => ({ type: 'text', label });
+    // The author's wording reads as a lost connection to a reader of the text.
+    const takesNoOwner = [{ name: 'no_owner', type: 'script', severity: 'error', message: 'A network device has no owner.', condition: cel('record.owner_id != null') }];
+    const register = (name: string, more: Row = {}, validations?: unknown) => engine.registry.registerObject(
+      { name, label: name, fields: { name: text('Name'), sku: text('SKU'), ...more }, ...(validations ? { validations } : {}) } as any, 'pkg');
+    register('plain');
+    register('plain_tree', { parent: { type: 'lookup', reference: 'plain_tree', label: 'Parent' } });
+    register('gauge', {}, takesNoOwner);
+    register('gauge_tree', { parent: { type: 'lookup', reference: 'gauge_tree', label: 'Parent' } }, takesNoOwner);
+    register('pair');
+    register('reading', { gauge: { type: 'lookup', reference: 'gauge', label: 'Gauge' }, tree: { type: 'lookup', reference: 'gauge_tree', label: 'Tree' } });
+  });
+
+  const PATHS = [['one row', ''], ['an object that refers to itself', '_tree']] as const;
+
+  describe.each(PATHS)('%s', (_n, suffix) => {
+    const plain = `plain${suffix}`;
+    const gauge = `gauge${suffix}`;
+
+    it.each([
+      ['an error of its own', {}, 'The hook failed.'],
+      ['a validation refusal of another record', { code: 'VALIDATION_FAILED' }, 'Title is required.'],
+      ['a unique violation of another record', { code: 'DUPLICATE_RECORD', cause: { code: 'SQLITE_CONSTRAINT_UNIQUE' } }, 'UNIQUE constraint failed: log.code'],
+    ])('an `afterInsert` hook that throws %s: the row is stored once, and the error is the hook\'s', async (_e, props, message) => {
+      const hook = vi.fn(() => { throw Object.assign(new Error(message), props); });
+      engine.registerHook('afterInsert', hook, { object: plain });
+
+      const { result, reported } = await load([{ object: plain, records: [{ name: 'A' }] }]);
+
+      expect(rows(plain).map((r) => [r.name, r.owner_id])).toEqual([['A', 'usr_installer']]);
+      expect(hook).toHaveBeenCalledTimes(1);
+      expect(result.errors).toHaveLength(1);
+      expect(reported).toEqual([message]);
+    });
+
+    it('a rule whose wording reads as a lost connection costs the row its owner, never the row', async () => {
+      const { result, withoutOwner } = await load([{ object: gauge, records: [{ name: 'G' }] }]);
+
+      expect(result.summary).toMatchObject({ totalInserted: 1, totalErrored: 0 });
+      expect(rows(gauge)).toEqual([expect.objectContaining({ name: 'G' })]);
+      expect(rows(gauge)[0]!.owner_id ?? null).toBeNull();
+      expect(withoutOwner).toEqual([{ object: gauge, insertedIds: [rows(gauge)[0]!.id] }]);
+    });
+
+    it('the insert without the owner that meets an existing row on another unique column is that row', async () => {
+      d.storeFor(gauge).set('old', { id: 'old', name: 'Manometer', sku: 'S-1' });
+      const field = suffix ? 'tree' : 'gauge';
+
+      const { result } = await load([
+        { object: gauge, records: [{ name: 'Gauge', sku: 'S-1' }] },
+        { object: 'reading', records: [{ name: 'R', [field]: 'Gauge' }] },
+      ]);
+
+      expect(result.errors).toEqual([]);
+      expect(result.summary).toMatchObject({ totalInserted: 1, totalSkipped: 1, totalErrored: 0 });
+      expect(rows(gauge).map((r) => r.id)).toEqual(['old']);
+      expect(rows('reading')[0]![field]).toBe('old');
+    });
+
+    it.each([['before', false], ['after', true]])('the insert without the owner loses its connection %s the row is stored: one row, no error', async (_w, stored) => {
+      const create = d.driver.create;
+      let lost = 0;
+      d.driver.create = async (o: string, data: Row) => {
+        if (o !== gauge || lost++ > 0) return create(o, data);
+        if (stored) await create(o, data);
+        throw Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+      };
+
+      const { result, withoutOwner } = await load([{ object: gauge, records: [{ name: 'G' }] }]);
+
+      expect(rows(gauge).map((r) => r.name)).toEqual(['G']);
+      expect(result.summary).toMatchObject({ totalInserted: 1, totalErrored: 0 });
+      expect(withoutOwner).toEqual([{ object: gauge, insertedIds: [rows(gauge)[0]!.id] }]);
+      expect(lost).toBe(stored ? 1 : 2);
+    });
+  });
+
+  it('a driver that answers a one-row batch with no row: the row is not inserted again', async () => {
+    const bulkCreate = d.driver.bulkCreate;
+    d.driver.bulkCreate = async (o: string, batch: Row[]) => { await bulkCreate(o, batch); return []; };
+
+    const { result, reported } = await load([{ object: 'plain', records: [{ name: 'A' }] }]);
+
+    expect(rows('plain')).toHaveLength(1);
+    expect(result.errors).toHaveLength(1);
+    expect(reported).toEqual([expect.stringContaining('returned 0 record(s) for 1 input row(s)')]);
+  });
+
+  it('a unique index that includes the owner costs the row its owner, never the row', async () => {
+    d.storeFor('pair').set('old', { id: 'old', name: 'P', sku: 'S-1', owner_id: 'usr_installer' });
+
+    const { result } = await load([{ object: 'pair', externalId: 'sku', records: [{ name: 'P', sku: 'S-2' }] }]);
+
+    expect(result.summary).toMatchObject({ totalInserted: 1, totalErrored: 0 });
+    expect(rows('pair').map((r) => [r.sku, r.owner_id ?? null])).toEqual([['S-1', 'usr_installer'], ['S-2', null]]);
   });
 });

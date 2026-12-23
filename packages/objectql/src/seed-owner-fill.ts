@@ -34,9 +34,22 @@
  *    process that holds the engine can name the symbol and build that context,
  *    and gains nothing by it: the same call may name `owner_id` in the row.
  *
+ * ## A row refused with the owner on it
+ *
+ * The loader inserts such a row once more without the owner, so it must know
+ * that the first insert stored nothing. The error alone does not say it: an
+ * `afterInsert` hook runs once the row is stored and may throw a validation
+ * refusal or a unique violation of its own, of another record. The engine knows
+ * which side of the driver's write it is on, so it says it, on the error
+ * ({@link markSeedOwnerRefusal}).
+ *
  * `Symbol.for`, so the loader can name it without importing this package (which
  * depends on the loader's), and so the ESM and CJS builds name one key.
  */
+
+import { isUniqueViolationError } from '@objectstack/types';
+import { VALIDATION_FAILED_CODE } from './validation/record-validator.js';
+
 /** The options-bag key. `SeedLoadOwner` (`@objectstack/metadata-protocol`) names the same one. */
 export const SEED_OWNER_FILL: unique symbol = Symbol.for('objectstack.objectql.seedOwnerFill') as never;
 
@@ -54,6 +67,27 @@ export function seedOwnerFillOf(options: unknown, context: unknown): SeedOwnerFi
   if (!fill || typeof fill.userId !== 'string' || fill.userId.trim() === '') return undefined;
   const writer = context as { isSystem?: unknown; seedReplay?: unknown } | null | undefined;
   return writer?.isSystem === true && writer.seedReplay === true ? fill : undefined;
+}
+
+/**
+ * On an error: it refused a row the fill had been over, and the row is not
+ * stored. `SeedLoadOwner` names the same key. Own and non-enumerable: nothing
+ * serializes it, and it is on the copy an error leaves the engine as when its
+ * SQL statement is cut (`redactPropagatedDriverFault`).
+ */
+export const SEED_OWNER_REFUSED: unique symbol = Symbol.for('objectstack.objectql.seedOwnerRefused') as never;
+
+/**
+ * Mark `error`, raised between the fill and the driver's answer, when it is one
+ * an owner can cause: a validation refusal, by its code and never by its text,
+ * which is the author's; or the database's own unique violation of this insert.
+ * Anything else (a lost connection, a driver fault) leaves the outcome unknown
+ * or is not about the row, and is not marked.
+ */
+export function markSeedOwnerRefusal(error: unknown): void {
+  if (error === null || typeof error !== 'object') return;
+  if ((error as { code?: unknown }).code !== VALIDATION_FAILED_CODE && !isUniqueViolationError(error)) return;
+  Reflect.defineProperty(error, SEED_OWNER_REFUSED, { value: true, configurable: true });
 }
 
 /** `null` and absent, what the second write's `IS NULL` matched. */

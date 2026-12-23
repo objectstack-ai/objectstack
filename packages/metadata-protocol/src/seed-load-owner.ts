@@ -17,6 +17,14 @@
  */
 const SEED_OWNER_FILL: unique symbol = Symbol.for('objectstack.objectql.seedOwnerFill') as never;
 
+/**
+ * The engine's mark on an error that refused a row with the owner on it and
+ * left it unstored (`SEED_OWNER_REFUSED`, same place). The error's own code
+ * does not say that: a hook that runs after the row is stored may throw a
+ * validation refusal or a unique violation of another record.
+ */
+const SEED_OWNER_REFUSED: unique symbol = Symbol.for('objectstack.objectql.seedOwnerRefused') as never;
+
 const OWNER_COLUMNS = ['owner_id', 'created_by'] as const;
 
 /** One object's created rows, in the shape the install's owner stamp takes them. */
@@ -50,11 +58,13 @@ export class SeedLoadOwner {
   }
 
   /**
-   * `options` without the mark, for the one retry a refused row is owed, or
-   * `undefined` when the owner cannot be what refused it (the record names both
-   * columns itself, so nothing was filled).
+   * `options` without the mark, for the one retry a row refused with `refusal`
+   * is owed. `undefined` when it is owed none: the engine does not say that the
+   * row is unstored and the refusal one an owner can cause, or the record names
+   * both columns itself, so nothing was filled.
    */
-  unmark<T extends object>(definition: unknown, record: unknown, options: T): T | undefined {
+  unmark<T extends object>(definition: unknown, record: unknown, options: T, refusal: unknown): T | undefined {
+    if ((refusal as { [SEED_OWNER_REFUSED]?: unknown } | null | undefined)?.[SEED_OWNER_REFUSED] !== true) return undefined;
     if (!lacksOwner(definition, record)) return undefined;
     const plain = { ...options } as T & { [SEED_OWNER_FILL]?: unknown };
     delete plain[SEED_OWNER_FILL];

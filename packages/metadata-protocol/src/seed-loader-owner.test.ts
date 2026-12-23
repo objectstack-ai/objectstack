@@ -12,12 +12,16 @@ import { SeedLoaderService } from './seed-loader.js';
  * What the engine does with the mark is pinned beside it
  * (`packages/objectql/src/seed-owner-fill.test.ts`). Here: which writes carry
  * the mark, that a row refused with the owner on it is inserted without one,
- * and what `insertsWithoutOwner` names.
+ * and what `insertsWithoutOwner` names. Both halves together, the refusals
+ * included, are in the second describe of that file.
  */
 
 type Row = Record<string, any>;
 
 const FILL = Symbol.for('objectstack.objectql.seedOwnerFill');
+const REFUSED = Symbol.for('objectstack.objectql.seedOwnerRefused');
+/** What the engine says on a refusal it knows left no row (`markSeedOwnerRefusal`). */
+const unstored = (error: Error): Error => Object.defineProperty(error, REFUSED, { value: true });
 const OBJECTS: Record<string, any> = {
   deal: { name: 'deal', fields: { name: { type: 'text' }, owner_id: { type: 'lookup' }, created_by: { type: 'lookup' }, organization_id: { type: 'text' } } },
   region: { name: 'region', fields: { name: { type: 'text' }, parent: { type: 'lookup', reference: 'region' }, owner_id: { type: 'lookup' }, created_by: { type: 'lookup' } } },
@@ -85,7 +89,7 @@ function loaderOver(engine: IDataEngine, options?: Record<string, unknown>) {
 }
 
 const refusesOwner = (name: string) => (row: Row, owner: string | undefined) =>
-  row.name === name && owner ? Object.assign(new Error('This record takes no owner.'), { code: 'VALIDATION_FAILED' }) : undefined;
+  row.name === name && owner ? unstored(Object.assign(new Error('This record takes no owner.'), { code: 'VALIDATION_FAILED' })) : undefined;
 
 describe('[#44126] a seed load with an owner', () => {
   it('the rows it creates carry the owner from the insert, and none is left over', async () => {
@@ -167,7 +171,7 @@ describe('[#44126] a seed load with an owner', () => {
   });
 
   it('a row refused either way is one error, with the refusal it gives without the owner', async () => {
-    const e = createEngine((row, owner) => (row.name === 'R' ? new Error(owner ? 'refused with an owner' : 'Name is not allowed') : undefined));
+    const e = createEngine((row, owner) => (row.name === 'R' ? unstored(new Error(owner ? 'refused with an owner' : 'Name is not allowed')) : undefined));
     const { load, logger } = loaderOver(e.engine, { ownerUserId: 'usr_installer' });
 
     const result = await load(deals({ name: 'R' }));
@@ -178,8 +182,16 @@ describe('[#44126] a seed load with an owner', () => {
     expect(e.inserts).toHaveLength(2);
   });
 
+  it.each([['the batch path', 'deal'], ['an object that refers to itself', 'region']])(
+    'NEGATIVE: a refusal the engine does not say left no row is not tried again, whatever its code — %s', async (_n, object) => {
+      const e = createEngine((row) => (row.name === 'R' ? Object.assign(new Error('Thrown by a hook.'), { code: 'VALIDATION_FAILED' }) : undefined));
+      const result = await loaderOver(e.engine, { ownerUserId: 'usr_installer' }).load([{ object, externalId: 'name', mode: 'upsert', records: [{ name: 'R' }] }]);
+      expect(result.summary).toMatchObject({ totalInserted: 0, totalErrored: 1 });
+      expect(e.inserts).toHaveLength(1);
+    });
+
   it('NEGATIVE: no second insert for a record that names both columns, nor after a lost connection', async () => {
-    const named = createEngine((row) => (row.name === 'R' ? new Error('Name is not allowed') : undefined));
+    const named = createEngine((row) => (row.name === 'R' ? unstored(new Error('Name is not allowed')) : undefined));
     await loaderOver(named.engine, { ownerUserId: 'usr_installer' }).load(deals({ name: 'R', owner_id: 'usr_a', created_by: 'usr_a' }));
     expect(named.inserts).toHaveLength(1);
 

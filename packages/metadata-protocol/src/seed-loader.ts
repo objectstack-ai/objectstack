@@ -2247,22 +2247,22 @@ export class SeedLoaderService implements ISeedLoaderService {
         if (res.ok) {
           await noteInserted(recordIndex, externalIdValue, res.record);
         } else {
-          // [#39798] A unique column other than the key names the row this
-          // record collided with: it is the record's row, left as it is.
-          const conflict = (mode === 'upsert' || mode === 'ignore')
-            ? rowBeforeThisLoad(await this.existingRowOfUniqueConflict(objectName, record, res.error, config.organizationId))
-            : undefined;
-          if (conflict) {
-            noteUniqueConflictMatch(recordIndex, externalIdValue, conflict);
-            await settleSeedFiles(recordIndex, conflict.id); // [#25779]
+          const settled = await this.settleRefusedInsert(objectName, record, res.error, {
+            externalId, organizationId: config.organizationId, options: opts,
+            ...(mode === 'upsert' || mode === 'ignore' ? { ownRow: rowBeforeThisLoad } : {}),
+          });
+          if ('conflict' in settled) {
+            // [#39798] A unique column other than the key names the row this
+            // record collided with: it is the record's row, left as it is.
+            noteUniqueConflictMatch(recordIndex, externalIdValue, settled.conflict);
+            await settleSeedFiles(recordIndex, settled.conflict.id); // [#25779]
             continue;
           }
-          const retried = await this.insertWithoutOwner(objectName, record, opts, res.error); // [#44126]
-          if (retried?.ok) {
-            await noteInserted(recordIndex, externalIdValue, retried.record);
+          if ('inserted' in settled) {
+            await noteInserted(recordIndex, externalIdValue, settled.inserted);
             continue;
           }
-          const cause = retried ? retried.error : res.error;
+          const cause = settled.error;
           errored++;
           const error = this.buildWriteError(objectName, record, externalId, recordIndex, cause);
           errors.push(error);
@@ -3403,25 +3403,23 @@ export class SeedLoaderService implements ISeedLoaderService {
           } catch (err: any) {
             const externalIdValue = this.externalIdKey(record, externalId);
             const inserting = (mode === 'upsert' || mode === 'ignore') && existingRowsFor()?.get(externalIdValue) === undefined;
-            // [#39798] The batched path's unique-conflict match, for an insert.
-            const conflict = inserting
-              ? rowBeforeThisLoad(await this.existingRowOfUniqueConflict(objectName, record, err, config.organizationId))
-              : undefined;
-            if (conflict) {
-              noteUniqueConflictMatch(i, externalIdValue, conflict);
-              await settleSeedFiles(i, conflict.id); // [#25779]
+            // The batched path's answer to a refused insert.
+            const settled = inserting
+              ? await this.settleRefusedInsert(objectName, record, err, {
+                  externalId, organizationId: config.organizationId,
+                  options: this.writeOptionsFor(record[organizationColumn]), ownRow: rowBeforeThisLoad,
+                })
+              : { error: err as unknown };
+            if ('conflict' in settled) {
+              noteUniqueConflictMatch(i, externalIdValue, settled.conflict);
+              await settleSeedFiles(i, settled.conflict.id); // [#25779]
               continue;
             }
-            // [#44126] The batched path's retry without the load's owner; a row
-            // that landed before the throw is there already.
-            const retried = inserting && !insertedRecordIndexes.has(i)
-              ? await this.insertWithoutOwner(objectName, record, this.writeOptionsFor(record[organizationColumn]), err)
-              : undefined;
-            if (retried?.ok) {
-              await noteInserted(i, externalIdValue, retried.record);
+            if ('inserted' in settled) {
+              await noteInserted(i, externalIdValue, settled.inserted);
               continue;
             }
-            const cause: unknown = retried ? retried.error : err;
+            const cause = settled.error;
             errored++;
             // Same cascade guard as the batched update path: the row may
             // already exist (rejected update), so keep its natural-key
@@ -4638,30 +4636,51 @@ export class SeedLoaderService implements ISeedLoaderService {
   }
 
   /**
-   * [#44126] The one retry a row refused with the load's owner on it is owed:
-   * the same insert without the owner. A rule or a unique index that judges the
-   * owner must cost the row its owner, never the row: before the owner came
-   * with the insert, such a row was inserted and only the write of its owner
-   * was refused.
+   * What becomes of a record whose insert was refused with `refusal`, on both
+   * write paths: the existing row it collided with on another unique column
+   * ([#39798], `ownRow`), or the row the one insert more left ([#44126]), or
+   * the refusal to report.
    *
-   * `undefined` when there is nothing to retry: a load with no owner, a record
-   * that names both columns itself, and a failure whose outcome is unknown (a
-   * lost connection may have committed the row). Otherwise what the retry did;
-   * its own refusal is the one the seed reported before.
+   * The insert more is the same one without the load's owner, for a refusal the
+   * engine says left no row and an owner can cause (`SeedLoadOwner.unmark`). A
+   * rule or a unique index that judges the owner must cost the row its owner,
+   * never the row: before the owner came with the insert, such a row was
+   * inserted and only the write of its owner was refused. It is a full attempt:
+   * the first one's transient backoff, the key looked up again before an insert
+   * whose predecessor may have landed, and its own refusal matched and reported
+   * like the first one's.
    */
-  private async insertWithoutOwner(
+  private async settleRefusedInsert(
     objectName: string,
     record: Record<string, unknown>,
-    options: { readonly context: Record<string, unknown> },
     refusal: unknown,
-  ): Promise<{ ok: true; record: unknown } | { ok: false; error: unknown } | undefined> {
-    if (!this.loadOwner || defaultIsTransientError(refusal)) return undefined;
-    const plain = this.loadOwner.unmark(this.engineSchemaOf(objectName), record, options);
-    if (!plain) return undefined;
+    load: {
+      externalId: string | string[];
+      organizationId: string | undefined;
+      options: { readonly context: Record<string, unknown> };
+      /** Which found row is the record's; absent when the mode matches none. */
+      ownRow?: (conflict: { id: string; field: string } | undefined) => { id: string; field: string } | undefined;
+    },
+  ): Promise<{ conflict: { id: string; field: string } } | { inserted: unknown } | { error: unknown }> {
+    const { externalId, organizationId, options, ownRow } = load;
+    const match = async (error: unknown) =>
+      ownRow?.(await this.existingRowOfUniqueConflict(objectName, record, error, organizationId));
+    const conflict = await match(refusal);
+    if (conflict) return { conflict };
+    const plain = this.loadOwner?.unmark(this.engineSchemaOf(objectName), record, options, refusal);
+    if (!plain) return { error: refusal };
     try {
-      return { ok: true, record: await this.writeRecoveringSummary(objectName, () => this.engine.insert(objectName, record, plain as any)) };
+      return {
+        inserted: await withTransientRetry(async (attempt) => {
+          const key = attempt > 1 ? this.externalIdKey(record, externalId) : '';
+          const landed = key ? (await this.loadExistingRecords(objectName, externalId, organizationId)).get(key) : undefined;
+          return landed ?? this.writeRecoveringSummary(objectName, () => this.engine.insert(objectName, record, plain as any));
+          // A validation refusal is no lost connection, whatever its author wrote in it.
+        }, { isTransientError: (e) => (e as { code?: unknown } | null)?.code !== 'VALIDATION_FAILED' && defaultIsTransientError(e) }),
+      };
     } catch (error) {
-      return { ok: false, error };
+      const second = await match(error);
+      return second ? { conflict: second } : { error };
     }
   }
 
