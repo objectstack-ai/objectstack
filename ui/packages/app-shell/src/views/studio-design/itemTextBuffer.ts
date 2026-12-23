@@ -34,7 +34,7 @@ import {
   type TextPath,
 } from '../itemTextSlots.js';
 
-type Doc = Record<string, unknown>;
+type ItemBody = Record<string, unknown>;
 
 /** The texts of one item in one language, by {@link textKey}. */
 export interface ItemTextState {
@@ -59,7 +59,7 @@ function sameText(a: unknown, b: unknown): boolean {
 }
 
 /** Every name of `doc`, by {@link textKey}. */
-function textsOf(type: TextItemType, doc: Doc): Map<string, { path: TextPath; value: unknown }> {
+function textsOf(type: TextItemType, doc: ItemBody): Map<string, { path: TextPath; value: unknown }> {
   const out = new Map<string, { path: TextPath; value: unknown }>();
   mapItemTexts(type, doc, (path, value) => {
     out.set(textKey(path), { path, value });
@@ -77,7 +77,7 @@ function textsOf(type: TextItemType, doc: Doc): Map<string, { path: TextPath; va
  */
 export function readItemTexts(
   type: string,
-  docs: { readonly stored: Doc; readonly published: Doc | null; readonly served: Doc | null; readonly own: unknown },
+  docs: { readonly stored: ItemBody; readonly published: ItemBody | null; readonly served: ItemBody | null; readonly own: unknown },
 ): ItemTextState {
   if (!isTextItemType(type)) return NO_ITEM_TEXTS;
   const published = docs.published ? textsOf(type, docs.published) : null;
@@ -100,13 +100,13 @@ export function readItemTexts(
 }
 
 /** `stored` with the texts this language reads in place, for the editor's panes. */
-export function shownItem(type: string, stored: Doc, texts: ItemTextState): Doc {
+export function shownItem(type: string, stored: ItemBody, texts: ItemTextState): ItemBody {
   if (!isTextItemType(type) || texts.shown.size === 0) return stored;
   return mapItemTexts(type, stored, (path, value) => (isPlain(value) ? (texts.shown.get(textKey(path)) ?? value) : value));
 }
 
 /** Per list, the new key of each part of `next` whose key alone was changed, with the key it had. */
-function renamedParts(type: TextItemType, stored: Doc, next: Doc): Map<string, string> {
+function renamedParts(type: TextItemType, stored: ItemBody, next: ItemBody): Map<string, string> {
   const out = new Map<string, string>();
   for (const { list, key } of textPartsOf(type)) {
     const before = stored[list];
@@ -131,10 +131,10 @@ function renamedParts(type: TextItemType, stored: Doc, next: Doc): Map<string, s
  */
 export function editShownItem(
   type: string,
-  before: { readonly stored: Doc; readonly texts: ItemTextState },
-  next: Doc,
+  before: { readonly stored: ItemBody; readonly texts: ItemTextState },
+  next: ItemBody,
   { translated }: { readonly translated: boolean },
-): { readonly stored: Doc; readonly texts: ItemTextState } {
+): { readonly stored: ItemBody; readonly texts: ItemTextState } {
   const { stored, texts } = before;
   if (!isTextItemType(type)) return { stored: next, texts };
   const was = textsOf(type, stored);
@@ -185,9 +185,9 @@ export function editShownItem(
  */
 export function editStoredItem(
   type: string,
-  before: { readonly stored: Doc; readonly texts: ItemTextState },
-  next: Doc,
-): { readonly stored: Doc; readonly texts: ItemTextState } {
+  before: { readonly stored: ItemBody; readonly texts: ItemTextState },
+  next: ItemBody,
+): { readonly stored: ItemBody; readonly texts: ItemTextState } {
   const { stored, texts } = before;
   if (!isTextItemType(type) || texts.shown.size === 0) return { stored: next, texts };
   const was = textsOf(type, stored);

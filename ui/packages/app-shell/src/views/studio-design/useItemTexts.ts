@@ -33,7 +33,7 @@ import {
 } from './itemTextBuffer.js';
 import { publishedPinOfLayers } from './studioSaveBar.js';
 
-type Doc = Record<string, unknown>;
+type ItemBody = Record<string, unknown>;
 
 /** The pin a draft save of the translation item sends. */
 type Pin = Parameters<DraftSaveGuard['recordRead']>[3];
@@ -47,7 +47,7 @@ export interface LoadedItemTexts {
   readonly locale: string;
   readonly source: boolean;
   /** The translation item the edits go to: its name, its body as read, and where the item's texts stand in it. */
-  readonly item: { readonly name: string; readonly body: Doc; readonly node: TextPath };
+  readonly item: { readonly name: string; readonly body: ItemBody; readonly node: TextPath };
   /** Whether a draft of it is pending. */
   readonly drafted: boolean;
   /** The package its draft was last read or saved in, and the pin of the read. */
@@ -58,7 +58,7 @@ export interface LoadedItemTexts {
 }
 
 /** The value at `path` in `doc`, or `undefined`. */
-function at(doc: Doc, path: TextPath): unknown {
+function at(doc: ItemBody, path: TextPath): unknown {
   return path.reduce<unknown>((node, key) => (isRecord(node) ? node[key] : undefined), doc);
 }
 
@@ -77,8 +77,8 @@ export async function loadItemTexts(
     readonly packageId: string;
     readonly pair: string | null;
     readonly language: string;
-    readonly stored: Doc;
-    readonly published: Doc | null;
+    readonly stored: ItemBody;
+    readonly published: ItemBody | null;
   },
 ): Promise<LoadedItemTexts | null> {
   const { type, name, packageId, pair, language, stored } = item;
@@ -87,8 +87,8 @@ export async function loadItemTexts(
   const { locale, source } = labelLanguageOf(language, await fetchDeploymentLocales());
   const itemName = translationItemName(name, type, locale);
   const [served, draft, layers] = await Promise.all([
-    client.get<Doc>(type, name, { packageId }).catch(() => null),
-    pair ? readDraftForSave<Doc>(client, 'translation', itemName, pair) : null,
+    client.get<ItemBody>(type, name, { packageId }).catch(() => null),
+    pair ? readDraftForSave<ItemBody>(client, 'translation', itemName, pair) : null,
     // No translation item of that name is the common answer, and a 404 there.
     pair
       ? client.layered('translation', itemName, { packageId: pair }).catch((error: unknown) => {
@@ -119,11 +119,11 @@ export interface ItemTexts {
   /** Install what {@link loadItemTexts} read for the document installed with it. */
   readonly install: (loaded: LoadedItemTexts | null) => void;
   /** The document its panes draw: the stored one with this language's texts in place. */
-  readonly shown: Doc;
+  readonly shown: ItemBody;
   /** An edit of {@link shown} by the settings or the canvas, answered as the document to store. */
-  readonly patch: (patch: Doc) => Doc;
+  readonly patch: (patch: ItemBody) => ItemBody;
   /** An edit of the stored document itself (the Source tab). */
-  readonly replace: (next: Doc) => Doc;
+  readonly replace: (next: ItemBody) => ItemBody;
   /** The names changed and not saved yet: part of the autosave's snapshot. */
   readonly unsaved: ReadonlyArray<readonly [string, string | null]>;
   /** Save them as a draft in `pair`. The item's name when one was written, `null` when nothing was, `'reloaded'` when the author chose the saved version. */
@@ -139,7 +139,7 @@ export interface ItemTexts {
 /** The texts of the document `stored`, for the editor that holds it. */
 export function useItemTexts(options: {
   readonly type: string;
-  readonly stored: Doc;
+  readonly stored: ItemBody;
   readonly guard: Pick<DraftSaveGuard, 'save' | 'recordRead' | 'recordPublished'>;
   readonly locale: SupportedLocale;
 }): ItemTexts {
@@ -152,7 +152,7 @@ export function useItemTexts(options: {
     now.current = { stored, loaded };
   });
 
-  const take = React.useCallback((next: { stored: Doc; texts: ItemTextState }): Doc => {
+  const take = React.useCallback((next: { stored: ItemBody; texts: ItemTextState }): ItemBody => {
     const was = now.current.loaded;
     const held = was && next.texts !== was.state ? { ...was, state: next.texts } : was;
     now.current = { stored: next.stored, loaded: held };
@@ -160,7 +160,7 @@ export function useItemTexts(options: {
     return next.stored;
   }, []);
   const patch = React.useCallback(
-    (change: Doc): Doc => {
+    (change: ItemBody): ItemBody => {
       const { stored: doc, loaded: held } = now.current;
       const texts = held?.state ?? NO_ITEM_TEXTS;
       const next = { ...shownItem(type, doc, texts), ...change };
@@ -169,7 +169,7 @@ export function useItemTexts(options: {
     [take, type],
   );
   const replace = React.useCallback(
-    (next: Doc): Doc => {
+    (next: ItemBody): ItemBody => {
       const { stored: doc, loaded: held } = now.current;
       return take(editStoredItem(type, { stored: doc, texts: held?.state ?? NO_ITEM_TEXTS }, next));
     },
