@@ -46,8 +46,9 @@ export const ACTION_NAME_UNDEFINED_EXPLANATION: RuleExplanation = {
       'platform object the stack does not define, such as `sys_invitation`, the name resolves ' +
       'against the actions the platform declares on it and those the stack binds to it; a miss is a ' +
       'warning, because another installed package may bind an action to that object too. For any ' +
-      'other object this stack does not define, an information line says the name was not checked: ' +
-      'its actions live in a package this run cannot see. That line fails no run, `--strict` ' +
+      'other object this stack does not define, one the cloud runtime provides included, an ' +
+      'information line says the name was not checked: its actions live in a package this run ' +
+      'cannot see. That line fails no run, `--strict` ' +
       'included. Saving a page over the metadata API checks this name too, against the objects the ' +
       'server holds, and reports a miss as a warning: the action may be published in the same batch ' +
       'as the page.',

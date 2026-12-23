@@ -13,4 +13,4 @@ A `row-table` row action of `type: 'object_action'` names an object and one of i
 - **Any other object the stack does not define**, one the cloud runtime provides included: one information line says the action name was not checked. It fails no run, `--strict` included.
 - **Unchanged:** a miss on an object the stack defines is still an error, and saving a page over the metadata API answers what it did.
 
-The exported finding types of the reference-integrity suite and of `validateRowTableActionRefs` can now carry `severity: 'info'`.
+The exported `ReferenceIntegritySeverity` gains `'info'`, so `ReferenceIntegrityFinding` and its aliases `NavTargetRefFinding` and `NavObjectServabilityFinding` can carry it; the two navigation rules never report it. `validateRowTableActionRefs` can report it as well: its result is no longer `ActionNameRefFinding[]`, and code that names the type can use `ReferenceIntegrityFinding`, which has the same members.
