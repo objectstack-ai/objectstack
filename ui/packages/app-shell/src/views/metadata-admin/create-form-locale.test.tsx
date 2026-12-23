@@ -24,7 +24,9 @@ import '@testing-library/jest-dom/vitest';
 // The anchors reach a dynamic `@object-ui/plugin-detail` import; its first
 // load is paid at collection, never inside a case's clock
 // (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import '@object-ui/plugin-detail';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -33,7 +35,7 @@ import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import { SchemaForm } from './SchemaForm';
 import { registerBuiltinAnchors } from './anchors';
 import { listMetadataResources, resolveResourceConfig } from './registry';
-import { createFormKey, localizeCreateSchema, SHARED_OPTION_NAMES } from './create-form-locale';
+import { createFormKey, createFormOptionValues, localizeCreateSchema, SHARED_OPTION_NAMES } from './create-form-locale';
 import { tOptional } from './i18n';
 import { ZH_CN_SPEC_FORMS } from './metadata-form-zh-cn';
 
@@ -45,6 +47,9 @@ afterEach(cleanup);
 
 type Prop = Record<string, unknown>;
 
+/** Selects whose values are protocol words, the same in every language. */
+const PROTOCOL_WORDS = new Set(['webhook.method']);
+
 const createForms = () =>
   listMetadataResources()
     .filter((c) => c.createSchema)
@@ -52,7 +57,7 @@ const createForms = () =>
 
 describe('every create form has its words in en and zh (objectstack#39710)', () => {
   it('the console registers create forms to check', () => {
-    expect(createForms().map(([type]) => type).sort()).toEqual(['action', 'hook', 'page', 'view']);
+    expect(createForms().map(([type]) => type).sort()).toEqual(['action', 'hook', 'page', 'seed', 'view', 'webhook']);
   });
 
   it.each(createForms())('%s: each field has a name and a help line in both languages', (type, props) => {
@@ -69,13 +74,12 @@ describe('every create form has its words in en and zh (objectstack#39710)', () 
   it.each(createForms())('%s: each select option is named in both languages, never by its raw value in zh', (type, props) => {
     const wrong: string[] = [];
     for (const [field, prop] of Object.entries(props)) {
-      if (!Array.isArray(prop.enum)) continue;
       const shared = SHARED_OPTION_NAMES[`${type}.${field}`];
-      for (const value of prop.enum as string[]) {
+      for (const value of createFormOptionValues(prop)) {
         for (const locale of ['en', 'zh-CN'] as const) {
           const name = shared ? shared(value, locale) : tOptional(createFormKey(type, field, `option.${value}`), locale);
           if (!name) wrong.push(`${locale} ${type}.${field}.${value}: no name`);
-          else if (locale === 'zh-CN' && name === value) wrong.push(`zh ${type}.${field}.${value}: raw value`);
+          else if (locale === 'zh-CN' && name === value && !PROTOCOL_WORDS.has(`${type}.${field}`)) wrong.push(`zh ${type}.${field}.${value}: raw value`);
         }
       }
     }

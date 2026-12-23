@@ -241,6 +241,15 @@ const DOMAIN_LABELS_ZH: Record<string, string> = {
 // `./schema-field-label.ts`; re-exported here so every existing import keeps working.
 export { isZhLocale, translateSchemaFieldLabel, translateSchemaFieldHelp } from './schema-field-label.js';
 
+/** zh-CN overrides for one objectList column: label, help, prose placeholder, option labels, and a nested list's own columns. */
+export interface FlowColumnZh {
+  label?: string;
+  help?: string;
+  placeholder?: string;
+  opts?: Record<string, string>;
+  cols?: Record<string, FlowColumnZh>;
+}
+
 /** zh-CN overrides for one flow-node config field. English is the fallback. */
 interface FlowFieldZh {
   label?: string;
@@ -252,7 +261,7 @@ interface FlowFieldZh {
   /** select option value → zh label. */
   opts?: Record<string, string>;
   /** objectList column key → zh label (+ help, prose placeholder, nested option labels). */
-  cols?: Record<string, { label?: string; help?: string; placeholder?: string; opts?: Record<string, string> }>;
+  cols?: Record<string, FlowColumnZh>;
 }
 
 /**
@@ -487,8 +496,43 @@ const FLOW_FIELD_ZH: Record<string, Record<string, FlowFieldZh>> = {
       cols: {
         name: { label: '名称' },
         label: { label: '标签' },
-        type: { label: '类型' },
+        type: {
+          label: '类型',
+          help: '用户填写什么。留空则为单行文本框。',
+          // The words the object designer uses for the same field types.
+          opts: {
+            text: '单行文本',
+            textarea: '多行文本',
+            email: '邮箱',
+            url: '网址',
+            phone: '电话',
+            number: '数字',
+            currency: '货币',
+            percent: '百分比',
+            date: '日期',
+            datetime: '日期时间',
+            boolean: '复选框',
+            select: '下拉选择',
+            lookup: '查找关系',
+            file: '文件',
+            record_link: '记录链接(只读)',
+          },
+        },
         required: { label: '必填' },
+        options: {
+          label: '选项',
+          help: '「下拉选择」字段的可选项。',
+          cols: {
+            value: { label: '值', help: '保存的值。' },
+            label: { label: '显示名' },
+          },
+        },
+        defaultValue: { label: '默认值', help: '预填的值:字面量,或显示页面时求值的公式。' },
+        placeholder: { label: '占位符' },
+        min: { label: '最小值', help: '允许的最小值(数字类字段)。提交时检查。' },
+        max: { label: '最大值', help: '允许的最大值(数字类字段)。提交时检查。' },
+        inlineHelpText: { label: '帮助文本', help: '显示在输入框下方。与占位符不同,用户输入后仍然可见。' },
+        reference: { label: '目标对象', help: '「查找关系」从这个对象的记录里选;「记录链接」指向这个对象的记录。两种类型都必填。' },
         visibleWhen: { label: '显示条件' },
       },
     },

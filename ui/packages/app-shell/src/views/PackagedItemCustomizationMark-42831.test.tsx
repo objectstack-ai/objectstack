@@ -15,6 +15,8 @@
  *  - it is for the people who may design the item (the Studio entry gate);
  *  - Restore deletes the customization's draft and then its row, both naming
  *    the customization package the ensure door answered, and re-reads the page;
+ *  - Restore removes the names typed for the item in other languages first
+ *    (objectstack#43802), and no other translation of the package;
  *  - in the design mode it drops the staged change, made over the document
  *    that is gone;
  *  - where the ensure door refuses this caller, the mark offers no Restore;
@@ -71,6 +73,11 @@ vi.mock('./studio-design/packageSummaryRead', async (importOriginal) => ({
 vi.mock('./studio-design/customizeOverride', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useCustomizeDoorWalled: () => gate.walled,
+}));
+/** objectstack#43802 — the deployment's languages (`GET /i18n/locales`), read where a name is typed for an installed app. */
+vi.mock('../layout/designModeMenuSave', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchDeploymentLocales: async () => ({ codes: ['en', 'zh-CN'], defaultLocale: 'en', sourceLocale: 'en' }),
 }));
 vi.mock('./metadata-admin/inspectors/DashboardDefaultInspector', () => ({
   DashboardDefaultInspector: (p: any) => (
@@ -150,6 +157,7 @@ function mount(page: Page, extra: Record<string, unknown>) {
     save: vi.fn(async () => ({})),
     publish: vi.fn(async () => ({})),
     reset: vi.fn(async () => ({ success: true, reset: true })),
+    list: vi.fn(async () => []),
   };
   meta.value = {
     apps: [],
@@ -225,6 +233,30 @@ describe.each(PAGES.map((page) => [page.type, page] as const))('a customized pac
     ]);
     expect(refreshed).toHaveBeenCalled();
     unsubscribe();
+  });
+
+  it('Restore removes the item\'s own translations in the customization package too, before its row (objectstack#43802)', async () => {
+    mount(page, { overrides: OVERRIDE });
+    client.value.list.mockResolvedValue([
+      { name: `ops_${type}_zh_cn`, locale: 'zh-CN' },
+      { name: `ops_${type}_ja`, locale: 'ja' },
+      // Another item's, the menu's, and one somebody named themselves.
+      { name: `ops_${type}_two_${type}_ja`, locale: 'ja' },
+      { name: 'crm_menu_zh_cn', locale: 'zh-CN' },
+      { name: 'crm_zh', locale: 'zh-CN' },
+    ]);
+    await askRestore();
+    await confirmRestore();
+    await waitFor(() => expect(toasts.success).toHaveBeenCalledTimes(1));
+    expect(client.value.list).toHaveBeenCalledWith('translation', { packageId: PAIR });
+    expect(client.value.reset.mock.calls.map(([t, n]: [string, string]) => `${t}/${n}`)).toEqual([
+      `translation/ops_${type}_zh_cn`,
+      `translation/ops_${type}_zh_cn`,
+      `translation/ops_${type}_ja`,
+      `translation/ops_${type}_ja`,
+      `${type}/ops`,
+      `${type}/ops`,
+    ]);
   });
 
   it('is marked in the design mode too, where Restore drops the staged change', async () => {

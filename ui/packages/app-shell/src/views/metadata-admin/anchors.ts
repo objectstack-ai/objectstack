@@ -176,6 +176,77 @@ export function registerBuiltinAnchors(): void {
     createDefaults: { events: [] },
   });
 
+  // webhook: no anchor, only a create form (objectstack#43588). Without one the
+  // form offered the schema's required keys and hid the object, the trigger
+  // events, the signing secret and the headers, so a new webhook saved live and
+  // never fired. The bounds and defaults are `WebhookSchema`'s
+  // (`ResourceEditPage.webhookTriggers-43588.test.tsx` pins that they agree); the words live in
+  // the Studio catalogue (`./create-form-locale.ts`).
+  registerMetadataResource({
+    type: 'webhook',
+    createFields: [
+      'label', 'name', 'object', 'triggers', 'url', 'method', 'secret', 'headers', 'timeoutMs', 'isActive', 'description',
+    ],
+    createDerive: [
+      { from: 'label', to: 'name', transform: 'slugify', untilUserEdits: true },
+    ],
+    createSchema: {
+      type: 'object',
+      required: ['name', 'triggers', 'url'],
+      properties: {
+        label: { type: 'string' },
+        name: { type: 'string', pattern: '^[a-z_][a-z0-9_]*$' },
+        object: { type: 'string', widget: 'ref:object' },
+        triggers: {
+          type: 'array',
+          items: { type: 'string', enum: ['create', 'update', 'delete', 'bulk_update', 'bulk_delete'] },
+        },
+        url: { type: 'string', format: 'uri' },
+        method: { type: 'string', enum: ['POST', 'PUT', 'PATCH', 'DELETE'], default: 'POST' },
+        secret: { type: 'string', widget: 'secret' },
+        headers: { type: 'object', additionalProperties: { type: 'string' } },
+        timeoutMs: { type: 'integer', minimum: 1000, maximum: 300000, default: 30000 },
+        isActive: { type: 'boolean', default: true },
+        description: { type: 'string' },
+      },
+    },
+    createDefaults: { method: 'POST' },
+    // The schema keeps `triggers` optional, but a webhook without one never
+    // fires (`webhook/without-triggers` in `@objectstack/spec/kernel`). One
+    // that is switched off is not meant to, so it saves as it is.
+    requiredRows: (draft): Record<string, string> =>
+      draft.isActive === false ? {} : { triggers: 'engine.validation.webhookWithoutTriggers' },
+  });
+
+  // seed: no anchor, only a create form (objectstack#43587). Its schema states
+  // no `name` (a seed is stored under its address), so the served keys alone
+  // never offered the one the save asks for. `externalId` is here because its
+  // default, `name`, is refused for an object without that field.
+  registerMetadataResource({
+    type: 'seed',
+    createFields: ['name', 'object', 'externalId', 'mode', 'env', 'records'],
+    createSchema: {
+      type: 'object',
+      required: ['name', 'object', 'records'],
+      properties: {
+        name: { type: 'string', pattern: '^[a-z_][a-z0-9_]*$' },
+        object: { type: 'string', widget: 'ref:object' },
+        externalId: { type: 'string', widget: 'field-ref' },
+        mode: { type: 'string', enum: ['ignore', 'upsert', 'update'] },
+        env: { type: 'array', items: { type: 'string', enum: ['prod', 'dev', 'test'] } },
+        records: { type: 'array', items: { type: 'object' } },
+      },
+    },
+    createDefaults: { mode: 'ignore' },
+    // A cleared picker holds '' and a cleared choice holds []: both mean the
+    // default, where the save would read a field named '' and no environment.
+    createBuildBody: ({ externalId, env, ...draft }) => ({
+      ...draft,
+      ...(externalId ? { externalId } : {}),
+      ...(Array.isArray(env) && env.length > 0 ? { env } : {}),
+    }),
+  });
+
   // Approval is no longer a standalone metadata type (ADR-0019) — it is a flow
   // node (`type: 'approval'`). Approvals therefore surface on an object through
   // the Flows it belongs to, not a separate "Approval Processes" group.

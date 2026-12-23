@@ -93,6 +93,24 @@
  * of both the wrapper and the button. A write in flight (`processing`) also
  * disables every star, but that is the page's own transient state, not a fact
  * about the app, so it gives no reason.
+ *
+ * ## Two apps of one name are two cards (objectstack#43777)
+ *
+ * Two packages may each ship an app of one name (ADR-0048), and an app is its
+ * name and its package. So a card, its selection and its delete confirmation
+ * are keyed by both (`appKey`). The key is read off the app alone, never off
+ * the list, so a ticked card stays ticked when the app it shared its name with
+ * is deleted. Set default demotes every other default, a same-named one
+ * included (`isSameApp`); Open goes to the app's own address
+ * (`appAddressSegment`); and Edit names the package when the name is shared.
+ *
+ * ## Every action of an app is inside the screen (objectstack#43883)
+ *
+ * The list's one column is `minmax(0, 1fr)` (`grid-cols-1`). An implicit column
+ * grows to the widest card, and a truncated line still counts at its full
+ * length there, so one long description pushed the five actions of every card
+ * past the edge, where nothing scrolls to them. Below `sm` a card also draws
+ * its actions on a line of their own, 44 px high (`PHONE_TOUCH_ICON`).
  */
 
 import { useState, useCallback } from 'react';
@@ -120,7 +138,14 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { ObjectStackClient } from '@objectstack/client';
-import { ConsolePageHeader, useMetadata, useAdapter } from '@object-ui/app-shell';
+import {
+  ConsolePageHeader,
+  appAddressSegment,
+  isSameApp,
+  sharesAppName,
+  useMetadata,
+  useAdapter,
+} from '@object-ui/app-shell';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { resolveKeyedI18nLabel } from '../../utils';
 
@@ -164,6 +189,23 @@ function owningPackage(app: { _packageId?: unknown }): string | undefined {
   return typeof packageId === 'string' && packageId !== '' && packageId !== PACKAGELESS_SENTINEL
     ? packageId
     : undefined;
+}
+
+/**
+ * The one string a card, its selection and its delete confirmation know an app
+ * by: its package and its name (objectstack#43777).
+ */
+function appKey(app: { name?: unknown; _packageId?: unknown }): string {
+  return `${owningPackage(app) ?? ''}/${String(app.name ?? '')}`;
+}
+
+/**
+ * The scope the Edit link names: the app's package when another app has the
+ * same name (objectstack#43777), else nothing, as before.
+ */
+function editScope(apps: Parameters<typeof sharesAppName>[0], app: { _packageId?: unknown }): string {
+  const packageId = sharesAppName(apps, app) ? owningPackage(app) : undefined;
+  return packageId ? `?package=${encodeURIComponent(packageId)}` : '';
 }
 
 /**
@@ -258,6 +300,19 @@ function reason(e: unknown, unknown: string): string {
 }
 
 /**
+ * A card's icon button below `sm`: the 44 px touch target the console's other
+ * phone pages use. From `sm` up it keeps the 40 px of Button's `icon` size.
+ */
+const PHONE_TOUCH_ICON = 'h-11 w-11 sm:h-10 sm:w-10';
+
+/**
+ * The tap area of a card's checkbox below `sm`: the box keeps its 16 px, and an
+ * invisible 44 px `::after` around it takes the tap.
+ */
+const PHONE_TOUCH_CHECKBOX =
+  "max-sm:relative max-sm:after:absolute max-sm:after:left-1/2 max-sm:after:top-1/2 max-sm:after:size-11 max-sm:after:-translate-x-1/2 max-sm:after:-translate-y-1/2 max-sm:after:content-['']";
+
+/**
  * The row's Set-default star. Its own component because the reason is a hook,
  * and the rows are drawn in a loop.
  */
@@ -282,6 +337,7 @@ function SetDefaultStar({
       <Button
         variant="ghost"
         size="icon"
+        className={PHONE_TOUCH_ICON}
         title={t('appManagement.setDefault', { defaultValue: 'Set as default' })}
         aria-label={t('appManagement.setDefaultNamed', {
           defaultValue: 'Set {{name}} as default',
@@ -383,11 +439,11 @@ export function AppManagementPage() {
     );
   });
 
-  const toggleSelect = useCallback((name: string) => {
+  const toggleSelect = useCallback((key: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       return next;
     });
   }, []);
@@ -396,7 +452,7 @@ export function AppManagementPage() {
     if (selectedIds.size === filteredApps.length) {
       setSelectedIds(new Set());
     } else {
-      setSelectedIds(new Set(filteredApps.map((a: any) => a.name)));
+      setSelectedIds(new Set(filteredApps.map(appKey)));
     }
   }, [selectedIds.size, filteredApps]);
 
@@ -450,7 +506,7 @@ export function AppManagementPage() {
       // with two defaults. A refused write mid-way is then undone below, so it
       // does not leave it with NONE either.
       const outgoing = (apps || []).filter(
-        (a: any) => a?.isDefault === true && a.name !== app.name,
+        (a: any) => a?.isDefault === true && !isSameApp(a, app),
       );
       // Each app is saved in ITS OWN package's scope: the outgoing default and
       // the incoming one may belong to different packages, or to none.
@@ -507,8 +563,8 @@ export function AppManagementPage() {
   }, [apps, refresh, metaClient, readAuthored, t, appTitle, unknownError]);
 
   const handleDelete = useCallback(async (appToDelete: any) => {
-    if (confirmDelete !== appToDelete.name) {
-      setConfirmDelete(appToDelete.name);
+    if (confirmDelete !== appKey(appToDelete)) {
+      setConfirmDelete(appKey(appToDelete));
       return;
     }
     const meta = metaClient();
@@ -566,9 +622,9 @@ export function AppManagementPage() {
     let saved = 0;
     const failures: string[] = [];
     try {
-      const byName = new Map((apps || []).map((a: any) => [a?.name, a]));
-      for (const name of selectedIds) {
-        const app = byName.get(name);
+      const byKey = new Map((apps || []).map((a: any) => [appKey(a), a]));
+      for (const key of selectedIds) {
+        const app = byKey.get(key);
         if (!app) continue;
         try {
           await saveApp(meta, readAuthored, app, { active });
@@ -655,10 +711,10 @@ export function AppManagementPage() {
             <Badge variant="secondary">
               {t('appManagement.selectedCount', { defaultValue: '{{n}} selected', n: selectedIds.size })}
             </Badge>
-            <Button variant="outline" size="sm" onClick={() => handleBulkToggle(true)} disabled={processing}>
+            <Button variant="outline" size="sm" className="h-11 sm:h-9" onClick={() => handleBulkToggle(true)} disabled={processing}>
               {t('appManagement.bulkEnable', { defaultValue: 'Enable' })}
             </Button>
-            <Button variant="outline" size="sm" onClick={() => handleBulkToggle(false)} disabled={processing}>
+            <Button variant="outline" size="sm" className="h-11 sm:h-9" onClick={() => handleBulkToggle(false)} disabled={processing}>
               {t('appManagement.bulkDisable', { defaultValue: 'Disable' })}
             </Button>
           </div>
@@ -686,24 +742,29 @@ export function AppManagementPage() {
           <p>{t('appManagement.empty', { defaultValue: 'No apps found.' })}</p>
         </div>
       ) : (
-        <div className="grid gap-3">
+        <div className="grid grid-cols-1 gap-3">
           {filteredApps.map((app: any) => {
             const isActive = app.active !== false;
             const isDefault = app.isDefault === true;
-            const isDeleting = confirmDelete === app.name;
+            const key = appKey(app);
+            const isDeleting = confirmDelete === key;
             // One resolved display name for the row: the visible heading and
             // all six control labels below name the app the SAME way.
             const title = appTitle(app);
 
             return (
-              <Card key={app.name} className={!isActive ? 'opacity-60' : ''} data-testid={`app-card-${app.name}`}>
-                <CardContent className="flex items-center gap-3 py-3 px-4">
+              <Card
+                key={key}
+                className={!isActive ? 'opacity-60' : ''}
+                data-testid={`app-card-${sharesAppName(apps, app) ? key : app.name}`}
+              >
+                <CardContent className="flex flex-wrap items-center gap-3 py-3 px-4 sm:flex-nowrap">
                   <Checkbox
-                    id={`select-app-${app.name}`}
-                    checked={selectedIds.has(app.name)}
-                    onCheckedChange={() => toggleSelect(app.name)}
+                    id={`select-app-${key}`}
+                    checked={selectedIds.has(key)}
+                    onCheckedChange={() => toggleSelect(key)}
                     aria-label={t('appManagement.selectApp', { defaultValue: 'Select {{name}}', name: title })}
-                    className="shrink-0"
+                    className={`shrink-0 ${PHONE_TOUCH_CHECKBOX}`}
                   />
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                     <LayoutGrid className="h-4 w-4" />
@@ -726,30 +787,34 @@ export function AppManagementPage() {
                       <p className="text-xs text-muted-foreground truncate">{resolveKeyedI18nLabel(app.description, t)}</p>
                     )}
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex w-full items-center justify-end gap-1 shrink-0 sm:w-auto">
                     <Button
                       variant="ghost"
                       size="icon"
+                      className={PHONE_TOUCH_ICON}
                       title={t('appManagement.openApp', { defaultValue: 'Open app' })}
                       aria-label={t('appManagement.openAppNamed', { defaultValue: 'Open {{name}}', name: title })}
                       // ADR-0048 — open via the canonical package-id route segment
-                      // (falls back to name for runtime apps without a package id).
-                      onClick={() => navigate(`/apps/${app._packageId ?? app.name}`)}
+                      // (falls back to name for runtime apps without a package id,
+                      // and for an app its package id does not open).
+                      onClick={() => navigate(`/apps/${appAddressSegment(apps, app)}`)}
                     >
                       <ExternalLink className="h-4 w-4" />
                     </Button>
                     <Button
                       variant="ghost"
                       size="icon"
+                      className={PHONE_TOUCH_ICON}
                       title={t('appManagement.editApp', { defaultValue: 'Edit app' })}
                       aria-label={t('appManagement.editAppNamed', { defaultValue: 'Edit {{name}}', name: title })}
-                      onClick={() => navigate(`${basePath}/edit-app/${app.name}`)}
+                      onClick={() => navigate(`${basePath}/edit-app/${app.name}${editScope(apps, app)}`)}
                     >
                       <Pencil className="h-4 w-4" />
                     </Button>
                     <Button
                       variant="ghost"
                       size="icon"
+                      className={PHONE_TOUCH_ICON}
                       title={isActive
                         ? t('appManagement.disableApp', { defaultValue: 'Disable app' })
                         : t('appManagement.enableApp', { defaultValue: 'Enable app' })}
@@ -781,7 +846,7 @@ export function AppManagementPage() {
                         : t('appManagement.deleteAppNamed', { defaultValue: 'Delete {{name}}', name: title })}
                       onClick={() => handleDelete(app)}
                       disabled={processing}
-                      className={isDeleting ? 'text-destructive' : ''}
+                      className={isDeleting ? `${PHONE_TOUCH_ICON} text-destructive` : PHONE_TOUCH_ICON}
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>

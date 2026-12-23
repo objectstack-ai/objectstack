@@ -101,6 +101,9 @@
 
 import type { II18nService } from '@objectstack/spec/contracts';
 import {
+  itemOwnerPackageId,
+  itemTranslateOptions,
+  registeredItemOwnerPackageId,
   resolveBundleLocale,
   resolveFlowApprovalStepLabel,
   translateFlow,
@@ -122,7 +125,7 @@ import {
  */
 export type ReaderLabelI18n = Pick<II18nService, 't'> &
   Partial<
-    Pick<II18nService, 'getLocales' | 'getTranslations' | 'getFallbackLocale' | 'getSourceLocale' | 'getDefaultLocale'>
+    Pick<II18nService, 'getLocales' | 'getTranslations' | 'getFallbackLocale' | 'getSourceLocale' | 'getDefaultLocale' | 'getPackageSourceLocale'>
   >;
 
 /** The `flows` face's flow label, `flows.<flow>.label`. */
@@ -208,9 +211,10 @@ export function negotiatedReaderLocale(
 }
 
 /** What a metadata label is translated with: the bundle and the metadata route's `ResolveOptions`. */
-interface MetaLabelTranslation {
+export interface MetaLabelTranslation {
   bundle: TranslationBundle | undefined;
-  options: ResolveOptions;
+  /** [#43800] The options for one item, by the package that owns it. */
+  optionsFor: (ownerPackageId: string | undefined) => ResolveOptions;
 }
 
 /**
@@ -263,11 +267,8 @@ function packagedBaseOf(objects: ReaderObjectSource | undefined, objectName: str
  * [#35384] What the metadata route (`GET /meta/object/:name`) translates a
  * metadata document with, for a request in `locale`: the bundle — every locale
  * `service` holds, keyed by locale (`translationBundleOf` in rest) — and the
- * `ResolveOptions` that route builds (`metaTranslateOptions` in rest): the
- * request's locale, the DECLARED fallback chain (`getFallbackLocale()`), and
- * the authored language — the declared `sourceLocale` (`getSourceLocale()`),
- * else `defaultLocale` (`getDefaultLocale()`). Each getter is
- * feature-detected; a service that declares none gets none.
+ * `ResolveOptions` that route builds, by the package that owns the item
+ * (`itemTranslateOptions`, #43800).
  *
  * The locale is the reader's, negotiated ({@link negotiatedReaderLocale}),
  * the one every lookup of this read asks with — as objectql's refusal labels
@@ -277,24 +278,17 @@ function packagedBaseOf(objects: ReaderObjectSource | undefined, objectName: str
  * its translations over (no `getLocales` / `getTranslations`). A throwing
  * service is the caller's to survive.
  */
-function metaLabelTranslation(service: ReaderLabelI18n, locale: string): MetaLabelTranslation | undefined {
+export function metaLabelTranslation(service: ReaderLabelI18n, locale: string): MetaLabelTranslation | undefined {
   if (typeof service.getLocales !== 'function' || typeof service.getTranslations !== 'function') return undefined;
   const bundle: Record<string, unknown> = {};
   for (const code of service.getLocales()) {
     const data = service.getTranslations(code);
     if (data && typeof data === 'object') bundle[code] = data;
   }
-  const fallback = typeof service.getFallbackLocale === 'function' ? service.getFallbackLocale() : undefined;
-  const source = typeof service.getSourceLocale === 'function' ? service.getSourceLocale() : undefined;
-  const authored = typeof source === 'string' && source.length > 0
-    ? source
-    : typeof service.getDefaultLocale === 'function' ? service.getDefaultLocale() : undefined;
-  const options: ResolveOptions = {
-    locale,
-    ...(typeof fallback === 'string' && fallback.length > 0 ? { fallbackChain: [fallback] } : {}),
-    ...(typeof authored === 'string' && authored.length > 0 ? { defaultLocale: authored } : {}),
+  return {
+    bundle: Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined,
+    optionsFor: (owner) => itemTranslateOptions(service, locale, owner),
   };
-  return { bundle: Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined, options };
 }
 
 /** A non-blank label, or `undefined`. */
@@ -353,34 +347,42 @@ export function readerLabelsFor(
       return undefined;
     }
   };
+  /** [#43800] The package that ships a flow or a position this read knows by name alone. */
+  const ownerOf = (type: 'flow' | 'position', name: string): string | undefined =>
+    registeredItemOwnerPackageId(objects?.registry, type, name);
   const flowLabels = new Map<string, string | undefined>();
   const flowLabel = (flowName: string): string | undefined =>
     memo(flowLabels, flowName, () =>
-      translated(({ bundle, options }) => {
+      translated(({ bundle, optionsFor }) => {
         const doc: FlowLike = { name: flowName };
-        return translateFlow(doc, bundle, options).label;
+        return translateFlow(doc, bundle, optionsFor(ownerOf('flow', flowName))).label;
       }));
   // [#35384] The step's label, as the spec reads `flows.<flow>.approvals.<node_id>.label`;
   // no literal, so a miss picks nothing and the stored snapshot stands.
   const stepLabels = new Map<string, string | undefined>();
   const stepLabel = (flowName: string, nodeId: string): string | undefined =>
     memo(stepLabels, approvalStepLabelKey(flowName, nodeId), () =>
-      translated(({ bundle, options }) => resolveFlowApprovalStepLabel(bundle, flowName, nodeId, undefined, options)));
+      translated(({ bundle, optionsFor }) =>
+        resolveFlowApprovalStepLabel(bundle, flowName, nodeId, undefined, optionsFor(ownerOf('flow', flowName)))));
   const positionLabels = new Map<string, string | undefined>();
   const positionLabel = (positionName: string): string | undefined =>
     memo(positionLabels, positionName, () =>
-      translated(({ bundle, options }) => {
+      translated(({ bundle, optionsFor }) => {
         const doc: SecurityCatalogItemLike = { name: positionName };
-        return translatePosition(doc, bundle, options).label;
+        return translatePosition(doc, bundle, optionsFor(ownerOf('position', positionName))).label;
       }));
   const objectLabels = new Map<string, string | undefined>();
   const objectLabel = (objectName: string): string | undefined =>
     memo(objectLabels, objectName, () =>
-      translated(({ bundle, options }) => {
-        const served = labelText(servedObjectDef(objects, objectName)?.label);
+      translated(({ bundle, optionsFor }) => {
+        const def = servedObjectDef(objects, objectName);
+        const served = labelText(def?.label);
         const doc: ObjectLike = { name: objectName, ...(served !== undefined ? { label: served } : {}) };
         const packagedBase = packagedBaseOf(objects, objectName);
-        return translateObject(doc, bundle, { ...options, ...(packagedBase !== undefined ? { packagedBase } : {}) }).label;
+        return translateObject(doc, bundle, {
+          ...optionsFor(itemOwnerPackageId(packagedBase, def)),
+          ...(packagedBase !== undefined ? { packagedBase } : {}),
+        }).label;
       }));
   return {
     flowLabel,

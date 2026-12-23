@@ -203,12 +203,12 @@ describe('the kanban board announces titles and labels, not ids (objectui#12716)
     expect(screen.queryByText('No cards')).toBeNull()
 
     const heard = pointerDrag(grab('Content backlog', CONTENT), [SEO, DONE])
-    expect(heard[0]).toBe('已拿起Content backlog，当前在To Do。')
-    expect(heard[1]).toBe('Content backlog正移到In Progress中的SEO migration plan上。')
-    expect(heard[2]).toBe('Content backlog正移到Done。')
+    expect(heard[0]).toBe('已拿起 Content backlog，当前在 To Do。')
+    expect(heard[1]).toBe('Content backlog 正移到 In Progress 中的 SEO migration plan 上。')
+    expect(heard[2]).toBe('Content backlog 正移到 Done。')
 
     escape()
-    expect(said()).toBe('已取消拖动。Content backlog仍在To Do。')
+    expect(said()).toBe('已取消拖动。Content backlog 仍在 To Do。')
     expectNoIds([...heard, said()])
   })
 

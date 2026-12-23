@@ -7,7 +7,7 @@
  */
 
 import { ObjectStackClient, type QueryOptions as ObjectStackQueryOptions } from '@objectstack/client';
-import type { DroppedFieldsEvent, EngineAggregateOptions } from '@objectstack/spec/data';
+import type { DroppedFieldsEvent, EngineAggregateOptions, QueryAST } from '@objectstack/spec/data';
 import type { Dataset } from '@objectstack/spec/ui';
 // objectui#11013 — a VALUE import: the keys `listViews` carries off a stored
 // ViewItem record are the spec's own record of the console's round-trip keys,
@@ -125,6 +125,7 @@ import {
 import { readErrorEnvelope } from './error-envelope';
 import { createObjectStackUploadAdapter } from './upload-adapter';
 import { recordPageNamedObjects, writeStalesRecordPage } from './recordPageStaleness';
+import { longListReadBody } from './find-request';
 
 /**
  * Map human-readable filter operator names produced by SDUI view configs
@@ -4198,8 +4199,11 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       }
 
       const queryOptions = this.convertQueryParams(params);
+      const longRead = this.longListRead(params);
       try {
-        const result: unknown = await this.client.data.find<T>(resource, queryOptions);
+        const result: unknown = longRead
+          ? await this.client.data.query<T>(resource, longRead)
+          : await this.client.data.find<T>(resource, queryOptions);
         return this.normalizeQueryResult(result, params);
       } catch (err) {
         // An `enable`-block denial is NOT a missing collection. The object
@@ -5797,8 +5801,15 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    * Used when $expand is needed, since the client SDK's data.find() does not
    * support populate/expand. The server's REST API routes GET /data/:object
    * to findData({ object, query: req.query }) which processes `populate`.
+   *
+   * A read too long for an address goes to the query door instead
+   * ({@link longListRead}); the client stamps the same `status` / `code` /
+   * `details` on a refusal there as this method does below.
    */
   private async rawFindWithPopulate(resource: string, params: QueryParams): Promise<unknown> {
+    const longRead = this.longListRead(params);
+    if (longRead) return this.client.data.query<T>(resource, longRead);
+
     const queryParams = new URLSearchParams();
 
     // Populate: comma-separated field names for lookup expansion
@@ -5898,6 +5909,18 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       return body.data;
     }
     return body;
+  }
+
+  /**
+   * The `POST /data/:object/query` body of a list read whose filter is too long
+   * for an address, or `undefined` for every other read (`find-request.ts`).
+   * The filter and the sort are lowered exactly as both GET routes lower them.
+   */
+  private longListRead(params: QueryParams | undefined): Partial<QueryAST> | undefined {
+    return longListReadBody(params, {
+      filter: translateFilterToAST(params?.$filter),
+      sort: serializeOrderBy(params?.$orderby),
+    }) as Partial<QueryAST> | undefined;
   }
 
   /**

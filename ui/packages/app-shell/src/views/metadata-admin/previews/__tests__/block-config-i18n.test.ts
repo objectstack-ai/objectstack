@@ -338,8 +338,11 @@ describe('en-US labels are unchanged by the key migration (#3913)', () => {
     // Then SEVEN until objectui#8280: `…placeholder.ai:input.agentName` went
     // with the `ai:input` panel, removed because the palette never offered the
     // block. Same move, same reason — the key left both locale tables with it.
+    //
+    // `element:text.content` is no longer that literal: since objectstack#42846
+    // it shows the inline Markdown the block draws.
     'engine.inspector.pageBlock.placeholder.object-metric.icon': 'lucide icon name',
-    'engine.inspector.pageBlock.placeholder.element:text.content': 'Text…',
+    'engine.inspector.pageBlock.placeholder.element:text.content': 'Text, **bold**, *italic*, [link](/page)',
     'engine.inspector.pageBlock.placeholder.element:button.icon': 'lucide icon name',
     'engine.inspector.pageBlock.placeholder.record:details.sections.name': 'snake_case, e.g. contact_info',
     'engine.inspector.pageBlock.placeholder.record:alert.icon': 'lucide icon name',

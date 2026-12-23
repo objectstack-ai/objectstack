@@ -704,7 +704,7 @@ export function AppHeader({
             title={t('layout.appSwitcher.backToAppHome', { defaultValue: 'Back to the app menu' })}
             className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-foreground hover:bg-accent transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <ChevronLeft className="h-5 w-5" aria-hidden />
+            <ChevronLeft className="h-5 w-5 rtl:rotate-180" aria-hidden />
           </Link>
           )
         ) : isApp && routeType !== 'docs' ? (
@@ -995,7 +995,7 @@ export function AppHeader({
           <HelpMenu
             inApp={isApp}
             appPackageId={currentAppPackageId}
-            triggerClassName="h-8 w-8 hidden md:flex shrink-0"
+            triggerClassName="h-7 w-7 hidden md:flex shrink-0"
           />
 
           {/* Ask AI — only when the runtime serves AI (hidden on Community

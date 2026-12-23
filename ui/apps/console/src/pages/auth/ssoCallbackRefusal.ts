@@ -113,6 +113,13 @@ const ACCOUNT_DISABLED: RefusalCopy = {
   defaultValue: 'Your account has been disabled, so you cannot sign in. Ask your administrator to enable it again.',
 };
 
+/** For a refused address only ({@link isRefusedAddress}), on the sign-in service's own login page. */
+const ADDRESS_REFUSED: RefusalCopy = {
+  key: 'auth.login.errors.ssoAddressRefused',
+  defaultValue:
+    'The sign-in service does not accept the address of the system you are signing in to. Trying again will not help. Tell your administrator.',
+};
+
 const GENERIC: RefusalCopy = {
   key: 'auth.login.errors.oauthCallbackFailed',
   defaultValue:
@@ -175,9 +182,10 @@ const GENERIC: RefusalCopy = {
  *    redirects with that code). Every retry is refused the same way, so the
  *    sentence names the administrator. The redirect does not say whether an
  *    administrator or the organization's directory disabled the account, and
- *    the sentence is true of both.
+ *    the sentence is true of both;
  *
- * A code missing here keeps the generic sentence.
+ * A code missing here keeps the generic sentence, unless the arrival is a
+ * refused address, which the code alone does not say ({@link isRefusedAddress}).
  */
 const SSO_CALLBACK_REFUSALS: Readonly<Record<string, RefusalCopy>> = {
   SELF_REGISTRATION_CLOSED: ACCOUNT_NOT_INVITED,
@@ -197,17 +205,50 @@ const SSO_CALLBACK_REFUSALS: Readonly<Record<string, RefusalCopy>> = {
 };
 
 /**
+ * How the description of an address refused for its transport begins:
+ * `INSECURE_REDIRECT_URI_MESSAGE` of `@better-auth/core/utils/redirect-uri`,
+ * pinned at the authorize door in plugin-auth
+ * `oauth-insecure-redirect-allowance.test.ts`.
+ */
+const INSECURE_ADDRESS_DESCRIPTION = 'Redirect URI must use HTTPS';
+
+/**
+ * Whether the sign-in service refused the address of the system the person was
+ * signing in to. The ObjectStack provider refuses such an authorize request
+ * before it trusts the address, so it answers on its own login page instead of
+ * redirecting there, and every retry is refused the same way until an
+ * administrator corrects the address.
+ *
+ *  - `invalid_redirect`: the address is not registered for the system. The
+ *    provider sends the code for nothing else.
+ *  - `invalid_request`: only with the description of an address that is not
+ *    HTTPS. The code is also OAuth's general one for a malformed request
+ *    (RFC 6749 §4.1.2.1): an identity provider's own is passed on here by the
+ *    callback, and `@better-auth/sso` sends it for a callback without a code
+ *    (`authorization_code_not_found`). A retry can help there.
+ */
+export function isRefusedAddress(error: Pick<SsoCallbackError, 'code' | 'description'>): boolean {
+  return error.code === 'invalid_redirect'
+    || (error.code === 'invalid_request' && error.description?.startsWith(INSECURE_ADDRESS_DESCRIPTION) === true);
+}
+
+/**
  * The sentence an end user reads for a refused single sign-on. It never
  * carries the technical cause (the code and the server's description, which
  * are written for administrators); the page shows those behind a details
  * toggle instead.
  */
-export function ssoCallbackRefusalMessage(t: TranslateFn, code: string, reason?: string | null): string {
+export function ssoCallbackRefusalMessage(
+  t: TranslateFn,
+  error: SsoCallbackError & { reason?: string | null },
+): string {
+  const { code, reason } = error;
   const byReason =
     code === ACCESS_DENIED_CODE && typeof reason === 'string' && Object.prototype.hasOwnProperty.call(ACCESS_DENIED_BY_REASON, reason)
       ? ACCESS_DENIED_BY_REASON[reason]
       : undefined;
   const copy = byReason
+    ?? (isRefusedAddress(error) ? ADDRESS_REFUSED : undefined)
     ?? (Object.prototype.hasOwnProperty.call(SSO_CALLBACK_REFUSALS, code) ? SSO_CALLBACK_REFUSALS[code] : GENERIC);
   return t(copy.key, { defaultValue: copy.defaultValue });
 }
@@ -257,8 +298,8 @@ const LINK_UNABLE_TO_LINK: RefusalCopy = {
  * `oauth2/link-account.mjs`, `email_does_not_match` answered through its
  * `validateUserInfo` gate), redirected by the callback to the error URL.
  *
- * Only these codes travel; any other `error` a signed-in person arrives with
- * is left where it was, and nothing from the URL is ever shown as it came.
+ * Only these codes travel, and only the code: any other `error` is told on the
+ * login page itself ({@link holdsSignedInPerson}).
  */
 const SIGNED_IN_LINK_REFUSALS: Readonly<Record<string, RefusalCopy>> = {
   email_does_not_match: LINK_EMAIL_MISMATCH,
@@ -276,6 +317,39 @@ export function signedInLinkRefusalMessage(t: TranslateFn, code: string): string
   if (!isSignedInLinkRefusal(code)) return null;
   const copy = SIGNED_IN_LINK_REFUSALS[code];
   return t(copy.key, { defaultValue: copy.defaultValue });
+}
+
+/**
+ * Whether a person who arrives ALREADY signed in is held on the login page with
+ * the refusal (`./RefusedSignInNotice`) instead of being sent on. Every code
+ * holds them, known or not, except the ones whose reason is told where they
+ * land: a refused link ({@link isSignedInLinkRefusal}) and `signup_disabled`,
+ * which goes to Linked Accounts.
+ */
+export function holdsSignedInPerson(error: SsoCallbackError): boolean {
+  return !isSignedInLinkRefusal(error.code) && error.code !== SIGNUP_DISABLED;
+}
+
+/**
+ * The title and the sentence a held person reads ({@link holdsSignedInPerson}).
+ * A refused address has its own. Any other code reads as one general sentence,
+ * true whatever the code: the sentences of {@link ssoCallbackRefusalMessage}
+ * are written for the sign-in form, which a signed-in person does not see.
+ */
+export function refusedSignInNotice(t: TranslateFn, error: SsoCallbackError): { title: string; message: string } {
+  if (isRefusedAddress(error)) {
+    return {
+      title: t('auth.login.errors.ssoAddressRefusedTitle', { defaultValue: 'The system could not be opened' }),
+      message: ssoCallbackRefusalMessage(t, error),
+    };
+  }
+  return {
+    title: t('auth.login.errors.signInStoppedTitle', { defaultValue: 'Sign-in was not completed' }),
+    message: t('auth.login.errors.signInStopped', {
+      defaultValue:
+        'Something stopped this sign-in. You are still signed in here with your account. If it happens again, tell your administrator.',
+    }),
+  };
 }
 
 /** The technical cause, for the details toggle: the code, then the server's description when it sent one. */

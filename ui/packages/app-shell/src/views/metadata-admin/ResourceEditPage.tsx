@@ -185,7 +185,8 @@ import {
   type ServerDiagnostics,
 } from './draftVerdict.js';
 import { describeIssuePath, issuePathDrawnBy, issueSlicePath, issueSliceFingerprint } from './issuePath.js';
-import { buildCreateModeBody, seedStructuralDefaults, unsetSeedPlaceholders } from './createBody.js';
+import { OPEN_ROW_LIST_REASON, brokenOpenRowLists } from './OpenRowListEditor.js';
+import { buildCreateModeBody, namedCreateBody, seedStructuralDefaults, unsetSeedPlaceholders } from './createBody.js';
 import { errorCodeIs, errorCodeIsAnyOf } from '@object-ui/types';
 import { useCanAuthorMetadata, useCanReadAuthoringTrail } from '../../hooks/useCanAuthorMetadata.js';
 import { environmentScopeSuffix, isEnvironmentScope, useWalledCatalogReadOnly } from './catalog-scope.js';
@@ -524,6 +525,26 @@ export interface MetadataResourceEditPageProps {
    * page does not fight the outer page for `?tab` / `?open`.
    */
   embedded?: boolean;
+}
+
+/**
+ * A served verdict without its load-time findings on the fields the type's
+ * `requiredRows` names (objectstack#43588): the page judges those from the
+ * draft on screen (`requiredRowIssues`), so the served finding would repeat
+ * the reason and outlive the edit that answers it. It is an error on the
+ * published item and a warning on a pending draft, so both lists are read.
+ */
+function withoutRequiredRowFindings<
+  D extends { errors?: ReadonlyArray<{ path: string }>; warnings?: ReadonlyArray<{ path: string }> },
+>(type: string, diagnostics: D | undefined): D | undefined {
+  const judgedHere = getMetadataResource(type)?.requiredRows?.({});
+  if (!judgedHere || !diagnostics) return diagnostics;
+  const others = (entries: ReadonlyArray<{ path: string }>) => entries.filter((e) => !(e.path in judgedHere));
+  return {
+    ...diagnostics,
+    ...(diagnostics.errors ? { errors: others(diagnostics.errors) } : {}),
+    ...(diagnostics.warnings ? { warnings: others(diagnostics.warnings) } : {}),
+  };
 }
 
 export function MetadataResourceEditPage({
@@ -1057,14 +1078,27 @@ function MetadataResourceEditPageImpl({
     const unset = (v: unknown) =>
       v === undefined || v === null || (typeof v === 'string' && v.trim() === '') || (Array.isArray(v) && v.length === 0);
     const out: SchemaFormIssue[] = [];
+    // objectstack#43588 — a field the type cannot work without says why.
+    const reasons = config.requiredRows?.(draft as Record<string, unknown>) ?? {};
+    for (const [field, reasonKey] of Object.entries(reasons)) {
+      if (unset(readItemPath(draft as Record<string, unknown>, field))) {
+        out.push({ path: field, message: t(reasonKey, locale) });
+      }
+    }
     for (const field of requiredRowFields) {
+      if (field in reasons) continue;
       if (schemaRequired.includes(field) || props[field]?.default !== undefined) continue;
       if (unset(readItemPath(draft as Record<string, unknown>, field))) {
         out.push({ path: field, message: t('engine.validation.fieldRequired', locale) });
       }
     }
+    // objectstack#43587 — the name a create form asks for, where no client
+    // validator judges the draft (a seed's schema states no name to judge).
+    if (createSchema && identityField in props && !hasClientValidator(type, 'create') && unset(draft[identityField])) {
+      out.push({ path: identityField, message: t('engine.validation.nameRequired', locale) });
+    }
     return out;
-  }, [requiredRowFields, draft, schema, locale]);
+  }, [requiredRowFields, config.requiredRows, draft, schema, locale, createSchema, identityField, type]);
   // Issues to DISPLAY (banner + inline). Suppressed on a pristine create form
   // so a blank new item doesn't open covered in required-field errors.
   const displayIssues = React.useMemo(
@@ -1084,8 +1118,8 @@ function MetadataResourceEditPageImpl({
   const [draftDiagnostics, setDraftDiagnostics] = React.useState<ServerDiagnostics | undefined>(undefined);
   // The server verdict on the body on screen (see `draftVerdict.ts`).
   const serverDiagnostics = React.useMemo(
-    () => editedItemDiagnostics({ hasDraft, draftDiagnostics, layered }),
-    [hasDraft, draftDiagnostics, layered],
+    () => withoutRequiredRowFindings(type, editedItemDiagnostics({ hasDraft, draftDiagnostics, layered })),
+    [type, hasDraft, draftDiagnostics, layered],
   );
   // Server-computed diagnostics handed to a canvas Preview (e.g. the flow
   // Problems panel + on-canvas badges). Errors prefer the live client-side Zod
@@ -1689,9 +1723,9 @@ function MetadataResourceEditPageImpl({
         // Surface server-computed load-time validation errors as inline
         // SchemaForm issues — operators see what's wrong with the
         // saved metadata immediately, not just on the next Save round-trip.
-        const loadDiag = loadDraftDiagnostics ?? (lay as any)?._diagnostics as
+        const loadDiag = withoutRequiredRowFindings(type, loadDraftDiagnostics ?? (lay as any)?._diagnostics as
           | { valid: boolean; errors?: Array<{ path: string; message: string }> }
-          | undefined;
+          | undefined);
         if (loadDiag && loadDiag.valid === false && Array.isArray(loadDiag.errors)) {
           setIssues(
             loadDiag.errors.map((e) => ({
@@ -2275,10 +2309,13 @@ function MetadataResourceEditPageImpl({
         (builtBody as Record<string, unknown>)[identityField] ?? draft[identityField] ?? name,
       );
       const itemToSave = createMode
-        ? { ...builtBody, [identityField]: savedName }
+        ? namedCreateBody(builtBody, identityField, savedName, entry?.schema)
         : builtBody;
       if (!savedName) {
-        setError(t('engine.validation.nameRequired', locale));
+        // Said once: a form that draws it at the Name field says it there.
+        if (!requiredRowIssues.some((issue) => issue.path === identityField)) {
+          setError(t('engine.validation.nameRequired', locale));
+        }
         setSaving(false);
         return;
       }
@@ -2315,6 +2352,16 @@ function MetadataResourceEditPageImpl({
       // rows the form on screen offers and the author can edit report, so the
       // author can always fill what holds the save.
       if (requiredRowIssues.length > 0) {
+        setSaving(false);
+        return;
+      }
+      // objectstack#43587 — so does a list of open rows whose text is not a
+      // list of objects. Its editor says so under the text; named here only
+      // where that editor is not on screen (the Source tab).
+      const brokenRows = brokenOpenRowLists(schema, draft);
+      if (brokenRows.length > 0) {
+        const unseen = brokenRows.find((field) => !inlineIssueFieldsRef.current.has(field));
+        if (unseen) setError(`${labelForIssuePath(unseen)}: ${t(OPEN_ROW_LIST_REASON, locale)}`);
         setSaving(false);
         return;
       }
@@ -2777,18 +2824,25 @@ function MetadataResourceEditPageImpl({
       // The body being deleted, read before the DELETE: its provenance decides
       // whether the delete writes navigation (objectstack#28680).
       const deletedBody = layered?.effective;
-      await client.reset(type, name, {
+      const answer = await client.reset<{ reset?: boolean; message?: string } | undefined>(type, name, {
         ...(activePackage ? { packageId: activePackage } : {}),
         ...memberScope,
       });
+      // objectstack#43370 — the door answers `200` with `reset: false` when it
+      // removed nothing (a customization stored under no package, an item
+      // somebody else removed first), and `message` says why. The page shows
+      // it, and stays: no way back to the list, no navigation write.
+      const nothingRemoved = answer?.reset === false;
       // objectui#11773 — the buffer below is re-read from the layers, with no
-      // draft read behind it, so nothing pins its next save.
-      forgetDraftVersion();
+      // draft read behind it, so nothing pins its next save. A delete that
+      // removed nothing re-reads nothing: the buffer is still the loaded one,
+      // and keeps the pins it was loaded with.
+      if (resetSemantic || !nothingRemoved) forgetDraftVersion();
       // objectstack#28680 — a real delete (no baseline remains) of a
       // package-less page or dashboard drops it from app navigation. A reset
       // leaves the item in place, so it writes nothing. Not awaited: each app
       // write reports itself (a toast with Undo, or its failure).
-      if (!resetSemantic && !activePackage) {
+      if (!resetSemantic && !activePackage && !nothingRemoved) {
         void navigationWrites.deleted(type, name, deletedBody);
       }
       if (resetSemantic) {
@@ -2807,10 +2861,11 @@ function MetadataResourceEditPageImpl({
         } else {
           setEditing(false);
         }
-      } else {
+      } else if (!nothingRemoved) {
         // No artifact baseline → return to the list view (in its scope).
         navigate(`../${scopeSuffix}`, { relative: 'path' });
       }
+      if (nothingRemoved && answer?.message) setError(answer.message);
     } catch (err: any) {
       setError(err?.message ?? String(err));
     } finally {

@@ -57,6 +57,7 @@ import {
   boundUntypedFilterNames,
   filterFieldSource,
   jsonColumnOperatorsFor,
+  relatedOptionPaths,
   settleUntypedFilters,
   settleUntypedFiltersForWidget,
   useFilterFieldFacts,
@@ -480,6 +481,7 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
       dataSource,
       filterFieldSites.map((site) => site.source),
       dashboardPackageId,
+      relatedOptionPaths(filterDefs, filterFieldSites),
     );
 
     // ── i18n: convention-based label resolution for dashboard / widget /

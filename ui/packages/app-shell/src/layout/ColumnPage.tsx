@@ -16,7 +16,7 @@
  * it is drawn the way the page renderer draws a `utility` / `home` / `app`
  * page (`ui/packages/components/src/renderers/layout/page.tsx`):
  *
- *   [icon] Name                                    [actions...] | [group]   ← the 44px bar
+ *   [icon] Name                                    [actions...] | [group]   ← the 48px bar
  *   ┌──────────── centred column, 720px (960px with a table) ────────────┐
  *   │ Title (the page's one `h1`, `.page-title`: 24px, 20px on a phone)  │
  *   │ crumb › description (14px, muted)                                  │
@@ -72,7 +72,7 @@ export interface ColumnPageProps
 }
 
 /**
- * The frame of a hand-built column page: the 44px bar from 768px up, then the
+ * The frame of a hand-built column page: the 48px bar from 768px up, then the
  * centred column holding the page's `h1`, its description and its content.
  */
 export function ColumnPage({
