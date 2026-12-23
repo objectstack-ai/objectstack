@@ -185,7 +185,8 @@
  * round trip the seat waited out. `--comment-file PATH` beside an ordinary plan folds the comment into the
  * stroke this file already sends, in `--release`'s shape (`releaseActions`): the comment first, then the
  * additive verbs. `--land` appends `pr_ready`, then `automerge_enable` (`rest-channel.md`'s order), to a
- * stroke on a pull request; a stroke with `--land` may carry no label or assignee change at all.
+ * stroke on a pull request — `automerge_enable` alone when the pull already reads ready (below); a stroke with
+ * `--land` may carry no label or assignee change at all.
  *
  *   judged    by post-stamped's `judgeBody`, the ONE path its own `--comment` takes: the stamp contract with
  *             `{{NOW}}` read by this act, the signature first line, a claim's keyed lines, a record's line,
@@ -268,6 +269,31 @@
  * failed, rate-limited) is exit 3, PREREQUISITE, like every other unread in this file; a judged refusal is exit 2. The
  * ✓ line names the check run it passed on; what the battery covers is the lane's own contract, not this door's.
  *
+ * ## `--land` on a Tier H pull — the approval gate, and a pull that is already ready
+ *
+ * A Tier H pull waits READY for its approval: ready is what makes `Test Core` and `Test UI` run, and a person is
+ * handed only a pull on which both are green (`--handoff`, suites, below). On a ready pull `automerge_enable` IS
+ * stored, so a `--land` sent before the approval would put the pull in the merge queue as soon as its required checks
+ * are green; the queue guard refuses that entry, but only after it is built, and every entry behind it is rebuilt. So
+ * `--land` asks first (`landApprovalGate`, `label-write.land-approval.mjs`, whose header is the authority), after
+ * the dogfood gate and before the comment is judged:
+ *
+ *   tier      the reading `--handoff` spawns (`check-governed-merges.mjs --pr OWNER/NAME#N --json`). Only Tier H is
+ *             judged; not governed and Tier S print one line and proceed. ⛔ The size limb and a declared narrowing
+ *             are not read here: the queue guard is their fence, as before.
+ *   approval  on Tier H: the pull's reviews, every page, through the queue guard's `authorizedApprovalVerdict`; only
+ *             when that is not `approved`, its timeline through the guard's `standingEnqueueFromTimeline`. Either
+ *             record is what the guard admits the queue entry on. Neither ⇒ REFUSED, exit 2, ZERO writes.
+ *
+ * FAIL CLOSED: a tier reading that did not answer, or a review or timeline read the platform did not answer, is exit
+ * 3 — so every `--land` now waits on the tier tool. NOT MEASURED is never a pass here.
+ *
+ * Already ready: what the relay's `pr_ready` answers on a pull that is not a draft is NOT MEASURED (the recorded
+ * reading is the inverse only: `pr_draft` on a draft answers no `pullRequest`, `rest-channel.md`), and the executor's
+ * landed check fails an answer of that shape. The stroke does not depend on it: when step ①'s read says `draft: false`
+ * (the issues endpoint carries the field for a pull; a read without it reads `GET /pulls/{n}`, and no answer is exit
+ * 3), `pr_ready` is left out and the landing is `automerge_enable` alone. `④ pull` still judges `draft` false.
+ *
  * ## `--handoff` — the seat's Tier H hand-off as ONE relay stroke, RELAY-ONLY
  *
  * pm-dispatch SKILL.md 〈路径分叉〉 ② and ③ make the hand-off three writes: the approval-request comment,
@@ -311,9 +337,15 @@
  *             H43 matches it, so the plan and the row read one coverage: a mis-cased `GOVERNED_APPROVERS` entry is
  *             uncovered in both, never covered here and ✗ there. The author among them is ASSIGNED, never requested
  *             (a request naming the author, in any case, is a 422). A covered approver and a label already on cost
- *             no action. ⛔ `fleet-write/execute.mjs`'s `governedReviewPlan` is not called: it requests only when
- *             its OWN register tier reads H, so it would request nobody on a size-limb or a narrowed pull, the two
- *             populations this mode admits beside Tier H — the tier here is the spawned reading's alone.
+ *             no action. This stroke makes the ONLY request: the relay's `pr_ready` requests nobody
+ *             (`fleet-write/ops.mjs`), so marking a pull ready for its two suites asks no person to look.
+ *   suites    the test side, judged LAST (`handoff-suites.mjs`, whose header is the authority; H43 and H48 read it
+ *             too): the pull must be READY — a draft runs neither `Test Core` nor `Test UI`, so a draft is REFUSED
+ *             with the next step (mark it ready; ⛔ ready is all that opens) — and the newest check run of EACH
+ *             name on the head must be `completed` / `success`; a head short of either is REFUSED, naming which and
+ *             why (no run yet, still going, the conclusion). The two names are the aggregate jobs, which conclude
+ *             `success` when the path filter skips their shards, so a skipped suite counts as green. One page per
+ *             name; a read that did not answer or a full page is exit 3. A draft costs no check-run read.
  *   read-back besides the fold's labels, assignees and comment lines: `④ reviewers` against the pull's pending
  *             requests, then `④ H43` and `④ H48` — the patrol rows THEMSELVES (`h43GovernedReviewRequestGap`,
  *             `h48GovernedVerdictWithoutBrief`), asked of the pull as read back, on the tier reading's matched
@@ -334,7 +366,9 @@
  * Every refusal is exit 2 with ZERO writes. `--dry-run` reads all of it, prints `now H43` / `now H48` for the
  * pull as it stands and the stroke it would send, and sends nothing — it may omit `--comment-file`, so it is the
  * per-round reading of a seat's own governed pulls (execution-duties' 四件读数器) without a full patrol run: exit 7
- * when a `now` row reads ✗ (the hand-off is owed), 0 when both read ✓.
+ * when a `now` row reads ✗ (the hand-off is owed), 0 when both read ✓. A pull whose records stand and which is still
+ * a draft, or short of a green suite, is the suites refusal (exit 2, the next step in its line): both rows are quiet
+ * there, so that refusal is the per-round reader's whole signal for it.
  * `--handoff` owns its plan: `--land`, `--release` and every label or assignee flag are refused beside it.
  *
  * ## The read-back judge is HANDED to `sendFleetWrite`, never loaded by it
@@ -380,8 +414,8 @@
  *
  *   7  `--handoff --dry-run` only: a `now` row reads ✗ — the hand-off is OWED. Nothing was written.
  *
- *   Under `--land`, 2 is also the dogfood battery gate's judged refusal and 3 a gate read the platform did not
- *   answer (header: that gate), ⛔ ZERO writes on both.
+ *   Under `--land`, 2 is also the dogfood battery gate's and the Tier H approval gate's judged refusal and 3 a gate
+ *   read the platform or the tier tool did not answer (header: those gates), ⛔ ZERO writes on both.
  *
  *   Under `--release`, 2 is also every REFUSAL before the write — a knock too
  *   young (the remaining time is printed), a knock that is not the newest
@@ -561,7 +595,12 @@ import { ASK_RULE_PATH, ASK_RULE_PHRASES, dispatchAskHold, foldedAskRuling } fro
 import { ledgerDelegated, withWriteLedger } from './round-open.mjs';
 import { PREFLIGHT_TOOLS, PREFLIGHT_UNREAD, parsePreflightLine, preflightFor } from './label-write.preflight.mjs';
 export { PREFLIGHT_TOOLS, PREFLIGHT_UNREAD, parsePreflightLine };
-import { GOVERNED_APPROVERS, NARROWED_RULING, RECOGNISER_SOURCES, loadRecordRecognisers, lowRiskRecordStage, namedCardsOf, narrowedReading, narrowingDeclarationsIn, readCardLabels, readRecordThreads, recordAuthorTrusted, recordPassVerdict, recordVerdict, ruledNarrowingArm } from './check-governed-queue-guard.mjs';
+import { GOVERNED_APPROVERS, NARROWED_RULING, RECOGNISER_SOURCES, authorizedApprovalVerdict, loadRecordRecognisers, lowRiskRecordStage, namedCardsOf, narrowedReading, narrowingDeclarationsIn, readCardLabels, readRecordThreads, recordAuthorTrusted, recordPassVerdict, recordVerdict, ruledNarrowingArm, standingEnqueueFromTimeline } from './check-governed-queue-guard.mjs';
+// The hand-off's test side (header: `--handoff`, suites): the ONE reading the door and the patrol rows share.
+import { HANDOFF_SUITES, handoffSuitesGreen, handoffSuitesNextStep, handoffSuitesReading } from './handoff-suites.mjs';
+// `--land`'s Tier H approval gate (header), its own module; the readers and the guard's two verdicts are handed in.
+import { LAND_APPROVAL_RULE_PATH, landApprovalGate, landApprovalRefusal, landTierState } from './label-write.land-approval.mjs';
+export { LAND_APPROVAL_RULE_PATH, landApprovalGate, landApprovalRefusal, landTierState };
 // `--handoff`'s record reading loads the guard's recognisers through the guard's OWN loader, handed these two
 // namespaces for the two specifiers it imports (`RECOGNISER_SOURCES`). ⛔ Never a dynamic import from here:
 // `check-handover.mjs` imports post-stamped, which reaches this file through `fleet-write/dispatch.mjs`, so a dynamic
@@ -1299,10 +1338,12 @@ export const LAND_OPS = Object.freeze(['pr_ready', 'automerge_enable']);
 
 /**
  * `--comment-file`'s ONE stroke (header): `--release`'s shape — the comment, then the additive verbs — and under
- * `--land` the two landing ops after them. Pure.
+ * `--land` the landing ops after them: both on a draft, `automerge_enable` alone on a pull that already reads ready
+ * (`ready`; header: `--land` on a pull that is already ready). Pure.
  */
-export function foldActions({ issue, body, labels, assignees, land = false } = {}) {
-  return [...releaseActions({ issue, body, labels, assignees }), ...(land ? LAND_OPS.map((op) => ({ op, pull: issue })) : [])];
+export function foldActions({ issue, body, labels, assignees, land = false, ready = false } = {}) {
+  const landing = land ? LAND_OPS.filter((op) => !(ready === true && op === 'pr_ready')) : [];
+  return [...releaseActions({ issue, body, labels, assignees }), ...landing.map((op) => ({ op, pull: issue }))];
 }
 
 // ---------------------------------------------------------------------------
@@ -1465,7 +1506,7 @@ export function parseOptions(argv) {
   if (opts.tierEvidence === '') return { ok: false, error: '--tier-evidence names no file: pass the reviewing or analysing run\'s transcript, --tier-evidence PATH' };
   // ── `--handoff` owns its plan (header): the label is fixed, the reviewers and the author's assignment are read ──
   if (opts.handoff) {
-    if (opts.land) return { ok: false, error: '--handoff leaves a Tier H pull DRAFT for the maintainer\'s merge and --land readies and arms one — the two never share a stroke' };
+    if (opts.land) return { ok: false, error: '--handoff hands a pull to its approvers BEFORE the authorized approval and --land arms one AFTER it — the two never share a stroke' };
     if (opts.add.length || opts.remove.length || opts.assign.length || opts.unassign.length || opts.clearAssignees || opts.allowTwoStates) {
       return { ok: false, error: `--handoff writes its own plan — \`${GOVERNED_PR_AWAITING_MERGE_LABEL}\` on, every uncovered approver requested and an approver who is the author assigned — so --add/--remove/--assign/--unassign/--clear-assignees/--allow-two-states are refused beside it` };
     }
@@ -2162,11 +2203,13 @@ function handoffPullView(pull, labels, assignees) {
 /**
  * The `now H43` / `④ H43` and `H48` lines: each row's own finding sentence, or ✓ when it has none. `bounce` is
  * `h48BounceReading`'s answer, handed to H43 AND H48 exactly as the patrol hands it (header: `--handoff`, bounce), so a
- * pull sent back for changes never prints the approver request the patrol stays quiet on. Pure.
+ * pull sent back for changes never prints the approver request the patrol stays quiet on. `suites` is
+ * `handoffSuitesReading`'s answer, handed to both the same way (header: `--handoff`, suites): H43, and H48's label
+ * half, are owed only on a ready pull with both suites green on its head. Pure.
  */
-export function handoffRowLines({ pull, matched, approvers, reviewed, handoff, rows, bounce }) {
-  const h43 = h43GovernedReviewRequestGap(pull, matched, approvers, reviewed, handoff, bounce);
-  const h48 = h48GovernedVerdictWithoutBrief(pull, matched, rows, bounce);
+export function handoffRowLines({ pull, matched, approvers, reviewed, handoff, rows, bounce, suites }) {
+  const h43 = h43GovernedReviewRequestGap(pull, matched, approvers, reviewed, handoff, bounce, suites);
+  const h48 = h48GovernedVerdictWithoutBrief(pull, matched, rows, bounce, suites);
   return { h43, h48, clean: h43 === null && h48 === null };
 }
 
@@ -2249,13 +2292,15 @@ async function handoffGate(c) {
   const handoffPr = h43HandoffReading(rows, headSha, authors);
   // The bounce (header: `--handoff`, bounce): the ONE reading H48 asks, on the thread and every review page read above.
   const bounce = h48BounceReading({ rows, reviews: reviews.rows, headSha, authors });
+  // The test side (header: `--handoff`, suites): read here so the `now` rows are told it on every exit, judged below.
+  const suites = await readHandoffSuites(doCall, repo, pull.json.draft, headSha);
   const labels = labelNamesOf(c.card?.labels);
   const assigned = loginsOf(c.card?.assignees);
   const slice = handoffSlice(tier, paths);
   // `now H43` / `now H48` (header): the rows as the pull stands, printed on every exit past the reads.
   let nowClean = false;
   const printNow = (handoff) => {
-    const now = handoffRowLines({ pull: handoffPullView(pull.json, labels, assigned), matched: slice, approvers, reviewed, handoff, rows, bounce });
+    const now = handoffRowLines({ pull: handoffPullView(pull.json, labels, assigned), matched: slice, approvers, reviewed, handoff, rows, bounce, suites });
     nowClean = now.clean;
     record(`[${stamp()}] ② now H43 ${now.h43 === null ? '✓' : '✗'} · now H48 ${now.h48 === null ? '✓' : '✗'} — ${repo}#${issue} as it stands, head \`${headSha.slice(0, 12)}\`${now.h43 ? `\n      H43: ${now.h43}` : ''}${now.h48 ? `\n      H48: ${now.h48}` : ''}`);
   };
@@ -2320,11 +2365,64 @@ async function handoffGate(c) {
 
   // The gate's own verdict is what the rows are told: the hand-off is DUE, on the PASS the guard's reading chose.
   const handoff = { ...handoffPr, state: 'due', passed: true, review: { id: pass.id, sha: pass.sha, verdict: 'PASS', createdAt: pass.at } };
+  // The test side (header: `--handoff`, suites): a person is handed only a READY pull with both suites green on this
+  // head. Judged last, so a pull short of its records is told that first; the `now` rows stay quiet on all three.
+  if (!handoffSuitesGreen(suites)) {
+    printNow(handoff);
+    const next = handoffSuitesNextStep(suites);
+    if (suites.state === 'unread') return unread(`whether \`${HANDOFF_SUITES.join('\` and \`')}\` are green on the head \`${sha12}\` is unknown — ${next}`);
+    if (suites.state === 'draft') return refuse(`the pull is a DRAFT, and a draft runs neither \`${HANDOFF_SUITES.join('\` nor \`')}\`: nobody is handed a pull the two suites have not read (${HANDOFF_RULE_PATH} 〈路径分叉〉 ③) — ${next}`);
+    return refuse(`\`${HANDOFF_SUITES.join('\` and \`')}\` are not both \`success\` on the head \`${sha12}\` (${suites.short.join('; ')}): a person is asked only once both are green on the head they will merge (${HANDOFF_RULE_PATH} 〈路径分叉〉 ③) — ${next}`);
+  }
+  record(`[${stamp()}] ② hand-off suites ✓ — the pull is ready and ${suites.suites.map((s) => `\`${s.name}\` concluded success (check run ${s.id ?? 'id not read'})`).join(' · ')} on head \`${sha12}\``);
   printNow(handoff);
   const plan = handoffReviewPlan({ approvers, author: pull.json.user?.login ?? null, requested: (pull.json.requested_reviewers ?? []).map((u) => u?.login).filter(Boolean), assigned, reviewed });
   const named = (l) => (l.length ? l.map((x) => `\`${x}\``).join(', ') : 'none');
   record(`[${stamp()}] ② hand-off plan — covered ${named(plan.covered)} · request ${named(plan.toRequest)} · assign the author ${named(plan.toAssign)} · \`${GOVERNED_PR_AWAITING_MERGE_LABEL}\` ${labels.includes(GOVERNED_PR_AWAITING_MERGE_LABEL) ? 'already on' : 'to add'}`);
-  return { ok: true, plan, tier, slice, pull: pull.json, reviewed, rows, handoff, headSha, approvers, nowClean, bounce, hasBrief: latestMarkedComment(rows, MAINTAINER_BRIEF_MARKER) !== null };
+  return { ok: true, plan, tier, slice, pull: pull.json, reviewed, rows, handoff, headSha, approvers, nowClean, bounce, suites, hasBrief: latestMarkedComment(rows, MAINTAINER_BRIEF_MARKER) !== null };
+}
+
+/** How many check runs of one suite name the hand-off reads on a head; a full page is TRUNCATED and reads as unread. */
+export const HANDOFF_SUITE_RUNS_PAGE_SIZE = 100;
+
+/**
+ * The hand-off's test side, read (header: `--handoff`, suites): `handoffSuitesReading` over the pull's `draft` flag
+ * and, on a ready pull, the check runs of each `HANDOFF_SUITES` name on its head — one page per name. A draft costs
+ * no read. A read that did not answer, or a full page, hands that name `null`: unread, never green. ⛔ Writes nothing.
+ */
+async function readHandoffSuites(doCall, repo, draft, headSha) {
+  if (draft !== false) return handoffSuitesReading({ draft });
+  const runs = {};
+  for (const name of HANDOFF_SUITES) {
+    const r = await doCall('check-runs-list', `/repos/${repo}/commits/${headSha}/check-runs?check_name=${encodeURIComponent(name)}&filter=all&per_page=${HANDOFF_SUITE_RUNS_PAGE_SIZE}`, {});
+    const listed = r.verdict === 'ok' && Array.isArray(r.json?.check_runs) ? r.json.check_runs : null;
+    runs[name] = listed !== null && listed.length < HANDOFF_SUITE_RUNS_PAGE_SIZE ? listed : null;
+  }
+  return handoffSuitesReading({ draft, runs });
+}
+
+/** One issue's or pull's timeline, every page: `{ rows }`, or `{ unread }` naming the read that failed or the cap. */
+async function readTimelineRows(doCall, repo, number) {
+  const rows = [];
+  for (let page = 1; ; page++) {
+    if (page > HANDOFF_COMMENT_PAGE_CAP) return { unread: `#${number}'s timeline is still full after ${HANDOFF_COMMENT_PAGE_CAP} pages — a TRUNCATED timeline can hide a later review` };
+    const r = await doCall('events-list', `/repos/${repo}/issues/${number}/timeline?per_page=100&page=${page}`, {});
+    if (r.verdict !== 'ok' || !Array.isArray(r.json)) return { unread: `${r.call} -> HTTP ${r.status}: #${number}'s timeline could not be read` };
+    rows.push(...r.json);
+    if (r.json.length < 100) return { rows };
+  }
+}
+
+/**
+ * Is the pull `--land` is about to arm already READY (header: `--land` on a pull that is already ready)? Step ①'s own
+ * read answers `draft` for a pull request (the issues endpoint carries it); when it does not, the pull is read.
+ * `{ ready: boolean }`, or `{ unread }` — a PREREQUISITE, never a guess. ⛔ Writes nothing.
+ */
+async function readLandReady({ repo, issue, card, doCall }) {
+  if (typeof card?.draft === 'boolean') return { ready: card.draft === false };
+  const pull = await doCall('pull-read', `/repos/${repo}/pulls/${issue}`, {});
+  if (pull.verdict !== 'ok' || typeof pull.json?.draft !== 'boolean') return { unread: `${pull.call} -> HTTP ${pull.status}: whether the pull is a draft is unknown, so whether \`pr_ready\` belongs in the stroke is NOT MEASURED` };
+  return { ready: pull.json.draft === false };
 }
 
 /**
@@ -2410,6 +2508,39 @@ async function foldStroke(c) {
           : `[${stamp()}] ② dogfood gate — not judged: no \`!\` in the title and no narrowing declared on the body`,
     );
   }
+  // The Tier H approval gate (header) and the ready reading — before the comment is judged, so a refusal sends nothing.
+  let landReady = false;
+  if (options.land) {
+    const approval = await landApprovalGate({
+      repo,
+      issue,
+      tierReading: c.handoffDeps?.tierReading ?? readGovernedTier,
+      readReviews: () => readReviewRows(doCall, repo, issue),
+      readTimeline: () => readTimelineRows(doCall, repo, issue),
+      approvalVerdict: authorizedApprovalVerdict,
+      standingVerdict: standingEnqueueFromTimeline,
+      tiers: { tierH: GOVERNED_TIER_H, tierS: GOVERNED_TIER_S },
+    });
+    if (approval.judged && !approval.ok && approval.unread) {
+      record(`[${stamp()}] ② PREREQUISITE NOT MET — ${landApprovalRefusal(approval)}`);
+      nothing();
+      return done(EXIT_PREREQUISITE, { stoppedAt: 2, refusal: 'land-approval-unread', landApproval: approval });
+    }
+    if (approval.judged && !approval.ok) return refuse(landApprovalRefusal(approval), { landApproval: approval });
+    record(
+      approval.judged
+        ? `[${stamp()}] ② Tier H approval ✓ — ${approval.tier} · ${approval.basis === 'approval' ? 'an authorized approval is on record' : 'an authorized enqueue stands'} (${render(approval.by)})`
+        : `[${stamp()}] ② Tier H approval — not judged: the tier reading says ${approval.tier}`,
+    );
+    const state = await readLandReady({ repo, issue, card: c.card, doCall });
+    if (state.unread) {
+      record(`[${stamp()}] ② PREREQUISITE NOT MET — ${state.unread}`);
+      nothing();
+      return done(EXIT_PREREQUISITE, { stoppedAt: 2, refusal: 'land-ready-unread' });
+    }
+    landReady = state.ready;
+    if (landReady) record(`[${stamp()}] ② pull already ready — \`pr_ready\` is NOT sent (what the relay answers for it on a ready pull is not measured, so the stroke does not depend on it): the landing is \`automerge_enable\` alone`);
+  }
   // A `--handoff --dry-run` may carry no comment (header): the per-round reading, which sends nothing.
   let rendered = null;
   let body = null;
@@ -2475,7 +2606,7 @@ async function foldStroke(c) {
   }
   record(`[${stamp()}] ③ transport ${route.transport} — ${route.reason}`);
   const reviewerOp = gate?.plan.toRequest.length ? [{ op: 'pr_request_reviewers', pull: issue, reviewers: [...gate.plan.toRequest] }] : [];
-  const actions = body === null ? [...relayActions({ issue, labels, assignees }), ...reviewerOp] : [...foldActions({ issue, body, labels, assignees, land: options.land }), ...reviewerOp];
+  const actions = body === null ? [...relayActions({ issue, labels, assignees }), ...reviewerOp] : [...foldActions({ issue, body, labels, assignees, land: options.land, ready: landReady }), ...reviewerOp];
   if (body === null) {
     record(`[${stamp()}] ③ DRY RUN — no comment file, so no stroke is packed; with the request comment first it would send: ${['comment', ...actions.map((a) => a.op)].join(' → ')}${reviewerOp.length ? ` (reviewers ${render(reviewerOp[0].reviewers)})` : ''}`);
     record(`[${stamp()}] ④ read-back SKIPPED — ⛔ a dry run proves the PLAN and never the board.`);
@@ -2555,7 +2686,7 @@ async function foldStroke(c) {
     const pending = (pullRead.json?.requested_reviewers ?? []).map((u) => String(u?.login ?? '').toLowerCase());
     const unasked = gate.plan.toRequest.filter((a) => !pending.includes(a.toLowerCase()));
     record(`[${stamp()}] ④ reviewers ${mark(unasked.length === 0)} — pending ${render((pullRead.json?.requested_reviewers ?? []).map((u) => u?.login))} · requested by this stroke ${render(gate.plan.toRequest)}${unasked.length ? ` · NOT pending: ${render(unasked)}` : ''}`);
-    const rows = handoffRowLines({ pull: handoffPullView(pullRead.json ?? {}, backLabels, backAssignees), matched: gate.slice, approvers: gate.approvers, reviewed: gate.reviewed, handoff: gate.handoff, rows: hit ? [...gate.rows, hit] : gate.rows, bounce: gate.bounce });
+    const rows = handoffRowLines({ pull: handoffPullView(pullRead.json ?? {}, backLabels, backAssignees), matched: gate.slice, approvers: gate.approvers, reviewed: gate.reviewed, handoff: gate.handoff, rows: hit ? [...gate.rows, hit] : gate.rows, bounce: gate.bounce, suites: gate.suites });
     record(`[${stamp()}] ④ H43 ${mark(rows.h43 === null)} — ${rows.h43 ?? 'every GOVERNED_APPROVERS account is requested, assigned or has reviewed'}`);
     record(`[${stamp()}] ④ H48 ${mark(rows.h48 === null)} — ${rows.h48 ?? `\`${GOVERNED_PR_AWAITING_MERGE_LABEL}\` and a \`## 维护者速读\` brief both on the pull`}`);
     handoffClean = unasked.length === 0 && rows.clean;
@@ -2925,11 +3056,13 @@ export function fakeBoard(initial = {}) {
     events: initial.events ?? null,
     // The card's timeline rows (`zone-scope.mjs`'s blocker route reads its `cross-referenced` events), paged as GitHub does.
     timeline: [...(initial.timeline ?? [])],
+    timelineStatus: initial.timelineStatus ?? null,
     serverNow: initial.serverNow ?? null,
     // 'issue' (default) | 'pull' | 'unreadable' — what step ①'s card object says the target is.
     kind: initial.kind ?? 'issue',
     // A pull's two landing fields, as `GET /pulls/{n}` answers them (`--land`'s read-back).
     draft: initial.draft ?? true,
+    cardDraft: initial.cardDraft ?? true,
     autoMerge: initial.autoMerge ?? null,
     // What step ① and `GET /pulls/{n}` answer for a pull's text, and what the `--land` dogfood gate reads beside it:
     // the head, the pull's changed files (`pullFiles`, as `GET /pulls/{n}/files` rows; `changedFiles` is the count
@@ -3018,6 +3151,9 @@ export function fakeBoard(initial = {}) {
       return wrap(200, all.slice((page - 1) * size, page * size));
     }
     const timelinePage = /\/issues\/\d+\/timeline\?per_page=(\d+)&page=(\d+)$/u.exec(path);
+    // `timelineStatus`: a fixture whose timeline read the platform does not answer (the path classifies as no op of
+    // its own, so no `hooks` queue can single it out).
+    if (timelinePage && board.timelineStatus !== null) return wrap(board.timelineStatus, { message: 'fixture: a read the platform did not answer' });
     if (timelinePage) return wrap(200, board.timeline.slice((timelinePage[2] - 1) * timelinePage[1], timelinePage[2] * timelinePage[1]));
     if (op === 'comment-read') {
       const id = Number(path.slice(path.lastIndexOf('/') + 1));
@@ -3113,6 +3249,9 @@ export function fakeBoard(initial = {}) {
         title: board.title,
         body: board.body,
         state: board.state,
+        // The issues endpoint answers `draft` for a pull request (and for nothing else); `cardDraft: false` is a
+        // fixture whose step ① read carries no such field, so `--land` reads the pull for it.
+        ...(board.kind === 'pull' && board.cardDraft !== false ? { draft: board.draft } : {}),
         labels: board.labels.map((name) => ({ name })),
         assignees: board.assignees.map((login) => ({ login })),
         // The sub-issue parent, as the issues endpoint answers it (`null` on a card with none).
@@ -3259,9 +3398,15 @@ async function driveOffline(argv, boardInit = {}, extra = {}) {
     if (p in files) return files[p];
     throw new Error(`ENOENT: no such file, open '${p}'`);
   };
-  const res = await runLabelWrite(parsed.options, { call: fake.call, log: (l) => out.push(l), route: extra.route ?? DIRECT_ROUTE, send, readText, now: extra.now, tierReading: extra.tierReading, recognisers: extra.recognisers, approvers: extra.approvers, gitReader: extra.gitReader ?? (() => null), ruledArm: extra.ruledArm });
+  const res = await runLabelWrite(parsed.options, { call: fake.call, log: (l) => out.push(l), route: extra.route ?? DIRECT_ROUTE, send, readText, now: extra.now, tierReading: extra.tierReading ?? OFFLINE_UNGOVERNED_TIER, recognisers: extra.recognisers, approvers: extra.approvers, gitReader: extra.gitReader ?? (() => null), ruledArm: extra.ruledArm });
   return { parsed, exit: res.exit, res, fake, out, sent, text: out.join('\n') };
 }
+
+/**
+ * The tier reading an offline drive hands `--land` and `--handoff` when its fixture names none: NOT governed. ⛔ The
+ * live default spawns `check-governed-merges.mjs --pr` against the network, which no self-test case may reach.
+ */
+const OFFLINE_UNGOVERNED_TIER = async () => ({ exit: 0, json: { repo: 'objectstack', governed: false, tier: null, matched: [], hitPaths: [], clearPaths: [], size: { exceeds: false, lifted: null }, fork: { isFork: false } }, detail: '' });
 
 // ── the two fixture cards the protocol names, and the drive for `--release` ──
 const KNOCK_AT = '2026-10-06T16:28:44Z';
@@ -3339,6 +3484,7 @@ const STATELESS_BATTERY = 'the stateless write: an OPEN card never loses its las
 const PREFLIGHT_BATTERY = 'the round\'s writes: `--preflight FILE` judges every planned row by its act\'s own refusals and sends nothing, and a run under PM_WRITE_LEDGER appends its ledger line';
 const HAND_SET_BATTERY = "the hand-set grade: a `priority:*` whose newest `labeled` event is not the fleet's (no app, no bot actor), or is the fleet's with its own `Ruling-ref: <that grade>` fold beside it, is never changed — refused at step ② with zero writes unless the folded comment's `Ruling-ref:` names the grade it writes";
 const HANDOFF_BATTERY = "--handoff: the Tier H hand-off — request comment, pm:awaiting-merge, the author-approver assigned and the rest requested — as ONE relay stroke, refused with zero writes off Tier H, the size limb or a declared narrowing (the narrowed leg), or without a seat ACCEPT newer than the head and a same-head trusted PASS on the PR or its card at the tier its face owes, read back with the H43 and H48 rows themselves on a slice that carries the size limb; idempotent only with the brief on the thread, never the seat's own account; --dry-run the per-round reading, exit 7 while owed";
+const LAND_APPROVAL_BATTERY = "the --land Tier H approval gate: a Tier H pull is readied or armed only with an authorized approval or a standing authorized enqueue on record — refused with zero writes without one, exit 3 on a tier, review or timeline read that did not answer, not judged off Tier H — and `pr_ready` is left out of the stroke on a pull that already reads ready";
 const OPEN_ASK_BATTERY = 'the open ask: `pm:dispatched` on a card whose own body or parent topic asks the maintainer, with no ruling on record, is refused at step ② with zero writes, naming `pm:blocked`; a recorded ruling, a folded `Ruling-ref:` and every other write pass';
 const ZONE_SCOPE_BATTERY = "the zone claim's scope gate: a claim stroke carrying `Area:` folds only when the cited scope record — read by repository + comment id, the newest for its zone and account on its seat post, a `pm:seat` thread whose title names the claim's own seat — covers the card's live labels or parent or lists it, and the claim's `Grade:` is the card's live grade; a miss or a missing record line is exit 2 with zero writes naming the record, the labels and the maintainer's words; an unread record is exit 3; a claim with no `Area:` line is unchanged";
 const SELF_TEST_BATTERIES = Object.freeze({
@@ -3369,7 +3515,10 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // Raised 68 → 81 with the bounce: each trigger refused, each trigger's exit, the unbounced control and the flake,
   // foreign-author and untrusted-reviewer controls that keep it a narrowing rather than a silencer.
   // Raised 81 → 82 with the tier tool answering the narrowed leg itself, on exit 3 beside `governed: false`.
-  [HANDOFF_BATTERY]: 82,
+  // Raised 82 → 97 with the test side: a draft refused, each suite short of `success` refused by name, the newest run
+  // of a name deciding, an unread page exit 3, the records still judged first, and the pass.
+  [HANDOFF_BATTERY]: 97,
+  [LAND_APPROVAL_BATTERY]: 24,
   [OPEN_ASK_BATTERY]: 14,
   [PREFLIGHT_BATTERY]: 11,
   // Raised 30 → 35 with the seat-post check: a record off any seat post, on another seat's post, an unread post, a
@@ -3379,7 +3528,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   [BLOCKER_GRADE_BATTERY]: 29,
 });
 // 21: each side of the merge raised 19 → 20 for its own battery (the zone scope on main, the preflight here).
-const SELF_TEST_BATTERY_FLOOR = 21;
+const SELF_TEST_BATTERY_FLOOR = 22;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 
 const batteryCases = new Map();
@@ -4468,6 +4617,102 @@ export async function selfTest() {
   }
 
   // ── the real transport ───────────────────────────────────────────────────
+  battery(LAND_APPROVAL_BATTERY);
+  {
+    const SESSION = 'session_01ABCDEFGHJKMNPQRSTVWXYZ';
+    const route = { requested: 'auto', transport: 'dispatch', reason: 'self-test: dispatch', error: null, session: SESSION };
+    const VERDICT_FILE = '/tmp/self-test/verdict.md';
+    const VERDICT = `domain:skills#2 · os-justin · ${SESSION}\nVerdict: ACCEPT at {{NOW}} — the landing rides this stroke.\n`;
+    const at = Date.UTC(2026, 10, 8, 15, 0, 0);
+    const argv = ['--repo', 'objectstack-ai/objectstack', '--issue', '7', '--comment-file', VERDICT_FILE, '--land'];
+    const H_SLICE = [{ id: 'claude-tree', glob: '.claude/**', tier: GOVERNED_TIER_H, files: ['.claude/skills/pm-dispatch/SKILL.md'] }];
+    const tierOf = (json) => async () => ({ exit: json.governed ? 3 : 0, json, detail: '' });
+    const TIER_H = tierOf({ repo: 'objectstack', governed: true, tier: GOVERNED_TIER_H, matched: H_SLICE });
+    const TIER_S = tierOf({ repo: 'objectstack', governed: true, tier: GOVERNED_TIER_S, matched: [{ ...H_SLICE[0], tier: GOVERNED_TIER_S }] });
+    const pull = (over = {}) => ({ kind: 'pull', labels: ['domain:skills'], serverNow: at, ...over });
+    const land = (board, extra = {}) => driveOffline(argv, board, { route, relay: 'success', files: { [VERDICT_FILE]: VERDICT }, now: () => new Date(at), ...extra });
+    const review = (login, state, id = 1) => ({ id, user: { login }, state, commit_id: 'a'.repeat(40), submitted_at: '2026-11-08T14:30:00Z' });
+    const opsOf = (run) => run.sent[0]?.actions.map((a) => a.op) ?? null;
+    const readsOf = (run) => run.fake.calls.filter((c) => c.method === 'GET').map((c) => c.op);
+    const writesOf = (run) => run.fake.calls.filter((c) => c.method !== 'GET').length;
+    const APPROVER = GOVERNED_APPROVERS[0];
+
+    // The refusal the gate exists for.
+    const bare = await land(pull({ draft: false }), { tierReading: TIER_H });
+    t('⭐ Tier H, READY, no review and no enqueue on record: REFUSED at step ② with zero writes — nothing sent, nothing armed, exit 2', [bare.exit, bare.sent.length, writesOf(bare), bare.fake.board.autoMerge, bare.text.includes('--land REFUSED by the Tier H approval gate'), bare.text.includes('NOTHING WAS WRITTEN')], [EXIT_USAGE, 0, 0, null, true, true], bare.text.slice(-700));
+    t('…the refusal names the tier slice, both absent records and the way out: --handoff once both suites are green, the landing after the approval', [bare.text.includes('Tier H (`.claude/**`×1)'), bare.text.includes('no authorized approval is on record (0 review(s) read)'), bare.text.includes('no authorized enqueue stands'), bare.text.includes('label-write.mjs --handoff'), bare.res.landApproval?.ok], [true, true, true, true, false]);
+    t('…and it read the reviews, then the timeline, before any send: the comment is not even judged', [readsOf(bare).includes('reviews-list'), bare.fake.calls.filter((c) => c.path.includes('/issues/7/timeline?')).length, bare.text.includes('② comment —')], [true, 1, false]);
+    const draftBare = await land(pull(), { tierReading: TIER_H });
+    t('the same on a Tier H DRAFT: refused, zero writes, still a draft — ready is not this door\'s to open before the approval either', [draftBare.exit, draftBare.sent.length, draftBare.fake.board.draft], [EXIT_USAGE, 0, true]);
+    const stranger = await land(pull({ draft: false, reviews: [review('someone-else', 'APPROVED')] }), { tierReading: TIER_H });
+    t('an APPROVED by an account outside GOVERNED_APPROVERS is no approval: refused, the account named', [stranger.exit, stranger.sent.length, stranger.text.includes('approved only by `someone-else`, outside GOVERNED_APPROVERS')], [EXIT_USAGE, 0, true]);
+    const dismissed = await land(pull({ draft: false, reviews: [review(APPROVER, 'APPROVED', 1), review(APPROVER, 'DISMISSED', 2)] }), { tierReading: TIER_H });
+    t('an authorized approval later DISMISSED is no approval (the guard\'s latest-decisive reduction): refused', [dismissed.exit, dismissed.sent.length], [EXIT_USAGE, 0]);
+
+    // The two records the queue guard admits the entry on.
+    const approved = await land(pull({ draft: false, reviews: [review(APPROVER, 'APPROVED')] }), { tierReading: TIER_H });
+    t('⭐ Tier H, READY, an authorized approval on record: the gate passes and the landing is `automerge_enable` ALONE — `pr_ready` is not sent on a ready pull', [approved.exit, opsOf(approved), approved.text.includes('② Tier H approval ✓'), approved.text.includes('an authorized approval is on record'), approved.text.includes('② pull already ready'), approved.text.includes('④ pull ✓ — draft false')], [EXIT_OK, ['comment', 'automerge_enable'], true, true, true, true], approved.text.slice(-700));
+    t('…and the pull is armed, still ready', [approved.fake.board.draft, approved.fake.board.autoMerge?.merge_method], [false, 'squash']);
+    const approvedDraft = await land(pull({ reviews: [review(APPROVER, 'APPROVED')] }), { tierReading: TIER_H });
+    t('Tier H, approved, still a DRAFT (a pull handed over the old way): comment → pr_ready → automerge_enable, as before', [approvedDraft.exit, opsOf(approvedDraft), approvedDraft.fake.board.draft], [EXIT_OK, ['comment', 'pr_ready', 'automerge_enable'], false]);
+    const standing = await land(pull({ draft: false, timeline: [{ event: 'added_to_merge_queue', actor: { login: APPROVER }, created_at: '2026-11-08T14:00:00Z' }] }), { tierReading: TIER_H });
+    t('⭐ no review, and an earlier enqueue by an authorized account that nothing voids: the standing enqueue passes it, as the queue guard reads it', [standing.exit, opsOf(standing), standing.text.includes('an authorized enqueue stands')], [EXIT_OK, ['comment', 'automerge_enable'], true]);
+    const voided = await land(pull({ draft: false, timeline: [{ event: 'added_to_merge_queue', actor: { login: APPROVER }, created_at: '2026-11-08T14:00:00Z' }, { event: 'reviewed', user: { login: APPROVER }, state: 'changes_requested', submitted_at: '2026-11-08T14:30:00Z' }] }), { tierReading: TIER_H });
+    t('…and one voided by that account\'s later request for changes does not: refused, the reason quoted', [voided.exit, voided.sent.length, voided.text.includes('is voided by a later review')], [EXIT_USAGE, 0, true]);
+
+    // FAIL CLOSED: an unread is exit 3, never a pass and never a judged refusal.
+    const noTier = await land(pull({ draft: false }), { tierReading: async () => ({ exit: 1, json: null, detail: 'exit 1' }) });
+    t('⭐ a tier reading that did not answer: PREREQUISITE, exit 3, zero writes — NOT MEASURED is never a pass', [noTier.exit, noTier.sent.length, writesOf(noTier), noTier.res.refusal, noTier.text.includes('NOT MEASURED')], [EXIT_PREREQUISITE, 0, 0, 'land-approval-unread', true]);
+    const noReviews = await land(pull({ draft: false, hooks: { 'reviews-list': [{ status: 502 }] } }), { tierReading: TIER_H });
+    t('Tier H and the reviews did not read: exit 3, zero writes', [noReviews.exit, noReviews.sent.length, noReviews.res.refusal], [EXIT_PREREQUISITE, 0, 'land-approval-unread']);
+    const noTimeline = await land(pull({ draft: false, timelineStatus: 502 }), { tierReading: TIER_H });
+    t('Tier H, no approval, and the timeline did not read: exit 3, zero writes', [noTimeline.exit, noTimeline.sent.length, noTimeline.res.refusal], [EXIT_PREREQUISITE, 0, 'land-approval-unread']);
+    t('the tier state, pure: H is judged; not governed and Tier S are not; no object, no boolean `governed`, a governed tier that is neither letter are UNREAD', [
+      landTierState({ json: { governed: true, tier: 'H', matched: H_SLICE } }).state,
+      landTierState({ json: { governed: false, tier: null } }).state,
+      landTierState({ json: { governed: true, tier: 'S' } }).state,
+      landTierState({ json: null, detail: 'exit 1' }).state,
+      landTierState({ json: { tier: 'H' } }).state,
+      landTierState({ json: { governed: true, tier: null } }).state,
+    ], ['H', 'other', 'other', 'unread', 'unread', 'unread']);
+
+    // Off Tier H the gate asks nothing more.
+    const tierS = await land(pull(), { tierReading: TIER_S });
+    t('Tier S is not judged: no review and no timeline is read, the stroke goes whole', [tierS.exit, opsOf(tierS), readsOf(tierS).includes('reviews-list'), tierS.text.includes('② Tier H approval — not judged: the tier reading says Tier S')], [EXIT_OK, ['comment', 'pr_ready', 'automerge_enable'], false, true]);
+    const plain = await land(pull());
+    t('a pull the tier reading calls not governed is not judged either: a draft is readied and armed as before', [plain.exit, opsOf(plain), readsOf(plain).includes('reviews-list'), plain.text.includes('not judged: the tier reading says not governed')], [EXIT_OK, ['comment', 'pr_ready', 'automerge_enable'], false, true]);
+
+    // A pull that is already ready: the stroke does not depend on what `pr_ready` answers there.
+    const ready = await land(pull({ draft: false }));
+    t('⭐ ANY pull that already reads ready on step ①: `pr_ready` is left out, `automerge_enable` alone lands it, exit 0', [ready.exit, opsOf(ready), ready.text.includes('② pull already ready — `pr_ready` is NOT sent'), ready.fake.board.autoMerge?.merge_method], [EXIT_OK, ['comment', 'automerge_enable'], true, 'squash']);
+    t('…read off step ①\'s own answer: no pull read before the send', readsOf(ready).slice(0, readsOf(ready).indexOf('comments-list')).includes('pull-read'), false);
+    const blind = await land(pull({ draft: false, cardDraft: false }));
+    t('a step ① read that carries no `draft` reads the pull for it: still `automerge_enable` alone', [blind.exit, opsOf(blind), readsOf(blind).slice(0, 2)], [EXIT_OK, ['comment', 'automerge_enable'], ['card-read', 'pull-read']]);
+    const blindDead = await land(pull({ draft: false, cardDraft: false, hooks: { 'pull-read': [{ status: 502 }] } }));
+    t('…and when that read does not answer either: exit 3, zero writes — whether `pr_ready` belongs in the stroke is never guessed', [blindDead.exit, blindDead.sent.length, blindDead.res.refusal], [EXIT_PREREQUISITE, 0, 'land-ready-unread']);
+    t('the stroke, pure: `ready` drops `pr_ready` and nothing else; without `land` neither op is there', [
+      foldActions({ issue: 7, body: 'b', labels: { addCalls: [], removeCalls: [] }, assignees: { addCalls: [], removeCalls: [] }, land: true, ready: true }).map((a) => a.op),
+      foldActions({ issue: 7, body: 'b', labels: { addCalls: [], removeCalls: [] }, assignees: { addCalls: [], removeCalls: [] }, land: true }).map((a) => a.op),
+      foldActions({ issue: 7, body: 'b', labels: { addCalls: [], removeCalls: [] }, assignees: { addCalls: [], removeCalls: [] }, ready: true }).map((a) => a.op),
+    ], [['comment', 'automerge_enable'], ['comment', 'pr_ready', 'automerge_enable'], ['comment']]);
+
+    // The module's own gate, driven directly: the order of its reads and the verdicts it is handed.
+    const asked = [];
+    const direct = await landApprovalGate({
+      repo: 'o/r',
+      issue: 7,
+      tierReading: async () => { asked.push('tier'); return { exit: 3, json: { governed: true, tier: 'H', matched: H_SLICE }, detail: '' }; },
+      readReviews: async () => { asked.push('reviews'); return { rows: [] }; },
+      readTimeline: async () => { asked.push('timeline'); return { rows: [] }; },
+      approvalVerdict: authorizedApprovalVerdict,
+      standingVerdict: standingEnqueueFromTimeline,
+    });
+    t('the gate reads tier → reviews → timeline, each only when the one before did not settle it, and hands the guard\'s own two verdicts the rows', [asked, direct.judged, direct.ok, landApprovalRefusal(direct).includes(LAND_APPROVAL_RULE_PATH)], [['tier', 'reviews', 'timeline'], true, false, true]);
+    const short = [];
+    await landApprovalGate({ repo: 'o/r', issue: 7, tierReading: async () => { short.push('tier'); return { exit: 3, json: { governed: true, tier: 'H' }, detail: '' }; }, readReviews: async () => { short.push('reviews'); return { rows: [review(APPROVER, 'APPROVED')] }; }, readTimeline: async () => { short.push('timeline'); return { rows: [] }; }, approvalVerdict: authorizedApprovalVerdict, standingVerdict: standingEnqueueFromTimeline });
+    t('…an approval on the reviews settles it: the timeline is not read', short, ['tier', 'reviews']);
+  }
+
   battery(REAL_TRANSPORT_BATTERY);
   {
     const SESSION = 'session_01ABCDEFGHJKMNPQRSTVWXYZ';
@@ -4568,6 +4813,11 @@ export async function selfTest() {
     const RECORD = (verdict = 'ACCEPT') => `${SIG}\n## 维护者速读\n\n- 用户能看到什么变化:用户无感。\n\n## 席位核对\n\n**${verdict}** · the six items read\n`;
     const PASS = (sha = HEAD, served = '`CONTRACT_REVIEW_TIER`', word = 'PASS') => `${SIG}\n## Contract review\n\nServed-tier: ${served}\nHead-sha: \`${sha}\`\nReviewed-by: an isolated reviewer session\nLocal-runs: none\n\nNo must-fix, no should-fix.\n\n**VERDICT: ${word}**\n`;
     const CODE_PATHS = ['packages/core/src/kernel.ts'];
+    // The two aggregates' check runs on a head, as `GET /commits/{sha}/check-runs` lists them: `over` replaces one
+    // name's rows (`{ 'Test UI': [] }` is a head with no run of that name).
+    const suiteRun = (name, id, over = {}) => ({ id, name, status: 'completed', conclusion: 'success', started_at: '2026-11-08T14:20:00Z', ...over });
+    const suiteRuns = (over = {}) => HANDOFF_SUITES.flatMap((name, i) => over[name] ?? [suiteRun(name, 9001 + i)]);
+    const GREEN_SUITES = handoffSuitesReading({ draft: false, runs: Object.fromEntries(HANDOFF_SUITES.map((name) => [name, suiteRuns().filter((r) => r.name === name)])) });
     const SIZE = (paths = CODE_PATHS, matched = []) => reading({ repo: 'objectstack', governed: matched.length > 0, tier: matched.length ? GOVERNED_TIER_S : null, matched, hitPaths: matched.flatMap((m) => m.files), clearPaths: paths, size: { exceeds: true, lifted: null, changedLines: 3400, threshold: 3000 }, fork: { isFork: false } });
     const board = (over = {}) => ({
       kind: 'pull',
@@ -4581,6 +4831,9 @@ export async function selfTest() {
       commitDates: { [HEAD]: '2026-11-08T13:00:00Z' },
       comments: [row(501, '2026-11-08T14:00:00Z', RECORD()), row(502, '2026-11-08T14:10:00Z', PASS())],
       serverNow: at,
+      // The hand-off's test side met: the pull READY, and both aggregates `success` on its head (`suiteRuns`).
+      draft: false,
+      checkRuns: { [HEAD]: suiteRuns() },
       ...over,
     });
     const argv = ['--repo', 'objectstack-ai/objectstack', '--issue', '7', '--comment-file', REQ_FILE, '--handoff'];
@@ -4592,7 +4845,8 @@ export async function selfTest() {
     const bounceOf = (b) => h48BounceReading({ rows: b.comments, reviews: b.reviews ?? [], headSha: b.head.sha, authors: RELAY_AUTHORS });
     const rowsOn = (b, slice = H_SLICE, handoff = handoffOf(b)) => {
       const pull = { number: b.number, state: b.state, user: { login: b.author }, requested_reviewers: b.requested.map((login) => ({ login })), assignees: b.assignees.map((login) => ({ login })), labels: b.labels.map((name) => ({ name })), head: b.head };
-      return { h43: h43GovernedReviewRequestGap(pull, slice, PAIR, [], handoff), h48: h48GovernedVerdictWithoutBrief(pull, slice, b.comments, bounceOf(b)) };
+      const suites = handoffSuitesReading({ draft: b.draft, runs: Object.fromEntries(HANDOFF_SUITES.map((name) => [name, (b.checkRuns?.[b.head.sha] ?? []).filter((r) => r.name === name)])) });
+      return { h43: h43GovernedReviewRequestGap(pull, slice, PAIR, [], handoff, undefined, suites), h48: h48GovernedVerdictWithoutBrief(pull, slice, b.comments, bounceOf(b), suites) };
     };
 
     // The CLI owns the plan.
@@ -4628,7 +4882,7 @@ export async function selfTest() {
     t('⭐ the plan matches logins EXACTLY, as H43 does: a mis-cased approver entry is NOT covered by the canonical login GitHub answers (requested, assigned or reviewed)', [
       handoffReviewPlan({ approvers: MISCASED, author: 'x', requested: ['os-second'], assigned: ['os-zhuang'] }),
       handoffReviewPlan({ approvers: MISCASED, author: 'x', reviewed: ['os-second', 'os-zhuang'] }).toRequest,
-      h43GovernedReviewRequestGap({ user: { login: 'x' }, requested_reviewers: [{ login: 'os-second' }], assignees: [{ login: 'os-zhuang' }] }, H_SLICE, MISCASED, [], { ...handoffOf(board()), state: 'due', passed: true }) !== null,
+      h43GovernedReviewRequestGap({ user: { login: 'x' }, requested_reviewers: [{ login: 'os-second' }], assignees: [{ login: 'os-zhuang' }] }, H_SLICE, MISCASED, [], { ...handoffOf(board()), state: 'due', passed: true }, undefined, GREEN_SUITES) !== null,
     ], [{ covered: ['os-zhuang'], toRequest: ['OS-Second'], toAssign: [] }, ['OS-Second'], true]);
 
     // ⭐ The acceptance: all three written in ONE stroke, the author assigned, H43 and H48 pass after.
@@ -4917,8 +5171,48 @@ export async function selfTest() {
     t('⭐ …the approver\'s CHANGES_REQUESTED: `now H43 ✓`, no request prescribed', quiet43(await hand(board({ reviews: CR }), { argv: DRY, send: neverSend })), QUIET43);
     const unbouncedH43 = await hand(board(), { argv: DRY, send: neverSend });
     t('bounce, the `now H43` control: the same pull UNBOUNCED still prints `now H43 ✗` with its request sentence', [unbouncedH43.text.includes('② now H43 ✗'), unbouncedH43.text.includes('H43: ')], [true, true]);
-    t('…and the row function itself, handed the bounce, answers null where the bare call (no sixth argument) prescribes the request', [handoffRowLines({ pull: { user: { login: 'os-zhuang' } }, matched: H_SLICE, approvers: PAIR, reviewed: [], handoff: { ...handoffOf(board()), state: 'due' }, rows: [], bounce: { state: 'bounced' } }).h43, typeof h43GovernedReviewRequestGap({ user: { login: 'os-zhuang' } }, H_SLICE, PAIR, [], { ...handoffOf(board()), state: 'due' })], [null, 'string']);
+    t('…and the row function itself, handed the bounce, answers null where the same call with no bounce (the suites green in both) prescribes the request', [handoffRowLines({ pull: { user: { login: 'os-zhuang' } }, matched: H_SLICE, approvers: PAIR, reviewed: [], handoff: { ...handoffOf(board()), state: 'due' }, rows: [], bounce: { state: 'bounced' }, suites: GREEN_SUITES }).h43, typeof h43GovernedReviewRequestGap({ user: { login: 'os-zhuang' } }, H_SLICE, PAIR, [], { ...handoffOf(board()), state: 'due' }, undefined, GREEN_SUITES)], [null, 'string']);
     t('bounce ③ control: a CHANGES_REQUESTED by a reviewer the queue guard does not trust is no bounce — exit 7', owedAgain(await hand(board({ reviews: [{ ...CR[0], user: { login: 'someone' }, author_association: 'MEMBER' }] }), { argv: DRY, send: neverSend })), OWED_AGAIN);
+
+    // ── the test side (header: `--handoff`, suites): a person is handed only a READY pull with both suites green ──
+    const runsOf = (over) => ({ checkRuns: { [HEAD]: suiteRuns(over) } });
+    const suiteReads = (run) => run.fake.calls.filter((c) => c.op === 'check-runs-list').length;
+    const refusedShort = (run) => [run.exit, run.sent.length, writesOf(run).length, run.text.includes('NOTHING WAS WRITTEN')];
+    const REFUSED_SHORT = [EXIT_USAGE, 0, 0, true];
+    const draftPull = await hand(board({ draft: true }));
+    t('⭐ suites: a DRAFT whose ACCEPT and PASS both stand is REFUSED — exit 2, zero writes, nobody requested, no label', [...refusedShort(draftPull), draftPull.fake.board.requested, draftPull.fake.board.labels.includes(GOVERNED_PR_AWAITING_MERGE_LABEL)], [...REFUSED_SHORT, [], false], draftPull.text.slice(-700));
+    t('…the refusal says why (a draft runs neither suite) and the next step (mark it ready; ready is all that opens), and no check run was read for it', [draftPull.text.includes('the pull is a DRAFT, and a draft runs neither `Test Core` nor `Test UI`'), draftPull.text.includes('mark it ready (relay `pr_ready`)'), draftPull.text.includes('no queue and no auto-merge before the authorized approval'), suiteReads(draftPull)], [true, true, true, 0]);
+    t('…and both `now` rows are quiet on it: the patrol asks for no request and no label on a draft', draftPull.text.includes('② now H43 ✓ · now H48 ✓'), true);
+    const draftDry = await hand(board({ draft: true }), { argv: DRY, send: neverSend });
+    t('…under --dry-run too: exit 2, never 7 and never 0 — the refusal is the per-round reader\'s signal for a draft', [draftDry.exit, draftDry.text.includes('the pull is a DRAFT')], [EXIT_USAGE, true]);
+    const coreRed = await hand(board(runsOf({ 'Test Core': [suiteRun('Test Core', 9101, { conclusion: 'failure' })] })));
+    t('⭐ suites: ready, `Test Core` concluded `failure` — REFUSED, naming that suite and its word, and not the green one', [...refusedShort(coreRed), coreRed.text.includes('`Test Core`: failure'), coreRed.text.includes('`Test UI`:'), coreRed.text.includes('convert it back to draft BEFORE the fix is pushed')], [...REFUSED_SHORT, true, false, true], coreRed.text.slice(-700));
+    const uiAbsent = await hand(board(runsOf({ 'Test UI': [] })));
+    t('⭐ suites: ready, no `Test UI` run on the head yet — REFUSED, naming it; the seat waits for the ready run', [...refusedShort(uiAbsent), uiAbsent.text.includes('`Test UI`: no check run of that name on the head'), uiAbsent.text.includes('`Test Core`:'), uiAbsent.text.includes('wait for the ready run to finish')], [...REFUSED_SHORT, true, false, true]);
+    const uiGoing = await hand(board(runsOf({ 'Test UI': [suiteRun('Test UI', 9102, { status: 'in_progress', conclusion: null })] })));
+    t('suites: `Test UI` still in progress — REFUSED, naming it', [...refusedShort(uiGoing), uiGoing.text.includes('`Test UI`: in_progress')], [...REFUSED_SHORT, true]);
+    const bothShort = await hand(board(runsOf({ 'Test Core': [], 'Test UI': [suiteRun('Test UI', 9103, { conclusion: 'cancelled' })] })));
+    t('suites: both short — both named, each with its own word', [...refusedShort(bothShort), bothShort.text.includes('`Test Core`: no check run of that name on the head; `Test UI`: cancelled')], [...REFUSED_SHORT, true]);
+    const uiSkipped = await hand(board(runsOf({ 'Test UI': [suiteRun('Test UI', 9104, { conclusion: 'skipped' })] })));
+    t('suites: an aggregate that itself concluded `skipped` is NOT green — only `success` is (the aggregate answers `success` when its path filter skips the shards)', [...refusedShort(uiSkipped), uiSkipped.text.includes('`Test UI`: skipped')], [...REFUSED_SHORT, true]);
+    const rerunGoing = await hand(board(runsOf({ 'Test Core': [suiteRun('Test Core', 9105), suiteRun('Test Core', 9106, { status: 'queued', conclusion: null, started_at: '2026-11-08T14:40:00Z' })] })));
+    t('⭐ suites: the NEWEST run of a name decides — an older `success` under a newer run still queued is not green', [...refusedShort(rerunGoing), rerunGoing.text.includes('`Test Core`: queued')], [...REFUSED_SHORT, true]);
+    const rerunGreen = await hand(board(runsOf({ 'Test Core': [suiteRun('Test Core', 9107, { conclusion: 'failure', started_at: '2026-11-08T14:05:00Z' }), suiteRun('Test Core', 9108, { started_at: '2026-11-08T14:40:00Z' })] })));
+    t('…and an older `failure` under a newer `success` IS: the hand-off goes, exit 0', [rerunGreen.exit, rerunGreen.sent.length, rerunGreen.text.includes('`Test Core` concluded success (check run 9108)')], [EXIT_OK, 1, true]);
+    const suitesDead = await hand(board({ hooks: { 'check-runs-list': [{ status: 502 }] } }));
+    t('⭐ suites: a check-run read that did not answer is exit 3, zero writes — NOT MEASURED is never green', [suitesDead.exit, suitesDead.sent.length, writesOf(suitesDead).length, suitesDead.text.includes('`Test Core`: not read')], [EXIT_PREREQUISITE, 0, 0, true]);
+    const fullPage = await hand(board(runsOf({ 'Test UI': Array.from({ length: HANDOFF_SUITE_RUNS_PAGE_SIZE }, (_, i) => suiteRun('Test UI', 9200 + i)) })));
+    t('…and a FULL page of one name may hide the newest run: exit 3, never a pass on the rows it did list', [fullPage.exit, fullPage.sent.length, fullPage.text.includes('`Test UI`: not read')], [EXIT_PREREQUISITE, 0, true]);
+    const green = await hand(board());
+    t('⭐ suites, the PASS: ready, both names `success` on the head — the stroke is sent whole, exit 0, the ✓ line naming both check runs and the head', [green.exit, green.sent[0]?.actions.map((a) => a.op), green.text.includes(`② hand-off suites ✓ — the pull is ready and \`Test Core\` concluded success (check run 9001) · \`Test UI\` concluded success (check run 9002) on head \`${HEAD.slice(0, 12)}\``), suiteReads(green), green.text.includes('④ H43 ✓'), green.text.includes('④ H48 ✓')], [EXIT_OK, ['comment', 'labels_add', 'assign', 'pr_request_reviewers'], true, 2, true, true], green.text.slice(-900));
+    const draftNoAccept = await hand(board({ draft: true, comments: [row(502, '2026-11-08T14:10:00Z', PASS())] }));
+    t('suites are judged LAST: a draft with no `## 席位核对` record is told the record first, never to mark it ready', [draftNoAccept.exit, draftNoAccept.text.includes('no `## 席位核对` record is on the thread'), draftNoAccept.text.includes('mark it ready')], [EXIT_USAGE, true, false]);
+    t('the row lines, pure: the same due hand-off prescribes the request on green suites and is quiet on a draft, a red and an unread', [
+      typeof handoffRowLines({ pull: { user: { login: 'x' } }, matched: H_SLICE, approvers: PAIR, reviewed: [], handoff: { ...handoffOf(board()), state: 'due' }, rows: [], suites: GREEN_SUITES }).h43,
+      handoffRowLines({ pull: { user: { login: 'x' } }, matched: H_SLICE, approvers: PAIR, reviewed: [], handoff: { ...handoffOf(board()), state: 'due' }, rows: [], suites: handoffSuitesReading({ draft: true }) }).h43,
+      handoffRowLines({ pull: { user: { login: 'x' } }, matched: H_SLICE, approvers: PAIR, reviewed: [], handoff: { ...handoffOf(board()), state: 'due' }, rows: [], suites: handoffSuitesReading({ draft: false, runs: { 'Test Core': [suiteRun('Test Core', 1, { conclusion: 'failure' })], 'Test UI': [suiteRun('Test UI', 2)] } }) }).h43,
+      handoffRowLines({ pull: { user: { login: 'x' } }, matched: H_SLICE, approvers: PAIR, reviewed: [], handoff: { ...handoffOf(board()), state: 'due' }, rows: [] }).h43,
+    ], ['string', null, null, null]);
 
     // The rule this mode writes is the skill's, pinned as substrings so a reworded rule reds here.
     const skill = readFileSync(new URL(HANDOFF_RULE_PATH, REPO_ROOT), 'utf8');
