@@ -42,6 +42,8 @@ new RuleTester(jsx).run('no-fixed-sleep-in-test', rule, {
     { code: `if (ms) await (ms > 0 && new Promise((r) => setTimeout(r, ms)));`, errors: sleep },
     { code: `await act(() => new Promise((r) => setTimeout(r, 50)));`, errors: sleep },
     { code: `await act(async () => { await new Promise((r) => setTimeout(r, 50)); });`, errors: sleep },
+    // A member of a test's harness, not a double: `act` is the test's own wait.
+    { code: `const app = { goTo: async () => { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); } };`, errors: sleep },
     // One macrotask is the same bet.
     { code: `await new Promise((r) => setTimeout(r, 0));`, errors: sleep },
     // A local helper: its own line, and each call.

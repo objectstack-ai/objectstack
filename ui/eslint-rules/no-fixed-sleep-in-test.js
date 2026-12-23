@@ -27,7 +27,8 @@
  *    value: that is the code under test, or a late answer.
  *  - A sleep that is a test double's own latency: inside a function given to
  *    `vi.fn` / `mockImplementation`, one that is a member of an object or class
- *    (`{ find: async () => … }`), or one passed as a JSX prop.
+ *    (`{ find: async () => … }`), or one passed as a JSX prop. Inside `act(…)`
+ *    it is the test's own wait wherever it stands.
  *  - A timer nobody awaits: the bound in a `Promise.race`, or a promise kept in a
  *    variable while a fake clock is stepped.
  *
@@ -107,6 +108,8 @@ function isInDouble(node) {
   for (let fn = node.parent; fn; fn = fn.parent) {
     if (!isFunction(fn)) continue;
     const { parent } = fn;
+    // Only the test itself runs `act`.
+    if (calls(parent, 'act')) return false;
     if (['Property', 'MethodDefinition', 'PropertyDefinition', 'JSXExpressionContainer'].includes(parent.type)) {
       return true;
     }
