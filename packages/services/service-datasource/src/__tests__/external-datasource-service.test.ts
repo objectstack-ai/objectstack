@@ -396,6 +396,38 @@ describe('importObject — namespace prefix on the name override (#11061)', () =
     expect(persisted).toHaveLength(1);
     expect(persisted[0].name).toBe('wh_fact_orders');
   });
+
+  // The prefix is an address, not a display name.
+  it('persists the label the draft of the same table shows, without the prefix', async () => {
+    const { svc, persisted } = makeNamespacedImporter('wh');
+    const draft = await svc.generateObjectDraft('warehouse', 'fact_orders');
+    await svc.importObject('warehouse', 'fact_orders');
+    // The caller that sends the draft's own name back gets the same object.
+    await svc.importObject('warehouse', 'fact_orders', { name: draft.name });
+
+    expect(draft.name).toBe('wh_fact_orders');
+    expect(draft.definition.label).toBe('Fact Orders');
+    expect(persisted.map((p) => p.def.label)).toEqual([draft.definition.label, draft.definition.label]);
+  });
+
+  it.each([
+    ['wh', 'wh_vip_customers', 'Vip Customers'],
+    ['wh', 'sys_orders', 'Sys Orders'],
+    ['wh', 'wh_', 'Wh'],
+    [undefined, 'wh_vip_customers', 'Wh Vip Customers'],
+  ])('labels an override from the name after the prefix — namespace %s, name %s', async (namespace, name, label) => {
+    const { svc, persisted } = makeNamespacedImporter(namespace);
+    await svc.importObject('warehouse', 'fact_orders', { name });
+    expect(persisted[0].def.label).toBe(label);
+  });
+
+  it('keeps the draft label of a table whose own name already carries the prefix', async () => {
+    const { svc, persisted } = makeNamespacedImporter('fact');
+    const draft = await svc.generateObjectDraft('warehouse', 'fact_orders');
+    await svc.importObject('warehouse', 'fact_orders');
+    expect(draft.name).toBe('fact_orders');
+    expect(persisted[0].def.label).toBe(draft.definition.label);
+  });
 });
 
 describe('validateObject', () => {
