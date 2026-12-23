@@ -58,7 +58,7 @@
 
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { canonicalMetaType } from './protocol.js';
-import type { ItemLock } from './item-lock.js';
+import { storedRowDocument, type ItemLock } from './item-lock.js';
 import { isOriginGatedType } from './packaged-base-regime.js';
 import { isServedOverrideRowOf, type ServedOverrideRow } from './served-override.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
@@ -66,8 +66,9 @@ import { isOwnPackageItemRow } from './protocol-own-package-item.js';
 import { PERMISSION_SET_ADJUSTMENT_LOCK_REASON, isSetupOnlyPermissionSetAdjustmentType } from './protocol-permission-set-adjustment-judge.js';
 import { POSITION_ADJUSTMENT_LOCK_REASON, isSetupOnlyPositionAdjustmentType } from './protocol-position-adjustment-judge.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
-import { servesSealedOverrideRow } from './protocol-package-bindings.js';
+import { boundPackageOf, servesSealedOverrideRow } from './protocol-package-bindings.js';
 import { isCodeArtifactBody } from '@objectstack/metadata-core';
+import { boundObjectOf } from '@objectstack/metadata/stored-item-package';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import {
     extractProtection,
@@ -226,6 +227,7 @@ export function declinesStoredRow(
     if (this.isDeclaredCodeDatasource(type, name)) return true;
     if (!this.isUnservedSealedOverlay(type, name)) return false;
     if (ownPackageItem()) return false;
+    if (isEnvironmentActionOnOwnKey(this, type, name, row)) return false;
     // [#29613, ADR-0146 D8 item 2] …except, for a page, app, dataset, doc,
     // book or [#30062] mapping, the shipping package's declared override: judged as the flow's
     // above, on the row's own `package_id` and body, against the package
@@ -248,6 +250,29 @@ export function declinesStoredRow(
     // second-registered namespace's item did nothing.
     if (canonicalMetaType(type) === 'action' || servesSealedOverrideRow(type)) return !servedOverrideOfAShipper(type, name);
     return true;
+}
+
+/**
+ * [ADR-0150 D4, ruling 6902014292] Is `row` the environment's OWN action: bound
+ * to no package, on an object where no package ships an action of its name? An
+ * action on no object is its own key. Such a row is an item beside the
+ * package's, not a customization of it, so the reads serve it. On the package's
+ * own object it stays declined, and so does a question asked by name alone.
+ */
+function isEnvironmentActionOnOwnKey(
+    host: Pick<LockStateHost, 'shippedArtifactsOf'>,
+    type: string, name: string, row: ServedOverrideRow | undefined): boolean {
+    if (canonicalMetaType(type) !== 'action' || row === undefined || row === null) return false;
+    if (boundPackageOf(row.package_id) !== undefined) return false;
+    let body: unknown;
+    try {
+        body = storedRowDocument(row);
+    } catch {
+        return false;
+    }
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) return false;
+    const object = boundObjectOf(body);
+    return host.shippedArtifactsOf(type, name).every((artifact) => boundObjectOf(artifact) !== object);
 }
 
 /** The body of `ObjectStackProtocolImplementation#isUnservedSealedOverlay`; the method's docblock there is its contract. */

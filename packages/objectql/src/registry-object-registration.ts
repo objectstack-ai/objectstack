@@ -68,7 +68,7 @@ import {
   DEFAULT_EXTENDER_PRIORITY, DEFAULT_OVERLAY_PRIORITY, DEFAULT_OWNER_PRIORITY, NO_PACKAGE_REFERRER,
   OBJECT_FOLD_SCALAR_KEYS, QUEUE_FIELD, admittedFieldPatches, changedPackagedRuleKeys, computeFQN,
   displayKeyOverridesPackagedBase, fieldNamesOf, fieldPatchYieldKey, indexKeysOf, isLeftOutExtension,
-  isPackagelessActionSlotKey, isPlainRecord, leavesExtensionsOut, mergeValidationsByName, optionByValue,
+  isPackagelessActionSlotKey, isPlainRecord, isStoredActionRow, leavesExtensionsOut, mergeValidationsByName, optionByValue,
   ownFieldNamesOf, ownFieldsTarget, parseOverlaySlotKey, parsePackageObjectActions, picklistReferrerOf,
   reconcileManagedApiMethods, recordFieldOf, ruleNamesOf, sortActionsByOrder, stableStringify, storedRowPackageOf,
   tenantRuleSettingsOf, validationRuleName, warnFunctionalCompleteness, warnStrippedLegacyApiMethods,
@@ -156,6 +156,29 @@ export interface ObjectRegistrationHost {
   withPackagedOwnerRules: SchemaRegistry['withPackagedOwnerRules'];
   withholdDisabledExtensions: SchemaRegistry['withholdDisabledExtensions'];
   withoutExtensionQueueField: SchemaRegistry['withoutExtensionQueueField'];
+}
+
+/** Does an item name no package: no stamp, or the stored row's sentinel `sys_metadata`? */
+function namesNoPackage(item: unknown): boolean {
+  const stamped = (item as { _packageId?: unknown } | null | undefined)?._packageId;
+  return typeof stamped !== 'string' || stamped === '' || stamped === 'sys_metadata';
+}
+
+/**
+ * [ADR-0150 D4] Is `action` the environment's stored row on the key of an
+ * action that disabled packages alone ship (same name, same object)? Such a row
+ * is a leftover the metadata reads decline, so while the package is disabled
+ * no object serves it: served, its button ran the disabled package's body.
+ */
+function isLeftoverOfDisabledPackage(collection: Map<string, any>, action: any, isPackageDisabled: (id: string) => boolean): boolean {
+  if (!namesNoPackage(action) || !isStoredActionRow(action)) return false;
+  let shipped = false;
+  for (const item of collection.values()) {
+    if (item?.name !== action.name || !isCodeArtifactBody(item) || standaloneActionOwnerKey(item) !== standaloneActionOwnerKey(action)) continue;
+    if (!isPackageDisabled(item._packageId)) return false;
+    shipped = true;
+  }
+  return shipped;
 }
 
 /** The bodies of the "Object registration (ownership model)" section of `SchemaRegistry`: a stateless facet, called by the class's stubs. */
@@ -1288,7 +1311,11 @@ export class ObjectRegistrationFacet {
    * One item per name where {@link getItem} would pick one: a bare-key entry
    * (an ADR-0005 overlay) shadows the composite entries of its name, so a
    * customised bound action is attached as customised — the declaration rung 2
-   * resolves — and never as the packaged default under it.
+   * resolves — and never as the packaged default under it. [ADR-0150 D4] A
+   * bare entry that names no package shadows them on its own object only: an
+   * action of another object, or of none, is another item, and the package's
+   * own button stays. A leftover row of a disabled package's action
+   * ({@link isLeftoverOfDisabledPackage}) is left out with that action.
    *
    * The registry holds no org-scoped row (the protocol's hydration declines
    * one), so nothing here crosses an organization. A disabled package's items
@@ -1299,7 +1326,7 @@ export class ObjectRegistrationFacet {
    * and {@link FIND_BOUND_ACTION_COLLISIONS} keep reading
    * {@link boundCodeActions}.
    */
-  static boundServedActions(this: Pick<ObjectRegistrationHost, 'isActionWithheldByDisabledPackage' | 'metadata' | 'rankedForPackage'>): any[] {
+  static boundServedActions(this: Pick<ObjectRegistrationHost, 'isActionWithheldByDisabledPackage' | 'isPackageDisabled' | 'metadata' | 'rankedForPackage'>): any[] {
     const collection = this.metadata.get('action');
     if (!collection) return [];
     // [#33127, ADR-0150 D4] A stored row in a package overlay slot shadows the
@@ -1323,11 +1350,15 @@ export class ObjectRegistrationFacet {
       const name: string = (action as any).name;
       // [ADR-0150 D4] A package-less action of another owner key than the
       // bare slot's is its own item, never shadowed by it.
-      if (key !== name && !isPackagelessActionSlotKey(key) && collection.has(name)) continue;
+      const bare = collection.get(name);
+      const shadowed = bare !== undefined
+        && !(namesNoPackage(bare) && standaloneActionOwnerKey(bare) !== standaloneActionOwnerKey(action));
+      if (key !== name && !isPackagelessActionSlotKey(key) && shadowed) continue;
       if (parseOverlaySlotKey(key) !== undefined ? !servedOverlays.has(key) : overlaysOf.has(key)) continue;
       if (isObjectLessActionKey(standaloneActionOwnerKey(action))) continue;
       // [#28877] …and so is an action that launches into a disabled package.
       if (this.isActionWithheldByDisabledPackage(action)) continue;
+      if (isLeftoverOfDisabledPackage(collection, action, (id) => this.isPackageDisabled(id))) continue;
       out.push(action);
     }
     return out;

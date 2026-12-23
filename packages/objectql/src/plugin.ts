@@ -61,9 +61,9 @@ import {
 import type { DanglingReferenceAuditOptions } from './integrity/dangling-reference-audit.js';
 import {
   GLOBAL_ACTION_OBJECT_KEY,
+  isObjectLessActionKey,
   runActionGovernanceInventory,
   standaloneActionOwnerKey,
-  standaloneActionOwnsRoute,
 } from './action-governance.js';
 // [ADR-0126 §8] The packaged-action activation ledger's durable store. The
 // engine holds the projection; this plugin is what attaches the store and
@@ -678,6 +678,14 @@ export class ObjectQLPlugin implements Plugin {
    * registers.
    */
   private boundActionTargetsSealed = false;
+
+  /**
+   * Set when an artifact registers after this plugin's `kernel:ready` pass:
+   * the authored actions were bound before its own were known. Read once, at
+   * `kernel:bootstrapped`, which binds them again. A later install announces
+   * `metadata:reloaded`, which binds them too.
+   */
+  private artifactArrivedAfterActionSync = false;
   /** Unsubscribe handles for metadata-event subscriptions (ADR-0008 PR-7). */
   private metadataUnsubscribes: Array<() => void> = [];
   /** ADR-0057 lifecycle enforcement (Reaper/Rotator/Archiver). */
@@ -1216,6 +1224,7 @@ export class ObjectQLPlugin implements Plugin {
         // has registered, for the pairs naming one of its packages on either
         // side. Reported, never refused — nothing above is undone.
         if (this.boundActionTargetsSealed) {
+          this.artifactArrivedAfterActionSync = true;
           const arrived = new Set(scope.packageIds);
           const residualOwner = residual?.ownerId ?? residualItems?.ownerId;
           if (residualOwner !== undefined) arrived.add(residualOwner);
@@ -1513,6 +1522,11 @@ export class ObjectQLPlugin implements Plugin {
         // hooks: there the doors never refuse.
         const registry = this.ql?.registry;
         if (registry) sealBareNameHoldersAtColdBoot(registry, BARE_NAME_COLD_BOOT_MODE, ctx.logger);
+        // The authored actions were bound at `kernel:ready`, before the
+        // install-local rehydrate brought its packages back: bind them again
+        // against every package of this boot, so a restart runs the action the
+        // install ran (ADR-0150 D4).
+        if (this.artifactArrivedAfterActionSync) await this.resyncAuthoredActions(ctx);
         // [#34096] The same moment, for roll-ups: every package of this boot
         // is registered and schema sync has run, so the roll-ups served now are
         // the ones the stored rows were computed for. From here on an install
@@ -4307,22 +4321,33 @@ export class ObjectQLPlugin implements Plugin {
    * {@link isArtifactShippedHook}.
    *
    * [#32990] Judged against every holder's artifact of the name
-   * ({@link artifactActionsNamed}), each by the object it owns
-   * ({@link standaloneActionOwnsRoute}: an object-less artifact owns every
-   * object), never by the bare name alone. Two packages may hold one action
+   * ({@link artifactActionsNamed}), each by its own owner key, never by the
+   * bare name alone. An object-less artifact owns the object-less key and no
+   * object's ({@link standaloneActionOwnerKey}). Two packages may hold one action
    * name on different objects (ADR-0150 D4 keys the action by
    * `(package, objectName, name)`), and the environment's own action on an
    * object none of them binds is its own item, whose declaration the route
    * serves (#32751): the bare-name test found a holder's artifact and left
    * it with no handler.
+   *
+   * For the environment's own stored row (`environmentRow`: one that names no
+   * package) a DISABLED package ships nothing: while it is disabled, a call
+   * that reaches the row must not run that package's body. Its enable and
+   * disable doors announce `metadata:reloaded`, which binds again. ⛔ Not for
+   * the package's own action, which the metadata service lists too: bound here,
+   * it would replace the package's handler and be torn down with this set.
    */
-  private isArtifactShippedAction(action: any): boolean {
+  private isArtifactShippedAction(action: any, environmentRow = false): boolean {
     const name = action?.name;
     if (typeof name !== 'string' || name.length === 0) return false;
     const registry: any = this.ql?.registry;
     if (!registry || typeof registry.getArtifactItem !== 'function') return false;
     const objectKey = standaloneActionOwnerKey(action);
-    if (this.artifactActionsNamed(name).some((artifact) => standaloneActionOwnsRoute(artifact, objectKey))) return true;
+    if (this.artifactActionsNamed(name).some((artifact) => {
+      if (environmentRow && registry.isPackageDisabled?.(artifact?._packageId) === true) return false;
+      const owner = standaloneActionOwnerKey(artifact);
+      return isObjectLessActionKey(owner) ? isObjectLessActionKey(objectKey) : owner === objectKey;
+    })) return true;
     if (objectKey !== GLOBAL_ACTION_OBJECT_KEY) {
       const artifactObject: any = registry.getArtifactItem('object', objectKey);
       if (Array.isArray(artifactObject?.actions)
@@ -4337,7 +4362,7 @@ export class ObjectQLPlugin implements Plugin {
    * [#32990] Every code package's artifact of action `name`: the registry's
    * first match by bare name (`getArtifactItem`, what one holder always
    * answered), and each holder's own (`packageScopedHoldersOf`, disabled
-   * packages included: a reversible disable never moves a binding), read
+   * packages included: a reversible disable never moves an override), read
    * prefer-local. Deduplicated; a holder whose own read answers another
    * package's artifact adds nothing that is not a genuine artifact.
    */
@@ -4889,8 +4914,9 @@ export class ObjectQLPlugin implements Plugin {
 
     // [#30065, ADR-0146 D9 `action`] …save a declared `.custom` override of
     // a shipped action, whose body is bound over the base's handler.
+    const stored = new Set(authoredActions ?? []);
     const bindable = Array.from(byKey.values()).filter(
-      (a) => !this.isArtifactShippedAction(a) || this.declaredActionOverrides.has(a),
+      (a) => !this.isArtifactShippedAction(a, stored.has(a) && packageOf(a) === undefined) || this.declaredActionOverrides.has(a),
     );
 
     // Full replace: tear down the package set, then re-register survivors —
