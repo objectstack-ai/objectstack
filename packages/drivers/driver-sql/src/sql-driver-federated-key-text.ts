@@ -29,7 +29,9 @@
  * with, else as 0. By `'1abc'` it answers row 1, and by `'abc'`, an empty text
  * or a space row 0, which an UPDATE or a DELETE then changes. SQLite matches no row by one, and PostgreSQL refuses it itself.
  *
- * A column whose type was not read refuses nothing, as before.
+ * A column whose type was not read refuses nothing, as before. A host with a
+ * catalog of its own ({@link KeyColumnHost.keyCatalog}) is stricter: there a
+ * read that fails is thrown.
  *
  * ## Where it is asked
  *
@@ -52,6 +54,10 @@
  * nothing, so the next statement asks again.
  *
  * SQL Server and Oracle are not read: neither was measured to round.
+ *
+ * [#43784] `driver-turso`'s remote face compiles its own SQL, so it asks these
+ * same functions through a host of its own: {@link KeyColumnHost.keyCatalog}
+ * and {@link KeyColumnHost.ownsTableOf} are what differs there.
  */
 
 import type { Knex } from 'knex';
@@ -149,9 +155,22 @@ interface Readings {
 
 const readingsByClient = new WeakMap<object, Readings>();
 
+/** Runs a catalog read where the knex client has no connection: rows, as knex answers them for the dialect. */
+export interface KeyCatalog {
+  raw(sql: string, bindings: readonly unknown[]): PromiseLike<unknown>;
+}
+
 /** What a catalog read needs from the driver. */
 export interface KeyColumnHost {
   getBuilder: SqlDriver['getBuilder'];
+  /**
+   * Reads the catalog in place of the knex client. A read that fails is thrown
+   * to the door, before its statement: this one may go over a network, where it
+   * can fail and the statement after it still run.
+   */
+  readonly keyCatalog?: KeyCatalog;
+  /** Whether this driver created the object's table, where the builder cannot tell. Such a table is never judged. */
+  ownsTableOf?(object: string): boolean;
 }
 
 type AddressedBuilder = Knex.QueryBuilder & { _single?: { table?: unknown; schema?: unknown } };
@@ -215,7 +234,7 @@ function sqliteKind(type: string): KeyColumn | undefined {
   return /^\s*(?:decimal|numeric)\s*\(\s*\d+\s*(?:,\s*0\s*)?\)\s*$/i.test(type) ? SQLITE_INTEGER : SQLITE_FRACTION;
 }
 
-/** The number columns of `object`, read once per table and knex client; `undefined` for a managed object, and when the catalog did not answer. */
+/** The number columns of `object`, read once per table and knex client; `undefined` for a managed object, and when no reading was made. */
 async function keyColumnsOf(host: KeyColumnHost, object: string, options?: DriverOptions): Promise<KeyColumns | undefined> {
   // No options: the root client is the cache's key, as the compile site reads it.
   const builder = host.getBuilder(object) as Knex.QueryBuilder;
@@ -225,13 +244,19 @@ async function keyColumnsOf(host: KeyColumnHost, object: string, options?: Drive
   // [#43599] `getBuilder` names the object on an external one's builder alone. No
   // other is judged, and a generated id may start like a number: `3e7bkOF7gXbUhJyA`.
   // On MySQL most filters carry a text that is no number.
-  const columns = objectOf(builder) === undefined ? undefined : await tableColumns(builder, readings.byTable, options);
+  const judged = objectOf(builder) !== undefined && !host.ownsTableOf?.(object);
+  const columns = judged ? await tableColumns(host, builder, readings.byTable, options) : undefined;
   if (columns === undefined) readings.byObject.delete(object);
   else readings.byObject.set(object, columns);
   return columns;
 }
 
-async function tableColumns(builder: Knex.QueryBuilder, byTable: Map<string, KeyColumns>, options?: DriverOptions): Promise<KeyColumns | undefined> {
+async function tableColumns(
+  host: KeyColumnHost,
+  builder: Knex.QueryBuilder,
+  byTable: Map<string, KeyColumns>,
+  options?: DriverOptions,
+): Promise<KeyColumns | undefined> {
   const { client } = builder;
   const { table, schema } = (builder as AddressedBuilder)._single ?? {};
   const dialect = String((client as { dialect?: unknown }).dialect);
@@ -245,7 +270,7 @@ async function tableColumns(builder: Knex.QueryBuilder, byTable: Map<string, Key
   try {
     // On the caller's own connection inside its transaction: a second one could
     // wait on a pool the transaction holds.
-    const rows = await read((options?.transaction ?? client) as Pick<Knex, 'raw'>, path);
+    const rows = await read((host.keyCatalog ?? options?.transaction ?? client) as Pick<Knex, 'raw'>, path);
     if (rows.length === 0) return undefined;
     const columns = new Map<string, KeyColumn>();
     for (const [name, kind] of rows) {
@@ -253,8 +278,12 @@ async function tableColumns(builder: Knex.QueryBuilder, byTable: Map<string, Key
     }
     byTable.set(key, columns);
     return columns;
-  } catch {
-    return undefined;
+  } catch (err) {
+    // A concurrent request may have read the table meanwhile. Its reading stands:
+    // answering none would take it from that request before its filter compiles.
+    const reading = byTable.get(key);
+    if (reading === undefined && host.keyCatalog !== undefined) throw err;
+    return reading;
   }
 }
 
@@ -359,8 +388,9 @@ export async function assertExactKeys(
   ids: readonly unknown[],
   options?: DriverOptions,
 ): Promise<void> {
-  // Filled by `registerExternalObject` alone, so a name in it is an external object.
-  if (host.physicalTableByObject[object] === undefined) return;
+  // Filled by `registerExternalObject` alone, so a name in it is an external object,
+  // but for a host that registers its own tables there too.
+  if (host.physicalTableByObject[object] === undefined || host.ownsTableOf?.(object)) return;
   const mysql = isMysql((host.getBuilder(object) as Knex.QueryBuilder).client);
   if (!ids.some((id) => isSuspect(id, mysql))) return;
   const kind = kindOf(await keyColumnsOf(host, object, options), host.remoteColumn(object, 'id', 'id'));

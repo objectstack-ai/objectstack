@@ -14,7 +14,9 @@
  *   (`readChecklistSettings`); for anyone else {@link useFirstRunChecklist}
  *   answers `null` and nothing further is asked;
  * - after the console's first paint (`whenBootPainted`), so the reads never go
- *   out beside the page's own first reads;
+ *   out beside the page's own first reads. Every one of them waits for it by
+ *   itself: with the settings kept, the others have no settings read to wait
+ *   behind;
  * - not at all for a session the server already answered "not shown" on this
  *   device, for this organization, user and capability set, within the last
  *   day (`wasAnsweredNotShown`, objectstack#37182): the list request that
@@ -26,6 +28,11 @@
  *   `sys_user` object, connected access, first record) go out until the
  *   administrator reopens it from the account menu's 「Initial setup」 item
  *   ({@link useFirstRunChecklistEntry});
+ * - not what this device already holds an answer to (`keptAnswers`,
+ *   objectstack#42699): an unfinished checklist is drawn from the answers of
+ *   an earlier load while they stand, and each question goes out again only
+ *   when the list is opened (`readNow`), after a write to its source, or once
+ *   its answer is ten minutes old;
  * - the invite row's two questions (members, invitations) only when the active
  *   member's role may list invitations (`canListInvitations`): the capability
  *   above is the platform's, held in every organization, while the server
@@ -51,7 +58,7 @@
  * @module
  */
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   buildExpressionUser,
   canListInvitations,
@@ -64,14 +71,23 @@ import {
 } from '@object-ui/app-shell';
 import { useAuth } from '@object-ui/auth';
 import { usePermissions } from '@object-ui/permissions';
+import { dataChangeMatches, subscribeDataChanges } from '@object-ui/react';
 import { getSettingsNamespace } from './api';
 import type { ResolvedSettingValue, SettingsManifest } from './types';
 import { whenBootPainted } from '../../loadLocales';
 import {
+  answersRecordKey,
+  ASSISTANT_SOURCE_OBJECTS,
+  CHECKLIST_SETTINGS_NAMESPACES,
   checklistCompletion,
+  COLLEAGUE_SOURCE_OBJECTS,
   deviceStorage,
   dismissRecordKey,
+  forgetAnswers,
+  forgetAnswersOfSource,
   hasInvitedColleagues,
+  keepAnswer,
+  keptAnswers,
   LOCALIZATION_NAMESPACE,
   clearStoodAside,
   markAnsweredNotShown,
@@ -88,6 +104,8 @@ import {
   wasDismissed,
   wasStoodAside,
   type BrowserAnswers,
+  type ChecklistAnswerPart,
+  type ChecklistAnswers,
   type ChecklistCompletion,
   type ChecklistSettingsState,
   type ColleagueAction,
@@ -201,7 +219,24 @@ export interface FirstRunChecklistEntry {
   standsAside: boolean;
   /** Read the checklist now, for the dialog that reopens it: a no-op once it is read. */
   reopen: () => void;
+  /**
+   * The list is being opened: ask every question this load answered from the
+   * device's kept answers. What this load has read itself is not asked again.
+   */
+  readNow: () => void;
+  /** A settings page saved `namespace`: the rows it decides are read again. */
+  settingsSaved: (namespace: string) => void;
 }
+
+/** Which questions this load has asked, or asked again, whatever the device holds. */
+type AskedParts = { [Part in ChecklistAnswerPart]?: number };
+
+/** The questions whose answer can turn back to "not done": every one but a created first record. */
+const UNDOABLE_PARTS: readonly ChecklistAnswerPart[] = ['settings', 'colleagues', 'assistant'];
+const ALL_PARTS: readonly ChecklistAnswerPart[] = [...UNDOABLE_PARTS, 'firstRecord'];
+
+const NOTHING_ASKED: AskedParts = {};
+const NOTHING_KEPT: Partial<ChecklistAnswers> = {};
 
 const FirstRunChecklistEntryContext = createContext<FirstRunChecklistEntry | null>(null);
 
@@ -217,6 +252,21 @@ export function useFirstRunChecklist(): FirstRunChecklistData | null {
 /** The way back to the checklist, or `null` with no provider mounted. */
 export function useFirstRunChecklistEntry(): FirstRunChecklistEntry | null {
   return useContext(FirstRunChecklistEntryContext);
+}
+
+/**
+ * Forgets a kept answer when its source is written, wherever in the console
+ * that happens. Mounted once by `App`, above every route: the provider below
+ * covers `/home` and the app routes only, while colleagues are invited and
+ * removed on `/organizations/:slug` and an assistant is authorized on
+ * `/oauth/consent`. The next load that mounts the provider then reads the row.
+ */
+export function FirstRunChecklistSourceWatch(): null {
+  useEffect(
+    () => subscribeDataChanges((change) => forgetAnswersOfSource(deviceStorage(), change.objectName)),
+    [],
+  );
+  return null;
 }
 
 /** Reads the checklist once and hands it to every place it is drawn. */
@@ -250,13 +300,58 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
   const identity = userId && orgId && heldKey !== null ? [orgId, userId, heldKey].join('\u0000') : null;
   const recordKey = userId && orgId ? dismissRecordKey(orgId, userId) : null;
   const asideKey = userId && orgId ? stoodAsideRecordKey(orgId, userId) : null;
+  const answersKey = userId && orgId ? answersRecordKey(orgId, userId) : null;
   // The identity the administrator reopened the checklist for: its reads go
   // out even though the device remembers it standing aside.
   const [reopenedFor, setReopenedFor] = useState<string | null>(null);
   const recordedAside = asideKey !== null && heldKey !== null && wasStoodAside(deviceStorage(), asideKey, heldKey);
   const quiet = recordedAside && (identity === null || reopenedFor !== identity);
 
-  const [loaded, setLoaded] = useState<{ identity: string; settings: ChecklistSettingsState } | null>(null);
+  // What an earlier load read for this identity and still stands: taken once,
+  // so an answer that ages while the page is open is not asked again by age.
+  const kept = useMemo(
+    () => (identity && answersKey && heldKey !== null ? keptAnswers(deviceStorage(), answersKey, heldKey) : NOTHING_KEPT),
+    // `identity` carries the key's two ids and the capability set.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [identity],
+  );
+  // A question is asked while nothing is kept for it, and again each time its
+  // count here moves.
+  const [askedFor, setAskedFor] = useState<{ identity: string; parts: AskedParts } | null>(null);
+  const asked = askedFor && askedFor.identity === identity ? askedFor.parts : NOTHING_ASKED;
+  const askAgain = (parts: readonly ChecklistAnswerPart[]) => {
+    if (!identity || parts.length === 0) return;
+    setAskedFor((prev) => {
+      const next: AskedParts = prev?.identity === identity ? { ...prev.parts } : {};
+      for (const part of parts) next[part] = (next[part] ?? 0) + 1;
+      return { identity, parts: next };
+    });
+  };
+  const keep = <Part extends ChecklistAnswerPart>(part: Part, answer: ChecklistAnswers[Part]) => {
+    if (answersKey && heldKey !== null) keepAnswer(deviceStorage(), answersKey, heldKey, part, answer);
+  };
+  const sourceWritten = (part: ChecklistAnswerPart) => {
+    if (answersKey) forgetAnswers(deviceStorage(), answersKey, [part]);
+    if (!quiet) askAgain([part]);
+  };
+
+  // Every read of this load waits for the first paint.
+  const [painted, setPainted] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void whenBootPainted().then(() => {
+      if (!cancelled) setPainted(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Moves with each save this checklist makes: a settings read that was out
+  // while it was made may carry the values from before it, and is dropped.
+  const saves = useRef(0);
+  // `settings: null`: read again on this load, and no longer this session's.
+  const [loaded, setLoaded] = useState<{ identity: string; settings: ChecklistSettingsState | null } | null>(null);
   // `read: null` is a read that failed: settled, and the row left out.
   const [invited, setInvited] = useState<{
     identity: string;
@@ -305,33 +400,40 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
     if (wasAnsweredNotShown(deviceStorage(), notShownKey, heldKey)) return;
     // It stood aside the last time it was read, and nobody has reopened it.
     if (quiet) return;
+    if (kept.settings && !asked.settings) return;
+    if (!painted) return;
 
     let cancelled = false;
-    whenBootPainted()
-      .then(() => (cancelled ? undefined : readChecklistSettings(held)))
+    const savesBefore = saves.current;
+    readChecklistSettings(held)
       .then((found) => {
-        if (cancelled || found === undefined) return;
+        if (cancelled || saves.current !== savesBefore) return;
         if (!found) {
           // An answer, not a failure (a failed read throws past this): keep it
           // so the next open does not ask again.
           markAnsweredNotShown(deviceStorage(), notShownKey, heldKey);
           if (asideKey) clearStoodAside(deviceStorage(), asideKey);
+          if (answersKey) forgetAnswers(deviceStorage(), answersKey, ALL_PARTS);
+          setLoaded({ identity, settings: null });
           return;
         }
+        if (!found.partial) keep('settings', found);
         setLoaded({ identity, settings: found });
       })
       .catch(() => {
-        // A settings service that is absent or failing shows no checklist.
+        // A settings service that is absent or failing shows no checklist, or
+        // leaves the kept one as it is.
       });
     return () => {
       cancelled = true;
     };
     // The reads re-run on who is signed in, where, and what they may do, all
-    // of which `identity` carries, and once a quiet checklist is reopened.
+    // of which `identity` carries, once the page is painted or a quiet
+    // checklist is reopened, and when the question is asked again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [identity, quiet]);
+  }, [identity, quiet, painted, asked.settings]);
 
-  const settings = loaded && loaded.identity === identity ? loaded.settings : null;
+  const settings = loaded && loaded.identity === identity ? loaded.settings : quiet ? null : kept.settings ?? null;
 
   // Whether the active member's role may list invitations; `null` while the
   // role is being read. A row of another organization is the one a switch is
@@ -348,14 +450,21 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
   const askColleagues = settings !== null && mayListInvitations === true;
   useEffect(() => {
     if (!askColleagues || !identity || !orgId || !dataSource) return;
+    if (kept.colleagues && !asked.colleagues) return;
+    if (!painted) return;
     let cancelled = false;
     Promise.all([readColleagueActions(dataSource), getMembers(orgId), listInvitations(orgId)])
       .then(([actions, members, invitations]) => {
-        if (!cancelled) setInvited({ identity, read: { invited: hasInvitedColleagues(members, invitations), actions } });
+        if (cancelled) return;
+        const read = { invited: hasInvitedColleagues(members, invitations), actions };
+        keep('colleagues', read);
+        setInvited({ identity, read });
       })
       .catch(() => {
-        // Any of the three unreadable: the invite row is left out.
-        if (!cancelled) setInvited({ identity, read: null });
+        // Any of the three unreadable: the invite row is left out, or stays as
+        // an earlier read answered it.
+        if (cancelled) return;
+        setInvited((prev) => (prev?.identity === identity ? prev : { identity, read: kept.colleagues ?? null }));
       });
     return () => {
       cancelled = true;
@@ -364,8 +473,13 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
     // `identity` carries the organization. The console mounts this provider
     // below its adapter gate (`ConsoleShell`), so `dataSource` is there.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [askColleagues, identity]);
-  const colleaguesRead = invited && invited.identity === identity ? invited : null;
+  }, [askColleagues, identity, painted, asked.colleagues]);
+  const colleaguesRead =
+    invited && invited.identity === identity
+      ? invited
+      : askColleagues && kept.colleagues
+        ? { identity, read: kept.colleagues }
+        : null;
   // Which of the served actions the Users page draws for this administrator, by
   // the actions' own rules, against the subject every console predicate reads.
   const colleagueAction = colleaguesRead?.read
@@ -380,7 +494,21 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
   // Connect an AI Assistant: whether this administrator has connected one is
   // read only once the checklist is going to be drawn somewhere.
   const assistantPath = connectAssistantPath(apps);
-  const assistant = useConnectedAccess({ enabled: Boolean(settings && assistantPath) });
+  const readAssistant = Boolean(settings && assistantPath && (!kept.assistant || asked.assistant));
+  const connectedAccess = useConnectedAccess({ enabled: readAssistant && painted });
+  // Not enabled answers `unknown`; waiting for the paint is not an answer.
+  const assistantRead = readAssistant && !painted ? { state: 'loading' as const } : connectedAccess;
+  // The kept answer stands in while nothing is asked, and until a read is in.
+  const assistant =
+    kept.assistant && (!readAssistant || assistantRead.state === 'loading')
+      ? { state: 'ready' as const, connected: kept.assistant.connected }
+      : assistantRead;
+  const connectedRead = readAssistant && assistantRead.state === 'ready' ? assistantRead.connected : null;
+  useEffect(() => {
+    if (connectedRead !== null) keep('assistant', { connected: connectedRead });
+    // `keep` writes for `identity`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identity, connectedRead]);
 
   // Add your first record: read once the profile adds the row and the launcher
   // has answered, for the objects the environment's own apps list. Keyed on
@@ -391,25 +519,59 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
     settings && identity && profile?.addedRows.includes('first_record') && !launcher.pending && dataSource
       ? [identity, recordObjects.join(',')].join('\u0001')
       : null;
+  const objectsKey = recordObjects.join(',');
+  const keptRecord = kept.firstRecord && kept.firstRecord.objects === objectsKey ? kept.firstRecord : null;
   useEffect(() => {
     if (!firstRecordKey || !dataSource) return;
+    if (keptRecord && !asked.firstRecord) return;
+    if (!painted) return;
     let cancelled = false;
     readFirstRecordCreated(dataSource as unknown as FirstRecordSource, recordObjects)
       .then((created) => {
-        if (!cancelled) setFirstRecord({ key: firstRecordKey, created });
+        if (cancelled) return;
+        keep('firstRecord', { objects: objectsKey, created });
+        setFirstRecord({ key: firstRecordKey, created });
       })
       .catch(() => {
-        // Unreadable (no activity feed, or a refused read): the row is left out.
-        if (!cancelled) setFirstRecord({ key: firstRecordKey, created: null });
+        // Unreadable (no activity feed, or a refused read): the row is left
+        // out, or stays as an earlier read answered it.
+        if (cancelled) return;
+        setFirstRecord((prev) =>
+          prev?.key === firstRecordKey ? prev : { key: firstRecordKey, created: keptRecord?.created ?? null },
+        );
       });
     return () => {
       cancelled = true;
     };
     // `recordObjects` and `dataSource` are carried by the key's content.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [firstRecordKey]);
-  const firstRecordRead = firstRecord && firstRecord.key === firstRecordKey ? firstRecord : null;
+  }, [firstRecordKey, painted, asked.firstRecord]);
+  const firstRecordRead =
+    firstRecord && firstRecord.key === firstRecordKey ? firstRecord : firstRecordKey && keptRecord ? keptRecord : null;
   const recordCreated = firstRecordRead?.created ?? undefined;
+
+  // A write made in this browser to what decides a row: its kept answer is
+  // forgotten and the row read again. The assistant row's own reads follow
+  // these changes by themselves once they are out; a first record that was
+  // created stays created. A change that names no object (a flow run, a page
+  // action) only has the next load read: asking every question after each of
+  // those would cost more than it answers.
+  const watchedRecords = recordCreated === false ? objectsKey : '';
+  useEffect(() => {
+    if (!identity || quiet) return;
+    return subscribeDataChanges((change) => {
+      if (change.objectName === '*') {
+        if (answersKey) forgetAnswers(deviceStorage(), answersKey, watchedRecords ? ALL_PARTS : UNDOABLE_PARTS);
+        return;
+      }
+      const touches = (objects: readonly string[]) => objects.some((name) => dataChangeMatches(change, name));
+      if (touches(COLLEAGUE_SOURCE_OBJECTS)) sourceWritten('colleagues');
+      if (touches(ASSISTANT_SOURCE_OBJECTS)) sourceWritten('assistant');
+      if (watchedRecords && touches(watchedRecords.split(','))) sourceWritten('firstRecord');
+    });
+    // `sourceWritten` acts for `identity` while the checklist is not quiet.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identity, quiet, watchedRecords]);
 
   // objectstack#40303 — one count, wherever it is drawn. A row is drawn only
   // once its reading has answered (`checklistRows`), so handing the checklist
@@ -451,7 +613,11 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
     };
     const rows = checklistRows(readings);
     const setLocalization = (localization: ChecklistSettingsState['localization']) =>
-      setLoaded((prev) => (prev ? { identity: prev.identity, settings: { ...prev.settings, localization } } : prev));
+      setLoaded((prev) =>
+        prev && prev.identity !== identity
+          ? prev
+          : { identity: identity ?? '', settings: { ...(prev?.settings ?? settings), localization } },
+      );
     return {
       orgId,
       organizationName,
@@ -468,6 +634,9 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
         setHiddenKey(recordKey);
       },
       localizationSaved: (written) => {
+        // Drawn from the write's own answer below; the next load reads it.
+        saves.current += 1;
+        if (answersKey) forgetAnswers(deviceStorage(), answersKey, ['settings']);
         setLocalization({ ...settings.localization, values: { ...settings.localization.values, ...written } });
         getSettingsNamespace(LOCALIZATION_NAMESPACE)
           .then((fresh) => setLocalization({ manifest: fresh.manifest, values: fresh.values }))
@@ -484,9 +653,17 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
   const readAside = data ? data.dismissed || data.completion.allDone : null;
   useEffect(() => {
     if (readAside === null || !asideKey || heldKey === null) return;
-    if (readAside) markStoodAside(deviceStorage(), asideKey, heldKey);
-    else clearStoodAside(deviceStorage(), asideKey);
-  }, [readAside, asideKey, heldKey]);
+    if (readAside) {
+      markStoodAside(deviceStorage(), asideKey, heldKey);
+      // Nothing is drawn from them now, and reopening it reads every row.
+      if (answersKey) forgetAnswers(deviceStorage(), answersKey, UNDOABLE_PARTS);
+    } else clearStoodAside(deviceStorage(), asideKey);
+  }, [readAside, asideKey, answersKey, heldKey]);
+
+  // The questions this load answered from the device, a created first record
+  // aside: that one is never asked again.
+  const keptParts = UNDOABLE_PARTS.filter((part) => kept[part]);
+  if (keptRecord && !keptRecord.created) keptParts.push('firstRecord');
 
   const notShown =
     orgId && userId && heldKey !== null ? wasAnsweredNotShown(deviceStorage(), notShownRecordKey(orgId, userId), heldKey) : false;
@@ -494,7 +671,13 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
     standsAside: readAside ?? (recordedAside && !notShown),
     // Already read on this load: the dialog draws that reading.
     reopen: () => {
-      if (!data && identity && reopenedFor !== identity) setReopenedFor(identity);
+      if (data || !identity || reopenedFor === identity) return;
+      setReopenedFor(identity);
+      askAgain(keptParts);
+    },
+    readNow: () => askAgain(keptParts.filter((part) => !asked[part])),
+    settingsSaved: (namespace) => {
+      if (CHECKLIST_SETTINGS_NAMESPACES.has(namespace)) sourceWritten('settings');
     },
   };
 

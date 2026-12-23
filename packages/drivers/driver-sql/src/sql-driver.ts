@@ -9853,6 +9853,10 @@ export class SqlDriver implements IDataDriver {
       get numericValueFields() { return driver.numericValueFields; },
       get organizationObjectRegistered() { return driver.organizationObjectRegistered; },
       set organizationObjectRegistered(v) { driver.organizationObjectRegistered = v; },
+      get columnFieldByObject() { return driver.columnFieldByObject; }, get fieldColumnByObject() { return driver.fieldColumnByObject; }, // [#43780]
+      get mssqlGuidColumnsByObject() { return driver.mssqlGuidColumnsByObject; }, get mssqlPagingKeyByObject() { return driver.mssqlPagingKeyByObject; },
+      get objectByPhysicalTable() { return driver.objectByPhysicalTable; }, get oracleRawUuidFieldsByObject() { return driver.oracleRawUuidFieldsByObject; },
+      get physicalSchemaByObject() { return driver.physicalSchemaByObject; }, get physicalTableByObject() { return driver.physicalTableByObject; },
       get physicalKeyIndexes() { return driver.physicalKeyIndexes; },
       reconcileAndWarnDrift: (...a) => driver.reconcileAndWarnDrift(...a),
       registerManagedObjectMetadata: (...a) => driver.registerManagedObjectMetadata(...a),

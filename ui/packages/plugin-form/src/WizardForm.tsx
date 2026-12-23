@@ -1412,13 +1412,13 @@ export const WizardForm: React.FC<WizardFormProps> = ({
                   key={index}
                   className={cn(
                     'relative flex-1',
-                    index !== totalSteps - 1 && 'pr-8 sm:pr-12'
+                    index !== totalSteps - 1 && 'pe-8 sm:pe-12'
                   )}
                 >
                   {/* Connector line */}
                   {index !== totalSteps - 1 && (
                     <div
-                      className="absolute top-3 sm:top-4 left-6 -right-4 sm:left-10 sm:-right-2 h-0.5"
+                      className="absolute top-3 sm:top-4 start-6 -end-4 sm:start-10 sm:-end-2 h-0.5"
                       aria-hidden="true"
                     >
                       <div
@@ -1463,7 +1463,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
                     </span>
 
                     {/* Step label */}
-                    <span className="ml-2 sm:ml-3 text-xs sm:text-sm font-medium hidden sm:block">
+                    <span className="ms-2 sm:ms-3 text-xs sm:text-sm font-medium hidden sm:block">
                       <span
                         className={cn(
                           hasError
@@ -1548,7 +1548,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
         
         <div className="flex items-center gap-2 max-sm:contents">
           {/* Step counter */}
-          <span className="text-sm text-muted-foreground mr-2 max-sm:order-first max-sm:mr-0 max-sm:basis-full">
+          <span className="text-sm text-muted-foreground me-2 max-sm:order-first max-sm:me-0 max-sm:basis-full">
             {t('form.stepOf', { current: currentStep + 1, total: totalSteps })}
           </span>
           
@@ -1559,7 +1559,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
                 onClick={handlePrev}
                 className="min-h-[44px] sm:min-h-0 max-sm:h-auto max-sm:whitespace-normal"
               >
-                <ChevronLeft className="h-4 w-4 mr-1" />
+                <ChevronLeft className="h-4 w-4 me-1 rtl:rotate-180" />
                 {schema.prevText || t('wizard.back')}
               </Button>
             )}
@@ -1571,7 +1571,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
                 disabled={submitting || schema.mode === 'view' || uploadGate.uploading || !!closedAffordance}
                 className="min-h-[44px] sm:min-h-0 max-sm:h-auto max-sm:whitespace-normal"
               >
-                {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
+                {submitting && <Loader2 className="me-2 h-4 w-4 animate-spin" aria-hidden />}
                 {uploadGate.uploading
                   ? uploadGate.busyLabel
                   : submitting
@@ -1586,7 +1586,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
                 className="min-h-[44px] sm:min-h-0 max-sm:h-auto max-sm:whitespace-normal"
               >
                 {schema.nextText || t('common.next')}
-                <ChevronRight className="h-4 w-4 ml-1" />
+                <ChevronRight className="h-4 w-4 ms-1 rtl:rotate-180" />
               </Button>
             )}
           </div>

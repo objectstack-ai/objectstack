@@ -141,6 +141,11 @@
  * narrow the entry to what a wrong answer writes (`fuzzy:`, not `fuzzy`), or drop
  * it. Plain substring, case-sensitive: that is how the assertion is graded.
  *
+ * `must_not_contain_in_code`, the runner's code-scoped twin (refused only inside
+ * an answer's fenced code), gets the same SHAPE check and is never scored
+ * against the guides either. It is left out of the `forbids-own-answer` refusal:
+ * naming the string in prose is what that form allows.
+ *
  * ⭐ This one refusal is taken over the WHOLE published catalog, every
  * `skills/BUNDLE/evals/*.json`, and not only over the bundle this gate scores.
  * It reads a case against itself and no guide, so it holds for any bundle; the
@@ -482,6 +487,7 @@ export function analyze({ root, baseline = KNOWN_UNTAUGHT_EVAL_TOKENS }) {
         const assertions = item.assertions ?? {};
         const mustContain = assertions.must_contain ?? [];
         const mustNotContain = assertions.must_not_contain ?? [];
+        const mustNotContainInCode = assertions.must_not_contain_in_code ?? [];
         const anyOf = anyOfShape(assertions.must_contain_any ?? []);
         record.anyOfGroups += anyOf.groups.length;
 
@@ -493,6 +499,7 @@ export function analyze({ root, baseline = KNOWN_UNTAUGHT_EVAL_TOKENS }) {
         for (const [field, list] of [
           ['must_contain', mustContain],
           ['must_not_contain', mustNotContain],
+          ['must_not_contain_in_code', mustNotContainInCode],
         ]) {
           if (!Array.isArray(list)) {
             shapeFindings.push({
@@ -517,8 +524,8 @@ export function analyze({ root, baseline = KNOWN_UNTAUGHT_EVAL_TOKENS }) {
         // answer: refused, so the entry is narrowed or dropped (header).
         for (const token of ownAnswerHits(item)) shapeFindings.push(ownAnswerFinding(evalPath, item.id, token));
 
-        // ⛔ `must_not_contain` stops at the checks above and is NEVER scored
-        // against the guides. The header states why; the self-test pins that an
+        // ⛔ `must_not_contain` and `must_not_contain_in_code` stop at the checks
+        // above and are NEVER scored against the guides. The header states why; the self-test pins that an
         // entry absent from every guide does not red.
         const score = (token, group) => ({
           key: rowKey(evalPath, item.id, token, group),
@@ -634,9 +641,9 @@ function report(result) {
   );
   console.log(
     `Oracle: ${ORACLE} — a token, and every member of a must_contain_any group, must occur as a WHOLE ` +
-      "token (case-sensitive) somewhere in its own bundle's markdown. `must_not_contain` is shape-checked, " +
-      "refused when its own case's expected_output " +
-      'contains it, and never scored against the guides.',
+      "token (case-sensitive) somewhere in its own bundle's markdown. `must_not_contain` and its in-code twin are shape-checked and never " +
+      "scored against the guides; the first is also refused when its own case's expected_output " +
+      'contains it.',
   );
   console.log(
     `Read for forbids-own-answer alone: ${result.catalog.length} more bundle(s) of the published catalog, ` +
@@ -829,6 +836,23 @@ export function selfTest() {
     t('an empty-string token is a SHAPE failure, not a silent always-red', badShape.shapeFindings.some((f) => f.reason === 'bad-token'));
     t('a non-array assertion list is a SHAPE failure', badShape.shapeFindings.some((f) => f.reason === 'not-an-array'));
     t('the shape failures do not become token reds', badShape.red.length === 0, JSON.stringify(badShape.red.map((x) => x.key)));
+
+    // ── must_not_contain_in_code: shape only, like must_not_contain ─────────
+    const inCode = (value) =>
+      analyze({
+        root: tree({
+          'skills/fixture/guides/alpha.md': 'taught\n',
+          // The reference answer (`e`) names the token in prose, which the form allows.
+          'skills/fixture/evals/alpha.json': evalDoc({ must_contain: ['taught'], must_not_contain_in_code: value }),
+        }),
+        baseline: new Set(),
+      });
+    t('must_not_contain_in_code that is not a list is a SHAPE failure', inCode('e').shapeFindings.map((f) => f.reason).join() === 'not-an-array');
+    t('an empty must_not_contain_in_code token is a SHAPE failure', inCode(['e', '']).shapeFindings.map((f) => f.reason).join() === 'bad-token');
+    t(
+      'a well-formed must_not_contain_in_code token no guide says is no finding and no red row, even when expected_output names it',
+      inCode(['e', 'noGuideSaysThis']).shapeFindings.length === 0 && inCode(['e', 'noGuideSaysThis']).red.length === 0,
+    );
 
     // ── a forbidden entry its own reference answer writes ───────────────────
     const ownAnswer = (must_not_contain) =>

@@ -36,12 +36,20 @@
 
 import * as React from 'react';
 import { describe, it, expect, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
 import { ComponentRegistry } from '@object-ui/core';
+import { SchemaRenderer } from '@object-ui/react';
+import { PageSchema } from '@objectstack/spec/ui';
 // Side-effect import: registers `record:chatter` and `record:discussion`. The
 // app-shell test setup does not pull plugin-detail in, and relying on another
 // file having imported it first would make this suite order-dependent.
 import '@object-ui/plugin-detail';
+// Registers the page renderer and the placeholder blocks, for the same reason.
+import '@object-ui/components';
+// The canvas's inspector loads these on demand; paid here, not inside a case.
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import {
   BLOCK_TYPE_META,
   BLOCK_CATEGORY_TONE,
@@ -267,5 +275,63 @@ describe('PageBlockCanvas — the chrome reaches the DOM (#5837)', () => {
     expect(iconClass(advertised)).not.toBe('');
     expect(iconClass(unadvertised)).toBe(iconClass(advertised));
     expect(iconClass('element:text_input')).not.toBe(iconClass(advertised));
+  });
+});
+
+describe('a block with only the placeholder behind it: out of the palette, marked in the designer, absent from the app (objectstack#43737)', () => {
+  const NOT_READY = ['nav:breadcrumb', 'ai:suggestion'];
+  const KEPT = { type: 'element:text', properties: { content: 'Still here' } };
+  const stored = {
+    name: 'home',
+    label: 'Home',
+    type: 'home',
+    template: 'default',
+    regions: [{ name: 'main', components: [...NOT_READY.map((type) => ({ type })), KEPT] }],
+  };
+
+  it('the add-block picker does not list them', () => {
+    render(
+      <PageBlockCanvas
+        draft={{ ...stored, regions: [{ name: 'main', components: [] }] }}
+        onPatch={() => {}}
+        locale="en-US"
+      />,
+    );
+    const trigger = screen.getAllByRole('button').find((b) => b.getAttribute('aria-haspopup') === 'dialog');
+    fireEvent.click(trigger!);
+    const picker = within(screen.getByRole('dialog'));
+    // Control: the open picker lists blocks, a navigation one among them.
+    expect(picker.getByText('nav:menu')).toBeTruthy();
+    for (const type of NOT_READY) expect(picker.queryByText(type), type).toBeNull();
+  });
+
+  it('a stored page that holds them stays valid', () => {
+    expect(PageSchema.safeParse(stored).success).toBe(true);
+  });
+
+  it('the designer still marks and names each one, and can select it', () => {
+    const picked: unknown[] = [];
+    render(
+      <PageBlockCanvas
+        draft={stored}
+        onPatch={() => {}}
+        onSelectionChange={(next) => picked.push(next)}
+        locale="en-US"
+      />,
+    );
+    expect(screen.getAllByText('Component Placeholder')).toHaveLength(NOT_READY.length);
+    NOT_READY.forEach((type, i) => {
+      // The marker names the type, and so does the card's own badge.
+      expect(screen.getAllByText(type).length, type).toBeGreaterThan(1);
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(type) }));
+      expect(picked.at(-1)).toEqual({ kind: 'block', id: `regions[0].components[${i}]`, label: type });
+    });
+  });
+
+  it('the app draws the rest of the page and nothing for them', () => {
+    const { container } = render(<SchemaRenderer schema={stored as never} />);
+    expect(container.textContent).toContain('Still here');
+    expect(container.textContent).not.toContain('Component Placeholder');
+    for (const type of NOT_READY) expect(container.textContent).not.toContain(type);
   });
 });
