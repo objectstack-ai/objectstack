@@ -141,6 +141,13 @@ const SCREEN_NODE_TYPE = 'screen';
  */
 export const ASSIGNMENT_ENTRY_NAME_KEYS = ['variable', 'name', 'key'] as const;
 
+/** One variable an `assignment` node binds, and where under the node's `config` its name is written. */
+export interface AssignmentTarget {
+  readonly name: string;
+  /** `['assignments', 'total']`, `['assignments', 0, 'variable']` or `['total']`. */
+  readonly path: readonly (string | number)[];
+}
+
 /**
  * Variable names an `assignment` node binds — **three shapes**, mirroring the
  * executor's own dispatch in `logic-nodes.ts` branch for branch.
@@ -153,27 +160,27 @@ export const ASSIGNMENT_ENTRY_NAME_KEYS = ['variable', 'name', 'key'] as const;
  * here that is a MISSED warning, and under any stricter rule it would have been
  * a false rejection.
  */
-function assignmentTargets(config: AnyRec): string[] {
+export function assignmentTargets(config: AnyRec): AssignmentTarget[] {
   const raw = config.assignments;
-  const out: string[] = [];
+  const out: AssignmentTarget[] = [];
   if (Array.isArray(raw)) {
     // Shape 2: [{ variable | name | key, value }, …]
-    for (const item of raw) {
-      if (!item || typeof item !== 'object') continue;
+    raw.forEach((item: unknown, index) => {
+      if (!item || typeof item !== 'object') return;
       const entry = item as AnyRec;
       for (const nameKey of ASSIGNMENT_ENTRY_NAME_KEYS) {
         const name = entry[nameKey];
-        if (typeof name === 'string' && name) { out.push(name); break; }
+        if (typeof name === 'string' && name) { out.push({ name, path: ['assignments', index, nameKey] }); break; }
       }
-    }
+    });
     return out;
   }
   if (raw && typeof raw === 'object') {
     // Shape 1: { <var>: <value>, … } — the canonical Studio shape.
-    return Object.keys(raw as AnyRec);
+    return Object.keys(raw as AnyRec).map((name) => ({ name, path: ['assignments', name] }));
   }
   // Shape 3: no wrapper — the config's own keys are the variable names.
-  return Object.keys(config);
+  return Object.keys(config).map((name) => ({ name, path: [name] }));
 }
 
 /**
@@ -243,7 +250,7 @@ export function collectFlowVariableNames(
       }
       // Row 7 — assignment targets.
       if (flowNode.type === ASSIGNMENT_NODE_TYPE) {
-        for (const target of assignmentTargets(config)) if (target) names.add(target);
+        for (const { name } of assignmentTargets(config)) if (name) names.add(name);
       }
     }
   }
