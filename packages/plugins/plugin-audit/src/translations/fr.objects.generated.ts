@@ -50,7 +50,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           restore: "Restauration",
           identity_linked: "Identité associée",
           identity_unlinked: "Identité dissociée",
-          purge: "Suppression définitive"
+          purge: "Suppression définitive de la corbeille"
         }
       },
       user_id: {

@@ -21,6 +21,7 @@
  */
 
 import React from 'react';
+import { toDisplayDay } from '@object-ui/core';
 import {
   cn,
   Calendar,
@@ -33,6 +34,7 @@ import {
 import { InCellOptionList, type InCellOption } from './InCellOptionList.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
 import { PHONE_TOUCH_HEIGHT } from './touchTarget.js';
+import { useHeldWallClock } from './useHeldWallClock.js';
 
 // The two day helpers are spelled here rather than imported from
 // `./date-picker/`: that directory is its own lazy chunk, and the line-item
@@ -366,6 +368,11 @@ export interface GridDateCellProps extends Omit<React.ComponentProps<typeof Inpu
  */
 export function GridDateCell({ kind, nativeValue, onNativeChange, notice, className, ...inputProps }: GridDateCellProps) {
   const { t } = useFieldTranslation();
+  const { hold } = useHeldWallClock(kind === 'datetime' ? nativeValue : '', onNativeChange);
+  const enter = (next: string) => {
+    if (kind === 'datetime') hold(next);
+    onNativeChange(next);
+  };
   const [open, setOpen] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const panelRef = React.useRef<HTMLDivElement>(null);
@@ -379,7 +386,7 @@ export function GridDateCell({ kind, nativeValue, onNativeChange, notice, classN
   const selected = day ? fromLocalDay(day) : undefined;
 
   const finish = (next: string) => {
-    onNativeChange(next);
+    enter(next);
     refocus.current = true;
     setOpen(false);
   };
@@ -389,8 +396,7 @@ export function GridDateCell({ kind, nativeValue, onNativeChange, notice, classN
     finish(kind === 'datetime' ? `${nextDay}T${nativeValue.slice(11, 16) || '00:00'}` : nextDay);
   };
   const shortcut = (offsetDays: number) => {
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
+    const d = toDisplayDay();
     d.setDate(d.getDate() + offsetDays);
     pickDay(d);
   };
@@ -403,7 +409,7 @@ export function GridDateCell({ kind, nativeValue, onNativeChange, notice, classN
           ref={inputRef}
           type={kind === 'date' ? 'date' : 'datetime-local'}
           value={nativeValue}
-          onChange={(e) => onNativeChange(e.target.value)}
+          onChange={(e) => enter(e.target.value)}
           className={cn(
             // The browser's own calendar button gives way to the panel.
             '[&::-webkit-calendar-picker-indicator]:hidden',
@@ -453,6 +459,7 @@ export function GridDateCell({ kind, nativeValue, onNativeChange, notice, classN
           mode="single"
           defaultMonth={selected}
           selected={selected}
+          today={toDisplayDay()}
           onSelect={pickDay}
           className="mx-auto bg-transparent [--cell-size:2.75rem] sm:[--cell-size:2rem]"
         />

@@ -13,7 +13,7 @@ import { describe, it, expect } from 'vitest';
 import { ActionParamSchema } from './action.zod';
 import { FieldSchema } from '../data/field.zod';
 
-const REFUSED_TARGET = [{ field: 'id', operator: 'ne', value: { $record: 'viewer.reassign_refused_user_id' } }];
+const REFUSED_TARGET = [{ field: 'id', operator: 'notIn', value: { $record: 'viewer.reassign_refused_user_ids' } }];
 
 describe('ActionParamSchema.lookupFilters — a param narrows its own picker', () => {
   it('accepts the key on a field-backed param and keeps every entry', () => {
@@ -56,6 +56,8 @@ describe('ActionParamSchema.lookupFilters — a param narrows its own picker', (
     const entries: unknown[] = [
       { field: 'id', operator: 'ne', value: { $record: 'id' } },
       { field: 'id', operator: 'ne', value: { $record: 'viewer.reassign_refused_user_id' } },
+      { field: 'id', operator: 'notIn', value: { $record: 'viewer.reassign_refused_user_ids' } },
+      { field: 'id', operator: 'in', value: { $record: 'viewer.reassign_refused_user_ids' } },
       { field: 'id', operator: 'in', value: [{ $record: 'id' }] },
       { field: 'id', operator: 'contains', value: { $record: 'id' } },
       { field: 'id', operator: 'ne', value: { $record: 'a.b.c' } },

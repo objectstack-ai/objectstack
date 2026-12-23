@@ -14,12 +14,16 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup, screen, within, fireEvent } from '@testing-library/react';
+import { act, render, cleanup, screen, within, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { formatDateTime, setDisplayTimeZone } from '@object-ui/core';
 // Dynamic imports the page's anchors and editors reach, paid at collection
 // rather than inside a case's clocked window.
 import '@object-ui/plugin-detail';
 import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 const ITEMS: Record<string, unknown>[] = [
   { name: 'shipped', label: 'Shipped', _packageId: 'crm' },
@@ -67,6 +71,7 @@ registerBuiltinAnchors();
 
 afterEach(() => {
   cleanup();
+  setDisplayTimeZone(undefined);
   ledger.entries = [];
 });
 
@@ -91,10 +96,17 @@ describe('the 「修改时间」 column (objectstack#36898)', () => {
     await screen.findByRole('table');
     expect(await screen.findByRole('columnheader', { name: 'Modified' })).toBeInTheDocument();
     const time = await within(rowOf('by_ai')).findByText(
-      new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(Date.parse(CHANGED_AT.by_ai)),
+      formatDateTime(CHANGED_AT.by_ai, { style: 'compact', locale: 'en-US' }).replace(/\s+/g, ' '),
     );
     expect(time.closest('time')).toHaveAttribute('dateTime', CHANGED_AT.by_ai);
     expect(cellOf('shipped').querySelector('time')).toBeNull();
+  });
+
+  it('objectstack#42972 — a list already on screen moves to the workspace zone when it arrives', async () => {
+    mount();
+    await within(await findRowOf('by_ai')).findByText('Nov 24, 2026 10:15 am');
+    act(() => setDisplayTimeZone('Asia/Shanghai'));
+    expect(within(rowOf('by_ai')).getByText('Nov 24, 2026 6:15 pm')).toBeInTheDocument();
   });
 
   it('`?sort=-changed` draws newest first, the code-shipped item last', async () => {

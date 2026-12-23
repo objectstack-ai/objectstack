@@ -19,8 +19,8 @@
  * method's docblock on the engine is its contract. A private member's docblock
  * moved here with its body. The module reads what it does not own through a
  * getter thunk or a forwarding arrow the engine hands its constructor, read at
- * call time: its flow map and the slot readers (`resolveFlowKey`,
- * `flowCallerPackage`, `flowSlotPackage`, `flowKeyNow`); its enablement
+ * call time: its flow map and the slot readers (`resolveFlowCallOfRun`,
+ * `flowSlotPackage`, `flowKeyNow`); its enablement
  * gate and the disabled flow's message; the body checksum and the node input
  * check of a flow; the evaluation module's run context, variables and
  * terminal messages (#38905 item 6); the engine's condition evaluation; the suspension module's run
@@ -72,6 +72,7 @@ import { cancelRun, creditChildRun } from './run-resume.js';
 import { nextRunId } from './dispatch-claims.js';
 import { isSlotKeySpelling, stampFlowRunSlot } from './flow-slots.js';
 import { stampRootRun } from './root-run.js';
+import { recordChangeChainRefusal, stampRecordChangeChain } from './record-change-chain.js';
 import {
     DEFAULT_MAX_EXECUTION_LOG_SIZE,
     MAX_PERSISTED_HISTORY_STEPS,
@@ -155,8 +156,7 @@ export class RunModule {
         private readonly readConsumedSuspensions: () => ConsumedSuspensionModule['consumedSuspensions'],
         private readonly engineCancelRun: AutomationEngine['cancelRun'],
         private readonly engineListRunsPage: AutomationEngine['listRunsPage'],
-        private readonly resolveFlowKey: FlowSlotsModule['resolveFlowKey'],
-        private readonly flowCallerPackage: FlowSlotsModule['flowCallerPackage'],
+        private readonly resolveFlowCallOfRun: FlowSlotsModule['resolveFlowCallOfRun'],
         private readonly flowSlotPackage: FlowSlotsModule['flowSlotPackage'],
         private readonly flowKeyNow: FlowSlotsModule['flowKeyNow'],
         private readonly isFlowEnabled: EnablementModule['isFlowEnabled'],
@@ -198,8 +198,7 @@ export class RunModule {
         const readFlows = this.readFlows;
         const collaborators = this.collaborators;
         const host: ChildFlowStartAdmissionHost = {
-            resolveFlowKey: this.resolveFlowKey,
-            flowCallerPackage: this.flowCallerPackage,
+            resolveFlowCallOfRun: this.resolveFlowCallOfRun,
             get flows() { return readFlows(); },
             get userGrantsResolver() { return collaborators.userGrantsResolver; },
         };
@@ -224,7 +223,7 @@ export class RunModule {
         // [#31696] A slot key is no flow's name: not found, as for any name
         // this engine holds no flow of.
         if (isSlotKeySpelling(flowName)) return { success: false, error: `Flow '${flowName}' not found` };
-        const resolved = this.resolveFlowKey(flowName, this.flowCallerPackage(context));
+        const resolved = this.resolveFlowCallOfRun(flowName, context);
         if ('refusal' in resolved) return { success: false, error: resolved.refusal.message };
         // [#33386] No served holder reaches the name: as for a flow this engine does not hold.
         // [#33905] Nor does a disabled package's flow of a name it holds alone.
@@ -233,14 +232,15 @@ export class RunModule {
     }
 
     /**
-     * The answer {@link RunModule.executeKey} gives a run that fails while its values
-     * are seeded, before its first node: a value it was handed contains itself
-     * ({@link HeldValueCycleError}), so the run cannot take its own copy. The
+     * The answer {@link RunModule.executeKey} gives a run that fails before its
+     * first node: a value it was handed contains itself
+     * ({@link HeldValueCycleError}), so the run cannot take its own copy, or the
+     * run is past the record-change chain limit ({@link recordChangeChainRefusal}). The
      * failed-run shape of `execute()`'s failure exit — `status: 'failed'`
      * (the run was dispatched and failed), `error`, `durationMs`, `summary`,
      * `flowLabel` — with one `failed` history row, and no `errorMessage`
      * (there are no run variables to render the author's text over). Never
-     * retried: the same value fails the same way on every attempt.
+     * retried: either fails the same way on every attempt.
      */
     private failRunBeforeFirstNode(run: {
         runId: string; flowName: string; flow: FlowParsed; startedAt: string; startTime: number;
@@ -330,6 +330,22 @@ export class RunModule {
             };
         }
 
+        // The one place a record-change run past the chain limit is refused:
+        // ahead of the start condition, so a condition that throws cannot
+        // carry the chain on, and ahead of every retry attempt.
+        const chainRefusal = recordChangeChainRefusal(this.collaborators.maxRecordChangeChainDepth);
+        if (chainRefusal) {
+            if (!chainRefusal.recorded) return { success: false, error: chainRefusal.error, flowLabel: flow.label };
+            const runId = this.nextRunId();
+            this.noteRunStarted(context, runId);
+            const refusedContext: AutomationContext = { ...(context ?? {}) };
+            stampRunFlowChecksum(refusedContext, runId, this.flowChecksumOf(flow));
+            return this.failRunBeforeFirstNode({
+                runId, flowName, flow, startedAt: new Date(startTime).toISOString(), startTime,
+                context: refusedContext, error: chainRefusal.error,
+            });
+        }
+
         // #4792 — a real run is about to start, so if the vocabulary was never
         // sealed the ADR-0018 §M1 node-type check never ran on this engine at
         // all. Say so once. Placed after the two guards above so the trigger is
@@ -405,6 +421,7 @@ export class RunModule {
         stampFlowRunSlot(runContext, flowName, runPackage);
         // [ADR-0162 item 7] The run's root run: itself, or its parent's.
         stampRootRun(runContext, { runId, flowName, startedAt });
+        stampRecordChangeChain(runContext);
         // The body this run runs, by content: its own, never its parent's.
         const flowChecksum = this.flowChecksumOf(flow);
         stampRunFlowChecksum(runContext, runId, flowChecksum);

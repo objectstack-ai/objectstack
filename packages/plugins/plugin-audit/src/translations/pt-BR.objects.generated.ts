@@ -50,7 +50,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           restore: "Restauração",
           identity_linked: "Identidade vinculada",
           identity_unlinked: "Identidade desvinculada",
-          purge: "Exclusão permanente"
+          purge: "Exclusão permanente da lixeira"
         }
       },
       user_id: {

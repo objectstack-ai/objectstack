@@ -2,7 +2,8 @@
 
 /**
  * The `purge` ledger row: one `sys_audit_log` row for each recycle-bin entry a
- * person purges, and one for each time a person empties an object's bin.
+ * person purges, and one per organization whose entries went for each time a
+ * person empties an object's bin.
  *
  * ## Why a writer of its own
  *
@@ -12,8 +13,8 @@
  * who moved a record to the bin and who restored one, and never who removed it
  * for good. The removal is heard as the engine operation it is dispatched as,
  * the seam `restore-audit.ts` uses: one engine middleware that passes every
- * other operation straight through and, once a `purge` has answered that it
- * removed something, writes one row.
+ * other operation straight through and, once a `purge` has removed something,
+ * writes its rows.
  *
  * ## Which `purge` it records
  *
@@ -25,7 +26,9 @@
  * act twice.
  *
  * Nothing removed, nothing recorded: a purge that found no entry, an empty of
- * an empty bin, a refusal and a failure write no row. The retention sweep's
+ * an empty bin, a refusal and a failure that removed nothing write no row. An
+ * empty that fails part way records what it had removed by then, and its error
+ * still reaches the caller: those entries are gone for good. The retention sweep's
  * reap of an expired entry is a `delete` on the bin itself, never a `purge`, so
  * it is not recorded: no person did it.
  *
@@ -38,9 +41,12 @@
  *    held. `record_id` is the deleted record's id, `tenant_id` the entry's own
  *    organization. The ledger's read gate judges the row by that record
  *    (`audit-log-read-visibility.ts`), as it judges the record's `delete` row.
- *  - an empty: `event: 'recycle_bin.empty'` and the number of entries removed.
- *    It names no record, so `record_id` is null and the row is one about no
- *    record; `tenant_id` is the caller's active organization.
+ *  - an empty: `event: 'recycle_bin.empty'` and the number of entries removed,
+ *    one row per organization: under the `group` posture an empty removes the
+ *    entries of every organization the caller is a member of, and each
+ *    organization's own ledger says what went from it. The row names no record,
+ *    so `record_id` is null and it is one about no record; `tenant_id` is that
+ *    organization, or the caller's active one for entries that belong to none.
  *
  * Beside those, the agent or client that performed the call for the caller and
  * the administrator impersonating them, by the rules every ledger writer
@@ -51,6 +57,7 @@
  * as every ledger writer reports it.
  */
 
+import type { RecycleBinRemovalAct } from '@objectstack/objectql';
 import {
   auditFailureCauseKey,
   auditFailureCauseSummary,
@@ -78,7 +85,7 @@ const EXCLUDED = new Set<string>(AUDIT_EXCLUDED_OBJECTS);
 /** One removal that landed. */
 export type RecycleBinRemoval =
   | { kind: 'purge'; object: string; entryId?: string; recordId?: string; recordCount?: number; organizationId?: string }
-  | { kind: 'empty'; object: string; removed: number };
+  | { kind: 'empty'; object: string; removed: number; organizationId?: string };
 
 /** The caller's half of the row, off the removal's execution context. */
 export interface RecycleBinRemovalCaller {
@@ -94,29 +101,31 @@ function nonEmpty(v: unknown): string | undefined {
 }
 
 /**
- * The removal a finished `purge` dispatch made, or `undefined` when there is
- * none to record: the dispatch is a permanent delete, or it removed nothing.
+ * The removals a `purge` dispatch made, one per ledger row; none when the
+ * dispatch is a permanent delete or removed nothing. An empty's are read off
+ * its act and not its answer, so they are there for one that failed part way.
  */
-export function recycleBinRemovalOf(opCtx: { object?: unknown; options?: any; result?: unknown }): RecycleBinRemoval | undefined {
+export function recycleBinRemovalsOf(opCtx: { object?: unknown; options?: any; result?: unknown }): RecycleBinRemoval[] {
   const object = nonEmpty(opCtx?.object);
-  const act = opCtx?.options?.recycleBin as Record<string, unknown> | null | undefined;
-  if (!object || !act || typeof act !== 'object') return undefined;
+  const act = opCtx?.options?.recycleBin as RecycleBinRemovalAct | null | undefined;
+  if (!object || !act || typeof act !== 'object') return [];
   if (act.kind === 'purge') {
-    if (opCtx.result !== true) return undefined;
-    return {
-      kind: 'purge',
-      object,
-      entryId: nonEmpty(act.entryId),
-      recordId: nonEmpty(act.recordId),
-      recordCount: typeof act.recordCount === 'number' ? act.recordCount : undefined,
-      organizationId: nonEmpty(act.organizationId),
-    };
+    if (opCtx.result !== true) return [];
+    return [
+      {
+        kind: 'purge',
+        object,
+        entryId: nonEmpty(act.entryId),
+        recordId: nonEmpty(act.recordId),
+        recordCount: typeof act.recordCount === 'number' ? act.recordCount : undefined,
+        organizationId: nonEmpty(act.organizationId),
+      },
+    ];
   }
   if (act.kind === 'empty') {
-    const removed = opCtx.result;
-    return typeof removed === 'number' && removed > 0 ? { kind: 'empty', object, removed } : undefined;
+    return act.removals.map(({ organizationId, removed }) => ({ kind: 'empty', object, removed, organizationId: nonEmpty(organizationId) }));
   }
-  return undefined;
+  return [];
 }
 
 /** The row for one removal. Exported so its shape is pinned without an engine. */
@@ -144,7 +153,7 @@ export function buildRecycleBinRemovalAuditRow(
     record_id: (removal.kind === 'purge' ? removal.recordId : undefined) ?? null,
     old_value: null,
     new_value: null,
-    tenant_id: (removal.kind === 'purge' ? removal.organizationId : undefined) ?? nonEmpty(caller?.tenantId) ?? null,
+    tenant_id: removal.organizationId ?? nonEmpty(caller?.tenantId) ?? null,
     metadata: JSON.stringify(metadata),
   };
   if (opts.hasActorColumn !== false) row.actor = userId ?? nonEmpty(caller?.actor) ?? null;
@@ -206,16 +215,25 @@ export function installRecycleBinRemovalAudit(engine: unknown, opts: { logger?: 
     await e.insert('sys_audit_log', row, { context: { isSystem: true } });
   };
 
+  const record = async (opCtx: any): Promise<void> => {
+    for (const removal of recycleBinRemovalsOf(opCtx)) {
+      if (EXCLUDED.has(removal.object)) continue;
+      try {
+        const hasActorColumn = hasField('sys_audit_log', 'actor');
+        await persistRecycleBinRemovalAuditRow(buildRecycleBinRemovalAuditRow(removal, opCtx.context, { hasActorColumn }));
+      } catch (err) {
+        reportWriteFailure(removal.object, err);
+      }
+    }
+  };
+
   e.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
-    await next();
-    if (opCtx?.operation !== PURGE_OPERATION) return;
-    const removal = recycleBinRemovalOf(opCtx);
-    if (!removal || EXCLUDED.has(removal.object)) return;
+    if (opCtx?.operation !== PURGE_OPERATION) return next();
     try {
-      const hasActorColumn = hasField('sys_audit_log', 'actor');
-      await persistRecycleBinRemovalAuditRow(buildRecycleBinRemovalAuditRow(removal, opCtx.context, { hasActorColumn }));
-    } catch (err) {
-      reportWriteFailure(removal.object, err);
+      await next();
+    } finally {
+      // Also when the removal threw: what an empty had removed by then is gone.
+      await record(opCtx);
     }
   });
   installedEngines.add(e as object);

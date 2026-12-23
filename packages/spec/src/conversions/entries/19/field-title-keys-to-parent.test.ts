@@ -379,4 +379,36 @@ describe('field-title-keys-to-parent — an audit FK whose parent is not an obje
     expect(atRest.notices.find((n) => n.path === 'objects[0].fields.manager.relatedListTitle')!.to)
       .toContain("{ list: 'invoice', label } on the relatedLists of 'account'");
   });
+
+  // [#42885] The bundle string's TODO agrees with the field's: delete, no `_relatedLists` address.
+  const translated = (audit: string) => ({
+    ...outside(audit),
+    translations: [{ objects: { invoice: { fields: { [audit]: { relatedListTitle: 'Propriétaire' } } } } }],
+  });
+
+  it.each(['created_by', 'updated_by', 'owner_id'])(
+    "in sources, the TODO on %s's translated title says to delete it and names no _relatedLists address",
+    (audit) => {
+      const { out, todos } = run(translated(audit));
+      expect(out.translations![0]).toEqual(translated(audit).translations[0]);
+      const bundle = todos.find((t) => t.path === `translations[0].objects.invoice.fields.${audit}.relatedListTitle`);
+      expect(bundle).toBeDefined();
+      expect(bundle!.reason).toContain(`'${audit}' is an audit relationship`);
+      expect(bundle!.reason).toContain('delete it');
+      expect(bundle!.reason).not.toContain('_relatedLists');
+    },
+  );
+
+  it('keeps the move-to-_relatedLists TODO for an ordinary FK and for an audit FK inlineTitle', () => {
+    const { todos } = run({
+      objects: [auditTitled('owner_id', 'Managed Invoices')],
+      translations: [{
+        objects: { invoice: { fields: { manager: { relatedListTitle: 'Gérées' }, owner_id: { inlineTitle: 'Propriétaire' } } } },
+      }],
+    });
+    const at = (p: string) => todos.find((t) => t.path === `translations[0].objects.invoice.fields.${p}`)!.reason;
+    expect(at('manager.relatedListTitle')).toContain('move it to objects.<parent>._relatedLists.<list>.label');
+    expect(at('manager.relatedListTitle')).not.toContain('audit relationship');
+    expect(at('owner_id.inlineTitle')).toContain('move it to objects.<parent>._sections.<group>.label');
+  });
 });

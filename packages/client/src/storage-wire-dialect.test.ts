@@ -73,15 +73,24 @@ describe('storage.getDownloadUrl reads the signed URL off either dialect (#3689)
   });
 });
 
-describe('storage.getPreviewUrl reads the derived PDF URL off the preview door', () => {
-  it('asks /files/:fileId/preview/url and resolves the enveloped url', async () => {
-    const { client, fetchMock } = clientReturning({
-      success: true,
-      data: { url: '/api/v1/storage/_local/raw/cHJldmlldw.c2ln' },
-    });
+describe('storage.getPreviewUrl hands back which answer the preview door gave', () => {
+  it('ready: asks /files/:fileId/preview/url and resolves the link with its truncation', async () => {
+    const data = {
+      status: 'ready',
+      url: '/api/v1/storage/_local/raw/cHJldmlldw.c2ln',
+      truncation: { maxSheetRows: 1000, maxWorkbookRows: 10000 },
+    };
+    const { client, fetchMock } = clientReturning({ success: true, data });
 
-    await expect(client.storage.getPreviewUrl('f1')).resolves.toBe('/api/v1/storage/_local/raw/cHJldmlldw.c2ln');
+    await expect(client.storage.getPreviewUrl('f1')).resolves.toEqual(data);
     expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3000/api/v1/storage/files/f1/preview/url');
+  });
+
+  it('generating: resolves, never throws, with when to ask again and when to stop (objectstack#42570)', async () => {
+    const data = { status: 'generating', retryAfterSeconds: 2, giveUpAfterSeconds: 40 };
+    const { client } = clientReturning({ success: true, data });
+
+    await expect(client.storage.getPreviewUrl('f1')).resolves.toEqual(data);
   });
 });
 

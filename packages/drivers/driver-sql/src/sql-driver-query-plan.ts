@@ -31,7 +31,7 @@
 import type { DriverOptions } from '@objectstack/spec/data';
 import type { DriverQuery } from '@objectstack/spec/contracts';
 import type { SqlDriver } from './sql-driver.js';
-import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
+import { readStatement, type ReadStatementHost } from './sql-driver-read-statement.js';
 
 /**
  * The `SqlDriver` members the bodies of {@link QueryPlanFacet} read — every one of
@@ -42,20 +42,13 @@ import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
  */
 export interface QueryPlanHost {
   analyzeQuery: SqlDriver['analyzeQuery'];
-  applyFilters: SqlDriver['applyFilters'];
-  applyTenantScope: SqlDriver['applyTenantScope'];
   readonly config: SqlDriver['config'];
-  getBuilder: SqlDriver['getBuilder'];
-  readonly isMssql: SqlDriver['isMssql'];
   readonly isMysql: SqlDriver['isMysql'];
-  readonly isOracle: SqlDriver['isOracle'];
   readonly isPostgres: SqlDriver['isPostgres'];
   readonly isSqlite: SqlDriver['isSqlite'];
   readonly knex: SqlDriver['knex'];
-  mapSortField: SqlDriver['mapSortField'];
-  primeMssqlGuidColumns: SqlDriver['primeMssqlGuidColumns'];
-  primeOracleRawUuidColumns: SqlDriver['primeOracleRawUuidColumns'];
-  remoteColumn: SqlDriver['remoteColumn'];
+  /** The host the CRUD bodies read, so that a plan's statement is built from what `find()`'s is. */
+  readonly readHost: ReadStatementHost;
 }
 
 /** The bodies of the "Query Plan Analysis" section of `SqlDriver`: a stateless facet, called by the class's stubs. */
@@ -66,56 +59,11 @@ export class QueryPlanFacet {
   }
 
   /** The body of `SqlDriver#analyzeQuery`; the method's docblock there is its contract. */
-  static async analyzeQuery(this: Pick<QueryPlanHost, 'applyFilters' | 'applyTenantScope' | 'config' | 'getBuilder' | 'isMssql' | 'isMysql' | 'isOracle' | 'isPostgres' | 'isSqlite' | 'knex' | 'mapSortField' | 'primeMssqlGuidColumns' | 'primeOracleRawUuidColumns' | 'remoteColumn'>, object: string, query: DriverQuery, options?: DriverOptions): Promise<any> {
-    // [#31395] SQL Server: which columns are GUIDs, before a text operator compiles.
-    if (this.isMssql) await this.primeMssqlGuidColumns(object, query.where);
-    // [ADR-0155 O2] PostgreSQL: the key type a fixed-read leaf's inner read is cast to.
-    await primeFixedReadLeafKeyTypes(this, object, query.where, options);
-    // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
-    // the remote catalog before a comparand or a written value is bound.
-    if (this.isOracle) await this.primeOracleRawUuidColumns(object, query.where);
-    const builder = this.getBuilder(object, options);
-    // A PLAN, not rows — so this is a smaller fix than the one above, and it is
-    // made on its own merits rather than riding in on that one (#6792). It is
-    // the SAME defect #6577 fixed on this method one builder line lower: a plan
-    // is only worth reading if it explains the statement `find()` would
-    // actually run, and a missing tenant predicate is not a cosmetic
-    // difference — it changes selectivity and therefore which index the planner
-    // picks, so the EXPLAIN answers for a query nobody will execute.
-    // Measured on `main` at `6595262`, `tenantId: 'org_a'`:
-    //   analyze -> select * from `os6792_account`
-    //   find    -> select * from `os6792_account`
-    //              where (`organization_id` = ? or `organization_id` is null)
-    //              order by `id` asc
-    this.applyTenantScope(builder, object, options);
-
-    if (query.fields) {
-      // [#42785] The columns `find()` selects and sorts by, so the plan is the
-      // plan of the statement it runs on a federated object too.
-      builder.select(query.fields.map((f) => this.remoteColumn(object, f, this.mapSortField(f))));
-    } else {
-      builder.select('*');
-    }
-
-    if (query.where) {
-      this.applyFilters(builder, query.where, options);
-    }
-
-    if (query.orderBy && Array.isArray(query.orderBy)) {
-      for (const sort of query.orderBy) {
-        builder.orderBy(this.remoteColumn(object, sort.field, this.mapSortField(sort.field)), sort.order || 'asc');
-      }
-    }
-
-    // PRESENCE, not truthiness — see `findWithWindowFunctions()` above (#6577).
-    // The stake is different here and no smaller: this door returns a PLAN, and
-    // a plan is only worth reading if it explains the statement `find()` would
-    // actually run. Measured on `main` before this line changed: `{ limit: 0 }`
-    // compiled to `select * from `orders`` while `find()` sent
-    // `select * from `orders` order by `id` asc limit ?` — an EXPLAIN for a
-    // different query, which is the one thing an EXPLAIN must never be.
-    if (query.limit !== undefined) builder.limit(query.limit);
-    if (query.offset !== undefined) builder.offset(query.offset);
+  static async analyzeQuery(this: Pick<QueryPlanHost, 'config' | 'isMysql' | 'isPostgres' | 'isSqlite' | 'knex' | 'readHost'>, object: string, query: DriverQuery, options?: DriverOptions): Promise<any> {
+    // The statement `find()` runs, from the builder `find()` uses: a plan is only
+    // worth reading if it explains that one. Its tenant predicate, its order and
+    // its window change which index the planner picks.
+    const { builder } = await readStatement.call(this.readHost, object, query, options);
 
     const sql = builder.toSQL();
     const client = (this.config as any).client;

@@ -50,7 +50,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           restore: "Restore",
           identity_linked: "Identity Linked",
           identity_unlinked: "Identity Unlinked",
-          purge: "Permanent Delete"
+          purge: "Delete from Recycle Bin"
         }
       },
       user_id: {

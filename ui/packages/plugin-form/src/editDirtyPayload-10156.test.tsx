@@ -343,7 +343,7 @@ describe('master-detail — the parent operation', () => {
   };
   const PO = { id: 'po1', ref: 'PO-1', status: 'draft', note: 'n', owner_id: 'u9', updated_at: VERSION };
 
-  const renderEdit = () => {
+  const renderEdit = (extra: Record<string, unknown> = {}) => {
     const batchTransaction = vi.fn().mockResolvedValue({ results: [{ id: 'po1' }] });
     const ds: any = {
       getObjectSchema: vi.fn().mockResolvedValue(PO_SCHEMA),
@@ -364,6 +364,7 @@ describe('master-detail — the parent operation', () => {
           details: [
             { childObject: 'po_line', relationshipField: 'po', columns: [{ key: 'qty', label: 'Qty', type: 'number' } as any] },
           ],
+          ...extra,
         } as any}
         dataSource={ds}
       />,
@@ -379,23 +380,21 @@ describe('master-detail — the parent operation', () => {
 
     await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1));
     const ops = batchTransaction.mock.calls[0][0];
-    expect(ops[0]).toEqual({ object: 'po', action: 'update', id: 'po1', data: { ref: 'PO-2' } });
+    // The header's read version rides the operation (objectstack#42729).
+    expect(ops[0]).toEqual({ object: 'po', action: 'update', id: 'po1', data: { ref: 'PO-2' }, expectedVersion: VERSION });
   });
 
-  it('a save with nothing changed keeps the parent operation as the full sanitized payload', async () => {
-    const { container, batchTransaction } = renderEdit();
+  it('a save with nothing changed writes nothing, and still reports the save (objectstack#43205)', async () => {
+    const onSuccess = vi.fn();
+    const { container, batchTransaction } = renderEdit({ onSuccess });
 
     await fieldEl(container, 'input', 'ref');
     fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
 
-    await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1));
-    const ops = batchTransaction.mock.calls[0][0];
-    expect(ops[0]).toEqual({
-      object: 'po',
-      action: 'update',
-      id: 'po1',
-      data: { ref: 'PO-1', status: 'draft', note: 'n' },
-    });
+    // The header as the form holds it: a host names the record from it.
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(onSuccess.mock.calls[0][0]).toMatchObject({ id: 'po1', ref: 'PO-1', status: 'draft', note: 'n' });
+    expect(batchTransaction).not.toHaveBeenCalled();
   });
 });
 

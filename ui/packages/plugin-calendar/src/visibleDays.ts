@@ -17,7 +17,75 @@
  * module with a stub. Not re-exported from the package index.
  */
 
+import {
+  fromDisplayWallClock,
+  isCalendarDay,
+  toDisplayDate,
+  toDisplayWallClock,
+} from "@object-ui/core"
 import type { WeekdayIndex } from "@object-ui/i18n"
+
+/*
+ * ── The two clocks of a calendar (objectstack#42896) ────────────────────────
+ *
+ * A GRID DAY is a `Date` at local midnight that names a calendar day: the cell
+ * or column it draws, the date a calendar opens on, the day `onDateClick` and
+ * `onNavigate` hand out. It is read with local getters and is never an instant.
+ *
+ * An EVENT's start or end is an instant, or a stored calendar day
+ * (`isCalendarDay`). It is placed by what the page's clock reads for it, its
+ * WALL CLOCK in the display zone, which is where the list cell and the detail
+ * page show it too; the browser's own clock would put it on another row, and
+ * near midnight in another day's cell.
+ *
+ * The helpers below meet the two on `toDisplayWallClock` readings: numbers in
+ * which a day is always `DAY_MS` long, so nothing placed or moved with them is
+ * bent by a daylight-saving change in either zone.
+ */
+
+/** One calendar day of a `toDisplayWallClock` reading. */
+export const DAY_MS = 86_400_000
+
+/** Midnight of the day a wall-clock reading falls on, as a reading. */
+export function wallDay(wallClock: number): number {
+  return Math.floor(wallClock / DAY_MS) * DAY_MS
+}
+
+/** Midnight of a grid day (see above), as a wall-clock reading. */
+export function gridDayWall(day: Date): number {
+  const wall = new Date(0)
+  return wall.setUTCFullYear(day.getFullYear(), day.getMonth(), day.getDate())
+}
+
+/** `YYYY-MM-DD` of the day a wall-clock reading falls on: a `date` field's stored form. */
+export function wallDayText(wallClock: number): string {
+  return new Date(wallClock).toISOString().slice(0, 10)
+}
+
+/**
+ * The instant a wall-clock reading placed on the grid is written as.
+ *
+ * `fromDisplayWallClock`, with one addition: it is never an instant of the day
+ * before. Where the clocks go forward at midnight, that day has no 00:00 and
+ * the platform's rule reads it an hour early, at 23:00 of the previous day; a
+ * day clicked or dropped on is that day, so it is its first instant instead.
+ */
+export function instantOnGrid(wallClock: number, timeZone: string | undefined): Date {
+  const at = fromDisplayWallClock(wallClock, timeZone)
+  const missing = wallDay(wallClock) - toDisplayWallClock(at, timeZone)
+  return missing > 0 ? new Date(at.getTime() + missing) : at
+}
+
+/**
+ * An event's start or end moved by `days` calendar days, its time of day
+ * untouched: a 10:00 event stays at 10:00 across a daylight-saving change, and
+ * a stored calendar day stays one (objectui#11005).
+ */
+export function moveByCalendarDays(value: Date, days: number, timeZone: string | undefined): Date {
+  const wall = toDisplayWallClock(value, timeZone) + days * DAY_MS
+  if (isCalendarDay(value)) return toDisplayDate(wallDayText(wall))
+  return days === 0 ? new Date(value) : instantOnGrid(wall, timeZone)
+}
 
 /**
  * How many days `date` lies after the start of its week, for a week that

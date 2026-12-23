@@ -134,6 +134,12 @@ export const UNIT_ROLLED_BACK: unique symbol = Symbol('objectstack.objectql.unit
  */
 export interface UnitCommitQueue {
   pending: Array<{ commit(): void; drop(): void }> | undefined;
+  /**
+   * [#42804] The runs the unit's OWNER awaits once it has committed
+   * ({@link runAwaitedAfterOpenUnitsCommit}), in dispatch order. Kept beside
+   * `pending`, whose runs nobody awaits; dropped with it on a rollback.
+   */
+  awaited?: Array<() => Promise<void>>;
 }
 
 /** A queue for a unit about to open: its owner settles it after the commit or rollback. */
@@ -150,10 +156,29 @@ export function settleUnitCommitQueue(queue: UnitCommitQueue | undefined, commit
   const pending = queue?.pending;
   if (!queue || !pending) return;
   queue.pending = undefined;
+  if (!committed) queue.awaited = undefined;
   for (const run of pending) {
     // Each run is fire-and-forget and handles its own outcome; one that
     // throws synchronously must not cost the next its start.
     try { if (committed) run.commit(); else run.drop(); } catch { /* the run's own outcome */ }
+  }
+}
+
+/**
+ * [#42804] Run what `queue`'s unit left for its owner to await
+ * ({@link runAwaitedAfterOpenUnitsCommit}), one after another in dispatch
+ * order. The owner awaits this after {@link settleUnitCommitQueue} and before
+ * it returns, with the unit's connection already released; after a rollback
+ * there is nothing left to run. A run handles its own failures: the unit has
+ * committed, so one that throws neither fails the owner's write nor costs the
+ * next run its turn.
+ */
+export async function drainAwaitedRuns(queue: UnitCommitQueue | undefined): Promise<void> {
+  const awaited = queue?.awaited;
+  if (!queue || !awaited) return;
+  queue.awaited = undefined;
+  for (const run of awaited) {
+    try { await run(); } catch { /* the run's own outcome */ }
   }
 }
 
@@ -178,12 +203,16 @@ export function trioCommitQueueOf(handle: unknown): UnitCommitQueue | undefined 
   return trioQueues.get(handle);
 }
 
-/** The trio committed (`committed`) or rolled back the unit on `handle`. */
-export function settleTrioCommitQueue(handle: unknown, committed: boolean): void {
-  if (handle === null || (typeof handle !== 'object' && typeof handle !== 'function')) return;
+/**
+ * The trio committed (`committed`) or rolled back the unit on `handle`.
+ * Answers the settled queue, for {@link drainAwaitedRuns}.
+ */
+export function settleTrioCommitQueue(handle: unknown, committed: boolean): UnitCommitQueue | undefined {
+  if (handle === null || (typeof handle !== 'object' && typeof handle !== 'function')) return undefined;
   const queue = trioQueues.get(handle);
   trioQueues.delete(handle);
   settleUnitCommitQueue(queue, committed);
+  return queue;
 }
 
 /** A unit entry as the engine's ambient store and its `openedUnits` map hold it. */
@@ -271,6 +300,40 @@ export function runAfterOpenUnitsCommit(
     commit: AsyncResource.bind(() => runOutsideOpenUnits(txStore, undefined, body)),
     drop: () => undefined,
   });
+}
+
+/**
+ * [#42804] Run `body` once the unit of work open at the call commits, outside
+ * every unit, and have that unit's OWNER await it before it returns: the
+ * caller who opened the unit still answers only when `body` has run, while
+ * the unit's connection is back in the pool for everyone else. The body of
+ * the public `ObjectQL.runAwaitedAfterOpenUnitsCommit(body)`, for work the
+ * write must wait for and that must not hold the write's transaction open: a
+ * record-change flow, which may call a slow outside service, and which
+ * ADR-0077 keeps out of the triggering write's transaction. Inside the unit,
+ * such work held the only connection of a SQLite pool for as long as it ran,
+ * and a statement of it that failed on PostgreSQL aborted the write.
+ *
+ * With a unit to wait for, the returned promise resolves at once, `body` is
+ * queued in dispatch order ({@link drainAwaitedRuns}), and a rollback drops
+ * it. With none, `body` runs WHERE IT IS and is awaited here. That covers a
+ * unit whose end this engine is never told of (a handle opened on the driver
+ * directly): run outside it, `body` would wait for the connection that unit
+ * holds, and the unit's owner for `body`. It also covers the handle of a unit
+ * this engine did open, passed explicitly from another async context: `body`
+ * then runs inside that unit, even one that later rolls back. `body` handles
+ * its own failures: at the commit a throw is swallowed with no log. ⛔ Never
+ * route work there that must commit or roll back with the caller's unit.
+ */
+export function runAwaitedAfterOpenUnitsCommit(
+  txStore: Pick<AsyncLocalStorage<QueuedUnitEntry | undefined>, 'getStore' | 'exit'> | undefined,
+  body: () => Promise<void>,
+): Promise<void> {
+  const queue = unsettledUnitQueue(txStore, undefined, undefined);
+  if (!queue) return body();
+  // Bound to the dispatch's async context, as the runs nobody awaits are.
+  (queue.awaited ??= []).push(AsyncResource.bind(() => runOutsideOpenUnits(txStore, undefined, body)));
+  return Promise.resolve();
 }
 
 /**

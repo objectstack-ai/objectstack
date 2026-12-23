@@ -31,7 +31,9 @@
  *    current password — gets "no match" for the seed password, and for the
  *    password a stamped account still holds from the seed. Those doors then
  *    answer exactly what a wrong password answers, so a correct seed password
- *    is never confirmed to a caller.
+ *    is never confirmed to a caller. When the seed mark cannot be read, the
+ *    check answers `503 SERVICE_UNAVAILABLE`: no credential is accepted
+ *    unchecked, and a store that did not answer is not a wrong password.
  * 3. **A stamped account opens no new session** ({@link
  *    refuseDevSeedCredentialSession}). The accounts the seed creates are
  *    stamped (below). While a stamped account's stored password hash is still
@@ -94,6 +96,13 @@ export const DEFAULT_DEV_SEED_PASSWORD = 'admin123';
 export const OPERATOR_PASSWORD_RESET_COMMAND = 'os user set-password';
 
 /**
+ * `details.cause` on a refusal of the development seed password itself: the
+ * sign-in that submits it and the door that is asked to set it. Each shares its
+ * code with other refusals, so this is what a client branches on to word it.
+ */
+export const DEV_SEED_PASSWORD_CAUSE = 'dev_seed_password';
+
+/**
  * The refusal a password sign-in meets when it submits the development seed
  * password, on a server that is not in development mode.
  */
@@ -102,6 +111,7 @@ export const DEV_SEED_PASSWORD_REFUSAL = Object.freeze({
   message:
     'This password is the development seed password, and a server that is not in development mode does not '
     + `accept it. An operator sets a new password on the server with \`${OPERATOR_PASSWORD_RESET_COMMAND} <email>\`.`,
+  details: Object.freeze({ cause: DEV_SEED_PASSWORD_CAUSE }),
 });
 
 /**
@@ -125,6 +135,7 @@ export const DEV_SEED_PASSWORD_CHOICE_REFUSAL = Object.freeze({
   message:
     'This password is the development seed password, and a server that is not in development mode does not '
     + 'accept it. Choose a different password.',
+  details: Object.freeze({ cause: DEV_SEED_PASSWORD_CAUSE }),
 });
 
 /**
@@ -140,11 +151,12 @@ export const PASSWORD_SIGN_IN_PATHS: ReadonlySet<string> = new Set([
 
 /**
  * The better-auth endpoints that set a password, submitted as `password` or
- * `newPassword`. Two doors are not here because their password does not reach
- * a path-carrying endpoint first: set-initial-password
- * (`set-initial-password.ts`, over the vendor's path-less `setPassword`) and
- * an administrator's create-user and set-user-password routes
- * (`admin-user-endpoints.ts`). Both ask {@link devSeedPasswordChoiceRefusal}.
+ * `newPassword`. ObjectStack's own routes do not reach one of these first and
+ * ask {@link devSeedPasswordChoiceRefusal} themselves: set-initial-password
+ * (`set-initial-password.ts`, over the vendor's path-less `setPassword`), and
+ * the administrator's create-user and set-user-password
+ * (`admin-user-endpoints.ts`), which share a name with the vendor's two
+ * `/admin/*` endpoints below.
  */
 export const PASSWORD_SETTING_PATHS: ReadonlySet<string> = new Set([
   '/sign-up/email',
@@ -210,7 +222,8 @@ export async function refuseDevSeedPasswordSignIn(ctx: { path?: unknown; body?: 
   if (typeof ctx?.path !== 'string' || !PASSWORD_SIGN_IN_PATHS.has(ctx.path)) return;
   if (!isDevSeedPassword((ctx.body as { password?: unknown } | undefined)?.password)) return;
   const { APIError } = await import('better-auth/api');
-  throw new APIError('FORBIDDEN', { code: DEV_SEED_PASSWORD_REFUSAL.code, message: DEV_SEED_PASSWORD_REFUSAL.message });
+  const { code, message, details } = DEV_SEED_PASSWORD_REFUSAL;
+  throw new APIError('FORBIDDEN', { code, message, details });
 }
 
 // ── Rule 4: the seed password is never chosen ───────────────────────────────
@@ -236,7 +249,8 @@ export async function refuseDevSeedPasswordChoice(ctx: { path?: unknown; body?: 
   const refusal = devSeedPasswordChoiceRefusal(body?.password) ?? devSeedPasswordChoiceRefusal(body?.newPassword);
   if (!refusal) return;
   const { APIError } = await import('better-auth/api');
-  throw new APIError('BAD_REQUEST', { code: refusal.code, message: refusal.message });
+  const { code, message, details } = refusal;
+  throw new APIError('BAD_REQUEST', { code, message, details });
 }
 
 // ── Rule 2: the verifier ─────────────────────────────────────────────────────
@@ -266,8 +280,9 @@ async function stampedHolderOf(engine: DevSeedCredentialEngine, storedHash: stri
  * not in development mode: after the real verification (run in full, so a
  * refusal costs what a wrong password costs), a match is answered "no match"
  * when the password is a development seed password, or when the hash is the
- * one a stamped account still holds from the seed. A read that fails answers
- * "no match": a credential that cannot be cleared is not accepted.
+ * one a stamped account still holds from the seed. A read that fails throws
+ * `503 SERVICE_UNAVAILABLE`: a credential that cannot be cleared is not
+ * accepted, and a correct password is not answered as a wrong one.
  */
 export function withDevSeedPasswordRefusal(
   hasher: PasswordHasher,
@@ -284,22 +299,27 @@ export function withDevSeedPasswordRefusal(
       if (isDevSeedPassword(args.password)) return false;
       const engine = deps.engine();
       if (!engine || typeof engine.find !== 'function') return true;
+      let holder: string | undefined;
       try {
-        const holder = await stampedHolderOf(engine, args.hash);
-        if (!holder) return true;
-        deps.logger?.()?.warn?.(
-          `[auth] a password for user ${holder} was refused: the account was created by the development seed and `
-            + 'still has its seed password, which a server that is not in development mode does not accept. '
-            + `Remedy: set a new password on the server with \`${OPERATOR_PASSWORD_RESET_COMMAND} <email>\`.`,
-        );
-        return false;
-      } catch {
-        // Fail closed, on purpose: when the mark cannot be read, a correct
-        // password is answered as a wrong one rather than accepted unchecked.
-        // That answer is a failed sign-in like any other, so it counts toward
-        // the account's sign-in lock.
-        return false;
+        holder = await stampedHolderOf(engine, args.hash);
+      } catch (cause) {
+        // Fail closed, as a server fault: the password is not accepted
+        // unchecked, and it is not called wrong either.
+        const { APIError } = await import('better-auth/api');
+        const err = new APIError('SERVICE_UNAVAILABLE', {
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'The account could not be read to check the password. Try again.',
+        });
+        (err as { cause?: unknown }).cause = cause;
+        throw err;
       }
+      if (!holder) return true;
+      deps.logger?.()?.warn?.(
+        `[auth] a password for user ${holder} was refused: the account was created by the development seed and `
+          + 'still has its seed password, which a server that is not in development mode does not accept. '
+          + `Remedy: set a new password on the server with \`${OPERATOR_PASSWORD_RESET_COMMAND} <email>\`.`,
+      );
+      return false;
     },
   };
 }

@@ -41,6 +41,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { I18nProvider } from '@object-ui/i18n';
 import { UploadProvider } from './UploadProvider';
 import type { UploadAdapter, UploadResult } from '@object-ui/types';
 import type { FieldMetadata } from '@object-ui/types';
@@ -174,7 +175,7 @@ describe('AvatarField submits the sys_file id or refuses (objectui#10785)', () =
     expect(onChange).not.toHaveBeenCalled();
     expect(everythingHandedOver(onChange)).not.toMatch(/data:|blob:/);
     // The widget leaves its uploading state, so the user can retry.
-    expect(screen.getByRole('button', { name: /avatar/i }).hasAttribute('disabled')).toBe(false);
+    expect(screen.getByRole('button', { name: /upload image/i }).hasAttribute('disabled')).toBe(false);
   });
 
   it('no provider mounted: the object-URL default is invoked and refused with the row FileField gives', async () => {
@@ -225,5 +226,88 @@ describe.each([
   it('a bare sys_file id renders from the storage endpoint', () => {
     renderValue(MINTED_ID);
     expect(avatarSrc()).toBe(`/api/v1/storage/files/${MINTED_ID}`);
+  });
+});
+
+describe('AvatarField — the control speaks the reader\'s language (objectstack#42899)', () => {
+  it('labels the button and the size hint from the zh pack, with and without a picture', () => {
+    const draw = (value: string) => render(
+      <I18nProvider config={{ defaultLanguage: 'zh', detectBrowserLanguage: false }}>
+        <AvatarField value={value} onChange={vi.fn()} field={AVATAR} />
+      </I18nProvider>,
+    );
+    const empty = draw('');
+    expect(screen.getByRole('button').textContent).toBe('上传图片');
+    expect(empty.container.textContent).toContain('最大文件大小：5 MB');
+    expect(empty.container.textContent).not.toMatch(/Upload|Avatar|up to/);
+    empty.unmount();
+
+    const filled = draw(MINTED_ID);
+    expect(screen.getByRole('button').textContent).toBe('更换图片');
+    expect(filled.container.textContent).not.toMatch(/Change|Avatar/);
+  });
+});
+
+describe('AvatarField — a refused pick says why (objectstack#43352)', () => {
+  const OVER = 5 * 1024 * 1024 + 1;
+  const sized = (name: string, type: string, size: number): File =>
+    Object.defineProperty(new File(['x'], name, { type }), 'size', { value: size });
+
+  function draw(language: 'en' | 'zh') {
+    const { adapter, upload } = spyAdapter(true);
+    const onChange = vi.fn();
+    render(
+      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
+        <UploadProvider adapter={adapter}>
+          <AvatarField value="" onChange={onChange} field={AVATAR} />
+        </UploadProvider>
+      </I18nProvider>,
+    );
+    return { upload, onChange };
+  }
+  const choose = (file: File) => fireEvent.change(fileInput(), { target: { files: [file] } });
+
+  it.each([
+    ['en', 'over 5 MB', sized('big.png', 'image/png', OVER), '"big.png" exceeds max size (5.0 MB)'],
+    ['zh', 'over 5 MB', sized('big.png', 'image/png', OVER), '“big.png” 超过大小上限（5.0 MB）'],
+    ['en', 'not a picture', sized('report.pdf', 'application/pdf', 1), '"report.pdf" is not an accepted file type (images)'],
+    ['zh', 'not a picture', sized('report.pdf', 'application/pdf', 1), '“report.pdf” 不是允许的文件类型（图片）'],
+    ['en', 'of no known type', sized('notes', '', 1), '"notes" is not an accepted file type (images)'],
+    ['zh', 'of no known type', sized('notes', '', 1), '“notes” 不是允许的文件类型（图片）'],
+  ] as const)('%s: a file %s is refused in an alert under the button, beside the limit, and never uploaded', (language, _case, file, sentence) => {
+    const consoleError = vi.spyOn(console, 'error');
+    const { upload, onChange } = draw(language);
+    choose(file);
+
+    const row = screen.getByRole('alert');
+    expect(row.textContent).toBe(sentence);
+    expect(row.parentElement?.textContent).toContain('5 MB');
+    expect(upload).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  // happy-dom lays nothing out, so the pin is the utility that takes the button
+  // out of the column's stretch; a host's own class still lands beside it.
+  it('the button keeps its own width beside a message (objectstack#43453)', () => {
+    render(<AvatarField value="" onChange={vi.fn()} field={AVATAR} className="host-class" />);
+    choose(sized('big.png', 'image/png', OVER));
+    expect(screen.getByRole('alert').parentElement?.className).toContain('flex-col');
+    expect(screen.getByRole('button').className.split(' ')).toEqual(
+      expect.arrayContaining(['self-start', 'host-class']),
+    );
+  });
+
+  it('a second refusal replaces the first, and a good pick clears it', async () => {
+    const { onChange } = draw('en');
+    choose(sized('big.png', 'image/png', OVER));
+    choose(sized('report.pdf', 'application/pdf', 1));
+    expect(screen.getByRole('alert').textContent).toContain('report.pdf');
+
+    choose(sized('me.png', 'image/png', 5 * 1024 * 1024));
+    expect(screen.queryByRole('alert')).toBeNull();
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(MINTED_ID));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

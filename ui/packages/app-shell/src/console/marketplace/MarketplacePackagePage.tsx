@@ -56,6 +56,7 @@ import {
 } from '@object-ui/components';
 import { ArrowLeft, ExternalLink, Download, AlertCircle, Package, Trash2, MoreHorizontal, CheckCircle2, Database, Loader2 } from 'lucide-react';
 import { useWorkspaceAdminStatus } from '@object-ui/auth';
+import { formatDate } from '@object-ui/core';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { useServedAppLabel } from '../../hooks/useServedAppLabel.js';
@@ -424,6 +425,9 @@ function MarketplacePackagePageBody() {
   // local purge is read when it is drawn (`localSampleCount` below), so a
   // count the runtime answers while it is open still reaches it.
   const [purgeConfirm, setPurgeConfirm] = useState<{ target: 'local' | 'cloud' } | null>(null);
+  // objectstack#43160 — the sample rows a purge would leave, because records
+  // people added depend on them, from the same read as the count.
+  const [keptSamples, setKeptSamples] = useState<{ manifestId: string; count: number } | null>(null);
   // objectstack#30616 — bumped when the runtime's count of this page's local
   // install's sample rows lands in the session record, so the page draws it.
   const [, setSampleCountReads] = useState(0);
@@ -1031,8 +1035,9 @@ function MarketplacePackagePageBody() {
       // The note itself says what the run did, its failures included.
       const loaded = sampleRecordsLoaded(result);
       const outcome = sampleDataOutcome(result);
-      if (result.seeded?.earlierSampleData && result.seeded.earlierSampleData.count > 0) {
-        setEarlierPrompt({ manifestId: result.manifestId, name, earlier: result.seeded.earlierSampleData });
+      const earlier = result.seeded?.earlierSampleData;
+      if (earlier && (earlier.count > 0 || earlier.kept)) {
+        setEarlierPrompt({ manifestId: result.manifestId, name, earlier });
       }
       const withSampleData = outcome !== null ? { sampleData: { count: loaded, reinstall, outcome } } : {};
       if (loaded !== null) {
@@ -1187,8 +1192,9 @@ function MarketplacePackagePageBody() {
 
   /**
    * Delete the sample data this package seeded. Use before going live
-   * with a clean production environment. Only records declared in the
-   * package's seed datasets are removed; user-added rows are untouched.
+   * with a clean production environment. The control plane deletes the records
+   * the package's seed datasets declare, and the environment's cascade takes
+   * the records added under them (the confirm says so).
    */
   const doPurgeSampleData = async () => {
     if (!cloudInstall) return;
@@ -1271,6 +1277,7 @@ function MarketplacePackagePageBody() {
         const purged = await purgeLocalSampleData(prompt.manifestId);
         forgetSampleData(prompt.manifestId);
         texts.push(t('marketplace.detail.purgeSuccess', { count: purged.deleted ?? 0 }));
+        if (purged.kept) texts.push(t('marketplace.detail.purgeKept', { count: purged.kept.count }));
       }
       const r = await reseedLocalSampleData(prompt.manifestId);
       setLocalInstalls((prev) => prev.map((i) => {
@@ -1297,19 +1304,17 @@ function MarketplacePackagePageBody() {
     try {
       const r = await purgeLocalSampleData(localInstall.manifestId);
       setLocalInstalls((prev) => prev.map((i) =>
-        i.manifestId === localInstall.manifestId ? { ...i, withSampleData: false } : i,
+        i.manifestId === localInstall.manifestId ? { ...i, withSampleData: r.kept !== undefined } : i,
       ));
       // objectstack#30323 — cleared: the install note drops its clear, and the
       // session record and its banner go.
       forgetSampleData(localInstall.manifestId);
       setLocalResult((prev) => (prev?.sampleData ? { ...prev, sampleData: undefined } : prev));
       const removed = r.deleted ?? 0;
-      setSampleDataMsg({
-        ok: true,
-        text: removed > 0
-          ? t('marketplace.detail.purgeSuccess', { count: removed })
-          : t('marketplace.detail.purgeNoData'),
-      });
+      const texts: string[] = [];
+      if (removed > 0) texts.push(t('marketplace.detail.purgeSuccess', { count: removed }));
+      if (r.kept) texts.push(t('marketplace.detail.purgeKept', { count: r.kept.count }));
+      setSampleDataMsg({ ok: true, text: texts.length > 0 ? texts.join(' ') : t('marketplace.detail.purgeNoData') });
     } catch (err: any) {
       setSampleDataMsg({ ok: false, text: err?.message || 'Purge failed' });
     } finally {
@@ -1380,6 +1385,7 @@ function MarketplacePackagePageBody() {
       const served = await countLocalSampleData(manifestId);
       if (cancelled || !served) return;
       const name = data?.package ? localizePackage(data.package as any, language).displayName : manifestId;
+      setKeptSamples(served.kept ? { manifestId, count: served.kept.count } : null);
       noteServedSampleCount({ manifestId, name, count: served.count, path: `${basePath}/system/marketplace/${packageId}` }, generation);
       setSampleCountReads((n) => n + 1);
     })();
@@ -1488,6 +1494,19 @@ function MarketplacePackagePageBody() {
   // runtime's (objectstack#30616) or, when that could not be read, the one the
   // install answered. A cloud purge draws none.
   const purgeConfirmCount = purgeConfirm?.target === 'local' ? localSampleCount : null;
+  // objectstack#43160 — the runtime keeps a sample row a person's record
+  // depends on and counts it here; the control plane's purge keeps none, so a
+  // cloud purge is confirmed in its own words.
+  const purgeConfirmKept = purgeConfirm?.target === 'local' && keptSamples && keptSamples.manifestId === localInstall?.manifestId
+    ? keptSamples.count
+    : null;
+  const purgeConfirmLines = [
+    purgeConfirmCount != null
+      ? t('marketplace.detail.purgeConfirmAtMost', { count: purgeConfirmCount })
+      : purgeConfirmKept != null && t('marketplace.detail.purgeConfirmNone'),
+    purgeConfirmKept != null && t('marketplace.detail.purgeKept', { count: purgeConfirmKept }),
+    purgeConfirm?.target === 'cloud' ? t('marketplace.detail.purgeConfirmCloud') : t('marketplace.detail.purgeConfirm'),
+  ].filter((line): line is string => typeof line === 'string');
   // objectstack#39798 — sample data deliberately not loaded, with the one-click load.
   const notLoadedNotice = localInstall && !localInstall.notLoaded && !localInstall.withSampleData && localInstall.sampleDataNotLoaded && !earlierPrompt ? (
     <SampleDataNotLoadedNotice
@@ -1511,9 +1530,7 @@ function MarketplacePackagePageBody() {
         <AlertDialogHeader>
           <AlertDialogTitle>{t('marketplace.detail.purgeSampleData')}</AlertDialogTitle>
           <AlertDialogDescription className="whitespace-pre-line">
-            {purgeConfirmCount != null
-              ? `${t('marketplace.detail.purgeConfirmAtMost', { count: purgeConfirmCount })}\n${t('marketplace.detail.purgeConfirm')}`
-              : t('marketplace.detail.purgeConfirm')}
+            {purgeConfirmLines.join('\n')}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -2273,7 +2290,7 @@ function MarketplacePackagePageBody() {
                           )}
                         </span>
                         <span className="text-xs text-muted-foreground">
-                          {v.published_at ? new Date(v.published_at).toLocaleDateString(displayLocale) : '\u2014'}
+                          {v.published_at ? formatDate(v.published_at, undefined, { locale: displayLocale, alwaysShowYear: true }) : '\u2014'}
                         </span>
                       </div>
                       {codePluginsRefused && v.contains_code && (

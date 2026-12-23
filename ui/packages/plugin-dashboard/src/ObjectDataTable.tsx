@@ -18,7 +18,7 @@ import type { DataTableSchema, ObjectDataTableSchema, TableColumn } from '@objec
 import { normalizeTableColumnType } from '@object-ui/types';
 import { Skeleton, RefreshIndicator, cn } from '@object-ui/components';
 import { isMaskedFieldType, MaskedCellRenderer } from '@object-ui/fields';
-import { useSafeFieldLabel, useObjectTranslation, useLocalization, useDisplayLocale, pickLocalized } from '@object-ui/i18n';
+import { useSafeFieldLabel, useObjectLabel, useObjectTranslation, useLocalization, useDisplayLocale, pickLocalized } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { resolveFilterPlaceholders, humanizeFieldKey } from './utils';
 import type { FieldMeta } from './recordFields';
@@ -678,6 +678,7 @@ export const ObjectDataTable: React.FC<ObjectDataTableProps> = ({ schema, dataSo
   const dataSource = propDataSource || context?.dataSource;
   const boundData = useDataScope(schema.bind);
   const { fieldLabel, fieldOptionLabel } = useSafeFieldLabel();
+  const { objectLabel } = useObjectLabel();
   let noDataSourceLabel = 'No data source available for';
   // useObjectTranslation is provider-safe (react-i18next falls back to the
   // global instance and never throws), so call it directly — no try/catch,
@@ -1189,14 +1190,18 @@ export const ObjectDataTable: React.FC<ObjectDataTableProps> = ({ schema, dataSo
   // available' / `暂无数据`) with no role and no explanation, which is the
   // same "reads as a load failure" shape the ruling is about — and it sat
   // directly above an error block that DOES announce itself (`role="alert"`,
-  // destructive colours). `schema.objectName` is what this surface can name:
-  // the object the table is bound to. The wrapper keeps `table-empty-state`,
-  // which `ObjectDataTable.stableEmptyRows` and app-shell's widget DOM leak
+  // destructive colours). What this surface can name is the object the table
+  // is bound to, by its label: `schema.objectName` is an internal name. The
+  // wrapper keeps `table-empty-state`, which `ObjectDataTable.stableEmptyRows` and app-shell's widget DOM leak
   // sweep both select on.
   if (finalData.length === 0) {
+    const declaredLabel = pickLocalized(objectSchema?.label, language).trim();
+    const sourceLabel = schema.objectName && declaredLabel
+      ? objectLabel({ name: schema.objectName, label: declaredLabel })
+      : undefined;
     return (
       <div className={cn('overflow-auto', className)} data-testid="table-empty-state">
-        <WidgetEmptyState source={schema.objectName || undefined} className="py-8" />
+        <WidgetEmptyState source={sourceLabel} className="py-8" />
       </div>
     );
   }

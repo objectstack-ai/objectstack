@@ -38,7 +38,7 @@
 import { judgeClosedStateByIdWrite, judgeClosedStatePredicateWrite } from './closed-state-lock.js';
 import { normalizeFilterComparandTypes } from '@objectstack/spec/data';
 import type { EngineAggregateOptions, EngineDeleteOptions, FilterCondition, HookContext, QueryAST } from '@objectstack/spec/data';
-import type { InternalFieldEvaluationOptions, InternalFieldEvaluationQuery } from '@objectstack/spec/contracts';
+import type { DeletePreconditionOptions, InternalFieldEvaluationOptions, InternalFieldEvaluationQuery } from '@objectstack/spec/contracts';
 import { assertFilterIsMaterializable, assertListComparandShapes, collectComposableReadableIds, invalidFilterError } from './filter-comparand-shape.js';
 // [ADR-0155 D4] The fixed-read leaf seam reads the engine through the security
 // resolvers' host, built once per engine, which carries every member it reads.
@@ -48,13 +48,15 @@ import { atFixedReadLeafDoor, passFixedReadLeaves } from './fixed-read-leaf-seam
 import { assertHavingTemporalComparandsInterpretable, assertTemporalComparandsInterpretable } from './temporal-comparand-door.js';
 import { assertTextOperatorTargetsAreStringCapable } from './text-operator-declared-type-door.js';
 import { narrowHavingNumberComparands, narrowNumberComparands } from './number-comparand-declared-type-door.js';
+import { ConcurrentUpdateError } from './concurrent-update-error.js';
+import { judgeCallerUpdatePrecondition, type CallerUpdatePrecondition } from './update-precondition.js';
 import { deletedSecretColumns, deletedSecretSlots } from './engine-secret-internal-fields.js';
 import type { SecretHandleSlot } from './engine-secret-internal-fields.js';
 import { readPermanentDelete } from './recycle-bin/purge.js';
 import type { RecycleBinDeleteObservability } from './recycle-bin/list.js';
 import { mergeDriverOptionsIntoHookView } from './engine-driver-options.js';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { recordNotFoundError } from '@objectstack/core';
+import { recordNotFoundError, type IDataDriver } from '@objectstack/core';
 import { SummaryRecomputeError, cascadeStoppedRefusal } from './summary-errors.js';
 import { withoutDeletedSelfParents } from './summary-aggregate.js';
 import { HookTargetRebindError } from './hook-target-rebind-errors.js';
@@ -163,10 +165,39 @@ export interface DeleteAndAggregateHost {
   withResolvedWhere: ObjectQLClass['withResolvedWhere'];
 }
 
+/** The drivers already warned about for deleting unconditionally under a precondition. */
+const deletePreconditionDegradedWarned = new WeakSet<object>();
+
+/**
+ * [#42745] The by-id delete under a caller's precondition: the driver's
+ * conditional `deleteMany` over `{ id, ...expect }`, answered as `driver.delete`
+ * answers: `false` when no row matched, which the caller turns into the
+ * conflict. A driver with no `deleteMany` deletes unconditionally, logged once
+ * per driver.
+ */
+async function deleteByIdExpecting(
+  logger: DeleteAndAggregateHost['logger'], driver: IDataDriver, object: string, id: unknown,
+  expect: CallerUpdatePrecondition, options: Parameters<IDataDriver['delete']>[2],
+): Promise<boolean> {
+  if (typeof driver.deleteMany !== 'function') {
+    if (!deletePreconditionDegradedWarned.has(driver)) {
+      deletePreconditionDegradedWarned.add(driver);
+      logger.warn(
+        `[objectql] the driver for '${object}' has no conditional delete (deleteMany), so a by-id delete's `
+          + 'precondition is not enforced and the delete goes through unconditionally: an edit made since the '
+          + 'caller read the record is deleted with it.',
+        { object },
+      );
+    }
+    return driver.delete(object, id as string, options);
+  }
+  return Number(await driver.deleteMany(object, { object, where: { ...expect, id } } as QueryAST, options)) > 0;
+}
+
 /** The bodies of the "Delete, count, aggregate and execute" section of `ObjectQL`: a stateless facet, called by the class's stubs. */
 export class DeleteAndAggregateFacet {
   /** The body of `ObjectQL#delete`; the method's docblock there is its contract. */
-  static async delete(this: Pick<DeleteAndAggregateHost, '_registry' | 'assertBulkPerRowHookBudget' | 'assertWriteAllowed' | 'buildDriverOptions' | 'buildHookApi' | 'buildPerRowAfterContexts' | 'buildProvenance' | 'buildSession' | 'buildUser' | 'cascadeDeleteRelations' | 'cascadeIssuedDeletes' | 'claimReferentialCascadeDelete' | 'dispatchPerRowBeforeHooks' | 'dispatchUnscopedMultiWriteHooks' | 'enforceTransactionOrigin' | 'executeWithMiddleware' | 'facade' | 'getDriver' | 'getSummaryDescriptors' | 'hasHooksFor' | 'inAfterAbortUnit' | 'invalidateOrganizationProbe' | 'logger' | 'masterDetailHeadersCallerReads' | 'openRecycleBinCapture' | 'opensAfterAbortUnit' | 'planCascadeAtomicity' | 'publishBulkDataEvent' | 'publishDataEvent' | 'realtimeService' | 'recomputeSummaries' | 'relatedSchemaOf' | 'releaseSecretHandles' | 'resolveEnginePosture' | 'resolveObjectName' | 'summaryForeignKeyColumns' | 'transaction' | 'triggerHooks' | 'validationMessageContext' | 'warnCascadeNotAtomic' | 'withResolvedWhere'>, object: string, options?: EngineDeleteOptions & RecycleBinDeleteObservability): Promise<boolean | number> {
+  static async delete(this: Pick<DeleteAndAggregateHost, '_registry' | 'assertBulkPerRowHookBudget' | 'assertWriteAllowed' | 'buildDriverOptions' | 'buildHookApi' | 'buildPerRowAfterContexts' | 'buildProvenance' | 'buildSession' | 'buildUser' | 'cascadeDeleteRelations' | 'cascadeIssuedDeletes' | 'claimReferentialCascadeDelete' | 'dispatchPerRowBeforeHooks' | 'dispatchUnscopedMultiWriteHooks' | 'enforceTransactionOrigin' | 'executeWithMiddleware' | 'facade' | 'getDriver' | 'getSummaryDescriptors' | 'hasHooksFor' | 'inAfterAbortUnit' | 'invalidateOrganizationProbe' | 'logger' | 'masterDetailHeadersCallerReads' | 'openRecycleBinCapture' | 'opensAfterAbortUnit' | 'planCascadeAtomicity' | 'publishBulkDataEvent' | 'publishDataEvent' | 'realtimeService' | 'recomputeSummaries' | 'relatedSchemaOf' | 'releaseSecretHandles' | 'resolveEnginePosture' | 'resolveObjectName' | 'summaryForeignKeyColumns' | 'transaction' | 'triggerHooks' | 'validationMessageContext' | 'warnCascadeNotAtomic' | 'withResolvedWhere'>, object: string, options?: EngineDeleteOptions & RecycleBinDeleteObservability & DeletePreconditionOptions): Promise<boolean | number> {
     object = this.resolveObjectName(object);
     // [#22782, #34412] An aborting `afterDelete`, or a refusal after a `beforeDelete` hook's
     // `ctx.api` write, rolls this write back with it — see `opensAfterAbortUnit`.
@@ -225,6 +256,12 @@ export class DeleteAndAggregateFacet {
     // before any middleware or hook, unless it is a by-id delete of an object
     // the bin takes (see `readPermanentDelete`).
     const permanent = readPermanentDelete(object, options, dispatch.kind);
+    // [#42745] The caller's precondition (`expect`, the contract's
+    // `DeletePreconditionOptions`): judged by `update`'s own judge, before any
+    // middleware or hook runs. It rides the by-id statement below.
+    const callerPrecondition = judgeCallerUpdatePrecondition(
+      object, options?.expect, dispatch.kind === 'by-id', this._registry.getObject(object), options?.context, this.relatedSchemaOf, 'delete',
+    );
     // [#23221] Is this the child delete a cascade issued? Decided here, once,
     // before any middleware or hook runs, so the claim is this call's alone.
     // [ruling 6893661036, F1] A predicate delete hands its `where` instead: a
@@ -713,7 +750,32 @@ export class DeleteAndAggregateFacet {
               // [#35329] Set when a cascade-issued child delete's driver
               // answers `false`; see the throw below.
               let cascadeChildVanished = false;
+              // WHEN to open one is `planCascadeAtomicity`'s call — see there.
+              // `'none'` (nothing references this object) keeps the pre-#7413
+              // path exactly, so a plain non-cascade delete opens no
+              // transaction and emits no degrade warning; `'split'` keeps it
+              // too, because a transaction on the default driver cannot cover a
+              // cross-datasource cascade and would refuse it outright.
+              const plan = this.planCascadeAtomicity(object);
               const runByIdDelete = async (writeContext?: ExecutionContext) => {
+                // [#42745] With a cascade to walk, the precondition is settled
+                // HERE and not on the final statement: the walk's own writes can
+                // move the row (deleting a child recomputes this row's roll-up,
+                // and with it `updated_at`), which would lose the compare to
+                // this very delete. The read locks the row for the unit where
+                // the driver can (`supports.lockRows`, as the predicate branch
+                // below), so no other writer changes it before it is removed.
+                // With no transaction or no such driver, a write landing during
+                // the walk is not seen.
+                if (callerPrecondition && plan !== 'none') {
+                  const readOptions = this.buildDriverOptions(object, writeContext, hookContext.input.options as any, { tenantScopeCheck: opCtx.driverTenantScopeCheck });
+                  const held = await driver.find(
+                    object,
+                    { object, where: { ...callerPrecondition, id: hookContext.input.id }, fields: ['id'], limit: 1 } as QueryAST,
+                    readOptions?.transaction != null && driver.supports?.lockRows === true ? { ...readOptions, lockRows: true } : readOptions,
+                  );
+                  if (!held?.length) throw new ConcurrentUpdateError(object, String(hookContext.input.id), 'changed');
+                }
                 const bin = this.openRecycleBinCapture(object, hookContext.input.id as string | number, writeContext, options?.multi === true || permanent);
                 await this.cascadeDeleteRelations(object, [hookContext.input.id as string | number], writeContext, 0, bin?.onCollected, [hookContext.input.id as string | number])
                   .catch((e: unknown) => { throw cascadeStoppedRefusal(e, object); });
@@ -726,11 +788,11 @@ export class DeleteAndAggregateFacet {
                   MiddlewareAndContextFacet.resolveSystemInsertOrganization.call(middlewareAndContextHost.of(this.facade), ...a));
                 let removed: Awaited<ReturnType<typeof driver.delete>>;
                 try {
-                  removed = await driver.delete(
-                    object,
-                    hookContext.input.id as string,
-                    this.buildDriverOptions(object, writeContext, hookContext.input.options as any, { tenantScopeCheck: opCtx.driverTenantScopeCheck }),
-                  );
+                  const deleteOptions = this.buildDriverOptions(object, writeContext, hookContext.input.options as any, { tenantScopeCheck: opCtx.driverTenantScopeCheck });
+                  // [#42745] With no cascade the compare is in the DELETE's own WHERE.
+                  removed = callerPrecondition && plan === 'none'
+                    ? await deleteByIdExpecting(this.logger, driver, object, hookContext.input.id, callerPrecondition, deleteOptions)
+                    : await driver.delete(object, hookContext.input.id as string, deleteOptions);
                   // Told only for a row the driver says it removed: `false`
                   // (not found) and an off-contract count of 0 (kept) name no
                   // deletion an undo could reverse, and their entry is
@@ -763,6 +825,10 @@ export class DeleteAndAggregateFacet {
                 // chunk's count already lets it. It still reports nothing:
                 // the after-effects are skipped below, as for the refusal.
                 if (removed === false) {
+                  // [#42745] Under a precondition, the row moved since the
+                  // caller read it: the conflict `update` answers. The entry is
+                  // withdrawn above, as for the not-found answer.
+                  if (callerPrecondition) throw new ConcurrentUpdateError(object, String(hookContext.input.id), 'changed');
                   if (referentialCascadeDelete) {
                     cascadeChildVanished = true;
                     return removed;
@@ -771,13 +837,6 @@ export class DeleteAndAggregateFacet {
                 }
                 return removed;
               };
-              // WHEN to open one is `planCascadeAtomicity`'s call — see there.
-              // `'none'` (nothing references this object) keeps the pre-#7413
-              // path exactly, so a plain non-cascade delete opens no
-              // transaction and emits no degrade warning; `'split'` keeps it
-              // too, because a transaction on the default driver cannot cover a
-              // cross-datasource cascade and would refuse it outright.
-              const plan = this.planCascadeAtomicity(object);
               if (plan === 'atomic') {
                   // No `require: true` — see the changeset. `delete()` never
                   // asked for atomicity, so it must not start REFUSING on a

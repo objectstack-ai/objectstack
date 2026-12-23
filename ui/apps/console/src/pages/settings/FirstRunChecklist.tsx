@@ -49,7 +49,11 @@
  *      PRE-FILLS the four keys (objectui#11693 B2): nothing is written until the
  *      administrator presses Save. Done once the organization carries a name of
  *      its own and every key is set.
- *   2. Email delivery (objectstack#32643), 3. invite colleagues, 4. the
+ *   2. Email delivery (objectstack#32643), 3. invite colleagues (only where
+ *      Setup's Users page offers this administrator a way to: the platform's
+ *      invitation, or Add User on an environment the cloud manages, whose
+ *      label the row's button then carries, objectstack#41755 and
+ *      objectstack#43334), 4. the
  *      built-in AI (`live.provider`, never the saved value), 5. connect an
  *      external AI assistant (`useConnectedAccess`; while it is drawn and not
  *      done it claims Home's `connect_assistant` item). All OPTIONAL: each says
@@ -77,6 +81,10 @@
  * to the field's error slot (in the console's words for a format miss,
  * `settingsFieldRefusals`), anything else carries the server's sentence.
  * Cancel writes nothing; neither does hiding the checklist.
+ *
+ * A default currency the server says is in use is read-only here as on the
+ * Settings page (objectstack#42859): same chip, never sent by Save, and the
+ * server's own sentence under it, since this form draws no banner to point at.
  */
 
 import { useEffect, useState, type ReactNode } from 'react';
@@ -86,15 +94,18 @@ import { CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Circle, Loader2, X 
 import { Button, cn } from '@object-ui/components';
 import { appRouteSegment, useHomeItemClaim } from '@object-ui/app-shell';
 import { useAuth } from '@object-ui/auth';
-import { useObjectTranslation } from '@object-ui/i18n';
+import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { SettingsField } from './SettingsField';
 import { lockedKeyOf, saveSettingsNamespace } from './api';
+import { currencyLockStatement, isCurrencyLockedInUse } from './currencyInUseLock';
 import { fieldWording, settingsFieldRefusals } from './settingsFieldRefusals';
 import { resolveLabel, type ResolvedSettingValue, type Specifier } from './types';
 import { useSettingsLabel, type SettingsLabelHelpers } from './useSettingsLabel';
 import {
   AI_NAMESPACE,
   AI_PROVIDER_KEY,
+  COLLEAGUE_ACTIONS,
+  COLLEAGUE_OBJECT,
   COUNTRY_KEY,
   CURRENCY_KEY,
   LOCALE_KEY,
@@ -259,13 +270,16 @@ function OrganizationBasicsEditor({
   const [saving, setSaving] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
+  const currencyLocked = isCurrencyLockedInUse(LOCALIZATION_NAMESPACE, data.localization);
+  const lockedInUse = (key: string) => currencyLocked && key === CURRENCY_KEY;
+
   // The keys Save writes: a field holding a value that is not already the
   // key's own. A field the server already holds that is cleared here is left
   // as it is; one it holds no value for is required (`onSave`).
   const changes: Record<string, string> = {};
   for (const field of basics.fields) {
     const draft = drafts[field.key] ?? '';
-    if (draft === '') continue;
+    if (draft === '' || lockedInUse(field.key)) continue;
     if (field.set && draft === currentValue(field.resolved)) continue;
     changes[field.key] = draft;
   }
@@ -389,15 +403,17 @@ function OrganizationBasicsEditor({
           key={field.key}
           spec={field.spec}
           resolved={field.resolved}
-          value={drafts[field.key] ?? ''}
+          value={lockedInUse(field.key) ? currentValue(field.resolved) : drafts[field.key] ?? ''}
           onChange={(next) => {
             setDrafts((prev) => ({ ...prev, [field.key]: next == null ? '' : String(next) }));
             setFieldErrors((prev) => ({ ...prev, [field.key]: undefined }));
           }}
           saving={saving}
           locked={field.resolved.locked}
+          inUseLocked={lockedInUse(field.key)}
           labels={labels}
           error={fieldErrors[field.key]}
+          note={lockedInUse(field.key) ? currencyLockStatement(LOCALIZATION_NAMESPACE, data.localization) : undefined}
         />
       ))}
       <p className="text-xs text-muted-foreground">{t('console.firstRunChecklist.organizationBasics.prefilled')}</p>
@@ -443,6 +459,7 @@ export function FirstRunChecklist({
   onClose?: () => void;
 } = {}) {
   const { t, language } = useObjectTranslation();
+  const { actionLabel } = useObjectLabel();
   const data = useFirstRunChecklist();
   const labels = useSettingsLabel(LOCALIZATION_NAMESPACE);
   const aiLabels = useSettingsLabel(AI_NAMESPACE);
@@ -526,6 +543,10 @@ export function FirstRunChecklist({
       }
       case 'invite': {
         const title = t('console.firstRunChecklist.invite.title');
+        // Any other action than the invitation is named as the Users page's own
+        // button is, so the reader finds there what the row said.
+        const { action } = readings.colleagues!;
+        const invites = action.name === COLLEAGUE_ACTIONS[0];
         const to = `${setupPath}/sys_user/view/all_users`;
         return {
           ...state,
@@ -536,7 +557,13 @@ export function FirstRunChecklist({
             action: (
               <RowLink
                 to={to}
-                label={done ? t('console.firstRunChecklist.view') : t('console.firstRunChecklist.invite.action')}
+                label={
+                  done
+                    ? t('console.firstRunChecklist.view')
+                    : invites
+                      ? t('console.firstRunChecklist.invite.action')
+                      : actionLabel(COLLEAGUE_OBJECT, action.name, action.label ?? action.name)
+                }
                 testId="first-run-checklist-link-invite"
               />
             ),
@@ -783,6 +810,10 @@ export function FirstRunChecklist({
       className={cn(
         popover || dialog ? 'px-4 pt-3 pb-1' : 'rounded-xl border border-border bg-card px-5 pt-4 pb-1',
         placement === 'top' && 'mx-auto max-w-[1120px]',
+        // The popover is no taller than the space beside its pill: the list
+        // scrolls inside it, and the title, the X and the line under the list
+        // stay on screen (objectstack#43333).
+        popover && 'flex min-h-0 flex-col',
       )}
       data-testid="first-run-checklist"
       data-placement={placement}
@@ -793,7 +824,7 @@ export function FirstRunChecklist({
           it is a 44px target 4px off the edge, and its focus ring reaches
           52px in from the dialog's edge, so the row keeps 56px clear
           (`px-4` plus `max-sm:pr-10`) and the progress is never under it. */}
-      <div className={cn('flex items-start justify-between gap-4', dialog && 'pr-8 max-sm:pr-10')}>
+      <div className={cn('flex shrink-0 items-start justify-between gap-4', dialog && 'pr-8 max-sm:pr-10')}>
         <div className="min-w-0">
           <h2 id="first-run-checklist-title" className="text-base font-medium tracking-tight">
             {t('console.firstRunChecklist.title')}
@@ -821,11 +852,16 @@ export function FirstRunChecklist({
           {dismissButton}
         </div>
       </div>
-      <ol className="mt-2 divide-y divide-border" id="first-run-checklist-rows">
+      <ol
+        // As wide as the popover, so a button's focus ring is not cut off at the
+        // edge that scrolls.
+        className={cn('mt-2 divide-y divide-border', popover && '-mx-4 min-h-0 overflow-y-auto px-4')}
+        id="first-run-checklist-rows"
+      >
         {rows.filter((row) => showDone || !row.done).map((row) => row.node)}
       </ol>
       {doneCount > 0 || popover ? (
-        <div className="flex items-center justify-between gap-2 border-t border-border py-2">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border py-2">
           {doneCount > 0 ? (
           <button
             type="button"

@@ -7,6 +7,7 @@
   "packages/platform-objects/scripts/i18n-extract.config.ts": 0,
   "packages/plugins/plugin-approvals/scripts/i18n-extract.config.ts": 0,
   "packages/plugins/plugin-audit/scripts/i18n-extract.config.ts": 0,
+  "packages/plugins/plugin-auth/scripts/i18n-extract.config.ts": 0,
   "packages/plugins/plugin-security/scripts/i18n-extract.config.ts": 0,
   "packages/plugins/plugin-sharing/scripts/i18n-extract.config.ts": 0,
   "packages/plugins/plugin-webhooks/scripts/i18n-extract.config.ts": 0,

@@ -44,6 +44,17 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       ban_reason: {
         label: "سبب الحظر"
       },
+      ban_cause: {
+        label: "مصدر الحظر",
+        help: "سبب تعطيل المنصة لهذا المستخدم، حين تكون المنصة هي التي عطّلته. تعليق حساب خدمة الذكاء الاصطناعي: عُلّق الحساب، ويحمل سبب الحظر الكلمات التي عُلّق بها إن وُجدت. غادر المالك المسؤول المؤسسة، أو عطّله الدليل، أو حظره مسؤول: عُلّق الحساب بسبب مالكه المسؤول. عطّله الدليل: عطّل دليل المؤسسة (SCIM) المستخدم أو حذفه. يكون فارغًا في الحظر الذي وضعه مسؤول، وسببه هو سبب الحظر.",
+        options: {
+          service_account_suspended: "تم تعليق حساب خدمة الذكاء الاصطناعي",
+          owner_left: "غادر المالك المسؤول المؤسسة",
+          owner_deactivated: "عطّل الدليل المالك المسؤول",
+          owner_banned: "حظر مسؤول المالك المسؤول",
+          scim_deactivated: "عطّله الدليل"
+        }
+      },
       ban_expires: {
         label: "انتهاء الحظر",
         help: "عند تعيينه، يُرفع الحظر تلقائيًا في هذا الوقت."
@@ -193,7 +204,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         description: "هل تريد حظر هذا المستخدم؟ سيُسجَّل خروجه ولن يتمكن من تسجيل الدخول، وستُرفض مفاتيح API الخاصة به ورموز الوصول عبر OAuth وتحديثات الرموز طوال مدة الحظر. يؤدي الحظر أيضًا إلى تعليق حسابات خدمة الذكاء الاصطناعي التي يكون مسؤولًا عنها، وتعطيل تطبيقات OAuth التي سجّلها، وإلغاء بيانات اعتماد SCIM التي أصدرها؛ ولا يعود أيٌّ من ذلك عند انتهاء الحظر.",
         successMessage: "تم حظر المستخدم",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "تم إلغاء تنشيط المستخدم في هذا النظام. ستُحدَّث المؤسسة السحابية عندما يصبح الوصول إليها ممكنًا."
         },
         params: {
           banReason: {
@@ -210,7 +221,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         description: "هل تريد إلغاء تنشيط هذا المستخدم؟ سيتم تسجيل خروجه وإزالته من المؤسسة المستضيفة، مما يحرّر مقعده؛ وعند إعادة تنشيطه تُرسل دعوة جديدة. كما تُعطَّل حسابات خدمة الذكاء الاصطناعي وتطبيقات OAuth وبيانات اعتماد SCIM التي يملكها ولا تُستعاد.",
         successMessage: "تم إلغاء تنشيط المستخدم",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "تم إلغاء تنشيط المستخدم في هذا النظام. ستُحدَّث المؤسسة السحابية عندما يصبح الوصول إليها ممكنًا."
         },
         params: {
           banReason: {
@@ -719,7 +730,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "العنوان",
-        help: "عنوان السجل: تسمية ثابتة (عمودا المعرّف والرمز داخليان ولا يُستخدمان عنوانًا أبدًا)"
+        help: "عنوان السجل: وقت انتهاء صلاحية التحقق (عمودا المعرّف والرمز داخليان ولا يُستخدمان عنوانًا أبدًا)"
       },
       created_at: {
         label: "تاريخ الإنشاء"
@@ -2712,9 +2723,13 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "تعديل مطالبة المجموعات",
         params: {
           groupsClaim: {
-            label: "مطالبة المجموعات",
-            helpText: "مطالبة OIDC أو سمة SAML التي تحمل مجموعات المستخدم. يمنح كل تسجيل دخول مجموعات الأذونات المعيَّنة لتلك المجموعات. اتركه فارغًا لإزالتها: عندها لا يعيّن الموفّر أي مجموعات.",
+            label: "مطالبة المجموعات الجديدة",
+            helpText: "مطالبة OIDC أو سمة SAML التي تحمل مجموعات المستخدم. يمنح كل تسجيل دخول مجموعات الأذونات المعيَّنة لتلك المجموعات. اتركه فارغًا للإبقاء على القيمة المخزّنة.",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "إزالة مطالبة المجموعات",
+            helpText: "بعد ذلك لا يعيّن الموفّر أي مجموعات، وعند تسجيل الدخول التالي لكل مستخدم تُزال مجموعات الأذونات التي منحه إياها هذا الموفّر بناءً على المجموعات. اترك \"مطالبة المجموعات الجديدة\" فارغًا عند تفعيل هذا الخيار."
           }
         },
         resultDialog: {
@@ -2723,6 +2738,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "تم",
           fields: {
             groupsClaim: "مطالبة المجموعات"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "مطالبة المجموعات المخزّنة"
           }
         }
       },

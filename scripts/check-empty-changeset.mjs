@@ -124,7 +124,7 @@
 // opposite (#18160, ruling D on #17712, 2026-09-14):
 //
 //     COLLISION            -> rename yours; restore theirs from base
-//     DELIBERATE CORRECTION -> do NOT restore it; declare it on the PR, the seat's record confirms
+//     DELIBERATE CORRECTION -> do NOT restore it; name it on a `Changeset-correction:` PR-body line
 //
 // The second class is a PR that changed behaviour a PENDING release note
 // describes and corrected that note in the same stroke. It is refused exactly as
@@ -135,6 +135,23 @@
 // `min` / `max`, rewriting `.changeset/aggregate-field-type-compatibility.md`,
 // which had said booleans were refused). Where the two classes are rendered and
 // how they are held equal is at `FOREIGN_TWO_CLASS_LINES`.
+//
+// The DECLARED correction settles (ruling A on #42615, ruling record
+// 7930334339, 2026-12-21). Until then the second class stayed red after it was
+// declared and confirmed, which told every reader of the PR's checks about a
+// failure that was not one. Now a PR-body line per corrected note,
+//
+//     Changeset-correction: .changeset/FILE.md — REASON
+//
+// settles EXACTLY the files it names, here and in the workflow's `Require a
+// changeset` step (`--correction-only`), with a notice naming each. Every other
+// foreign row stays refused -- a collision author never names the note they
+// overwrote, so COLLISION keeps its red -- a name the diff does not modify
+// clears nothing and is reported, and a malformed line is ignored and reported.
+// The rows judged are unchanged: same filter, same `--no-renames`, same merge
+// base. The reader and its rules live in `changeset-correction-line.mjs`; the
+// body comes from the event payload (`$GITHUB_EVENT_PATH`, or `--event <file>`),
+// and with no payload the verdict is exactly the pre-ruling one.
 //
 // Ruled 2026-09-13 (director seat, decision batch #130 item 3) on #17712, as
 // option A'. The census the ruling rests on, taken on `origin/main` at
@@ -231,6 +248,16 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import {
+  CORRECTION_KEY,
+  CORRECTION_LINE_SHAPE,
+  escapeProperty,
+  judgeCorrections,
+  keyFree,
+  readCorrectionLines,
+  readEventBody,
+  renderCorrectionReading,
+} from './changeset-correction-line.mjs';
 import { gitFreeEnv } from './git-env.mjs';
 import { isEntrypoint } from './invoked-as.mjs';
 
@@ -553,11 +580,16 @@ export const FOREIGN_REMEDY = 'rename yours; restore theirs from base';
  * the PR body and seats to hold the landing until the maintainer answered,
  * while the rule already placed the confirmation with the dispatching seat's
  * own record (pm-dispatch references/landing-operations.md): its ACCEPT for a
- * text-only diff, otherwise its same-head at-tier contract-review PASS. The
- * verdict is unchanged; only the way out is spelled so nobody waits.
+ * text-only diff, otherwise its same-head at-tier contract-review PASS.
+ *
+ * Ruling A on #42615 (ruling record 7930334339) made the declaration the
+ * switch: the remedy now hands the author the exact line that settles the note,
+ * instead of telling them to leave the check red. The seat still reads that line
+ * and confirms it by its record -- a false declaration sits in the PR body,
+ * where the review reads it.
  */
 export const FOREIGN_CORRECTION_REMEDY =
-  'do NOT restore it -- declare the DELIBERATE CORRECTION on the PR, naming each note; the dispatching seat confirms it by its own record (its ACCEPT, or its same-head at-tier contract-review PASS: pm-dispatch references/landing-operations.md), never a maintainer wait';
+  `do NOT restore it -- name each corrected note on a PR-body line of its own, \`${CORRECTION_LINE_SHAPE}\`, and this check settles exactly the notes named and goes green for them; the dispatching seat confirms it by its own record (its ACCEPT, or its same-head at-tier contract-review PASS: pm-dispatch references/landing-operations.md), never a maintainer wait`;
 
 // ONE source for the two-class remedy, rendered TWICE: as indented lines in the
 // human body, and joined into the single line a `::error` annotation has to be.
@@ -583,7 +615,7 @@ const FOREIGN_NOTE = {
 function reportForeign(rows) {
   console.error('This PR changes a changeset it did not add:\n');
   for (const { file, status } of rows) {
-    console.error(`   ${file}\n     ${FOREIGN_NOTE[status] ?? `status ${status} against the merge base`}`);
+    console.error(`   ${keyFree(file)}\n     ${FOREIGN_NOTE[status] ?? `status ${status} against the merge base`}`);
   }
   console.error(
     [
@@ -615,20 +647,48 @@ function reportForeign(rows) {
       'above is the one thing not to do: the note you rewrote describes behaviour THIS PR',
       'changed, so restoring it from the base republishes a sentence that is now false, and',
       'no label and no diff shape makes that safe. Correcting a pending release note is a',
-      'decision about a release rather than a refactor -- declare it on the PR as a',
-      'DELIBERATE CORRECTION, naming each note and quoting the corrected sentences. Who',
-      'confirms it is the dispatching seat, by its own record: its ACCEPT for a text-only',
-      'diff, otherwise its same-head at-tier contract-review PASS (pm-dispatch',
-      'references/landing-operations.md). Do not ask the maintainer to confirm it, and do',
-      'not wait for one; this gate stays red either way, and staying red is what puts the',
-      'correction in front of that record instead of routing around it.',
+      'decision about a release rather than a refactor -- declare it in the PR body, one',
+      'line per corrected note, and say there what changed under it:',
+      '',
+      `       ${CORRECTION_LINE_SHAPE}`,
+      '',
+      'This check then settles exactly the notes named and goes green for them, with a',
+      'notice naming each (the body is re-read when the PR is edited, so no push is',
+      'needed). A row the body does not name stays refused: the diff cannot tell a',
+      'correction from a collision, and a collision author never names the note they',
+      'overwrote. Who confirms the line is the dispatching seat, by its own record: its',
+      'ACCEPT for a text-only diff, otherwise its same-head at-tier contract-review PASS',
+      '(pm-dispatch references/landing-operations.md).',
+      'Do not ask the maintainer to confirm it, and do not wait for one.',
     ].join('\n'),
   );
+  // The note is named in a sentence; the line is shown with the placeholder
+  // path only (the invariant in changeset-correction-line.mjs). A paste from the
+  // key therefore lands on `.changeset/FILE.md`, which the reader refuses.
   for (const { file } of rows) {
     console.error(
-      `::error file=${file}::${file} exists on the merge base and was not added by this PR, so changing or deleting it silently replaces somebody else's release note (#17712). ${FOREIGN_TWO_CLASS_TEXT}`,
+      `::error file=${escapeProperty(file)}::${keyFree(file)} exists on the merge base and was not added by this PR, so changing or deleting it silently replaces somebody else's release note (#17712). ${FOREIGN_TWO_CLASS_TEXT} To settle ${keyFree(file)} as a correction, write \`${CORRECTION_LINE_SHAPE}\` in the PR body with FILE replaced by this note's name and REASON by what this PR changed under it.`,
     );
   }
+}
+
+/**
+ * The lines route 0 (`--correction-only`) prints when it does not settle: one
+ * `::error` per foreign row the body leaves unnamed, and a plain line when the
+ * diff has no foreign row at all. Returned, not printed, so the self-test reads
+ * every message this gate can print with the key in it.
+ *
+ * @param {{ file: string, status: string }[]} unsettled
+ * @param {number} foreignCount every foreign row of the diff, named or not
+ * @returns {string[]}
+ */
+export function renderRouteZeroRefusal(unsettled, foreignCount) {
+  const out = unsettled.map(
+    ({ file, status }) =>
+      `::error file=${escapeProperty(file)}::${keyFree(file)} is ${status === 'D' ? 'deleted' : 'changed'} by this PR and no ${CORRECTION_KEY} line in the PR body names it, so it is not settled. Write \`${CORRECTION_LINE_SHAPE}\` in the PR body with FILE and REASON replaced.`,
+  );
+  if (foreignCount === 0) out.push('This PR changes no changeset from the merge base either, so route 0 does not apply.');
+  return out;
 }
 
 /** `--list`: the whole `.changeset` directory, empty vs declaring. */
@@ -701,6 +761,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '#6129, the other half: a base branch that DELETES': 2,
   "A' (#17712): a changeset the PR did not add is neither modified nor deleted": 29,
   'D (#18160): the refusal names BOTH classes, body and annotation pinned equal': 14,
+  'A (#42615): a Changeset-correction line settles exactly the notes it names': 73,
   '#4690, one step later: no merge base at all is a failure': 1,
   'The consumer: this gate\'s own CI step (#6129)': 34,
   'The second consumer: where THIS SELF-TEST runs (#6509)': 12,
@@ -712,7 +773,13 @@ const SELF_TEST_BATTERIES = Object.freeze({
 
 // DELETING an entry silences that battery's floor exactly as effectively as
 // zeroing it, so the roster's own size is pinned too.
-const SELF_TEST_BATTERY_FLOOR = 23;
+const SELF_TEST_BATTERY_FLOOR = 24;
+
+// Battery A's every-message case (#42615 round 4): the messages the gate renders
+// with the correction key in them, and the source lines that print it. Both are
+// pinned so a new message carrying the key cannot stay out of the paste loop.
+const RENDERED_WITH_KEY = 22;
+const KEY_SOURCE_SITES = 20;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -1530,6 +1597,395 @@ function selfTest() {
       }
     }
 
+    // ── A (#42615): a declared correction settles, and nothing else does ──────
+    //
+    // Ruling A on #42615 (ruling record 7930334339): a PR-body line
+    // `Changeset-correction: .changeset/FILE.md — REASON` settles EXACTLY the
+    // files it names. Every case drives the real `scanForeign()` on a real temp
+    // repo and the real reader on a real body, and carries the control that
+    // the fixture produced the rows it claims -- a green from a diff with no
+    // foreign row is a reading taken against nothing.
+    battery('A (#42615): a Changeset-correction line settles exactly the notes it names');
+    {
+      const THEIRS = '.changeset/plain-donkeys-repeat.md';
+      const OTHER = '.changeset/quiet-otters-sing.md';
+      const OTHER_DECLARING = '---\n"@objectstack/cli": minor\n---\n\nfeat(cli): somebody else\n';
+      const STOCK = { '.changeset/README.md': '# Changesets\n', [THEIRS]: OTHER_DECLARING, [OTHER]: OTHER_DECLARING };
+      const line = (file, reason = 'this PR made booleans legal for sum/avg, so the note said the opposite') =>
+        `Changeset-correction: ${file} — ${reason}`;
+      const bodyOf = (...lines) => ['Fixes #1', '', ...lines, '', '## What changes', 'prose'].join('\n');
+      const renderRefusal = (rows) => {
+        const captured = [];
+        const realError = console.error;
+        console.error = (...args) => captured.push(args.join(' '));
+        try {
+          reportForeign(rows);
+        } finally {
+          console.error = realError;
+        }
+        return captured;
+      };
+
+      // 1. A named correction is GREEN, for an `M` row and for a `D` row.
+      {
+        const { dir, base } = makeRepo(STOCK, { [THEIRS]: DECLARING });
+        const { foreign } = scanForeign({ cwd: dir, base });
+        assert(foreign.length === 1 && foreign[0].file === THEIRS, 'A named: CONTROL -- the fixture really has one foreign M row');
+        const j = judgeCorrections(foreign, bodyOf(line(THEIRS)));
+        assert(j.unsettled.length === 0, 'A named: a foreign row the body names is settled -- nothing left to refuse');
+        assert(j.settled.length === 1 && j.settled[0].file === THEIRS && j.settled[0].status === 'M', 'A named: the settled row is the named file, carried with its status');
+        assert(j.routeZeroSettles === true, 'A named: route 0 of `Require a changeset` is settled when every foreign row is named');
+        assert(j.stray.length === 0 && j.malformed.length === 0, 'A named: a well-formed line naming a changed file is neither stray nor malformed');
+        const out = renderCorrectionReading(j, j.malformed);
+        assert(
+          out.length === 1 && out[0].startsWith(`::notice file=${THEIRS}::`) && out[0].includes('booleans legal'),
+          'A named: the settlement is VISIBLE -- one notice naming the corrected note and quoting its reason',
+        );
+      }
+      {
+        const { dir, base } = makeRepo(STOCK, { [THEIRS]: null, 'src/a.ts': 'x\n' });
+        const { foreign } = scanForeign({ cwd: dir, base });
+        assert(foreign.length === 1 && foreign[0].status === 'D', 'A named D: CONTROL -- the fixture really deletes a foreign note');
+        const j = judgeCorrections(foreign, bodyOf(`- \`${THEIRS}\` placeholder`, `- ${line(`\`${THEIRS}\``, 'the note described a flag this PR removed')}`));
+        assert(j.unsettled.length === 0 && j.routeZeroSettles, 'A named D: a named deletion settles too, bulleted and with the path in backticks');
+      }
+
+      // 2. An unnamed foreign row stays RED, whatever else the body says.
+      {
+        const { dir, base } = makeRepo(STOCK, { [THEIRS]: DECLARING });
+        const { foreign } = scanForeign({ cwd: dir, base });
+        assert(foreign.length === 1, 'A unnamed: CONTROL -- one foreign M row');
+        for (const [label, body] of [
+          ['no body at all (the local / CLI path)', null],
+          ['a body with no line', bodyOf('DELIBERATE CORRECTION of .changeset/plain-donkeys-repeat.md, see above')],
+          ['a line naming a different note', bodyOf(line(OTHER))],
+        ]) {
+          const j = judgeCorrections(foreign, body);
+          assert(
+            j.unsettled.length === 1 && j.unsettled[0].file === THEIRS && j.settled.length === 0 && !j.routeZeroSettles,
+            `A unnamed (${label}): the foreign row stays refused and route 0 stays red -- COLLISION keeps its protection`,
+          );
+        }
+        const prose = judgeCorrections(foreign, bodyOf('We made a DELIBERATE CORRECTION to the note.'));
+        assert(prose.malformed.length === 0, 'A unnamed: prose that only MENTIONS a correction is no line at all, not a malformed one');
+      }
+
+      // 3. A mix of named and unnamed rows is RED, and names ONLY the unnamed.
+      {
+        const { dir, base } = makeRepo(STOCK, { [THEIRS]: DECLARING, [OTHER]: DECLARING });
+        const { foreign } = scanForeign({ cwd: dir, base });
+        assert(foreign.length === 2, 'A mix: CONTROL -- two foreign M rows');
+        const j = judgeCorrections(foreign, bodyOf(line(THEIRS)));
+        assert(j.unsettled.length === 1 && j.unsettled[0].file === OTHER, 'A mix: exactly the unnamed row is left to refuse');
+        assert(j.settled.length === 1 && j.settled[0].file === THEIRS, 'A mix: the named row is settled beside it');
+        assert(!j.routeZeroSettles, 'A mix: one unnamed row keeps route 0 red');
+        const refusal = renderRefusal(j.unsettled);
+        const errors = refusal.filter((l) => l.startsWith('::error file='));
+        assert(errors.length === 1 && errors[0].startsWith(`::error file=${OTHER}::`), 'A mix: the refusal annotates the unnamed note, and only it');
+        assert(!refusal.some((l) => l.includes(THEIRS)), 'A mix: the settled note appears nowhere in the refusal');
+        assert(
+          errors[0].includes(`To settle ${OTHER} as a correction, write \`${CORRECTION_LINE_SHAPE}\``) && !errors[0].includes(`Changeset-correction: ${OTHER}`),
+          'A mix: the refusal names the unnamed note in a sentence and shows the line with the placeholder path only',
+        );
+        // The refusal's own printed line, pasted back unedited, settles NOTHING:
+        // the key is printed only before the placeholder path, so the paste names
+        // `.changeset/FILE.md`, which the reader refuses.
+        const printed = errors[0].slice(errors[0].lastIndexOf('Changeset-correction: '));
+        assert(printed.startsWith(`${CORRECTION_LINE_SHAPE}\``), 'A placeholder: CONTROL -- the annotation\'s last key opens the placeholder shape');
+        const pasted = judgeCorrections(foreign, bodyOf(line(THEIRS), printed));
+        assert(
+          pasted.unsettled.length === 1 && pasted.unsettled[0].file === OTHER && !pasted.settled.some((r) => r.file === OTHER) && !pasted.routeZeroSettles,
+          'A placeholder: the annotation\'s line pasted back unedited leaves its row unsettled and route 0 red',
+        );
+        const warned = renderCorrectionReading(pasted, pasted.malformed).filter((l) => l.startsWith('::warning::'));
+        assert(pasted.malformed.length === 1 && warned.length === 1 && warned[0].includes('placeholder .changeset/FILE.md'), 'A placeholder: and it is reported as a warning naming the placeholder');
+        // Filled in by the author, the shape settles: the placeholder is all that stops it.
+        const filled = judgeCorrections(foreign, bodyOf(line(THEIRS), CORRECTION_LINE_SHAPE.replace('.changeset/FILE.md', OTHER).replace('REASON', 'the note named a removed flag')));
+        assert(filled.routeZeroSettles && filled.malformed.length === 0, 'A placeholder: CONTROL -- the shape with FILE and REASON replaced settles the row');
+        const shape = judgeCorrections(foreign, bodyOf(CORRECTION_LINE_SHAPE.replace('REASON', 'a real reason')));
+        assert(shape.malformed.length === 1 && shape.stray.length === 0 && shape.settled.length === 0, 'A placeholder: the .changeset/FILE.md path placeholder is malformed too, never a stray name');
+        // A paste from ANY key occurrence in the rendered annotation to its END
+        // settles nothing: the annotation's own text, unedited, never turns it green.
+        const starts = [];
+        for (let at = errors[0].indexOf('Changeset-correction: '); at !== -1; at = errors[0].indexOf('Changeset-correction: ', at + 1)) starts.push(at);
+        assert(starts.length >= 2, 'A placeholder to end: CONTROL -- the annotation carries the key in its remedy text and in its ready line');
+        const tails = starts.map((at) => judgeCorrections(foreign, bodyOf(line(THEIRS), errors[0].slice(at))));
+        assert(
+          tails.every((t) => t.unsettled.length === 1 && t.unsettled[0].file === OTHER && !t.routeZeroSettles && t.malformed.length === 1),
+          'A placeholder to end: a paste from the key to the end of the rendered annotation leaves its row unsettled and route 0 red',
+        );
+        assert(
+          tails.every((t) => renderCorrectionReading(t, t.malformed).filter((l) => l.startsWith('::warning::')).length === 1),
+          'A placeholder to end: and each such paste is reported as one ::warning',
+        );
+        // The reader holds on its own, whatever follows the printed line: a reason
+        // whose first word is the bare placeholder is the printed text, not a reason.
+        const trailing = judgeCorrections(foreign, bodyOf(line(THEIRS), `Changeset-correction: ${OTHER} — REASON -- with REASON replaced by what this PR changed under the note; the line pasted as printed is ignored.`));
+        assert(
+          trailing.unsettled.length === 1 && trailing.unsettled[0].file === OTHER && trailing.malformed.length === 1 && !trailing.routeZeroSettles,
+          'A placeholder first word: a reason that starts with the bare REASON and runs on is malformed and settles nothing',
+        );
+        const prose = judgeCorrections(foreign, bodyOf(line(THEIRS), `Changeset-correction: ${OTHER} — Reason: the note named a flag this PR removed`));
+        assert(prose.malformed.length === 0 && prose.routeZeroSettles, 'A placeholder first word: CONTROL -- a real reason that opens with the word Reason still settles');
+      }
+
+      // 4. A named file the PR does not modify clears NOTHING and is reported.
+      {
+        const { dir, base } = makeRepo(STOCK, { [THEIRS]: DECLARING });
+        const { foreign } = scanForeign({ cwd: dir, base });
+        const ghost = '.changeset/never-touched.md';
+        const j = judgeCorrections(foreign, bodyOf(line(ghost), line(OTHER)));
+        assert(j.unsettled.length === 1 && j.unsettled[0].file === THEIRS, 'A stray: names of untouched files clear nothing -- the changed row is still refused');
+        assert(j.stray.length === 2 && j.stray.some((e) => e.file === ghost) && j.stray.some((e) => e.file === OTHER), 'A stray: both names are reported, the absent file and the unchanged stock note');
+        const out = renderCorrectionReading(j, j.malformed);
+        assert(out.filter((l) => l.startsWith('::warning::') && l.includes('clears nothing')).length === 2, 'A stray: each is a visible warning saying the line clears nothing');
+        assert(!out.some((l) => l.startsWith('::notice')), 'A stray: and nothing is announced as settled');
+        const own = makeRepo(STOCK, { '.changeset/42615-mine.md': DECLARING });
+        const ownRows = scanForeign({ cwd: own.dir, base: own.base }).foreign;
+        assert(ownRows.length === 0, 'A stray own: CONTROL -- adding your own changeset is no foreign row');
+        const jo = judgeCorrections(ownRows, bodyOf(line('.changeset/42615-mine.md')));
+        assert(jo.stray.length === 1 && !jo.routeZeroSettles, 'A stray own: naming your OWN new changeset is stray, and a diff with no foreign row never settles route 0');
+      }
+
+      // 5. A malformed line is IGNORED and reported, never guessed at.
+      {
+        const { dir, base } = makeRepo(STOCK, { [THEIRS]: DECLARING });
+        const { foreign } = scanForeign({ cwd: dir, base });
+        for (const [label, bad] of [
+          ['no .changeset/ path', 'Changeset-correction: plain-donkeys-repeat.md — the note was wrong'],
+          ['a path outside .changeset/', 'Changeset-correction: docs/plain-donkeys-repeat.md — the note was wrong'],
+          ['no reason after the path', `Changeset-correction: ${THEIRS}`],
+          ['a key in another spelling', `changeset-correction: ${THEIRS} — the note was wrong`],
+        ]) {
+          const j = judgeCorrections(foreign, bodyOf(bad));
+          assert(j.malformed.length === 1 && j.settled.length === 0 && j.unsettled.length === 1, `A malformed (${label}): the line is ignored -- it settles nothing`);
+          const out = renderCorrectionReading(j, j.malformed);
+          assert(out.length === 1 && out[0].startsWith('::warning::') && out[0].includes('was ignored'), `A malformed (${label}): and reported as a warning that says so`);
+        }
+        const fenced = judgeCorrections(foreign, bodyOf('```', line(THEIRS), '```'));
+        assert(fenced.settled.length === 0 && fenced.malformed.length === 0, 'A malformed: a line inside a fenced code block is an example, never a declaration');
+      }
+
+      // 6. The body is author text: what is echoed cannot become a command.
+      {
+        const j = judgeCorrections([{ file: THEIRS, status: 'M' }], bodyOf(line(THEIRS, 'x%0A::error::forged')));
+        const out = renderCorrectionReading(j, j.malformed);
+        assert(out.length === 1 && !out[0].includes('%0A::error') && out[0].includes('%250A'), 'A escape: a reason carrying an encoded newline is escaped, so it cannot open a second workflow command');
+        const plain = renderCorrectionReading(judgeCorrections([], bodyOf('Changeset-correction: ::error::forged')), readCorrectionLines(bodyOf('Changeset-correction: ::error::forged')).malformed, { annotate: false });
+        assert(plain.length === 1 && plain[0].startsWith('Ignored: '), 'A escape: a plain log line starts with this script\'s own text, never with body text');
+      }
+
+      // 7. The body is read from the event payload on disk, and only from it.
+      {
+        const evDir = mkdtempSync(join(tmpdir(), 'check-empty-changeset-event-'));
+        repos.push(evDir);
+        writeFileSync(join(evDir, 'ev.json'), JSON.stringify({ action: 'edited', pull_request: { number: 1, body: line(THEIRS) } }));
+        writeFileSync(join(evDir, 'no-body.json'), JSON.stringify({ pull_request: { number: 1, body: null } }));
+        writeFileSync(join(evDir, 'no-pr.json'), JSON.stringify({ action: 'push' }));
+        writeFileSync(join(evDir, 'not-json.txt'), 'not json');
+        assert(readEventBody(join(evDir, 'ev.json')) === line(THEIRS), 'A event: a real pull_request payload yields its body');
+        assert(readEventBody(join(evDir, 'no-body.json')) === null, 'A event: a null body reads null');
+        assert(readEventBody(join(evDir, 'no-pr.json')) === null, 'A event: a payload with no pull_request reads null');
+        assert(readEventBody(join(evDir, 'not-json.txt')) === null && readEventBody(join(evDir, 'absent.json')) === null && readEventBody(null) === null, 'A event: unreadable, absent or no payload reads null -- no declarations, the enforcing reading');
+      }
+
+      // 8. The prescriptions send the author to the line, not to "leave it red".
+      assert(FOREIGN_CORRECTION_REMEDY.includes(CORRECTION_LINE_SHAPE), 'A text: the DELIBERATE CORRECTION remedy carries the exact line shape');
+      {
+        const text = renderRefusal([{ file: THEIRS, status: 'M' }]).join('\n');
+        assert(text.includes(CORRECTION_LINE_SHAPE) && !/stays red either way/.test(text), 'A text: the refusal body shows the line and no longer says the gate stays red either way');
+      }
+
+      // 9. The consumer: route 0 of `Require a changeset` asks this script, safely.
+      {
+        const yaml = readFileSync(join(REPO_ROOT, '.github/workflows/pr-automation.yml'), 'utf8');
+        const jobText = yaml.slice(yaml.indexOf('\n  changeset-check:'));
+        const steps = jobText.split(/\n(?=      - name: )/).map((c) => c.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n'));
+        const require = steps.find((c) => /- name: Require a changeset \(or the skip-changeset label\)/.test(c)) ?? '';
+        const full = steps.find((c) => /- name: Reject an empty-frontmatter changeset/.test(c)) ?? '';
+        assert(require !== '' && full !== '', 'A consumer: CONTROL -- both steps were sliced out of the Check Changeset job');
+        assert(
+          [...yaml.matchAll(/--correction-only/g)].length === 1
+            && /\n\s+if node scripts\/check-empty-changeset\.mjs --base "\$MERGE_BASE" --correction-only; then\n\s+exit 0\n\s+fi\n/.test(require),
+          'A consumer: route 0 asks `--correction-only` exactly once, in `Require a changeset`, and passes ONLY on its exit 0 -- any other exit falls through to the refusal',
+        );
+        assert(
+          require.indexOf('--correction-only') > require.indexOf('if [ "$ADDED" -eq 0 ]') && require.indexOf('if [ "$ADDED" -eq 0 ]') !== -1,
+          'A consumer: the question is asked only of a PR that adds no changeset of its own',
+        );
+        assert(/MERGE_BASE: \$\{\{ steps\.diffbase\.outputs\.merge_base \}\}/.test(require), 'A consumer: route 0 judges from the same merge base the count uses');
+        assert(!/--correction-only/.test(full), 'A consumer: the full run is not narrowed to route 0');
+        assert(
+          !/github\.event\.pull_request\.body/.test(steps.join('\n')),
+          'A consumer: no step of the Check Changeset job interpolates the PR body -- the script reads it from the payload on disk, so author text never reaches a shell',
+        );
+        assert(!/LEAVE THIS CHECK RED/i.test(yaml) && /Changeset-correction: \.changeset\/FILE\.md — REASON/.test(require), 'A consumer: route 0 tells the author to write the line, not to leave the check red');
+      }
+
+      // 10. THE INVARIANT, pinned directly: no message the gate prints shows
+      //     the key (any spelling the reader reads as one: the two words, then a
+      //     colon) before anything but the placeholder path `.changeset/FILE.md`.
+      //     Every message is RENDERED by the real renderers, for every class of
+      //     author input -- including every prefix of a ready line -- and for the
+      //     fixed templates; the rendered count of those templates and the source
+      //     sites that print the key are pinned, so a new message carrying the
+      //     key reds this case until it is rendered here. The paste-to-end loop
+      //     after it is the second layer: what the invariant implies, checked.
+      {
+        const GHOST = '.changeset/never-touched.md';
+        const rows = [{ file: OTHER, status: 'M' }, { file: THEIRS, status: 'M' }];
+        const KEY_ANY = /changeset[ \t-]?correction/gi;
+        const KEY_LINE_START = /^changeset[ \t-]?correction[ \t]*:/i;
+        const decode = (text) => text.replace(/%0A/g, '\n').replace(/%0D/g, '\r').replace(/%25/g, '%');
+        const readingBody = bodyOf(
+          line(THEIRS, 'the note named a flag this PR removed'),
+          line(GHOST),
+          `changeset-correction: ${OTHER} — the note was wrong`,
+          'Changeset-correction: plain-donkeys-repeat.md — the note was wrong',
+          'Changeset-correction: .changeset/FILE.md — the note was wrong',
+          `Changeset-correction: ${OTHER}`,
+          `Changeset-correction: ${OTHER} — REASON`,
+        );
+        const reading = judgeCorrections(rows, readingBody);
+        assert(
+          reading.settled.length === 1 && reading.stray.length === 1 && new Set(reading.malformed.map((m) => m.why)).size === 5,
+          'A every message: CONTROL -- the reading fixture draws a notice, a stray warning and all five malformed kinds',
+        );
+        const yaml = readFileSync(join(REPO_ROOT, '.github/workflows/pr-automation.yml'), 'utf8');
+        const requireStep = yaml.slice(yaml.indexOf('- name: Require a changeset (or the skip-changeset label)'));
+        const heredoc = /cat <<'MSG'\n([\s\S]*?)\nMSG\n/.exec(requireStep)?.[1] ?? '';
+        const echoed = [...requireStep.slice(0, requireStep.indexOf('\n      - name: ')).matchAll(/^\s*echo "(::error::.*)"\s*$/gm)].map((m) => m[1]);
+        const rendered = [
+          ...renderRefusal([{ file: OTHER, status: 'M' }]),
+          ...renderCorrectionReading(reading, reading.malformed),
+          ...renderCorrectionReading(reading, reading.malformed, { annotate: false }),
+          ...renderRouteZeroRefusal([{ file: OTHER, status: 'M' }, { file: THEIRS, status: 'D' }], 2),
+          ...renderRouteZeroRefusal([], 0),
+          FOREIGN_CORRECTION_REMEDY,
+          FOREIGN_TWO_CLASS_TEXT,
+          CORRECTION_LINE_SHAPE,
+          heredoc,
+          ...echoed,
+        ].filter((m) => new RegExp(KEY_ANY.source, 'i').test(m));
+        assert(rendered.length === RENDERED_WITH_KEY, `A every message: exactly ${RENDERED_WITH_KEY} rendered messages carry the key (read ${rendered.length}) -- a new one goes into this loop before this pin moves`);
+        // The source sites that print the key, outside the self-test: a new
+        // message template that names the key moves this count, and this case
+        // is where its message is added to the rendered list above.
+        const sourceSites = [
+          [readFileSync(join(__dirname, 'changeset-correction-line.mjs'), 'utf8')],
+          (() => {
+            const own = readFileSync(fileURLToPath(import.meta.url), 'utf8');
+            return [own.slice(0, own.indexOf('\nfunction selfTest() {')), own.slice(own.indexOf('\n// ── main ──'))];
+          })(),
+        ].flat().join('\n').split('\n')
+          .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
+          .filter((l) => /CORRECTION_KEY|CORRECTION_LINE_SHAPE|FOREIGN_CORRECTION_REMEDY|FOREIGN_TWO_CLASS_(TEXT|LINES)|changeset[ \t-]?correction/i.test(l)).length;
+        assert(sourceSites === KEY_SOURCE_SITES, `A every message: exactly ${KEY_SOURCE_SITES} source lines name the key or a text that carries it (read ${sourceSites}) -- render any new one above, then move this pin`);
+        const KEY_COLON = /changeset[ \t-]?correction[ \t]*:/gi;
+        const PLACEHOLDER_NEXT = /^[ \t]*`?\.changeset\/FILE\.md(?=$|[\s`'"\\.,;:)\]])/;
+        const breaches = (message) =>
+          [...message.matchAll(KEY_COLON)]
+            .filter((m) => !PLACEHOLDER_NEXT.test(message.slice(m.index + m[0].length)))
+            .map((m) => message.slice(m.index, m.index + 90));
+        assert(
+          breaches(`see ${line(OTHER)}`).length === 1 && breaches(`see ${CORRECTION_LINE_SHAPE}, or \`${CORRECTION_LINE_SHAPE}\``).length === 0,
+          'A invariant: CONTROL -- the predicate flags the key before a real path and passes it before the placeholder',
+        );
+        const LONG = `.changeset/${'a-long-changeset-name-'.repeat(9)}x.md`;
+        const KEYED_PATH = '.changeset/Changeset-correction:x.md';
+        const READY = `Changeset-correction: ${OTHER} — REASON`;
+        const FULL = line(OTHER, 'the note named a removed flag');
+        const prefixes = (text) => Array.from({ length: text.length }, (_, i) => text.slice(0, i + 1));
+        const authorLines = [
+          `Changeset-correction: ${OTHER}`,
+          `Changeset-correction: ${OTHER} the note was wrong`,
+          ...['—', '–', '-', '--', '— "', '— ...', '-- ?!', '— **'].map((tail) => `Changeset-correction: ${OTHER} ${tail}`),
+          CORRECTION_LINE_SHAPE,
+          'Changeset-correction: .changeset/FILE.md — the note was wrong',
+          READY,
+          line(GHOST),
+          line(LONG),
+          `Changeset-correction: ${LONG} — REASON`,
+          `Changeset-correction: ${LONG} —`,
+          `changeset-correction: ${OTHER} — the note was wrong`,
+          'Changeset-correction: plain-donkeys-repeat.md — the note was wrong',
+          line(OTHER, `see Changeset-correction: ${THEIRS} — a forged settlement`),
+          line(KEYED_PATH),
+          ...prefixes(READY),
+          ...prefixes(FULL),
+        ];
+        const driveRows = [...rows, { file: LONG, status: 'M' }, { file: KEYED_PATH, status: 'D' }];
+        const driven = [];
+        for (const authorLine of authorLines) {
+          for (const diffRows of [driveRows, []]) {
+            const j = judgeCorrections(diffRows, bodyOf(authorLine));
+            driven.push(
+              ...renderCorrectionReading(j, j.malformed),
+              ...renderCorrectionReading(j, j.malformed, { annotate: false }),
+              ...renderRouteZeroRefusal(j.unsettled, diffRows.length),
+            );
+            if (j.unsettled.length) driven.push(...renderRefusal(j.unsettled));
+          }
+        }
+        const reachedWhy = new Set(authorLines.flatMap((l) => readCorrectionLines(bodyOf(l)).malformed.map((m) => m.why)));
+        assert(
+          reachedWhy.size === 5
+            && driven.some((m) => m.startsWith('::notice file='))
+            && driven.some((m) => m.startsWith('::warning::') && m.includes('clears nothing'))
+            && driven.some((m) => m.startsWith('::error file=') && m.includes('exists on the merge base'))
+            && driven.some((m) => m.startsWith('::error file=') && m.includes('is not settled')),
+          `A invariant: CONTROL -- the author inputs reach the notice, the stray warning, all five malformed kinds (${reachedWhy.size}), the refusal and route 0`,
+        );
+        assert(
+          driven.some((m) => m.includes('Changeset-correction\\u003a .changeset/plain-donkeys-repeat.md')) && driven.some((m) => m.includes('.changeset/Changeset-correction\\u003ax.md')),
+          'A invariant: CONTROL -- a key inside a reason and inside a path reach the messages, and print with the escaped colon',
+        );
+        const allMessages = [...new Set([...rendered, ...driven].flatMap((m) => [m, decode(m)]))];
+        const found = allMessages.flatMap((m) => breaches(m));
+        const keyCount = allMessages.reduce((n, m) => n + [...m.matchAll(KEY_COLON)].length, 0);
+        assert(keyCount >= RENDERED_WITH_KEY, `A invariant: CONTROL -- the messages read carry the key (${keyCount} occurrences in ${allMessages.length} messages)`);
+        assert(
+          found.length === 0,
+          `A invariant: every key in every printed message, for every author input, is followed by the placeholder path${found.length ? ` -- ${found.length} breach(es), first: ${JSON.stringify(found[0])}` : ''}`,
+        );
+        const seen = new Set();
+        const queue = [];
+        const enqueue = (message, depth) => {
+          for (const form of new Set([message, decode(message)])) {
+            if (!seen.has(form)) {
+              seen.add(form);
+              queue.push({ message: form, depth });
+            }
+          }
+        };
+        for (const message of [...rendered, ...driven]) enqueue(message, 0);
+        const pastes = [];
+        while (queue.length) {
+          const { message, depth } = queue.shift();
+          for (const match of message.matchAll(KEY_ANY)) {
+            const toEnd = message.slice(match.index);
+            for (const paste of new Set([toEnd, toEnd.split(/\r?\n/)[0]])) {
+              const j = judgeCorrections(rows, bodyOf(paste));
+              const warned = [...renderCorrectionReading(j, j.malformed), ...renderCorrectionReading(j, j.malformed, { annotate: false })];
+              pastes.push({ paste, j, keyLine: KEY_LINE_START.test(paste), warned });
+              if (depth < 2) for (const w of warned) enqueue(w, depth + 1);
+            }
+          }
+        }
+        const keyLinePastes = pastes.filter((p) => p.keyLine);
+        assert(keyLinePastes.length >= rendered.length, `A every message: CONTROL -- the loop pasted from real key lines (${keyLinePastes.length} of ${pastes.length} pastes, ${seen.size} messages)`);
+        const settling = pastes.filter((p) => p.j.settled.length > 0 || p.j.routeZeroSettles);
+        assert(settling.length === 0, `A every message: no paste of any printed text settles a row${settling.length ? ` -- settles: ${JSON.stringify(settling[0].paste.slice(0, 200))}` : ''}`);
+        const silent = keyLinePastes.filter((p) => p.j.malformed.length + p.j.stray.length === 0 || !p.warned.some((w) => w.startsWith('::warning::')));
+        assert(silent.length === 0, `A every message: every paste that opens on the key is reported as a warning${silent.length ? ` -- silent: ${JSON.stringify(silent[0].paste.slice(0, 200))}` : ''}`);
+        // The peel's controls: real reasons that open on the word still settle.
+        for (const reason of ['Reason: the note named a removed flag', 'REASONABLE fix']) {
+          const j = judgeCorrections([{ file: OTHER, status: 'M' }], bodyOf(line(OTHER, reason)));
+          assert(j.routeZeroSettles && j.malformed.length === 0, `A every message: CONTROL -- the real reason ${JSON.stringify(reason)} still settles`);
+        }
+      }
+    }
+
     // ── #4690, one step later: no merge base at all is a failure ─────────────
     // Falling back to the raw base here would restore exactly the bug above, so
     // the scan throws and the CLI turns that into exit 1.
@@ -1587,8 +2043,11 @@ function selfTest() {
       );
       // Every `--base` handed to this script, not just the one that exists today:
       // a second call site added later with a pinned sha is the same bug again.
+      // Two since ruling A on #42615: the full run, and route 0's
+      // `--correction-only` question in `Require a changeset` (pinned in the
+      // A (#42615) battery).
       const bases = [...yaml.matchAll(/check-empty-changeset\.mjs --base (\S+)/g)].map((m) => m[1]);
-      assert(bases.length === 1, 'consumer: exactly one `check-empty-changeset.mjs --base` call site is expected in the workflow');
+      assert(bases.length === 2, 'consumer: exactly two `check-empty-changeset.mjs --base` call sites are expected in the workflow (the full run, and route 0\'s --correction-only)');
       assert(
         bases.every((b) => b === '"$MERGE_BASE"'),
         'consumer: every `check-empty-changeset.mjs --base` in the workflow must be handed $MERGE_BASE',
@@ -1773,8 +2232,9 @@ function selfTest() {
 
       // ── Past a designed red (#20784) ─────────────────────────────────────────
       //
-      // Two steps of this job are red BY DESIGN on the DELIBERATE CORRECTION
-      // class, and the red is left standing: route 0 of `Require a changeset`,
+      // Two steps of this job are red on an UNDECLARED DELIBERATE CORRECTION
+      // (a foreign row no `Changeset-correction:` line names, ruling A on
+      // #42615), and that red is left standing: route 0 of `Require a changeset`,
       // and this gate's own foreign-changeset refusal. The three steps after
       // this gate -- the ADR-0087 disposition, the live allow-major read that
       // feeds the major guard, and the major guard itself -- are independent
@@ -2310,6 +2770,11 @@ if (!invokedDirectly) {
   };
   const head = readFlag('--head') ?? 'HEAD';
   const requested = readFlag('--base');
+  // Ruling A on #42615: the PR body's `Changeset-correction:` lines, read from
+  // the event payload CI puts on disk (`--event <file>` names one by hand). No
+  // payload reads as no lines, which is the pre-ruling verdict exactly.
+  const body = readEventBody(readFlag('--event') ?? process.env.GITHUB_EVENT_PATH ?? null);
+  const correctionOnly = argv.includes('--correction-only');
 
   let base = null;
   let baseLabel = requested;
@@ -2346,12 +2811,31 @@ if (!invokedDirectly) {
     process.exit(1);
   }
   const { violations, exempt, ok, base: from } = result;
-  const { foreign } = foreignResult;
+  const { foreign: allForeign } = foreignResult;
+  const settlement = judgeCorrections(allForeign, body);
+  // Only the rows no correction line names are refused below.
+  const foreign = settlement.unsettled;
   // The starting commit is printed on both verdicts, and it is not decoration:
   // #6129 hid for as long as it did because nothing in any log said where the
   // diff began, so a gate reading the wrong side of a fork looked exactly like a
   // gate reading the right one.
   console.log(`Diffing ${head} from ${from.slice(0, 9)} (merge base with ${baseLabel}).`);
+
+  // `--correction-only` is route 0 of the workflow's `Require a changeset`
+  // step, asked on a PR that adds no changeset: exit 0 exactly when the diff has
+  // foreign rows and the body names every one of them. On a pass the step below
+  // (the full run) prints the annotations, so this prints plain lines; on a
+  // refusal that step is skipped, so this one annotates what kept it red.
+  if (correctionOnly) {
+    const settles = settlement.routeZeroSettles;
+    for (const line of renderCorrectionReading(settlement, settlement.malformed, { annotate: !settles })) console.log(line);
+    if (settles) {
+      console.log(`✓ Every changeset row this PR changes is a declared correction (${settlement.settled.map((r) => r.file).join(', ')}), so it needs no changeset of its own.`);
+      process.exit(0);
+    }
+    for (const line of renderRouteZeroRefusal(foreign, allForeign.length)) console.log(line);
+    process.exit(1);
+  }
 
   // Both rules are reported before either exits. An author who has done two
   // things wrong should learn both from one run: exiting on the first would
@@ -2366,10 +2850,13 @@ if (!invokedDirectly) {
     if (exempt.length) parts.push(`${exempt.length} pre-existing empty changeset(s) touched but exempt`);
     console.log(`✓ No empty-frontmatter changeset introduced by this diff (${parts.join(', ')}).`);
   }
+  for (const line of renderCorrectionReading(settlement, settlement.malformed)) console.log(line);
   if (foreign.length) {
     if (refused) console.error('');
     reportForeign(foreign);
     refused = true;
+  } else if (settlement.settled.length) {
+    console.log(`✓ Every changeset from the merge base this diff modifies or deletes is a declared correction: ${settlement.settled.map((r) => r.file).join(', ')}.`);
   } else {
     console.log('✓ No changeset from the merge base modified or deleted by this diff (#17712).');
   }

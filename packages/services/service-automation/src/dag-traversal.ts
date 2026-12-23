@@ -77,6 +77,7 @@ import { drainLateBranches, isBranchSuspensionRefusal, runConcurrentBranches, ru
 import { cancelParkedChild, noteRaisedSuspension } from './parked-child-cancel.js';
 import { stampFlowRunSlot } from './flow-slots.js';
 import { stampRootRun } from './root-run.js';
+import { stampRecordChangeChain } from './record-change-chain.js';
 import { stampRunFlowChecksum } from './run-flow-checksum.js';
 import { copyForScopeDescent, copyHeldValue, isSkippedScopeKey, scopeContainer } from './scope-key-segments.js';
 import type { FlowSlotsModule } from './engine-flow-slots.js';
@@ -699,6 +700,28 @@ export async function executeNode(
     await this.traverseNext(node, flow, variables, context, steps);
 }
 
+/** The out-edges `branchLabel` selects: those carrying the label. */
+function edgesClaimingBranch(outEdges: readonly FlowEdgeParsed[], branchLabel: string): FlowEdgeParsed[] {
+    const claimed = outEdges.filter(e => e.label === branchLabel);
+    // The `default` sentinel is also claimed by the BPMN default edge, so
+    // "none of my conditions matched" routes to the declared fallback
+    // without the author having to ALSO label that edge 'default'.
+    return claimed.length === 0 && branchLabel === DEFAULT_BRANCH_LABEL ? outEdges.filter(e => e.isDefault) : claimed;
+}
+
+/**
+ * The labels `node`'s out-edges carry when `branchLabel` names none of them,
+ * else `undefined`: a resume that names a branch is refused on this answer,
+ * before any node runs. A node whose out-edges carry no label at all, or that
+ * has none, declares no branches to choose from, so no label is wrong there.
+ * `fault` edges route failures, not branches, and are not counted.
+ */
+export function branchesNotNaming(flow: FlowParsed, node: FlowNodeParsed, branchLabel: string): string[] | undefined {
+    const outEdges = flow.edges.filter(e => e.source === node.id && e.type !== 'fault');
+    const labels = [...new Set(outEdges.flatMap(e => (e.label ? [e.label] : [])))];
+    return labels.length > 0 && edgesClaimingBranch(outEdges, branchLabel).length === 0 ? labels : undefined;
+}
+
 /** The body of `RunModule#traverseNext`, moved unedited; that method's docblock is its contract. */
 export async function traverseNext(
     this: Pick<DagTraversalHost, 'logger' | 'evaluateCondition' | 'executeNode' | 'resolveSuspensionChainForCancel' | 'cancelRun'>,
@@ -717,13 +740,7 @@ export async function traverseNext(
 
     // Branch selection: prefer edges tagged with the decision label.
     if (branchLabel) {
-        let claimed = outEdges.filter(e => e.label === branchLabel);
-        // The `default` sentinel is also claimed by the BPMN default edge, so
-        // "none of my conditions matched" routes to the declared fallback
-        // without the author having to ALSO label that edge 'default'.
-        if (claimed.length === 0 && branchLabel === DEFAULT_BRANCH_LABEL) {
-            claimed = outEdges.filter(e => e.isDefault);
-        }
+        const claimed = edgesClaimingBranch(outEdges, branchLabel);
         if (claimed.length > 0) {
             outEdges = claimed;
         } else {
@@ -1489,6 +1506,7 @@ export async function executeWithoutRetry(
     // [ADR-0162 item 7] Each attempt is a run of its own, and its own root
     // when it has no parent, as `execute()` stamps it.
     stampRootRun(runContext, { runId, flowName, startedAt });
+    stampRecordChangeChain(runContext);
     // The body this attempt runs, by content, as `execute()` stamps it.
     const flowChecksum = this.flowChecksumOf(flow);
     stampRunFlowChecksum(runContext, runId, flowChecksum);

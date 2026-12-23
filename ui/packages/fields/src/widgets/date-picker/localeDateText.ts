@@ -20,7 +20,7 @@
  *
  *   - `date`: `YYYY-MM-DD` (what `toDateInputValue` hands in, and what
  *     `<input type="date">` emitted);
- *   - `datetime`: the local wall clock `YYYY-MM-DDTHH:mm` (what
+ *   - `datetime`: the display zone's wall clock `YYYY-MM-DDTHH:mm` (what
  *     `toDateTimeInputValue` hands in), which the caller turns back into an
  *     ISO instant with `fromDateTimeInputValue`, exactly as `DateTimeField`
  *     does for `datetime-local`.

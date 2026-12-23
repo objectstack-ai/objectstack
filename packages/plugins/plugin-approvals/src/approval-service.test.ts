@@ -28,7 +28,7 @@ import { PLATFORM_ADMIN_ADDRESS } from './approver-address.js';
 import { bindApprovalLockHook, bindDelegationWriteGuard, unbindAllHooks } from './lifecycle-hooks.js';
 import { filterApproversWhoCanRead } from './approver-org-scope.js';
 import { celEngine } from '@objectstack/formula';
-import { SchemaRegistry, resolvePackageScopedName, type PackageScopedRefusal, type PackageScopedRegistry } from '@objectstack/objectql';
+import { SchemaRegistry, assertEngineDeleteDispatch, resolvePackageScopedName, type PackageScopedRefusal, type PackageScopedRegistry } from '@objectstack/objectql';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
 import { createMemoryI18n } from '@objectstack/core';
 import { ApprovalsTranslations } from './translations/index.js';
@@ -132,11 +132,18 @@ function makeFakeEngine() {
       return table[i];
     },
     async delete(object: string, options?: any) {
+      // The engine's own reading of the options: by id, or by predicate (#43193).
+      const dispatch = assertEngineDeleteDispatch(options);
       const table = ensure(object);
-      const id = options?.where?.id ?? options?.id;
-      const i = table.findIndex(r => r.id === id);
+      if (dispatch.kind === 'multi') {
+        const kept = table.filter(r => !matches(r, options?.where));
+        const removed = table.length - kept.length;
+        table.splice(0, table.length, ...kept);
+        return removed;
+      }
+      const i = table.findIndex(r => r.id === dispatch.id);
       if (i >= 0) table.splice(i, 1);
-      return { id };
+      return { id: dispatch.id };
     },
     // ── hook surface (for the record-lock hook) ──
     registerHook(event: string, handler: (ctx: any) => any, options?: any) {
@@ -1550,9 +1557,9 @@ describe('ApprovalService (node era)', () => {
   it('getRequest: viewer.can_act is true for a pending approver, false for the submitter', async () => {
     const req = await svc.openNodeRequest(openInput(['u9']), CTX); // submitter u1, approver u9
     const asApprover = await svc.getRequest(req.id, { userId: 'u9', tenantId: 't1' } as any);
-    expect(asApprover!.viewer).toEqual({ can_act: true, can_send_back: false, is_submitter: false, can_override: false, can_override_approve: false, reassign_refused_user_id: null, superseded: false });
+    expect(asApprover!.viewer).toEqual({ can_act: true, can_send_back: false, is_submitter: false, can_override: false, can_override_approve: false, reassign_refused_user_id: null, reassign_refused_user_ids: ['u9'], superseded: false });
     const asSubmitter = await svc.getRequest(req.id, { userId: 'u1', tenantId: 't1' } as any);
-    expect(asSubmitter!.viewer).toEqual({ can_act: false, can_send_back: false, is_submitter: true, can_override: false, can_override_approve: false, reassign_refused_user_id: null, superseded: false });
+    expect(asSubmitter!.viewer).toEqual({ can_act: false, can_send_back: false, is_submitter: true, can_override: false, can_override_approve: false, reassign_refused_user_id: null, reassign_refused_user_ids: ['u9'], superseded: false });
     // #3590: a same-tenant stranger participates in nothing, so the request is
     // not readable at all — previously it came back with an all-false viewer
     // block, which meant every authenticated user could read every request.

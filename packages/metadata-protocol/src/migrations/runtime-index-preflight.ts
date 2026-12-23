@@ -6,9 +6,9 @@
  * ## The gap this closes
  *
  * Three migrations in this directory tighten an existing UNIQUE index into a
- * NULL-safe (and sometimes row-scoped) form at `kernel:ready`, and two more
- * add a row-scoped one beside a declared key (the grant's at schema sync,
- * #32164):
+ * NULL-safe (and sometimes row-scoped) form, and three more add a row-scoped one
+ * beside a declared key. All but `sys_metadata`'s are built after a schema-sync
+ * pass (#32164, #42938), so by `os migrate apply` as well as by a serving boot:
  *
  * | migration | table | index(es) |
  * |---|---|---|
@@ -57,7 +57,10 @@
  * `os migrate plan`'s drift contract untouched**. `plan` describes work
  * `os migrate apply` will do; this work is applied by the next SERVING boot, by
  * a different applier, and a `plan` line an operator reads as "apply will
- * handle it" would be a promise `apply` cannot keep.
+ * handle it" would be a promise `apply` cannot keep. That holds for
+ * `sys_metadata`'s two. The others `apply` builds since #32164 and #42938, so
+ * `plan` lists them as well (the CLI's `utils/schema-sync-indexes.ts`), and this
+ * report stays the one that names the rows.
  *
  * ## What this module is, and what it deliberately is not
  *
@@ -206,9 +209,7 @@ function isMysqlClient(client?: string): boolean {
 }
 
 /**
- * Every index these migrations build — SEVEN, from six migrations (the
- * grant's and the connector connection's at schema sync, the rest at
- * `kernel:ready`), because
+ * Every index these migrations build — SEVEN, from six migrations, because
  * `ensureMetadataOverlayIndexes` builds one index per overlay state and either
  * can be blocked independently.
  *
@@ -463,12 +464,15 @@ async function runProbe(exec: IndexExec, probe: RuntimeIndexProbe, client?: stri
  * first unreadable table would be one the operator cannot trust to be complete,
  * which is the same rule `collectDuplicateIdentifierReport` applies to its own
  * targets.
+ *
+ * `migrations` narrows it to the indexes those migrations build: a caller that
+ * asks about one index reads no other table.
  */
 export async function collectRuntimeIndexPreflight(
     exec: IndexExec,
-    opts: { client?: string } = {},
+    opts: { client?: string; migrations?: readonly string[] } = {},
 ): Promise<RuntimeIndexPreflight[]> {
-    const probes = runtimeIndexProbes(opts);
+    const probes = runtimeIndexProbes(opts).filter((p) => opts.migrations?.includes(p.migration) ?? true);
 
     let seamFailure: string | undefined;
     try {

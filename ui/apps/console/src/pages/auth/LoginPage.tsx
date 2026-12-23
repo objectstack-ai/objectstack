@@ -64,6 +64,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   useAuth,
   LoginForm,
+  isInAppPath,
   AuthErrorBanner,
   AuthAlertIcon,
   AuthFormHeader,
@@ -120,11 +121,6 @@ import { SIGNUP_DISABLED, signupDisabledLanding, signupDisabledMessage } from '.
 /** The auth API base the direct sign-in door lives under (`main.tsx`'s `AUTH_URL`). */
 const AUTH_URL = `${import.meta.env.VITE_SERVER_URL || ''}/api/v1/auth`;
 
-/** Restrict the post-login redirect to same-origin paths. */
-function isSafeRedirect(target: string | null): target is string {
-  return !!target && target.startsWith('/') && !target.startsWith('//');
-}
-
 /** The dev-seeded admin `/auth/config` reports on a development instance. */
 interface DevSeedAdmin {
   email: string;
@@ -141,8 +137,7 @@ function RouterLink(props: { href: string; className?: string; children: React.R
 
 export function LoginPage() {
   const { t } = useObjectTranslation();
-  const [params] = useSearchParams();
-  const redirect = params.get('redirect');
+  const [params, setParams] = useSearchParams();
   const {
     user,
     session,
@@ -153,7 +148,29 @@ export function LoginPage() {
     switchOrganization,
     getAuthConfig,
     sessionEndedBySignOut,
+    signOutReturnTo,
+    clearSignOutReturnTo,
   } = useAuth();
+  // objectstack#42893 — back from a sign-out that left through the identity
+  // provider and asked for a page (`signOut({ returnTo })`): this page is then
+  // opened for it, as an in-app sign-out opens it with `?redirect=`. Written
+  // to the URL, which the sign-up link, the direct sign-in's return address and
+  // a reload read. An address with a target of its own keeps it: its
+  // `?redirect=`, or an OAuth client's hand-off.
+  const [returnTo] = useState(() =>
+    params.has('redirect') || params.has('client_id') ? null : signOutReturnTo,
+  );
+  const redirect = params.get('redirect') ?? returnTo;
+  useEffect(() => {
+    if (!signOutReturnTo) return;
+    clearSignOutReturnTo();
+    if (!returnTo) return;
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('redirect', returnTo);
+      return next;
+    }, { replace: true });
+  }, [signOutReturnTo, clearSignOutReturnTo, returnTo, setParams]);
   // #29971 — a `redirect` naming the mobile sign-in hand-off: where to go
   // after sign-in, and whether the signed-in session is too old for it, in
   // which case the form shows instead (see `./handoffRedirect`).
@@ -425,7 +442,7 @@ export function LoginPage() {
     holdLinkRefusalForLanding(callbackError?.code);
     // A `signup_disabled` arrival goes on to Linked Accounts to link the refused method.
     const landing = signupDisabledLanding(callbackError?.code, callbackError?.link)
-      ?? (isSafeRedirect(redirect) ? redirect : '/');
+      ?? (isInAppPath(redirect) ? redirect : '/');
 
     // 3. Auto-select a single org so post-login redirect doesn't bounce
     //    off `RequireOrganization`.
@@ -1019,6 +1036,7 @@ function LoginFormCard({
         forcedPasswordChangeDescription: t('auth.login.forcedPasswordChangeDescription', { defaultValue: 'An administrator set a temporary password for you. Choose a new password of your own to continue.' }),
         forcedPasswordChangeNewPasswordLabel: t('auth.login.forcedPasswordChangeNewPasswordLabel', { defaultValue: 'New password' }),
         forcedPasswordChangeConfirmPasswordLabel: t('auth.login.forcedPasswordChangeConfirmPasswordLabel', { defaultValue: 'Confirm new password' }),
+        forcedPasswordChangeSignOutOthersLabel: t('auth.login.forcedPasswordChangeSignOutOthersLabel', { defaultValue: 'Sign out other devices' }),
         forcedPasswordChangeRuleText: t('auth.login.forcedPasswordChangeRuleText', { defaultValue: 'Use at least {min} characters.' }),
         forcedPasswordChangeSubmitButton: t('auth.login.forcedPasswordChangeSubmitButton', { defaultValue: 'Change password & continue' }),
         forcedPasswordChangeSubmittingButton: t('auth.login.forcedPasswordChangeSubmittingButton', { defaultValue: 'Updating…' }),

@@ -22,6 +22,7 @@ import { NUMERIC_VALUE_TYPES } from '@objectstack/spec/data';
 import { isFederatedObject } from './federated-object.js';
 
 type ScalarId = string | number | bigint | undefined;
+type UpdateSchema = { fields?: Record<string, { type?: string } | undefined> } | undefined;
 
 /**
  * `data` with its `id` in the form the `where` doors gave `where.id`, when the
@@ -33,9 +34,9 @@ type ScalarId = string | number | bigint | undefined;
  *
  * Left as sent, on purpose:
  *
- *  - A number that does not spell the text it was read from. `'9007199254740993'`
- *    reads as the double `9007199254740992`, another row's key, so carrying it
- *    would write that row; the two ids stay unequal and the dispatch refuses.
+ *  - A number that does not spell the text it was read from. The doors already
+ *    leave text no number names exactly as it is (`exact-key-comparand.ts`);
+ *    a second spelling (`'1.0'`) stays unequal and the dispatch refuses it.
  *  - `0`. A falsy id identifies no row on the dispatch ladder, while the text
  *    `'0'` does, so the payload keeps the spelling that still names the row.
  */
@@ -44,6 +45,21 @@ export function withPayloadIdAsWhereReadsIt<T>(data: T, declared: ScalarId, read
   if (!data || typeof data !== 'object' || (data as { id?: unknown }).id !== declared) return data;
   if (String(read) !== String(declared)) return data;
   return { ...data, id: read };
+}
+
+/** An external object whose `id` is a number: its remote key may be an identity column. */
+function isFederatedNumberKeyed(schema: UpdateSchema): boolean {
+  return isFederatedObject(schema) && NUMERIC_VALUE_TYPES.has(schema?.fields?.id?.type ?? '');
+}
+
+/**
+ * Whether a by-id payload on such an object holds no column to write: nothing,
+ * or the row's address alone. The update is then a no-op that answers the
+ * current record.
+ */
+export function holdsOnlyFederatedAddress(schema: UpdateSchema, data: Record<string, unknown>, boundId: unknown): boolean {
+  return isFederatedNumberKeyed(schema) && !!data && typeof data === 'object'
+    && Object.keys(data).every((key) => key === 'id' && Object.is(data.id, boundId));
 }
 
 /**
@@ -56,17 +72,17 @@ export function withPayloadIdAsWhereReadsIt<T>(data: T, declared: ScalarId, read
  * value included. So on such an object the address stays in the `WHERE` alone.
  *
  * Returns `data` itself for every other object, for an `id` that is not the
- * bound one, and for a payload with nothing else in it (an empty `SET` is no
- * statement). An external object keyed by text is one of the others: no
+ * bound one, and for a payload with nothing else in it (a no-op, answered before
+ * this is asked: {@link holdsOnlyFederatedAddress}). An external object keyed by text is one of the others: no
  * identity column holds text, and a plugin driver is handed the `id` there. The
  * caller's payload is never edited.
  */
 export function withoutAddressOnFederatedWrite(
-  schema: { fields?: Record<string, { type?: string } | undefined> } | undefined,
+  schema: UpdateSchema,
   data: Record<string, unknown>,
   boundId: unknown,
 ): Record<string, unknown> {
-  if (!isFederatedObject(schema) || !NUMERIC_VALUE_TYPES.has(schema?.fields?.id?.type ?? '')) return data;
+  if (!isFederatedNumberKeyed(schema)) return data;
   if (!data || typeof data !== 'object' || !Object.is(data.id, boundId)) return data;
   const { id: _address, ...columns } = data;
   return Object.keys(columns).length > 0 ? columns : data;

@@ -40,7 +40,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  cn,
   type RecordHeaderStageParts,
 } from '@object-ui/components';
 import { useRecordContext, useSafeFieldLabel } from '@object-ui/react';
@@ -52,6 +51,17 @@ import { deriveStages } from './synth/buildDefaultPageSchema';
 import { useDetailTranslation } from './useDetailTranslation';
 
 export type RecordStageMenuProps = RecordHeaderStageParts;
+
+/**
+ * The menu's trigger: the tag's own size from `sm` up, and below it a 44 px
+ * touch target around the same tag (objectstack#42817).
+ */
+const TRIGGER_CLASS =
+  'group/stage inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md focus-visible:outline-none disabled:opacity-60 sm:min-h-0 sm:min-w-0';
+
+/** The tag the trigger draws, the same at every width. */
+const TAG_CLASS =
+  'inline-flex h-5 shrink-0 items-center gap-0.5 rounded-md border bg-muted pl-1.5 pr-1 text-xs font-medium text-foreground group-hover/stage:bg-accent group-focus-visible/stage:ring-2 group-focus-visible/stage:ring-ring group-data-[state=open]/stage:bg-accent';
 
 /**
  * The tag as a menu, inside the row-scoped field-access scope the record
@@ -99,14 +109,12 @@ const RecordStageMenuBody: React.FC<RecordStageMenuProps> = ({ field, label, tag
           aria-label={t('detail.stageMenuTrigger', { stage: label })}
           data-record-stage-tag={field}
           data-record-stage-menu=""
-          className={cn(
-            'inline-flex h-5 shrink-0 items-center gap-0.5 rounded-md border bg-muted pl-1.5 pr-1 text-xs font-medium text-foreground',
-            'hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            'disabled:opacity-60 data-[state=open]:bg-accent',
-          )}
+          className={TRIGGER_CLASS}
         >
-          <span className="truncate">{label}</span>
-          <ChevronDown className="h-3 w-3 shrink-0 opacity-70" aria-hidden="true" />
+          <span className={TAG_CLASS} data-record-stage-face="">
+            <span className="truncate">{label}</span>
+            <ChevronDown className="h-3 w-3 shrink-0 opacity-70" aria-hidden="true" />
+          </span>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="min-w-[12rem]" data-record-stage-menu-list="">
           {stages.map((stage) => {

@@ -84,8 +84,12 @@ type Door = {
    * [#20444] Put the driver in the state the refusal needs before each case —
    * for a refusal no filter alone can reach on this fixture's SQLite client.
    */
-  readonly setup?: (driver: SqlDriver) => void;
+  readonly setup?: (driver: SqlDriver) => void | Promise<void>;
 };
+
+/** [#43013] A lookup an external table stores as a bigint, and a text that column rounds. */
+const KEY_COL = 'secret_key_col';
+const KEY_TEXT = '9007199254740993.5';
 
 /** [#20444] A column no field of the fixture declares. */
 const UNDECLARED_COL = 'secret_undeclared_col';
@@ -307,6 +311,23 @@ const DOORS: readonly Door[] = [
         .oracleRawUuidFieldsByObject.set('deal', new Set([POLICY_COL]));
     },
   },
+  // ── #43013: a key text an external table's number column would round ───────
+  {
+    builder: 'assertExactKeyText',
+    where: () => ({ [KEY_COL]: KEY_TEXT }),
+    secrets: [KEY_COL],
+    klass: 'a number with a fraction, an exponent or more digits than the key can hold',
+    // `deal` again, read from an external table whose lookup column is a bigint.
+    setup: async (driver) => {
+      await driver.getKnex().raw(`create table deal_ext (id text primary key, stage text, ${KEY_COL} bigint)`);
+      (driver as unknown as { managedObjectFields: Map<string, unknown> }).managedObjectFields.delete('deal');
+      driver.registerExternalObject({
+        name: 'deal',
+        external: { remoteName: 'deal_ext' },
+        fields: { id: { type: 'text' }, stage: { type: 'text' }, [KEY_COL]: { type: 'lookup', reference: 'deal' } },
+      } as never);
+    },
+  },
   // ── #31327: JSON-array membership on SQL Server, refused rather than guessed ──
   {
     builder: 'jsonMembershipUnsupportedDialectError',
@@ -446,18 +467,25 @@ describe('[#20039] the filter-compile refusal class is closed — enumeration', 
     }
   });
 
-  it('only three functions build the envelope WITHOUT the seam, none of them on the compile path', () => {
+  it('only four functions build the envelope WITHOUT the seam, none of them on the compile path', () => {
     // - `withheldFilterError`: the seam itself;
     // - `SqlDriver.resolveWithheldFilterRefusal`: the `'author'` re-issue, after
     //   the verdict;
     // - `unresolvableFilterColumnError`: raised from a dialect error AFTER the
     //   statement ran, with its own by-name provenance
-    //   (`unresolvableColumnProvenance`, #20020).
+    //   (`unresolvableColumnProvenance`, #20020);
+    // - `unreadableComparandError`: raised from a dialect error AFTER the
+    //   statement ran too, with a fixed text that names no field and no value.
     // A NEW name here is a compile refusal that decides by omission what the
     // wire may name. Route it through `withheldFilterError` with the node it
     // was raised from, and give it a row in DOORS.
     expect([...found.directCallers].sort()).toEqual(
-      ['SqlDriver.resolveWithheldFilterRefusal', 'unresolvableFilterColumnError', 'withheldFilterError'].sort(),
+      [
+        'SqlDriver.resolveWithheldFilterRefusal',
+        'unreadableComparandError',
+        'unresolvableFilterColumnError',
+        'withheldFilterError',
+      ].sort(),
     );
     // And nothing hand-rolls the envelope beside the one constructor.
     expect([...found.codeWriters]).toEqual(['unsupportedFilterError']);
@@ -527,8 +555,8 @@ describe('[#20039] every filter-compile refusal × filter-subtree provenance', (
 
   for (const door of DOORS) {
     describe(door.builder, () => {
-      beforeEach(() => {
-        door.setup?.(driver);
+      beforeEach(async () => {
+        await door.setup?.(driver);
       });
 
       it('policy-marked ⇒ same code and status, operands WITHHELD, and in the server log', async () => {

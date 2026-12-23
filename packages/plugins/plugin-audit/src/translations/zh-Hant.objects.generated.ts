@@ -50,7 +50,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           restore: "還原",
           identity_linked: "身分已綁定",
           identity_unlinked: "身分已解除綁定",
-          purge: "永久刪除"
+          purge: "從回收站永久刪除"
         }
       },
       user_id: {

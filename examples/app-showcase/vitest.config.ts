@@ -3,6 +3,7 @@ import { readdirSync } from 'node:fs';
 import path from 'node:path';
 
 import { isNightlyTierFile, readTierMode } from '../../scripts/nightly-tiers.mjs';
+import { workspaceDistWithoutSourceMaps } from '../../scripts/vitest-workspace-dist-maps.mjs';
 
 /**
  * The Playwright browser smoke under `e2e/` also uses `*.spec.ts`, so exclude
@@ -41,6 +42,10 @@ const TIER_FILES = tierFilesOnDisk(__dirname);
 const TIER_MODE = readTierMode();
 
 export default defineConfig({
+  // [#39940] Memory. Whole suite, `VITEST_MAX_WORKERS=3`, RSS summed over the
+  // vitest process tree: 5.82 GB with the workspace `dist/` maps, 3.22 GB
+  // without. The plugin's header says why.
+  plugins: [workspaceDistWithoutSourceMaps()],
   resolve: {
     // `test/action-predicate-sparse-face.test.ts` (#8990) drives this app's
     // authored predicates through the CEL engine itself, because the whole

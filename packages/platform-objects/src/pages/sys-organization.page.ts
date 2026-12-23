@@ -2,6 +2,9 @@
 
 import type { Page } from '@objectstack/spec/ui';
 
+import { SysOrganization } from '../identity/sys-organization.object.js';
+import { detailsWithAddedFields } from './own-fields.js';
+
 /**
  * sys_organization — Record Detail Page (`kind: 'full'`)
  *
@@ -9,8 +12,11 @@ import type { Page } from '@objectstack/spec/ui';
  * page so an admin can manage the membership graph from a single place
  * instead of switching between three separate Setup list views.
  *
- * The page is `kind: 'full'`: it owns its own tab strip, so it is drawn as
- * authored at every width. It was a `kind: 'slotted'` page overriding only
+ * The page is `kind: 'full'`: it owns its own tab strip, and it is drawn as
+ * authored on the desktop full page. A phone and the side preview draw the
+ * platform's standard page instead (#36150, `recordPageSurface.ts` in
+ * `ui/packages/app-shell`), which shows an added field with no help from this
+ * page. It was a `kind: 'slotted'` page overriding only
  * the `tabs` slot until that slot retired (#27053 — the record page now
  * composes its strip from the object's roles and relationship flags, and a
  * page that needs its own strip is `kind: 'full'`). The rebuild is faithful
@@ -25,6 +31,16 @@ import type { Page } from '@objectstack/spec/ui';
  *    exactly the nodes it declares, so the header node is spelled out.
  *  - `record:highlights` over the object's `highlightFields` minus the title
  *    field (`slug`; `name` is the page H1).
+ *  - `record:details` for the fields an installed package adds to the object
+ *    (#42792), and only those: `{ group: '*' }` draws every field, and
+ *    `hideFields` names each one the object has of its own. An added field
+ *    placed in a group (`place`) shows under that group's heading, one with no
+ *    place after the last group. With no such field the block takes no space,
+ *    so the page is what it was before the block. It stands above the strip
+ *    because these are fields of the organization itself, where a field on any
+ *    other record page is read first, and because the strip keeps Members as
+ *    its first and open tab (ADR-0133): a Details tab would be there on every
+ *    deployment, empty on the ones no package extends.
  *  - the Members / Invitations / Teams strip, unchanged, Members at index 0
  *    (ADR-0133).
  *  - `record:discussion`, the synthesized discussion footer.
@@ -70,6 +86,7 @@ export const SysOrganizationDetailPage: Page = {
           },
         },
         { type: 'record:highlights', properties: { fields: ['slug'] } },
+        { type: 'record:details', properties: detailsWithAddedFields(SysOrganization) },
         {
           type: 'page:tabs',
           properties: {

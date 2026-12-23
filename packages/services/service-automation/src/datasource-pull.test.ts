@@ -115,7 +115,7 @@ function protocolOver(ql: ObjectQL, meta: Harness['meta']): ConnectorPullProtoco
 /** A managed SQLite target and an external SQLite datasource `erp` holding `ERP_ORDERS`. */
 async function harness(
     rows: Array<{ no: string; at: string | null; amount?: number; org?: string }>,
-    over: { source?: Rec; target?: Rec; mapping?: Rec; runs?: boolean; logger?: Rec; objects?: Rec[] } = {},
+    over: { source?: Rec; target?: Rec; mapping?: Rec; runs?: boolean; logger?: Rec; objects?: Rec[]; keyColumn?: 'text' | 'integer' } = {},
     setup?: (ql: ObjectQL) => void,
 ): Promise<Harness> {
     const ql = new ObjectQL();
@@ -128,7 +128,7 @@ async function harness(
     ql.registerDriver(erp);
     ql.registerDatasourceDef(ERP_DEF as any);
     await ql.init();
-    await erp.knex.raw('create table ERP_ORDERS (ORDER_NO text primary key, UPDATED_AT text, AMOUNT integer, ORG text)');
+    await erp.knex.raw(`create table ERP_ORDERS (ORDER_NO ${over.keyColumn ?? 'text'} primary key, UPDATED_AT text, AMOUNT integer, ORG text)`);
     for (const r of rows) {
         await erp.knex.raw('insert into ERP_ORDERS values (?, ?, ?, ?)', [r.no, r.at, r.amount ?? 1, r.org ?? DEFAULT_ORGANIZATION_ID]);
     }
@@ -203,6 +203,51 @@ describe('[ADR-0153 D1] a datasourceSource pull, end to end (built-in read path)
         const second = await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
         expect({ created: second.summary.created, updated: second.summary.updated }).toEqual({ created: 0, updated: 3 });
         expect((await copies(h.ql)).find((r) => r.external_no === 'A-2')).toEqual({ external_no: 'A-2', amount: 25, updated_at: at(4000) });
+    });
+
+    // The build refuses an integer key wider than 15 digits; this source holds wider values than it declares.
+    const WIDE_KEYED = { ...SOURCE, fields: { ...SOURCE.fields, id: { name: 'id', label: 'No', type: 'number', scale: 0, precision: 15 } } };
+    const NEIGHBOURS = [
+        { no: '9007199254740992', at: at(1000), amount: 10 },
+        { no: '9007199254740993', at: at(2000), amount: 20 },
+    ];
+
+    it('neighbouring 64-bit keys are copied to a text field one row each, digit for digit, on every run', async () => {
+        const h = await harness(NEIGHBOURS, { source: WIDE_KEYED, keyColumn: 'integer' });
+        for (const counts of [{ created: 2, updated: 0 }, { created: 0, updated: 2 }]) {
+            const ran = await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
+            expect({ created: ran.summary.created, updated: ran.summary.updated }).toEqual(counts);
+            expect(await h.main.execute('select external_no, _sync_external_id, amount from order_copy order by amount')).toEqual([
+                { external_no: '9007199254740992', _sync_external_id: '9007199254740992', amount: 10 },
+                { external_no: '9007199254740993', _sync_external_id: '9007199254740993', amount: 20 },
+            ]);
+        }
+    });
+
+    it.each([
+        ['the upsertKey field', {}, { external_no: { name: 'external_no', label: 'External no', type: 'number' } }],
+        ['a field beside the upsertKey', {
+            fieldMapping: [...MAPPING.fieldMapping, { source: 'id', target: 'external_copy' }],
+        }, { external_copy: { name: 'external_copy', label: 'External copy', type: 'number' } }],
+    ])('a key past 2^53 copied onto a number field, %s, refuses the run and writes nothing (source_key_not_exact, 400)', async (_name, mapping, fields) => {
+        const h = await harness(NEIGHBOURS, {
+            source: WIDE_KEYED, keyColumn: 'integer',
+            mapping: { ...MAPPING, ...mapping }, target: { ...TARGET, fields: { ...TARGET.fields, ...fields } },
+        });
+        const err = await refusalOf(pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM }));
+        expect([err.code, err.status, err.reason]).toEqual(['VALIDATION_ERROR', 400, 'source_key_not_exact']);
+        expect(err.message).toContain(`'${Object.keys(fields)[0]}'`);
+        expect(err.message).toContain('9007199254740992');
+        expect(await copies(h.ql)).toEqual([]);
+    });
+
+    it('CONTROL: a key inside 2^53 is copied onto a number field', async () => {
+        const h = await harness([{ no: '9007199254740991', at: at(1000), amount: 10 }], {
+            source: WIDE_KEYED, keyColumn: 'integer',
+            target: { ...TARGET, fields: { ...TARGET.fields, external_no: { name: 'external_no', label: 'External no', type: 'number' } } },
+        });
+        await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
+        expect((await copies(h.ql)).map((r) => r.external_no)).toEqual([9007199254740991]);
     });
 
     it('a mapping that names neither source is refused naming both keys (no_connector_source, 400)', async () => {
@@ -506,7 +551,7 @@ describe('[ADR-0153 D7] every pull leaves one sys_sync_run row, and says how it 
 
         expect(info.filter((m) => m.startsWith('[Automation] pull of mapping'))).toEqual([
             `[Automation] pull of mapping "${MAPPING.name}" completed: read 3, created 3, updated 0, refused 0; `
-            + 'deletes ignored: marked 0, cleared 0; '
+            + 'deletes ignored: marked 0, cleared 0; source columns judged; '
             + `read position committed at ${at(3000)} (${SYNC_RUN_OBJECT} ${String(r.id)})`,
         ]);
     });
@@ -1182,5 +1227,240 @@ describe('[ADR-0153 D3] delete marking on a datasource source', () => {
         expect([err.code, err.status, err.reason]).toEqual(['VALIDATION_ERROR', 400, 'mapping_target_refused']);
         expect(err.message).toContain('systemFields: false');
         expect(await copies(h.ql)).toEqual([]);
+    });
+});
+
+describe('[ADR-0153 D6] drift: a mapped column the source no longer has refuses the pull', () => {
+    const runRow = async (h: Harness): Promise<Rec> => {
+        const rows = await h.ql.find(SYNC_RUN_OBJECT, { orderBy: [{ field: 'started_at', order: 'desc' }], context: SYSTEM as never });
+        return rows[0] as Rec;
+    };
+    const pull = (h: Harness) => pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
+    const MARKING = { ...MAPPING, datasourceSource: { ...MAPPING.datasourceSource, full: true, deletePolicy: 'mark' } };
+    /** An introspection that lists `tables`, each with its columns. */
+    const listed = (tables: Record<string, string[]>) => async () => ({
+        dialect: 'wh', introspectedAt: at(0),
+        tables: Object.fromEntries(Object.entries(tables).map(([name, columns]) => [name, { name, columns: columns.map((column) => ({ name: column })) }])),
+    });
+    /** Two rows copied once, with a recording logger and the introspection the automation plugin hands over. */
+    async function copied(over: Parameters<typeof harness>[1] = {}, amounts: Array<number | null> = [10, 20]) {
+        const warns: string[] = [];
+        const h = await harness(amounts.map((amount, i) => ({ no: `A-${i + 1}`, at: at((i + 1) * 1000), amount: amount as number })), {
+            mapping: MARKING, runs: true, logger: { debug() {}, info() {}, error() {}, warn: (m: string) => { warns.push(m); } }, ...over,
+        });
+        if (amounts.includes(null)) await h.erp.knex.raw('update ERP_ORDERS set AMOUNT = null');
+        const introspect = vi.fn((datasource: string) => h.ql.introspectDatasource(datasource));
+        h.deps.introspect = introspect as never;
+        return { h, warns, introspect };
+    }
+
+    it('a dropped column: refused by name before any write, no position moved and no row marked; restored, the next pull heals', async () => {
+        const { h, introspect } = await copied();
+        await pull(h);
+        const [before, position] = [await copies(h.ql), (await runRow(h)).watermark_committed];
+        expect((await runRow(h)).drift).toBe('judged');
+        await h.erp.knex.raw('alter table ERP_ORDERS drop column AMOUNT');
+        await h.erp.knex.raw("delete from ERP_ORDERS where ORDER_NO = 'A-1'");
+        await h.erp.knex.raw('update ERP_ORDERS set UPDATED_AT = ?', [at(9000)]);
+
+        const err = await refusalOf(pull(h));
+        expect([err.code, err.status, err.reason]).toEqual(['INTEGRATION_ERROR', 502, 'source_column_missing']);
+        for (const name of ["'ERP_ORDERS'", "'erp'", "'AMOUNT'", "'amount'", "'erp_order'"]) expect(err.message).toContain(name);
+        expect(introspect).toHaveBeenCalledTimes(1);
+        expect(await copies(h.ql)).toEqual(before);
+        const marked = await h.ql.find('order_copy', { where: { _sync_deleted_at: { $null: false } }, context: SYSTEM as never });
+        expect(marked).toEqual([]);
+        const failed = await runRow(h);
+        expect([failed.status, failed.failure_reason, failed.drift ?? null, failed.watermark_committed ?? null, failed.read_count])
+            .toEqual(['failed', 'source_column_missing', null, null, 0]);
+        expect(position).toBe(at(2000));
+
+        await h.erp.knex.raw('alter table ERP_ORDERS add column AMOUNT integer');
+        await h.erp.knex.raw('update ERP_ORDERS set AMOUNT = 99');
+        await pull(h);
+        expect((await copies(h.ql)).find((r) => r.external_no === 'A-2')).toMatchObject({ amount: 99, updated_at: at(9000) });
+        expect((await runRow(h)).drift).toBe('judged');
+    });
+
+    it('a column empty on every row is there: one more read says so, and nothing is introspected', async () => {
+        const { h, introspect, warns } = await copied({}, [null, null]);
+        const result = await pull(h);
+        expect([result.drift, result.summary.created]).toEqual(['judged', 2]);
+        expect(introspect).not.toHaveBeenCalled();
+        expect(warns).toEqual([]);
+    });
+
+    it('a view is read as a table is: its empty column is there, and one it dropped refuses', async () => {
+        const { h } = await copied({}, [null, null]);
+        await h.erp.knex.raw('alter table ERP_ORDERS rename to BASE');
+        await h.erp.knex.raw('create view ERP_ORDERS as select * from BASE');
+        expect((await pull(h)).drift).toBe('judged');
+        await h.erp.knex.raw('drop view ERP_ORDERS');
+        await h.erp.knex.raw('create view ERP_ORDERS as select ORDER_NO, UPDATED_AT, ORG from BASE');
+        expect((await refusalOf(pull(h))).reason).toBe('source_column_missing');
+    });
+
+    it('a dropped watermark column fails the first read: refused by name', async () => {
+        const { h } = await copied();
+        await h.erp.knex.raw('alter table ERP_ORDERS drop column UPDATED_AT');
+        const err = await refusalOf(pull(h));
+        expect(err.reason).toBe('source_column_missing');
+        expect(err.message).toContain("'UPDATED_AT'");
+    });
+
+    it('a dropped key column refuses by name too', async () => {
+        const { h } = await copied();
+        await h.erp.knex.raw('create table T2 as select UPDATED_AT, AMOUNT, ORG from ERP_ORDERS');
+        await h.erp.knex.raw('drop table ERP_ORDERS');
+        await h.erp.knex.raw('alter table T2 rename to ERP_ORDERS');
+        const err = await refusalOf(pull(h));
+        expect(err.reason).toBe('source_column_missing');
+        expect(err.message).toContain("'ORDER_NO'");
+    });
+
+    it('CONTROL: a table that is gone is not a missing column: the read\'s own failure passes through', async () => {
+        const { h } = await copied();
+        await h.erp.knex.raw('drop table ERP_ORDERS');
+        const err = await pull(h).then(() => undefined, (e: unknown) => e);
+        expect(err).toBeInstanceOf(Error);
+        expect(err).not.toBeInstanceOf(ConnectorPullError);
+    });
+
+    it('an introspection that fails does not stop the refusal the read proved', async () => {
+        const { h } = await copied();
+        await h.erp.knex.raw('alter table ERP_ORDERS drop column AMOUNT');
+        h.deps.introspect = (async () => { throw new Error('relation "erp_orders" does not exist'); }) as never;
+        expect((await refusalOf(pull(h))).reason).toBe('source_column_missing');
+        delete h.deps.introspect;
+        expect((await refusalOf(pull(h))).reason).toBe('source_column_missing');
+    });
+
+    it('a table of the same name in another schema does not stop the refusal', async () => {
+        const source = { ...SOURCE, external: { ...SOURCE.external, remoteSchema: 'sales' } };
+        const { h } = await copied({ source });
+        await h.erp.knex.raw('alter table ERP_ORDERS drop column AMOUNT');
+        const listing = (tables: Record<string, string[]>) => listed(tables) as never;
+        h.deps.introspect = listing({ 'hr.ERP_ORDERS': ['ORDER_NO', 'UPDATED_AT', 'AMOUNT'], 'sales.ERP_ORDERS': ['ORDER_NO', 'UPDATED_AT'] });
+        const err = await refusalOf(pull(h));
+        expect([err.reason, err.message.includes("'sales.ERP_ORDERS'")]).toEqual(['source_column_missing', true]);
+        // Listed without a schema, the table may be any schema's: the read's own proof stands.
+        h.deps.introspect = listing({ ERP_ORDERS: ['ORDER_NO', 'UPDATED_AT', 'AMOUNT'] });
+        expect((await refusalOf(pull(h))).reason).toBe('source_column_missing');
+        expect(await copies(h.ql)).toEqual([]);
+    });
+
+    it('INVALID_FILTER with another cause names no column: when the introspection lists it, or when the same read fails without the predicate', async () => {
+        const { h, warns } = await copied({}, [null, null]);
+        const findData = h.deps.protocol.findData.bind(h.deps.protocol);
+        const invalid = () => Object.assign(new Error('refused'), { code: 'INVALID_FILTER' });
+        const isProbe = (q: unknown) => JSON.stringify(q).includes('"amount":{"$null":true}');
+        h.deps.protocol.findData = (async (req: { query?: Rec }) => {
+            if (isProbe(req.query?.where)) throw invalid();
+            return findData(req as never);
+        }) as never;
+        const listed = await pull(h);
+        expect([listed.drift, listed.summary.created]).toEqual(['unjudged, columns not readable', 2]);
+        expect((await runRow(h)).drift).toBe('unjudged, columns not readable');
+        expect(warns).toHaveLength(1);
+        expect(warns[0]).toContain("'amount'");
+
+        delete h.deps.introspect;
+        h.deps.protocol.findData = (async (req: { query?: Rec }) => {
+            if ((req.query as { limit?: number })?.limit === 1 && JSON.stringify(req.query?.where).includes('"id"')) throw invalid();
+            return findData(req as never);
+        }) as never;
+        expect((await pull(h)).drift).toBe('unjudged, columns not readable');
+    });
+
+    it('a mapped formula or undeclared field has no column to ask about: unjudged, never called missing', async () => {
+        const source = { ...SOURCE, fields: { ...SOURCE.fields, twice: { name: 'twice', type: 'formula', expression: 'record.amount * 2', returnType: 'number' } } };
+        const mapping = { ...MARKING, fieldMapping: [MAPPING.fieldMapping[0], MAPPING.fieldMapping[2], { source: 'twice', target: 'amount' }] };
+        const { h, warns } = await copied({ source, mapping }, [null, null]);
+        expect((await pull(h)).drift).toBe('unjudged, columns not readable');
+        expect(warns).toHaveLength(1);
+        h.meta.mapping.set(MAPPING.name, { ...mapping, fieldMapping: [...mapping.fieldMapping.slice(0, 2), { source: 'AMOUNT', target: 'amount' }] });
+        expect((await pull(h)).drift).toBe('unjudged, columns not readable');
+    });
+
+    it('join and split read every source they name, constant none', async () => {
+        const target = { ...TARGET, fields: { ...TARGET.fields, note: { name: 'note', type: 'text' } } };
+        const mapping = { ...MARKING, fieldMapping: [...MAPPING.fieldMapping,
+            { source: ['id', 'gone'], target: 'note', transform: 'join' }] };
+        const { h } = await copied({ target, mapping });
+        const err = await refusalOf(pull(h));
+        expect([err.reason, err.message.includes("'gone'")]).toEqual(['source_column_missing', true]);
+        h.meta.mapping.set(MAPPING.name, { ...mapping, fieldMapping: [...MAPPING.fieldMapping,
+            { source: 'gone', target: 'note', transform: 'constant', params: { value: 'x' } }] });
+        expect((await pull(h)).drift).toBe('judged');
+    });
+
+    it('a pull that reads no row judges nothing and says so', async () => {
+        const { h } = await copied({ mapping: MAPPING });
+        await h.erp.knex.raw('delete from ERP_ORDERS');
+        await h.erp.knex.raw('alter table ERP_ORDERS drop column AMOUNT');
+        expect((await pull(h)).drift).toBe('unjudged, no rows read');
+    });
+
+    describe('through a plugin driver, whose read proves nothing: its introspection is asked, once', () => {
+        const WH = { ...SOURCE, name: 'wh_order', datasource: 'wh', external: { remoteName: 'orders', columnMap: { ORDER_NO: 'id', AMT: 'amount' } } };
+        const DEF = { name: 'wh', driver: 'com_vendor_wh', schemaMode: 'external', external: { rowCap: 10 } };
+        async function warehouse(columns: string[] | Record<string, string[]> | undefined, binding: Rec = {}) {
+            const warns: string[] = [];
+            const rows = [{ id: 'W-1', updated_at: at(1) }, { id: 'W-2', updated_at: at(2) }];
+            const h = await harness([], {
+                source: { ...WH, external: { ...WH.external, ...binding } }, runs: true, logger: { debug() {}, info() {}, error() {}, warn: (m: string) => { warns.push(m); } },
+                mapping: { ...MAPPING, datasourceSource: { ...MAPPING.datasourceSource, object: 'wh_order' } },
+            }, (ql) => {
+                ql.registerDriver({
+                    name: 'wh', version: '0.0.1', supports: { transactionsUnsupported: true },
+                    async connect() {}, async disconnect() {}, async syncSchema() {},
+                    async find() { return rows.map((r) => ({ ...r })); },
+                } as never);
+                ql.registerDatasourceDef(DEF as never);
+            });
+            h.meta.datasource.set('wh', DEF);
+            const introspect = vi.fn(async () => {
+                if (!columns) throw new Error('does not support introspectSchema()');
+                return listed(Array.isArray(columns) ? { orders: columns } : columns)();
+            });
+            h.deps.introspect = introspect as never;
+            return { h, warns, introspect };
+        }
+
+        it.each([
+            ['the column is listed', ['ORDER_NO', 'updated_at', 'AMT'], 'judged', 0],
+            ['the driver cannot introspect', undefined, 'unjudged, columns not readable', 1],
+        ])('%s: the pull writes', async (_name, columns, drift, said) => {
+            const { h, warns, introspect } = await warehouse(columns);
+            const result = await pull(h);
+            expect([result.drift, result.summary.created, warns.length]).toEqual([drift, 2, said]);
+            expect(introspect).toHaveBeenCalledTimes(1);
+        });
+
+        it('the column is not listed: refused, naming the one that differs only by letter case', async () => {
+            const { h } = await warehouse(['ORDER_NO', 'updated_at', 'amt']);
+            const err = await refusalOf(pull(h));
+            expect(err.reason).toBe('source_column_missing');
+            expect(err.message).toContain("'AMT'");
+            expect(err.message).toContain("'amt', which differs only by letter case");
+            expect(await copies(h.ql)).toEqual([]);
+        });
+
+        const WITH = ['ORDER_NO', 'updated_at', 'AMT'];
+        const WITHOUT = ['ORDER_NO', 'updated_at'];
+        const SALES = { remoteSchema: 'sales' };
+        it.each<[string, Rec, Record<string, string[]>, string]>([
+            ['the bound schema has the column, another table does not', SALES, { orders: WITHOUT, 'sales.orders': WITH }, 'judged'],
+            ['the bound schema lacks it, another table does not', SALES, { orders: WITH, 'sales.orders': WITHOUT }, 'source_column_missing'],
+            ['a dotted remoteName, only another schema listed', { remoteName: 'sales.orders' }, { 'hr.orders': WITHOUT }, 'unjudged, columns not readable'],
+            ['a schema bound, the table listed without one', SALES, { orders: WITHOUT }, 'unjudged, columns not readable'],
+            ['no schema bound, one table fits', {}, { 'sales.orders': WITHOUT, 'sales.other': WITH }, 'source_column_missing'],
+            ['no schema bound, two tables fit', {}, { 'hr.orders': WITHOUT, 'sales.orders': WITHOUT }, 'unjudged, columns not readable'],
+            ['no schema bound, the table listed by that very name', {}, { orders: WITH, 'sales.orders': WITHOUT }, 'judged'],
+        ])('only the source\'s own table answers — %s', async (_name, binding, tables, answer) => {
+            const { h } = await warehouse(tables, binding);
+            const outcome = await pull(h).then((r) => r.drift, (e: ConnectorPullError) => e.reason);
+            expect([outcome, (await copies(h.ql)).length]).toEqual([answer, answer === 'source_column_missing' ? 0 : 2]);
+        });
     });
 });

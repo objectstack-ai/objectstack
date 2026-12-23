@@ -92,7 +92,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       preview_state: {
         label: "Estado de vista previa (JSON)",
-        help: "Resultado de la vista previa de Office: lista o fallida, el código de error, la versión del conversor y cuándo se registró"
+        help: "Estado de la vista previa de Office: generándose, lista o fallida, el código de error, la versión del conversor y cuándo se registró"
       },
       metadata: {
         label: "Metadatos (JSON)"

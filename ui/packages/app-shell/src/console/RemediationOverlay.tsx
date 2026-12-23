@@ -7,11 +7,11 @@
  */
 
 import { useEffect, useState } from 'react';
-import { readPasswordLengthRule, servedPasswordLengthProblem, useAuth, usePasswordLengthRule } from '@object-ui/auth';
-import { Button, Input, Label } from '@object-ui/components';
+import { readPasswordLengthRule, refusalSentence, servedPasswordLengthProblem, useAuth, usePasswordLengthRule } from '@object-ui/auth';
+import { Button, Checkbox, Input, Label } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useImpersonationExit, type ImpersonationExit } from '../layout/useImpersonationExit.js';
-import { passwordLengthRefusalMessages } from './auth/signInRefusalMessages.js';
+import { defaultPasswordChoiceMessages, passwordLengthRefusalMessages } from './auth/signInRefusalMessages.js';
 
 /**
  * ADR-0069 — full-screen remediation overlay.
@@ -156,6 +156,7 @@ function ChangePasswordForm({ forcedReset, message }: { forcedReset: boolean; me
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [signOutOthers, setSignOutOthers] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The served length rule: stated under the field and checked before submit.
@@ -183,7 +184,7 @@ function ChangePasswordForm({ forcedReset, message }: { forcedReset: boolean; me
     if (forcedReset && next === current) { setError(t('auth.remediation.password.sameAsTemporary')); return; }
     setBusy(true);
     try {
-      await changePassword(current, next);
+      await changePassword(current, next, { revokeOtherSessions: signOutOthers });
       setRemediationRequired(null);
       window.location.reload();
     } catch (err) {
@@ -197,7 +198,9 @@ function ChangePasswordForm({ forcedReset, message }: { forcedReset: boolean; me
       setError(
         code === 'INVALID_PASSWORD'
           ? t('auth.remediation.password.wrongPassword')
-          : lengthRefusal ?? (err instanceof Error ? err.message : t('auth.remediation.password.failed')),
+          : lengthRefusal
+            ?? refusalSentence(err, defaultPasswordChoiceMessages(t))
+            ?? (err instanceof Error ? err.message : t('auth.remediation.password.failed')),
       );
       setBusy(false);
     }
@@ -245,6 +248,15 @@ function ChangePasswordForm({ forcedReset, message }: { forcedReset: boolean; me
         <Label htmlFor="rem-conf">{t('auth.remediation.password.confirm')}</Label>
         <Input id="rem-conf" type="password" autoComplete="new-password" value={confirm}
           onChange={(e) => setConfirm(e.target.value)} required />
+      </div>
+      {/* The row is the phone's touch target; the box keeps its own size
+          against the card's 44 px rule for buttons. */}
+      <div className="flex items-center gap-2 max-sm:min-h-[44px]">
+        <Checkbox id="rem-others" checked={signOutOthers} disabled={busy} className="max-sm:!min-h-4"
+          onCheckedChange={(checked) => setSignOutOthers(checked === true)} />
+        <Label htmlFor="rem-others" className="font-normal">
+          {t('auth.passwordChange.signOutOthers', { defaultValue: 'Sign out other devices' })}
+        </Label>
       </div>
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       <Button type="submit" className="w-full" disabled={busy}>

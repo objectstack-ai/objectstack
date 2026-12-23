@@ -456,10 +456,20 @@ for (const cell of CELLS) {
         expect(await titles(KEYED)).toMatchObject({ 0: 'nought' });
       });
 
-      it('a key past the exact-integer range is refused, never written to the row it rounds to', async () => {
+      it('a key past the exact-integer range writes its own row, never the one it rounds to', async () => {
         const res = await patch(KEYED, '9007199254740993', { title: 'x' });
-        expect({ status: res.status, code: res.body.code }).toEqual({ status: 400, code: 'UPDATE_ID_MISMATCH' });
-        expect(Object.values(await titles(KEYED))).not.toContain('x');
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        expect(await titles(KEYED)).toMatchObject({ '9007199254740992': 'even', '9007199254740993': 'x' });
+      });
+
+      it('an empty PATCH answers the current record', async () => {
+        for (const object of cell.id === 'pg' ? [KEYED, IDENTITY_KEYED] : [KEYED]) {
+          for (const body of [{}, { id: 2 }]) {
+            const res = await patch(object, '2', body);
+            expect(res.status, `${object} ${JSON.stringify(res.body)}`).toBe(200);
+            expect(res.body.record).toMatchObject({ id: 2, title: 'two' });
+          }
+        }
       });
 
       it.skipIf(cell.id !== 'pg')('a GENERATED ALWAYS identity key: the statement does not assign it', async () => {

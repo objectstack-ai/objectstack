@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import {
   buildRecycleBinRemovalAuditRow,
   installRecycleBinRemovalAudit,
-  recycleBinRemovalOf,
+  recycleBinRemovalsOf,
 } from './recycle-bin-removal-audit.js';
 import { isLedgerRowAboutNoRecord } from './audit-log-read-visibility.js';
 
@@ -53,11 +53,12 @@ const purgeOf = (context: unknown = caller) => ({
   context,
   options: { context, recycleBin: { kind: 'purge', entryId: 'bin_1', recordId: 'c1', recordCount: 3, organizationId: 'org_entry' } },
 });
-const emptyOf = (context: unknown = caller) => ({
+type Removals = Array<{ organizationId?: string; removed: number }>;
+const emptyOf = (context: unknown = caller, removals: Removals = []) => ({
   operation: 'purge',
   object: 'biz_company',
   context,
-  options: { context, recycleBin: { kind: 'empty' } },
+  options: { context, recycleBin: { kind: 'empty', removals } },
 });
 
 describe('recycle-bin removal audit', () => {
@@ -76,16 +77,40 @@ describe('recycle-bin removal audit', () => {
     expect(JSON.parse(metadata)).toEqual({ event: 'recycle_bin.purge', entry_id: 'bin_1', record_count: 3 });
   });
 
-  it('an empty writes one row with the number removed and no record, under the caller\'s organization', async () => {
+  it('an empty writes one row with the number removed and no record, under the entries\' organization', async () => {
     const { engine, inserted } = engineDouble();
     installRecycleBinRemovalAudit(engine);
-    await engine.dispatch(emptyOf(), async () => 4);
+    await engine.dispatch(emptyOf(caller, [{ organizationId: 'org_entry', removed: 4 }]), async () => 4);
     expect(inserted).toHaveLength(1);
     expect(inserted[0].row).toMatchObject({
       action: 'purge', user_id: 'usr_dana', actor: 'usr_dana', object_name: 'biz_company', record_id: null,
-      old_value: null, new_value: null, tenant_id: 'org_caller',
+      old_value: null, new_value: null, tenant_id: 'org_entry',
     });
     expect(JSON.parse(inserted[0].row.metadata)).toEqual({ event: 'recycle_bin.empty', removed: 4 });
+  });
+
+  const rowsOf = (inserted: Array<{ row: Record<string, any> }>) =>
+    inserted.map(({ row }) => [row.user_id, row.tenant_id, JSON.parse(row.metadata).removed]);
+
+  it('an empty across organizations writes one row in each, with its own count; entries of none go under the caller\'s', async () => {
+    const { engine, inserted } = engineDouble();
+    installRecycleBinRemovalAudit(engine);
+    const removals = [{ organizationId: 'org_a', removed: 2 }, { organizationId: 'org_b', removed: 1 }, { removed: 5 }];
+    await expect(engine.dispatch(emptyOf(caller, removals), async () => 8)).resolves.toBe(8);
+    expect(rowsOf(inserted)).toEqual([['usr_dana', 'org_a', 2], ['usr_dana', 'org_b', 1], ['usr_dana', 'org_caller', 5]]);
+  });
+
+  it('an empty that fails part way records what it had removed, and still fails with its own error', async () => {
+    const { engine, inserted } = engineDouble();
+    installRecycleBinRemovalAudit(engine);
+    const removals: Removals = [];
+    await expect(
+      engine.dispatch(emptyOf(caller, removals), async () => {
+        removals.push({ organizationId: 'org_a', removed: 2 });
+        throw new Error('connection lost');
+      }),
+    ).rejects.toThrow('connection lost');
+    expect(rowsOf(inserted)).toEqual([['usr_dana', 'org_a', 2]]);
   });
 
   it('nothing removed, nothing recorded: no such entry, an empty bin, and a refusal', async () => {
@@ -122,7 +147,7 @@ describe('recycle-bin removal audit', () => {
   });
 
   it('names who acted for the caller: the impersonating administrator, and the agent or client', () => {
-    const removal = recycleBinRemovalOf({ ...purgeOf(), result: true })!;
+    const [removal] = recycleBinRemovalsOf({ ...purgeOf(), result: true });
     const row = buildRecycleBinRemovalAuditRow(removal, {
       ...caller, impersonatedBy: 'usr_admin', performedBy: { clientId: 'client_1' },
     });
@@ -139,8 +164,8 @@ describe('recycle-bin removal audit', () => {
   });
 
   it('on read, a purge row is judged by its record and an empty\'s row is about none', () => {
-    const purge = buildRecycleBinRemovalAuditRow(recycleBinRemovalOf({ ...purgeOf(), result: true })!, caller);
-    const empty = buildRecycleBinRemovalAuditRow(recycleBinRemovalOf({ ...emptyOf(), result: 2 })!, caller);
+    const purge = buildRecycleBinRemovalAuditRow(recycleBinRemovalsOf({ ...purgeOf(), result: true })[0], caller);
+    const empty = buildRecycleBinRemovalAuditRow(recycleBinRemovalsOf(emptyOf(caller, [{ removed: 2 }]))[0], caller);
     expect(isLedgerRowAboutNoRecord(purge)).toBe(false);
     expect(isLedgerRowAboutNoRecord(empty)).toBe(true);
   });

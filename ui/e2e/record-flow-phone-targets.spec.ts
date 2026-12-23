@@ -72,6 +72,8 @@ const F = {
   strip: 'packages/plugin-detail/src/HeaderHighlight.tsx',
   saveBar: 'packages/plugin-detail/src/InlineEditSaveBar.tsx',
   composer: 'packages/plugin-detail/src/RichTextCommentInput.tsx',
+  stage: 'packages/plugin-detail/src/RecordStageMenu.tsx',
+  chip: 'packages/components/src/custom/RecordTitleChip.tsx',
   header: 'packages/components/src/renderers/layout/containers.tsx',
   page: 'packages/app-shell/src/views/RecordDetailView.tsx',
   topBar: 'packages/components/src/custom/record-top-bar.tsx',
@@ -106,6 +108,13 @@ const CLS = {
   // right end on a phone; the bar holds the page's actions alone.
   topMore: g('header', /moreInTopBar\s*\? '(h-11 w-11 shrink-0 px-0 [^']*)'/, ['h-11', 'w-11']),
   back: g('page', /const phoneBackClass =\s*'([^']+)'/, ['min-h-[44px]']),
+  // objectstack#42817 — the record's stage tag is a menu in the page's header:
+  // a 44 px trigger below `sm`, around the 20 px tag it draws at every width.
+  stage: g('stage', /const TRIGGER_CLASS =\s*'([^']+)'/, ['min-h-[44px]', 'min-w-[44px]', 'sm:min-h-0']),
+  stageFace: g('stage', /const TAG_CLASS =\s*'([^']+)'/, ['h-5', 'border']),
+  chipRow: g('chip', /<div className="(flex items-baseline [^"]+)"/, ['flex-wrap']),
+  chipStar: g('chip', /className="(h-6 w-6 min-h-\[44px\][^"]+)"/, ['min-w-[44px]', 'sm:min-h-0']),
+  tagRow: g('header', /className="([^"]+)" data-record-header-tags=""/, ['flex-wrap', 'gap-2']),
   topBar: g('topBar', /'(flex min-h-11 sm:h-11 [^']*)'/, ['min-h-11', 'sm:h-11']),
   topBarButton: g('topBar', /const RECORD_TOP_BAR_BUTTON_CLASS =\s*'([^']+)'/, ['h-11', 'w-11', 'sm:h-7']),
   dialog: (() => {
@@ -124,7 +133,7 @@ const CLS = {
   })(),
 };
 
-/** The record page, transcribed: the back link and the top bar's `⋯`, the tabs, a section field with its pencil, a related card, the inline save bar and the bottom action bar. */
+/** The record page, transcribed: the back link and the top bar's `⋯`, the header with its star and stage tag, the tabs, a section field with its pencil, a related card, the inline save bar and the bottom action bar. */
 const fixture = () => {
   const b = (cls: string, label: string, extra = '') =>
     `<button type="button" class="${CLS.buttonBase} px-3 ${cls}" data-t="${label}" ${extra}>${label.length > 2 ? label : '<svg width="16" height="16"></svg>'}</button>`;
@@ -139,6 +148,13 @@ const fixture = () => {
     </div>
   </div>
   <div class="px-4">
+    <header class="flex flex-col items-start border-b" id="header">
+      <div class="${CLS.chipRow}"><h1 class="truncate">Acme</h1><button type="button" class="${CLS.buttonBase} ${CLS.chipStar}" data-t="star"><svg width="16" height="16"></svg></button></div>
+      <div class="${CLS.tagRow}">
+        <button type="button" class="${CLS.stage}" data-t="stage"><span class="${CLS.stageFace}" id="stage-face"><span class="truncate">New</span><svg width="12" height="12"></svg></span></button>
+        <button type="button" class="${CLS.stage}" data-t="stage, one letter"><span class="${CLS.stageFace}"><span class="truncate">A</span><svg width="12" height="12"></svg></span></button>
+      </div>
+    </header>
     <div role="tablist" class="flex min-w-0 items-center gap-4 border-b">
       <button role="tab" class="${CLS.tab} border-primary" data-t="tab Overview">Overview</button>
       <button role="tab" class="${CLS.tab} border-transparent" data-t="tab Activity">Activity <span>0</span></button>
@@ -206,7 +222,7 @@ test.beforeAll(async () => {
   }
 });
 
-type Box = { t: string; w: number; h: number; right: number; opacity: number };
+type Box = { t: string; w: number; h: number; left: number; right: number; top: number; bottom: number; opacity: number };
 
 async function open(browser: Browser, width: number, height: number, touch: boolean): Promise<Page> {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
@@ -225,7 +241,7 @@ async function measure(page: Page, html: string) {
     };
     const boxes: Box[] = [...document.querySelectorAll('[data-t]')].map((el) => {
       const r = el.getBoundingClientRect();
-      return { t: el.getAttribute('data-t')!, w: r.width, h: r.height, right: r.right, opacity: opacity(el) };
+      return { t: el.getAttribute('data-t')!, w: r.width, h: r.height, left: r.left, right: r.right, top: r.top, bottom: r.bottom, opacity: opacity(el) };
     });
     return { boxes, scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth };
   });
@@ -249,6 +265,18 @@ test.describe('the record flow at phone width (objectstack#29071)', () => {
         expect(box.right, `"${box.t}" ends past the viewport`).toBeLessThanOrEqual(width + 0.5);
         // A touch screen has no hover: what is a target there is drawn.
         expect(box.opacity, `"${box.t}" is drawn at opacity ${box.opacity} on a touch screen`).toBe(1);
+      }
+      // The stage tag grows its target, not its drawing, and the target stays
+      // clear of the star above it, the tag beside it and the tabs below it.
+      const face = await page.evaluate(() => document.getElementById('stage-face')!.getBoundingClientRect().height);
+      expect(face, 'the stage tag is drawn at its own height').toBe(20);
+      const at = (t: string) => r.boxes.find((b) => b.t === t)!;
+      const stage = at('stage');
+      for (const t of ['star', 'stage, one letter', 'tab Overview']) {
+        const o = at(t);
+        const apart =
+          o.left >= stage.right || o.right <= stage.left || o.top >= stage.bottom || o.bottom <= stage.top;
+        expect(apart, `the stage target overlaps "${t}"`).toBe(true);
       }
       await page.context().close();
     });
@@ -299,6 +327,10 @@ test.describe('the record flow at phone width (objectstack#29071)', () => {
     expect(box('strip pencil').opacity).toBe(0);
     expect(box('strip pencil').h).toBe(20);
     expect(box('next record').h).toBe(28);
+    expect(box('stage').h).toBe(20);
+    expect(box('stage').w, 'the stage trigger is exactly its tag').toBe(
+      await page.evaluate(() => document.getElementById('stage-face')!.getBoundingClientRect().width),
+    );
     await page.context().close();
   });
 });

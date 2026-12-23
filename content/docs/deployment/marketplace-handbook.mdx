@@ -81,9 +81,11 @@ may be inline markdown or a path to a `.md` file next to the manifest; HotCRM's
 `README.zh-CN.md` is a path, read at publish time. Add one entry per locale you
 list in.
 
-The Console picks the entry for the viewer's language — the exact locale, then
-the bare language (`zh` reaches `zh-CN`), then `en` — and falls back to the base
-columns for a missing key. The per-locale shape is the
+The Console picks the entry for the viewer's language: the exact locale, then an
+entry in the same Chinese script (a `zh-HK` viewer reads `zh-TW` before `zh-CN`),
+then the bare language, then the language's other entries, then `en`. A key that
+entry leaves out comes from the next one, and last from the base columns. The
+per-locale shape is the
 [`translations` entry of CreatePackageRequest](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/marketplace/package.md).
 
 <Callout type="warn">
@@ -222,7 +224,15 @@ the detail.
    Your README says where each value comes from (see above).
 6. **Sample data.** The **⋯** (More install options) menu on the app's page
    offers **Add sample data**, then **Re-seed sample data**, and **Purge sample
-   data**, which deletes only the records your seed created. Behind them are
+   data**. For an app installed on this runtime, the purge deletes only the
+   records your seed created and never a record somebody added. A sample record
+   stays when deleting it would delete an added record with it (a line item
+   under a sample order) or when an added record requires it, and so do the
+   sample records it needs itself. The confirm says how many records go and how
+   many stay, and the result says it again
+   ([What a purge keeps](/docs/data-modeling/seed-data#what-a-purge-keeps)). On
+   a hosted environment, records added under a sample record can be deleted with
+   it, and the confirm says so. Behind the actions are
    `POST /api/v1/marketplace/install-local/:manifestId/reseed-sample-data` and
    `…/purge-sample-data`, both requiring `manage_metadata`. For an unmanaged
    copy installed with its sample data, call them with the copy's base id: they

@@ -90,6 +90,8 @@ interface ServedViewer {
   can_override_approve: boolean;
   /** The one user the reassign door refuses this viewer (#41377): here the submitter, since the reassign is override-only. */
   reassign_refused_user_id: string | null;
+  /** Every user the reassign door refuses this viewer (#42083): that one, and the people pending by user id (none here: the slot is an email). */
+  reassign_refused_user_ids: string[];
   /** A `returned` request a later round superseded (#41042): false here, on a pending request. */
   superseded: boolean;
   /** Send back is offered only where the flow takes it (#42272): never to an override-only viewer. */
@@ -159,6 +161,7 @@ describe('approval override composite (#16679)', () => {
           // An override-only reassign never hands the slot to the submitter
           // (#41377): the served row names them so the picker leaves them out.
           reassign_refused_user_id: String(listRow.submitter_id),
+          reassign_refused_user_ids: [String(listRow.submitter_id)],
           superseded: false,
           can_send_back: false,
         };
@@ -332,6 +335,7 @@ describe('the override never approves its actor\'s own request, through the appr
     expect(read.body.viewer).toEqual({
       can_act: false, is_submitter: true, can_override: true, can_override_approve: false,
       reassign_refused_user_id: adminId,
+      reassign_refused_user_ids: [adminId],
       superseded: false,
       can_send_back: false,
     });

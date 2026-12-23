@@ -92,7 +92,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       preview_state: {
         label: "미리 보기 상태(JSON)",
-        help: "Office 미리 보기 결과: 준비됨 또는 실패, 실패 코드, 변환기 버전 및 기록 시각"
+        help: "Office 미리 보기 상태: 생성 중, 준비됨 또는 실패, 실패 코드, 변환기 버전 및 기록 시각"
       },
       metadata: {
         label: "메타데이터(JSON)"

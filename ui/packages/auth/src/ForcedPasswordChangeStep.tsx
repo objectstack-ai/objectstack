@@ -23,6 +23,7 @@ import {
   AuthFormHeader,
   AuthSpinner,
 } from './authStyles.js';
+import { refusalText } from './refusal-text.js';
 
 /**
  * objectstack#40898 — where a password sign-in from `LoginForm` stands, told to
@@ -45,6 +46,8 @@ export interface ForcedPasswordChangeStrings {
   description: string;
   newPasswordLabel: string;
   confirmPasswordLabel: string;
+  /** The checkbox, ticked to start with, that ends the account's other sessions with the change. */
+  signOutOthersLabel: string;
   /** The served minimum under the new-password field, with a `{min}` hole. */
   ruleText: string;
   submitButton: string;
@@ -70,6 +73,7 @@ export const FORCED_PASSWORD_CHANGE_DEFAULTS: ForcedPasswordChangeStrings = {
     'An administrator set a temporary password for you. Choose a new password of your own to continue.',
   newPasswordLabel: 'New password',
   confirmPasswordLabel: 'Confirm new password',
+  signOutOthersLabel: 'Sign out other devices',
   ruleText: 'Use at least {min} characters.',
   submitButton: 'Change password & continue',
   submittingButton: 'Updating…',
@@ -207,6 +211,12 @@ export interface ForcedPasswordChangeStepProps {
   /** The password this page just signed in with, sent as the current one. */
   temporaryPassword: string;
   strings: ForcedPasswordChangeStrings;
+  /**
+   * `LoginForm.errorMessages`. Only a policy refusal of the new password
+   * (`PASSWORD_POLICY_VIOLATION`) is worded from it: the map's other sentences
+   * are about the sign-in, which is over here.
+   */
+  errorMessages?: Record<string, string>;
   /** Draw no icon/title block: the host draws its own header (see `LoginForm.hideHeader`). */
   hideHeader?: boolean;
   hideIcon?: boolean;
@@ -254,6 +264,7 @@ const SECONDARY_BUTTON_CLASS = `w-full text-center text-xs text-muted-foreground
 export function ForcedPasswordChangeStep({
   temporaryPassword,
   strings,
+  errorMessages,
   hideHeader = false,
   hideIcon = false,
   onChanged,
@@ -262,6 +273,7 @@ export function ForcedPasswordChangeStep({
   const { changePassword } = useAuth();
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [signOutOthers, setSignOutOthers] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { rule: servedRule } = usePasswordLengthRule();
@@ -292,7 +304,7 @@ export function ForcedPasswordChangeStep({
     }
     setBusy(true);
     try {
-      await changePassword(temporaryPassword, next);
+      await changePassword(temporaryPassword, next, { revokeOtherSessions: signOutOthers });
       onChanged();
     } catch (err) {
       const code = (err as { code?: unknown } | null)?.code;
@@ -305,7 +317,7 @@ export function ForcedPasswordChangeStep({
             : code === 'PASSWORD_TOO_LONG'
               ? strings.serverTooLongError
               : err instanceof Error && err.message
-                ? err.message
+                ? refusalText(err, code === 'PASSWORD_POLICY_VIOLATION' ? errorMessages : undefined)
                 : strings.failedError,
       );
       setBusy(false);
@@ -370,6 +382,17 @@ export function ForcedPasswordChangeStep({
             className={AUTH_INPUT_CLASS}
           />
         </div>
+        <label className={`flex items-center gap-2 text-sm text-foreground ${AUTH_TOUCH_TARGET_CLASS}`}>
+          <input
+            type="checkbox"
+            name="sign-out-others"
+            checked={signOutOthers}
+            onChange={(e) => setSignOutOthers(e.target.checked)}
+            disabled={busy}
+            className="size-4 shrink-0 rounded accent-primary"
+          />
+          {strings.signOutOthersLabel}
+        </label>
         <button type="submit" disabled={busy || !next || !confirm} className={AUTH_PRIMARY_BUTTON_CLASS}>
           {busy && <AuthSpinner />}
           {busy ? strings.submittingButton : strings.submitButton}

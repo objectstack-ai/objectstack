@@ -709,6 +709,7 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
       <RelatedList
         title={title}
         type="table"
+        variant={schema.variant}
         api={objectName}
         objectName={objectName}
         referenceField={schema.relationshipField}

@@ -114,11 +114,14 @@ const ABSOLUTE_HREF = /^[a-z][a-z0-9+.-]*:/i;
 type ServedApp = Record<string, unknown> & { name: string; icon?: string; navigation?: unknown };
 
 export function AccountMenu({ trigger }: AccountMenuProps) {
-  const { user } = useAuth();
+  const { user, session } = useAuth();
   const { apps: metadataApps } = useMetadata();
   const features = useServedFeatures();
-  // The person, as every console scope binds them, keyed on the session user.
-  const expressionUser = useMemo(() => buildExpressionUser(user), [user]);
+  // The person, as every console scope binds them, keyed on the session user and its active organization.
+  const expressionUser = useMemo(
+    () => buildExpressionUser(user, session?.activeOrganizationId),
+    [user, session?.activeOrganizationId],
+  );
   const accountApp = useMemo(
     () => ((metadataApps ?? []) as ServedApp[]).find((a) => a?.name === 'account' && a.active !== false),
     [metadataApps],
@@ -180,7 +183,11 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
     typeof accountApp?._packageId === 'string' && accountApp._packageId ? (accountApp._packageId as string) : undefined;
   const dispatchNavAction = useNavActionDispatch(accountPackageId);
   const basePath = accountApp ? `/apps/${appAddressSegment(metadataApps, accountApp)}` : '/apps/account';
-  const templateContext = { currentUserId: user?.id ?? null, currentOrgId: activeOrganization?.id ?? null };
+  const templateContext = {
+    currentUserId: user?.id ?? null,
+    currentOrgId: activeOrganization?.id ?? null,
+    entryData: gates.entryData,
+  };
 
   // The language dialog's open state lives outside the menu content, which
   // unmounts when the row is chosen; focus returns to the menu's trigger.

@@ -161,7 +161,7 @@ const result = CompleteChunkedUploadRequestSchema.parse(data);
 | **success** | `boolean` | ✅ | Operation success status |
 | **error** | `{ code: Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| …>; declaredCode?: string; message: string; userMessage?: string; … }` | optional | Error details if success is false |
 | **meta** | `{ timestamp: string; duration?: integer; requestId?: string; traceId?: string }` | optional | Response metadata |
-| **data** | `{ url: string; truncation?: object }` | ✅ |  |
+| **data** | `{ status: 'ready'; url: string; truncation?: object } \| { status: 'generating'; retryAfterSeconds: integer; giveUpAfterSeconds: integer }` | ✅ |  |
 
 ### Nested Shape: `FilePreviewUrlResponse.error`
 
@@ -186,12 +186,21 @@ const result = CompleteChunkedUploadRequestSchema.parse(data);
 | **requestId** | `string` | optional |  |
 | **traceId** | `string` | optional |  |
 
-### Nested Shape: `FilePreviewUrlResponse.data`
+### Nested Shape: `FilePreviewUrlResponse.data[status='ready']`
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
+| **status** | `'ready'` | ✅ | The PDF copy is stored |
 | **url** | `string` | ✅ | Short-lived signed URL of the derived PDF; may be server-relative |
 | **truncation** | `{ maxSheetRows: integer; maxWorkbookRows: integer }` | optional | Present when the PDF was converted from a copy cut to these rows; absent, the PDF holds the whole file |
+
+### Nested Shape: `FilePreviewUrlResponse.data[status='generating']`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **status** | `'generating'` | ✅ | The PDF copy is being made; ask again |
+| **retryAfterSeconds** | `integer` | ✅ | Seconds to wait before asking again |
+| **giveUpAfterSeconds** | `integer` | ✅ | Seconds after the first ask at which to stop asking and offer the download |
 
 
 ---

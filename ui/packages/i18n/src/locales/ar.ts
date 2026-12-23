@@ -16,6 +16,7 @@ const ar = {
   },
   // objectui#2600 B5 — capability picker scope group headers (labels come from the capability registry).
   capability: {
+    administratorNotice: "يشمل «{{capability}}»: يمكن لحاملها تغيير ما تمنحه كل مجموعة أذونات وكل منصب. لا تمنحها إلا لمن قد تعيّنه مسؤولًا.",
     label: {
       manage_users: "إدارة المستخدمين",
       manage_org_users: "إدارة مستخدمي المؤسسة",
@@ -33,7 +34,7 @@ const ar = {
     description: {
       manage_users: "إنشاء المستخدمين وتعديلهم وتعطيلهم على مستوى المنصة بأكملها.",
       manage_org_users: "إدارة الأعضاء داخل مؤسسة المستدعي.",
-      manage_metadata: "إنشاء الكائنات وطرق العرض والتدفقات وغيرها من البيانات الوصفية ونشرها.",
+      manage_metadata: "إنشاء الكائنات وطرق العرض والتدفقات وغيرها من البيانات الوصفية ونشرها. يمكن لحاملها تغيير ما تمنحه كل مجموعة أذونات وكل منصب، لذا لا تمنحها إلا لمن قد تعيّنه مسؤولًا.",
       manage_platform_settings: "تهيئة إعدادات المنصة العامة (البريد والتخزين والذكاء الاصطناعي والترخيص، …) وصفحات الإعداد الخاصة بالمنصة فقط.",
       setup_access: "الدخول إلى تطبيق الإعداد.",
       setup_write: "حفظ التغييرات على صفحات إعدادات المستأجر والإعداد.",
@@ -206,6 +207,7 @@ const ar = {
     undone: 'تم التراجع عن التغيير',
     undoneOperation: 'تراجع: {{description}}',
     redoneOperation: 'إعادة: {{description}}',
+    undoConflict: 'تم تغيير هذا السجل بعد ذلك الإجراء، لذا تم الاحتفاظ بأحدث قيمه.',
   },
   validation: {
     required: "{{field}} مطلوب",
@@ -413,6 +415,7 @@ const ar = {
       remove: 'إزالة {{name}}',
       exceedsMaxSize: '"{{name}}" يتجاوز الحجم الأقصى ({{max}} ميغابايت)',
       typeNotAccepted: '"{{name}}" ليس نوع ملف مقبولًا ({{accept}})',
+      acceptImages: 'صور',
       uploadFailed: 'فشل رفع "{{name}}": {{error}}',
       uploadIncomplete: 'لم يكتمل رفع "{{name}}": لم يتم إرجاع معرّف الملف، ولم يُحفظ شيء',
       restricted: 'ملف مقيد',
@@ -1975,6 +1978,9 @@ const ar = {
     approvalAdminRescueYours: "بانتظار موافقتك · لم يُعثر على معتمدين",
     approvalAdminRescueStep: "قيد الموافقة · {{step}} · أُحيل إلى المسؤولين",
     approvalAdminRescue: "قيد الموافقة · أُحيل إلى المسؤولين",
+    approvalNoApprover: "لا يوجد معتمد بعد",
+    approvalNoApproverAsk: "لا يوجد معتمد · تواصل مع مسؤول المؤسسة",
+    approvalNoApproverHandOn: "لا يوجد معتمد · أعد إسناده",
     approvalPendingNotEditableTooltip: "يحتوي هذا السجل على طلب موافقة معلق",
     approvalProgress: "الموافقات — {{got}} من {{need}}",
     approvalProgressGroups: "التوقيعات — {{got}} من {{need}} مجموعات",
@@ -2671,6 +2677,17 @@ const ar = {
         sms: "دعوة عبر الرسائل النصية",
         temporary: "كلمة مرور لمرة واحدة",
       },
+      notSavedTitle: "تم الاستيراد، لكن جزءًا من الصف لم يُحفظ",
+      notSaved: {
+        fields: "الحقول",
+        positions: "المناصب",
+        manager: "المدير",
+        notAllowed: "لا يحق لك تغييره",
+        duplicate: "القيمة مستخدمة بالفعل",
+        notFound: "غير موجود",
+        unreadable: "تعذّرت قراءة الخلية",
+      },
+      ignoredTitle: "الأعمدة التي لم يحفظها الاستيراد، وعدد الصفوف التي تحتوي على قيمة",
     },
     ai: {
       pendingDrafts: {
@@ -2958,6 +2975,7 @@ const ar = {
       },
     },
     initializing: "جارٍ فتح وحدة التحكم…",
+    wakingEnvironment: "جارٍ تنشيط بيئتك… قد يستغرق الفتح الأول نحو نصف دقيقة.",
     skipToContent: "الانتقال إلى المحتوى",
     breadcrumb: {
       system: "النظام",
@@ -3123,6 +3141,10 @@ const ar = {
     error: {
       connectionFailed: "تعذّر الاتصال بالخادم",
       checkServer: "يرجى التحقق من اتصال الشبكة أو من تشغيل الواجهة الخلفية.",
+      notAnswering: "مدة الانتظار: {{seconds}} ثانية، ولا تزال البيئة لا تستجيب.",
+      notAnsweringStatus: "مدة الانتظار: {{seconds}} ثانية، ولا تزال البيئة لا تستجيب (HTTP {{status}}).",
+      refusedStatus: "رفض الخادم الطلب (HTTP {{status}}).",
+      unreadable: "تعذّرت قراءة استجابة الخادم.",
     },
     actions: {
       retry: "إعادة المحاولة",
@@ -3664,8 +3686,11 @@ const ar = {
         invalidOrigin: "لا يقبل هذا النظام تسجيل الدخول من العنوان الذي فُتحت به هذه الصفحة. افتح هذه الصفحة على {{url}} ثم حاول مرة أخرى.",
         invalidOriginNoUrl: "لا يقبل هذا النظام تسجيل الدخول من العنوان الذي فُتحت به هذه الصفحة. افتحه على العنوان الذي زوّدك به المسؤول ثم حاول مرة أخرى.",
         accountDisabled: "تم تعطيل حسابك، لذا لا يمكنك تسجيل الدخول. اطلب من المسؤول إعادة تفعيله.",
+        serviceUnavailable: "تسجيل الدخول غير متاح مؤقتًا بسبب مشكلة في الخادم. انتظر قليلاً ثم حاول مرة أخرى. إذا استمرت المشكلة، فتواصل مع المسؤول.",
         passwordTooShort: "كلمة المرور هذه أقصر من الحد الأدنى للطول في هذا النظام. اختر كلمة مرور أطول، أو اسأل المسؤول عن الحد الأدنى.",
         passwordTooLong: "كلمة المرور هذه أطول مما يسمح به هذا النظام. اختر كلمة مرور أقصر.",
+        defaultPasswordChoice: "هذه كلمة مرور افتراضية مخصصة للتطوير فقط، لذلك لا يقبلها هذا النظام. اختر كلمة مرور مختلفة.",
+        defaultPasswordSignIn: "هذه كلمة مرور افتراضية مخصصة للتطوير فقط، لذلك لا يمكن استخدامها لتسجيل الدخول هنا. يمكن للشخص الذي يدير هذا الخادم تعيين كلمة مرور جديدة بالأمر \"os user set-password\".",
         invalidCredentials: "بريد إلكتروني أو كلمة مرور غير صحيحة. بعد عدة محاولات فاشلة، يتوقف تسجيل الدخول مؤقتًا لبعض الوقت. نسيت كلمة المرور؟ أعد تعيينها لتسجيل الدخول على الفور.",
         invalidCredentialsNoMail: 'بريد إلكتروني أو كلمة مرور غير صحيحة. بعد عدة محاولات فاشلة، يتوقف تسجيل الدخول مؤقتًا لبعض الوقت. نسيت كلمة المرور؟ اطلب من المسؤول إعادة تعيينها.',
         emailNotVerified: "يرجى التحقق من بريدك الإلكتروني قبل تسجيل الدخول.",
@@ -3709,6 +3734,7 @@ const ar = {
       forcedPasswordChangeDescription: "عيّن لك أحد المسؤولين كلمة مرور مؤقتة. اختر كلمة مرور جديدة خاصة بك للمتابعة.",
       forcedPasswordChangeNewPasswordLabel: "كلمة المرور الجديدة",
       forcedPasswordChangeConfirmPasswordLabel: "تأكيد كلمة المرور الجديدة",
+      forcedPasswordChangeSignOutOthersLabel: "تسجيل الخروج من الأجهزة الأخرى",
       forcedPasswordChangeRuleText: "استخدم {min} أحرف على الأقل.",
       forcedPasswordChangeSubmitButton: "تغيير كلمة المرور والمتابعة",
       forcedPasswordChangeSubmittingButton: "جارٍ التحديث…",
@@ -3756,6 +3782,9 @@ const ar = {
       atLeast: "استخدم {{min}} أحرف على الأقل.",
       tooShort: "كلمة المرور هذه قصيرة جدًا. استخدم {{min}} أحرف على الأقل.",
       tooLong: "كلمة المرور هذه طويلة جدًا. استخدم {{max}} حرفًا كحد أقصى.",
+    },
+    passwordChange: {
+      signOutOthers: "تسجيل الخروج من الأجهزة الأخرى",
     },
     register: {
       title: "إنشاء حساب",
@@ -5435,6 +5464,7 @@ const ar = {
       dataset: 'مجموعة البيانات',
       metrics: 'المقاييس',
       noAddedFilter: 'لا يوجد عامل تصفية مضاف إلى تعريف مجموعة البيانات',
+      nonMetricReading: 'ليست من مقياس معرّف',
     },
     recordCitations: {
       title: 'مقتبس من السجلات',
@@ -5943,6 +5973,9 @@ const ar = {
     waitingOn: 'بانتظار',
     adminRescueNotice: "لم يُعثر على أي معتمد تحدده هذه الخطوة، لذا أُحيل الطلب إلى مسؤولي المؤسسة. يوضح النشاط أدناه السبب.",
     adminRescueHint: "حدّد معتمدي الخطوة (مثل شاغل لمنصب) لتصل إليهم الطلبات اللاحقة، وسلّم هذا الطلب إلى الشخص المناسب عبر «إعادة إسناد».",
+    noApproverNotice: "لا يمكن لأحد الموافقة على هذا الطلب بعد.",
+    noApproverAsk: "اطلب من أحد مسؤولي مؤسستك إعادة إسناده إلى شخص يمكنه الموافقة عليه.",
+    noApproverHandOn: "سلّمه عبر «إعادة إسناد» إلى شخص يمكنه الموافقة عليه. وإن لم يوجد عضو كهذا، فأضف واحدًا إلى المؤسسة أولًا.",
     approverNameSeparator: '، ',
     approverUnstaffed: '{{seat}} (لا يشغلها أحد حاليًا)',
     history: 'النشاط',

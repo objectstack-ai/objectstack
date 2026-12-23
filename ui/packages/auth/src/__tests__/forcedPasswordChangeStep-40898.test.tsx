@@ -92,7 +92,7 @@ describe('LoginForm — the forced password change continues the sign-in (object
 
     chooseNewPassword(CHOSEN);
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
-    expect(client.changePassword).toHaveBeenCalledWith(TEMPORARY, CHOSEN, undefined);
+    expect(client.changePassword).toHaveBeenCalledWith(TEMPORARY, CHOSEN, { revokeOtherSessions: true });
     expect(steps).toEqual(['checking', 'changing-password', null]);
   });
 
@@ -176,9 +176,9 @@ describe('the held password lives in memory only (objectstack#40898)', () => {
 });
 
 describe('the step’s checks and refusals read as the full-screen form’s do (objectstack#40898)', () => {
-  async function atStep(overrides: Partial<AuthClient> = {}) {
+  async function atStep(overrides: Partial<AuthClient> = {}, props: LoginFormProps = {}) {
     const client = stubClient(HELD, overrides);
-    const rendered = renderLogin(client);
+    const rendered = renderLogin(client, props);
     await signInWithTemporaryPassword();
     await screen.findByTestId('forced-password-change');
     return { client, ...rendered };
@@ -211,6 +211,31 @@ describe('the step’s checks and refusals read as the full-screen form’s do (
     expect(onSuccess).not.toHaveBeenCalled();
   });
 
+  it('a policy refusal reads the host sentence for its cause; another code never reads the sign-in map (objectstack#43177)', async () => {
+    const changePassword = vi
+      .fn()
+      .mockRejectedValueOnce(
+        Object.assign(refusal('PASSWORD_POLICY_VIOLATION', 'server text'), { details: { cause: 'dev_seed_password' } }),
+      )
+      .mockRejectedValueOnce(refusal('PASSWORD_POLICY_VIOLATION', 'use three character classes'))
+      .mockRejectedValueOnce(refusal('RESOURCE_CONFLICT', 'conflict text'));
+    await atStep(
+      { changePassword },
+      {
+        errorMessages: {
+          'PASSWORD_POLICY_VIOLATION:dev_seed_password': 'host: a default password',
+          RESOURCE_CONFLICT: 'host: about the sign-in',
+        },
+      },
+    );
+    chooseNewPassword(CHOSEN);
+    await screen.findByText('host: a default password');
+    chooseNewPassword(CHOSEN);
+    await screen.findByText('use three character classes');
+    chooseNewPassword(CHOSEN);
+    await screen.findByText('conflict text');
+  });
+
   it('a server length refusal names no number, and the step stops naming one', async () => {
     await atStep({
       changePassword: vi.fn().mockRejectedValue(refusal('PASSWORD_TOO_SHORT', 'Password too short')),
@@ -221,5 +246,30 @@ describe('the step’s checks and refusals read as the full-screen form’s do (
       "This password is shorter than this system's minimum length. Choose a longer password, or ask your administrator what the minimum is.",
     );
     expect(screen.queryByText('Use at least 12 characters.')).toBeNull();
+  });
+});
+
+describe('the step ends the account’s other sessions unless the person keeps them', () => {
+  async function changeWith(keepOthers: boolean) {
+    const client = stubClient(HELD);
+    const { onSuccess } = renderLogin(client);
+    await signInWithTemporaryPassword();
+    await screen.findByTestId('forced-password-change');
+    const box = screen.getByRole('checkbox', { name: 'Sign out other devices' }) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    if (keepOthers) fireEvent.click(box);
+    chooseNewPassword(CHOSEN);
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    return client;
+  }
+
+  it('ends them by default', async () => {
+    const client = await changeWith(false);
+    expect(client.changePassword).toHaveBeenCalledWith(TEMPORARY, CHOSEN, { revokeOtherSessions: true });
+  });
+
+  it('keeps them when the box is cleared', async () => {
+    const client = await changeWith(true);
+    expect(client.changePassword).toHaveBeenCalledWith(TEMPORARY, CHOSEN, { revokeOtherSessions: false });
   });
 });

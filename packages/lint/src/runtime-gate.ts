@@ -78,6 +78,7 @@ import { RELATED_LIST_REF_UNKNOWN, relatedListRefStableMessage } from './validat
 import {
   TRANSFER_CASCADE_EXTENSION_CHILD_INELIGIBLE,
   TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER,
+  transferCascadeSiblingFinding,
   transferCascadeStableMessage,
 } from './validate-transfer-cascades.js';
 import { membershipKeyOwnersOf } from './validate-membership-key-declarations.js';
@@ -1388,6 +1389,11 @@ export const SUBJECT_PASS_ENTRIES: ReadonlySet<string> = new Set(['validateRefer
  * [#37397] `validateTransferCascades` has the same shape: turning Change Owner
  * off on a parent puts the finding on the stored child that cascades to it, so
  * "Publish all" with only the parent drafted published what a save refuses.
+ *
+ * [#42541] On an `object_extension` write the live self is the package's
+ * published extension (`liveObjectExtension`): the door hands the target
+ * WITHOUT it, so without a stored pass every re-save of an extension under an
+ * already ungrouped dataset read as the write that ungrouped it.
  */
 export const LIVE_SELF_PASS_ENTRIES: ReadonlySet<string> = new Set([
   'validateDatasetRecordModeMeasures',
@@ -1454,6 +1460,12 @@ function addedFindings(
   item: unknown,
 ): AuthoringFinding[] {
   const before = new Set(runRules(rules, snapshots.baseline, ctx).map(fingerprint));
+  const stackKey = stackKeyForType(type)!;
+  const located = {
+    stackKey,
+    itemName: (item as AnyRec).name as string,
+    writtenSlot: (snapshots.candidate[stackKey] as readonly unknown[]).length - 1,
+  };
   // [#22118] The stored universe answers for a sibling's finding that needs
   // the written item present: one located on ANOTHER entry that the stored
   // universe already holds is not new, so it is not this write's. Findings
@@ -1462,25 +1474,24 @@ function addedFindings(
   // against the baseline alone. Positional paths compare across the passes
   // because `stored` puts the stored self at the item's slot.
   if (snapshots.stored) {
-    const stackKey = stackKeyForType(type)!;
-    const located = {
-      snapshot: snapshots.stored,
-      stackKey,
-      itemName: (item as AnyRec).name as string,
-      writtenSlot: (snapshots.candidate[stackKey] as readonly unknown[]).length - 1,
-    };
     for (const f of runRules(rules, snapshots.stored, ctx)) {
-      if (isLocatedOnAnotherEntry(f.path, located)) before.add(fingerprint(f));
+      if (isLocatedOnAnotherEntry(f.path, { ...located, snapshot: snapshots.stored })) before.add(fingerprint(f));
     }
   }
   return runRules(rules, snapshots.candidate, ctx)
     .filter((f) => !before.has(fingerprint(f)))
+    // [#39764] A transfer cascade this write stops on another entry is worded
+    // for this write's author. After the differential, which compares the
+    // rule's own sentences.
+    .map((f) => (isLocatedOnAnotherEntry(f.path, { ...located, snapshot: snapshots.candidate })
+      ? transferCascadeSiblingFinding(f)
+      : f))
     // [commit def0d3e63] The wire shape: collection-resident findings key their
     // top-level collection entry by NAME, not by this gate's private snapshot
     // index. Rewritten only on what leaves the gate — the differential above
     // ran on the rules' raw positional paths.
     .map((f) => {
-      const path = nameKeyFindingPath(f.path, snapshots.candidate, stackKeyForType(type) ?? undefined);
+      const path = nameKeyFindingPath(f.path, snapshots.candidate, stackKey);
       return path === f.path ? f : { ...f, path };
     });
 }
@@ -1571,6 +1582,17 @@ export function runRuntimeAuthoringRules(args: {
    * folds the written entry over the target as served, as before.
    */
   storedObjectExtensions?: readonly StoredObjectExtension[];
+  /**
+   * [#42541] On an `object_extension` write: the written package's own
+   * published extension of the target, which the write replaces and which
+   * `context.objects` therefore leaves out. The {@link LIVE_SELF_PASS_ENTRIES}
+   * judge the stored universe with it put back in the written entry's place,
+   * so a finding on another entry that already stands is not charged to this
+   * write. No other entry reads it. Omitted for a first extension, or by a
+   * host that cannot answer: those entries then judge against the baseline
+   * alone. Ignored on every other write type.
+   */
+  liveObjectExtension?: StoredObjectExtension;
   /**
    * The node types the host's automation engine runs, stated only once the host
    * has SEALED that vocabulary (`AutomationEngine.getSealedNodeTypeVocabulary()`).
@@ -1739,8 +1761,10 @@ export function runRuntimeAuthoringRules(args: {
   // [ADR-0144 "At build"] On an object write the host states `subjectObjects`
   // for, the LIVE_SELF_PASS_ENTRIES judge on their own differential below and
   // are withheld from this one, so each finding is charged once.
+  // [#42541] So on an extension write the host states `liveObjectExtension` for.
   const liveSelfObjects = args.type === 'object' ? args.subjectObjects : undefined;
-  const liveSelfRules = liveSelfObjects !== undefined
+  const liveSelfExtension = args.type === 'object_extension' ? args.liveObjectExtension : undefined;
+  const liveSelfRules = liveSelfObjects !== undefined || liveSelfExtension !== undefined
     ? rules.filter((r) => LIVE_SELF_PASS_ENTRIES.has(r.name))
     : [];
   const ordinaryRules = liveSelfRules.length > 0 ? rules.filter((r) => !LIVE_SELF_PASS_ENTRIES.has(r.name)) : rules;
@@ -1764,6 +1788,17 @@ export function runRuntimeAuthoringRules(args: {
       const { restoredCredentialPaths: _spelledForOrdinary, ...liveSelfCtx } = ctx;
       added.push(...addedFindings(liveSelfRules, liveSelfSnapshots, liveSelfCtx, args.type, args.item));
     }
+  }
+
+  // [#42541] …and on an extension write, over the ordinary baseline and
+  // candidate, with the live extension as the stored self at the written
+  // entry's slot.
+  if (liveSelfExtension !== undefined && liveSelfRules.length > 0) {
+    const liveSelfSnapshots = {
+      ...snapshots,
+      stored: { ...snapshots.baseline, [stackKeyForType(args.type)!]: [liveSelfExtension] },
+    };
+    added.push(...addedFindings(liveSelfRules, liveSelfSnapshots, ctx, args.type, args.item));
   }
 
   // [#32666] The SUBJECT differential: the carried subjects, judged by only

@@ -48,6 +48,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Gewährt von",
         help: "Der Benutzer, der diesen Berechtigungssatz gewährt hat."
       },
+      granted_at_account_creation: {
+        label: "Bei Kontoerstellung vergeben",
+        help: "Ja, wenn der Benutzer diesen Berechtigungssatz bei der Erstellung seines Kontos erhalten hat, also beim Erstellen eines Benutzers oder beim Hinzufügen von SSO-Benutzern. Eine solche Zuweisung braucht weder Enddatum noch Grund. Die Plattform füllt dieses Feld aus; bei jeder anderen Zuweisung und bei Zuweisungen vor Beginn dieser Aufzeichnung ist es leer."
+      },
       valid_from: {
         label: "Gültig ab",
         help: "Die Zuweisung wird zu diesem Zeitpunkt wirksam. Leer lassen, damit sie sofort gilt. Sie beginnt pünktlich, ohne auf einen geplanten Job zu warten."

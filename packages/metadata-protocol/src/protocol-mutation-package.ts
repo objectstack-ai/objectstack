@@ -27,15 +27,16 @@ export function mutationEventPackage(packageId: unknown): { packageId: string | 
 }
 
 /** The types {@link projectorEventPackage} stamps. */
-const PACKAGE_PROJECTED_TYPES: ReadonlySet<string> = new Set(['permission', 'job']);
+const PACKAGE_PROJECTED_TYPES: ReadonlySet<string> = new Set(['permission', 'flow', 'job']);
 
 /**
  * [ADR-0150 D4, #31698] The `packageId` of a door's awaited projector event:
  * the row's binding, as {@link mutationEventPackage} stamps it, for the types
  * whose projector keeps something per `(package, name)`: `permission` (the
- * security catalog's echo) and [ADR-0153 D11] `job` (the schedule of each
- * package's job). Every other type's projector event keeps its shape, and so
- * does a write whose binding is not stated (`undefined`).
+ * security catalog's echo), `flow` (the automation service's flow credentials)
+ * and [ADR-0153 D11] `job` (the schedule of each package's job). Every other
+ * type's projector event keeps its shape, and so does a write whose binding is
+ * not stated (`undefined`).
  */
 export function projectorEventPackage(type: string, packageId: string | null | undefined): { packageId?: string | null } {
     return PACKAGE_PROJECTED_TYPES.has(type) && packageId !== undefined ? mutationEventPackage(packageId) : {};

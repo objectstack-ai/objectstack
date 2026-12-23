@@ -149,9 +149,17 @@ export const FileDownloadUrlResponseSchema = lazySchema(() => BaseResponseSchema
 /**
  * Preview URL Response
  *
- * `GET /api/v1/storage/files/:fileId/preview/url` — the short-lived signed
- * URL of an Office file's PDF copy, made by the preview converter on the
- * first request: the download's own shape, `{ url }`, for the derived PDF.
+ * `GET /api/v1/storage/files/:fileId/preview/url` — the PDF copy of an Office
+ * file, made by the preview converter. The door never waits for a conversion
+ * (objectstack#42570), so `status` says which of two answers this is:
+ *
+ *  - `ready` (200) — `url`, the short-lived signed URL of the stored copy.
+ *  - `generating` (202) — the copy is being made. Ask again after
+ *    `retryAfterSeconds`, and stop asking `giveUpAfterSeconds` after the first
+ *    ask: past it the preview is taking longer than the host allows a
+ *    conversion. The conversion goes on without the client, and a later
+ *    request finds its result. A file that cannot be previewed is an error
+ *    answer with a `PREVIEW_*` code, never a third status.
  *
  * objectstack#42573 — an `.xlsx` is converted from a copy holding only the
  * first rows of each sheet (and of the workbook in all), because the
@@ -161,16 +169,24 @@ export const FileDownloadUrlResponseSchema = lazySchema(() => BaseResponseSchema
  * the original file.
  */
 export const FilePreviewUrlResponseSchema = lazySchema(() => BaseResponseSchema.extend({
-  data: z.object({
-    url: z.string().describe('Short-lived signed URL of the derived PDF; may be server-relative'),
-    truncation: z
-      .object({
-        maxSheetRows: z.number().int().positive().describe('Rows of each sheet the PDF was converted from, at most'),
-        maxWorkbookRows: z.number().int().positive().describe('Rows of the whole workbook the PDF was converted from, at most'),
-      })
-      .optional()
-      .describe('Present when the PDF was converted from a copy cut to these rows; absent, the PDF holds the whole file'),
-  }),
+  data: z.discriminatedUnion('status', [
+    z.object({
+      status: z.literal('ready').describe('The PDF copy is stored'),
+      url: z.string().describe('Short-lived signed URL of the derived PDF; may be server-relative'),
+      truncation: z
+        .object({
+          maxSheetRows: z.number().int().positive().describe('Rows of each sheet the PDF was converted from, at most'),
+          maxWorkbookRows: z.number().int().positive().describe('Rows of the whole workbook the PDF was converted from, at most'),
+        })
+        .optional()
+        .describe('Present when the PDF was converted from a copy cut to these rows; absent, the PDF holds the whole file'),
+    }),
+    z.object({
+      status: z.literal('generating').describe('The PDF copy is being made; ask again'),
+      retryAfterSeconds: z.number().int().positive().describe('Seconds to wait before asking again'),
+      giveUpAfterSeconds: z.number().int().positive().describe('Seconds after the first ask at which to stop asking and offer the download'),
+    }),
+  ]),
 }));
 
 /**

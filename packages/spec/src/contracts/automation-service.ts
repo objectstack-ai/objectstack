@@ -642,8 +642,10 @@ export interface AutomationResult {
      *    flow engine reserves for itself (a `$…` name, or one carrying a `.$`
      *    segment: `$runId`, `<nodeId>.$mapItemDone`, …), or named a key in
      *    `output` or `variables` whose name, or any dot-separated part of it,
-     *    is `__proto__`, `constructor` or `prototype`. Nothing is applied and
-     *    the run stays suspended. A transport maps it to **400**.
+     *    is `__proto__`, `constructor` or `prototype`; or it names a
+     *    {@link ResumeSignal.branchLabel} the suspended node does not have.
+     *    Nothing is applied and the run stays suspended. A transport maps it
+     *    to **400**.
      *  - `'RUN_NOT_FOUND'` — no suspension exists for the run id, in the hot
      *    cache or the durable store. The run is unresumable *for good*: it
      *    already resumed, was cancelled, or paused in a process whose state was
@@ -679,9 +681,9 @@ export interface AutomationResult {
      *    the submitted bag violates that screen's declared field contract: a
      *    `required` field the caller WAS asked for is missing, or a key the
      *    screen never declared was sent (#4477). A transport maps it to
-     *    **400**. Distinct from `'INVALID_SIGNAL'`, which is about the
-     *    engine's own `$` variable namespace rather than the author's field
-     *    declarations. `visibleWhen` is evaluated against the submitted values
+     *    **400**. Distinct from `'INVALID_SIGNAL'`, which is about the names
+     *    the signal uses (a variable key, a branch) rather than the author's
+     *    field declarations. `visibleWhen` is evaluated against the submitted values
      *    first, so a HIDDEN field's `required` never fires — enforcing it would
      *    dead-end the run at a field the user was never shown (#3528).
      *
@@ -972,6 +974,12 @@ export interface ResumeSignal {
      * Optional edge label to select which out-edge of the suspended node to
      * follow (e.g. `'approve'` / `'reject'`). When omitted, traversal falls
      * back to the node's conditional/unconditional edges.
+     *
+     * It names a branch the node has: when the node's out-edges carry labels
+     * and none of them is this one, the resume is refused `'INVALID_SIGNAL'`,
+     * nothing is applied and the run stays suspended. `'default'` also names
+     * the edge marked `isDefault`. A node whose out-edges carry no label, or
+     * that has none, declares no branches, and the resume goes on.
      */
     branchLabel?: string;
     /**
@@ -1399,9 +1407,10 @@ export interface ConnectorSourcePullSummary {
 
 /**
  * What one {@link IAutomationService.pullConnectorSource} call did. A refused
- * pull never answers this: a connector pull rejects before anything is
- * written; a datasource pull refused part-way through its read rejects too,
- * keeping the windows it read to their end and the position it committed.
+ * pull never answers this: it rejects, before anything is written or part-way
+ * through its read. A datasource pull keeps the windows it read to their end and
+ * the position it committed; a connector pull keeps the rows of the pages it
+ * wrote and commits no position.
  *
  * [ADR-0153 D1] A mapping pulls from one of two sources, `connectorSource` or
  * `datasourceSource`, and the answer says which: `source` is the discriminator.
@@ -1416,7 +1425,7 @@ export type ConnectorSourcePullResult = ConnectorSourcePullConnectorResult | Con
 export interface ConnectorSourcePullResultBase {
     mapping: string;
     targetObject: string;
-    /** Records the source answered: the one action response's, or every window's. */
+    /** Records the source answered: every page's, or every window's. */
     pulled: number;
     summary: ConnectorSourcePullSummary;
 }
@@ -1430,7 +1439,9 @@ export interface ConnectorSourcePullConnectorResult extends ConnectorSourcePullR
     /**
      * The incremental half, when the mapping's `connectorSource.watermark` is
      * declared: `from` is the starting point sent as `query[param]` (the
-     * highest value already stored in `target`), `undefined` on a first pull.
+     * position the latest committed pull of the mapping stored: the highest
+     * value it wrote to `target`, or on a date or datetime target the start of
+     * its read when that is earlier), `undefined` when none is stored.
      */
     watermark?: { field: string; target: string; param: string; from: unknown };
 }

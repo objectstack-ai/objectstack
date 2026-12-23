@@ -119,6 +119,16 @@ async function drive(
   return captured;
 }
 
+/** Ask the preview door until the copy it is making is stored. */
+async function readyPreview(routes: Map<string, RouteHandler>, fileId: string): Promise<Captured> {
+  for (let asked = 0; asked < 500; asked += 1) {
+    const answer = await drive(routes, 'GET', `${BASE}/files/:fileId/preview/url`, { params: { fileId } });
+    if (answer.status !== 202) return answer;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error('the preview never settled');
+}
+
 async function tmpAdapter(): Promise<LocalStorageAdapter> {
   const rootDir = join(tmpdir(), `os-ok-env-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   await fs.mkdir(rootDir, { recursive: true });
@@ -151,6 +161,8 @@ describe('storage success envelope (#3689)', () => {
     schema: { safeParse(v: unknown): { success: boolean; error?: unknown } };
     /** Payload keys the route is expected to carry, asserted under `data`. */
     dataKeys: string[];
+    /** The answer's status, when it is not 200. */
+    status?: number;
     run: () => Promise<Captured>;
   }> = [
     {
@@ -259,11 +271,39 @@ describe('storage success envelope (#3689)', () => {
       },
     },
     {
-      // The Office preview's JSON door answers the download's own shape,
-      // `{ url }`, for the derived PDF (a fake converter on a loopback port).
+      // The Office preview's JSON door, the first ask: the copy is being made
+      // (objectstack#42570; a fake converter on a loopback port). The first ask
+      // starts the conversion and answers before it ends, so the case then waits
+      // for its end: a conversion left running holds one of the two slots this
+      // process has, and the next preview case would wait for it.
+      name: 'GET /files/:fileId/preview/url (generating)',
+      schema: FilePreviewUrlResponseSchema,
+      status: 202,
+      dataKeys: ['status', 'retryAfterSeconds', 'giveUpAfterSeconds'],
+      run: async () => {
+        const adapter = await tmpAdapter();
+        const store = new StorageMetadataStore(null);
+        const fake = await startFakeConverter();
+        try {
+          const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+          await adapter.upload('user/pv0.docx', Buffer.from('PK office'));
+          await store.createFile({
+            id: 'pv0', key: 'user/pv0.docx', name: 'a.docx', size: 9, status: 'committed',
+            mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          });
+          const first = await drive(routes, 'GET', `${BASE}/files/:fileId/preview/url`, { params: { fileId: 'pv0' } });
+          await readyPreview(routes, 'pv0');
+          return first;
+        } finally {
+          await fake.close();
+        }
+      },
+    },
+    {
+      // And once it is stored: the download's own link, for the derived PDF.
       name: 'GET /files/:fileId/preview/url',
       schema: FilePreviewUrlResponseSchema,
-      dataKeys: ['url'],
+      dataKeys: ['status', 'url'],
       run: async () => {
         const adapter = await tmpAdapter();
         const store = new StorageMetadataStore(null);
@@ -275,7 +315,7 @@ describe('storage success envelope (#3689)', () => {
             id: 'pv1', key: 'user/pv1.docx', name: 'a.docx', size: 9, status: 'committed',
             mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
           });
-          return await drive(routes, 'GET', `${BASE}/files/:fileId/preview/url`, { params: { fileId: 'pv1' } });
+          return await readyPreview(routes, 'pv1');
         } finally {
           await fake.close();
         }
@@ -286,7 +326,7 @@ describe('storage success envelope (#3689)', () => {
       // the limits beside the link.
       name: 'GET /files/:fileId/preview/url (a cut .xlsx)',
       schema: FilePreviewUrlResponseSchema,
-      dataKeys: ['url', 'truncation'],
+      dataKeys: ['status', 'url', 'truncation'],
       run: async () => {
         const adapter = await tmpAdapter();
         const store = new StorageMetadataStore(null);
@@ -299,7 +339,7 @@ describe('storage success envelope (#3689)', () => {
             id: 'pv2', key: 'user/pv2.xlsx', name: 'big.xlsx', size: bytes.length, status: 'committed',
             mime_type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
           });
-          return await drive(routes, 'GET', `${BASE}/files/:fileId/preview/url`, { params: { fileId: 'pv2' } });
+          return await readyPreview(routes, 'pv2');
         } finally {
           await fake.close();
         }
@@ -328,7 +368,7 @@ describe('storage success envelope (#3689)', () => {
   for (const c of CASES) {
     it(`${c.name} answers { success: true, data } and parses as its declared schema`, async () => {
       const { status, body } = await c.run();
-      expect(status).toBe(200);
+      expect(status).toBe(c.status ?? 200);
 
       // The shared envelope skeleton, imported. Note what it does NOT prove: it
       // declares no `data` and strips unknown keys, so it passes `{ success: true }`

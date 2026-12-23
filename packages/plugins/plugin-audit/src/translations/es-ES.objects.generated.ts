@@ -50,7 +50,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           restore: "Restauración",
           identity_linked: "Identidad vinculada",
           identity_unlinked: "Identidad desvinculada",
-          purge: "Eliminación permanente"
+          purge: "Eliminación permanente de la papelera"
         }
       },
       user_id: {

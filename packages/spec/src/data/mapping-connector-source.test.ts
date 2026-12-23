@@ -191,7 +191,7 @@ describe('mapping.connectorSource — the closed door and what it does not carry
 describe('mapping.connectorSource — executed when a job\'s `pull` drives it: the ledger and the schema say so', () => {
   const LEDGER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../liveness/mapping.json');
 
-  it('every executed key of the binding is `live`, citing the executor, with no author warning; `paging` is `planned` and warns', () => {
+  it('every key of the binding is `live`, `paging` included, citing the executor, with no author warning', () => {
     type Row = { status: string; evidence?: string; authorWarn?: boolean; authorHint?: string; children?: Record<string, Row> };
     const ledger = JSON.parse(fs.readFileSync(LEDGER, 'utf8')) as { props: Record<string, Row> };
     const EXECUTOR = 'packages/services/service-automation/src/connector-pull.ts#pullConnectorSource';
@@ -212,21 +212,13 @@ describe('mapping.connectorSource — executed when a job\'s `pull` drives it: t
       }
     };
     walk({ connectorSource: row! }, '');
-    // [ADR-0153 D2] Declared spec-first: the paging loop reads it, so it is
-    // `planned` and warns its author until then (a `planned` row may warn;
-    // only a `live` one may not). D3's `deletePolicy` / `deletedField` are
-    // live since the delete marking landed.
-    const PLANNED = ['paging'];
-    expect(warned.sort(), 'only the planned rows warn').toEqual(PLANNED.map((k) => `connectorSource.${k}`));
+    // [ADR-0153 D2] `paging` was declared spec-first, `planned` with an author
+    // warning; the pull's page reader reads it, so nothing here warns now.
+    expect(warned).toEqual([]);
     const children = row!.children!;
     expect(Object.keys(children).sort())
-      .toEqual(['action', 'connector', 'deletePolicy', 'deletedField', 'input', 'recordsPath', 'watermark', ...PLANNED].sort());
+      .toEqual(['action', 'connector', 'deletePolicy', 'deletedField', 'input', 'paging', 'recordsPath', 'watermark']);
     for (const [key, child] of Object.entries(children)) {
-      if (PLANNED.includes(key)) {
-        expect(child.status, key).toBe('planned');
-        expect(child.authorWarn, key).toBe(true);
-        continue;
-      }
       expect(child.status, key).toBe('live');
       expect(child.evidence, key).toContain(EXECUTOR);
     }
@@ -235,9 +227,14 @@ describe('mapping.connectorSource — executed when a job\'s `pull` drives it: t
       expect(child.status, `watermark.${key}`).toBe('live');
       expect(child.evidence, `watermark.${key}`).toContain(EXECUTOR);
     }
+    expect(Object.keys(children.paging!.children!).sort()).toEqual(['nextPath', 'param', 'style']);
+    for (const [key, child] of Object.entries(children.paging!.children!)) {
+      expect(child.status, `paging.${key}`).toBe('live');
+      expect(child.evidence, `paging.${key}`).toContain('packages/services/service-automation/src/connector-page-read.ts#readConnectorPages');
+    }
   });
 
-  it('the schema says it too, where an author reads it — including where the watermark is read from and the one-response limit', () => {
+  it('the schema says it too, where an author reads it — including where the read position comes from and what a pull without `paging` reads', () => {
     const shape = (MappingSchema as unknown as { shape: Record<string, { description?: string; unwrap?: () => unknown }> }).shape;
     const source = shape.connectorSource!;
     expect(source.description).toContain('Pulled when a job drives it');
@@ -246,8 +243,11 @@ describe('mapping.connectorSource — executed when a job\'s `pull` drives it: t
     expect(source.description).not.toContain('nothing schedules');
     const inner = (source.unwrap!() as { shape: Record<string, { description?: string; unwrap?: () => unknown }> }).shape;
     const watermark = inner.watermark!;
-    expect(watermark.description).toContain('ONE action call and reads ONE response');
+    expect(watermark.description).toContain('The position is committed once, after the last page');
+    expect(watermark.description).toContain('Without it a pull makes ONE action call and reads ONE response');
     const wmShape = (watermark.unwrap!() as { shape: Record<string, { description?: string }> }).shape;
-    expect(wmShape.field!.description).toContain('read from the TARGET');
+    expect(wmShape.field!.description).toContain('the highest value it wrote to the target field');
+    expect(wmShape.field!.description).toContain('a pulled record with no value in this field');
+    expect(inner.paging!.description).toContain('A pull reads every page before it commits a read position');
   });
 });

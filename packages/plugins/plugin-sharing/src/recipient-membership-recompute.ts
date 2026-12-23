@@ -15,6 +15,7 @@
  * | recipient_type | membership table    | recipient column | read by                                   |
  * |----------------|---------------------|------------------|-------------------------------------------|
  * | `position`     | `sys_user_position` | `position`       | `PositionGraphService` (source of truth, ADR-0057 D4) |
+ * | `position`     | `sys_member`        | `role`           | `PositionGraphService`, through `TeamGraphService.expandRoleUsers` (ADR-0057 D4's transition source) |
  * | `team`         | `sys_team_member`   | `team_id`        | `TeamGraphService.expandUsers`            |
  *
  * So when one of those rows is inserted, deleted, or updated in a column the
@@ -38,9 +39,12 @@
  * position or team rule. A write to the queue's own rows (`sys_queue_member`)
  * names a set, not a user, and is recomputed by `queue-hooks.ts`.
  *
- * The position expansion also unions `sys_member.role`, the ADR-0057 D4
- * transition source, and so does the holder check: a user who still holds the
- * position there keeps the rule's grants when an assignment row goes.
+ * The two position tables are a UNION, for the expansion and for the holder
+ * check alike: a user who loses the position in one of them and still holds it
+ * in the other keeps the rule's grants.
+ *
+ * A position also stops or starts conferring access with no membership row
+ * written, when the activation ledger switches it: `position-switch-recompute.ts`.
  *
  * ## Cost: scoped to one user and to the rules that name the recipient
  *
@@ -53,7 +57,7 @@
  *  1. returns at once when it cannot have changed who holds what — an update
  *     whose patch touches none of the source's expansion columns
  *     ({@link writeCanChangeHolders});
- *  2. otherwise lists the rules once and keeps only those whose recipient is
+ *  2. otherwise reads only the rules whose recipient is
  *     the position or team the row names (before or after the write), and —
  *     for an organization-scoped source — whose organization the row's
  *     organization can affect ({@link ruleReadsRowsOf}). A rule naming any
@@ -83,8 +87,8 @@
  * delete still knows whose membership it removed.
  *
  * System writes are NOT skipped. The realistic producers of these rows are an
- * HRIS or directory sync, a seed, and — for team membership — better-auth's own
- * adapter, which writes through the engine as a system context. Skipping them would leave the
+ * HRIS or directory sync, a seed, and — for organization and team membership —
+ * better-auth's own adapter, which writes through the engine as a system context. Skipping them would leave the
  * invariant false on the paths most likely to exercise it. The rule-hook
  * materialisation reached the same conclusion (`rule-hooks.ts`, the retired
  * `isSystem` skip).
@@ -92,7 +96,8 @@
 
 import type { SharingRuleRow, SharingRuleRecipientType } from '@objectstack/spec/contracts';
 import type { OptionalSharingLogger } from './logger-shapes.js';
-import type { SharingRuleReconcilePassResult } from './sharing-rule-service.js';
+import type { RuleSelection, SharingRuleReconcilePassResult } from './sharing-rule-service.js';
+import { membershipRolesOf } from './team-graph.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 
@@ -116,6 +121,11 @@ export interface RecipientMembershipSource {
   /** The column naming the recipient: a position name, a team id. */
   readonly recipientColumn: string;
   /**
+   * The recipients one value of that column names. Absent, the value is one
+   * recipient. `sys_member.role` holds a list of tiers.
+   */
+  readonly recipientsIn?: (value: unknown) => readonly string[];
+  /**
    * Whether the recipient expansion scopes these rows by `organization_id`:
    * an organization rule counts only rows of its own organization, a
    * platform-global rule counts every row. `false` = the expansion reads the
@@ -137,6 +147,10 @@ export interface RecipientMembershipSource {
  *    for an organization rule, `organization_id`; it projects `user_id` and
  *    drops a holder outside `valid_from` / `valid_until` (ADR-0091 D2), so a
  *    change to the window moves the holding as surely as a change of user.
+ *  - `sys_member` — the same service unions the members whose `role` names the
+ *    position among its comma-separated tiers, under the same organization
+ *    scope; the row has no validity window. A tier matches as it is stored
+ *    (`admin`), not by its built-in identity name (`org_admin`).
  *  - `sys_team_member` — `TeamGraphService.expandUsers` filters on `team_id`
  *    alone, with no organization scope.
  */
@@ -147,6 +161,14 @@ export const RECIPIENT_MEMBERSHIP_SOURCES: readonly RecipientMembershipSource[] 
     recipientColumn: 'position',
     organizationScoped: true,
     expansionColumns: ['user_id', 'position', 'organization_id', 'valid_from', 'valid_until'],
+  },
+  {
+    object: 'sys_member',
+    recipientType: 'position',
+    recipientColumn: 'role',
+    recipientsIn: membershipRolesOf,
+    organizationScoped: true,
+    expansionColumns: ['user_id', 'role', 'organization_id'],
   },
   {
     object: 'sys_team_member',
@@ -171,17 +193,20 @@ interface MinimalEngine {
 /**
  * [ADR-0142 D2] The ownership-queue service's look-through: the queues in an
  * organization whose member specifications name one of `values` under `kind`.
+ * `onFailedRead: 'refuse'` rejects when the member rows cannot be read.
  */
 export interface QueueLookThrough {
-  queuesNaming(kind: string, values: ReadonlySet<string>, organizationId: string | null): Promise<string[]>;
+  queuesNaming(
+    kind: string,
+    values: ReadonlySet<string>,
+    organizationId: string | null,
+    options?: { onFailedRead?: 'nobody' | 'refuse' },
+  ): Promise<string[]>;
 }
 
 /** The slice of `SharingRuleService` this module drives. */
 export interface RecipientMembershipRuleService {
-  listRules(
-    filter: { object?: string; activeOnly?: boolean },
-    context: any,
-  ): Promise<SharingRuleRow[]>;
+  listEveryRule(filter: RuleSelection, context: any): Promise<SharingRuleRow[]>;
   reconcileRuleForUser(rule: SharingRuleRow, userId: string): Promise<SharingRuleReconcilePassResult>;
 }
 
@@ -276,27 +301,29 @@ export function bindRecipientMembershipRecompute(
         );
       }
       const users = [...new Set(rows.map((r) => present(r.user_id)).filter((v): v is string => v !== null))];
-      const recipients = new Set(rows.map((r) => present(r[source.recipientColumn])).filter((v): v is string => v !== null));
+      const recipientsIn = source.recipientsIn ?? ((value: unknown) => {
+        const recipient = present(value);
+        return recipient === null ? [] : [recipient];
+      });
+      const recipients = new Set(rows.flatMap((r) => recipientsIn(r[source.recipientColumn])));
       if (users.length === 0 || recipients.size === 0) return;
       const orgs: Set<string | null> | null = rows.every((r) => Object.prototype.hasOwnProperty.call(r, 'organization_id'))
         ? new Set(rows.map((r) => present(r.organization_id)))
         : null;
 
-      const rules = await service.listRules({}, SYSTEM_CTX as any);
+      const queueRules = queues ? await service.listEveryRule({ recipientType: 'queue' }, SYSTEM_CTX) : [];
       // [ADR-0142 D2] The queues naming the written recipient, in the row's
       // organization(s) — or everywhere when the organization is unreadable.
       const queueNames = new Set<string>();
-      if (queues && (rules ?? []).some((r) => r.recipient_type === 'queue')) {
+      if (queues && queueRules.length > 0) {
         for (const org of orgs ?? [null]) {
           for (const name of await queues.queuesNaming(source.recipientType, recipients, org)) queueNames.add(name);
         }
       }
-      const affected = (rules ?? []).filter(
-        (rule) =>
-          ((rule.recipient_type === source.recipientType && recipients.has(String(rule.recipient_id)))
-            || (rule.recipient_type === 'queue' && queueNames.has(String(rule.recipient_id))))
-          && ruleReadsRowsOf(source, rule, orgs),
-      );
+      const affected = [
+        ...await service.listEveryRule({ recipientType: source.recipientType, recipientIds: recipients }, SYSTEM_CTX),
+        ...queueRules.filter((rule) => queueNames.has(String(rule.recipient_id))),
+      ].filter((rule) => ruleReadsRowsOf(source, rule, orgs));
       for (const rule of affected) {
         for (const userId of users) {
           // One rule failing for one user must not stop the rest: the next pair

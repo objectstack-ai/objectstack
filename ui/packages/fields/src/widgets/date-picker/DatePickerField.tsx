@@ -18,6 +18,7 @@ import {
   cn,
 } from '@object-ui/components';
 import { PHONE_TOUCH_HEIGHT, PHONE_TOUCH_SQUARE } from '../touchTarget.js';
+import { toDisplayDay } from '@object-ui/core';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { FieldWidgetComponentProps } from '../types.js';
 import { toDomProps } from '../toDomProps.js';
@@ -38,6 +39,7 @@ import {
 } from './localeDateText.js';
 import { useFieldTranslation } from '../useFieldTranslation.js';
 import { isImeKey } from '../imeKey.js';
+import { useHeldWallClock } from '../useHeldWallClock.js';
 import { TimeColumns } from './TimeColumns.js';
 
 /**
@@ -59,6 +61,10 @@ import { TimeColumns } from './TimeColumns.js';
  * `date` field writes `YYYY-MM-DD` and a `datetime` field writes an ISO
  * instant, exactly as the native inputs did; clearing writes `''` as the
  * native inputs did.
+ *
+ * The time shown and typed, and the day the today / tomorrow picks name, are
+ * the display zone's (`setDisplayTimeZone`), as every datetime cell and detail
+ * field is: a time typed here is the time read there (objectstack#42896).
  *
  * ## Where the native input stays
  *
@@ -101,6 +107,17 @@ export function DatePickerField(props: FieldWidgetComponentProps<string>) {
   return <TemporalPicker {...props} withTime={false} />;
 }
 
+/** The popover's distance from the window's edges, in px. */
+const POPOVER_COLLISION_PADDING = 8;
+
+/**
+ * Whether `el` sits in a dialog (a param dialog, a sheet, a confirm), whose
+ * footer holds its primary button below the fields.
+ */
+function isInDialog(el: Element | null): boolean {
+  return !!el?.closest('[role="dialog"], [role="alertdialog"]');
+}
+
 /**
  * The quick picks under the calendar (today, tomorrow, next week, no date):
  * one quiet style for all of them, text in the muted colour with a background
@@ -132,17 +149,24 @@ function TemporalPicker({
   // Whether the popover was opened by a click in the text box, which keeps
   // the focus there, rather than by the calendar button.
   const [openedFromBox, setOpenedFromBox] = React.useState(false);
+  // Whether the picker sits in a dialog, read when the popover opens. In one
+  // the calendar opens above the box: below it, it covered the dialog's
+  // footer and its primary button, which took a click elsewhere to reach.
+  const [inDialog, setInDialog] = React.useState(false);
   const panelId = React.useId();
   const boxRef = React.useRef<HTMLInputElement>(null);
   const hourRef = React.useRef<HTMLButtonElement>(null);
   const rootRef = React.useRef<HTMLDivElement>(null);
 
-  // The value in the native control's shape: `YYYY-MM-DD`, or the local wall
-  // clock `YYYY-MM-DDTHH:mm`. `''` for an empty value and for a stored day that
+  // The value in the native control's shape: `YYYY-MM-DD`, or the display
+  // zone's wall clock `YYYY-MM-DDTHH:mm`. `''` for an empty value and for a stored day that
   // does not exist (named in the notice below, as `DateField` names it).
   const impossible = isImpossibleStoredDay(value);
   const nativeValue = impossible ? '' : withTime ? toDateTimeInputValue(value) : toDateInputValue(value);
   const shown = formatLocaleDateText(nativeValue, locale, withTime);
+  const { hold, timeZone } = useHeldWallClock(withTime ? nativeValue : '', (next) =>
+    onChange(fromDateTimeInputValue(next)),
+  );
 
   const [text, setText] = React.useState(shown);
   const [badText, setBadText] = React.useState<string | null>(null);
@@ -150,10 +174,16 @@ function TemporalPicker({
   // reach here until it is committed. Adjusted while rendering (React's
   // "storing information from previous renders"), not in an effect.
   const [lastShown, setLastShown] = React.useState(shown);
+  // The one change that is not a new value is the display zone moving: the text
+  // is drawn again on the new clock, but one still being typed is kept.
+  const [lastZone, setLastZone] = React.useState(timeZone);
+  if (timeZone !== lastZone) setLastZone(timeZone);
   if (shown !== lastShown) {
     setLastShown(shown);
-    setText(shown);
-    setBadText(null);
+    if (timeZone === lastZone || text === lastShown) {
+      setText(shown);
+      setBadText(null);
+    }
   }
 
   // Text that names no date is never written, so the host has to be told, or
@@ -192,7 +222,9 @@ function TemporalPicker({
     const stored = withTime ? fromDateTimeInputValue(next) : next;
     setBadText(null);
     setText(formatLocaleDateText(next, locale, withTime));
-    if (next !== nativeValue) onChange(stored);
+    if (next === nativeValue) return;
+    if (withTime) hold(next);
+    onChange(stored);
   };
 
   /** Reads the typed text; `false` when it names no date. */
@@ -231,7 +263,7 @@ function TemporalPicker({
 
   /** A time picked on the `datetime` face, on the value's day or today. */
   const pickTime = (nextHour: string, nextMinute: string) => {
-    const day = nativeValue.slice(0, 10) || toLocalDay(new Date());
+    const day = nativeValue.slice(0, 10) || toLocalDay(toDisplayDay());
     write(`${day}T${nextHour}:${nextMinute}`);
   };
 
@@ -243,8 +275,7 @@ function TemporalPicker({
   };
 
   const shortcut = (offsetDays: number) => {
-    const day = new Date();
-    day.setHours(0, 0, 0, 0);
+    const day = toDisplayDay();
     day.setDate(day.getDate() + offsetDays);
     pickDay(day);
   };
@@ -294,6 +325,7 @@ function TemporalPicker({
         domProps.onClick?.(e);
         if (open || disabled) return;
         setOpenedFromBox(true);
+        setInDialog(isInDialog(boxRef.current));
         setOpen(true);
       } : domProps.onClick}
       disabled={disabled}
@@ -316,6 +348,7 @@ function TemporalPicker({
         mode="single"
         defaultMonth={selected}
         selected={selected}
+        today={toDisplayDay()}
         onSelect={pickDay}
         // Opened from the text box, the focus stays in the box.
         autoFocus={!inCell && !openedFromBox}
@@ -402,7 +435,10 @@ function TemporalPicker({
             open={open}
             onOpenChange={(next) => {
               // Only the calendar button and a dismissal come through here.
-              if (next) setOpenedFromBox(false);
+              if (next) {
+                setOpenedFromBox(false);
+                setInDialog(isInDialog(boxRef.current));
+              }
               setOpen(next);
             }}
           >
@@ -424,6 +460,11 @@ function TemporalPicker({
               id={panelId}
               className="w-auto p-0"
               align="end"
+              // Collision-aware: kept off the window's edges, and flipped to
+              // the other side when the preferred one has no room.
+              side={inDialog ? 'top' : 'bottom'}
+              avoidCollisions
+              collisionPadding={POPOVER_COLLISION_PADDING}
               onOpenAutoFocus={(e) => {
                 if (openedFromBox) e.preventDefault();
               }}

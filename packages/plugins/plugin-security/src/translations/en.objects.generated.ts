@@ -48,6 +48,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Granted By",
         help: "User who granted this permission set."
       },
+      granted_at_account_creation: {
+        label: "Given at Account Creation",
+        help: "Yes when the user was given this permission set as their account was created, with Create User or Add SSO users. Such an assignment needs no end date or reason. The platform fills this in; it is empty on any other assignment, and on one made before this was recorded."
+      },
       valid_from: {
         label: "Valid From",
         help: "The assignment takes effect at this time. Leave empty for it to take effect at once. It starts on time, with no scheduled job to wait for."

@@ -76,6 +76,8 @@
 //   - §2.0 — 2 green. Pure scanner self-tests; no producer is involved.
 //   - §3 — 3 red, 1 green. The green one is the driver-fault row guard.
 
+// The source under test loads this lazily; paid here, during collection, not on a test's clock.
+import '@objectstack/lint';
 import { describe, it, expect, vi } from 'vitest';
 import { declaredUserMessage, resolveThrownHttpError } from '@objectstack/types';
 import { ErrorCode } from '@objectstack/spec/api';
@@ -411,6 +413,43 @@ describe('[#12536 §2] an UNMARKED store fault keeps the deliberately non-quotin
         expect(a.message).not.toBe(b.message);
         expect(declaredUserMessage(a) !== undefined).toBe(true);
         expect(declaredUserMessage(b) !== undefined).toBe(false);
+    });
+});
+
+// ---------------------------------------------------------------------------
+// 2b. A condition value the store refuses is the caller's, not an outage
+// ---------------------------------------------------------------------------
+
+describe('[#42834] a read the store refuses for the value it compares answers 400, not the retryable 503', () => {
+    const refused = (extra: Record<string, unknown> = {}) =>
+        Object.assign(new Error(`invalid byte sequence for encoding "UTF8": 0x00 [${DRIVER_SENTINEL}]`), {
+            code: 'INVALID_FILTER',
+            status: 400,
+            ...extra,
+        });
+
+    for (const [label, call] of [
+        ['getMetaItem', (p: any) => p.getMetaItem({ type: 'object', name: 'crm\u0000' })],
+        ['getMetaItem?state=draft', (p: any) => p.getMetaItem({ type: 'object', name: 'crm\u0000', state: 'draft' })],
+    ] as const) {
+        it(`${label} answers INVALID_FILTER / 400 and quotes nothing of the cause`, async () => {
+            const cause = refused();
+            const p = new ObjectStackProtocolImplementation(unreadableEngine(() => cause));
+
+            const caught = await captureThrow(() => call(p));
+
+            expect(caught).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
+            expect(caught.cause).toBe(cause);
+            expect(outsideTheDoor(caught)).not.toContain(DRIVER_SENTINEL);
+        });
+    }
+
+    it('needs both the code and the 400: either alone is still a store fault', async () => {
+        for (const cause of [refused({ status: 500 }), refused({ code: '22021' })]) {
+            const p = new ObjectStackProtocolImplementation(unreadableEngine(() => cause));
+            const caught = await captureThrow(() => p.getMetaItem({ type: 'object', name: 'crm' } as any));
+            expect(caught).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+        }
     });
 });
 

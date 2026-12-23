@@ -276,8 +276,9 @@ describe('unknown engine option keys are rejected (#4371 option 2)', () => {
         // `onRecycleBinEntry` (#30237) is delete's one type-only extra: a
         // callback told the recycle-bin entry a by-id delete wrote, declared on
         // objectql's `RecycleBinDeleteObservability` because a function has no
-        // JSON Schema.
-        expectSetMatches('delete', EngineDeleteOptionsSchema as any, ['onRecycleBinEntry', ...PASSTHROUGH]);
+        // JSON Schema. `expect` (`DeletePreconditionOptions`, #42745) is the
+        // by-id precondition, contract-only as on `update`.
+        expectSetMatches('delete', EngineDeleteOptionsSchema as any, ['onRecycleBinEntry', 'expect', ...PASSTHROUGH]);
         expectSetMatches('count', EngineCountOptionsSchema as any, []);
         expectSetMatches('aggregate', EngineAggregateOptionsSchema as any, []);
     });

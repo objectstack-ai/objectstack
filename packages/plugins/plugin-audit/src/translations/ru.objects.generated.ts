@@ -50,7 +50,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           restore: "Восстановление",
           identity_linked: "Учётная запись привязана",
           identity_unlinked: "Учётная запись отвязана",
-          purge: "Безвозвратное удаление"
+          purge: "Безвозвратное удаление из корзины"
         }
       },
       user_id: {

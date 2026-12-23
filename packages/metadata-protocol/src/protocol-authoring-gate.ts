@@ -62,7 +62,7 @@ import { evaluateRuntimeAuthoringGate, flowCallsAnotherFlow } from './runtime-au
 import { toolRecordPublishOpenings } from './protocol-tool-record-publish-openings.js';
 import { toolRecordReachOf, toolRecordUnjudged } from './protocol-tool-record-targets.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
-import { withDisabledExtensionsFolded } from './metadata-diagnostics.js';
+import { withDisabledExtensionsFolded, withDisabledRedeclarationsFolded } from './metadata-diagnostics.js';
 import { unresolvedConnectorSteps, type ProbeAutomation } from './build-probes.js';
 import type { PackagedRuleCopyRefusal, RuntimeAuthoringIssue, RuntimeAuthoringVerdict, RuntimePendingDeclarations } from './runtime-authoring-gate.js';
 import { savedItemNameRefusal } from '@objectstack/metadata/view-container-name';
@@ -312,7 +312,7 @@ export async function refuseRestoredBodyTheSaveDoorRefuses(
         source,
         packageId: binding,
         ...(channel
-            ? { restoredCredentialPaths: () => channel.heldPaths({ name, state: 'active', item: body }) }
+            ? { restoredCredentialPaths: () => channel.heldPaths({ name, state: 'active', item: body, packageId: binding }) }
             : {}),
     });
     if (this.authoringChannel !== 'package-author') {
@@ -402,6 +402,31 @@ export function otherPackagesExtensionsOf(
     target: string,
     writtenPackage: string,
 ): StoredObjectExtension[] {
+    return publishedExtensionsOf(registry, target, (packageId) => packageId !== writtenPackage);
+}
+
+/**
+ * [#42541] The WRITTEN package's own published extension of an
+ * `object_extension` write's target: the entry the write replaces, which
+ * {@link objectExtensionWriteFold} leaves out of the target. The same registry
+ * read as {@link otherPackagesExtensionsOf}. `undefined` for a first
+ * extension, a disabled package, or a registry that cannot answer. A package
+ * holds one extension per target.
+ */
+export function ownPublishedExtensionOf(
+    registry: unknown,
+    target: string,
+    writtenPackage: string,
+): StoredObjectExtension | undefined {
+    return publishedExtensionsOf(registry, target, (packageId) => packageId === writtenPackage)[0];
+}
+
+/** The published `extend` contributions of `target` whose package `keep` admits, a disabled package's left out. */
+function publishedExtensionsOf(
+    registry: unknown,
+    target: string,
+    keep: (packageId: string | undefined) => boolean,
+): StoredObjectExtension[] {
     const reg = registry as {
         getObjectContributors?: (fqn: string) => readonly unknown[];
         isPackageDisabled?: (packageId?: string) => boolean;
@@ -416,7 +441,7 @@ export function otherPackagesExtensionsOf(
             const c = contributor as { ownership?: unknown; packageId?: unknown; priority?: unknown; definition?: unknown };
             if (c.ownership !== 'extend') continue;
             const packageId = typeof c.packageId === 'string' ? c.packageId : undefined;
-            if (packageId === writtenPackage || disabled(packageId)) continue;
+            if (!keep(packageId) || disabled(packageId)) continue;
             const definition = c.definition !== null && typeof c.definition === 'object'
                 ? c.definition as { fields?: unknown }
                 : {};
@@ -861,6 +886,10 @@ export async function judgeRuntimeAuthoringRules(
     const storedObjectExtensions = extensionWrite !== undefined
         ? otherPackagesExtensionsOf(this.engine.registry, extensionWrite.target, extensionWrite.options.withoutExtensionsOf)
         : undefined;
+    // [#42541] …and the written package's own, the entry this write replaces.
+    const liveObjectExtension = extensionWrite !== undefined
+        ? ownPublishedExtensionOf(this.engine.registry, extensionWrite.target, extensionWrite.options.withoutExtensionsOf)
+        : undefined;
 
     // [#33378] On an `object` write, the fields the written package's own
     // published extension of that object adds: the gate judges the body with
@@ -886,7 +915,7 @@ export async function judgeRuntimeAuthoringRules(
         })
         : undefined;
 
-    const verdict = evaluateRuntimeAuthoringGate({
+    const judgeAgainst = (judgedObjects: unknown[]) => evaluateRuntimeAuthoringGate({
         type: singular,
         name: evt.name,
         state: evt.state,
@@ -925,9 +954,11 @@ export async function judgeRuntimeAuthoringRules(
         // measure's `field` is. The fold's own
         // reason for leaving every other type out stands: a flow, a formula or
         // a validation rule written while the package is off would read or
-        // write a value the served object does not carry. (The helper's own
-        // docblock predates these three types.)
-        objects: JUDGED_AGAINST_STORAGE_FOLD.has(singular) ? withDisabledExtensionsFolded(this.engine?.registry, objects) : objects,
+        // write a value the served object does not carry.
+        //
+        // [#42179] The fold comes in two readings, which differ only in a field
+        // the disabled package REDECLARES, and the verdict below asks both.
+        objects: judgedObjects,
         permissions,
         books,
         datasets,
@@ -965,6 +996,8 @@ export async function judgeRuntimeAuthoringRules(
         ...(packagedRuleCopyRefusal !== undefined ? { packagedRuleCopyRefusal } : {}),
         // [#33494] With them the extension walk folds the written entry by priority.
         ...(storedObjectExtensions !== undefined ? { storedObjectExtensions } : {}),
+        // [#42541] With it a dataset already ungrouped before the write is not charged to it.
+        ...(liveObjectExtension !== undefined ? { liveObjectExtension } : {}),
         // [#33378] With them an object's own formula reads its package's extension fields.
         ...(ownObjectExtensionFields !== undefined ? { ownObjectExtensionFields } : {}),
         // [ADR-0109 M2 publish half] With it the gate judges a tool record's binding against its target.
@@ -972,6 +1005,21 @@ export async function judgeRuntimeAuthoringRules(
         // [ADR-0164 D1] With it the gate refuses an agent naming a skill that does not exist.
         ...(agentSkills !== undefined ? { agentSkills } : {}),
     });
+    // [#42179] Judged first with every served field as the object serves it.
+    // Refused there, and only where a disabled package redeclares a field of
+    // these objects, the same body is judged once more with that package's
+    // definitions: a body saved while the package was on is right by those, and
+    // it must still save (a rename) while the package is off. A pass there is
+    // the answer, its advisories included. Wrong by both is refused, with the
+    // FIRST refusal: the one about the fields the object serves now. A body is
+    // read whole by one reading or the other, never half by each.
+    const foldsStorage = JUDGED_AGAINST_STORAGE_FOLD.has(singular);
+    const served = judgeAgainst(foldsStorage ? withDisabledExtensionsFolded(this.engine?.registry, objects) : objects);
+    const redeclared = foldsStorage && served.error !== null
+        ? withDisabledRedeclarationsFolded(this.engine?.registry, objects)
+        : undefined;
+    const asEnabled = redeclared !== undefined ? judgeAgainst(redeclared) : undefined;
+    const verdict = asEnabled?.error === null ? asEnabled : served;
     // [ADR-0109 A9 G-f] A tool write's verdict lists what the publish opens to
     // AI, from the same read; and says so when the binding was not judged.
     if (singular === 'tool') {
@@ -1254,7 +1302,7 @@ export async function draftPublishJudgement(
         packageId: draft.packageId,
         ...(pending !== undefined ? { pending } : {}),
         ...(channel
-            ? { restoredCredentialPaths: () => channel.heldPaths({ name: draft.name, state: 'draft', item: body }) }
+            ? { restoredCredentialPaths: () => channel.heldPaths({ name: draft.name, state: 'draft', item: body, packageId: draft.packageId }) }
             : {}),
         ...(draft.userTextLocales !== undefined ? { userTextLocales: draft.userTextLocales } : {}),
     });

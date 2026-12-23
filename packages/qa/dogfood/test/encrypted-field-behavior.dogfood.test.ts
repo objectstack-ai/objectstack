@@ -18,6 +18,9 @@
 //     and sort keys: refused 400 INVALID_FIELD for a signed-in caller, a
 //     has-a-value check served; an `internal: true` column likewise at the
 //     door. The seeded admin's sign-in in each `beforeAll` is the login leg.
+//   acceptance[4], negative[0], negative[3] — the same rule at every analytics
+//     door (query, SQL echo, dataset query and batch, the MCP dataset tools),
+//     for an administrator and an ordinary member.
 //
 // ## Two boots
 //
@@ -35,6 +38,8 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
+import { MCPServerPlugin } from '@objectstack/mcp';
+import { AppPlugin } from '@objectstack/runtime';
 import { defineStack } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 import { SECRET_MASK } from '@objectstack/objectql';
@@ -247,4 +252,194 @@ describe('records-forms.encrypted-field-behavior — fail-closed with no crypto 
     });
     expect(control.status, await control.clone().text()).toBe(200);
   });
+});
+
+// ── the analytics doors ──────────────────────────────────────────────────
+
+const CRED = 'efbd_vault';
+const SLIP = 'efbd_slip';
+const READER_SET = 'efbd_reader';
+const PIN = '9191-pin';
+const TOKEN = 'token-9191';
+
+const dimension = (name: string, field: string) => ({ name, label: name, field, type: 'string' as const });
+const ROWS_MEASURE = { name: 'row_count', label: 'Rows', aggregate: 'count' as const };
+
+/** Two objects joined by a lookup, and one saved dataset per way a dataset can name a credential column. */
+const credentialStack = defineStack({
+  manifest: {
+    id: 'com.dogfood.encrypted-field-analytics', namespace: 'efbd', version: '0.0.0', type: 'app',
+    name: 'Encrypted field analytics fixture', description: 'Credential columns behind the analytics doors.',
+  },
+  objects: [
+    ObjectSchema.create({
+      name: CRED, label: 'Vault', pluralLabel: 'Vaults', sharingModel: 'public_read_write',
+      fields: {
+        name: Field.text({ label: 'Name', required: true }),
+        tier: Field.text({ label: 'Tier' }),
+        token: Field.secret({ label: 'Token' }),
+        pin: Field.password({ label: 'PIN', ackPlaintextMasking: true }),
+      },
+    }),
+    ObjectSchema.create({
+      name: SLIP, label: 'Slip', pluralLabel: 'Slips', sharingModel: 'public_read_write',
+      fields: { name: Field.text({ label: 'Name', required: true }), vault: Field.lookup(CRED, { label: 'Vault' }) },
+    }),
+  ],
+  // The member's only grant on the two objects.
+  permissions: [{
+    name: READER_SET, label: 'Vault reader', objects: { [CRED]: { allowRead: true }, [SLIP]: { allowRead: true } }, fields: {},
+  }],
+  datasets: [
+    {
+      name: 'efbd_mixed', label: 'Mixed', object: CRED,
+      dimensions: [dimension('tier', 'tier'), dimension('sealed', 'pin')],
+      measures: [ROWS_MEASURE, { name: 'with_pin', label: 'With a PIN', aggregate: 'count', filter: { pin: { $null: false } } }],
+    },
+    { name: 'efbd_filtered', label: 'Filtered', object: CRED, filter: { pin: { $startsWith: '9' } }, dimensions: [], measures: [ROWS_MEASURE] },
+  ],
+} as never);
+
+describe('records-forms.encrypted-field-behavior — a credential column at the analytics doors', () => {
+  let stack: VerifyStack;
+  const tokens: Record<string, string> = {};
+
+  const post = async (persona: string, path: string, body: unknown): Promise<Answer> => {
+    const res = await stack.apiAs(tokens[persona]!, 'POST', path, body);
+    const text = await res.text();
+    let json: any = {};
+    try { json = JSON.parse(text); } catch { /* not JSON */ }
+    return { status: res.status, json, text };
+  };
+  const codeOf = (json: any) => json?.error?.code ?? json?.code;
+  const query = (body: Record<string, unknown>) => (p: string) => post(p, '/analytics/query', { measures: ['count'], ...body });
+  const inline = (extra: Record<string, unknown>, selection: Record<string, unknown> = {}) => (p: string) =>
+    post(p, '/analytics/dataset/query', {
+      dataset: { name: 'efbd_inline', label: 'Inline', object: CRED, dimensions: [], measures: [ROWS_MEASURE], ...extra },
+      selection: { measures: ['row_count'], ...selection },
+    });
+  const tool = async (persona: string, name: string, args: Record<string, unknown>) => {
+    const res = await stack.api('/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        Authorization: `Bearer ${tokens[persona]}`,
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    });
+    const rpc: any = await res.json();
+    expect(rpc.error, JSON.stringify(rpc.error)).toBeUndefined();
+    return { isError: rpc.result?.isError === true, text: String(rpc.result?.content?.[0]?.text ?? '') };
+  };
+
+  /** The rule's answer: the data door's envelope, locating the field, and no stored value. */
+  const expectRefused = (label: string, res: Answer, field: string) => {
+    expect(res.status, `${label}: ${res.text}`).toBe(400);
+    expect(codeOf(res.json), `${label}: ${res.text}`).toBe('INVALID_FIELD');
+    expect(res.text, label).toContain(field);
+    expect(res.text, label).not.toContain(PIN);
+    expect(res.text, label).not.toMatch(/secret:/);
+  };
+
+  beforeAll(async () => {
+    stack = await bootShowcase({
+      extraPlugins: [new AppPlugin(credentialStack), new MCPServerPlugin()],
+    });
+    tokens.admin = await stack.signIn();
+    tokens.member = await stack.signUp('efb.analytics@verify.test');
+    for (const row of [{ name: 'a', tier: 'gold', pin: PIN, token: TOKEN }, { name: 'b', tier: 'gold' }]) {
+      const res = await post('admin', `/data/${CRED}`, row);
+      expect(res.status, res.text).toBe(201);
+    }
+    const ql: any = await stack.kernel.getServiceAsync('objectql');
+    const member = await ql.findOne('sys_user', { where: { email: 'efb.analytics@verify.test' }, context: { isSystem: true } });
+    await ql.insert('sys_user_permission_set', { user_id: member.id, permission_set: READER_SET }, { context: { isSystem: true } });
+    const [vault] = await stack.rows(CRED, { name: 'a' });
+    const slip = await post('admin', `/data/${SLIP}`, { name: 's', vault: vault.id });
+    expect(slip.status, slip.text).toBe(201);
+  }, 240_000);
+
+  afterAll(async () => {
+    await stack?.stop();
+  });
+
+  const POSITIONS: Array<[string, string, (persona: string) => Promise<Answer>]> = [
+    ['dimension', 'pin', query({ cube: CRED, dimensions: ['pin'] })],
+    ['qualified dimension', 'pin', query({ cube: CRED, dimensions: [`${CRED}.pin`] })],
+    ['dimension on the secret column', 'token', query({ cube: CRED, dimensions: ['token'] })],
+    ['time dimension', 'pin', query({ cube: CRED, timeDimensions: [{ dimension: 'pin', granularity: 'month' }] })],
+    ['time dimension window', 'pin', query({ cube: CRED, timeDimensions: [{ dimension: 'pin', dateRange: ['2000-01-01', '2100-01-01'] }] })],
+    ['min', 'pin', query({ cube: CRED, measures: ['pin_min'] })],
+    ['max', 'pin', query({ cube: CRED, measures: ['pin_max'] })],
+    ['count distinct', 'pin', query({ cube: CRED, measures: ['pin_count_distinct'] })],
+    ['where equality', 'pin', query({ cube: CRED, where: { pin: PIN } })],
+    ['where $startsWith', 'pin', query({ cube: CRED, where: { pin: { $startsWith: '9' } } })],
+    ['where under $and/$or/$not', 'pin', query({ cube: CRED, where: { $or: [{ tier: 'x' }, { $and: [{ $not: { pin: { $gt: '1' } } }] }] } })],
+    ['where presence beside a comparison', 'pin', query({ cube: CRED, where: { pin: { $null: false, $gt: '1' } } })],
+    ['where { $field } comparand', 'pin', query({ cube: CRED, where: { tier: { $lt: { $field: 'pin' } } } })],
+    ['where empty $nin', 'pin', query({ cube: CRED, where: { pin: { $nin: [] } } })],
+    ['where empty $in', 'pin', query({ cube: CRED, where: { pin: { $in: [] } } })],
+    ['order', 'pin', query({ cube: CRED, dimensions: ['tier'], order: { pin: 'asc' } })],
+    ['hop dimension', 'pin', query({ cube: SLIP, dimensions: ['vault.pin'] })],
+    ['hop where', 'pin', query({ cube: SLIP, where: { 'vault.pin': PIN } })],
+    ['nested relation where', 'pin', query({ cube: SLIP, where: { vault: { pin: PIN } } })],
+    ['SQL echo', 'pin', (p) => post(p, '/analytics/sql', { cube: CRED, measures: ['count'], dimensions: ['pin'] })],
+    ['inline dataset dimension', 'pin', inline({ dimensions: [dimension('sealed', 'pin')] }, { dimensions: ['sealed'] })],
+    ['inline dataset measure', 'pin', inline({ measures: [{ name: 'row_count', label: 'R', aggregate: 'count_distinct', field: 'pin' }] })],
+    ['inline dataset measure filter', 'pin', inline({ measures: [{ ...ROWS_MEASURE, filter: { pin: PIN } }] })],
+    ['inline dataset filter', 'pin', inline({ filter: { pin: PIN } })],
+    ['runtime filter', 'pin', inline({}, { runtimeFilter: { pin: PIN } })],
+    ['saved dataset dimension', 'pin', (p) => post(p, '/analytics/dataset/query', { datasetName: 'efbd_mixed', selection: { measures: ['row_count'], dimensions: ['sealed'] } })],
+    ['saved dataset filter', 'pin', (p) => post(p, '/analytics/dataset/query', { datasetName: 'efbd_filtered', selection: { measures: ['row_count'] } })],
+  ];
+
+  for (const persona of ['admin', 'member']) {
+    it.each(POSITIONS)(`${persona} — %s is refused as the data door refuses it`, async (label, field, call) => {
+      expectRefused(label, await call(persona), field);
+    });
+
+    it(`${persona} — a dataset batch and the MCP dataset tools give the same answer`, async () => {
+      const batch = await post(persona, '/analytics/dataset/query/batch', {
+        queries: [
+          { datasetName: 'efbd_mixed', selection: { measures: ['row_count'], dimensions: ['sealed'] } },
+          { datasetName: 'efbd_mixed', selection: { measures: ['row_count'], dimensions: ['tier'] } },
+        ],
+      });
+      const [refused, served] = batch.json.data.results;
+      expect([refused.status, refused.error?.code], batch.text).toEqual([400, 'INVALID_FIELD']);
+      expect(served.data?.rows, batch.text).toHaveLength(1);
+      expect(batch.text).not.toContain(PIN);
+
+      const viaTool = await tool(persona, 'query_dataset', {
+        datasetName: 'efbd_mixed', selection: { measures: ['row_count'], dimensions: ['sealed'] },
+      });
+      expect(viaTool.isError, viaTool.text).toBe(true);
+      expect(viaTool.text).toContain('INVALID_FIELD');
+      expect(viaTool.text).not.toContain(PIN);
+
+      const listed = await tool(persona, 'list_datasets', { terms: ['mixed'] });
+      expect(listed.isError, listed.text).toBe(false);
+      expect(listed.text).toContain('efbd_mixed');
+      expect(listed.text).not.toContain('sealed');
+    });
+
+    it(`${persona} — CONTROL: a count, a has-a-value check and every other column are served`, async () => {
+      const count = async (body: Record<string, unknown>) => {
+        const res = await query({ cube: CRED, ...body })(persona);
+        expect(res.status, res.text).toBe(200);
+        expect(res.text).not.toContain(PIN);
+        return Number((res.json.data?.rows ?? res.json.rows)[0].count);
+      };
+      expect(await count({})).toBe(2);
+      expect(await count({ dimensions: ['tier'] })).toBe(2);
+      expect(await count({ where: { pin: { $null: false } } })).toBe(1);
+      expect(await count({ where: { pin: null } })).toBe(1);
+      expect(await count({ where: { $not: { pin: null } } })).toBe(1);
+      const saved = await post(persona, '/analytics/dataset/query', { datasetName: 'efbd_mixed', selection: { measures: ['row_count', 'with_pin'] } });
+      expect(saved.status, saved.text).toBe(200);
+      const [row] = saved.json.data?.rows ?? saved.json.rows;
+      expect([Number(row.row_count), Number(row.with_pin)]).toEqual([2, 1]);
+    });
+  }
 });

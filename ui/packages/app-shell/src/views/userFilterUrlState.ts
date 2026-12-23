@@ -360,7 +360,19 @@ export function applyListStateParams(prev: URLSearchParams, patch: ListStatePatc
     write(
       LIST_GROUP_PARAM,
       levels.length > 0
-        ? JSON.stringify({ fields: levels.map(({ field, order, collapsed }) => ({ field, order, collapsed })) })
+        // A level's own heading and empty-group word (`label`, `nullLabel`)
+        // ride along, so a regroup that round-trips through the address
+        // keeps the view's authored text. The reader above parses each level
+        // with the spec's level schema, which already accepts both.
+        ? JSON.stringify({
+          fields: levels.map(({ field, order, collapsed, label, nullLabel }) => ({
+            field,
+            order,
+            collapsed,
+            ...(label !== undefined ? { label } : {}),
+            ...(nullLabel !== undefined ? { nullLabel } : {}),
+          })),
+        })
         : undefined,
     );
   }

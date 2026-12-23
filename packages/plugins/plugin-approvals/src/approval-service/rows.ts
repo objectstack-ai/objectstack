@@ -290,3 +290,33 @@ export function reassignRefusedUserIdOf(
   const viaOverride = flags.canOverride && !flags.canAct;
   return viaOverride || stepExcludesSubmitter(raw) ? String(raw.submitter_id) : null;
 }
+
+/**
+ * [#42083, maintainer ruling 7722908200, 「D 服务端给出「不能转给谁」」] Every
+ * user id the reassign door refuses as a target for this caller right now by a
+ * rule about the request, each once: the served
+ * `viewer.reassign_refused_user_ids`.
+ *
+ * Two of the door's refusals name people a picker offers. The one about the
+ * submitter is {@link reassignRefusedUserIdOf}'s answer, handed in as
+ * `refusedUserId`. The other is `ApprovalService.reassign`'s first test: a
+ * target already on the pending slate, whoever asks. `pending` is that slate
+ * as the door reads it (`pendingSlateOf`), the one `can_act` was judged on.
+ *
+ * The door compares the target with the slate as written, so only an entry
+ * that IS a user id refuses the person a picker would send. An email slot
+ * (`a@b.c`) and a `type:value` slot are left out: the door takes the id of the
+ * person behind either.
+ *
+ * Empty on a request that is no longer pending: the door refuses every
+ * reassign there, and no one by name.
+ */
+export function reassignRefusedUserIdsOf(
+  status: unknown,
+  pending: readonly string[],
+  refusedUserId: string | null,
+): string[] {
+  if (status !== 'pending') return [];
+  const waiting = pending.filter((entry) => !entry.includes(':') && !entry.includes('@'));
+  return [...new Set(refusedUserId === null ? waiting : [refusedUserId, ...waiting])];
+}

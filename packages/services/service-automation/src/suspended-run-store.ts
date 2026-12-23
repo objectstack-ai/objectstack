@@ -710,10 +710,10 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
    * [#37705] The write runs outside every unit of work open when it is asked
    * for ({@link SuspendedRunStoreEngine.runOutsideOpenUnits}). Its one caller
    * (`run-history.ts`, the terminal arm of `recordLog`) does not await it, and
-   * a run is often inside a unit when it finishes: a record-change flow runs in
-   * the triggering write's after-hooks, inside the unit the write door opens for
-   * them. Enrolled there, the write's first read took that unit's handle, the
-   * write's own unit committed under it, and the statement failed with
+   * a run can be inside a unit when it finishes: a before-event record-change
+   * flow runs inside the unit its write is in (an after-event one runs once that
+   * unit has committed, #42804). Enrolled there, the write's first read took that
+   * unit's handle, the unit committed under it, and the statement failed with
    * "Transaction query already complete", so the history row never landed. It
    * is history beside the run, not part of the run's own work, so it neither
    * waits for nor rolls back with that unit.

@@ -23,17 +23,16 @@
  * says so. So this invariant is not attached to writers at all. It is attached
  * to the DOORS — the places that put bytes on the wire — because the doors are a
  * CLOSED set that this repository owns, while the writers are an OPEN set it
- * does not. Three in-repo transports can PUT `/meta/:type/:name`, and
+ * does not. Two in-repo transports can PUT `/meta/:type/:name`, and
  * `scripts/check-object-metadata-write-doors.mjs` derives that set on every run
  * rather than restating it:
  *
  *   1. `MetadataClient.save`           `packages/data-objectstack/src/metadata-client.ts`
- *   2. `importObjectDraft`             `packages/app-shell/src/views/metadata-admin/external/api.ts`
- *   3. the `@objectstack/client` SDK's `meta.saveItem`, reached in this repo
+ *   2. the `@objectstack/client` SDK's `meta.saveItem`, reached in this repo
  *      through `MetadataService`'s one seam
  *
- * Every writer in the repo reaches the server through one of those three. Guard
- * them and the writer count stops mattering; add a fourth transport and the gate
+ * Every writer in the repo reaches the server through one of those two. Guard
+ * them and the writer count stops mattering; add a third transport and the gate
  * turns red naming it. That is the whole design: ⛔ do not re-open this by
  * adding a writer list anywhere.
  *

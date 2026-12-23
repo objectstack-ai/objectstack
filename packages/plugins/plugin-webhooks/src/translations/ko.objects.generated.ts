@@ -128,5 +128,13 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "최근 전송"
       }
     }
+  },
+  sys_http_delivery: {
+    fields: {
+      webhook_id: {
+        label: "웹훅",
+        help: "이 전송을 보낸 웹훅입니다. 플로에서 보낸 호출과, 코드에 선언되어 자체 레코드가 없는 웹훅은 비어 있습니다."
+      }
+    }
   }
 };

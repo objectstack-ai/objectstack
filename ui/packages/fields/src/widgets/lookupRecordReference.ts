@@ -34,12 +34,17 @@
  * - An entry whose referenced value is empty — null, unset, `''`, a hop whose
  *   lookup is unset — is left out of the query, the rule an unset `dependsOn`
  *   parent follows.
- * - A path through or to a multi-valued field — the record or the hop's row
- *   holds a list there (`accounts.cb_market` through a `multiple: true`
- *   lookup, `tags`, `account.markets`) — has no single value to compare, the
- *   spec's rule (`LookupFilterRecordReferenceSchema`): its entry is left out,
- *   never sent with the list as a scalar comparand, and a development build
- *   says so once per path.
+ * - Under a scalar comparison, a path through or to a multi-valued field —
+ *   the record or the hop's row holds a list there (`accounts.cb_market`
+ *   through a `multiple: true` lookup, `tags`, `account.markets`) — has no
+ *   single value to compare, the spec's rule
+ *   (`LookupFilterRecordReferenceSchema`): its entry is left out, never sent
+ *   with the list as a scalar comparand, and a development build says so once
+ *   per path.
+ * - Under `notIn` the path must END at a list, and the whole list is sent
+ *   ("none of these"); a single value there is left out and said the same way.
+ *   An empty list leaves the entry out, which offers what "none of nobody"
+ *   offers.
  * - A hop whose row cannot be read is left out the same way: the picker
  *   narrows the choice only, and the save is the server's to judge.
  * - ⛔ No `{ $record }` value ever reaches the wire: `lookupFiltersToRecord`
@@ -185,25 +190,43 @@ export function readRecordBeingEdited(field: unknown): RecordBeingEdited | undef
   return value as unknown as RecordBeingEdited;
 }
 
+/** The one operator whose `{ $record }` names a list (`LookupFilterRecordReferenceSchema`, Operator). */
+const RECORD_LIST_OPERATOR = 'notIn';
+
 /**
- * The value a `{ $record }` path names, or `undefined` when it is empty,
- * cannot be read, or is multi-valued (a list on the record or the hop's
- * row). `hopRows` holds the rows read for each hop's lookup, by `via`; an
- * expanded row on the record itself is read first, so a host that already
- * holds the related record costs no request.
+ * What a path ends at, as the entry's operator compares it: under
+ * `takesList` the whole list, each member collapsed like a single value and
+ * the empty ones dropped; otherwise the one value. `undefined` when it is
+ * empty, or the wrong one of the two (`where` says which in a development
+ * build).
+ */
+function comparandAt(held: unknown, path: string, where: string, takesList: boolean): unknown {
+  if (Array.isArray(held)) {
+    if (!takesList) return warnMultiValuedPath(path, `${where} holds a list`);
+    const members = held.map(collapseReference).filter((m) => !isEmptyValue(m));
+    return members.length > 0 ? members : undefined;
+  }
+  const v = collapseReference(held);
+  if (isEmptyValue(v)) return undefined;
+  return takesList ? warnSingleValuedPath(path, `${where} holds one value`) : v;
+}
+
+/**
+ * The comparand a `{ $record }` path names, or `undefined` when it is empty,
+ * cannot be read, or is not what the operator takes (a list under a scalar
+ * comparison, one value under `notIn` — `takesList`). `hopRows` holds the rows
+ * read for each hop's lookup, by `via`; an expanded row on the record itself
+ * is read first, so a host that already holds the related record costs no
+ * request.
  */
 function readRecordPath(
   path: string,
   record: Readonly<Record<string, unknown>>,
   hopRows: Readonly<Record<string, Record<string, unknown> | undefined>>,
+  takesList: boolean,
 ): unknown {
   const dot = path.indexOf('.');
-  if (dot < 0) {
-    const own = record[path];
-    if (Array.isArray(own)) return warnMultiValuedPath(path, `"${path}" holds a list`);
-    const v = collapseReference(own);
-    return isEmptyValue(v) ? undefined : v;
-  }
+  if (dot < 0) return comparandAt(record[path], path, `"${path}"`, takesList);
   const via = path.slice(0, dot);
   const field = path.slice(dot + 1);
   const held = record[via];
@@ -211,16 +234,14 @@ function readRecordPath(
   if (isEmptyValue(held)) return undefined;
   const row = isRow(held) && Object.prototype.hasOwnProperty.call(held, field) ? held : hopRows[via];
   if (!row) return undefined;
-  const end = row[field];
-  if (Array.isArray(end)) return warnMultiValuedPath(path, `"${field}" on the "${via}" row holds a list`);
-  const v = collapseReference(end);
-  return isEmptyValue(v) ? undefined : v;
+  return comparandAt(row[field], path, `"${field}" on the "${via}" row`, takesList);
 }
 
 /**
  * `filters` with every `{ $record }` value replaced by the value it names on
- * `record`, and every entry whose value is empty, unreadable or multi-valued
- * left out.
+ * `record` — the whole list under `notIn`, one value under any other operator
+ * — and every entry whose value is empty, unreadable or the wrong one of the
+ * two left out.
  * Literal entries pass through untouched, in order.
  */
 export function resolveLookupFilters(
@@ -235,7 +256,7 @@ export function resolveLookupFilters(
       continue;
     }
     const path = recordPath(f.value);
-    const value = path ? readRecordPath(path, record, hopRows) : undefined;
+    const value = path ? readRecordPath(path, record, hopRows, f.operator === RECORD_LIST_OPERATOR) : undefined;
     if (value !== undefined) out.push({ ...f, value });
   }
   return out;
@@ -246,7 +267,7 @@ export function resolveLookupFilters(
  * entries as they stand, then the param's own (`ActionParamSchema.lookupFilters`)
  * with each `{ $record }` value read off `row`, the one record the dialog was
  * opened on, as served — so a leaf of an `attachedOnRead` block the row carries
- * (`viewer.reassign_refused_user_id`) reads like a hop the record holds
+ * (`viewer.reassign_refused_user_ids`) reads like a hop the record holds
  * expanded. No hop row is read here: a path whose hop the row holds as an id is
  * left out.
  *
@@ -303,8 +324,18 @@ function warnMultiValuedPath(path: string, where: string): undefined {
   warnLeftOut(
     `multi:${path}`,
     path,
-    `the path is multi-valued — ${where} — and a { $record } path names a single value. `
-      + 'Point it at a single-valued field.',
+    `the path is multi-valued — ${where} — and a scalar comparison takes a single value. `
+      + 'Point it at a single-valued field, or compare with "notIn" for "none of these".',
+  );
+  return undefined;
+}
+
+/** Said once per `notIn` path that ends at one value; answers `undefined`, the value such a path resolves to. */
+function warnSingleValuedPath(path: string, where: string): undefined {
+  warnLeftOut(
+    `single:${path}`,
+    path,
+    `the path is single-valued — ${where} — and "notIn" takes a list. Compare one value with "ne".`,
   );
   return undefined;
 }

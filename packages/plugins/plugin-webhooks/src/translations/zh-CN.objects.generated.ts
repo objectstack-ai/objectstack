@@ -128,5 +128,13 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "最近投递"
       }
     }
+  },
+  sys_http_delivery: {
+    fields: {
+      webhook_id: {
+        label: "Webhook",
+        help: "发出这次投递的 Webhook。流程发出的调用，以及在代码中声明的 Webhook（它没有自己的记录），此处为空。"
+      }
+    }
   }
 };

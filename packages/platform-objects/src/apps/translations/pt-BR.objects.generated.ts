@@ -44,6 +44,17 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       ban_reason: {
         label: "Motivo do banimento"
       },
+      ban_cause: {
+        label: "Causa do banimento",
+        help: "Por que a plataforma desativou este usuário, quando foi ela que o fez. Conta de serviço de IA suspensa: a conta foi suspensa, e o motivo do banimento traz as palavras com que foi suspensa, se houver. O responsável saiu da organização, foi desativado pelo diretório ou foi banido por um administrador: a conta foi suspensa por causa do seu responsável. Desativado pelo diretório: o diretório da organização (SCIM) desativou ou excluiu o usuário. Vazio em um banimento feito por um administrador, cujo motivo é o motivo do banimento.",
+        options: {
+          service_account_suspended: "Conta de serviço de IA suspensa",
+          owner_left: "O responsável saiu da organização",
+          owner_deactivated: "O responsável foi desativado pelo diretório",
+          owner_banned: "O responsável foi banido por um administrador",
+          scim_deactivated: "Desativado pelo diretório"
+        }
+      },
       ban_expires: {
         label: "Banimento expira em",
         help: "Quando definido, o banimento é removido automaticamente neste horário."
@@ -193,7 +204,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         description: "Banir este usuário? Ele será desconectado e não poderá entrar, e suas chaves de API, tokens de acesso OAuth e renovações de token serão recusados enquanto durar o banimento. O banimento também suspende as contas de serviço de IA pelas quais ele é responsável, desativa os aplicativos OAuth que ele registrou e revoga as credenciais SCIM que ele emitiu; nada disso volta quando o banimento termina.",
         successMessage: "Usuário banido",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "Usuário desativado neste sistema. A organização na nuvem será atualizada quando for possível acessá-la."
         },
         params: {
           banReason: {
@@ -210,7 +221,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         description: "Desativar este usuário? Ele é desconectado e removido da organização de hospedagem, o que libera a vaga; ao reativá-lo, um novo convite é enviado. As contas de serviço de IA, apps OAuth e credenciais SCIM dele também são desativadas e não são restauradas.",
         successMessage: "Usuário desativado",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "Usuário desativado neste sistema. A organização na nuvem será atualizada quando for possível acessá-la."
         },
         params: {
           banReason: {
@@ -719,7 +730,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Título",
-        help: "Título do registro: um rótulo fixo (as colunas de identificador e token são internas e nunca viram título)"
+        help: "Título do registro: quando a verificação expira (as colunas de identificador e token são internas e nunca viram título)"
       },
       created_at: {
         label: "Criado em"
@@ -2712,9 +2723,13 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Editar declaração de grupos",
         params: {
           groupsClaim: {
-            label: "Declaração de grupos",
-            helpText: "A declaração OIDC ou o atributo SAML que contém os grupos do usuário. Cada login concede os conjuntos de permissões mapeados para esses grupos. Deixe em branco para removê-la: o provedor deixa de mapear grupos.",
+            label: "Nova declaração de grupos",
+            helpText: "A declaração OIDC ou o atributo SAML que contém os grupos do usuário. Cada login concede os conjuntos de permissões mapeados para esses grupos. Deixe em branco para manter o valor armazenado.",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "Remover a declaração de grupos",
+            helpText: "O provedor deixa de mapear grupos e, no próximo login de cada usuário, são removidos os conjuntos de permissões que o provedor concedeu a ele com base nos grupos. Deixe \"Nova declaração de grupos\" em branco ao ativar esta opção."
           }
         },
         resultDialog: {
@@ -2723,6 +2738,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "Concluído",
           fields: {
             groupsClaim: "Declaração de grupos"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "Declaração de grupos armazenada"
           }
         }
       },

@@ -31,8 +31,8 @@ import { resolveRuntimeVersion } from './runtime-version.js';
  * The guard reads the switch's `sys_migration` row
  * ({@link FORM_TYPE_SWITCH_MIGRATION_ID}) and decides on one question, the
  * spec's own (`isDataMigrationFlagVerified`): is it there and verified. It
- * never compares versions and never reads a stored form: counting what is left
- * to move is the command's census, not a boot's.
+ * never compares versions and never judges by a stored form: counting what is
+ * left to move is the command's census, not a boot's.
  *
  * 1. A VERIFIED row boots: the command's record, or the birth marker below.
  * 2. No row, on a datastore this boot observed being CREATED FROM EMPTY: the
@@ -69,8 +69,9 @@ import { resolveRuntimeVersion } from './runtime-version.js';
  * already prove the refusal: the organization-ownership act is done (its row
  * verified at this release's shape generation, so that guard would pass and
  * this refusal is the one owed) and the switch row is absent or not verified.
- * It decides nothing there when the ledger cannot be read yet (a store the
- * schema sync is about to create), when the older act is still owed, or when
+ * It decides nothing there when the ledger cannot be read yet, or when the
+ * driver's catalog says its table is not there (a store the schema sync is
+ * about to create), when the older act is still owed, or when
  * the stack's `datasourceMapping` could still move the ledger to another
  * store (a declared datasource, or a second registered driver): those boots
  * are judged in `start()`, below, as before.
@@ -103,6 +104,14 @@ import { resolveRuntimeVersion } from './runtime-version.js';
  * it. A composition with no engine, or one where no store serves either
  * `sys_migration` or `sys_metadata`, has nothing to judge and the guard is
  * inert there.
+ *
+ * ## What it says, and decides nothing on
+ *
+ * A database that was switched can still hold a stored `view` body whose form
+ * content nobody can read; every public link it names is closed (ADR-0159 D6
+ * rule 7). The boot says so once at `error`, naming the row and `os migrate
+ * stored-forms` ({@link reportUnreadableForms}). That line refuses nothing
+ * and is no part of the judgment above.
  */
 
 /**
@@ -346,6 +355,8 @@ interface GuardDriver {
 
 /** The driver read the early probe makes: one row by id, before the engine has installed any object. */
 interface ProbeDriver {
+  /** A SQL driver's own catalog read: the table's column names, `[]` when the table does not exist. */
+  listPhysicalColumns?: (object: string) => Promise<string[]>;
   findOne?: (object: string, query: Record<string, unknown>) => Promise<Record<string, unknown> | null>;
 }
 
@@ -622,6 +633,24 @@ function ledgerStoreIsFinal(ctx: ProbeContext, engine: GuardEngine, ledger: Guar
 }
 
 /**
+ * Does the store's own catalog say the ledger table is not there? On a database
+ * the schema sync is about to create it is not, and reading it anyway makes a
+ * SQL driver report a refused read on a boot that is healthy. Only a catalog
+ * that answered with no column says so: a driver without the catalog read, or
+ * one whose catalog read failed, answers `false`, and the ledger is read as
+ * before, so a read that fails on a table that is there is still reported.
+ */
+async function ledgerTableIsAbsent(ledger: ProbeDriver): Promise<boolean> {
+  if (typeof ledger.listPhysicalColumns !== 'function') return false;
+  try {
+    const columns = await ledger.listPhysicalColumns(DATA_MIGRATION_FLAG_OBJECT);
+    return Array.isArray(columns) && columns.length === 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * [ADR-0159 D7] The early half of the guard, run at `objectql:drivers-ready`:
  * throws {@link FormTypeSwitchBootRefusal} when the ledger already proves the
  * refusal, before the schema sync or any other boot step writes to the
@@ -635,11 +664,46 @@ async function refuseBeforeWrites(ctx: ProbeContext, engine: GuardEngine, opts: 
   if (!ledger || typeof ledger.findOne !== 'function') return;
   if (storeOf(engine, METADATA_OBJECT) !== ledger) return;
   if (!ledgerStoreIsFinal(ctx, engine, ledger)) return;
+  if (await ledgerTableIsAbsent(ledger)) return;
   const refusal = await formTypeSwitchRefusalBeforeWrites(
     (id) => ledger.findOne!(DATA_MIGRATION_FLAG_OBJECT, { where: { id } }),
     opts,
   );
   if (refusal) throw refusal;
+}
+
+/** The protocol's reader of the stored bodies rule 7 closes; it prints its own line, once per row and process. */
+interface UnreadableFormReader {
+  getUnreadableFormBodies?: () => Promise<unknown>;
+}
+
+/**
+ * [ADR-0159 D6 rule 7] Have the boot say which stored `view` bodies carry form
+ * content that cannot be read. The words, the `error` level and "once per
+ * process" are the protocol reader's own, the one the public form doors ask on
+ * each request, so a later request repeats nothing. A composition with no
+ * `protocol` service, or one whose protocol does not offer the reader, says
+ * nothing. Never throws: a report must not fail the boot it reports on, so a
+ * read that fails is one warning. A metadata table that does not exist yet
+ * holds no row, and the reader answers that itself, quietly.
+ */
+async function reportUnreadableForms(ctx: PluginContext): Promise<void> {
+  let protocol: UnreadableFormReader | undefined;
+  try {
+    protocol = ctx.getService('protocol') as UnreadableFormReader | undefined;
+  } catch {
+    return; // no protocol service: no stored form is served here
+  }
+  if (typeof protocol?.getUnreadableFormBodies !== 'function') return;
+  try {
+    await protocol.getUnreadableFormBodies();
+  } catch (error) {
+    ctx.logger.warn(
+      '[form-type-switch] the stored forms could not be read at start-up, so a stored form that cannot be served, if ' +
+        `there is one, was not reported (${error instanceof Error ? error.message : String(error)}). Run ` +
+        "'os migrate stored-forms' to list them.",
+    );
+  }
 }
 
 /**
@@ -701,6 +765,12 @@ export class FormTypeSwitchBootGuardPlugin implements Plugin {
    * sync. A handler's throw propagates out of the engine's `start()` and
    * fails the boot with the refusal down the `cause` chain, as `start()`'s
    * own does. A context with no hook bus leaves the judgment to `start()`.
+   *
+   * [ADR-0159 D6 rule 7] And {@link reportUnreadableForms} to
+   * `kernel:bootstrapped`: the line names the way out by whether the row's
+   * package accepts saves, and packages still register until every
+   * `kernel:ready` handler has settled (an installed package's rehydrate is
+   * one). The server opens its port only after it, at `kernel:listening`.
    */
   async init(ctx: PluginContext): Promise<void> {
     if (typeof (ctx as { hook?: unknown }).hook !== 'function') return;
@@ -708,6 +778,7 @@ export class FormTypeSwitchBootGuardPlugin implements Plugin {
       if (!engine || typeof (engine as GuardEngine).getDriverForObject !== 'function') return;
       await refuseBeforeWrites(ctx as unknown as ProbeContext, engine as GuardEngine, this.options);
     });
+    ctx.hook('kernel:bootstrapped', () => reportUnreadableForms(ctx));
   }
 
   /** [ADR-0159 D7] Judges here, not at `kernel:ready`: a `start()` that throws stops the boot before the next plugin starts. */

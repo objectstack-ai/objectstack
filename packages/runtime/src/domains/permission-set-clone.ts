@@ -651,7 +651,7 @@ export async function handlePermissionSetCloneWrite(
             // The shared "new similar" target rule, asked of the objects the
             // set grants on as well as of the source's package.
             //
-            // [#40333, ADR-0146 D3, ruling record 7882924148] The installed
+            // [#40333, ADR-0146 D4, ruling record 7882924148] The installed
             // organization customization package (its id AND its namespace,
             // the rule every package door reads) asks no closure question:
             // its save admits a set granting on any installed app's objects,

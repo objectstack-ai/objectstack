@@ -49,7 +49,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { resolveArtifactCollections } from './artifact-collections.js';
 import { convertArtifactAtLoad } from './load-artifact-bundle.js';
-import { resolveDriverId } from '@objectstack/spec/data';
+import { redactUrlCredentials, resolveDriverId } from '@objectstack/spec/data';
 
 /** The unified default database filename (`<state dir>/data/objectstack.db`). */
 export const UNIFIED_DEFAULT_DB_FILENAME = 'objectstack.db';
@@ -134,6 +134,17 @@ export interface ResolvedProjectDatabaseUrl {
     source: ProjectDatabaseUrlSource;
     /** The declared datasource's `name`, when {@link source} is `config-datasource`. */
     datasourceName?: string;
+    /**
+     * The declared datasource whose env-credential slot
+     * (`OS_DATASOURCE_<NAME>_PASSWORD`, `@objectstack/service-datasource`) the
+     * boot that opens {@link url} may read. Set only when {@link source} is
+     * `config-datasource` AND that declaration connects by URL and carries no
+     * credential of its own: no `external.credentialsRef` or
+     * `external.connector`, and no password in the URL. A declared credential
+     * wins and never falls back to the environment, and an operator's URL
+     * (`explicit` / `env`) brings its own.
+     */
+    credentialDatasource?: string;
     /**
      * One loud, actionable line the caller must surface (set only for
      * `legacy-file`). Print it once per command run — never swallow it: the
@@ -231,7 +242,7 @@ function resolveDatabaseStateDir(opts: {
 function readConfigDeclaredDefault(opts: {
     artifactPath?: string;
     projectRoot?: string;
-}): { url: string; datasourceName: string } | undefined {
+}): { url: string; datasourceName: string; credentialDatasource?: string } | undefined {
     const artifactPath = opts.artifactPath;
     if (!artifactPath || /^https?:\/\//i.test(artifactPath) || !existsSync(artifactPath)) return undefined;
 
@@ -284,7 +295,26 @@ function readConfigDeclaredDefault(opts: {
     if (!ds) return undefined;
 
     const url = datasourceUrlOf(ds, opts.projectRoot);
-    return url ? { url, datasourceName: rule.datasource } : undefined;
+    if (!url) return undefined;
+    return {
+        url,
+        datasourceName: rule.datasource,
+        ...(readsEnvCredentialSlot(ds, url) ? { credentialDatasource: rule.datasource } : {}),
+    };
+}
+
+/**
+ * Does this declared default leave its credential to the environment slot?
+ * Only a connection expressed by the declaration's own `config.url` can (a
+ * SQLite file has no password), and only when nothing declared supplies one:
+ * see {@link ResolvedProjectDatabaseUrl.credentialDatasource}.
+ */
+function readsEnvCredentialSlot(ds: { driver?: unknown; config?: unknown; external?: unknown }, url: string): boolean {
+    const canonical = resolveDriverId(ds.driver);
+    if (canonical === 'sqlite' || canonical === 'sqlite-wasm' || canonical === 'memory') return false;
+    const external = (ds.external ?? {}) as { credentialsRef?: unknown; connector?: unknown };
+    if (external.credentialsRef || external.connector) return false;
+    return redactUrlCredentials(url) === url;
 }
 
 /** Express a declared datasource's connection as a database URL, or `undefined`. */
@@ -362,7 +392,7 @@ export function resolveProjectDatabaseUrl(
 
     const fromConfig = readConfigDeclaredDefault(opts);
     if (fromConfig) {
-        return { url: fromConfig.url, source: 'config-datasource', datasourceName: fromConfig.datasourceName };
+        return { ...fromConfig, source: 'config-datasource' };
     }
 
     const dataDir = resolvePath(resolveDatabaseStateDir({ ...opts, env }), 'data');

@@ -40,6 +40,12 @@ const { pdf, filename } = await print.printRecordToPdf({ app, object, recordId, 
 
 A print asks one permission: the caller must be able to read the record.
 
+The page is opened in the caller's language and time zone, so the PDF reads as
+the page does on their own screen. The language is the caller's saved one, else
+the request's `Accept-Language` when the app lists it, else the organization's.
+The time zone is the organization's: the platform saves none per user. A value
+the browser refuses is dropped and logged, and the print goes on.
+
 The plugin also mounts `POST /api/v1/print/records` on the kernel's HTTP server:
 the same request as a JSON body, printed as the signed-in caller, answering
 `200` with the PDF itself (`Content-Type: application/pdf`,

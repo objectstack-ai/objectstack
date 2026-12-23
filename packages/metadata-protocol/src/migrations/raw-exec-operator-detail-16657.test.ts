@@ -77,7 +77,7 @@ import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 
 import { backfillOverlayBundleMembers } from './overlay-index.js';
 import { collectRuntimeIndexPreflight } from './runtime-index-preflight.js';
-import { probeThenReplaceIndex, reportRetiredShadowColumn, type IndexExec } from './partial-index-probe.js';
+import { probeThenReplaceIndex, readIndexStanding, reportRetiredShadowColumn, type IndexExec } from './partial-index-probe.js';
 import {
     backfillSeedTenancy,
     buildGlobalCounterProbeSql,
@@ -85,6 +85,7 @@ import {
     SEQUENCES_TABLE,
 } from './seed-tenancy-backfill.js';
 import { readTablePresence } from './read-probe.js';
+import { ensureNotificationPreferenceIdentityIndex } from './notification-preference-identity-index.js';
 import { ensureSysSettingIdentityIndex } from './sys-setting-identity-index.js';
 import { TABLE_IS_PRESENT_ROWS, isTablePresenceCatalogSql } from './read-probe.testkit.js';
 
@@ -555,6 +556,18 @@ describe('[#21418] a bound sentinel reaches no carrier at any site in this packa
      * the `verify` leg, the caller's degradation line and the `Error` handed to
      * it, through `ensureSysSettingIdentityIndex` on a `pg` seam.
      */
+    it('partial-index-probe — whether an index already stands, on every dialect with a catalog', async () => {
+        for (const client of ['better-sqlite3', 'pg', 'mysql2']) {
+            const { verdict, detail } = await readIndexStanding(
+                async (sql) => { throw rawStatementFault(`${sql} -- '${SENTINEL}' - catalog is locked`); },
+                { table: 't', indexName: 'i', wantedSql: 'CREATE UNIQUE INDEX IF NOT EXISTS i ON t (k)', client },
+            );
+            expect(verdict, client).toBe('unreadable');
+            expect(detail, client).toContain('catalog is locked');
+            expect(detail, client).not.toContain(SENTINEL);
+        }
+    });
+
     it('partial-index-probe — the PostgreSQL arm, every site and the degradation line it feeds', async () => {
         const refused = (sql: string, diagnostic: string): Error =>
             rawStatementFault(knexDump(`${sql} -- ?`, [SENTINEL], diagnostic));
@@ -653,6 +666,38 @@ describe('[#21418] a bound sentinel reaches no carrier at any site in this packa
         expect(reports).toHaveLength(1);
         expect(reports[0]).toContain('cannot drop index because constraint requires it');
         expect(`${reports[0]} ${inspect(result)}`).not.toContain(SENTINEL);
+    });
+
+    /**
+     * [#43181] The MariaDB guard's one site, the refused `ALTER TABLE`, and what
+     * it feeds: the migration's `detail`, its degradation line and the line's
+     * `Error`, through both migrations that build a guard.
+     */
+    it('partial-index-probe — the MariaDB guard, and the line both callers report', async () => {
+        const exec: IndexExec = async (sql: string) => {
+            if (/VERSION\(\)/.test(sql)) return [[{ version: '10.11.14-MariaDB' }], []];
+            if (/information_schema\.tables/.test(sql)) return [[{ 1: 1 }], []];
+            if (sql.startsWith('ALTER TABLE')) {
+                throw rawStatementFault(knexDump(`${sql} -- ?`, [SENTINEL], 'ALTER command denied to user'));
+            }
+            return [[], []];
+        };
+        for (const ensure of [ensureSysSettingIdentityIndex, ensureNotificationPreferenceIdentityIndex]) {
+            const reports: string[] = [];
+            const result = await ensure(
+                exec,
+                {
+                    warn: (message: string, meta?: unknown) => reports.push(`${message} ${inspect(meta, { depth: 8 })}`),
+                    error: (message: string, error?: Error) => reports.push(`${message} ${inspect(error)}`),
+                },
+                { client: 'mysql2' },
+            );
+            expect(result.status).toBe('failed');
+            expect(result.detail).toContain('ALTER command denied');
+            expect(reports).toHaveLength(1);
+            expect(reports[0]).toContain('ALTER command denied');
+            expect(`${reports[0]} ${inspect(result)}`).not.toContain(SENTINEL);
+        }
     });
 
     /**

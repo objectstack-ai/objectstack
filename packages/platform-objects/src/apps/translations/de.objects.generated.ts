@@ -44,6 +44,17 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       ban_reason: {
         label: "Sperrgrund"
       },
+      ban_cause: {
+        label: "Sperrursache",
+        help: "Warum die Plattform diesen Benutzer deaktiviert hat, sofern sie es getan hat. KI-Dienstkonto gesperrt: Das Konto wurde gesperrt; der Sperrgrund enthält die dabei angegebenen Worte, falls vorhanden. Verantwortliche Person hat die Organisation verlassen, wurde vom Verzeichnis deaktiviert oder von einem Administrator gesperrt: Das Konto wurde wegen seiner verantwortlichen Person gesperrt. Vom Verzeichnis deaktiviert: Das Verzeichnis der Organisation (SCIM) hat den Benutzer deaktiviert oder gelöscht. Leer bei einer Sperre durch einen Administrator, deren Grund der Sperrgrund ist.",
+        options: {
+          service_account_suspended: "KI-Dienstkonto gesperrt",
+          owner_left: "Verantwortliche Person hat die Organisation verlassen",
+          owner_deactivated: "Verantwortliche Person vom Verzeichnis deaktiviert",
+          owner_banned: "Verantwortliche Person von einem Administrator gesperrt",
+          scim_deactivated: "Vom Verzeichnis deaktiviert"
+        }
+      },
       ban_expires: {
         label: "Sperre läuft ab",
         help: "Wenn gesetzt, wird die Sperre zu diesem Zeitpunkt automatisch aufgehoben."
@@ -193,7 +204,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         description: "Diesen Benutzer sperren? Er wird abgemeldet und kann sich nicht anmelden, und seine API-Schlüssel, OAuth-Zugriffstoken und Token-Aktualisierungen werden abgelehnt, solange die Sperre besteht. Die Sperre setzt außerdem die KI-Dienstkonten aus, für die der Benutzer verantwortlich ist, deaktiviert die von ihm registrierten OAuth-Anwendungen und widerruft die von ihm erstellten SCIM-Anmeldedaten; nichts davon kommt zurück, wenn die Sperre endet.",
         successMessage: "Benutzer gesperrt",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "Benutzer in diesem System deaktiviert. Die Cloud-Organisation wird aktualisiert, sobald sie erreichbar ist."
         },
         params: {
           banReason: {
@@ -210,7 +221,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         description: "Diesen Benutzer deaktivieren? Er wird abgemeldet und aus der Hosting-Organisation entfernt, wodurch sein Platz frei wird; bei der Reaktivierung wird eine neue Einladung gesendet. Seine KI-Dienstkonten, OAuth-Apps und SCIM-Zugangsdaten werden ebenfalls deaktiviert und nicht wiederhergestellt.",
         successMessage: "Benutzer deaktiviert",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "Benutzer in diesem System deaktiviert. Die Cloud-Organisation wird aktualisiert, sobald sie erreichbar ist."
         },
         params: {
           banReason: {
@@ -719,7 +730,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Titel",
-        help: "Datensatztitel: eine feste Bezeichnung (die Spalten für Kennung und Token sind intern und werden nie als Titel verwendet)"
+        help: "Datensatztitel: der Zeitpunkt, zu dem die Verifizierung abläuft (die Spalten für Kennung und Token sind intern und werden nie als Titel verwendet)"
       },
       created_at: {
         label: "Erstellt am"
@@ -2712,9 +2723,13 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Gruppen-Claim bearbeiten",
         params: {
           groupsClaim: {
-            label: "Gruppen-Claim",
-            helpText: "Der OIDC-Claim oder das SAML-Attribut, das die Gruppen des Benutzers enthält. Jede Anmeldung vergibt die diesen Gruppen zugeordneten Berechtigungssätze. Leer lassen, um ihn zu entfernen: Der Anbieter ordnet dann keine Gruppen zu.",
+            label: "Neuer Gruppen-Claim",
+            helpText: "Der OIDC-Claim oder das SAML-Attribut, das die Gruppen des Benutzers enthält. Jede Anmeldung vergibt die diesen Gruppen zugeordneten Berechtigungssätze. Leer lassen, um den gespeicherten Wert zu behalten.",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "Gruppen-Claim entfernen",
+            helpText: "Der Anbieter ordnet dann keine Gruppen mehr zu, und bei der nächsten Anmeldung jedes Benutzers werden die Berechtigungssätze entfernt, die der Anbieter ihm aufgrund von Gruppen vergeben hat. Lassen Sie „Neuer Gruppen-Claim“ leer, wenn Sie dies einschalten."
           }
         },
         resultDialog: {
@@ -2723,6 +2738,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "Fertig",
           fields: {
             groupsClaim: "Gruppen-Claim"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "Gespeicherter Gruppen-Claim"
           }
         }
       },

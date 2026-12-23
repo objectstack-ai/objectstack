@@ -349,6 +349,13 @@ const LEDGER: Readonly<Record<string, LedgerRow>> = {
     why: 'RUNTIME SLOT (objectstack#39988) — host plumbing: the side of the cell the host draws the value on is the '
       + 'host\'s fact, not something a form document authors.',
   },
+  // objectstack#42944 — the record page's edit state gives a file field one
+  // cell of its grid and asks for the one-button face; a form never does.
+  compact: {
+    readers: ['props@fields/src/widgets/FileField.tsx'],
+    why: 'RUNTIME SLOT (objectstack#42944) — host plumbing: how much room the host gives the widget is the host\'s '
+      + 'fact, not something a form document authors.',
+  },
   // ── runtime-only, by an existing ruling ─────────────────────────────────
   field: {
     readers: [

@@ -34,6 +34,7 @@ import {
   AUDIT_TIMESTAMP_COLUMNS, canonicalTimeOfDay, normalizeSqliteDatetimeOutput, presentAuditTimestampOutput,
 } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
+import { presentRecordKey } from './exact-integer-read.js';
 import { isDateOnInstantColumn, utcMidnightOfDay } from './date-on-instant-column.js';
 
 /**
@@ -466,16 +467,25 @@ export class SqliteSerialisationFacet {
     // External columnMap (ADR-0015): rename physical remote-column keys to local
     // field names BEFORE coercion (which is keyed by local field). No-op for
     // managed objects and external objects without a columnMap.
+    //
+    // The whole row is computed once, from the row the remote answered: every
+    // mapped value is read before any is written, so a remote column may be
+    // spelled as another field. The row object itself is kept, because
+    // `findRows()` relies on it.
     const colToField = this.columnFieldByObject[object];
     if (colToField && typeof data === 'object') {
+      const renamed: Array<[string, unknown]> = [];
       for (const [remoteCol, localField] of Object.entries(colToField)) {
         if (remoteCol !== localField && Object.prototype.hasOwnProperty.call(data, remoteCol)) {
-          // Explicit columnMap wins: the remote column is the source of truth for
-          // this local field, even if a same-named native column also exists.
-          data[localField] = data[remoteCol];
-          delete data[remoteCol];
+          renamed.push([localField, data[remoteCol]]);
         }
       }
+      for (const [remoteCol, localField] of Object.entries(colToField)) {
+        if (remoteCol !== localField) delete data[remoteCol];
+      }
+      // Explicit columnMap wins: the remote column is the source of truth for
+      // this local field, even if a same-named native column also exists.
+      for (const [localField, value] of renamed) data[localField] = value;
     }
 
     // [#31327] SQL Server too: a federated JSON field lives in an `nvarchar`
@@ -627,6 +637,12 @@ export class SqliteSerialisationFacet {
       for (const field of numericFields) {
         const v = data[field];
         if (typeof v === 'string' && v.trim() !== '') {
+          // The key is the row's address, not a quantity: read as the nearest
+          // double it would address another row (see `presentRecordKey`).
+          if (field === 'id') {
+            data[field] = presentRecordKey(v);
+            continue;
+          }
           const n = Number(v);
           if (!Number.isNaN(n)) data[field] = n;
         }

@@ -19,13 +19,13 @@ export const entry: SemanticMigration = {
     + 'metadata doors (PUT /api/v1/meta/object/NAME, POST /api/v1/packages/PKG/publish-drafts, the per-item publish and '
     + 'the restore doors) or loaded by os validate / os build / os lint: a value.$record path that names no field of '
     + 'the action\'s object (nor one relationship hop from it, nor BLOCK.LEAF of a block its attachedOnRead declares), '
-    + 'or one that reads a multi-valued or structured field; a field that names no field of the object the param\'s '
+    + 'or one that reads a multi-valued or structured field under a scalar operator; a field that names no field of the object the param\'s '
     + 'picker searches; and lookupFilters on a field-backed param with no type whose borrowed field is not a lookup, '
     + 'master_detail, user or tree field',
   replacement:
     'A param\'s { $record } path names a field of the action\'s object ("assignee"), one relationship field of it and '
     + 'then a field of the object it references ("queue.region"), or a declared attachedOnRead leaf '
-    + '("viewer.reassign_refused_user_id"); its field names a field of the object the picker searches (the param\'s '
+    + '("viewer.reassign_refused_user_ids", a list, under notIn); its field names a field of the object the picker searches (the param\'s '
     + 'reference, else the borrowed field\'s target); and lookupFilters sit only on a param that draws a picker. '
     + 'Refused at error as `object-field-ref-unknown` (422 INVALID_METADATA at the doors).',
   reason:

@@ -62,7 +62,7 @@ import {
 import { useObjectLabel, usePredicateScope, useRecordSearch, type RecordSearchHit } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { useTheme } from './ThemeProvider.js';
-import { navEntriesShownToMember, useNavMemberGates, type NavMemberGates } from '../hooks/useNavMemberGates.js';
+import { navEntriesShownToMember, useNavMemberGates, type NavMemberGates, type NavMemberGatesWithReads } from '../hooks/useNavMemberGates.js';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { resolveKeyedI18nLabel, getRecordDisplayName, appRouteSegment } from '../utils/index.js';
 import { appAddressSegment, filterActiveApps } from '../utils/appRoute.js';
@@ -85,7 +85,8 @@ import { useNavTargetColor } from '../hooks/useNavTargetIcon.js';
 
 import { useAuth } from '@object-ui/auth';
 import { matchesPaletteQuery } from './paletteMatch.js';
-import { fetchPackages, type PkgEntry } from '../views/studio-design/packages-io.js';
+import { fetchPackageSummaries } from '../views/studio-design/packageSummaryRead.js';
+import type { PkgEntry } from '../views/studio-design/packages-io.js';
 import { isPackageLessItem, packageLessItemPath } from '../views/studio-design/studioScope.js';
 import { studioItemPath } from '../views/studio-design/studioAddress.js';
 import { studioPackageOverviewPath } from '../views/studio-design/studioOverviewAddress.js';
@@ -288,7 +289,7 @@ function AppCommandPaletteBody(props: AppCommandPaletteProps) {
  * `gates`: the member's navigation gates in the app scope, `null` in the
  * `studio` scope, which has no navigation and lists no app report.
  */
-function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates | null }) {
+function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGatesWithReads | null }) {
   const { gates } = props;
   const inStudio = props.scope === 'studio';
   const { apps, activeApp, objects, onAppChange, dataSource } = inStudio ? NO_APP : props;
@@ -335,9 +336,10 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
     return segment ? `/apps/${segment}` : baseUrl;
   };
   const { user, activeOrganization } = useAuth();
+  const entryData = gates?.entryData;
   const templateContext = useMemo(
-    () => ({ currentUserId: user?.id ?? null, currentOrgId: activeOrganization?.id ?? null }),
-    [user?.id, activeOrganization?.id],
+    () => ({ currentUserId: user?.id ?? null, currentOrgId: activeOrganization?.id ?? null, entryData }),
+    [user?.id, activeOrganization?.id, entryData],
   );
 
   // Close, then run. A plain function, not a memo: it must call THIS render's
@@ -1216,8 +1218,8 @@ const NO_STUDIO_ENTRIES: StudioPaletteEntries = { packages: [], objects: [], flo
  * scope). The package list is read again each time it opens; until that read
  * answers, the previous answer is shown.
  *
- * - **Packages** come from `fetchPackages`, the list the Studio landing and its
- *   package switcher read; kernel packages are already left out there. Each
+ * - **Packages** come from `fetchPackageSummaries`, the slim form of the list
+ *   the Studio landing and its package switcher read; kernel packages are already left out there. Each
  *   opens its 概览 Overview, where every door into a package lands
  *   (objectstack#38392).
  * - **Objects** come from the metadata cache (`useMetadata().objects`), each
@@ -1247,7 +1249,7 @@ function useStudioPaletteEntries(enabled: boolean, crossPackageItems = true): St
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    fetchPackages().then(
+    fetchPackageSummaries().then(
       (list) => {
         if (!cancelled) setPackages(list);
       },

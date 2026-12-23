@@ -11,7 +11,7 @@ Skills-docs: none — the skills do not teach an action param's lookupFilters, a
 
 An action param may carry its own `lookupFilters` (`ActionParamSchema.lookupFilters`), but no check read them: a misspelt path or field parsed and validated clean, and the action dialog's picker was silently unfiltered. Rule `object-field-ref-unknown` now refuses, at error, in `os validate` / `os build` / `os lint` and at the object save and publish doors:
 
-- a `value.$record` path that names no field of the action's object (its `objectName`, or the object that declares the action), nor one relationship hop from it, nor `BLOCK.LEAF` of a block the object declares under `attachedOnRead`, and a path that reads a multi-valued or structured field;
+- a `value.$record` path that names no field of the action's object (its `objectName`, or the object that declares the action), nor one relationship hop from it, nor `BLOCK.LEAF` of a block the object declares under `attachedOnRead`, and a path that reads a multi-valued field under a one-value operator, or a structured field;
 - a `field` that names no field of the object the param's picker searches: the param's own `reference`, else the target of the field it borrows;
 - `lookupFilters` on a field-backed param that states no `type` and borrows a field that is not a `lookup`, `master_detail`, `user` or `tree` field: it draws no picker, so nothing reads the filters.
 

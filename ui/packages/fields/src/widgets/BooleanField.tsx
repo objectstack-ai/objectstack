@@ -1,9 +1,20 @@
 import React, { useId } from 'react';
-import { Switch, Checkbox, Label, EmptyValue } from '@object-ui/components';
+import { Switch, Checkbox, Label, EmptyValue, cn } from '@object-ui/components';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
 import { useBooleanValueLabel } from './booleanValueLabel.js';
 import { resolveBooleanControl } from './booleanControl.js';
+import { PHONE_TOUCH_SQUARE } from './touchTarget.js';
+
+/**
+ * The control's phone tap area (objectstack#42817). A checkbox is 16 px and a
+ * switch 24 px tall by design, so below `sm` the drawing keeps its size and an
+ * invisible `::after` of the control takes the tap. The row holds the 44 px
+ * the area covers, so it never reaches a neighbouring control.
+ */
+const ROW_CLASS = 'flex items-center space-x-2 max-sm:relative';
+const TAP_AREA_CLASS =
+  "max-sm:after:absolute max-sm:after:left-0 max-sm:after:top-1/2 max-sm:after:size-11 max-sm:after:-translate-y-1/2 max-sm:after:content-['']";
 
 /**
  * BooleanField - the two-state input for the `boolean` and `toggle` types.
@@ -116,9 +127,10 @@ export function BooleanField({ value, onChange, field, readonly, error, ...props
    */
   if (control === 'checkbox') {
      return (
-        <div className="flex items-center space-x-2">
+        <div className={cn(ROW_CLASS, PHONE_TOUCH_SQUARE)}>
             <Checkbox
                 {...domProps}
+                className={cn(TAP_AREA_CLASS, domProps.className)}
                 id={id}
                 checked={!!value}
                 onCheckedChange={(checked) => onChange(!!checked)}
@@ -131,9 +143,10 @@ export function BooleanField({ value, onChange, field, readonly, error, ...props
   }
 
   return (
-    <div className="flex items-center space-x-2">
+    <div className={cn(ROW_CLASS, PHONE_TOUCH_SQUARE)}>
         <Switch
             {...domProps}
+            className={cn(TAP_AREA_CLASS, domProps.className)}
             id={id}
             checked={!!value}
             onCheckedChange={onChange}

@@ -12,7 +12,8 @@
  * grouping, aggregations, how many records, and whose records were read), or
  * the `provenance` block `query_dataset` answered (the dataset, each metric,
  * the grouping and the caller's filter; ADR-0149 D3), so a reader can check
- * an answer's number.
+ * an answer's number. An object query that answered a metric question carries
+ * `nonMetricReading`, and its section says so (ADR-0149 D3 rule 4).
  *
  * The block receives only the lifted copies (`detectAnswerSource`), never a
  * tool's `result` or `args`, so nothing else of a tool payload can reach this
@@ -26,6 +27,7 @@
  */
 import * as React from 'react';
 import {
+  Badge,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -437,7 +439,15 @@ function AnswerSourceSection({ source }: { source: ObjectQuerySource }) {
   return (
     <dl className="space-y-1.5" data-testid="answer-source-section" data-object={source.object}>
       <AnswerSourceRow label={t('chatbot.answerSource.object', { defaultValue: 'Object' })}>
-        {source.label ?? source.object}
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {source.label ?? source.object}
+          {/* ADR-0149 D3 rule 4: drawn from the marker alone, so a plain record read shows none. */}
+          {source.nonMetricReading ? (
+            <Badge variant="secondary" className="px-1.5 py-0" data-testid="answer-source-non-metric">
+              {t('chatbot.answerSource.nonMetricReading', { defaultValue: 'Non-metric reading' })}
+            </Badge>
+          ) : null}
+        </span>
       </AnswerSourceRow>
       <AnswerSourceRow label={t('chatbot.answerSource.filter', { defaultValue: 'Filter' })}>
         {source.filter === undefined ? (

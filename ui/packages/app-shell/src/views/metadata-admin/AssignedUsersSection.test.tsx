@@ -10,14 +10,17 @@
 // `permission_set` name column, and the positions that distribute the set are
 // the registry's position definitions whose `permissionSets` names it
 // (ADR-0131 D4) — never `sys_position_permission_set` / `sys_position` rows.
-// A new grant is written by name alone, and the fixture is a database with no
-// `sys_permission_set` row at all (objectstack ADR-0131 D10, stage 6b-2-pre).
+// The fixture is a database with no `sys_permission_set` row at all
+// (objectstack ADR-0131 D10, stage 6b-2-pre).
+//
+// objectstack#43085 — the section writes no new grant: a grant needs an end
+// date and a reason, which Setup's Usage tab asks for, so the section offers
+// no Add. The cases that pinned Add's request went with it; Remove's stay.
 
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DelegableScope } from '@object-ui/auth';
-import { normaliseClientError } from '@object-ui/data-objectstack';
 import { AssignedUsersSection } from './AssignedUsersSection';
 
 vi.mock('@object-ui/react', async (importOriginal) => ({
@@ -25,19 +28,6 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
   useAdapter: () => mockAdapter,
   useMetadata: () => mockMetadataStore,
 }));
-// The picker stands in as one button, rendered while it is open, that selects
-// `pickedUsers` — the same `onSelectRecords` hand-off the real dialog makes.
-vi.mock('@object-ui/fields', async (importOriginal) => {
-  const { createElement } = await import('react');
-  return {
-    ...(await importOriginal<typeof import('@object-ui/fields')>()),
-    RecordPickerDialog: (props: { open: boolean; onSelectRecords?: (records: unknown[]) => void }) =>
-      props.open
-        ? createElement('button', { type: 'button', onClick: () => props.onSelectRecords?.(pickedUsers) }, 'pick')
-        : null,
-  };
-});
-const pickedUsers = [{ id: 'u_new', name: 'New Nora' }];
 // The caller's delegable-scope report, as `useAuth().describeDelegableScope`
 // answers it: none unless a case sets one, as outside a runtime that serves it.
 let delegableRead: () => Promise<DelegableScope | null> = async () => null;
@@ -151,48 +141,17 @@ describe('AssignedUsersSection — by name, against the registry (objectui#7611)
   });
 });
 
-/** Open the picker and select `pickedUsers` (the stand-in above). */
-async function addThroughPicker() {
-  await waitFor(() => expect(screen.getByText('Held Henry')).toBeTruthy());
-  fireEvent.click(screen.getByText('Add user'));
-  fireEvent.click(await screen.findByText('pick'));
-}
-
 describe('AssignedUsersSection — a grant by name, on a database with no catalog row (objectui#7611)', () => {
-  it('ADD writes { user_id, permission_set } alone and reads no sys_permission_set row', async () => {
+  it('offers no Add, writes no grant and reads no sys_permission_set row (objectstack#43085)', async () => {
     mockAdapter.find.mockClear();
     mockAdapter.create.mockClear();
     render(<AssignedUsersSection permissionSetName="showcase_contributor" />);
-    await addThroughPicker();
+    await waitFor(() => expect(screen.getByText('Held Henry')).toBeTruthy());
 
-    await waitFor(() => expect(mockAdapter.create).toHaveBeenCalledTimes(1));
-    // Exactly these two keys: no legacy `permission_set_id`, whatever its value.
-    expect(mockAdapter.create).toHaveBeenCalledWith('sys_user_permission_set', {
-      user_id: 'u_new',
-      permission_set: 'showcase_contributor',
-    });
+    expect(screen.queryByText('Add user')).toBeNull();
+    expect(mockAdapter.create).not.toHaveBeenCalled();
     const reads = mockAdapter.find.mock.calls.map(([object]) => object);
     expect(reads).not.toContain('sys_permission_set');
-    expect(screen.queryByRole('alert')).toBeNull();
-  });
-
-  it("shows the server's refusal of a name its catalog does not hold, in the server's words", async () => {
-    // The error as the adapter throws it: the client's error for a
-    // `400 VALIDATION_FAILED` with one `reference_not_found` entry at
-    // `permission_set`, through the adapter's own `normaliseClientError`.
-    const said = "Permission Set: no permission set is named 'showcase_contributor'.";
-    const clientError = Object.assign(new Error(said), {
-      code: 'VALIDATION_FAILED',
-      httpStatus: 400,
-      details: { fields: [{ field: 'permission_set', code: 'reference_not_found', message: said }] },
-    });
-    mockAdapter.create.mockClear();
-    mockAdapter.create.mockRejectedValueOnce(normaliseClientError(clientError));
-    render(<AssignedUsersSection permissionSetName="showcase_contributor" />);
-    await addThroughPicker();
-
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toBe(said);
   });
 
   it('REMOVE deletes the direct grant by its row id', async () => {
@@ -223,10 +182,12 @@ describe('AssignedUsersSection — reports each holders read to its host (object
     await waitFor(() => expect(onHoldersRead).toHaveBeenCalledWith(0, 'showcase_auditor'));
   });
 
-  it('the read after an Add reports again', async () => {
+  it('the read after a Remove reports again', async () => {
     const onHoldersRead = vi.fn();
     render(<AssignedUsersSection permissionSetName="showcase_contributor" onHoldersRead={onHoldersRead} />);
-    await addThroughPicker();
+    await waitFor(() => expect(screen.getByText('Held Henry')).toBeTruthy());
+    fireEvent.click(screen.getByLabelText('Remove'));
+    fireEvent.click(await screen.findByTestId('assigned-user-remove-confirm'));
 
     await waitFor(() => expect(onHoldersRead).toHaveBeenCalledTimes(2));
   });
@@ -331,53 +292,32 @@ describe('AssignedUsersSection — one holder of a name more than one package ho
     expect(grantQuery?.$filter).toEqual({ permission_set: 'sales_rep' });
   });
 
-  it("ADD names the holder's package in the grant's stored column", async () => {
-    mockAdapter.create.mockClear();
-    render(<AssignedUsersSection permissionSetName="sales_rep" holding={{ packageId: 'com.acme.sales', holders: TWO }} />);
-    await waitFor(() => expect(screen.getByText('Sales Sam')).toBeTruthy());
-    fireEvent.click(screen.getByText('Add user'));
-    fireEvent.click(await screen.findByText('pick'));
-    await waitFor(() => expect(mockAdapter.create).toHaveBeenCalledTimes(1));
-    expect(mockAdapter.create).toHaveBeenCalledWith('sys_user_permission_set', {
-      user_id: 'u_new',
-      permission_set: 'sales_rep',
-      permission_set_package: 'com.acme.sales',
-    });
-  });
-
-  it("the environment's own set is granted by the name alone, and holds the grants that name no package", async () => {
-    mockAdapter.create.mockClear();
+  it("the environment's own set holds the grants that name no package", async () => {
     render(<AssignedUsersSection permissionSetName="sales_rep" holding={{ packageId: null, holders: [null, 'com.acme.crm'] }} />);
     await waitFor(() => expect(screen.getByText('Bare Bo')).toBeTruthy());
     expect(screen.queryByText('Crm Cora')).toBeNull();
-    fireEvent.click(screen.getByText('Add user'));
-    fireEvent.click(await screen.findByText('pick'));
-    await waitFor(() => expect(mockAdapter.create).toHaveBeenCalledTimes(1));
-    expect(mockAdapter.create).toHaveBeenCalledWith('sys_user_permission_set', { user_id: 'u_new', permission_set: 'sales_rep' });
+    expect(screen.queryByTestId('assigned-users-unresolved')).toBeNull();
   });
 
-  it('CONTROL: with no holding every grant of the name is listed and ADD is the name alone', async () => {
-    mockAdapter.create.mockClear();
+  it('CONTROL: with no holding every grant of the name is listed', async () => {
     render(<AssignedUsersSection permissionSetName="sales_rep" />);
     await waitFor(() => expect(screen.getByText('Sales Sam')).toBeTruthy());
     expect(screen.getByText('Crm Cora')).toBeTruthy();
     expect(screen.getByText('Bare Bo')).toBeTruthy();
-    fireEvent.click(screen.getByText('Add user'));
-    fireEvent.click(await screen.findByText('pick'));
-    await waitFor(() => expect(mockAdapter.create).toHaveBeenCalledTimes(1));
-    expect(mockAdapter.create).toHaveBeenCalledWith('sys_user_permission_set', { user_id: 'u_new', permission_set: 'sales_rep' });
+    expect(screen.queryByTestId('assigned-users-unresolved')).toBeNull();
   });
 });
 
 /**
  * objectstack#34741 (ADR-0090 D6/D12) — a set outside a delegated security
- * administrator's scope offers no Add and no Remove: the server's
- * delegated-administration gate refuses both (`DELEGATION_SCOPE_VIOLATION`),
+ * administrator's scope offers no Remove: the server's
+ * delegated-administration gate refuses it (`DELEGATION_SCOPE_VIOLATION`),
  * and the section reads that from the server's own `my-delegable-scope`
  * report — the set is in no held scope's `assignablePermissionSets`. Every
- * other report, and no report, keeps the controls as before.
+ * other report, and no report, keeps Remove as before. (The section has
+ * offered no Add under any report since objectstack#43085.)
  */
-describe('AssignedUsersSection — a set outside a delegated scope offers no Add and no Remove (objectstack#34741)', () => {
+describe('AssignedUsersSection — a set outside a delegated scope offers no Remove (objectstack#34741)', () => {
   const scope = (assignablePermissionSets: string[]) => ({
     setName: 'security_officer',
     businessUnit: 'hq',
@@ -410,7 +350,7 @@ describe('AssignedUsersSection — a set outside a delegated scope offers no Add
     organizationFixture = null;
   });
 
-  it('a delegate whose scopes allowlist the set elsewhere: no Add and no Remove on the direct grant', async () => {
+  it('a delegate whose scopes allowlist the set elsewhere: no Remove on the direct grant', async () => {
     await renderUnder(Promise.resolve(outsideReport));
     // The holders are still listed: the read asks only to read.
     expect(screen.getByText('Direct Dana')).toBeTruthy();
@@ -450,53 +390,47 @@ describe('AssignedUsersSection — a set outside a delegated scope offers no Add
   it('a report read in another organization narrows nothing once the active organization changes', async () => {
     organizationFixture = { id: 'org_a' };
     await renderUnder(Promise.resolve(outsideReport));
-    expect(screen.queryByText('Add user')).toBeNull();
+    expect(screen.queryByLabelText('Remove')).toBeNull();
 
     // Switched to org_b, whose report is still in flight: org_a's is not answered for it.
     let settleB: (report: DelegableScope | null) => void = () => {};
     delegableRead = () => new Promise((resolve) => (settleB = resolve));
     organizationFixture = { id: 'org_b' };
     lastRerender(<AssignedUsersSection permissionSetName="showcase_contributor" />);
-    expect(screen.getByText('Add user')).toBeTruthy();
     expect(screen.getAllByLabelText('Remove')).toHaveLength(1);
 
     await act(async () => settleB(outsideReport));
-    expect(screen.queryByText('Add user')).toBeNull();
+    expect(screen.queryByLabelText('Remove')).toBeNull();
   });
 
-  it('CONTROL: a delegate one of whose scopes allowlists the set keeps Add and Remove', async () => {
+  it('CONTROL: a delegate one of whose scopes allowlists the set keeps Remove', async () => {
     await renderUnder(
       Promise.resolve({ ...outsideReport, scopes: [scope(['showcase_auditor']), scope(['showcase_contributor'])] }),
     );
-    expect(screen.getByText('Add user')).toBeTruthy();
     expect(screen.getAllByLabelText('Remove')).toHaveLength(1);
   });
 
-  it('CONTROL: a tenant-level administrator keeps Add and Remove', async () => {
+  it('CONTROL: a tenant-level administrator keeps Remove', async () => {
     await renderUnder(
       Promise.resolve({ isTenantAdmin: true, scopes: [], placeableBusinessUnitIds: ['bu_hq'], assignablePositions: ['auditor'] }),
     );
-    expect(screen.getByText('Add user')).toBeTruthy();
     expect(screen.getAllByLabelText('Remove')).toHaveLength(1);
   });
 
-  it('CONTROL: an organization administrator (no delegated scope on the report) keeps Add and Remove', async () => {
+  it('CONTROL: an organization administrator (no delegated scope on the report) keeps Remove', async () => {
     await renderUnder(
       Promise.resolve({ isTenantAdmin: false, scopes: [], placeableBusinessUnitIds: ['bu_hq'], assignablePositions: ['auditor'] }),
     );
-    expect(screen.getByText('Add user')).toBeTruthy();
     expect(screen.getAllByLabelText('Remove')).toHaveLength(1);
   });
 
-  it('CONTROL: no report (no runtime serves it) keeps Add and Remove', async () => {
+  it('CONTROL: no report (no runtime serves it) keeps Remove', async () => {
     await renderUnder(Promise.resolve(null));
-    expect(screen.getByText('Add user')).toBeTruthy();
     expect(screen.getAllByLabelText('Remove')).toHaveLength(1);
   });
 
-  it('CONTROL: a failed report read keeps Add and Remove, and the server decides', async () => {
+  it('CONTROL: a failed report read keeps Remove, and the server decides', async () => {
     await renderUnder(Promise.reject(new Error('my-delegable-scope unreachable')));
-    expect(screen.getByText('Add user')).toBeTruthy();
     expect(screen.getAllByLabelText('Remove')).toHaveLength(1);
   });
 });

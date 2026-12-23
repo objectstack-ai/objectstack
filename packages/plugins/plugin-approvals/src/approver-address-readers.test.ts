@@ -145,6 +145,11 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
     role: 'slot-vs-slot',
     why: 'the other half of that partition',
   },
+  "approval-service/rows.ts · reassignRefusedUserIdsOf · pending.filter((entry) => !entry.includes(':') && !entry.includes('@'))": {
+    role: 'slot-vs-slot',
+    why: '[#42083] partitions the slate by shape: the slots written as a user id, the only ones the reassign door\'s '
+      + '`pending.includes(to)` matches a picked person against; no caller identity is compared',
+  },
   'admin-rescue-note.ts · waitsOnAdministratorsOnly · pending.every((slot) => on.has(slot))': {
     role: 'slot-vs-slot',
     why: '[#39801] is every pending slot one the admin_rescue slate opened on: the stored slate against the live '
@@ -154,7 +159,7 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
     role: 'slot-vs-slot',
     why: 'server code names the slot a token is minted for; tokens bind a slot, not a caller',
   },
-  'approval-service.ts · resolveActionToken · (request.pending_approvers ?? []).includes(token.approver_id)': {
+  'approval-service.ts · linkStanding · (request.pending_approvers ?? []).includes(token.approver_id)': {
     role: 'slot-vs-slot',
     why: 'is the token\'s bound slot still on the slate (ADR-0043 invalidation)',
   },

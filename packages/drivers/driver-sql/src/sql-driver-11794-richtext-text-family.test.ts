@@ -289,8 +289,9 @@ for (const liveCell of [PG_CELL, MYSQL_CELL]) {
           .then(() => null)
           .catch((e: unknown) => e);
         expect(refusal).toBeInstanceOf(Error);
-        const said = `${String((refusal as { code?: string })?.code ?? '')} ${String((refusal as Error).message)}`;
-        expect(said).toMatch(/ER_DATA_TOO_LONG|22001|too long/i);
+        // The server's own refusal rides as `cause` of the field-named 400 [#42834].
+        const said = String((refusal as { cause?: { code?: string } }).cause?.code);
+        expect(said).toMatch(/ER_DATA_TOO_LONG|22001/);
       }, 60_000);
 
       it('closes the formerly-open half (#11875): an oversized data-URI signature/qrcode is accepted and round-trips', async () => {
@@ -367,8 +368,9 @@ for (const liveCell of [PG_CELL, MYSQL_CELL]) {
           .then(() => null)
           .catch((e: unknown) => e);
         expect(refusal).toBeInstanceOf(Error);
-        const said = `${String((refusal as { code?: string })?.code ?? '')} ${String((refusal as Error).message)}`;
-        expect(said).toMatch(/ER_DATA_TOO_LONG|22001|too long/i);
+        // The server's own refusal rides as `cause` of the field-named 400 [#42834].
+        const said = String((refusal as { cause?: { code?: string } }).cause?.code);
+        expect(said).toMatch(/ER_DATA_TOO_LONG|22001/);
         await driver.execute(`drop table if exists ${KT}`).catch(() => {});
       }, 60_000);
     });

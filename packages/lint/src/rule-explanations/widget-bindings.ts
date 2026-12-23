@@ -111,6 +111,18 @@ export const DASHBOARD_FILTER_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
       'text, re-type it to `date` (or `datetime`; saving the object answers 409 `destructive_change` until the ' +
       'save is forced, and `os migrate plan` lists no column change for it); or ' +
       'opt the widget out. A field with no declared type is not judged.',
+    'A `number` or `text` filter is judged the same way, on the type it sends. A `number` filter ' +
+      'compares its field for equality with the number typed, so its field must be numeric (`number`, ' +
+      '`currency`, `percent`, `rating`, `slider`, `progress` or `summary`): over a text or option field ' +
+      'the number is compared as text and matches only a value spelled exactly as that number, over a ' +
+      'boolean field the query is refused, and over any other field it compares a value the field never ' +
+      'holds. A `text` filter searches its field for the text typed, which the query refuses with ' +
+      '`INVALID_FILTER` on a field that holds no text (numeric, boolean, date, datetime, time, ' +
+      'structured JSON), so the widget fails to load whenever the filter holds a value; a text, option, ' +
+      'reference, autonumber or file field passes. The fix: point the binding at a field of the right ' +
+      'type, give the filter the type that compares its field, or opt the widget out. A `formula` field, ' +
+      'a field with no declared type, a `select` or `lookup` filter and a filter with no `type` are not ' +
+      'judged.',
   ],
 };
 

@@ -903,6 +903,48 @@ describe('validateObjectFieldRefs — lookupFilters[].value.$record (the RECORD 
     });
   });
 
+  // [#42083] Under `notIn` the whole list is sent, so the rule turns round: the
+  // path ends at a multi-valued field, or it is refused.
+  describe('a `notIn` path ends at a list (#42083)', () => {
+    const lists = {
+      tags: { type: 'tags' },
+      excluded_books: { type: 'lookup', reference: 'price_book', multiple: true },
+      accounts: { type: 'lookup', reference: 'crm_account', multiple: true },
+      partner: { type: 'lookup', reference: 'elsewhere_partner' },
+      profile: { type: 'json' },
+    };
+    const notIn = (path: string) => ({ field: 'cb_market', operator: 'notIn', value: { $record: path } });
+    const refused = (path: string) => {
+      const findings = validateObjectFieldRefs(quote([notIn(path)], lists));
+      expect(findings.map((f) => f.path)).toEqual([at(0)]);
+      expect(findings[0]).toMatchObject({ severity: 'error', rule: OBJECT_FIELD_REF_UNKNOWN });
+      return findings[0]!;
+    };
+
+    it('passes a multi-valued field, one behind a single-valued hop, and a leaf outside the stack', () => {
+      expect(validateObjectFieldRefs(quote(
+        [notIn('tags'), notIn('excluded_books'), notIn('account.markets'), notIn('partner.anything')],
+        lists,
+      ))).toEqual([]);
+    });
+
+    it.each([
+      ['quote_date', 'names "quote_date", a single-valued field on object "sales_quote"'],
+      ['profile', 'names "profile", a structured field on object "sales_quote"'],
+      ['account.cb_market', 'ends at "cb_market", a single-valued field on object "crm_account"'],
+      ['accounts.markets', 'goes through "accounts", a multi-valued field on object "sales_quote"'],
+    ])('REFUSES `%s`, naming where it stops being a list', (path, fault) => {
+      const finding = refused(path);
+      expect(finding.message).toContain(fault);
+      expect(finding.message).toContain('under notIn a $record path ends at a list');
+      expect(finding.hint).toContain('multi-valued field');
+    });
+
+    it('still reports a misspelt path once, as the miss', () => {
+      expect(refused('tagz').message).toContain('is not a field on object "sales_quote"');
+    });
+  });
+
   // [#34562] A STRUCTURED field — a member of `STRUCTURED_JSON_TYPES`, taken
   // from `@objectstack/spec/data`, never re-listed — holds an OBJECT, so a
   // path that names one (the head) or ends at one behind a hop (the leaf) has
@@ -1407,7 +1449,7 @@ describe('validateObjectFieldRefs — an action param\'s own lookupFilters', () 
       assignee: { type: 'user', label: 'Assignee' },
       queue: { type: 'lookup', label: 'Queue', reference: 'help_queue' },
     },
-    attachedOnRead: { viewer: { refused_user_id: 'text' } },
+    attachedOnRead: { viewer: { refused_user_id: 'text', refused_user_ids: 'tags' } },
     actions: [{ name: 'reassign', label: 'Reassign', type: 'api', target: '/api/v1/x', locations: [], params }],
     ...over,
   });
@@ -1476,6 +1518,28 @@ describe('validateObjectFieldRefs — an action param\'s own lookupFilters', () 
     ]);
     expect(findings[0]!.message).toContain('"help_queue"');
     expect(findings[1]!.message).toContain('Did you mean "region"?');
+  });
+
+  // [#42083] A leaf's declared type says whether it is a list.
+  it('a `notIn` path names a leaf declared `tags`, and only `notIn` takes one', () => {
+    const judged = (operator: string, path: string) => validateObjectFieldRefs(stackWith([
+      { field: 'assignee', lookupFilters: [{ field: 'id', operator, value: { $record: path } }] },
+    ]));
+    expect(judged('notIn', 'viewer.refused_user_ids')).toEqual([]);
+    expect(judged('ne', 'viewer.refused_user_id')).toEqual([]);
+    const listUnderNe = judged('ne', 'viewer.refused_user_ids');
+    expect(listUnderNe.map((f) => [f.rule, f.path])).toEqual([
+      [OBJECT_FIELD_REF_UNKNOWN, 'objects[0].actions[0].params[0].lookupFilters[0].value.$record'],
+    ]);
+    expect(listUnderNe[0]!.message).toContain('is a list (`tags`)');
+    expect(listUnderNe[0]!.hint).toContain('Write `notIn`');
+    const oneUnderNotIn = judged('notIn', 'viewer.refused_user_id');
+    expect(oneUnderNotIn).toHaveLength(1);
+    expect(oneUnderNotIn[0]!.message).toContain('is one value (`text`)');
+    // ...and a plain field of the action's object is judged as on a field's own entry.
+    expect(judged('notIn', 'assignee').map((f) => f.message)).toEqual([
+      expect.stringContaining('names "assignee", a single-valued field on object "help_ticket"'),
+    ]);
   });
 
   it('REFUSES lookupFilters on a field-backed param whose field is not a reference', () => {

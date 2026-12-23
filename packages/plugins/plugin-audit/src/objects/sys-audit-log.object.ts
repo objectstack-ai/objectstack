@@ -555,8 +555,9 @@ export const SysAuditLog = ObjectSchema.create({
           { label: 'Identity Linked', value: 'identity_linked' },
           { label: 'Identity Unlinked', value: 'identity_unlinked' },
           // Writer-first (`recycle-bin-removal-audit.ts`), appended: a recycle-bin
-          // entry purged, or an object's bin emptied, by a person.
-          { label: 'Permanent Delete', value: 'purge' },
+          // entry purged, or an object's bin emptied, by a person. The label names
+          // the bin: a permanent delete that skips the bin is a `delete` row.
+          { label: 'Delete from Recycle Bin', value: 'purge' },
         ],
         label: 'Action',
         required: true,

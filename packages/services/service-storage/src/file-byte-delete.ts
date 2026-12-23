@@ -54,12 +54,25 @@ export async function deleteFileBytes(
   logger: FileByteDeleteLogger,
 ): Promise<void> {
   await storage.delete(file.key);
-  const derived = previewDerivedKey(String(file.id));
+  await deletePreviewCopy(storage, file.id, logger);
+}
+
+/**
+ * Delete the preview PDF copy of a file whose bytes are gone: after the source
+ * above, and by a conversion that stored its copy once the source had been
+ * deleted (objectstack#42570). Never throws: a failure is logged.
+ */
+export async function deletePreviewCopy(
+  storage: Pick<IStorageService, 'delete'>,
+  fileId: string | number,
+  logger: FileByteDeleteLogger,
+): Promise<void> {
+  const derived = previewDerivedKey(String(fileId));
   try {
     await storage.delete(derived);
   } catch (err) {
     logger.warn(
-      `[storage] the bytes of sys_file ${file.id} were deleted, but its preview PDF copy ${derived} could not be ` +
+      `[storage] the bytes of sys_file ${fileId} were deleted, but its preview PDF copy ${derived} could not be ` +
         `(${(err as Error)?.message ?? err}). The copy has no row of its own and nothing retries it; ` +
         'reconcilePreviewCopies lists it, and it is deleted by hand.',
     );

@@ -2031,7 +2031,7 @@
       "title": "One agent’s write may start another agent, inside three bounds: an agent never starts itself again, a chain of agent runs stops at a cap, and runs of one agent on one record are rate-limited. Each refusal is recorded with its reason, and a signed-in person’s own decision in a paused flow ends the chain",
       "since": "v19.1",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -2052,7 +2052,6 @@
           "a record-change flow on the object that A’s write starts and that updates a field A’s trigger reads, and a flow with an approval step a signed-in member decides"
         ],
         "knownGaps": [
-          "bound 3’s window is the host’s (ADR-0165 point 21: the host judges bound 3). ADR-0165 point 18 proposes 5 runs of one agent on one record in 15 minutes; the cloud host ships 5 started runs in any 60 minutes, by the maintainer’s ruling on cloud#5696. The clause names the host’s value; the dated ADR note is #41827",
           "the window moving on is shown by ageing the earlier run rows’ started_at in the tenant store (a fixture time-travel), not by waiting 60 minutes",
           "the automatic, timed-out, SLA, OAuth-client and AI-service-account decision legs of the decision clause are not driven live: there is no live door for them on a local stack, so that clause reads the pinned resume test (oracle test)",
           "the negative on a cause that leaves the envelope (a queued job, a scheduled flow) was not driven in the first run (#41823): no such path was in the fixture"
@@ -2133,7 +2132,7 @@
         "packages/services/service-automation/src/run-resume.ts#resolveDecisionSegmentContext (a decision that names a decider, against a continuation that names none)",
         "card #40919 scope item 1 (循环)",
         "prior art, ideas only: Twenty skips an event whose last writer is the same agent and bounds the rest with a workspace rate, as ADR-0165’s Prior art section records",
-        "the cloud host’s limits, by the maintainer’s ruling on cloud#5696 (comment 7771636975): 5 started runs per agent per record and 100 record-triggered runs per agent, each in any 60 minutes; the ADR note is #41827"
+        "the cloud host’s limits, by the maintainer’s ruling on cloud#5696 (comment 7771636975): 5 started runs per agent per record and 100 record-triggered runs per agent, each in any 60 minutes; ADR-0165’s Notes of 2026-12-21 (card #41827) record both, under D6’s bound 3 and under Not decided here"
       ],
       "history": [
         {
@@ -2147,6 +2146,12 @@
           "date": "2026-12-17",
           "change": "revision 2 — promoted planned → active after a checklist-test run in which it passed, framework 6231c902 under objectstack-ai/cloud 2a949fa, on the cloud host’s local stack (pnpm dev:stack --prod-like --seed, hosted posture, the environment on the Team plan), 2026-12-17. Steps and the run recipe added; clauses read against ADR-0165 as merged: the cap is 5; the rate clause names the host’s window (cloud ships 60 minutes where ADR-0165 point 18 proposes 15, see knownGaps); the decision clause is split into the API-key leg, driven live as ruling 7640870663 reads it, and the automatic, SLA, OAuth and AI-account legs, which have no live door on a local stack and read the pinned resume test. Run: one save relayed A then B on one root; the self path left one run and one same_agent refusal with no second model call; A,B,A,B,A then B skipped chain_cap naming the root; five starts on one record then a sixth skipped rate, a second record ran, and after the first record’s rows were aged 61 minutes a new save ran; a session approval started qa_draft as its own new root; an API-key approval left qa_draft skipped same_agent on the earlier root; resume-decider-identity.integration.test.ts 51/51; saves answered 2xx and the status showed the latest chain_cap and rate refusals. Negatives: an edit of only the write-back field started nothing; skipTriggers read from agent-record-trigger.test.ts 37/37; the cause-leaving-the-envelope negative was not driven. Item verdict pass. QA run #41823",
           "ref": "#41822"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-21",
+          "change": "fixtures.knownGaps[0] removed and source[9] re-pointed: ADR-0165 now carries dated Notes (2026-12-21, card #41827) that name the cloud host’s rate window, 5 started runs per agent per record in any 60 minutes, and its total per agent, 100 record-triggered runs in any 60 minutes, with the ruling card #41827 cites for both. The record now names the window the rate clause reads, so the line that pointed at the card for the pending note is gone. A text edit at base d6f762b1, no run. No clause changed",
+          "ref": "#41827"
         }
       ]
     },
@@ -2155,7 +2160,7 @@
       "title": "A relay of agents that fans out across records stays inside what ADR-0165 says bounds it: the chain cap bounds depth and the rate is per agent per record, so when each run creates or touches several records the runs of one chain multiply with depth. Every run of such a chain carries the one chain root, the total a tester counts from one save is bounded where ADR-0165 says it is, by the host’s budget, and a run past that bound is refused with its reason",
       "since": "v19.1",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -2174,7 +2179,7 @@
           "the host’s background budget for the organization readable before and after the save, and a scratch organization whose budget a tester may spend"
         ],
         "knownGaps": [
-          "ADR-0165 (Consequences) states that no bound limits a chain across records and that the host’s budget is the only stop; the bounding clause therefore reads the host’s budget refusal. The cloud host also caps an agent at 100 record-triggered runs in any 60 minutes (agent_hourly_cap, the maintainer’s ruling on cloud#5696; ADR note #41827), a total ADR-0165 does not name; with k = 3 and the cap at 5 the chain stays under it",
+          "ADR-0165 (Consequences) states that no bound limits a chain across records and that the host’s budget is the only stop; the bounding clause therefore reads the host’s budget refusal. The cloud host also caps an agent at 100 record-triggered runs in any 60 minutes (agent_hourly_cap, the maintainer’s ruling on cloud#5696), a total that is not one of ADR-0165’s three bounds and that its Notes of 2026-12-21 record as the host’s (card #41827); with k = 3 and the cap at 5 the chain stays under it",
           "exhausting the team pool mid-chain is a fixture: one ai_messages usage row of a very large token count written after the root run, removed after the reads",
           "neither negative was driven in the first run (#41823): the k = 1 control (the plain relay is ai.agent-chain-bounds clause 0 and 2) and the no-replay-past-the-bound save"
         ]
@@ -2230,6 +2235,12 @@
           "date": "2026-12-17",
           "change": "revision 2 — promoted planned → active after a checklist-test run in which it passed, framework 6231c902 under objectstack-ai/cloud 2a949fa, on the cloud host’s local stack (pnpm dev:stack --prod-like --seed, hosted posture, the environment on the Team plan), 2026-12-17. Steps and the run recipe added; the clauses read ADR-0165 as merged, which settles the review’s S2 by naming the host’s budget as the only stop across records (knownGaps rewritten to say so, and to name the host’s 100-runs-an-hour agent cap that ADR-0165 does not). Run: one save led to 121 runs on one chain root (1 A, 3 B, 9 A, 27 B, 81 A) and 243 refusals of B by chain_cap at depth 6, with no rate refusal; on a second root, with the pool spent after its first run, the next runs were skipped budget_exhausted naming that root, the save answered 201, and the pool read before and after. Item verdict pass. QA run #41823",
           "ref": "#41822"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-21",
+          "change": "fixtures.knownGaps[0] re-pointed: it said the host’s 100-runs-an-hour agent cap was a total ADR-0165 does not name and gave card #41827 for the pending note. ADR-0165 now carries that note (2026-12-21, card #41827): the total is the cloud host’s and is not one of the record’s three bounds. The rest of the line stands: the bounding clause still reads the host’s budget refusal, and with k = 3 the chain stays under the cap. A text edit at base d6f762b1, no run. No clause changed",
+          "ref": "#41827"
         }
       ]
     },

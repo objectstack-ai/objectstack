@@ -18,6 +18,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { AppMetadataBundleResponseSchema } from '@objectstack/spec/api';
 import { PerfTiming, runWithPerfTiming } from '@objectstack/observability';
 import { representationEtag } from '@objectstack/types';
+// `RestServer` imports the engine inside some handlers: its first load is paid here, not in a case's clock.
+import '@objectstack/objectql';
 // Explicit `.js` extension: NodeNext resolution (see the sibling meta tests).
 import { RestServer } from './rest-server.js';
 import { appNavigationReach, inboundRelationObjects, inObjectListOrder, META_APP_BUNDLE_PARAMS } from './meta-app-bundle-routes.js';
@@ -290,6 +292,101 @@ describe('[#29680] the bundle serves its objects in the object list\'s order, no
         expect(namesOf(res.body.objects)).toEqual(expected);
         const singles = await Promise.all(expected.map(async (name) => (await item('admin', 'object', name)).body));
         expect(JSON.stringify(res.body.objects)).toBe(JSON.stringify(singles));
+    });
+});
+
+// ── [#42219] The bundle's pages and the page list, one admission ──────────────
+
+describe('[#42219] the bundle and `GET /meta/page` admit the same pages for the same caller', () => {
+    // The bundle asks the item gate about each page and the list route asks the
+    // list gate: two functions. The console draws a record page from whichever
+    // answer it holds, so a page rule added to one gate alone would make the
+    // page it draws depend on which read came back.
+    const DEAL_PAGE = { name: 'deal_record', label: 'Deal', type: 'record', object: 'secret_deal' };
+    const PAGE_LIST = [
+        ...PAGES,
+        { name: 'account_print', label: 'Account sheet', type: 'record', object: 'account' },
+        // Bound to the object the member may not read.
+        DEAL_PAGE,
+        // `requiredPermissions` is no key of a page: neither gate reads it. It is
+        // here so that a rule copied from the `form` or `dashboard` arm into one
+        // gate has a page to judge. No case says whether this page is served,
+        // only that both reads agree on it.
+        { name: 'legal_page', label: 'Legal', type: 'app', requiredPermissions: [LEGAL_CAP] },
+    ];
+    // Its navigation names every page, so what the bundle leaves out was refused, never unreached.
+    const EVERY_PAGE_APP = {
+        name: 'every_page',
+        label: 'Every page',
+        navigation: [
+            { id: 'nav_accounts', type: 'object', objectName: 'account' },
+            { id: 'nav_deals', type: 'object', objectName: 'secret_deal' },
+            ...PAGE_LIST.map((page) => ({ id: `nav_${page.name}`, type: 'page', pageName: page.name })),
+        ],
+    };
+    const data = () => ({ ...store(), app: [CRM_APP, EVERY_PAGE_APP], page: PAGE_LIST });
+
+    /** The object-level read admission: the member may read every object but `secret_deal`. */
+    const withObjectReads = (who: CallerName) => (rest: any) => {
+        rest.securityServiceProvider = async () => ({
+            resolvePermissionSetNames: async () => [],
+            canReadObject: async (object: string) => who === 'admin' || object !== 'secret_deal',
+            getReadableFields: async (object: string) => {
+                const fields: any = OBJECTS.find((o) => o.name === object)?.fields ?? {};
+                return Array.isArray(fields) ? fields.map((f) => f.name) : Object.keys(fields);
+            },
+        });
+    };
+    const bundleOf = async (who: CallerName, appId: string) => {
+        const { res } = await bundle(who, appId, { data: data(), patch: withObjectReads(who) });
+        expect(res.statusCode).toBe(200);
+        return res.body;
+    };
+    /** `GET /meta/page`: the documents this caller is listed, in the list's order. */
+    const listedPages = async (who: CallerName): Promise<any[]> => {
+        const { rest, route } = setup(who, data());
+        withObjectReads(who)(rest);
+        const res = makeRes();
+        await route(`${META}/:type`).handler({
+            method: 'GET', path: `${META}/page`, params: { type: 'page' }, query: {}, body: {}, headers: {},
+        }, res);
+        expect(res.statusCode).toBe(200);
+        return res.body.items;
+    };
+    const pagesOf = (body: any): any[] => body.pages.map((m: any) => m.item);
+    const byName = (pages: any[]) => [...pages].sort((a, b) => a.name.localeCompare(b.name));
+
+    for (const who of Object.keys(CALLERS) as CallerName[]) {
+        it(`${who}: an app that reaches every page is served the documents the page list serves`, async () => {
+            const body = await bundleOf(who, 'every_page');
+            const listed = await listedPages(who);
+            expect(byName(pagesOf(body))).toEqual(byName(listed));
+            // CONTROL: neither read is empty, so the two did not agree on nothing.
+            expect(namesOf(listed)).toContain('home_page');
+        });
+    }
+
+    it('member: a page bound to an object the caller may not read is judged alike, while the object itself is withheld', async () => {
+        const body = await bundleOf('member', 'every_page');
+        // CONTROL: the admission is real; the admin is served the object, the member is not.
+        expect(namesOf((await bundleOf('admin', 'every_page')).objects)).toContain('secret_deal');
+        expect(namesOf(body.objects)).not.toContain('secret_deal');
+        expect(namesOf(pagesOf(body)).includes(DEAL_PAGE.name)).toBe(namesOf(await listedPages('member')).includes(DEAL_PAGE.name));
+    });
+
+    it('for each object the bundle serves, its bound pages are the list\'s; an object it does not serve is the list\'s to answer', async () => {
+        for (const who of Object.keys(CALLERS) as CallerName[]) {
+            const body = await bundleOf(who, 'crm');
+            const listed = await listedPages(who);
+            const boundTo = (pages: any[], object: string) => byName(pages.filter((page) => page.object === object));
+            for (const object of namesOf(body.objects)) {
+                expect(boundTo(pagesOf(body), object), `${who} ${object}`).toEqual(boundTo(listed, object));
+            }
+            // CONTROL: one served object has two bound pages to compare.
+            expect(namesOf(boundTo(pagesOf(body), 'account')), who).toEqual(['account_print', 'account_record']);
+            // `crm` names no deal page: the bundle holds it exactly where it holds the object.
+            expect(namesOf(pagesOf(body)).includes(DEAL_PAGE.name), who).toBe(namesOf(body.objects).includes('secret_deal'));
+        }
     });
 });
 

@@ -128,5 +128,13 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Letzte Zustellungen"
       }
     }
+  },
+  sys_http_delivery: {
+    fields: {
+      webhook_id: {
+        label: "Webhook",
+        help: "Der Webhook, der diese Zustellung gesendet hat. Leer bei einem Aufruf aus einem Flow und bei einem im Code deklarierten Webhook, der keinen eigenen Datensatz hat."
+      }
+    }
   }
 };

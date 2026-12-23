@@ -379,6 +379,21 @@ setDisplayTimeZone(undefined)                               // back to the viewe
   `LocalizationProvider` from `@object-ui/i18n` sets it from its `timezone`
   value; a renderer never calls the setter.
 
+An editor, a grid or a calendar uses the same clock, so a time typed or dropped
+is the time every face shows:
+
+- `toDateTimeInputValue(stored)` and `fromDateTimeInputValue(typed)` convert
+  between a stored instant and a `datetime-local` control's
+  `YYYY-MM-DDTHH:mm`, read in the display zone.
+- `toDisplayWallClock(date)` is what the page's clock reads for a `Date`, as a
+  number counted as if it were UTC, and `fromDisplayWallClock(reading)` is its
+  inverse. On a daylight-saving change, a time the clocks skip or repeat
+  resolves by the platform's one rule (`zonedWallClockToUtcMs` in
+  `@objectstack/spec`).
+- `toDisplayDay(date?)` is the calendar day an instant falls on, or today, as a
+  `Date` at local midnight. `isCalendarDay(date)` tells a `Date` that
+  `toDisplayDate` built for a date-only value from an instant.
+
 ## Philosophy
 
 This package is designed to be **framework-agnostic**. It contains:

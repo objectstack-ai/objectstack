@@ -203,6 +203,17 @@ export function extractLookupId(value: unknown): unknown {
   return value;
 }
 
+/**
+ * The line a short control is drawn in, so it shares the middle line of the
+ * 40 px (`h-10`) inputs of its row (objectstack#43162). A switch, a checkbox
+ * and the compact upload button are all shorter than that input; at the top of
+ * a field-grid row they sat higher than the inputs beside them. `min-h-10`
+ * matches the input's height and `items-center` centres the control in it; a
+ * control taller than the line (an upload list) grows the box as before, and
+ * the child keeps the full width of the cell (`flex-1`), as outside the line.
+ */
+export const INLINE_ROW_LINE_CLASS = 'flex min-h-10 items-center [&>*]:min-w-0 [&>*]:flex-1';
+
 export interface InlineFieldInputProps {
   /**
    * Enriched field metadata — `type` plus any objectSchema enrichment (options,
@@ -255,6 +266,12 @@ export interface InlineFieldInputProps {
    * watched record.
    */
   dependentValues?: Record<string, unknown>;
+  /**
+   * The input is drawn in one cell of a field grid, so a file field draws its
+   * one-button upload control instead of the full-size dropzone. No other
+   * editor reads it: each already fits a cell.
+   */
+  compact?: boolean;
 }
 
 /**
@@ -312,6 +329,7 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
   autoFocus,
   error,
   dependentValues,
+  compact,
 }) => {
   const editType = field.type;
   // Per-field widget override (ADR-0056 P1) — honor a `widget` hint before the
@@ -380,14 +398,20 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
     );
   }
   // Boolean → Switch widget instead of free-text "true"/"false".
+  //
+  // Drawn in the row line (objectstack#43162): the switch or checkbox is far
+  // shorter than the 40 px inputs beside it, so it is centred on their middle
+  // line rather than left at the top of the row.
   if (editType === 'boolean') {
     return (
-      <BooleanField
-        field={field as any}
-        value={!!value}
-        onChange={(v) => onChange(v)}
-        error={error}
-      />
+      <div className={INLINE_ROW_LINE_CLASS} data-inline-row-line="">
+        <BooleanField
+          field={field as any}
+          value={!!value}
+          onChange={(v) => onChange(v)}
+          error={error}
+        />
+      </div>
     );
   }
   // File-backed fields carry a `sys_file` reference (id / descriptor / URL), not
@@ -405,7 +429,15 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
     return <SignatureField field={field as any} value={value} onChange={(v: any) => onChange(v)} error={error} />;
   }
   if (editType === 'file' || editType === 'video' || editType === 'audio') {
-    return <FileField field={field as any} value={value} onChange={(v: any) => onChange(v)} error={error} />;
+    const fileInput = <FileField field={field as any} value={value} onChange={(v: any) => onChange(v)} error={error} compact={compact} />;
+    // The compact face is one upload button, shorter than the inputs beside
+    // it: drawn in the row line like the boolean above (objectstack#43162).
+    // The full dropzone is taller than the line and keeps its own layout.
+    return compact ? (
+      <div className={INLINE_ROW_LINE_CLASS} data-inline-row-line="">
+        {fileInput}
+      </div>
+    ) : fileInput;
   }
   // Markdown and textarea → `TextAreaField`, the fields package's multi-line
   // widget, the one a `textarea` field edits with in the record form and in a
@@ -581,7 +613,7 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
       // No widget sits behind this branch to honour the #3222 slot, so the
       // refusal marking is applied to the element itself.
       aria-invalid={error ? true : undefined}
-      className="w-full px-2 py-1.5 text-sm border rounded-md bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+      className="w-full min-h-[44px] sm:min-h-10 px-2 py-1.5 text-sm border rounded-md bg-background focus:outline-none focus:ring-2 focus:ring-ring"
       value={inputValue}
       onChange={(e) => onChange(e.target.value)}
     />

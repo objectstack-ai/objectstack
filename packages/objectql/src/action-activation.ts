@@ -207,6 +207,11 @@ export class ActionActivationProjection {
      */
     private readonly disabled = new Map<string, string | undefined>();
     private store: ActionActivationStore | null = null;
+    /**
+     * The last switch under way: settles, and never rejects, once it is done;
+     * absent while none is. {@link setActive} takes its turn behind it.
+     */
+    private lastSwitch: Promise<void> | undefined;
 
     /** Attach the durable ledger. Hosts call this at start(), after ObjectQL is up. */
     attach(store: ActionActivationStore): void {
@@ -278,6 +283,15 @@ export class ActionActivationProjection {
      *
      * `options` reaches the store unchanged: the door that asked names its
      * caller there, and the store writes on that caller's behalf.
+     *
+     * Switches of one engine take turns, in call order: the row and the
+     * projection of one are both written before the next starts. A database may
+     * commit two writes in flight in one order and answer them in the other, so
+     * two opposite switches sent together would otherwise leave the row and the
+     * projection on different ones. A failed switch releases the next and
+     * rejects its own caller only. Within one process; the flow twin is
+     * `FlowSwitchOrder` in `@objectstack/service-automation`, kept as two small
+     * copies because neither package can import the other.
      */
     async setActive(row: ActionActivationRow, options?: ActionActivationWriteOptions): Promise<void> {
         if (!this.store) {
@@ -294,9 +308,19 @@ export class ActionActivationProjection {
                 { code: 'SERVICE_UNAVAILABLE', status: 503 },
             );
         }
-        await this.store.setActive(row, options);
-        if (row.active) this.disabled.delete(row.name);
-        else this.disabled.set(row.name, row.packageId);
+        const store = this.store;
+        const write = async (): Promise<void> => {
+            await store.setActive(row, options);
+            if (row.active) this.disabled.delete(row.name);
+            else this.disabled.set(row.name, row.packageId);
+        };
+        const outcome = this.lastSwitch === undefined ? write() : this.lastSwitch.then(write);
+        const done = outcome.then(() => undefined, () => undefined);
+        this.lastSwitch = done;
+        void done.then(() => {
+            if (this.lastSwitch === done) this.lastSwitch = undefined;
+        });
+        await outcome;
     }
 
     /**

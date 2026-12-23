@@ -112,6 +112,9 @@ export { SERVED_VALIDATION_RULE_PROVENANCE, servedValidationRuleProvenanceOf, ty
 // owner's field beyond the display-property whitelist: one judge, asked by the
 // save doors here and by `os validate` and the marketplace install outside.
 export { judgeRedeclaredOwnerFields, redeclaredFieldChanges, redeclaredOwnerFieldRefusalError, redeclaredOwnerFieldInstallMessage, type RedeclaredOwnerFieldRefusal, type RedeclaredOwnerFieldSubject, type ObjectOwnerDeclaration } from './protocol-extension-redeclared-owner-field.js';
+// [#42788] An object extension that would stop people from signing up: one
+// judge, asked by `os validate`, `os build` and the marketplace install.
+export { extensionSignUpInstallMessage, judgeExtensionSignUp, SIGN_UP_ROWS, type ExtensionSignUpFinding, type ExtensionSignUpRule, type ExtensionSignUpVerdict, type SignUpRefusalSubject } from './protocol-extension-sign-up-refusal.js';
 
 // The probe-first replacement's shared vocabulary: the raw-SQL seam type the
 // exported migrations below take, and the dialect classifier their reports
@@ -120,6 +123,14 @@ export { judgeRedeclaredOwnerFields, redeclaredFieldChanges, redeclaredOwnerFiel
 // these two are not specific to it, so they are exported from their own module.
 export { classifyIndexFailure } from './migrations/partial-index-probe.js';
 export type { IndexExec } from './migrations/partial-index-probe.js';
+
+// [#42938] For `os migrate plan` and `os migrate apply`, which list the three
+// runtime-owned indexes `runtime-indexes-at-schema-sync.ts` builds after a
+// schema-sync pass, and nothing where one already stands: the seam behind an
+// index's table, resolved as the build resolves it, and the build's own read.
+export { resolveIndexSeamForTable } from './migrations/partial-index-probe.js';
+export { readRuntimeIndexForm, readRuntimeIndexObstacle, readRuntimeIndexStanding } from './migrations/runtime-indexes-at-schema-sync.js';
+export type { RuntimeIndexStanding } from './migrations/runtime-indexes-at-schema-sync.js';
 
 // [ADR-0150 D4] `sys_metadata_activation`'s one row per (metadata_type, name)
 // among the rows that name no package — a runtime index ADDED beside the
@@ -373,6 +384,7 @@ export type { MetadataHostEngine } from './host-engine.js';
 // "which packages are read-only" has ONE definition rather than two that drift.
 export { isWritablePackage, READ_ONLY_PACKAGE_SCOPES } from './package-writability.js';
 export { refuseNamespaceObjectNameClashes } from './protocol-save-door-refusals.js';
+export { judgeMetaItemSave, type JudgedMetaItemSave, type MetaItemSaveVerdict } from './protocol-save-judge.js';
 // [ADR-0150 D5, epic #31527 child G1] The qualified by-name path's reading:
 // the sub-resource literals that keep their route (`/meta/:type/:name/history`),
 // and the address shape `resolveMetaItemAddress` answers. Both transports read them.

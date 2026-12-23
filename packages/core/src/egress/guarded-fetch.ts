@@ -3,6 +3,7 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP, type Socket } from 'node:net';
 import { Agent, buildConnector, fetch as undiciFetch } from 'undici';
+import { fetchWithinCredentialOrigin } from '@objectstack/types';
 import { createEnvEgressPolicy, EGRESS_ALLOWED_TARGETS_ENV, type EgressContext, type EgressDecision, type EgressPolicy } from './policy.js';
 
 /**
@@ -116,7 +117,10 @@ export interface EgressFetchInit {
     signal?: AbortSignal;
     /**
      * Fetch's redirect mode. `follow` (the default) judges every hop it
-     * follows; `manual` answers a redirect response as it is, following
+     * follows, and from the first hop to another origin (scheme, host and
+     * port) sends only the headers that describe the request (`accept`,
+     * `accept-language`, `content-language`, `content-type`, `user-agent`);
+     * `manual` answers a redirect response as it is, following
      * nothing, for a caller that refuses redirects itself.
      */
     redirect?: 'follow' | 'manual' | 'error';
@@ -306,6 +310,26 @@ export function createEgressGuard(options: EgressGuardOptions = {}): EgressGuard
         );
     };
 
+    /** One request over one connection the policy judged. */
+    const sendHop = async (url: string, init: EgressFetchInit, ctx: EgressContext): Promise<Response> => {
+        let judged = false;
+        const agent = new Agent({ connect: connectorFor(ctx, () => { judged = true; }) });
+        try {
+            const response = await undiciFetch(url, { ...init, dispatcher: agent });
+            if (!judged) {
+                // Never hand back an answer from a connection the policy did not judge.
+                void agent.destroy().catch(() => undefined);
+                throw refuse(hostnameOf(url), { allow: false, reason: 'the response arrived over a connection the guard never judged' }, ctx);
+            }
+            // Graceful: the pool closes once the body the caller reads has drained.
+            void agent.close().catch(() => undefined);
+            return response as unknown as Response;
+        } catch (err) {
+            void agent.destroy().catch(() => undefined);
+            throw err;
+        }
+    };
+
     return {
         policy,
         ready: () => proof,
@@ -318,22 +342,26 @@ export function createEgressGuard(options: EgressGuardOptions = {}): EgressGuard
             } catch (err) {
                 throw refuse(hostnameOf(url), { allow: false, reason: (err as Error).message }, ctx);
             }
-            let judged = false;
-            const agent = new Agent({ connect: connectorFor(ctx, () => { judged = true; }) });
-            try {
-                const response = await undiciFetch(url, { ...init, dispatcher: agent });
-                if (!judged) {
-                    // Never hand back an answer from a connection the policy did not judge.
-                    void agent.destroy().catch(() => undefined);
-                    throw refuse(hostnameOf(url), { allow: false, reason: 'the response arrived over a connection the guard never judged' }, ctx);
+            if (init.redirect === 'manual' || init.redirect === 'error') return sendHop(url, init, ctx);
+            // Followed here, one hop at a time, so what each hop is sent is
+            // decided by where it goes.
+            const names = Object.keys(init.headers ?? {}).filter((name) => !/^content-/i.test(name));
+            let warned = false;
+            const follow = fetchWithinCredentialOrigin(((hop: string, hopInit: EgressFetchInit) => {
+                const sent = new Headers(hopInit.headers);
+                if (!warned && names.some((name) => !sent.has(name))) {
+                    // Said even when the other origin answers 2xx: nothing else tells
+                    // the operator that it was sent less than was configured.
+                    warned = true;
+                    logger?.warn(
+                        `[egress] a request to ${new URL(url).origin} was redirected to another origin, ${new URL(hop).origin}, ` +
+                            `and was sent on without its own headers or signature: set the url to the final address`,
+                        { source: ctx.source, organizationId: ctx.organizationId },
+                    );
                 }
-                // Graceful: the pool closes once the body the caller reads has drained.
-                void agent.close().catch(() => undefined);
-                return response as unknown as Response;
-            } catch (err) {
-                void agent.destroy().catch(() => undefined);
-                throw err;
-            }
+                return sendHop(hop, hopInit, ctx);
+            }) as unknown as typeof fetch);
+            return follow(url, init);
         },
         async judgeUrl(url, ctx) {
             let hostname: string;

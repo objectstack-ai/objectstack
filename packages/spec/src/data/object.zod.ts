@@ -3447,11 +3447,15 @@ const ATTACHED_ON_READ_NAME = /^[a-z_][a-z0-9_]*$/;
  * ## Shape — a strict record of strict records
  *
  * Block name → (leaf key → value type). Both key levels take the field-name
- * grammar, and a leaf's type is one of the four value types a row value can
- * carry when it is computed rather than stored — the same four
- * `Field.returnType` declares for a formula, taken from {@link FieldType} so
- * the vocabulary cannot drift from the field types the validator already knows.
- * Anything else — a nested block, a field definition, a type outside the four —
+ * grammar, and a leaf's type is one of the value types a row value can carry
+ * when it is computed rather than stored — the four `Field.returnType`
+ * declares for a formula, and `tags` (#42083), a list of text values — taken
+ * from {@link FieldType} so the vocabulary cannot drift from the field types
+ * the validator already knows. A `tags` leaf is always a list, an empty one
+ * when it names nothing: plugin-approvals serves the people a reassign would
+ * refuse as `viewer.reassign_refused_user_ids`, and a picker's `lookupFilters`
+ * reads it under `notIn`.
+ * Anything else — a nested block, a field definition, a type outside the five —
  * is refused at parse, located at the offending key.
  *
  * ## What it is NOT
@@ -3491,8 +3495,10 @@ const ATTACHED_ON_READ_NAME = /^[a-z_][a-z0-9_]*$/;
  * its column-name constants are module-private, so this file cannot reach
  * them without an import cycle or a new export.
  *
- * The validator judges names only. The leaf TYPES are for the declaring
- * package's conformance test to read: it pins that the keys its service emits,
+ * The expression validator judges names only. The leaf TYPES have two readers.
+ * `@objectstack/lint`'s `object-field-ref-unknown` asks whether a leaf is a
+ * list (`isMultiValueField`) where an action param's `lookupFilters` compares
+ * with it. The declaring package's conformance test reads every type: it pins that the keys its service emits,
  * and the runtime type of each emitted value, equal this declaration
  * (plugin-approvals' `viewer`, #22387).
  */
@@ -3504,7 +3510,7 @@ const AttachedOnReadSchema = z.record(
     z.string().regex(ATTACHED_ON_READ_NAME, {
       message: 'Attached leaf keys must be lowercase snake_case (e.g. "can_act"), like field names.',
     }),
-    FieldType.extract(['number', 'text', 'boolean', 'date']),
+    FieldType.extract(['number', 'text', 'boolean', 'date', 'tags']),
   ),
 );
 
@@ -4908,7 +4914,7 @@ const ObjectSchemaBase = strictObject(
    */
   attachedOnRead: AttachedOnReadSchema.optional().describe(
     'Blocks a service attaches to each row it serves, computed per caller on read and never stored: '
-    + 'block name → { leaf key → value type (number | text | boolean | date) }. NOT a field — no column, '
+    + 'block name → { leaf key → value type (number | text | boolean | date, or tags for a list of text values) }. NOT a field — no column, '
     + 'form, list view, export, write path or translation bundle reads it, and a block name may not repeat '
     + 'a declared field name. Its reader is the shared build validator (`@objectstack/lint` over '
     + '`@objectstack/formula`, as `os build` / `os validate` run it), and only where `record` is a row the '

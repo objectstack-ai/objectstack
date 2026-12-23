@@ -22,6 +22,7 @@ import { useAdapter } from '@object-ui/react';
 import { toast } from 'sonner';
 import { usePreviewDrafts } from '../../preview/PreviewModeContext.js';
 import { createConsoleMetadataClient } from './metadataClientFactory.js';
+import { installLiveDeletePulse } from './liveDeletePulse.js';
 import { dropPublishedViewList, installViewListDrop } from './viewListDrop.js';
 import { emitSaveAdvisories, type TranslateFn } from '../../providers/saveAdvisoryToast.js';
 import type { FormViewSpec } from './form-spec.js';
@@ -179,13 +180,17 @@ export function useMetadataClient(environmentId?: string): MetadataClient {
 
   return useMemo(
     () =>
-      installViewListDrop(createConsoleMetadataClient({ previewDrafts, environmentId, onSaveAdvisory }), () => {
-        try {
-          dropPublishedViewList(adapterRef.current);
-        } catch {
-          /* a drop must never turn a settled write into a thrown error */
-        }
-      }),
+      // objectstack#43258 — and a live delete of this client is announced to
+      // the surfaces that show the item (see `liveDeletePulse.ts`).
+      installLiveDeletePulse(
+        installViewListDrop(createConsoleMetadataClient({ previewDrafts, environmentId, onSaveAdvisory }), () => {
+          try {
+            dropPublishedViewList(adapterRef.current);
+          } catch {
+            /* a drop must never turn a settled write into a thrown error */
+          }
+        }),
+      ),
     [environmentId, previewDrafts, onSaveAdvisory],
   );
 }

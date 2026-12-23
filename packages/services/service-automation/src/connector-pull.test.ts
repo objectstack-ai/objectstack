@@ -27,11 +27,13 @@ import {
     type ConnectorPullRefusalReason,
 } from './connector-pull.js';
 import { SYNC_PULL_WRITE } from '@objectstack/objectql';
+import { ledgerCommittedAt } from './committed-position.testkit.js';
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} } as unknown as ConnectorPullDeps['logger'];
 
 const contactObject = {
     name: 'contact',
+    managedBy: 'synced',
     fields: {
         external_id: { name: 'external_id', type: 'text' },
         name: { name: 'name', type: 'text' },
@@ -68,6 +70,8 @@ function harness(opts: {
     provider?: string | undefined;
     result?: unknown;
     stored?: Array<Record<string, unknown>>;
+    /** The read position an earlier pull of the mapping committed; absent ⇒ no run ledger. */
+    committed?: string;
     /** The `inputSchema` the action declares on `GET /connectors`; absent ⇒ none declared. */
     inputSchema?: Record<string, unknown>;
     /** The target `contact` as the protocol serves it; absent ⇒ {@link contactObject}; `null` ⇒ not served. */
@@ -102,6 +106,7 @@ function harness(opts: {
         },
         providerOf: (name) => (name === 'crm_api' ? ('provider' in opts ? opts.provider : 'rest') : undefined),
         logger: silent,
+        ...('committed' in opts ? { runs: ledgerCommittedAt(opts.committed) } : {}),
     };
     return { deps, handler, writes };
 }
@@ -261,8 +266,8 @@ describe('[#20919] connector pull — the binding refusals around them', () => {
     });
 });
 
-describe('[#20919] connector pull — one action call, the watermark read from the target', () => {
-    it('sends the highest stored target value as query[param], merged into the declared input', async () => {
+describe('[#20919] connector pull — the watermark starts from the committed position', () => {
+    it('sends the committed position as query[param], merged into the declared input, and never the target\'s highest value', async () => {
         const h = harness({
             mapping: baseMapping({
                 connectorSource: {
@@ -272,25 +277,21 @@ describe('[#20919] connector pull — one action call, the watermark read from t
                     deletePolicy: 'ignore',
                 },
             }),
-            stored: [{ id: 'r1', synced_at: '2026-01-02T00:00:00.000Z' }],
+            // A row an interrupted pull wrote above the position: it moves nothing.
+            stored: [{ id: 'r1', synced_at: '2026-06-30T00:00:00.000Z' }],
+            committed: '2026-01-02T00:00:00.000Z',
             result: { status: 200, ok: true, body: [] },
         });
-        const findData = vi.spyOn(h.deps.protocol, 'findData');
         const res = await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
         expect(h.handler).toHaveBeenCalledTimes(1);
         expect(h.handler.mock.calls[0][0]).toEqual({
             method: 'GET', path: '/contacts', query: { limit: 50, since: '2026-01-02T00:00:00.000Z' },
         });
-        // The read that produced it: the TARGET field, highest first, one row.
-        expect(findData.mock.calls[0][0]).toMatchObject({
-            object: 'contact',
-            query: { where: { synced_at: { $ne: null } }, orderBy: [{ field: 'synced_at', order: 'desc' }], limit: 1 },
-        });
         expect(res.watermark).toEqual({ field: 'updated_at', target: 'synced_at', param: 'since', from: '2026-01-02T00:00:00.000Z' });
         expect(res.pulled).toBe(0);
     });
 
-    it('a first incremental pull (nothing stored yet) sends no starting point and reads the full set', async () => {
+    it('a first incremental pull (no position committed yet) sends no starting point and reads the full set', async () => {
         const h = harness({
             mapping: baseMapping({
                 connectorSource: {
@@ -299,7 +300,8 @@ describe('[#20919] connector pull — one action call, the watermark read from t
                     deletePolicy: 'ignore',
                 },
             }),
-            stored: [],
+            stored: [{ id: 'r1', synced_at: '2026-06-30T00:00:00.000Z' }],
+            committed: undefined,
         });
         const res = await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
         expect(h.handler.mock.calls[0][0]).toEqual({ path: '/contacts' });
@@ -382,7 +384,7 @@ describe('[#28040] connector pull — the input is checked against the action\'s
                     deletePolicy: 'ignore',
                 },
             }),
-            stored: [{ synced_at: '2026-01-02T00:00:00.000Z' }],
+            committed: '2026-01-02T00:00:00.000Z',
         });
         const res = await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
         expect(h.handler).toHaveBeenCalledTimes(1);
@@ -485,6 +487,7 @@ describe('[#31810] connector pull — a record whose match key is blank is a row
 
     it('CONTROL: a record that still carries its key upserts as before — the stored row is updated, nothing is refused', async () => {
         const h = harness({
+            mapping: baseMapping({ connectorSource: { ...baseMapping().connectorSource, deletePolicy: 'ignore' } }),
             stored: [{ id: 'rec_1', external_id: 'c1', name: 'Ada', synced_at: '2026-01-01' }],
             result: { status: 200, ok: true, body: [{ id: 'c1', name: 'Ada Lovelace', updated_at: '2026-01-02' }] },
         });
@@ -542,7 +545,7 @@ describe('a failed pull logs one warn line naming the mapping and the reason', (
     });
 
     it('CONTROL: a pull that succeeds logs no warn line', async () => {
-        const h = harness({ result: { status: 200, ok: true, body: [{ id: 'c1', name: 'Ada' }] } });
+        const h = harness({ result: { status: 200, ok: true, body: [{ id: 'c1', name: 'Ada', updated_at: '2026-01-02' }] } });
         const { warns } = recording(h);
         const res = await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
         expect(res.pulled).toBe(1);
@@ -944,11 +947,10 @@ describe('[#31699] connector pull — the connector resolves from the mapping\'s
 });
 
 describe('[ADR-0153 D4] a connector pull stamps provenance on a synced target', () => {
-    const syncedContact = { ...contactObject, managedBy: 'synced' };
     const body = [{ id: 'c-1', name: 'Ada', updated_at: '2026-01-02' }, { id: 'c-2', name: 'Lin', updated_at: '2026-01-03' }];
 
     it('every write carries the mapping, the source key and the write time, and no run column without a ledger, under the pull\'s mark', async () => {
-        const h = harness({ object: syncedContact, result: { status: 200, ok: true, body } });
+        const h = harness({ result: { status: 200, ok: true, body } });
         await pullConnectorSource(h.deps, { mapping: 'crm_contacts', context: { isSystem: true } });
         expect(h.writes).toHaveLength(2);
         for (const [i, w] of (h.writes as Array<{ data: Record<string, unknown>; context: Record<PropertyKey, unknown> }>).entries()) {
@@ -962,26 +964,25 @@ describe('[ADR-0153 D4] a connector pull stamps provenance on a synced target', 
     });
 
     it('a pull with no context writes as the system, so the read-only stamps are kept', async () => {
-        const h = harness({ object: syncedContact, result: { status: 200, ok: true, body: body.slice(0, 1) } });
+        const h = harness({ result: { status: 200, ok: true, body: body.slice(0, 1) } });
         await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
         const [w] = h.writes as Array<{ context: Record<PropertyKey, unknown> }>;
         expect(w!.context).toMatchObject({ isSystem: true });
         expect(w!.context[SYNC_PULL_WRITE]).toBe(true);
     });
 
-    it('CONTROL: a target of no synced bucket gets no stamp and no mark', async () => {
-        const h = harness({ result: { status: 200, ok: true, body: body.slice(0, 1) } });
-        const context = { isSystem: true, tenantId: 'org_1' };
-        await pullConnectorSource(h.deps, { mapping: 'crm_contacts', context });
-        const [w] = h.writes as Array<{ data: Record<string, unknown>; context: unknown }>;
-        expect(Object.keys(w!.data).filter((k) => k.startsWith('_sync_'))).toEqual([]);
-        expect(w!.context).toMatchObject(context);
-        expect(SYNC_PULL_WRITE in (w!.context as object)).toBe(false);
-    });
+    it.each<[string, string | undefined]>([['unset', undefined], ["'platform'", 'platform']])(
+        'a target whose managedBy is %s is refused mapping_target_refused (400): the action is not called and nothing is written', async (said, managedBy) => {
+            const h = harness({ object: { ...contactObject, managedBy } });
+            const err = await refusal(h);
+            expectRefused(err, { code: 'VALIDATION_ERROR', status: 400, reason: 'mapping_target_refused' });
+            for (const part of ['"crm_contacts"', "'contact'", `it is ${said}`, "managedBy: 'synced'"]) expect(err.message).toContain(part);
+            expect(h.handler).not.toHaveBeenCalled();
+            expect(h.writes).toEqual([]);
+        });
 
     it('a mapping that writes a _sync_ column itself is refused mapping_target_refused (400) before the action is called', async () => {
         const h = harness({
-            object: syncedContact,
             mapping: baseMapping({ fieldMapping: [...baseMapping().fieldMapping, { source: 'name', target: '_sync_source' }] }),
         });
         expectRefused(await refusal(h), { code: 'VALIDATION_ERROR', status: 400, reason: 'mapping_target_refused' });
@@ -998,7 +999,7 @@ describe('[ADR-0153 D4] a connector pull stamps provenance on a synced target', 
 
     it('[slice-5 review N9] a metadata read that throws is refused the same way, and its sentence is not the not-registered one', async () => {
         const unregistered = await refusal(harness({ object: null }));
-        const h = harness({ object: syncedContact });
+        const h = harness();
         const served = h.deps.protocol.getMetaItem.bind(h.deps.protocol);
         h.deps.protocol.getMetaItem = async (request) => {
             if (request.type === 'object') throw new Error('metadata store unavailable');
@@ -1013,7 +1014,7 @@ describe('[ADR-0153 D4] a connector pull stamps provenance on a synced target', 
 
     it('a synced target that withholds every injected column (systemFields: false) under deletePolicy ignore is written unstamped, unmarked', async () => {
         const ignore = baseMapping({ connectorSource: { ...baseMapping().connectorSource, deletePolicy: 'ignore' } });
-        const h = harness({ object: { ...syncedContact, systemFields: false }, mapping: ignore, result: { status: 200, ok: true, body: body.slice(0, 1) } });
+        const h = harness({ object: { ...contactObject, systemFields: false }, mapping: ignore, result: { status: 200, ok: true, body: body.slice(0, 1) } });
         const result = await pullConnectorSource(h.deps, { mapping: 'crm_contacts', context: { isSystem: true } });
         expect(result.source === 'connector' && result.deletes).toBeUndefined();
         const [w] = h.writes as Array<{ data: Record<string, unknown>; context: object }>;
@@ -1022,7 +1023,7 @@ describe('[ADR-0153 D4] a connector pull stamps provenance on a synced target', 
     });
 
     it('[ADR-0153 D3] the same target under deletePolicy absent (mark) is refused mapping_target_refused (400) before the action: no row could carry the mark', async () => {
-        const h = harness({ object: { ...syncedContact, systemFields: false }, result: { status: 200, ok: true, body: body.slice(0, 1) } });
+        const h = harness({ object: { ...contactObject, systemFields: false }, result: { status: 200, ok: true, body: body.slice(0, 1) } });
         const err = await refusal(h);
         expectRefused(err, { code: 'VALIDATION_ERROR', status: 400, reason: 'mapping_target_refused' });
         expect(err.message).toContain('systemFields: false');
@@ -1113,14 +1114,6 @@ describe('[ADR-0153 D3] delete marking on a connector source, on a real engine',
         await e.pull();
         const second = await e.pull();
         expect(second.source === 'connector' && second.deletes).toEqual({ note: 'unjudged, no paging declared', marked: 0, cleared: 0 });
-        expect(await e.marks()).toEqual({ c1: false, c2: false });
-    });
-
-    it('a full pull with a paging style the pull does not follow yet marks nothing by absence', async () => {
-        const e = await onEngine({ paging: { style: 'page', param: 'page' } }, [[rec('c1'), rec('c2')], [rec('c1')]]);
-        await e.pull();
-        const second = await e.pull();
-        expect(second.source === 'connector' && second.deletes).toMatchObject({ note: 'unjudged, pages not followed', marked: 0 });
         expect(await e.marks()).toEqual({ c1: false, c2: false });
     });
 

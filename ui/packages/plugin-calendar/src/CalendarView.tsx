@@ -23,12 +23,29 @@ import {
   PopoverContent,
   PopoverTrigger
 } from "@object-ui/components"
+import {
+  getDisplayTimeZone,
+  isCalendarDay,
+  subscribeDisplayTimeZone,
+  toDisplayDay,
+  toDisplayWallClock,
+} from "@object-ui/core"
 import { createSafeTranslation, firstDayOfWeek, useDisplayLocale, type WeekdayIndex } from "@object-ui/i18n"
-import { getMonthDays, getWeekStart } from "./visibleDays"
+import { DAY_MS, getMonthDays, getWeekStart, gridDayWall, instantOnGrid, moveByCalendarDays, wallDay } from "./visibleDays"
 import { isTailwindColorToken } from "./eventColorToken"
 
 const DEFAULT_EVENT_COLOR = "bg-blue-100 text-blue-900 border border-blue-200"
 const STABLE_DEFAULT_DATE = new Date()
+
+/**
+ * The display zone, drawing again when the host declares another one. Events
+ * are placed, dragged and labelled on its clock, the one the list cell and the
+ * detail page show the same values on (objectstack#42896); `undefined` is the
+ * viewer's own zone.
+ */
+function useDisplayTimeZone(): string | undefined {
+  return React.useSyncExternalStore(subscribeDisplayTimeZone, getDisplayTimeZone, getDisplayTimeZone)
+}
 
 // The tint of each palette family an author can declare on an option
 // (`SelectOption.color`, the families `getBadgeColorClasses` in
@@ -144,6 +161,11 @@ export interface CalendarViewEvent {
 export interface CalendarViewProps {
   events?: CalendarViewEvent[]
   view?: "month" | "week" | "day"
+  /**
+   * The day the calendar shows, read with local getters: a calendar day, not
+   * an instant. Absent, it is today in the display zone. `onDateClick` and
+   * `onNavigate` hand out days in the same form.
+   */
   currentDate?: Date
   locale?: string
   onEventClick?: (event: CalendarViewEvent) => void
@@ -177,7 +199,7 @@ export interface CalendarViewProps {
 function CalendarView({
   events = [],
   view = "month",
-  currentDate = STABLE_DEFAULT_DATE,
+  currentDate: hostDate,
   locale = "default",
   onEventClick,
   onDateClick,
@@ -190,6 +212,10 @@ function CalendarView({
   endEditable = true,
   className,
 }: CalendarViewProps) {
+  const timeZone = useDisplayTimeZone()
+  // Keyed on the day, so one day is one `Date` identity across renders.
+  const defaultDayMs = toDisplayDay(STABLE_DEFAULT_DATE, timeZone).getTime()
+  const currentDate = React.useMemo(() => hostDate ?? new Date(defaultDayMs), [hostDate, defaultDayMs])
   const [selectedView, setSelectedView] = React.useState(view)
   const [selectedDate, setSelectedDate] = React.useState(currentDate)
   const { t } = useCalendarTranslation()
@@ -258,7 +284,7 @@ function CalendarView({
   }
 
   const handleToday = () => {
-    const today = new Date()
+    const today = toDisplayDay(new Date(), timeZone)
     setSelectedDate(today)
     onNavigate?.(today)
   }
@@ -415,6 +441,7 @@ function CalendarView({
                 mode="single"
                 defaultMonth={Number.isNaN(selectedDate.getTime()) ? undefined : selectedDate}
                 selected={selectedDate}
+                today={toDisplayDay(new Date(), timeZone)}
                 onSelect={handleDateSelect}
                 autoFocus
                 startMonth={new Date(2000, 0)}
@@ -500,53 +527,6 @@ function isSameDay(date1: Date, date2: Date): boolean {
   )
 }
 
-function getEventsForDate(date: Date, events: CalendarViewEvent[]): CalendarViewEvent[] {
-  return events.filter((event) => {
-    const eventStart = new Date(event.start)
-    const eventEnd = event.end ? new Date(event.end) : new Date(eventStart)
-
-    // Create new date objects for comparison to avoid mutation
-    const dateStart = new Date(date)
-    dateStart.setHours(0, 0, 0, 0)
-    const dateEnd = new Date(date)
-    dateEnd.setHours(23, 59, 59, 999)
-
-    const eventStartTime = new Date(eventStart)
-    eventStartTime.setHours(0, 0, 0, 0)
-    const eventEndTime = new Date(eventEnd)
-    eventEndTime.setHours(23, 59, 59, 999)
-
-    return dateStart <= eventEndTime && dateEnd >= eventStartTime
-  })
-}
-
-/**
- * The calendar days from `from`'s local day to `to`'s: the difference of their
- * local year / month / day, counted on the UTC calendar, where every day is
- * exactly 24 hours, so the quotient is a whole number. ⛔ Never the
- * milliseconds between two local midnights over a day's length: across a DST
- * change that span is 23 or 25 hours (objectui#11005).
- */
-function calendarDaysBetween(from: Date, to: Date): number {
-  return (
-    (Date.UTC(to.getFullYear(), to.getMonth(), to.getDate()) -
-      Date.UTC(from.getFullYear(), from.getMonth(), from.getDate())) /
-    86_400_000
-  )
-}
-
-/**
- * `value` moved by `days` calendar days on the local calendar: a copy whose
- * date moves with `setDate`, its hours, minutes, seconds and milliseconds
- * untouched, so a 10:00 event stays at 10:00 across a DST change and a value
- * at local midnight stays at midnight of the day it lands on (objectui#11005).
- */
-function moveByCalendarDays(value: Date, days: number): Date {
-  const moved = new Date(value)
-  moved.setDate(moved.getDate() + days)
-  return moved
-}
-
 interface MonthViewProps {
   date: Date
   events: CalendarViewEvent[]
@@ -562,7 +542,8 @@ interface MonthViewProps {
 
 function MonthView({ date, events, locale = "default", weekStart, onEventClick, onDateClick, onEventDrop, endEditable }: MonthViewProps) {
   const days = React.useMemo(() => getMonthDays(date, weekStart), [date.getFullYear(), date.getMonth(), weekStart])
-  const today = React.useMemo(() => new Date(), [])
+  const timeZone = useDisplayTimeZone()
+  const today = React.useMemo(() => toDisplayDay(new Date(), timeZone), [timeZone])
   const { t } = useCalendarTranslation()
   const weekDays = React.useMemo(() => {
     // 7 January 2024 is a Sunday, so `weekStart` days after it is the week's
@@ -584,17 +565,14 @@ function MonthView({ date, events, locale = "default", weekStart, onEventClick, 
   // days — same as Google/Outlook calendars. Without this, a multi-month
   // event would repeat its title in every single day cell.
   const eventsByDate = React.useMemo(() => {
-    const map = new Map<string, Array<{ event: CalendarViewEvent; isTitleDay: boolean; isSpanStart: boolean; isSpanEnd: boolean }>>()
+    // Keyed by the day's wall-clock midnight (`gridDayWall`).
+    const map = new Map<number, Array<{ event: CalendarViewEvent; isTitleDay: boolean; isSpanStart: boolean; isSpanEnd: boolean }>>()
     for (const event of events) {
-      const eventStart = new Date(event.start)
-      const eventEnd = event.end ? new Date(event.end) : new Date(eventStart)
-      eventStart.setHours(0, 0, 0, 0)
-      eventEnd.setHours(0, 0, 0, 0)
-      const cursor = new Date(eventStart)
-      while (cursor <= eventEnd) {
-        const key = `${cursor.getFullYear()}-${cursor.getMonth()}-${cursor.getDate()}`
-        const isSpanStart = cursor.getTime() === eventStart.getTime()
-        const isSpanEnd = cursor.getTime() === eventEnd.getTime()
+      const startDay = wallDay(toDisplayWallClock(event.start, timeZone))
+      const endDay = event.end ? wallDay(toDisplayWallClock(event.end, timeZone)) : startDay
+      for (let day = startDay; day <= endDay; day += DAY_MS) {
+        const isSpanStart = day === startDay
+        const isSpanEnd = day === endDay
         // Show the title on:
         //   - the event's start day
         //   - the first day of each new week the span enters (the
@@ -602,19 +580,18 @@ function MonthView({ date, events, locale = "default", weekStart, onEventClick, 
         //   - the event's end day (so the user sees where it ends, and so
         //     the right-edge resize handle gets full hit area)
         // Single-day events naturally satisfy isSpanStart && isSpanEnd.
-        const isTitleDay = isSpanStart || isSpanEnd || cursor.getDay() === weekStart
-        const arr = map.get(key)
+        const isTitleDay = isSpanStart || isSpanEnd || new Date(day).getUTCDay() === weekStart
+        const arr = map.get(day)
         const entry = { event, isTitleDay, isSpanStart, isSpanEnd }
         if (arr) {
           arr.push(entry)
         } else {
-          map.set(key, [entry])
+          map.set(day, [entry])
         }
-        cursor.setDate(cursor.getDate() + 1)
       }
     }
     return map
-  }, [events, weekStart])
+  }, [events, weekStart, timeZone])
 
   // Drag mode: "move" shifts the entire event so the day cell the user
   // grabbed lands on the drop-target day. "resize-end" only adjusts the
@@ -690,8 +667,7 @@ function MonthView({ date, events, locale = "default", weekStart, onEventClick, 
     const draggedEvent = events.find((ev) => String(ev.id) === String(payload.id))
     if (!draggedEvent) return
 
-    const newTargetDay = new Date(targetDay)
-    newTargetDay.setHours(0, 0, 0, 0)
+    const targetWall = gridDayWall(targetDay)
 
     if (payload.mode === "resize-end") {
       // An end that is not editable has no handle; a payload naming the mode
@@ -701,14 +677,16 @@ function MonthView({ date, events, locale = "default", weekStart, onEventClick, 
       // handle sits on the span's end cell, so the grabbed cell is the end's
       // own day, and the end moves by the calendar days from it to the drop
       // cell with its time of day untouched (objectui#11005).
-      const oldEnd = draggedEvent.end ? new Date(draggedEvent.end) : new Date(draggedEvent.start)
-      const days = calendarDaysBetween(oldEnd, newTargetDay)
+      const oldEnd = draggedEvent.end ?? draggedEvent.start
+      const days = (targetWall - wallDay(toDisplayWallClock(oldEnd, timeZone))) / DAY_MS
       if (days === 0) return
       // Guard: new end can't precede start day.
-      const startDay = new Date(draggedEvent.start)
-      startDay.setHours(0, 0, 0, 0)
-      if (newTargetDay.getTime() < startDay.getTime()) return
-      onEventDrop(draggedEvent, new Date(draggedEvent.start), moveByCalendarDays(oldEnd, days))
+      if (targetWall < wallDay(toDisplayWallClock(draggedEvent.start, timeZone))) return
+      onEventDrop(
+        draggedEvent,
+        moveByCalendarDays(draggedEvent.start, 0, timeZone),
+        moveByCalendarDays(oldEnd, days, timeZone),
+      )
       return
     }
 
@@ -724,21 +702,17 @@ function MonthView({ date, events, locale = "default", weekStart, onEventClick, 
     // 10:00 event landed at 09:00 or 11:00, and a span starting at local
     // midnight, grabbed on a later cell, started at 23:00 of the day before
     // the one it was dropped on.
-    const oldStart = new Date(draggedEvent.start)
-    let anchorDay: Date
+    let anchorWall: number
     if (payload.sourceDay) {
       const [y, m, d] = payload.sourceDay.split("-").map((v) => parseInt(v, 10))
-      anchorDay = new Date(y, m, d)
+      anchorWall = gridDayWall(new Date(y, m, d))
     } else {
-      anchorDay = oldStart
+      anchorWall = wallDay(toDisplayWallClock(draggedEvent.start, timeZone))
     }
-    const days = calendarDaysBetween(anchorDay, newTargetDay)
+    const days = (targetWall - anchorWall) / DAY_MS
     if (days === 0) return
-    const newStart = moveByCalendarDays(oldStart, days)
-    let newEnd: Date | undefined
-    if (draggedEvent.end) {
-      newEnd = moveByCalendarDays(new Date(draggedEvent.end), days)
-    }
+    const newStart = moveByCalendarDays(draggedEvent.start, days, timeZone)
+    const newEnd = draggedEvent.end ? moveByCalendarDays(draggedEvent.end, days, timeZone) : undefined
     onEventDrop(draggedEvent, newStart, newEnd)
   }
 
@@ -760,8 +734,7 @@ function MonthView({ date, events, locale = "default", weekStart, onEventClick, 
       {/* Calendar days */}
       <div role="grid" aria-label={t('calendar.a11y.grid')} className="grid grid-cols-7 flex-1 auto-rows-fr">
         {days.map((day, index) => {
-          const key = `${day.getFullYear()}-${day.getMonth()}-${day.getDate()}`
-          const dayEvents = eventsByDate.get(key) || []
+          const dayEvents = eventsByDate.get(gridDayWall(day)) || []
           const isCurrentMonth = day.getMonth() === date.getMonth()
           const isToday = isSameDay(day, today)
           // The gridcell's accessible name is the ONLY name a screen reader has
@@ -951,25 +924,34 @@ function startOfDay(d: Date): Date {
   return x
 }
 
-function minutesIntoDay(d: Date): number {
-  return d.getHours() * 60 + d.getMinutes()
+/** Whole minutes from midnight of `dayWall`, a day's wall-clock midnight, to `wallClock`. */
+function minutesFrom(dayWall: number, wallClock: number): number {
+  return Math.floor((wallClock - dayWall) / 60_000)
 }
 
-function dayKey(d: Date): string {
-  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+/** Does a wall-clock reading read midnight, to the second? */
+function readsMidnight(wallClock: number): boolean {
+  return wallClock - wallDay(wallClock) < 1000
 }
 
-/** The instant the grid draws `minutes` into `day`'s column, on the grid's own clock. */
-function atGridMinutes(day: Date, minutes: number): Date {
-  const d = new Date(day)
-  d.setHours(0, minutes, 0, 0)
-  return d
+/** The instant the grid draws `minutes` into `day`'s column, on the display zone's clock. */
+function atGridMinutes(day: Date, minutes: number, timeZone: string | undefined): Date {
+  return instantOnGrid(gridDayWall(day) + minutes * 60_000, timeZone)
+}
+
+/**
+ * The instant an event's start or end is on the time grid. A stored calendar
+ * day has none of its own: beside a timed other end it stands at midnight of
+ * its day on the grid's clock, the row it is drawn at.
+ */
+function gridInstant(value: Date, timeZone: string | undefined): Date {
+  return isCalendarDay(value) ? instantOnGrid(toDisplayWallClock(value, timeZone), timeZone) : new Date(value)
 }
 
 /** A timed event's own start and end; one with no end is drawn an hour long. */
-function timedEventInstants(ev: CalendarViewEvent): { start: Date; end: Date } {
-  const start = new Date(ev.start)
-  const end = ev.end ? new Date(ev.end) : new Date(start.getTime() + 60 * 60 * 1000)
+function timedEventInstants(ev: CalendarViewEvent, timeZone: string | undefined): { start: Date; end: Date } {
+  const start = gridInstant(ev.start, timeZone)
+  const end = ev.end ? gridInstant(ev.end, timeZone) : new Date(start.getTime() + 60 * 60 * 1000)
   return { start, end }
 }
 
@@ -991,9 +973,8 @@ function movedStartMinutes(drag: TimeGridMoveDrag, slotMinutes: number): number 
  * `instant`'s row on `day`'s column, in minutes from that day's midnight on
  * the grid's clock: below 0 on the day before, past 1440 on the day after.
  */
-function gridMinutesOn(day: Date, instant: Date): number {
-  const dayOffset = Math.round((startOfDay(instant).getTime() - day.getTime()) / 86_400_000)
-  return dayOffset * 1440 + minutesIntoDay(instant)
+function gridMinutesOn(day: Date, instant: Date, timeZone: string | undefined): number {
+  return minutesFrom(gridDayWall(day), toDisplayWallClock(instant, timeZone))
 }
 
 /**
@@ -1006,16 +987,17 @@ function gridMinutesOn(day: Date, instant: Date): number {
 function resizedEvent(
   drag: TimeGridResizeDrag,
   day: Date,
-  slotMinutes: number
+  slotMinutes: number,
+  timeZone: string | undefined
 ): { start: Date; end: Date; startMin: number; endMin: number } {
   const kept = new Date(drag.keptMs)
-  const keptMin = gridMinutesOn(day, kept)
+  const keptMin = gridMinutesOn(day, kept, timeZone)
   if (drag.kind === "resize-top") {
     const startMin = Math.min(keptMin - slotMinutes, Math.max(0, drag.minutes))
-    return { start: atGridMinutes(day, startMin), end: kept, startMin, endMin: keptMin }
+    return { start: atGridMinutes(day, startMin, timeZone), end: kept, startMin, endMin: keptMin }
   }
   const endMin = Math.max(keptMin + slotMinutes, Math.min(1440, drag.minutes))
-  return { start: kept, end: atGridMinutes(day, endMin), startMin: keptMin, endMin }
+  return { start: kept, end: atGridMinutes(day, endMin, timeZone), startMin: keptMin, endMin }
 }
 
 function TimeGridView({
@@ -1045,7 +1027,8 @@ function TimeGridView({
     })
   }, [mode, date.getFullYear(), date.getMonth(), date.getDate(), weekStart])
 
-  const today = React.useMemo(() => new Date(), [])
+  const timeZone = useDisplayTimeZone()
+  const today = React.useMemo(() => toDisplayDay(new Date(), timeZone), [timeZone])
 
   // Per-day event entries with absolute positioning info. Multi-day events
   // are clipped into each day they touch so they show as a bar from their
@@ -1065,15 +1048,13 @@ function TimeGridView({
   // instead of filling the whole vertical column.
   const isAllDayEvent = React.useCallback((ev: CalendarViewEvent): boolean => {
     if (ev.allDay) return true
-    const s = new Date(ev.start)
-    const e = ev.end ? new Date(ev.end) : new Date(s)
-    const startsAtMidnight = s.getHours() === 0 && s.getMinutes() === 0 && s.getSeconds() === 0
-    const endsAtMidnight = e.getHours() === 0 && e.getMinutes() === 0 && e.getSeconds() === 0
+    const s = gridInstant(ev.start, timeZone)
+    const e = ev.end ? gridInstant(ev.end, timeZone) : s
     const durationMs = e.getTime() - s.getTime()
-    if (startsAtMidnight && endsAtMidnight) return true
+    if (readsMidnight(toDisplayWallClock(s, timeZone)) && readsMidnight(toDisplayWallClock(e, timeZone))) return true
     if (durationMs >= 24 * 60 * 60 * 1000) return true
     return false
-  }, [])
+  }, [timeZone])
 
   const { allDayEvents, timedEvents } = React.useMemo(() => {
     const allDay: CalendarViewEvent[] = []
@@ -1087,65 +1068,60 @@ function TimeGridView({
 
   // All-day events grouped per visible day (for the all-day row).
   const allDayByDay = React.useMemo(() => {
-    const map = new Map<string, Array<{ event: CalendarViewEvent; isStart: boolean; isEnd: boolean }>>()
-    for (const d of days) map.set(dayKey(d), [])
+    const map = new Map<number, Array<{ event: CalendarViewEvent; isStart: boolean; isEnd: boolean }>>()
+    for (const d of days) map.set(gridDayWall(d), [])
     for (const ev of allDayEvents) {
-      const s = startOfDay(new Date(ev.start))
-      const eRaw = ev.end ? new Date(ev.end) : new Date(ev.start)
+      const startWall = wallDay(toDisplayWallClock(ev.start, timeZone))
+      const eRaw = toDisplayWallClock(ev.end ?? ev.start, timeZone)
       // For all-day, end is inclusive of the last day; if end is exactly
       // midnight of next day (typical date-range storage), step back one day.
-      let eDay = startOfDay(eRaw)
-      if (eRaw.getHours() === 0 && eRaw.getMinutes() === 0 && eRaw.getSeconds() === 0 && eRaw.getTime() > s.getTime()) {
-        eDay = new Date(eDay)
-        eDay.setDate(eDay.getDate() - 1)
-      }
+      const endWall = readsMidnight(eRaw) && eRaw > startWall ? wallDay(eRaw) - DAY_MS : wallDay(eRaw)
       for (const d of days) {
-        const dayStart = startOfDay(d)
-        if (dayStart < s || dayStart > eDay) continue
-        map.get(dayKey(d))!.push({
+        const dayWall = gridDayWall(d)
+        if (dayWall < startWall || dayWall > endWall) continue
+        map.get(dayWall)!.push({
           event: ev,
-          isStart: dayStart.getTime() === s.getTime(),
-          isEnd: dayStart.getTime() === eDay.getTime(),
+          isStart: dayWall === startWall,
+          isEnd: dayWall === endWall,
         })
       }
     }
     return map
-  }, [days, allDayEvents])
+  }, [days, allDayEvents, timeZone])
 
   const entriesByDay = React.useMemo(() => {
-    const map = new Map<string, Entry[]>()
-    for (const d of days) map.set(dayKey(d), [])
+    const map = new Map<number, Entry[]>()
+    for (const d of days) map.set(gridDayWall(d), [])
     for (const ev of timedEvents) {
-      const { start: s, end: e } = timedEventInstants(ev)
+      const { start, end } = timedEventInstants(ev, timeZone)
+      const s = toDisplayWallClock(start, timeZone)
+      const e = toDisplayWallClock(end, timeZone)
       // Iterate per-day in this view's range
       for (const d of days) {
-        const dayStart = startOfDay(d)
-        const dayEnd = new Date(dayStart)
-        dayEnd.setDate(dayEnd.getDate() + 1)
+        const dayStart = gridDayWall(d)
+        const dayEnd = dayStart + DAY_MS
         if (e <= dayStart || s >= dayEnd) continue
-        const clippedStart = s < dayStart ? dayStart : s
-        const clippedEnd = e > dayEnd ? dayEnd : e
-        const startMin = minutesIntoDay(clippedStart)
-        // For end exactly at next-day-midnight, treat as 1440.
-        const endMin =
-          clippedEnd.getTime() === dayEnd.getTime() ? 1440 : minutesIntoDay(clippedEnd)
-        map.get(dayKey(d))!.push({
+        const clippedStart = Math.max(s, dayStart)
+        const clippedEnd = Math.min(e, dayEnd)
+        const startMin = minutesFrom(dayStart, clippedStart)
+        const endMin = minutesFrom(dayStart, clippedEnd)
+        map.get(dayStart)!.push({
           event: ev,
           startMin,
           endMin: Math.max(endMin, startMin + 15),
-          isStart: clippedStart.getTime() === s.getTime(),
-          isEnd: clippedEnd.getTime() === e.getTime(),
+          isStart: clippedStart === s,
+          isEnd: clippedEnd === e,
         })
       }
     }
     return map
-  }, [days, timedEvents])
+  }, [days, timedEvents, timeZone])
 
   // Overlap layout: for each day, sort by startMin and assign column / cols
   // so concurrent events tile side-by-side.
   type Laid = Entry & { col: number; cols: number }
   const laidByDay = React.useMemo(() => {
-    const out = new Map<string, Laid[]>()
+    const out = new Map<number, Laid[]>()
     for (const [key, list] of entriesByDay) {
       const sorted = [...list].sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin)
       // Greedy column packing
@@ -1258,10 +1234,8 @@ function TimeGridView({
           const startMin = a
           const endMin = b === a ? Math.min(1440, a + slotMinutes) : b
           const d = days[current.dayIndex] ?? days[0]
-          const start = new Date(d)
-          start.setHours(0, Math.round(startMin), 0, 0)
-          const end = new Date(d)
-          end.setHours(0, Math.round(endMin), 0, 0)
+          const start = atGridMinutes(d, Math.round(startMin), timeZone)
+          const end = atGridMinutes(d, Math.round(endMin), timeZone)
           suppressNextClickRef.current = true
           onTimeRangeSelect(start, end)
         } else if (current.kind === "move" && onEventDrop) {
@@ -1269,7 +1243,7 @@ function TimeGridView({
           if (ev) {
             const targetDayIdx = current.dayIndex < 0 ? 0 : current.dayIndex
             const dayDate = days[targetDayIdx] ?? days[0]
-            const newStart = atGridMinutes(dayDate, movedStartMinutes(current, slotMinutes))
+            const newStart = atGridMinutes(dayDate, movedStartMinutes(current, slotMinutes), timeZone)
             const newEnd = new Date(newStart.getTime() + current.durationMs)
             suppressNextClickRef.current = true
             onEventDrop(ev, newStart, newEnd)
@@ -1278,7 +1252,7 @@ function TimeGridView({
           const ev = events.find((x) => String(x.id) === String(current.eventId))
           if (ev) {
             const dayDate = days[current.dayIndex] ?? days[0]
-            const { start: newStart, end: newEnd } = resizedEvent(current, dayDate, slotMinutes)
+            const { start: newStart, end: newEnd } = resizedEvent(current, dayDate, slotMinutes, timeZone)
             suppressNextClickRef.current = true
             onEventDrop(ev, newStart, newEnd)
           }
@@ -1298,7 +1272,7 @@ function TimeGridView({
       window.removeEventListener("pointermove", onMove)
       window.removeEventListener("pointerup", onUp)
     }
-  }, [drag, days, events, slotMinutes, onEventDrop, onTimeRangeSelect, xToDayIndex, yToMinutes])
+  }, [drag, days, events, slotMinutes, onEventDrop, onTimeRangeSelect, xToDayIndex, yToMinutes, timeZone])
 
   const weekdayLabels = React.useMemo(() => {
     return days.map((d) => ({
@@ -1332,9 +1306,9 @@ function TimeGridView({
     const minutes = yToMinutes(e.clientY, dayIndex)
     if (zone === "body") {
       // Measured on the event, never on the grabbed piece (objectui#11037).
-      const { start, end } = timedEventInstants(entry.event)
+      const { start, end } = timedEventInstants(entry.event, timeZone)
       const durationMs = end.getTime() - start.getTime()
-      const grabbedAt = atGridMinutes(days[dayIndex], minutes)
+      const grabbedAt = atGridMinutes(days[dayIndex], minutes, timeZone)
       setDrag({
         kind: "move",
         eventId: entry.event.id,
@@ -1347,7 +1321,7 @@ function TimeGridView({
     } else {
       // The edge this handle does not move is the event's own, never the
       // grabbed piece's clipped bound (objectui#11060).
-      const { start, end } = timedEventInstants(entry.event)
+      const { start, end } = timedEventInstants(entry.event, timeZone)
       setDrag({
         kind: zone === "top" ? "resize-top" : "resize-bottom",
         eventId: entry.event.id,
@@ -1386,7 +1360,7 @@ function TimeGridView({
           aria-hidden
         >
           <div className="px-2 py-0.5 text-xs font-medium text-primary">
-            {formatTimeRange(days[dayIndex], a, b, locale)}
+            {formatTimeRange(days[dayIndex], a, b, locale, timeZone)}
           </div>
         </div>
       )
@@ -1396,7 +1370,7 @@ function TimeGridView({
       // part of it that falls on this day (at least 15 minutes tall, as a
       // piece is), labelled with its own times.
       const startMin = movedStartMinutes(drag, slotMinutes)
-      const newStart = atGridMinutes(days[dayIndex], startMin)
+      const newStart = atGridMinutes(days[dayIndex], startMin, timeZone)
       const newEnd = new Date(newStart.getTime() + drag.durationMs)
       const topMin = Math.max(0, startMin)
       const bottomMin = Math.min(1440, startMin + Math.max(15, drag.durationMs / 60_000))
@@ -1409,7 +1383,7 @@ function TimeGridView({
           aria-hidden
         >
           <div className="px-2 py-0.5 text-xs font-medium text-primary">
-            {formatInstantRange(newStart, newEnd, locale)}
+            {formatInstantRange(newStart, newEnd, locale, timeZone)}
           </div>
         </div>
       )
@@ -1417,7 +1391,7 @@ function TimeGridView({
     if ((drag.kind === "resize-top" || drag.kind === "resize-bottom") && drag.dayIndex === dayIndex) {
       // As the move preview is: what the drop writes, drawn over the part of
       // it on this day and labelled with the whole event's times.
-      const { start, end, startMin, endMin } = resizedEvent(drag, days[dayIndex], slotMinutes)
+      const { start, end, startMin, endMin } = resizedEvent(drag, days[dayIndex], slotMinutes, timeZone)
       const topMin = Math.max(0, startMin)
       const bottomMin = Math.min(1440, endMin)
       const top = (topMin / 60) * PX_PER_HOUR
@@ -1429,7 +1403,7 @@ function TimeGridView({
           aria-hidden
         >
           <div className="px-2 py-0.5 text-xs font-medium text-primary">
-            {formatInstantRange(start, end, locale)}
+            {formatInstantRange(start, end, locale, timeZone)}
           </div>
         </div>
       )
@@ -1474,7 +1448,7 @@ function TimeGridView({
             {t('calendar.allDay')}
           </div>
           {days.map((day) => {
-            const key = dayKey(day)
+            const key = gridDayWall(day)
             const list = allDayByDay.get(key) ?? []
             return (
               <div
@@ -1528,7 +1502,7 @@ function TimeGridView({
 
           {/* Day columns */}
           {days.map((day, dayIndex) => {
-            const key = dayKey(day)
+            const key = gridDayWall(day)
             const laid = laidByDay.get(key) ?? []
             return (
               <div
@@ -1603,7 +1577,7 @@ function TimeGridView({
                     >
                       <div className="font-medium truncate">{entry.event.title}</div>
                       <div className="text-[10px] opacity-80 truncate">
-                        {formatTimeRange(day, entry.startMin, entry.endMin, locale)}
+                        {formatTimeRange(day, entry.startMin, entry.endMin, locale, timeZone)}
                       </div>
                       {/* Resize handles: only on the original days, and only
                           where the events have a stored end. */}
@@ -1636,12 +1610,19 @@ function TimeGridView({
   )
 }
 
-function formatTimeRange(day: Date, startMin: number, endMin: number, locale: string): string {
-  return formatInstantRange(atGridMinutes(day, Math.round(startMin)), atGridMinutes(day, Math.round(endMin)), locale)
+function formatTimeRange(day: Date, startMin: number, endMin: number, locale: string, timeZone: string | undefined): string {
+  return formatInstantRange(
+    atGridMinutes(day, Math.round(startMin), timeZone),
+    atGridMinutes(day, Math.round(endMin), timeZone),
+    locale,
+    timeZone,
+  )
 }
 
-function formatInstantRange(s: Date, e: Date, locale: string): string {
-  const fmt = (d: Date) => d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })
+/** Two instants as the page's clock reads them, the rows the grid draws them at. */
+function formatInstantRange(s: Date, e: Date, locale: string, timeZone: string | undefined): string {
+  const fmt = (d: Date) =>
+    d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit", ...(timeZone ? { timeZone } : {}) })
   return `${fmt(s)} – ${fmt(e)}`
 }
 

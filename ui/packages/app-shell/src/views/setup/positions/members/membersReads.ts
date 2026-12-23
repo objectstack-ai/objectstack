@@ -184,3 +184,38 @@ export async function readAnchorUnits(
     .filter((u) => u.id)
     .sort((a, b) => a.name.localeCompare(b.name));
 }
+
+const INVITATION_OBJECT = 'sys_invitation';
+
+/**
+ * Does a pending, unexpired invitation this caller can read place its invitee
+ * into `position`? Read as the server reads one (`invitation-placement.ts`,
+ * `@objectstack/plugin-security`): a business unit and the position's name.
+ * An answer that cannot be read is `false`: the delete door still judges it.
+ */
+export async function isInvitedInto(
+  source: { find(resource: string, params?: Record<string, unknown>): Promise<unknown> },
+  position: string,
+): Promise<boolean> {
+  try {
+    const res = await source.find(INVITATION_OBJECT, {
+      $filter: { status: 'pending', expires_at: { $gt: new Date().toISOString() } },
+      $top: MEMBER_PAGE_SIZE,
+    });
+    const rows = Array.isArray(res) ? res : (res as { data?: unknown } | null)?.data;
+    return Array.isArray(rows) && rows.some((row) => Boolean(row?.business_unit_id) && positionsOf(row.positions).includes(position));
+  } catch {
+    return false;
+  }
+}
+
+/** An invitation's stored `positions`: a list, its JSON text, or one bare name. */
+function positionsOf(value: unknown): unknown[] {
+  if (typeof value !== 'string') return Array.isArray(value) ? value : [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [value];
+  }
+}

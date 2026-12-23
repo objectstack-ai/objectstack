@@ -147,14 +147,18 @@ import {
     buildMysqlDigestUniqueIndexSql,
     countDuplicateKeys,
     describeDuplicateKeys,
+    ensureMariaDbEmptyKeyGuard,
     logProblem,
+    mariaDbEmptyKeyGuardRowScope,
     probeThenReplaceIndex,
     quoteMysqlIdentifier,
     reportRetiredShadowColumn,
     resolveIndexExecForTable,
     resolveIndexSeamForTable,
+    takesMariaDbEmptyKeyGuard,
     type IndexExec,
     type IndexMigrationLogger,
+    type MariaDbEmptyKeyGuard,
     type PartialIndexStatus,
 } from './partial-index-probe.js';
 import { catalogFamilyOf, readTablePresence } from './read-probe.js';
@@ -222,6 +226,17 @@ export const SYS_SETTING_IDENTITY_INDEX_COLUMNS = [
  */
 export const SYS_SETTING_NULL_SENTINELS: Readonly<Record<string, string>> = {
     user_id: '',
+};
+
+/**
+ * [#43181] MariaDB's form: a second unique key beside the declared one, over the
+ * rows with no user (`MariaDbEmptyKeyGuard` says why beside, and not in place).
+ */
+export const SYS_SETTING_MARIADB_GUARD: MariaDbEmptyKeyGuard = {
+    table: SYS_SETTING_TABLE,
+    indexName: 'uniq_sys_setting_userless',
+    emptyColumn: 'user_id',
+    keyColumns: SYS_SETTING_IDENTITY_INDEX_COLUMNS.filter((column) => column !== 'user_id'),
 };
 
 /**
@@ -300,8 +315,9 @@ export function sysSettingIdentityKeyParts(): string[] {
  * ({@link buildMysqlDigestUniqueIndexSql} carries why a digest: the five
  * columns are too wide for InnoDB to key directly, which is why the driver
  * already keys the declared index on a hash shadow there). MySQL 8.0.13+
- * builds it; MySQL before 8.0.13 and MariaDB have no functional key parts and
- * refuse it, which is the `unsupported` arm's one remaining audience.
+ * builds it; MySQL before 8.0.13 has no functional key parts and refuses it.
+ * MariaDB has none either and is never sent it: it takes
+ * {@link SYS_SETTING_MARIADB_GUARD} instead (#43181).
  */
 export function buildSysSettingIdentityIndexSql(indexName: string, client?: string): string {
     if (catalogFamilyOf(client) === 'mysql') {
@@ -361,7 +377,7 @@ export function buildSysSettingDuplicateProbeSql(): string {
  * `key` is a RESERVED word on MySQL, so the bare statement above is not a
  * degraded-but-usable query there — it is `ERROR 1064`, measured on MySQL
  * 8.0.46. The `unsupported` arm is reached *specifically* on MySQL before
- * 8.0.13 and MariaDB — servers with no functional key parts — so the one
+ * 8.0.13 and MariaDB before 10.3, so the one
  * remedy that arm offered was a statement its only audience could not run: the
  * operator is told to watch for duplicates and handed a parse error to do it
  * with. Since MySQL 8.0.13+ builds the index (#41873), the `conflict` arm has a
@@ -534,6 +550,16 @@ export async function ensureSysSettingIdentityIndex(
         return { status: 'failed', detail: presence.detail };
     }
 
+    if (await takesMariaDbEmptyKeyGuard(exec, opts.client)) {
+        const built = await ensureMariaDbEmptyKeyGuard(exec, SYS_SETTING_MARIADB_GUARD, {
+            client: opts.client,
+            duplicateSql: buildSysSettingDuplicateProbeSqlMysql(),
+        });
+        if (built.status === 'created') return { status: 'created' };
+        reportDegradation(built.status, built.detail ?? '', logger, built.duplicates, true, SYS_SETTING_MARIADB_GUARD);
+        return { status: built.status, detail: built.detail };
+    }
+
     // The probe-first order — prove the NULL-safe form is possible under a
     // throwaway name, and only THEN drop the declared name and rebuild it —
     // lives in `partial-index-probe.ts`. It is what makes "refuse to migrate"
@@ -607,9 +633,14 @@ function reportDegradation(
     logger?: EnsureSysSettingIndexLogger,
     duplicates = '',
     mysql = false,
+    guard?: MariaDbEmptyKeyGuard,
 ): void {
     const columns = SYS_SETTING_IDENTITY_INDEX_COLUMNS.join(', ');
-    const keyParts = sysSettingIdentityKeyParts().join(', ');
+    // [#43181] On MariaDB the index being built is the guard beside the declared one.
+    const index = guard?.indexName ?? SYS_SETTING_IDENTITY_INDEX_NAME;
+    const key = guard
+        ? `(${guard.keyColumns.join(', ')}) WHERE ${mariaDbEmptyKeyGuardRowScope(guard)}`
+        : `(${sysSettingIdentityKeyParts().join(', ')})`;
     // The statement an operator pastes, in the spelling their server parses.
     // [#41873] `conflict` has a MySQL reader since MySQL 8.0.13+ builds the
     // index: real rows block the probe there too, and the bare form is ERROR
@@ -617,10 +648,8 @@ function reportDegradation(
     const duplicateQuery = mysql ? buildSysSettingDuplicateProbeSqlMysql() : buildSysSettingDuplicateProbeSql();
 
     if (status === 'unsupported') {
-        // [#41873] Reached on a MySQL-family server with no functional key
-        // parts: MySQL before 8.0.13, and MariaDB. MySQL 8.0.13+ builds the
-        // index, so this line no longer blames a version on servers that have
-        // the feature. The outcome is exactly ADR-0120 D3's degradation — the
+        // [#41873, #43181] Reached on a MySQL-family server that can build
+        // neither form: MySQL before 8.0.13, and MariaDB before 10.3. The outcome is exactly ADR-0120 D3's degradation — the
         // previous index stays in force — reached by keeping it rather than by
         // rebuilding it, which is also `createNullSafeUniqueIndex`'s handling of
         // the same refusal.
@@ -637,10 +666,10 @@ function reportDegradation(
             `over (${columns}). The system keeps looking healthy while the declared row identity is void on ` +
             `every row that is not scope='user' — user_id is NULL there — so two tenant-scope rows for one ` +
             `(namespace, key, scope) in ONE organization can coexist ` +
-            `and SettingsService has no defined answer for which one wins. The index needs a functional ` +
-            `key part, which this server refused (see the cause below): MySQL before 8.0.13 and MariaDB ` +
-            `have none, while MySQL 8.0.13 and later build it. Upgrade to MySQL 8.0.13+ (or run on ` +
-            `PostgreSQL/SQLite) and restart for the guarantee, and meanwhile watch for duplicates with this ` +
+            `and SettingsService has no defined answer for which one wins. The key needs a functional ` +
+            `key part or, on MariaDB, an INVISIBLE column, which this server does not have (see the cause ` +
+            `below): MySQL has them since 8.0.13, MariaDB since 10.3. Upgrade to MySQL 8.0.13+ or MariaDB ` +
+            `10.3+ (or run on PostgreSQL/SQLite) and run "os migrate apply" or restart for the guarantee, and meanwhile watch for duplicates with this ` +
             `MySQL statement: ${buildSysSettingDuplicateProbeSqlMysql()}`,
             detail,
         );
@@ -655,13 +684,13 @@ function reportDegradation(
         // the call. Never keep-newest.
         logProblem(
             logger,
-            `[metadata-protocol] cannot tighten '${SYS_SETTING_IDENTITY_INDEX_NAME}' on ` +
-            `"${SYS_SETTING_TABLE}" — existing rows violate (${keyParts})${duplicates}. The previous index is left in ` +
+            `[metadata-protocol] cannot ${guard ? 'build' : 'tighten'} '${index}' on ` +
+            `"${SYS_SETTING_TABLE}" — existing rows violate ${key}${duplicates}. The previous index is left in ` +
             `place, so (${columns}) is enforced only as far as it was before, and the NULL-safe key is NOT ` +
             `enforced until the duplicates are resolved: settings rows are admin-authored configuration, so ` +
             `no row is discarded automatically and this migration will keep refusing until an operator ` +
             `decides which row survives. List them with: ${duplicateQuery} — or run "os migrate duplicates" — ` +
-            `then restart (ADR-0120 D4).`,
+            `then run "os migrate apply" or restart (ADR-0120 D4).`,
             detail,
         );
         return;
@@ -674,10 +703,10 @@ function reportDegradation(
     // force, and nothing else looks wrong.
     logProblem(
         logger,
-        `[metadata-protocol] could not rebuild '${SYS_SETTING_IDENTITY_INDEX_NAME}' on ` +
+        `[metadata-protocol] could not ${guard ? 'build' : 'rebuild'} '${index}' on ` +
         `"${SYS_SETTING_TABLE}" as the NULL-safe row-identity index; the existing index is unchanged, so ` +
         `duplicate tenant-scope and global-scope settings rows can still be created while everything else ` +
-        `looks healthy. Fix the cause below and restart.`,
+        `looks healthy. Fix the cause below, then run "os migrate apply" or restart.`,
         detail,
     );
 }

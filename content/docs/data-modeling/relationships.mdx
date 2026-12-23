@@ -62,24 +62,29 @@ price_book: Field.lookup('price_book', {
 ```
 
 - **The reference.** `{ $record }` is the whole `value`, never a member of an `in` / `notIn`
-  list, and pairs only with `eq`, `ne`, `gt`, `lt`, `gte` or `lte`. `os validate` refuses a
+  list. With `eq`, `ne`, `gt`, `lt`, `gte` or `lte` it names one value. `os validate` refuses a
   path that names no field of the object the lookup is on, or of the object its hop points at,
   and a path whose first field, or whose leaf behind the hop, holds a list or an object rather
   than one value: a multi-valued field, or a structured one (`json`, `address`, `location`,
   `repeater` and the like).
+- **A list, with `notIn`.** `{ field: 'id', operator: 'notIn', value: { $record: 'members' } }`
+  leaves out every record that `members`, a multi-valued field, already holds. `notIn` is the
+  only operator that takes a list, and it takes nothing else: `os validate` refuses it on a
+  path that holds one value. `in` takes no reference.
 - **Where it resolves.** In a record form, whatever its layout. Every other picker host leaves
   every `{ $record }` entry out: inline edit on a record page, a record page's header or
   related list, an action's parameter dialog, and a bulk action over selected rows.
-- **An empty value.** While the referenced value is empty (null, unset, an empty string, or a
-  hop whose lookup is unset) or cannot be read, the entry is left out of the candidate query:
-  a quote whose account has no market is offered every book the other entries admit.
+- **An empty value.** While the referenced value is empty (null, unset, an empty string, an
+  empty list under `notIn`, or a hop whose lookup is unset) or cannot be read, the entry is left
+  out of the candidate query: a quote whose account has no market is offered every book the other
+  entries admit.
 - **`orEmpty: true`** makes the entry also match a candidate whose column is null ("valid from
-  the quote date, or with no start date"). Like `{ $record }`, it pairs only with `eq`, `ne`,
-  `gt`, `lt`, `gte` or `lte`.
+  the quote date, or with no start date"). It pairs only with the operators that take one value:
+  `eq`, `ne`, `gt`, `lt`, `gte` and `lte`, not `notIn`.
 - **`dependsOn` or `$record`?** `dependsOn: ['account']` scopes the candidates by equality on
   the parent field and gates the picker until that field is set. A `$record` entry compares
-  any candidate column, with any of the six operators, and is left out while its value is
-  empty. The picker re-queries whenever a referenced field changes, so do not also list that
+  any candidate column, with any of those six operators or `notIn`, and is left out while its
+  value is empty. The picker re-queries whenever a referenced field changes, so do not also list that
   field in `dependsOn`: `dependsOn: ['quote_date']` would add `quote_date = …` to the query
   over the referenced object.
 

@@ -45,6 +45,7 @@ import { UnsupportedDialectEmissionError } from './dialect-emission-refusal.js';
 import type { Knex } from 'knex';
 import { currentPerfTiming, perfNow } from '@objectstack/observability';
 import type { PerfTiming } from '@objectstack/observability';
+import { withExactMysqlIntegers, withExactSqliteIntegers } from './exact-integer-read.js';
 import { resolveSqliteAbsentFileTarget } from './sql-driver-top-level.js';
 import type { SqliteAbsentFileMode } from './sql-driver-top-level.js';
 import { SqlDriverStatics as SqlDriver } from './sql-driver.js';
@@ -171,7 +172,10 @@ export class ClassHeadFacet {
    * rewritten to `:memory:` — against {@link SqlDriverConfig.sqliteAbsentFile}'s
    * "ignored for non-SQLite dialects".
    */
-  static knexConfigFor(this: Pick<ClassHeadHost, 'isSqlite' | 'openedEmptyInMemory'>, knexConfig: Knex.Config, mode: SqliteAbsentFileMode | undefined): Knex.Config {
+  static knexConfigFor(this: Pick<ClassHeadHost, 'isSqlite' | 'openedEmptyInMemory' | 'schemaMode'>, declaredConfig: Knex.Config, mode: SqliteAbsentFileMode | undefined): Knex.Config {
+    // A database this platform did not create may key its rows by a 64-bit
+    // integer; the platform's own tables never do, so they keep the plain read.
+    const knexConfig = this.isSqlite && this.schemaMode !== 'managed' ? withExactSqliteIntegers(declaredConfig) : declaredConfig;
     if (mode !== 'empty-in-memory' || !this.isSqlite) return knexConfig;
     const conn = (knexConfig as { connection?: unknown }).connection;
     const declared = typeof conn === 'string' ? conn : (conn as { filename?: unknown })?.filename;
@@ -253,9 +257,10 @@ export class ClassHeadFacet {
         }
       }
     }
-    return SqlDriver.withPostgresCalendarDayAsText(
+    const pinned = SqlDriver.withPostgresCalendarDayAsText(
       SqlDriver.withMysqlCalendarDayAsText(SqlDriver.withUtcSession(bounded)),
     );
+    return SqlDriver.MYSQL_EMIT_CLIENTS.has(SqlDriver.clientSpelling(knexConfig)) ? withExactMysqlIntegers(pinned) : pinned;
   }
 
   /**

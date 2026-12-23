@@ -12,10 +12,10 @@
  */
 
 import { createHash } from 'node:crypto';
-import { describe, it } from 'vitest';
+import { describe, it, onTestFinished, vi } from 'vitest';
 import pg from 'pg';
 import type { IEmbedder } from '@objectstack/spec/contracts';
-import { PgvectorKnowledgeAdapter, poolFromPg, type PgvectorKnowledgeAdapterOptions } from '../index.js';
+import { PgvectorKnowledgeAdapter, poolFromPg, type PgPoolLike, type PgvectorKnowledgeAdapterOptions } from '../index.js';
 
 export const PG_URL = process.env.OS_TEST_POSTGRES_URL;
 const EXPECT_LIVE = process.env.OS_EXPECT_LIVE_DIALECT_MATRIX === '1';
@@ -68,6 +68,18 @@ export class FakeEmbedder implements IEmbedder {
 }
 
 /**
+ * Hold the clock the adapters' builder locks lapse by, until the running test
+ * ends: a timer set from here on fires only when the test moves the clock, so
+ * a slow machine cannot let a lock lapse between two steps, however short its
+ * idle time. Call it before the `beginBuild` that takes the lock. Only
+ * `setTimeout` is held: the database's connections and `Date` run as always.
+ */
+export function holdIdleClock(): void {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => void vi.useRealTimers());
+}
+
+/**
  * One pool per file, and a fresh schema per adapter it makes; `dropAll` lets
  * go of every builder lock its adapters hold (each on a session of its own),
  * then drops every schema it made.
@@ -99,6 +111,19 @@ export function liveStore(prefix: string) {
       });
       adapters.push(adapter);
       return adapter;
+    },
+    /**
+     * Move the clock of {@link holdIdleClock} by the last `ms` of a builder
+     * lock's idle time. Returns once the database shows the lock gone: the
+     * adapter lets go in a statement nothing awaits.
+     */
+    async lapseBuilderLock(adapter: PgvectorKnowledgeAdapter, sourceId: string, ms: number): Promise<void> {
+      const { builders } = adapter as unknown as { builders: Map<string, { client: { query: PgPoolLike['query'] } }> };
+      const { pid } = (await builders.get(sourceId)!.client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0];
+      vi.advanceTimersByTime(ms);
+      if (builders.has(sourceId)) throw new Error(`the builder lock of '${sourceId}' is still held after its idle time`);
+      const held = `SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND pid = $1`;
+      while ((await this.pool().query(held, [pid])).rows.length > 0);
     },
     async dropAll(): Promise<void> {
       for (const adapter of adapters.splice(0)) await adapter.close();

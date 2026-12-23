@@ -90,7 +90,8 @@ import type {
   UniqueConstraintMember,
 } from './sql-driver.js';
 import { postgresTableNameCollisionError, singleColumnUniqueColumns } from './sql-driver.js';
-import { postgresRelationSpellings, tableIntrospectionError } from './sql-driver-introspection-table.js';
+import { mariadbJsonColumns } from './mariadb-json-column.js';
+import { dottedOwnName, postgresRelationSpellings, quoteSqliteIdentifier, tableIntrospectionError } from './sql-driver-introspection-table.js';
 import { introspectOracleSchema } from './sql-driver-oracle-introspection.js';
 import {
   applyIndexKeyParts,
@@ -173,8 +174,7 @@ export async function introspectColumnOrder(this: Pick<IntrospectionHost, 'isMss
     return result[0].map((row: any) => row.column_name);
   }
   if (this.isSqlite) {
-    const safeTableName = tableName.replace(/[^a-zA-Z0-9_]/g, '');
-    const result = await this.knex.raw(`PRAGMA table_info(${safeTableName})`);
+    const result = await this.knex.raw(`PRAGMA table_info(${quoteSqliteIdentifier(tableName)})`);
     return (result as { name: string; cid: number }[])
       .slice()
       .sort((a, b) => a.cid - b.cid)
@@ -210,6 +210,11 @@ export async function introspectColumns(this: Pick<IntrospectionHost, 'introspec
     if (!seen.has(name)) orderedNames.push(name);
   }
 
+  // [#43128] MariaDB answers `longtext` for its json columns. Only the MySQL
+  // family has that type; a SQLite column may be declared with the word.
+  const maybeJson = !this.isSqlite && orderedNames.some((name) => columnInfo[name].type === 'longtext');
+  const jsonColumns = maybeJson ? await mariadbJsonColumns(this.knex, tableName, schema) : undefined;
+
   for (const colName of orderedNames) {
     const info = columnInfo[colName];
     let type = 'string';
@@ -220,7 +225,7 @@ export async function introspectColumns(this: Pick<IntrospectionHost, 'introspec
     if (this.isSqlite) {
       type = info.type?.toLowerCase() || 'string';
     } else {
-      type = info.type || 'string';
+      type = jsonColumns?.has(colName) ? 'json' : info.type || 'string';
     }
 
     if (info.maxLength) {
@@ -467,8 +472,7 @@ export async function introspectForeignKeys(
         return foreignKeys;
       }
 
-      const safeTableName = tableName.replace(/[^a-zA-Z0-9_]/g, '');
-      const result = await this.knex.raw(`PRAGMA foreign_key_list(${safeTableName})`);
+      const result = await this.knex.raw(`PRAGMA foreign_key_list(${quoteSqliteIdentifier(tableName)})`);
 
       for (const row of result) {
         foreignKeys.push({
@@ -582,16 +586,14 @@ export async function introspectPrimaryKeys(
         primaryKeys.push(row.column_name);
       }
     } else if (this.isSqlite) {
-      const safeTableName = tableName.replace(/[^a-zA-Z0-9_]/g, '');
-
       const tablesResult = await this.knex.raw("SELECT name FROM sqlite_master WHERE type = 'table'");
       const tableNames = Array.isArray(tablesResult) ? tablesResult.map((row: any) => row.name) : [];
 
-      if (!tableNames.includes(safeTableName)) {
+      if (!tableNames.includes(tableName)) {
         return primaryKeys;
       }
 
-      const result = await this.knex.raw(`PRAGMA table_info(${safeTableName})`);
+      const result = await this.knex.raw(`PRAGMA table_info(${quoteSqliteIdentifier(tableName)})`);
 
       // `PRAGMA table_info` does not report `pk` as a boolean. It reports the
       // column's 1-based position WITHIN the primary key — `0` for "not part
@@ -708,16 +710,14 @@ export async function introspectUniqueConstraints(
         });
       }
     } else if (this.isSqlite) {
-      const safeTableName = tableName.replace(/[^a-zA-Z0-9_]/g, '');
-
       const tablesResult = await this.knex.raw("SELECT name FROM sqlite_master WHERE type = 'table'");
       const tableNames = Array.isArray(tablesResult) ? tablesResult.map((row: any) => row.name) : [];
 
-      if (!tableNames.includes(safeTableName)) {
+      if (!tableNames.includes(tableName)) {
         return [];
       }
 
-      const indexes = await this.knex.raw(`PRAGMA index_list(${safeTableName})`);
+      const indexes = await this.knex.raw(`PRAGMA index_list(${quoteSqliteIdentifier(tableName)})`);
 
       for (const idx of indexes) {
         // `origin: 'pk'` is the auto-index SQLite materialises for a
@@ -755,7 +755,7 @@ export async function introspectUniqueConstraints(
           // rather than manufacture one. Previously the row's `name` was
           // pushed unconditionally, so a one-term expression index put a
           // literal `null` into a `string[]`.
-          const info = await this.knex.raw(`PRAGMA index_info(${idx.name})`);
+          const info = await this.knex.raw(`PRAGMA index_info(${quoteSqliteIdentifier(idx.name)})`);
           for (const entry of info) {
             members.push({ constraint: [String(idx.name)], column: entry.name ?? null });
           }
@@ -784,6 +784,12 @@ export async function introspectSchema(this: Pick<IntrospectionHost, 'dialectNam
   // PostgreSQL only (#24707): the schema each listed table lives in, so its
   // columns are read THERE. Every other dialect leaves it empty.
   const schemaByTable = new Map<string, string>();
+  // SQL Server only (#42915): each listed table's own name, because the list
+  // there holds `schema.table`. Every other dialect lists the own name itself.
+  const ownNameByTable = new Map<string, string>();
+  // MySQL only (#43039): the one database its list reads. Not `schemaByTable`,
+  // which also decides where the columns are read.
+  let mysqlSchema: string | undefined;
 
   if (this.isPostgres) {
     // Every schema the session can actually reach unqualified, rather than
@@ -832,15 +838,20 @@ export async function introspectSchema(this: Pick<IntrospectionHost, 'dialectNam
     // bare-name key the other arms use would collide; the qualified key is the
     // shape `ExternalDatasourceService` already splits into `remoteSchema` /
     // `remoteName`. Every per-table read below splits it back the same way.
-    tableNames = (await listMssqlTables(this.knex)).map((t) => `${t.schema}.${t.table}`);
+    for (const t of await listMssqlTables(this.knex)) {
+      const listed = `${t.schema}.${t.table}`;
+      tableNames.push(listed);
+      ownNameByTable.set(listed, t.table);
+    }
   } else if (this.isMysql) {
     const result = await this.knex.raw(`
-        SELECT table_name
+        SELECT TABLE_NAME AS table_name, TABLE_SCHEMA AS table_schema
         FROM information_schema.tables
         WHERE table_schema = DATABASE()
         AND table_type = 'BASE TABLE'
       `);
-    tableNames = result[0].map((row: any) => row.TABLE_NAME);
+    tableNames = result[0].map((row: any) => row.table_name);
+    mysqlSchema = result[0][0]?.table_schema;
   } else if (this.isSqlite) {
     const result = await this.knex.raw(`
         SELECT name as table_name
@@ -882,7 +893,11 @@ export async function introspectSchema(this: Pick<IntrospectionHost, 'dialectNam
       if (uniqueConstraints.includes(col.name)) col.isUnique = true;
     }
 
-    tables[tableName] = { name: tableName, columns, foreignKeys, primaryKeys };
+    const ownName = ownNameByTable.get(tableName) ?? tableName;
+    const ownSchema = schemaByTable.get(tableName) ?? mysqlSchema;
+    tables[tableName] = {
+      name: tableName, columns, foreignKeys, primaryKeys, ...dottedOwnName(ownName), ...(ownSchema ? { ownSchema } : {}),
+    };
   }
 
   // `dialectName` — not the raw Knex client, and not the spec's
@@ -918,7 +933,6 @@ export async function introspectIndexes(
   try {
     if (this.isMssql) return await mssqlIndexes(this.knex, mssqlTableName(tableName));
     if (this.isSqlite) {
-      const safe = tableName.replace(/[^a-zA-Z0-9_]/g, '');
       // `sqlite_master.sql` is the only place an expression key or a WHERE
       // predicate survives; it is NULL for the indexes SQLite auto-creates
       // for a UNIQUE/PK constraint, which are plain by construction.
@@ -930,7 +944,7 @@ export async function introspectIndexes(
       for (const r of Array.isArray(master) ? master : (master?.rows ?? [])) {
         if (typeof r?.sql === 'string' && r.sql) ddlByName.set(r.name, r.sql);
       }
-      const list: any = await this.knex.raw(`PRAGMA index_list(${safe})`);
+      const list: any = await this.knex.raw(`PRAGMA index_list(${quoteSqliteIdentifier(tableName)})`);
       for (const r of list) {
         const entry = upsert(r.name, r.unique === 1 || r.unique === true, r.origin === 'pk');
         const parsed = parseIndexDdl(ddlByName.get(r.name) ?? '');
@@ -938,7 +952,7 @@ export async function introspectIndexes(
           applyIndexKeyParts(entry, parsed.keyParts);
           if (parsed.partial) entry.partial = true;
         } else {
-          const info: any = await this.knex.raw(`PRAGMA index_info(${JSON.stringify(r.name)})`);
+          const info: any = await this.knex.raw(`PRAGMA index_info(${quoteSqliteIdentifier(r.name)})`);
           for (const c of info) if (c.name != null) entry.columns.push(c.name);
         }
         // `PRAGMA index_list` reports partiality directly (SQLite ≥ 3.8.9);

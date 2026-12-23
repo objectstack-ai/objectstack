@@ -251,7 +251,8 @@ for (const cell of [MYSQL_CELL, PG_CELL]) {
         // assertion above and fail this one.
         await expect(
           driver.create(T, { id: 'r2', narrow_phone: 'p'.repeat(300) }),
-        ).rejects.toThrow(/too long|ER_DATA_TOO_LONG|22001/i);
+          // The server's own refusal rides as `cause` of the field-named 400 [#42834].
+        ).rejects.toMatchObject({ cause: { code: expect.stringMatching(/^(?:ER_DATA_TOO_LONG|22001)$/) } });
       }, 60_000);
     });
   });
