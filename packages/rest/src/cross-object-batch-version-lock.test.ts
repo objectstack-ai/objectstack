@@ -1,0 +1,226 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#43202] Two cross-object batches (`POST {basePath}/batch`) holding one
+ * version of one record, sent at once: one answers 200, the other
+ * `409 CONCURRENT_UPDATE`. Before, the version phase only read, so both passed
+ * it and the later batch overwrote the earlier one with a 200.
+ *
+ * Real servers, because the defect needs two connections: SQLite's pool holds
+ * one, so its second batch never starts before the first commits. Real engine,
+ * real protocol, real `RestServer` route.
+ *
+ * The overlap is arranged, not hoped for: every invoice write waits in a
+ * `beforeUpdate` hook until a second one arrives or {@link OVERLAP_MS} has
+ * passed. Two batches that both passed the version phase therefore meet there
+ * and both commit (what the code before the locks did, every time); with the
+ * locks the second is still waiting in the phase, and the first goes on alone.
+ *
+ * Needs `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL` and reports a named SKIP
+ * for the one that is missing; `OS_EXPECT_LIVE_DIALECT_MATRIX=1` turns that
+ * into a red.
+ *
+ * No CI job gives this package a server (as for its other tests with a
+ * PostgreSQL cell), so CI skips both cells: run them by hand when the version
+ * phase or its locks change. What Test Core does check, the lock request
+ * itself, is in `cross-object-batch-expected-version.test.ts`.
+ */
+
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import { RestServer } from './rest-server';
+import { installDefaultOrganization } from './default-organization.testkit.js';
+
+const NAMESPACE = 'os_43202_batch_version_lock';
+const OVERLAP_MS = 400;
+
+const INVOICE = {
+  name: 'bvl_invoice', label: 'Invoice',
+  fields: {
+    memo: { name: 'memo', type: 'text' as const },
+    quantity_sum: { name: 'quantity_sum', type: 'summary' as const, summaryOperations: { object: 'bvl_line', function: 'sum', field: 'quantity' } },
+  },
+};
+const LINE = {
+  name: 'bvl_line', label: 'Line',
+  fields: {
+    invoice: { name: 'invoice', type: 'lookup' as const, reference: 'bvl_invoice' },
+    quantity: { name: 'quantity', type: 'number' as const },
+  },
+};
+
+const PG_URL = process.env.OS_TEST_POSTGRES_URL;
+const MYSQL_URL = process.env.OS_TEST_MYSQL_URL;
+
+const CELLS = [
+  {
+    label: 'live postgres', env: 'OS_TEST_POSTGRES_URL', url: PG_URL,
+    admin: () => ({ client: 'pg', connection: PG_URL }),
+    config: () => ({ client: 'pg', connection: PG_URL, searchPath: [NAMESPACE] }),
+    drop: `drop schema if exists ${NAMESPACE} cascade`, create: `create schema ${NAMESPACE}`,
+  },
+  {
+    label: 'live mysql', env: 'OS_TEST_MYSQL_URL', url: MYSQL_URL,
+    admin: () => ({ client: 'mysql2', connection: MYSQL_URL }),
+    config: () => {
+      const url = new URL(MYSQL_URL!);
+      url.pathname = `/${NAMESPACE}`;
+      return { client: 'mysql2', connection: url.toString() };
+    },
+    drop: `drop database if exists ${NAMESPACE}`, create: `create database ${NAMESPACE}`,
+  },
+];
+
+function createMockServer() {
+  const noop = () => {};
+  return { get: noop, post: noop, put: noop, delete: noop, patch: noop, use: noop, listen: async () => {}, close: async () => {} };
+}
+
+type Answer = { status: number; body: any };
+
+for (const cell of CELLS) {
+  if (!cell.url) {
+    if (process.env.OS_EXPECT_LIVE_DIALECT_MATRIX === '1') {
+      it(`${cell.env} must be set: this runner declared it provisioned a server`, () => {
+        throw new Error(`OS_EXPECT_LIVE_DIALECT_MATRIX=1 without ${cell.env}: the ${cell.label} cell did not run`);
+      });
+    } else {
+      it.skip(`${cell.label}: set ${cell.env} to run this cell`, () => {});
+    }
+    continue;
+  }
+
+  describe(`[#43202] concurrent batches holding one version (${cell.label})`, { timeout: 60_000 }, () => {
+    let admin: SqlDriver;
+    let engine: ObjectQL;
+    let send: (method: string, path: string, req: { params?: object; body?: unknown; headers?: object }) => Promise<Answer>;
+    /** Invoice writes now waiting in the hook, each released by a second arrival or the timeout. */
+    let waiting: Array<() => void> = [];
+    let overlap = false;
+
+    beforeAll(async () => {
+      admin = new SqlDriver(cell.admin() as any);
+      await admin.execute(cell.drop);
+      await admin.execute(cell.create);
+      engine = new ObjectQL();
+      engine.registerDriver(new SqlDriver(cell.config() as any), true);
+      await engine.init();
+      engine.registry.registerObject(INVOICE as any);
+      engine.registry.registerObject(LINE as any);
+      await engine.syncSchemas();
+      await installDefaultOrganization(engine as any);
+      engine.registerHook('beforeUpdate', async () => {
+        if (!overlap) return;
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, OVERLAP_MS);
+          waiting.push(() => { clearTimeout(timer); resolve(); });
+          if (waiting.length >= 2) for (const release of waiting.splice(0)) release();
+        });
+      }, { object: 'bvl_invoice' });
+
+      const rest = new RestServer(
+        createMockServer() as any, new ObjectStackProtocolImplementation(engine as any) as any, { api: { requireAuth: false } } as any,
+        undefined, undefined, undefined, undefined,
+        (async () => engine) as any,
+      );
+      (rest as any).resolveExecCtx = async () => ({ userId: 'test-user' });
+      rest.registerRoutes();
+      send = async (method, path, req) => {
+        const route = rest.getRoutes().find((r: any) => r.method === method && r.path === path);
+        expect(route, `${method} ${path}`).toBeDefined();
+        const answer: Answer = { status: 200, body: undefined };
+        const res: any = {
+          write: () => true, end: () => {}, header: () => res,
+          status: (code: number) => { answer.status = code; return res; },
+          json: (body: any) => { answer.body = body; return res; },
+        };
+        await route!.handler({ method, params: {}, query: {}, headers: {}, ...req } as any, res);
+        return answer;
+      };
+    });
+
+    afterAll(async () => {
+      await engine?.destroy();
+      await admin?.execute(cell.drop);
+      await admin?.disconnect();
+    });
+
+    let version: { invoice: string; line: string };
+    beforeEach(async () => {
+      overlap = false;
+      waiting = [];
+      await engine.delete('bvl_line', { where: {}, multi: true });
+      await engine.delete('bvl_invoice', { where: {}, multi: true });
+      await engine.insert('bvl_invoice', { id: 'inv-1', memo: 'first' });
+      await engine.insert('bvl_line', { id: 'line-1', invoice: 'inv-1', quantity: 1 });
+      const token = async (object: string, id: string) =>
+        new Date(((await engine.findOne(object, { where: { id } })) as any).updated_at).toISOString();
+      version = { invoice: await token('bvl_invoice', 'inv-1'), line: await token('bvl_line', 'line-1') };
+      // The clock moves past the stamp both writers hold.
+      await new Promise((r) => setTimeout(r, 5));
+      overlap = true;
+    });
+
+    const batch = (operations: unknown[]) => send('POST', '/api/v1/batch', { body: { operations } });
+    const header = (memo: string) => ({ object: 'bvl_invoice', action: 'update', id: 'inv-1', data: { memo }, expectedVersion: version.invoice });
+    const line = (quantity: number) => ({ object: 'bvl_line', action: 'update', id: 'line-1', data: { quantity }, expectedVersion: version.line });
+    const stored = async () => ({
+      memo: ((await engine.findOne('bvl_invoice', { where: { id: 'inv-1' } })) as any).memo,
+      quantity: Number(((await engine.findOne('bvl_line', { where: { id: 'line-1' } })) as any).quantity),
+    });
+
+    /** Exactly one 200; the other is the stale version's 409, and the store holds the winner's values. */
+    const expectOneWinner = async (answers: Answer[], values: Array<{ memo: string; quantity: number }>) => {
+      expect(answers.map((a) => a.status).sort()).toEqual([200, 409]);
+      const lost = answers.find((a) => a.status === 409)!;
+      expect(lost.body.code).toBe('CONCURRENT_UPDATE');
+      const winner = answers.findIndex((a) => a.status === 200);
+      expect(await stored()).toEqual(values[winner]);
+      expect(lost.body.currentVersion).not.toBe(version.invoice);
+      return lost;
+    };
+
+    it('the same two operations in each batch: one 200, one 409 CONCURRENT_UPDATE, and nothing of the loser is stored', async () => {
+      const answers = await Promise.all([batch([header('A'), line(2)]), batch([header('B'), line(3)])]);
+      const lost = await expectOneWinner(answers, [{ memo: 'A', quantity: 2 }, { memo: 'B', quantity: 3 }]);
+      expect(lost.body.failedOperation).toEqual({ index: 0, object: 'bvl_invoice' });
+      expect(['A', 'B']).toContain(lost.body.currentRecord?.memo);
+    });
+
+    it('the operations in opposite orders: the loser is told its version is stale, not that it lost a deadlock', async () => {
+      const answers = await Promise.all([batch([line(2), header('A')]), batch([header('B'), line(3)])]);
+      await expectOneWinner(answers, [{ memo: 'A', quantity: 2 }, { memo: 'B', quantity: 3 }]);
+    });
+
+    it('a second row judged after the wait is read as the winner left it', async () => {
+      // The batches share only the line, which the lock order puts last: the
+      // loser's own row must not be compared (which on MySQL fixes the
+      // transaction's snapshot) before the wait for the shared one is over.
+      await engine.insert('bvl_invoice', { id: 'inv-2', memo: 'other' });
+      const other = new Date(((await engine.findOne('bvl_invoice', { where: { id: 'inv-2' } })) as any).updated_at).toISOString();
+      const answers = await Promise.all([
+        batch([header('A'), line(2)]),
+        batch([{ object: 'bvl_invoice', action: 'update', id: 'inv-2', data: { memo: 'B' }, expectedVersion: other }, line(3)]),
+      ]);
+      expect(answers.map((a) => a.status).sort()).toEqual([200, 409]);
+      expect(answers.find((a) => a.status === 409)!.body.code).toBe('CONCURRENT_UPDATE');
+      expect((await stored()).quantity).toBe(answers[0]!.status === 200 ? 2 : 3);
+    });
+
+    it('a batch beside a single-record PATCH with If-Match: one of the two is refused', async () => {
+      const answers = await Promise.all([
+        batch([header('A'), line(2)]),
+        send('PATCH', '/api/v1/data/:object/:id', { params: { object: 'bvl_invoice', id: 'inv-1' }, headers: { 'if-match': version.invoice }, body: { memo: 'B' } }),
+      ]);
+      await expectOneWinner(answers, [{ memo: 'A', quantity: 2 }, { memo: 'B', quantity: 1 }]);
+    });
+
+    it('control: batches with no version both commit', async () => {
+      const unguarded = (memo: string) => [{ object: 'bvl_invoice', action: 'update', id: 'inv-1', data: { memo } }];
+      const answers = await Promise.all([batch(unguarded('A')), batch(unguarded('B'))]);
+      expect(answers.map((a) => a.status)).toEqual([200, 200]);
+    });
+  });
+}

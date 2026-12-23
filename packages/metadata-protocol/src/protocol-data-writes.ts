@@ -360,13 +360,14 @@ export async function deleteData(host: Pick<ProtocolHost, 'assertObjectRegistere
  * same batch that moves a later one's record (a line write recomputing its
  * header's roll-up) is the batch's own write, never a conflict.
  *
- * What it does NOT give is the atomicity of those two doors: they also pass
- * the compared version to the write as the engine's `expect`, so of N writers
- * holding one version exactly one wins. This is only the read, so two batches
- * holding one version can both pass it and the later one overwrites; the
- * batch is not serialised against a concurrent batch. Carrying each token as
- * `expect` on the batch's own write is no fix: a line write moves its
- * header's version through the roll-up before the header's operation runs.
+ * It takes no lock and does not make the caller's later write conditional:
+ * those two doors pass the compared version to the write as the engine's
+ * `expect`, and a caller of this one holds the row itself. The batch locks
+ * every versioned row before it asks (`batch-version-lock.ts` in
+ * `@objectstack/rest`), so of N batches holding one version one commits.
+ * Carrying each token as `expect` on the batch's own write is no substitute: a
+ * line write moves its header's version through the roll-up before the
+ * header's operation runs.
  */
 export async function assertRecordVersion(host: Pick<ProtocolHost, 'assertObjectRegistered' | 'assertVersionMatch'>, request: { object: string, id: string, expectedVersion?: string, context?: any }): Promise<void> {
     host.assertObjectRegistered(request.object);
