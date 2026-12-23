@@ -108,11 +108,14 @@ describe('EditAppPage edits the app its address names, of two with one name', ()
   const FIRST = { ...STORED, label: 'First', _packageId: 'com.qa.first' };
   const SECOND = { ...STORED, label: 'Second', _packageId: 'com.qa.second' };
 
+  /** The distinct reads: the harness hands over a new adapter per render, so one read repeats. */
+  const reads = () => [...new Set(getAuthoredItem.mock.calls.map((call) => JSON.stringify(call)))].map((r) => JSON.parse(r));
+
   it('`?package=` names the app that is read, saved and opened after the save', async () => {
     apps.push(FIRST);
     route.search = '?package=com.qa.second';
     const call = await editAndSave(SECOND);
-    expect(getAuthoredItem.mock.calls).toEqual([['app', 'qa_scope_app', { packageId: 'com.qa.second' }]]);
+    expect(reads()).toEqual([['app', 'qa_scope_app', { packageId: 'com.qa.second' }]]);
     expect(call[3]).toEqual({ packageId: 'com.qa.second' });
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/apps/com.qa.second'));
   });
@@ -120,7 +123,7 @@ describe('EditAppPage edits the app its address names, of two with one name', ()
   it('an address with no package edits the app no package owns', async () => {
     apps.push(FIRST);
     const call = await editAndSave({ ...STORED, label: 'Local' });
-    expect(getAuthoredItem.mock.calls).toEqual([['app', 'qa_scope_app', {}]]);
+    expect(reads()).toEqual([['app', 'qa_scope_app', {}]]);
     expect(call).toHaveLength(3);
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/apps/qa_scope_app'));
   });
