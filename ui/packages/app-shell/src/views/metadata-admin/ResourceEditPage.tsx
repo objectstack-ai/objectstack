@@ -185,7 +185,8 @@ import {
   type ServerDiagnostics,
 } from './draftVerdict.js';
 import { describeIssuePath, issuePathDrawnBy, issueSlicePath, issueSliceFingerprint } from './issuePath.js';
-import { buildCreateModeBody, seedStructuralDefaults, unsetSeedPlaceholders } from './createBody.js';
+import { OPEN_ROW_LIST_REASON, brokenOpenRowLists } from './OpenRowListEditor.js';
+import { buildCreateModeBody, namedCreateBody, seedStructuralDefaults, unsetSeedPlaceholders } from './createBody.js';
 import { errorCodeIs, errorCodeIsAnyOf } from '@object-ui/types';
 import { useCanAuthorMetadata, useCanReadAuthoringTrail } from '../../hooks/useCanAuthorMetadata.js';
 import { environmentScopeSuffix, isEnvironmentScope, useWalledCatalogReadOnly } from './catalog-scope.js';
@@ -1091,8 +1092,13 @@ function MetadataResourceEditPageImpl({
         out.push({ path: field, message: t('engine.validation.fieldRequired', locale) });
       }
     }
+    // objectstack#43587 — the name a create form asks for, where no client
+    // validator judges the draft (a seed's schema states no name to judge).
+    if (createSchema && identityField in props && !hasClientValidator(type, 'create') && unset(draft[identityField])) {
+      out.push({ path: identityField, message: t('engine.validation.nameRequired', locale) });
+    }
     return out;
-  }, [requiredRowFields, config.requiredRows, draft, schema, locale]);
+  }, [requiredRowFields, config.requiredRows, draft, schema, locale, createSchema, identityField, type]);
   // Issues to DISPLAY (banner + inline). Suppressed on a pristine create form
   // so a blank new item doesn't open covered in required-field errors.
   const displayIssues = React.useMemo(
@@ -2303,10 +2309,13 @@ function MetadataResourceEditPageImpl({
         (builtBody as Record<string, unknown>)[identityField] ?? draft[identityField] ?? name,
       );
       const itemToSave = createMode
-        ? { ...builtBody, [identityField]: savedName }
+        ? namedCreateBody(builtBody, identityField, savedName, entry?.schema)
         : builtBody;
       if (!savedName) {
-        setError(t('engine.validation.nameRequired', locale));
+        // Said once: a form that draws it at the Name field says it there.
+        if (!requiredRowIssues.some((issue) => issue.path === identityField)) {
+          setError(t('engine.validation.nameRequired', locale));
+        }
         setSaving(false);
         return;
       }
@@ -2343,6 +2352,16 @@ function MetadataResourceEditPageImpl({
       // rows the form on screen offers and the author can edit report, so the
       // author can always fill what holds the save.
       if (requiredRowIssues.length > 0) {
+        setSaving(false);
+        return;
+      }
+      // objectstack#43587 — so does a list of open rows whose text is not a
+      // list of objects. Its editor says so under the text; named here only
+      // where that editor is not on screen (the Source tab).
+      const brokenRows = brokenOpenRowLists(schema, draft);
+      if (brokenRows.length > 0) {
+        const unseen = brokenRows.find((field) => !inlineIssueFieldsRef.current.has(field));
+        if (unseen) setError(`${labelForIssuePath(unseen)}: ${t(OPEN_ROW_LIST_REASON, locale)}`);
         setSaving(false);
         return;
       }

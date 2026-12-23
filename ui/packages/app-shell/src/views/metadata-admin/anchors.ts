@@ -218,6 +218,25 @@ export function registerBuiltinAnchors(): void {
       draft.isActive === false ? {} : { triggers: 'engine.validation.webhookWithoutTriggers' },
   });
 
+  // seed: no anchor, only a create form (objectstack#43587). Its schema states
+  // no `name` (a seed is stored under its address), so the served keys alone
+  // never offered the one the save asks for. `externalId` is here because its
+  // default, `name`, is refused for an object without that field.
+  registerMetadataResource({
+    type: 'seed',
+    createFields: ['name', 'object', 'externalId', 'records'],
+    createSchema: {
+      type: 'object',
+      required: ['name', 'object', 'records'],
+      properties: {
+        name: { type: 'string', pattern: '^[a-z_][a-z0-9_]*$' },
+        object: { type: 'string', widget: 'ref:object' },
+        externalId: { type: 'string', widget: 'field-ref' },
+        records: { type: 'array', items: { type: 'object' } },
+      },
+    },
+  });
+
   // Approval is no longer a standalone metadata type (ADR-0019) — it is a flow
   // node (`type: 'approval'`). Approvals therefore surface on an object through
   // the Flows it belongs to, not a separate "Approval Processes" group.
