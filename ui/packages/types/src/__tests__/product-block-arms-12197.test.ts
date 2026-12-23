@@ -272,6 +272,43 @@ describe('product-page block arms (objectui#12197)', () => {
     });
   });
 
+  describe('row-table object action (objectstack#41401)', () => {
+    const copy = (extra: Record<string, unknown> = {}) =>
+      RowTableRowActionSchema.safeParse({
+        name: 'copy_link', type: 'object_action', object: 'sys_invitation', action: 'copy_invitation_link', recordId: 'id', ...extra,
+      });
+
+    it('accepts the declared action by name, with or without a label and a row predicate', () => {
+      expect(copy().success).toBe(true);
+      expect(copy({ recordId: 'invitation.id', label: { en: 'Copy link' }, visible: "record.status == 'pending'" }).success).toBe(true);
+    });
+
+    it.each([
+      ['no object', { object: undefined }, ['object']],
+      ['no action', { action: undefined }, ['action']],
+      ['no record id', { recordId: undefined }, ['recordId']],
+      ['a record id that is a token', { recordId: '${ctx.record.id}' }, ['recordId']],
+      ['a blank label', { label: ' ' }, ['label']],
+      ['a blank predicate', { visible: ' ' }, ['visible']],
+    ])('refuses %s, at the key', (_what, extra, paths) => {
+      expect(copy(extra).error?.issues.map((issue) => issue.path.join('.'))).toEqual(paths);
+    });
+
+    it.each(['target', 'values', 'bodyExtra', 'confirmText', 'successMessage', 'resultMessage', 'variant', 'params'])(
+      'refuses `%s`, which the declared action says',
+      (key) => {
+        const issues = copy({ [key]: 'x' }).error?.issues ?? [];
+        expect(issues.map((issue) => [issue.code, (issue as { keys?: string[] }).keys])).toEqual([['unrecognized_keys', [key]]]);
+      },
+    );
+
+    it('refuses the object keys on an `api` action, and an action type it does not run', () => {
+      const api = { name: 'a', label: 'A', type: 'api', target: '/api/v1/x', object: 'sys_invitation' };
+      expect(RowTableRowActionSchema.safeParse(api).success).toBe(false);
+      expect(copy({ type: 'script' }).success).toBe(false);
+    });
+  });
+
   describe('tile-grid columns, fallback and empty slot', () => {
     const grid = (extra: Record<string, unknown>) => ({
       type: 'tile-grid',

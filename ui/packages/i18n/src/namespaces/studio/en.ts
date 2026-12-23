@@ -1532,6 +1532,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.condition.optionLabelLiteral': 'Records store the option value "{value}", not its label "{label}": as written, this comparison never tells one record from another.',
   'engine.inspector.condition.optionUnknownLiteral': '"{value}" is not one of this field\'s option values. Records hold an option value, so as written this comparison never tells one record from another.',
   'engine.inspector.condition.optionUseValue': 'Use {value}',
+  'engine.inspector.optionValue.labelLiteral': '"{label}" is the label of an option. Records store the option value, "{value}".',
+  'engine.inspector.optionValue.unknownLiteral': '"{value}" is not one of this field\'s options.',
   'engine.inspector.condition.add': 'Add condition',
   'engine.inspector.condition.op.equals': 'equals',
   'engine.inspector.condition.op.notEquals': 'not equals',
@@ -3583,6 +3585,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentBackground.offline': 'The background status could not be reached.',
   'engine.agentBackground.unreadable': 'The background status could not be read: {message}',
   'engine.agentBackground.readOnly': 'Only organization administrators can bind the account and switch background runs on or off. You can see the status and the runs; to change them, ask an organization administrator.',
+  'engine.agentBackground.nameShared': 'Another package also has an agent named “{name}”. Both use the account and the switch on this tab, so a change here applies to both.',
   'engine.agentBackground.someone': 'An administrator',
   'engine.agentBackground.listSeparator': ', ',
   'engine.agentBackground.unknownObject': 'the target object',
@@ -5105,6 +5108,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.flowSim.run': 'Run',
   'engine.flowSim.step': 'Step',
   'engine.flowSim.continue': 'Continue',
+  'engine.flowSim.runAnyway': 'Run anyway',
   'engine.flowSim.reset': 'Reset',
   'engine.flowSim.add': 'Add',
   'engine.flowSim.resumeBranch': 'Resume down the “{branch}” branch',
@@ -5127,6 +5131,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.flowSim.status.paused': 'paused',
   'engine.flowSim.status.done': 'done',
   'engine.flowSim.status.error': 'error',
+  // objectstack#43579 — the start condition does not hold: the flow would not start.
+  'engine.flowSim.status.notStarted': 'would not start',
   // objectui#10835 — the Debug run's step records (`FlowSimulator`, shown by
   // `FlowSimulatorPanel`): a step's status chip, an out-edge's error result, and
   // every note and error sentence the simulator writes. Node ids, labels, types,
@@ -5140,6 +5146,14 @@ const STUDIO_EN: Record<string, string> = {
   'engine.flowSim.edge.error': 'error',
   'engine.flowSim.note.stepLimit': 'Step limit ({max}) exceeded — the flow may contain an infinite loop.',
   'engine.flowSim.note.nodeNotFound': 'Node "{id}" not found.',
+  // objectstack#43579 — `{condition}` is the start node's CEL source, as written.
+  'engine.flowSim.note.startConditionMet': 'Start condition met: {condition}',
+  'engine.flowSim.note.startConditionNotMet':
+    'The flow would not start with these values. The start condition is false: {condition}',
+  'engine.flowSim.note.startConditionFailed':
+    'The start condition could not be evaluated, so the run fails here. Check how the condition is written, and that Set variables gives each field it reads ("previous" holds the values before the change).',
+  'engine.flowSim.note.startConditionIgnored':
+    'Ran anyway. In real use the flow would not go past its start condition: {condition}',
   'engine.flowSim.note.resumed': 'Resumed.',
   'engine.flowSim.note.decisionTaken': 'Decision: {decision} → {taken}.',
   'engine.flowSim.note.decisionNoneTaken': 'no out-edge taken',
