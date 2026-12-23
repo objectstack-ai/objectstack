@@ -14,7 +14,7 @@ export const entry: SemanticMigration = {
   id: 'job-package-scoped-name',
   surface:
     'A job (metadata type job) name that two packages hold, whether the packages ship the job or store it: GET and DELETE /api/v1/meta/job/NAME, and its '
-    + '/layers, /published, /history and /rollback, with no package; the metadata service\'s in-process reads and removals of '
+    + '/layers, /published, /history, /diff and /rollback, with no package; the metadata service\'s in-process reads and removals of '
     + 'type job by name with no package, and the engine registry\'s by-name read; an in-process by-name read of a '
     + 'job that names the reader\'s own package; and a sys_metadata row of type '
     + 'job that the database loader wrote before this release (package_id empty)',

@@ -523,8 +523,8 @@ curl -X PUT "$OS_URL/api/v1/meta/job/orders_pull_hourly?package=com.example.ops"
   so it never replaces a packaged job of the same name.
 - **Two packages may each hold a job of one name.** They are two jobs with two
   schedules. Name the package to read, delete or roll back such a job, or to read its
-  history (`?package=<packageId>`); without it, a name two packages hold is refused
-  (`409`), naming both. This holds for jobs that ship in packages too.
+  history or compare its versions (`?package=<packageId>`); without it, a name two
+  packages hold is refused (`409`), naming both. This holds for jobs that ship in packages too.
 - **One name in a package is one job.** Saving it with another `organization` moves
   the job there, and `projectionApplied` carries a `notice` that it no longer runs in
   the first. To pull into two organizations, save two jobs under two names.
