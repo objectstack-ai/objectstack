@@ -173,3 +173,38 @@ describe('a package that declares its source language is unchanged', () => {
         expect(appLabels(await item(rest, 'app', 'gd_app', 'fr'))).toEqual(['Ticket desk', 'Tickets']);
     });
 });
+
+/**
+ * [#43803] A reader of the source language in another script or region can read
+ * the authored text, so it comes before the deployment's English fallback.
+ */
+describe('a package that declares Chinese as its source, read by a Traditional Chinese reader', () => {
+    /** The deployment IS that app's: its source language is Chinese. */
+    const chinese = (bundles: Record<string, unknown>) => {
+        const i18n = deployment();
+        i18n.setDefaultLocale('zh-CN');
+        // No other package's Chinese bundle: with one, the request is `zh-Hans` before the rule is asked.
+        i18n.replacePackageTranslations(HOTCRM, {});
+        i18n.replacePackageTranslations(DECLARED_CHINESE, bundles as any);
+        return makeRest(i18n, { object: TICKET(DECLARED_CHINESE), app: APP(DECLARED_CHINESE), view: VIEW(DECLARED_CHINESE) });
+    };
+
+    it.each(['zh-TW', 'zh-HK', 'zh-Hant'])('with an English translation alone, a %s reader reads the Chinese text on every read', async (locale) => {
+        const rest = chinese({ en: EN });
+        expect(ticketLabels(await item(rest, 'object', 'gd_ticket', locale))).toEqual(AUTHORED);
+        expect(ticketLabels((await list(rest, 'object', locale))[0])).toEqual(AUTHORED);
+        expect(appLabels(await item(rest, 'app', 'gd_app', locale))).toEqual(['工单管理', '工单']);
+        expect((await item(rest, 'view', 'gd_ticket.open', locale)).label).toBe('未关闭');
+    });
+
+    it('with a zh-TW translation too, that one answers, and what it leaves out reads the Chinese text', async () => {
+        const rest = chinese({ en: EN, 'zh-TW': { objects: { gd_ticket: { label: '工單', fields: { title: { label: '標題' } } } } } });
+        expect(ticketLabels(await item(rest, 'object', 'gd_ticket', 'zh-TW'))).toEqual(['工單', '工单', '標題', '优先级', '高']);
+    });
+
+    it('an English and a French reader still read the English translation', async () => {
+        const rest = chinese({ en: EN });
+        expect(ticketLabels(await item(rest, 'object', 'gd_ticket', 'en'))).toEqual(ENGLISH);
+        expect(ticketLabels(await item(rest, 'object', 'gd_ticket', 'fr'))).toEqual(ENGLISH);
+    });
+});

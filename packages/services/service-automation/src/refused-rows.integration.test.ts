@@ -16,8 +16,9 @@ import { createIdentityObjectsPlugin } from '@objectstack/plugin-auth';
 import { SecurityPlugin } from '@objectstack/plugin-security';
 import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { pullConnectorSource, type ConnectorPullDeps } from './connector-pull.js';
-import { installDefaultOrganization } from './default-organization.testkit.js';
+import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 import { AutomationServicePlugin } from './plugin.js';
+import { SyncPurger } from './sync-purge.js';
 import { ObjectStoreSyncRunLedger, SYNC_RUN_OBJECT } from './sync-run-ledger.js';
 import { SysSyncRun } from './sys-sync-run.object.js';
 
@@ -297,6 +298,32 @@ describe('[ADR-0153 D2] a refused row older than a written one stays visible', (
         const full = await e.pull();
         expect([full.run.status, full.result.openRefused, keysOf(full.open)]).toEqual(['degraded', { rows: 1, atLeast: false }, ['late']]);
         expect((await e.pull()).run.status).toBe('degraded');
+    });
+
+    it('a purge clears the open rows with the read position, and the next pull reads those rows again', async () => {
+        const e = await onEngine([rec('old', 1, 999), rec('new', 2)]);
+        await e.pull();
+        expect(keysOf((await e.pull()).open)).toEqual(['old']);
+
+        const purger = new SyncPurger(() => ({ engine: e.ql, logger: e.deps.logger as never, mappingByPackage: () => undefined }));
+        const { runId, rows } = await purger.start({ object: 'contact', mapping: PULL, package: '_env', organizationId: DEFAULT_ORGANIZATION_ID });
+        expect(rows).toBe(1);
+        await expect.poll(async () => (await e.runs()).find((r) => r.id === runId)?.status).toBe('completed');
+        expect(await e.written()).toEqual([]);
+        expect((await e.runs()).filter((r) => r.holds_position || r.open_refused_rows != null)).toEqual([]);
+
+        // The row the position had passed is asked for again: refused by this run, not left from an earlier one.
+        const again = await e.pull();
+        expect(again.run).toMatchObject({ status: 'degraded', watermark_from: null, read_count: 2, refused_count: 1, open_refused_count: 1 });
+        expect(again.result.openRefused).toBeUndefined();
+        expect(again.open?.rows).toEqual([expect.objectContaining({ key: 'old', run: again.run.id })]);
+
+        // Mended at the source with its old timestamp, a purge and a pull bring it in.
+        e.source.rows = [rec('old', 1, 5), rec('new', 2)];
+        const second = await purger.start({ object: 'contact', mapping: PULL, package: '_env', organizationId: DEFAULT_ORGANIZATION_ID });
+        await expect.poll(async () => (await e.runs()).find((r) => r.id === second.runId)?.status).toBe('completed');
+        expect((await e.pull()).run).toMatchObject({ status: 'completed', open_refused_count: 0 });
+        expect(await e.written()).toEqual(['new', 'old']);
     });
 });
 

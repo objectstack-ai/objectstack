@@ -6,7 +6,8 @@
 
 Every pixel of product UI is a screenshot named in the timeline. What this file adds is the stage: a
 dark backdrop, perspective, a lift (the same pixels, enlarged above the dimmed screen), a drawn cursor,
-click ripples and the title text. Coordinates in the timeline are CSS pixels of a 1600 x 900 screen.
+click ripples, a thread of light and the title text. Coordinates in the timeline are CSS pixels of a
+1600 x 900 screen, or of a card, which has a size of its own.
 """
 import argparse
 import json
@@ -23,9 +24,16 @@ import numpy as np
 UW, UH = 1600, 900  # a screen, in CSS pixels
 FILL = 0.80  # width of an untilted screen at zoom 1, as a share of the frame
 RADIUS = 14
-ORANGE = (249, 115, 22)
+THEME = {  # a storyboard may replace any of these
+    'accent': (249, 115, 22),
+    'glows': [(249, 115, 22), (104, 70, 232), (200, 40, 120)],
+    'dust': (255, 190, 140),
+    'bounce': (120, 66, 44),
+}
 GAP_X, GAP_Y = 110, 100  # between screens on the wall
 WHIP_OUT, WHIP_IN, DIVE = 0.22, 0.55, 1.15  # seconds
+TURN_OUT, TURN_IN = 0.15, 0.32
+MARK_Y = 0.188  # the mark on a closing scene, as a share of the frame's height
 
 
 def clamp(v, lo=0.0, hi=1.0):
@@ -110,6 +118,8 @@ class Film:
         self.starts = [s['start'] for s in self.scenes]
         self.total = timeline['total']
         self.wall_names = timeline['wall']
+        self.theme = {**THEME, **(timeline.get('theme') or {})}
+        self.accent = tuple(self.theme['accent'])
         rng = np.random.default_rng(7)
         self.noise = rng.integers(0, 4, (self.H, self.W, 3), np.uint8)
         self.dust = rng.random((46, 5))
@@ -135,7 +145,11 @@ class Film:
     def screen(self, name):
         img = self.shot(name)
         h, w = img.shape[:2]
-        return pyramid(premultiply(img, rounded_mask(w, h, RADIUS * w / UW)))
+        return pyramid(premultiply(img, rounded_mask(w, h, RADIUS * w / self.size(name)[0])))
+
+    def size(self, name):
+        """Width and height in CSS pixels: a whole screen, unless the shot says otherwise."""
+        return self.t['shots'][name].get('size', (UW, UH))
 
     @lru_cache(maxsize=16)
     def wall_tile(self, name):
@@ -144,9 +158,9 @@ class Film:
         return pyramid(premultiply(small, rounded_mask(UW, UH, RADIUS)))
 
     @lru_cache(maxsize=12)
-    def region(self, name, box):
+    def region(self, name, box, color):
         img = self.shot(name)
-        q = img.shape[1] / UW
+        q = img.shape[1] / self.size(name)[0]
         x, y, w, h = [int(round(v * q)) for v in box]
         x, y = max(x, 0), max(y, 0)
         crop = img[y:y + h, x:x + w]
@@ -157,7 +171,7 @@ class Film:
         inner[rim:h - rim, rim:w - rim] = rounded_mask(w - 2 * rim, h - 2 * rim, 10 * q - rim)
         m3 = cv2.merge([inner] * 3)
         edge = np.empty_like(crop)
-        edge[:] = ORANGE
+        edge[:] = color
         lit = cv2.add(cv2.multiply(crop, m3, scale=1 / 255), cv2.multiply(edge, 255 - m3, scale=1 / 255))
         return pyramid(premultiply(lit, mask))
 
@@ -239,18 +253,20 @@ class Film:
         light = cv2.resize(soft[..., None] * np.array(color, np.float32) * amount, (x1 - x0, y1 - y0))
         roi[:] = cv2.add(cv2.multiply(roi, cv2.merge([keep] * 3), scale=1 / 255), np.clip(light, 0, 255).astype(np.uint8))
 
-    def backdrop(self, t, quad=None, power=1.0):
+    def backdrop(self, t, quads=(), power=1.0, mood=0.0, tint=None):
         xx, yy = self.xx, self.yy
         beat = math.exp(-6 * ((t * self.t['bpm'] / 60) % 1))
         img = np.zeros((*xx.shape, 3), np.float32) + np.array([11, 10, 17], np.float32)
 
         def glow(x, y, r, color, a):
+            if mood:
+                color = [lerp(c, m, mood) for c, m in zip(color, tint)]
             d = ((xx - x) ** 2 + (yy - y) ** 2) / (r * r)
             img[:] += np.exp(-d)[..., None] * np.array(color, np.float32) * a
 
-        glow(0.22 + 0.10 * math.sin(t * 0.33), 0.10 + 0.05 * math.cos(t * 0.41), 0.27, ORANGE, (0.26 + 0.05 * beat) * power)
-        glow(0.84 + 0.08 * math.cos(t * 0.27), 0.46 + 0.05 * math.sin(t * 0.31), 0.36, (104, 70, 232), 0.30 * power)
-        glow(0.55 + 0.12 * math.sin(t * 0.21 + 2), 0.60, 0.26, (200, 40, 120), 0.10 * power)
+        glow(0.22 + 0.10 * math.sin(t * 0.33), 0.10 + 0.05 * math.cos(t * 0.41), 0.27, self.theme['glows'][0], (0.26 + 0.05 * beat) * power)
+        glow(0.84 + 0.08 * math.cos(t * 0.27), 0.46 + 0.05 * math.sin(t * 0.31), 0.36, self.theme['glows'][1], 0.30 * power)
+        glow(0.55 + 0.12 * math.sin(t * 0.21 + 2), 0.60, 0.26, self.theme['glows'][2], 0.10 * power)
         for x, y, z, p, s in self.dust:
             px = (x + 0.02 * math.sin(t * 0.4 + p * 6.28)) % 1
             py = ((y - t * (0.010 + 0.022 * z)) % 1.1) * 9 / 16
@@ -260,19 +276,19 @@ class Film:
             ys, xs = slice(max(iy - r, 0), iy + r + 1), slice(max(ix - r, 0), ix + r + 1)
             if img[ys, xs].size:
                 d = ((xx[ys, xs] - px) ** 2 + (yy[ys, xs] - py) ** 2) / (glow_r ** 2)
-                img[ys, xs] += np.exp(-d)[..., None] * np.array([255, 190, 140], np.float32) * (0.10 + 0.22 * s)
-        if quad is not None:
+                img[ys, xs] += np.exp(-d)[..., None] * np.array(self.theme['dust'], np.float32) * (0.10 + 0.22 * s)
+        for quad in quads:
             m = np.zeros(xx.shape, np.float32)
             cv2.fillConvexPoly(m, np.clip(np.round(quad / 8 + (0, 5)), -20000, 20000).astype(np.int32), 1.0)
-            img += cv2.GaussianBlur(m, (0, 0), 26)[..., None] * np.array([120, 66, 44], np.float32) * 0.55
+            img += cv2.GaussianBlur(m, (0, 0), 26)[..., None] * np.array(self.theme['bounce'], np.float32) * 0.55
             img *= 1 - 0.5 * cv2.GaussianBlur(m, (0, 0), 7)[..., None]
         small = np.clip(img + self.grain, 0, 250).astype(np.uint8)
         return cv2.add(cv2.resize(small, (self.W, self.H), interpolation=cv2.INTER_LINEAR), self.noise)
 
     # ── the story ────────────────────────────────────────────────────────────
 
-    def camera(self, scene, T):
-        cam = dict(track(scene['camera'], T / scene['dur'], mix_cam))
+    def camera(self, scene, T, keys=None):
+        cam = dict(track(keys or scene['camera'], T / scene['dur'], mix_cam))
         t = scene['start'] + T
         cam['ry'] += 1.3 * math.sin(t * 0.62)
         cam['rx'] += 0.8 * math.sin(t * 0.47 + 1)
@@ -284,26 +300,31 @@ class Film:
         d = t - t0
         return dict(cx=800 + 62 * d, cy=520 - 30 * d, zoom=0.50, rx=30.0, ry=-15.0 + 0.6 * d, rz=11.0, ox=0.0, oy=0.03)
 
-    def wall(self, frame, H, centre, alpha, dim):
+    def wall(self, frame, H, centre, alpha, dim, loose=0.0, gather=0.0, eye=(0, 0)):
+        """`loose` pushes the screens out of their rows; `gather` draws them all into the point `eye`."""
         names = self.wall_names
+        rng = np.random.default_rng(3)
         for j in range(-4, 5):
             for i in range(-4, 5):
+                sx, sy, sk = rng.uniform(-1, 1, 3)
                 if i == 0 and j == 0:
                     continue
                 name = names[(i * 3 + j * 5) % len(names)]
                 if name == centre and abs(i) + abs(j) == 1:
                     name = names[(i * 3 + j * 5 + 1) % len(names)]
                 shift = (UW + GAP_X) // 2 if j % 2 else 0
-                rect = (i * (UW + GAP_X) + shift, j * (UH + GAP_Y), UW, UH)
+                x, y, k = i * (UW + GAP_X) + shift + 330 * sx * loose, j * (UH + GAP_Y) + 260 * sy * loose, (1 + 0.12 * sk * loose) * (1 - gather)
+                rect = (lerp(x, eye[0] - UW * k / 2, gather), lerp(y, eye[1] - UH * k / 2, gather), UW * k, UH * k)
                 self.draw(frame, self.wall_tile(name), H, rect, alpha, dim)
 
     def titles(self, frame, items, T, dur, rise=54, hold_first=False):
         """Each word or character slides up into place, one after the other."""
         for item in items:
             img = self.layer(item['file'])
+            at = item.get('at', 0.15)
             for n, (x, y, w, h) in enumerate(item['units']):
-                p = 1.0 if hold_first else out_expo((T - item.get('at', 0.15) - n * item.get('stagger', 0.03)) / 0.6)
-                left = clamp((dur - T) / 0.22)
+                p = 1.0 if hold_first and not item.get('later') else out_expo((T - (at[n] if isinstance(at, list) else at + n * item.get('stagger', 0.03))) / 0.6)
+                left = clamp((min(dur, item.get('until', dur)) - T) / 0.22)
                 a = min(p, left)
                 if a <= 0.004:
                     continue
@@ -338,9 +359,25 @@ class Film:
             cam = mix_cam(self.camera(side, 0), wall, p)
         H = self.homography(cam)
         frame = self.backdrop(t)
-        self.wall(frame, H, name, p, lerp(1.0, 0.50, p))
-        self.draw(frame, self.screen(name), H, (0, 0, UW, UH), 1.0, lerp(1.0, 0.62, p))
-        text_t = T - DIVE * 0.55 if last else T
+        w, h = self.size(name)
+        loose = 1 - ease((T - s['snap']) / 0.8) if 'snap' in s else 0.0
+        gather = clamp((T - DIVE * 0.5) / 1.1) ** 1.7 if s.get('gather') else 0.0
+        # The point on the wall that lies behind the mark, which is where a closing scene gathers its screens.
+        eye = np.linalg.inv(H) @ (self.W / 2, self.H * MARK_Y, 1)
+        eye = eye[:2] / eye[2]
+        self.wall(frame, H, name, p * clamp((1 - gather) / 0.12), lerp(1.0, 0.50, p), loose, gather, eye)
+        if gather < 0.98:
+            k = 1 - gather
+            rect = (lerp(0, eye[0] - w * k / 2, gather), lerp(0, eye[1] - h * k / 2, gather), w * k, h * k)
+            self.draw(frame, self.screen(name), H, rect, clamp((1 - gather) / 0.12), lerp(1.0, 0.62, p))
+        if s.get('gather'):  # a flash where the screens meet
+            d = T - DIVE * 0.5 - 1.0
+            flash = clamp(d / 0.12) * math.exp(-max(d, 0) * 2.6)
+            if flash > 0.01:
+                x, y, r = self.W / 2, self.H * MARK_Y, 120 * self.k
+                self.halo(frame, np.array([(x - 3 * r, y - r), (x + 3 * r, y - r), (x + 3 * r, y + r), (x - 3 * r, y + r)]), 200 * self.k, self.accent, 1.7 * flash, 0.0)
+        # Lines with moments of their own run on the scene's clock; the others wait for the camera to arrive.
+        text_t = T - DIVE * 0.55 if last and 'later' not in s['titles'][0] else T
         shown = clamp(text_t / 0.5) if last else clamp((s['dur'] - DIVE * 0.75 - T) / 0.3)
         if shown > 0:
             self.vignette(frame, 0.72 * shown)
@@ -369,8 +406,9 @@ class Film:
             if quad is None:
                 continue
             q = clamp(p)
-            self.halo(frame, quad + (0, 18 * self.k * q), 70 * self.k, ORANGE, 0.42 * q * vis, 0.55 * q * vis)
-            self.draw(frame, self.region(name, tuple(lift['box'])), up, (x, y, w, h), vis)
+            color = tuple(lift.get('color', self.accent))
+            self.halo(frame, quad + (0, 18 * self.k * q), 70 * self.k, color, 0.42 * q * vis, 0.55 * q * vis)
+            self.draw(frame, self.region(name, tuple(lift['box']), color), up, (x, y, w, h), vis)
 
     def pointer(self, frame, scene, T, H):
         keys = scene.get('cursor') or []
@@ -391,7 +429,7 @@ class Film:
                         if x1 > x0 and y1 > y0:
                             roi = frame[y0:y1, x0:x1]
                             ring = roi.copy()
-                            cv2.circle(ring, (int((x - x0) * 16), int((y - y0) * 16)), r * 16, ORANGE, max(2, int(9 * self.k)), cv2.LINE_AA, 4)
+                            cv2.circle(ring, (int((x - x0) * 16), int((y - y0) * 16)), r * 16, self.accent, max(2, int(9 * self.k)), cv2.LINE_AA, 4)
                             cv2.addWeighted(ring, 1 - q, roi, q, 0, roi)
         size = 5.0 * self.k * (1 - 0.16 * clamp(press))
         arrow = np.array([(0, 0), (0, 17.5), (4.1, 13.6), (6.9, 20), (9.9, 18.7), (7.1, 12.4), (12.6, 12.2)]) * size
@@ -413,44 +451,108 @@ class Film:
         cv2.polylines(img, [pts], True, (255, 255, 255), max(1, int(round(6 * self.k))), cv2.LINE_AA, 4)
         cv2.addWeighted(img, show, roi, 1 - show, 0, roi)
 
+    def place(self, scene, item, cam, sway, T, dim):
+        """Where a screen or card is at `T`, and which shots of it to draw; None while it is not there."""
+        a, b = [v * scene['dur'] for v in item.get('show', (0, 1))]
+        if a > 0 and T < a or b < scene['dur'] and T > b:
+            return None
+        p = out_expo((T - a) / 0.7) if a > 0 else 1.0
+        q = ease((T - (b - 0.3)) / 0.3) if b < scene['dur'] else 0.0
+        dx, dy = item.get('enters', (0, 0))
+        cam['ry'] += sway[1]
+        cam['ox'] += sway[0] + dx * (1 - p)
+        cam['oy'] += dy * (1 - p) - 0.10 * q
+        states = item['states']
+        f = T / scene['dur']
+        j = max(n for n, st in enumerate(states) if f >= st[0])
+        since = (f - states[j][0]) * scene['dur']
+        draws = [(states[j][1], 1.0)]
+        if item.get('turn'):
+            until = (states[j + 1][0] - f) * scene['dur'] if j + 1 < len(states) else 9
+            if j > 0 and since < TURN_IN:
+                cam['ry'] -= 88 * (1 - out_expo(since / TURN_IN))
+            elif until < TURN_OUT:
+                cam['ry'] += 88 * (1 - until / TURN_OUT) ** 2
+        elif j > 0 and since < 0.22:
+            draws = [(states[j - 1][1], 1.0), (states[j][1], since / 0.22)]
+        if 'shake' in item:
+            d = T - item['shake'] * scene['dur']
+            if 0 <= d < 0.5:
+                cam['ox'] += 0.007 * math.sin(d * 62) * (1 - d / 0.5) ** 2
+        H = self.homography(cam)
+        w, h = self.size(states[j][1])
+        quad = self.project(H, [(0, 0), (w, 0), (w, h), (0, h)])
+        if quad is None:
+            return None
+        return dict(H=H, quad=quad, draws=draws, name=states[j][1], alpha=min(clamp((T - a) / 0.2) if a > 0 else 1.0, 1 - q), dim=dim, glow=self.t['shots'][states[j][1]].get('glow'))
+
+    def thread(self, frame, th, d, layers):
+        """A line of light that runs from a point on one layer to a point on another, then fades."""
+        (i, a), (j, b) = th['from'], th['to']
+        if not 0 <= d <= th['seconds'] or not layers[i] or not layers[j]:
+            return
+        p0, p1 = self.project(layers[i]['H'], [a])[0], self.project(layers[j]['H'], [b])[0]
+        head = ease(d / 0.55)
+        fade = clamp((th['seconds'] - d) / 0.35)
+        bend = np.array([(p0[0] + p1[0]) / 2, min(p0[1], p1[1]) - 120 * self.k])
+        u = np.linspace(0, head, 48)[:, None]
+        pts = (1 - u) ** 2 * p0 + 2 * u * (1 - u) * bend + u ** 2 * p1
+        pad = 90 * self.k
+        x0, y0 = np.maximum(np.floor(pts.min(0) - pad), 0).astype(int)
+        x1, y1 = np.minimum(np.ceil(pts.max(0) + pad), (self.W, self.H)).astype(int)
+        if x1 - x0 < 8 or y1 - y0 < 8:
+            return
+        roi = frame[y0:y1, x0:x1]
+        color = np.array(th.get('color', self.accent), np.float32)
+        core = np.zeros(roi.shape[:2], np.uint8)
+        xy = np.round((pts - (x0, y0)) * 16).astype(np.int32)
+        cv2.polylines(core, [xy], False, 255, max(2, int(round(9 * self.k))), cv2.LINE_AA, 4)
+        cv2.circle(core, tuple(int(v) for v in xy[-1]), int(20 * self.k * 16), 255, -1, cv2.LINE_AA, 4)
+        small = cv2.resize(core, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA)
+        soft = cv2.resize(cv2.GaussianBlur(small, (0, 0), 7 * self.k), (roi.shape[1], roi.shape[0]))
+        for mask, tone, amount in ((soft, color, 1.6), (core, color * 0.55 + 115, 1.0)):
+            light = cv2.merge([cv2.convertScaleAbs(mask, alpha=amount * fade * c / 255) for c in tone])
+            roi[:] = cv2.add(roi, light)
+
     def screen_scene(self, i, t):
         s = self.scenes[i]
         T = t - s['start']
         f = T / s['dur']
-        cam = self.camera(s, T)
+        sway = [0.0, 0.0]
         blur = 0.0
         way = 1 if i % 2 else -1
         if s['enter'] == 'whip' and T < WHIP_IN:
             p = 1 - out_expo(T / WHIP_IN)
-            cam['ox'] += way * 1.05 * p
-            cam['ry'] += way * 42 * p
+            sway = [way * 1.05 * p, way * 42 * p]
             blur = p
         leaves = i + 1 < len(self.scenes) and self.scenes[i + 1]['enter'] == 'whip'
         if leaves and s['dur'] - T < WHIP_OUT:
             p = (1 - (s['dur'] - T) / WHIP_OUT) ** 3
-            cam['ox'] += way * 1.05 * p  # `way` of the next scene is the opposite sign, so motion carries on
-            cam['ry'] += way * 30 * p
+            # `way` of the next scene is the opposite sign, so motion carries on
+            sway = [sway[0] + way * 1.05 * p, sway[1] + way * 30 * p]
             blur = max(blur, p)
-        H = self.homography(cam)
-        states = s['states']
-        j = max(n for n, st in enumerate(states) if f >= st[0])
-        name = states[j][1]
-        quad = self.project(H, [(0, 0), (UW, 0), (UW, UH), (0, UH)])
-        frame = self.backdrop(t, quad)
+        mood = min(ease((T - s['mood']['at'] * s['dur']) / 0.25), ease((s['mood']['until'] * s['dur'] - T) / 0.4)) if 'mood' in s else 0.0
+        tint = s['mood']['color'] if mood else None
         focus = 0.0
         for lift in s.get('lifts', []):
             a, b = lift['from'] * s['dur'], lift['to'] * s['dur']
             focus = max(focus, min(ease((T - a) / 0.35), ease((b + 0.12 - T) / 0.35)))
-        dim = lerp(1.0, 0.36, focus)
-        since = (f - states[j][0]) * s['dur']
-        rect = (0, 0, UW, UH)
-        if j > 0 and since < 0.22:
-            self.draw(frame, self.screen(states[j - 1][1]), H, rect, 1.0, dim)
-            self.draw(frame, self.screen(name), H, rect, since / 0.22, dim)
-        else:
-            self.draw(frame, self.screen(name), H, rect, 1.0, dim)
-        self.lifts(frame, s, T, H, name)
-        self.pointer(frame, s, T, H)
+        dim = lerp(1.0, s.get('dim', 0.36), focus)
+        # The screen, and the cards that share the frame with it.
+        layers = [self.place(s, item, self.camera(s, T, item['camera']), sway, T, dim) for item in (s, *s.get('panels', []))]
+        shown = [p for p in layers if p]
+        frame = self.backdrop(t, [p['quad'] for p in shown], mood=mood, tint=tint)
+        for p in shown:
+            if p.get('glow'):
+                self.halo(frame, p['quad'], 90 * self.k, p['glow'], 0.55 * p['alpha'], 0.0)
+            for name, alpha in p['draws']:
+                self.draw(frame, self.screen(name), p['H'], (0, 0, *self.size(name)), alpha * p['alpha'], p['dim'])
+        for th in s.get('threads', []):
+            self.thread(frame, th, T - th['at'] * s['dur'], layers)
+        for p in shown:
+            self.lifts(frame, s, T, p['H'], p['name'])
+        if layers[0]:
+            self.pointer(frame, s, T, layers[0]['H'])
         if blur > 0.03:
             n = int(blur * 0.10 * self.W) | 1
             if n > 2:

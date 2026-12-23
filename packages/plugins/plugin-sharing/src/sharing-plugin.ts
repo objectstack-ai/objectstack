@@ -118,6 +118,7 @@ import type { ShareLinkLabelProtocol, ShareLinkShapeSecurity } from '@objectstac
 import { backfillStoredDeclarationPackagesAtBoot } from './stored-declaration-package-backfill.js';
 import { registeredObjectNames, reportInertShareGrantHolders, shareGrantRegistrationRefusal } from './share-arm-boot.js';
 import { reportPrimaryRecordArmAtBoot } from './primary-record-read-arm.js';
+import { reportPrivateObjectsWithoutReadableOwner } from './private-object-owner-report.js';
 import { reconcileAdjustedDefaultVisibilityAtBoot, type AdjustedVisibilityRegistry } from './adjusted-default-visibility-reconcile.js';
 import { OwnedObjectBypassError } from './bypass-objects.js';
 
@@ -1434,6 +1435,18 @@ export class SharingServicePlugin implements Plugin {
         reportPrimaryRecordArmAtBoot(this.engine as any, ctx.logger as any);
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: the primary-record read report (kernel:bootstrapped) failed', { error: err?.message });
+      }
+    });
+
+    // [ADR-0117 D1] The stored or installed private objects whose owner the
+    // platform cannot read yet, named once. A report: it refuses nothing. See
+    // `private-object-owner-report.ts`.
+    ctx.hook('kernel:bootstrapped', async () => {
+      if (!this.service) return;
+      try {
+        reportPrivateObjectsWithoutReadableOwner(this.engine as any, ctx.logger as any);
+      } catch (err: any) {
+        ctx.logger.warn('SharingServicePlugin: the private-object owner report (kernel:bootstrapped) failed', { error: err?.message });
       }
     });
 

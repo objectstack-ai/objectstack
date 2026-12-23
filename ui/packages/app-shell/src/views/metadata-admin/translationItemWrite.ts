@@ -17,10 +17,7 @@ import { stripReadDecorations } from '@objectstack/spec/browser-safe';
 import { holdsStoredApp, publishPinAt, type AppMenuSaveDoors } from '../../layout/designModeMenuSave.js';
 import { draftReceiptVersion, isDraftVersionConflict, loadDraftPinSchemas } from './draftVersionGuard.js';
 
-/** Whether `value` is a plain object. */
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+export { isRecord } from '../itemTextSlots.js';
 
 /** `text` in the item-name grammar: lower case, `_` for everything else. */
 function snake(text: string): string {
@@ -39,8 +36,9 @@ export function translationItemName(owner: string, kind: string, locale: string,
   return /^[a-z]/.test(name) ? name : `${prefix}_${name}`;
 }
 
-/** A translation item as stored: its effective layer, less what a read adds and what belongs to its package. */
-function storedItem(layers: unknown): Record<string, unknown> {
+/** A translation item as stored: its effective layer, less what a read adds and what belongs to its package. `{}` when none is stored. */
+export function storedTranslation(layers: unknown): Record<string, unknown> {
+  if (!holdsStoredApp(layers)) return {};
   const read = (layers ?? {}) as { effective?: unknown; code?: unknown };
   const body = stripReadDecorations((read.effective ?? read.code ?? {}) as Record<string, unknown>) as Record<string, unknown>;
   const doc: Record<string, unknown> = {};
@@ -72,7 +70,7 @@ export async function writeTranslationItem(
 ): Promise<void> {
   const { name, locale } = write;
   const layers = await doors.client.layered('translation', name, { packageId: target });
-  const next = write.apply(holdsStoredApp(layers) ? storedItem(layers) : {});
+  const next = write.apply(storedTranslation(layers));
   if (next === null) return;
   const body = { ...next, name, locale };
   const pin = publishPinAt(await loadDraftPinSchemas(), layers);

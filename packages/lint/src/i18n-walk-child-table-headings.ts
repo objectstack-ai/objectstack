@@ -16,6 +16,9 @@
  *    (`_relatedLists.<list>.label`, else the child's plural label), not with
  *    the group's. The one exception is a field tab (`fieldTabs`) the group
  *    leads: the tab takes the group's label.
+ *  - [#43696] An `object-master-detail-form` block on a page is the same form,
+ *    drawn whatever the object offers. It draws the children its own `details`
+ *    list ({@link groupsAMasterDetailBlockNames}), so only those count.
  *
  * ## So a group gets no key when
  *
@@ -27,15 +30,23 @@
  *  - an earlier group places every table it names: the first group heads it;
  *  - no form of the object is offered (`resolveCrudAffordances` and
  *    `canServeApiOperation` admit neither create nor edit, and no flow of the
- *    stack opens its form in a `screen` node), unless the group leads a field
- *    tab. The tab needs a record page, so an object whose API answers no `get`
- *    has none; and a group whose child has its API closed
+ *    stack opens its form in a `screen` node), unless a master-detail block
+ *    of a page draws the group's label, or the group leads a field tab. The
+ *    tab needs a record page, so an object whose API answers no `get` has
+ *    none; and a group whose child has its API closed
  *    (`enable.apiEnabled: false`) leads none, because the record page derives
  *    no list of such a child (`deriveRelatedLists`).
  *
  * A child with its API closed is still headed on the parent's FORM: the form
  * takes every child a group places (`attachInlineSubforms`), whatever the
  * child's `enable` says.
+ *
+ * Known gaps. Which of two groups comes first is read from the groups in the
+ * order given: an extension's group comes after the object's own, wherever its
+ * `after` / `before` anchor puts it. The registry computes those positions
+ * (`applyExtensionPlacements` in `@objectstack/objectql`), and this package
+ * cannot import a runtime. A page authored as source (`kind: 'html' | 'react'`)
+ * is not read for blocks, as in every walk over {@link walkPageComponents}.
  *
  * Where the stack cannot answer (the child, or the parent, is another
  * package's object), the heading counts as drawn: the group's label is the
@@ -45,12 +56,15 @@
 import {
   apiExposureDenialReason,
   canServeApiOperation,
+  fieldGroupsPlaceRelationship,
   isGroupPlaceableRelationship,
+  readFieldGroupMembership,
   relatedListEntryName,
   relatedListNameCovers,
   resolveCrudAffordances,
 } from '@objectstack/spec/data';
 import { objectsAsServed, recordsOf } from './object-graph.js';
+import { walkPageComponents } from './page-walk.js';
 import { injectedColumnDefsFor } from './system-fields.js';
 
 type AnyRec = Record<string, any>;
@@ -60,10 +74,12 @@ export interface ChildTableParent {
   name: string;
   /** The field groups it is SERVED with, in order. */
   fieldGroups: readonly unknown[];
+  /** The fields it is served with, by name. */
+  fields: unknown;
   /** The object's own definition; absent for an object the stack does not define. */
   definition?: AnyRec;
-  /** The keys of its groups that draw a section of fields: they lead a field tab too. */
-  fieldSections: ReadonlySet<string>;
+  /** Its groups that draw a section of fields, each with those fields: they lead a field tab too. */
+  fieldSections: ReadonlyMap<string, readonly string[]>;
 }
 
 export interface ChildTableHeadings {
@@ -109,6 +125,7 @@ export function childTableHeadings(config: any): ChildTableHeadings {
     }
   });
   const screenForms = objectsOpenedByAScreen(config?.flows);
+  const blocksOf = masterDetailBlocks(config?.pages);
 
   /** The tables `list` names on `parent`, each `child.field`; `undefined` when the stack does not know the child. */
   const tablesOf = (parent: string, list: string): string[] | undefined => {
@@ -149,7 +166,14 @@ export function childTableHeadings(config: any): ChildTableHeadings {
         : canServeApiOperation(parent.definition?.enable, 'get')
           ? groupsLeadingAFieldTab(parent.definition?.fieldTabs, (key) => parent.fieldSections.has(key) || onRecordPage.has(key))
           : new Set<string>();
-      return new Map([...labels].filter((e): e is [string, string] => e[1] !== undefined && drawn.has(e[0])));
+      const headings = new Map([...labels].filter((e): e is [string, string] => e[1] !== undefined && drawn.has(e[0])));
+      for (const block of blocksOf.get(parent.name) ?? []) {
+        for (const group of groupsAMasterDetailBlockNames(block, parent, (child) => fieldsOf.get(child))) {
+          if (typeof group.key !== 'string' || headings.has(group.key)) continue;
+          if (typeof group.label === 'string' && group.label.trim() !== '') headings.set(group.key, group.label);
+        }
+      }
+      return headings;
     },
     placesForeignChild(group, carrier) {
       const list = placedList(group);
@@ -188,4 +212,104 @@ function objectsOpenedByAScreen(flows: unknown): Set<string> {
   };
   visit(flows);
   return opened;
+}
+
+/** The properties of every `object-master-detail-form` block on a page, by the parent object it opens. */
+function masterDetailBlocks(pages: unknown): Map<string, AnyRec[]> {
+  const blocks = new Map<string, AnyRec[]>();
+  for (const page of Array.isArray(pages) ? pages : []) {
+    for (const { component } of walkPageComponents(page, 'page')) {
+      if (component.type !== 'object-master-detail-form') continue;
+      const props = component.properties as AnyRec | undefined;
+      // The block's own binding order; a page's `object` does not reach it.
+      const object = [(component.dataSource as AnyRec | undefined)?.object, props?.objectName]
+        .find((name) => typeof name === 'string' && name !== '');
+      if (object === undefined || !props) continue;
+      const list = blocks.get(object);
+      if (list) list.push(props);
+      else blocks.set(object, [props]);
+    }
+  }
+  return blocks;
+}
+
+/**
+ * [#43696] The groups whose label one master-detail block draws, read as
+ * `MasterDetailForm` in `@object-ui/plugin-form` reads them. Per `details`
+ * entry:
+ *
+ *  - the heading over its grid, unless the entry has a `title` of its own: the
+ *    first group placing the entry's child by its relationship, authored or
+ *    derived (`collectionHeading`). `relatedList: false` is not asked about:
+ *    the entry, not the group, brings the table;
+ *  - the tab, or the stop in the section navigation, the collection takes
+ *    where the form draws a section of a declared group (`placeFormSlots`,
+ *    {@link sectionsAMasterDetailBlockDraws}).
+ *    It is found by the AUTHORED relationship alone, so an entry without one
+ *    is placed only by a group that names the bare child.
+ *
+ * A child the stack does not define has a relationship nobody can tell, so its
+ * first placing group counts as the one that heads it.
+ */
+function groupsAMasterDetailBlockNames(
+  block: AnyRec,
+  parent: ChildTableParent,
+  fieldsOf: (child: string) => ReadonlyMap<string, AnyRec> | undefined,
+): AnyRec[] {
+  const groups = parent.fieldGroups as AnyRec[];
+  const firstPlacing = (child: string, field: string): AnyRec | undefined =>
+    groups.find((group) => fieldGroupsPlaceRelationship([group], child, field));
+
+  const drawnSections = sectionsAMasterDetailBlockDraws(block, parent);
+  const places = groups.some((group) => typeof group?.key === 'string' && drawnSections.includes(group.key));
+
+  const named: Array<AnyRec | undefined> = [];
+  for (const entry of Array.isArray(block.details) ? block.details : []) {
+    const child: unknown = entry?.childObject;
+    if (typeof child !== 'string' || child === '') continue;
+    const authored: string = typeof entry.relationshipField === 'string' ? entry.relationshipField : '';
+    if (typeof entry.title !== 'string' || entry.title.trim() === '') {
+      const fields = fieldsOf(child);
+      named.push(
+        authored === '' && !fields
+          ? groups.find((group) => childOf(placedList(group) ?? '') === child)
+          : firstPlacing(child, authored || relationshipTo(parent.name, fields)),
+      );
+    }
+    if (places) named.push(firstPlacing(child, authored));
+  }
+  return named.filter((group): group is AnyRec => group !== undefined);
+}
+
+/**
+ * The name of each section a master-detail block's form draws and can place a
+ * collection among; none where its `formType` lays out no sections:
+ *
+ *  - unset or `simple`: the block's `sections`, else one per field group;
+ *  - `tabbed`: the block's `sections`, one tab each. With none it draws no
+ *    tabs, and every collection stays below the form;
+ *  - any other word (the spec refuses it on this block): none, as rendered.
+ *
+ * A section written `{ group }` is named by that group and by nothing else it
+ * carries, and only where the group holds a field, a hidden one included
+ * (`resolveSectionGroupReferences`).
+ */
+function sectionsAMasterDetailBlockDraws(block: AnyRec, parent: ChildTableParent): unknown[] {
+  const formType: unknown = block.formType || 'simple';
+  const authored: AnyRec[] = Array.isArray(block.sections) ? block.sections : [];
+  if (formType !== 'simple' && (formType !== 'tabbed' || authored.length === 0)) return [];
+  if (authored.length > 0) {
+    const { members } = readFieldGroupMembership({ fieldGroups: parent.fieldGroups, fields: parent.fields });
+    return authored.map((section: AnyRec | null) =>
+      typeof section?.group !== 'string' ? section?.name : members.get(section.group)?.length ? section.group : undefined);
+  }
+  return [...parent.fieldSections]
+    .filter(([, fields]) => !Array.isArray(block.fields) || block.fields.length === 0 || fields.some((name) => block.fields.includes(name)))
+    .map(([key]) => key);
+}
+
+/** The child's field a master-detail form takes for its link to `parent` (`findRelationshipField`): its first `master_detail`, else its first `lookup`; `''` for none. */
+function relationshipTo(parent: string, fields: ReadonlyMap<string, AnyRec> | undefined): string {
+  const links = [...(fields ?? [])].filter(([, def]) => def.reference === parent);
+  return (links.find(([, def]) => def.type === 'master_detail') ?? links.find(([, def]) => def.type === 'lookup'))?.[0] ?? '';
 }

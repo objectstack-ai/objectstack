@@ -44,5 +44,3 @@ export const AccountExtension = defineObjectExtension({
   },
   priority: 210,
 });
-
-export const allObjectExtensions = [AccountExtension];

@@ -61,6 +61,10 @@ export { useCellClipboard } from './useCellClipboard';
 export { useGradientColor } from './useGradientColor';
 export { useGroupReorder } from './useGroupReorder';
 export { useColumnSummary } from './useColumnSummary';
+// How a column of the related record is drawn and whether the reader may see
+// it, for the list surfaces of `@object-ui/plugin-list`: one answer per column.
+export { useRelatedColumns, RelatedColumnCell, relatedCellValue, relatedRecordRefused } from './relatedColumns';
+export type { RelatedColumnFace, RelatedColumnResolver } from './relatedColumns';
 export { FormulaBar } from './FormulaBar';
 export { SplitPaneGrid } from './SplitPaneGrid';
 export type { ObjectGridComponentProps, ObjectGridExternalPaginationProps, ObjectGridColumnState, ObjectGridRowOperations, ObjectGridFooterSummary } from './ObjectGrid';

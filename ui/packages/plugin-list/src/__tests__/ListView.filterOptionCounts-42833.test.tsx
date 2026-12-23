@@ -100,6 +100,13 @@ describe('a counted filter chip on a paged list (objectstack#42833)', () => {
     ]);
   });
 
+  it('counts the same when the bar names no control style (objectstack#43571)', async () => {
+    const source = makeSource(group);
+    mount(source, schemaOf([], { userFilters: { fields: [STATUS] } }));
+    await settled(source);
+    expect(lines('status')).toEqual(['Open8', 'Shut4']);
+  });
+
   it('draws no count over a source without the grouped door', async () => {
     const source = makeSource();
     mount(source, schemaOf([STATUS]));
