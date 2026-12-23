@@ -119,6 +119,11 @@ await driver.connect();
 const users = await driver.find('users', { where: { active: true } });
 ```
 
+`create()`, `update()` and `upsert()` send the write and the read of the stored
+row as one libSQL `write` batch: one round trip and one transaction. A `client`
+you pass in therefore has to serve `batch()` as well as `execute()`, which every
+`@libsql/client` client does.
+
 #### What remote mode refuses
 
 Each call below is refused in remote mode with `code: 'NOT_IMPLEMENTED'` and
