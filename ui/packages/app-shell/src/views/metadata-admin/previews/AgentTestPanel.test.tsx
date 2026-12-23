@@ -1260,6 +1260,15 @@ describe('#43429 AgentTestPanel — the record picker names its rows by the obje
     expect(cells('r2')).toEqual(['r2', 'New', '5']);
   });
 
+  it('titled by a field the agent writes: the ID stands beside it, so rows no run has written yet can be told apart', async () => {
+    const schema = { name: OBJECT, nameField: 'ai_summary', fields: { day: { type: 'text', label: 'Day' }, ai_summary: TICKET.fields.ai_summary } };
+    open(async () => schema, async () => [{ id: 'r1', day: 'Mon', ai_summary: null }, { id: 'r2', day: 'Mon', ai_summary: 'All fine' }]);
+    await screen.findByTestId('record-row-r1');
+    expect(heads()).toEqual(['AI Summary', 'Record id', 'Day']);
+    expect(cells('r1').slice(1)).toEqual(['r1', 'Mon']);
+    expect(cells('r2')).toEqual(['All fine', 'r2', 'Mon']);
+  });
+
   it.each([
     ['refused', () => Promise.reject(new Error('no'))],
     ['empty', () => Promise.resolve(null)],
