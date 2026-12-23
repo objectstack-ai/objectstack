@@ -2721,7 +2721,7 @@ const ko = {
     },
     commandPalette: {
       title: "명령 팔레트",
-      placeholder: "명령어를 입력하거나 검색…",
+      placeholder: "검색하거나 할 일을 입력…",
       noResults: "결과를 찾을 수 없습니다.",
       objects: "객체",
       packages: "패키지",
@@ -2746,6 +2746,12 @@ const ko = {
       enterApplyTheme: "테마 적용",
       enterOpen: "열기",
       currentPage: "현재 페이지",
+      thisRecord: "이 레코드",
+      currentView: "현재 보기",
+      selectedRows: "선택한 {{n}}건",
+      onSelectedRows: "{{n}}건에 적용",
+      selectionChip: "{{object}} {{n}}건 선택됨",
+      moveHint: "선택",
       formerName: "이전 이름 {{keyword}}",
       navActions: "작업 실행",
       runsMarker: "실행",
@@ -2821,6 +2827,9 @@ const ko = {
         truncated: '모든 사용자 필드를 세지는 않았습니다. 이 AI 서비스 계정이 더 맡고 있을 수 있습니다.',
         report: '{{updated}}건 인계, {{failed}}건 이동 실패, 아직 {{remaining}}건을 맡고 있습니다.',
       },
+    },
+    banDialog: {
+      agentDescription: '이 AI 서비스 계정을 차단할까요? API 키가 즉시 거부되며 계정이 재개될 때까지 사용할 수 없습니다. 이렇게 차단하면 플랫폼 관리자만 재개할 수 있고, 책임자가 소속 조직의 활성 구성원이어야 합니다. 재개하면 같은 키가 다시 작동합니다.',
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {

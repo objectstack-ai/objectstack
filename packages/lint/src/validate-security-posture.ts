@@ -10,6 +10,7 @@
  * |-----------------------------------------|---------------------------------|
  * | security-owd-unset            (error)   | objectui#2348 leave_request 事故 |
  * | security-owd-alias            (error)   | ADR-0090 D4 canonical enum — UNPARSED intakes only, see § Intake |
+ * | security-private-no-readable-owner (error) | ADR-0117 D1 unit-owned records: a private object needs an owner the platform can read |
  * | security-wildcard-vama        (error)   | ADR-0066 superuser wildcard; since the field-axis split (ruling 6912661484) also `viewAllFields`, the field half of it |
  * | security-anchor-high-privilege(error)   | ADR-0090 D5/D9 anchors — declared `everyone` suggestions (`isDefault: true`) only; no door binds a set to `guest` until ADR-0138 D3 item 5's bind door is built (#16110) |
  * | security-role-word            (error)   | ADR-0090 D3 vocabulary freeze — own function/registry entry since #8310; CLI + runtime publish gate since commit a227afa41 |
@@ -129,6 +130,8 @@ import {
   controlledByParentOwnerMayEdit,
   controlledByParentWriteRequiresMasterRead,
   isControlledByParentMasterField,
+  isPrivateObjectWithoutReadableOwner,
+  PRIVATE_OBJECT_OWNER_WAY_OUT,
   referenceCarrierOf,
 } from '@objectstack/spec/data';
 import { describeAnchorForbiddenBits, type AnchorBindingContext } from '@objectstack/spec/security';
@@ -166,7 +169,18 @@ export const SYNCED_OBJECT_WAY_OUT =
   "declare sharingModel: 'public_read' (recommended: a pulled row has no person owner, so on 'private' a " +
   "member reads only the rows a sharing rule grants; members never write a synced object either way), or " +
   "'private' with a sharing rule that grants read";
+
+/**
+ * [ADR-0117 D1] The fix-line `security-owd-unset` gives an object owned by a
+ * business unit: 'private' beside that ownership is
+ * {@link SECURITY_PRIVATE_NO_READABLE_OWNER}, so it is offered only with
+ * `ownership: 'user'`.
+ */
+export const UNIT_OWNED_OBJECT_WAY_OUT =
+  "declare sharingModel: 'public_read', 'public_read_write' or 'controlled_by_parent' (master-detail children), or " +
+  "sharingModel: 'private' together with ownership: 'user'";
 export const SECURITY_OWD_ALIAS = 'security-owd-alias';
+export const SECURITY_PRIVATE_NO_READABLE_OWNER = 'security-private-no-readable-owner';
 export const SECURITY_WILDCARD_VAMA = 'security-wildcard-vama';
 export const SECURITY_ANCHOR_HIGH_PRIVILEGE = 'security-anchor-high-privilege';
 export const SECURITY_ROLE_WORD = 'security-role-word';
@@ -1156,6 +1170,8 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
         // owner, so 'private' reads none of them to a member that no sharing
         // rule reaches: its fix-it names models that do not hide owner-less
         // rows, as the read-only external one does.
+        // [ADR-0117 D1] An object owned by a business unit is never told
+        // 'private' either: the pair is `security-private-no-readable-owner`.
         // Every other object, an external one that declares its owner
         // included, keeps the 'private' recommendation.
         const synced = obj.managedBy === 'synced';
@@ -1174,14 +1190,16 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
             `but the baseline must be an authored decision`,
           hint: synced
             ? SYNCED_OBJECT_WAY_OUT
-            : ownershipGap
-              ? `${PUBLIC_READ_WRITE_WAY_OUT}, or ` +
-                `${declareOwnershipColumnWayOut(ownershipGap.column, ownershipGap.mapped)} ` +
-                `and declare sharingModel: 'private' or 'public_read'; 'controlled_by_parent' for master-detail children`
-              : hasUnprovableOwnerAnchor(obj)
-                ? READ_ONLY_EXTERNAL_WAY_OUT
-                : `declare sharingModel: 'private' (owner + shares; recommended), 'public_read', ` +
-                  `'public_read_write', or 'controlled_by_parent' (master-detail children)`,
+            : isPrivateObjectWithoutReadableOwner(obj)
+              ? UNIT_OWNED_OBJECT_WAY_OUT
+              : ownershipGap
+                ? `${PUBLIC_READ_WRITE_WAY_OUT}, or ` +
+                  `${declareOwnershipColumnWayOut(ownershipGap.column, ownershipGap.mapped)} ` +
+                  `and declare sharingModel: 'private' or 'public_read'; 'controlled_by_parent' for master-detail children`
+                : hasUnprovableOwnerAnchor(obj)
+                  ? READ_ONLY_EXTERNAL_WAY_OUT
+                  : `declare sharingModel: 'private' (owner + shares; recommended), 'public_read', ` +
+                    `'public_read_write', or 'controlled_by_parent' (master-detail children)`,
         });
       } else if (typeof owd === 'string' && OWD_ALIAS_FIX[owd]) {
         // Reachable ONLY through the unparsed doors (`os lint` on a raw
@@ -1209,6 +1227,29 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
           hint: `Use one of: ${CANONICAL_OWD.join(', ')}.`,
         });
       }
+    }
+
+    // ── [ADR-0117 D1] private, and owned by a business unit ──────────────
+    // A private object needs an owner the platform can read. A unit-owned
+    // record's owner is its owning unit, which is not one yet, so the pair is
+    // refused until it is. The declared value
+    // only: an unset one is `security-owd-unset` above and a non-canonical one
+    // is `security-owd-alias`, one finding each. NOT exempted for system
+    // objects: the pair is a property of the document, whoever wrote it.
+    //
+    // A stored or installed body is not refused by this: it is loaded, and
+    // `@objectstack/plugin-sharing` says so at boot from the same predicate.
+    if (owd === 'private' && isPrivateObjectWithoutReadableOwner(obj)) {
+      findings.push({
+        severity: 'error',
+        rule: SECURITY_PRIVATE_NO_READABLE_OWNER,
+        where: `object "${objName}"`,
+        path: `${objPath}.sharingModel`,
+        message:
+          `sharingModel 'private' with ownership 'business_unit': a private object needs an owner the platform ` +
+          `can read, and the owning unit of a record is not one yet`,
+        hint: PRIVATE_OBJECT_OWNER_WAY_OUT,
+      });
     }
 
     // ── [#7503] controlled_by_parent with nothing to derive access FROM ──

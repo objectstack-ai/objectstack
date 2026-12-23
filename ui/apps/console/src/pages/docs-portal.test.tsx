@@ -568,11 +568,18 @@ describe('objectstack#34070 — a doc name two packages ship lists its candidate
   }
   const candidateList = () => screen.findByRole('list', { name: 'Packages that provide this document' });
 
+  // Both packages ship an app this reader is served; one that ships none is
+  // `../__tests__/AppContent.packageDocNoApp-43744.test.tsx`.
   beforeEach(() => {
     WORLD.conflict = true;
+    WORLD.apps = [
+      { name: 'alpha', _packageId: 'com.example.alpha' },
+      { name: 'beta', _packageId: 'com.example.beta' },
+    ];
   });
   afterEach(() => {
     WORLD.conflict = false;
+    WORLD.apps = [];
   });
 
   it('a 409 with two candidates lists both, each linking to its package address', async () => {

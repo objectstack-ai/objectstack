@@ -3617,6 +3617,92 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_identity_email: {
+    label: "帳號郵件",
+    pluralLabel: "帳號郵件",
+    description: "外發帳號郵件日誌：與個人而非組織有關的驗證、密碼重設和登入郵件",
+    fields: {
+      id: {
+        label: "郵件 ID"
+      },
+      message_id: {
+        label: "Message-ID",
+        help: "傳輸層指派的 RFC-5322 Message-ID"
+      },
+      from_address: {
+        label: "寄件者"
+      },
+      to_addresses: {
+        label: "收件者",
+        help: "以逗號分隔的收件者地址"
+      },
+      cc_addresses: {
+        label: "副本"
+      },
+      bcc_addresses: {
+        label: "密件副本"
+      },
+      reply_to: {
+        label: "回覆地址"
+      },
+      subject: {
+        label: "主旨"
+      },
+      body_text: {
+        label: "內文（文字）"
+      },
+      body_html: {
+        label: "內文（HTML）"
+      },
+      headers_json: {
+        label: "郵件標頭（JSON）",
+        help: "傳送郵件時隨附的自訂郵件標頭，以 name → value 的 JSON 物件儲存。兩種傳送模式下都會寫入（它既是傳送輸入，也是稽核證據）。在該列出現之前寫入的列沒有此值，讀回時依「無自訂郵件標頭」處理。"
+      },
+      attachments_json: {
+        label: "附件（JSON）",
+        help: "附件的 JSON 陣列，元素形狀為 { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }。在 plugin-email 預算（SYS_EMAIL_ATTACHMENT_LIMIT_BYTES，合計原始大小 256 KiB —— 最壞約 350 KB 的 base64）以內的內容以 base64 存放在 `inline`；超出的內容存入 file-storage 能力，元素改為攜帶 `storageKey`，因此兩種情況下列體積都有界。filename/contentType/size/hash 是**永久**稽核證據；列外內容屬於傳送工件，在列到達終態並經過寬限窗後被刪除，屆時 `storageKey` 由 `contentReclaimedAt` 取代。"
+      },
+      status: {
+        label: "狀態",
+        help: "生命週期狀態——郵件提交發送時即進入排隊，早於首次傳送嘗試",
+        options: {
+          queued: "排隊中",
+          sent: "已傳送",
+          logged: "僅記錄（未投遞）",
+          failed: "失敗"
+        }
+      },
+      error: {
+        label: "錯誤",
+        help: "status=failed 時的傳輸錯誤資訊"
+      },
+      attempt_count: {
+        label: "嘗試次數",
+        help: "服務執行的傳送嘗試次數"
+      },
+      sent_at: {
+        label: "寄送時間",
+        help: "當狀態切換為 `sent` 時設定"
+      },
+      related_object: {
+        label: "關聯物件",
+        help: "關聯記錄的物件名稱（例如 lead、opportunity）"
+      },
+      related_id: {
+        label: "關聯記錄",
+        help: "related_object 中的記錄 ID"
+      },
+      sent_by: {
+        label: "傳送者"
+      },
+      created_at: {
+        label: "建立時間"
+      },
+      updated_at: {
+        label: "更新時間"
+      }
+    }
+  },
   sys_email_template: {
     label: "郵件範本",
     pluralLabel: "郵件範本",
@@ -4656,6 +4742,149 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       updated_at: {
         label: "更新時間"
+      }
+    }
+  },
+  sys_migration_journal: {
+    label: "遷移日誌項目",
+    pluralLabel: "遷移日誌",
+    description: "遷移執行的僅附加記錄：哪些分塊已提交，哪些已補償，以及被中止的執行停在哪裡。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      run_id: {
+        label: "執行 ID",
+        help: "識別某個計畫的一次執行。每列由（run_id, seq）唯一確定。"
+      },
+      seq: {
+        label: "序號",
+        help: "單次執行內從 0 開始遞增的序號。先後順序以它為準：created_at 在時鐘精度較低時可能相同，也可能有偏差，因此復原時從不依它排序。"
+      },
+      kind: {
+        label: "類型",
+        help: "事件類型。參見 @objectstack/spec/system 中的 MIGRATION_JOURNAL_KINDS。",
+        options: {
+          run_started: "執行已開始",
+          chunk_started: "分塊已開始",
+          chunk_done: "分塊已完成",
+          compensated: "已補償",
+          run_done: "執行已完成",
+          run_failed: "執行失敗"
+        }
+      },
+      migration_id: {
+        label: "遷移 ID",
+        help: "本次執行所屬的具名遷移（如有），對應 sys_migration.id。"
+      },
+      plan_hash: {
+        label: "計畫雜湊",
+        help: "僅「執行已開始」事件：計畫結構的雜湊。繼續執行時若計畫雜湊不同，會被拒絕，因為依舊日誌繼續已變更的計畫，會套用日誌從未記錄過的分塊邊界。"
+      },
+      chunk_index: {
+        label: "分塊序號",
+        help: "「分塊已開始」「分塊已完成」「已補償」事件：該分塊在本次執行中的序號。"
+      },
+      attempt: {
+        label: "嘗試",
+        help: "產生此事件的是第幾次嘗試。大於 1 表示上一次的結果未知，回呼被要求先依自然鍵複查，再重新寫入。"
+      },
+      detail: {
+        label: "詳細資料（JSON）",
+        help: "JSON 內容：「執行已開始」時為分塊計畫，「執行失敗」或補償失敗時為錯誤訊息。"
+      },
+      created_at: {
+        label: "建立時間",
+        help: "系統時鐘時間，供人查看記錄時參考。先後順序不以它為準，以 seq 為準。"
+      }
+    },
+    _views: {
+      recent: {
+        label: "最近"
+      }
+    }
+  },
+  sys_metadata_activation: {
+    label: "中繼資料啟用狀態",
+    pluralLabel: "中繼資料啟用狀態",
+    description: "中繼資料成品的啟用台帳：啟用狀態被改為非預設值的成品各佔一列。沒有對應列表示預設狀態，即啟用。套件自帶的成品，以及在本系統中建立的職位和權限集，都記錄在這裡。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      metadata_type: {
+        label: "中繼資料類型",
+        help: "成品的註冊類型（'flow'、'action'、'position'、'permission'、'sharing_rule'、'webhook'、'queue'、'assignment_rule'、'agent'）。"
+      },
+      name: {
+        label: "名稱",
+        help: "成品的機器名稱。"
+      },
+      package_id: {
+        label: "套件",
+        help: "提供該成品的套件。留空表示沒有套件提供它，即在本系統中建立的項目。"
+      },
+      active: {
+        label: "啟用",
+        help: "該成品在此範圍內是否啟用。"
+      }
+    }
+  },
+  sys_trusted_key: {
+    label: "受信任的金鑰",
+    pluralLabel: "受信任的金鑰",
+    description: "本環境認可其外掛成品簽章的發行者公鑰。僅存公鑰，由 `os plugin trust` 寫入。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      key_id: {
+        label: "金鑰 ID",
+        help: "簽章中指明的金鑰 ID（`ed25519:KEYID:SIG`，由 `os plugin sign --key-id` 設定）。在本環境中唯一且永不重複使用，已撤銷的列也算在內。"
+      },
+      public_key: {
+        label: "公鑰",
+        help: "Ed25519 公鑰，SPKI PEM 格式。絕不是私鑰。"
+      },
+      fingerprint: {
+        label: "指紋",
+        help: "金鑰 SPKI DER 位元組的 sha256：`sha256:` 加 64 位小寫十六進位數字。"
+      },
+      source: {
+        label: "來源",
+        help: "金鑰的來源。`local`：在本主機上透過 `os plugin trust add` 新增。`platform` 和 `cloud` 預留給從市集簽章鏈快取的金鑰，目前沒有任何功能寫入。",
+        options: {
+          local: "本機",
+          platform: "平台",
+          cloud: "雲端"
+        }
+      },
+      status: {
+        label: "狀態",
+        help: "啟用（`active`）的金鑰用於驗證外掛簽章；已撤銷（`revoked`）的金鑰會被依名稱拒絕，且不會重新啟用。",
+        options: {
+          active: "啟用",
+          revoked: "已撤銷"
+        }
+      },
+      added_by: {
+        label: "新增者",
+        help: "誰新增了該金鑰：對於 `local` 金鑰，是執行 `os plugin trust add` 的作業系統帳號。"
+      },
+      added_at: {
+        label: "新增時間",
+        help: "金鑰新增到本環境的時間。"
+      },
+      created_at: {
+        label: "建立時間"
+      },
+      updated_at: {
+        label: "更新時間"
+      }
+    },
+    _views: {
+      all: {
+        label: "所有受信任的金鑰"
       }
     }
   },

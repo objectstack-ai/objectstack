@@ -2571,7 +2571,7 @@ const zh = {
     },
     commandPalette: {
       title: '命令面板',
-      placeholder: '输入命令或搜索…',
+      placeholder: '搜索，或输入要做的事…',
       noResults: '未找到结果。',
       searching: '搜索中…',
       records: '记录',
@@ -2599,6 +2599,12 @@ const zh = {
       enterApplyTheme: '应用主题',
       enterOpen: '打开',
       currentPage: '当前页面',
+      thisRecord: '这条记录',
+      currentView: '当前视图',
+      selectedRows: '已选的 {{n}} 条',
+      onSelectedRows: '对 {{n}} 条',
+      selectionChip: '已选 {{n}} 条{{object}}',
+      moveHint: '选择',
       formerName: '原名 {{keyword}}',
       navActions: '执行操作',
       runsMarker: '执行',
@@ -2971,6 +2977,9 @@ const zh = {
         truncated: '并非所有用户字段都已统计，此 AI 服务账号手上可能还有更多记录。',
         report: '已交接 {{updated}} 条，{{failed}} 条未能移交，仍有 {{remaining}} 条在此 AI 服务账号手上。',
       },
+    },
+    banDialog: {
+      agentDescription: '封禁此 AI 服务账号？它的 API 密钥会立即被拒绝，直到账号被恢复。这样封禁后，只有平台管理员才能恢复它，而且其负责人必须是所属组织中的有效成员。恢复后，原来的密钥可以继续使用。',
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
