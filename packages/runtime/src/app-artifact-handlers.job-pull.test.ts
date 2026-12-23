@@ -49,7 +49,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { CronJobAdapter, IntervalJobAdapter } from '@objectstack/service-job';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject, SysMetadataObject } from '@objectstack/metadata-core';
-import { collectJobNameCollisions, collectJobsWithoutBody, jobDeclaringPackages, scheduleAppArtifactJobs } from './app-artifact-handlers.js';
+import { collectJobNameCollisions, collectJobsWithoutBody, jobDeclaringPackages, pullRunOutcomeOf, scheduleAppArtifactJobs } from './app-artifact-handlers.js';
 // The source under test reaches `@objectstack/metadata` by dynamic import
 // (`app-plugin.ts`); paid here, at collection, not inside a case's clock.
 import '@objectstack/metadata';
@@ -163,6 +163,19 @@ describe('#20281 stage ③ (Q1-B): a job pulls a mapping by declaration, through
         const outcome = (await h.run('orders_pull_hourly')) as { outcome: string; reason?: string };
         expect(outcome.outcome).toBe('degraded');
         expect(outcome.reason).toContain('3 of 5');
+    });
+
+    it.each([
+        [{ rows: 2, atLeast: false }, '2 row(s) an earlier pull refused are still not written'],
+        [{ rows: 200, atLeast: true }, 'at least 200 row(s) an earlier pull refused are still not written'],
+        [{ rows: 0, atLeast: true }, 'rows that an earlier pull refused may still not be written (there were more than the run record lists)'],
+    ])('[ADR-0153 D2] a pull that refused nothing is degraded while an earlier one\'s refused rows are not written: %o', (openRefused, says) => {
+        const result = { mapping: 'crm', targetObject: 'contact', connector: 'crm_api', action: 'list', pulled: 0, openRefused,
+            summary: { total: 0, processed: 0, created: 0, updated: 0, skipped: 0, errors: 0, ok: 0, cancelled: false } };
+        expect(pullRunOutcomeOf(result)).toEqual({
+            outcome: 'degraded',
+            reason: `mapping 'crm': ${says}. Fix the cause, then change the row at the source or run a full pull`,
+        });
     });
 
     it('a pull that carried no records completes — nothing new is not degraded', async () => {
