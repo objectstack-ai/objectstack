@@ -10924,8 +10924,13 @@ export function renderDanglingReferences(report, { markdown = false } = {}) {
 // nobody, `--handoff` refuses it, and H12 reads only ready pulls — so without a
 // row of its own a pull nobody marked ready waits without a word. The draft
 // clause (`h43DueHandoffStillDraft`, the sentence in `handoff-suites.mjs`) is
-// that row, filed under H43: it fires on DUE and `draft`, with the remedy "mark
-// it ready". It reads no coverage: a draft handed over under the rule before
+// that row, filed under H43: it fires on DUE and `draft`, with the remedy "run
+// `--handoff --dry-run`, and mark it ready only when its refusal is the draft
+// one" (DUE here is the patrol's reading; the door asks more of both records).
+// It stands down on a pull whose head is not in its base repository, or whose
+// head repository was not read (`h43HeadInBaseRepo`): no seat readies a fork
+// (AGENTS.md Prime Directive #14), and the door refuses one before any row.
+// It reads no coverage: a draft handed over under the rule before
 // this one carries `pm:awaiting-merge` or a pending request to an approver, is
 // covered on the two cheap fields, and is the case that matters most, since a
 // person who merges from there merges code neither suite has read. So the
@@ -11424,13 +11429,27 @@ export function h43GovernedReviewRequestGap(pr, governed, approvers, reviewed = 
 }
 
 /**
+ * Is the pull's head in its own base repository — the fork predicate's question
+ * (`forkVerdict`, `check-governed-merges.mjs`, which `--handoff` refuses on),
+ * asked of the LIST row? `true` only when both names were read and are the
+ * same. A head in another repository, a deleted one (`head.repo: null`) and a
+ * row without either name all answer `false`: the draft clause's remedy is a
+ * flip no seat makes on a fork, so it is quiet wherever this was not read. Pure.
+ */
+export function h43HeadInBaseRepo(pr) {
+  const head = pr?.head?.repo?.full_name;
+  return typeof head === 'string' && head !== '' && head === pr?.base?.repo?.full_name;
+}
+
+/**
  * The draft clause's gathering policy (header, "A due hand-off that is still a
  * draft") — which PRs buy the thread read for it: a DRAFT whose matched slice is
- * Tier H, whatever its coverage. A Tier S slice and a ready pull buy nothing.
+ * Tier H, whatever its coverage, and whose head is in its base repository. A
+ * Tier S slice, a ready pull and a fork buy nothing.
  */
 export function h43NeedsDraftRead(pr, governed) {
   const surfaces = Array.isArray(governed) ? governed : [];
-  return pr?.draft === true && surfaces.length > 0 && !governedLandsOnRecord(surfaces);
+  return pr?.draft === true && surfaces.length > 0 && !governedLandsOnRecord(surfaces) && h43HeadInBaseRepo(pr);
 }
 
 /**
@@ -11440,12 +11459,16 @@ export function h43NeedsDraftRead(pr, governed) {
  * the row is handed. It fires on `due` and `draft` — `draft` is answered only
  * for a repository that carries the suites — and says when the draft already
  * carries the hand-off's label or a pending request to an approver. The sentence
- * and its predicate are `dueDraftHandoffLine` (`handoff-suites.mjs`).
+ * and its predicate are `dueDraftHandoffLine` (`handoff-suites.mjs`). It is
+ * quiet on a fork and on a head repository that was not read
+ * (`h43HeadInBaseRepo`). `checked` is the door's alone, true once its own
+ * records check has passed: the remedy is then the bare flip, and from the
+ * sweep it is the dry run first.
  */
-export function h43DueHandoffStillDraft(pr, governed, approvers, handoff = undefined, bounce = undefined, suites = undefined) {
+export function h43DueHandoffStillDraft(pr, governed, approvers, handoff = undefined, bounce = undefined, suites = undefined, checked = false) {
   const surfaces = governed ?? [];
   const list = approvers ?? [];
-  if (surfaces.length === 0 || list.length === 0 || governedLandsOnRecord(surfaces)) return null;
+  if (surfaces.length === 0 || list.length === 0 || governedLandsOnRecord(surfaces) || !h43HeadInBaseRepo(pr)) return null;
   const hits = surfaces.reduce((n, s) => n + (s.files?.length ?? 0), 0);
   const named = surfaces
     .slice(0, H43_SURFACE_LIST_CAP)
@@ -11467,6 +11490,7 @@ export function h43DueHandoffStillDraft(pr, governed, approvers, handoff = undef
       `open and GOVERNED on Tier H (${hits} changed file(s) on the register: ${named}${more}), its hand-off DUE on ` +
       `the records — its thread carries a \`## 席位核对\` ACCEPT${recordWhen} and a \`## Contract review\` PASS ` +
       `naming head ${passHead}${passWhere}`,
+    checked,
   });
 }
 
@@ -20705,7 +20729,7 @@ export function summaryLine(counts, findingCount) {
           '(a draft, or a head short of either green or unread, is handed to nobody and its row is quiet; in a ' +
           'repository that carries neither suite every one of them counts), ' +
           `${counts.governedHandoffDraft ?? 0} Tier H draft(s), covered or not, carry both records and are named by the ` +
-          'row\'s draft clause (remedy: mark it ready), ' +
+          'row\'s draft clause (remedy: run `--handoff --dry-run`, and mark it ready only when its refusal is the draft one), ' +
           `${counts.governedHandoffBounced ?? 0} of those read sent back for changes (H48's bounce reading) and owe ` +
           'no request until a PASS on their current head newer than the bounce, ' +
           'and the submitted-review leg answered on ' +
@@ -35199,6 +35223,8 @@ async function selfTest() {
     user: { login: extra.author ?? 'claude[bot]' },
     requested_reviewers: (extra.requested ?? []).map((login) => ({ login })),
     assignees: (extra.assigned ?? []).map((login) => ({ login })),
+    head: { repo: extra.headRepo === null ? null : { full_name: extra.headRepo ?? 'o/r' } },
+    base: { repo: { full_name: 'o/r' } },
   });
   const APP43 = ['os-zhuang', 'hotlong']; // an injected two-account set exercising the union, not the live roster
   const GOV43 = [{ id: 'adr', glob: 'docs/adr/**', what: 'architecture decision records', files: ['docs/adr/0121-x.md'] }];
@@ -35308,7 +35334,9 @@ async function selfTest() {
   const d43 = (pr, handoff = DUE43, bounce = CLEAR43, suites = DRAFT43, governed = GOV43, approvers = APP43) => h43DueHandoffStillDraft(pr, governed, approvers, handoff, bounce, suites);
   const d43row = (...args) => String(d43(...args) ?? '');
   const AWAITING43 = { ...h43pr(19, { draft: true, requested: APP43 }), labels: [{ name: GOVERNED_PR_AWAITING_MERGE_LABEL }] };
-  t43('⭐ H43 draft: ACCEPT and a same-head PASS on a pull nobody marked ready FIRES, and the remedy is the flip', [typeof d43(h43pr(19, { draft: true })), d43row(h43pr(19, { draft: true })).includes('still a DRAFT'), d43row(h43pr(19, { draft: true })).includes('Remedy: mark it ready (relay `pr_ready`)'), d43row(h43pr(19, { draft: true })).includes('no queue and no auto-merge before the authorized approval')].join(), 'string,true,true,true');
+  t43('⭐ H43 draft: ACCEPT and a same-head PASS on a pull nobody marked ready FIRES, and the remedy is the flip', [typeof d43(h43pr(19, { draft: true })), d43row(h43pr(19, { draft: true })).includes('still a DRAFT'), d43row(h43pr(19, { draft: true })).includes('The flip: mark it ready (relay `pr_ready`)'), d43row(h43pr(19, { draft: true })).includes('no queue and no auto-merge before the authorized approval')].join(), 'string,true,true,true');
+  t43('⭐ H43 draft: from the sweep the remedy is the dry run FIRST, and the flip only on its draft refusal — the bare "Remedy: mark it ready" is the door\'s, past its own records check', [d43row(h43pr(19, { draft: true })).includes('Remedy: run `label-write.mjs --handoff --dry-run` on it first, and flip only when its refusal is the draft one'), d43row(h43pr(19, { draft: true })).includes('Remedy: mark it ready'), String(h43DueHandoffStillDraft(h43pr(19, { draft: true }), GOV43, APP43, DUE43, CLEAR43, DRAFT43, true)).includes('Remedy: mark it ready (relay `pr_ready`)'), String(h43DueHandoffStillDraft(h43pr(19, { draft: true }), GOV43, APP43, DUE43, CLEAR43, DRAFT43, true)).includes('--handoff --dry-run')].join(), 'true,false,true,false');
+  t43('⭐ H43 draft: a FORK draft with both records — its head in another repository, deleted, or not read — is quiet and buys no thread: no seat readies a fork', [d43(h43pr(19, { draft: true, headRepo: 'someone/r' })), d43(h43pr(19, { draft: true, headRepo: null })), d43({ ...h43pr(19, { draft: true }), head: {}, base: {} }), d43({ ...h43pr(19, { draft: true }), base: {} }), h43NeedsDraftRead(h43pr(19, { draft: true, headRepo: 'someone/r' }), GOV43), h43NeedsDraftRead(h43pr(19, { draft: true, headRepo: null }), GOV43), h43NeedsDraftRead({ ...h43pr(19, { draft: true }), head: {}, base: {} }, GOV43), typeof d43(h43pr(19, { draft: true, headRepo: 'o/r' })), h43NeedsDraftRead(h43pr(19, { draft: true, headRepo: 'o/r' }), GOV43)].join(), ',,,,false,false,false,string,true');
   t43('⭐ H43 draft: a draft handed over under the old rule — the label on and every approver requested — FIRES too, where the request row is covered and quiet', [typeof d43(AWAITING43), h43Gap(AWAITING43, GOV43, APP43, [], DUE43, DRAFT43), d43row(AWAITING43).includes('the `pm:awaiting-merge` label and a pending review request to `os-zhuang`, `hotlong`'), d43row(AWAITING43).includes('handed to a person as a DRAFT, under the rule before this one')].join(), 'string,,true,true');
   t43('H43 draft: …the label alone, or one pending request alone, is named for what it is; a draft never handed over carries neither clause', [d43row({ ...h43pr(19, { draft: true }), labels: [{ name: GOVERNED_PR_AWAITING_MERGE_LABEL }] }).includes('It already carries the `pm:awaiting-merge` label:'), d43row(h43pr(19, { draft: true, requested: ['hotlong'] })).includes('It already carries a pending review request to `hotlong`:'), d43row(h43pr(19, { draft: true, requested: ['somebody-else'] })).includes('It already carries'), d43row(h43pr(19, { draft: true })).includes('It already carries')].join(), 'true,true,false,false');
   t43('⭐ H43 draft: a draft WITHOUT the PASS, without the ACCEPT, or with its thread unread is quiet — nobody is told to flip an unreviewed pull', [d43(h43pr(19, { draft: true }), BEFORE43), d43(h43pr(19, { draft: true }), h43HandoffReading(rows43(PASS43), HEAD43, AUTH43)), d43(h43pr(19, { draft: true }), h43HandoffReading(null, HEAD43, AUTH43)), h43DueHandoffStillDraft(h43pr(19, { draft: true }), GOV43, APP43, undefined, CLEAR43, DRAFT43)].join(), ',,,');
@@ -35322,7 +35350,7 @@ async function selfTest() {
     const src = readFileSync(fileURLToPath(import.meta.url), 'utf8');
     t43('H43 draft wiring: only where the suites are carried, the sweep reads the thread of each Tier H draft the request pass skipped, buys ONE review page per due draft, and files the clause under H43, never beside the request row', [src.includes(['const carriesSuites = ', 'repoCarriesHandoffSuites(OWNER_REPO);'].join('')), src.includes(['const draftUnread = carriesSuites ? ', '[...seenPrs.values()].filter((pr) => !handoffByPr.has(pr.number) && h43NeedsDraftRead(pr, governedByPr.get(pr.number))) : [];'].join('')), src.includes(['const handoffDraft = carriesSuites ? ', "[...seenPrs.values()].filter((pr) => h43NeedsDraftRead(pr, governedByPr.get(pr.number)) && handoffByPr.get(pr.number)?.state === 'due') : [];"].join('')), src.includes('reviews: await prReviewRowsFor(pr.number), headSha: String(pr.head?.sha ?? \'\'), authors: recordAuthors }));'), src.includes(['const stillDraft = gap ? null : ', 'h43DueHandoffStillDraft(pr, governed, GOVERNED_REGISTER.approvers, handoffByPr.get(pr.number), bounceByPr.get(pr.number), suitesByPr.get(pr.number));'].join('')), src.includes(['findings.push(', "[pr, 'H43', stillDraft]);"].join('')), src.includes(['const reading = handoffSuitesReading(', '{ repo: OWNER_REPO, draft: pr.draft, runs });'].join('')), src.includes(['if (carriesSuites && ', 'pr.draft === false) {'].join(''))].join(), 'true,true,true,true,true,true,true,true');
   }
-  t43('H43 draft summary: the count rides the forwarding contract and the clause says what the row asks for', [SWEEP_COUNT_KEYS.includes('governedHandoffDraft'), saidBy('h43GovernedReviews', summaryLine({ governedPrs: 8, governedReviewCandidates: 5, governedHandoffRead: 5, governedHandoffDue: 4, governedHandoffGreen: 1, governedHandoffDraft: 2 }, 0)).includes('2 Tier H draft(s), covered or not, carry both records and are named by the row\'s draft clause (remedy: mark it ready)'), saidBy('h43GovernedReviews', summaryLine({}, 0)).includes('in a repository that carries neither suite every one of them counts')].join(), 'true,true,true');
+  t43('H43 draft summary: the count rides the forwarding contract and the clause says what the row asks for', [SWEEP_COUNT_KEYS.includes('governedHandoffDraft'), saidBy('h43GovernedReviews', summaryLine({ governedPrs: 8, governedReviewCandidates: 5, governedHandoffRead: 5, governedHandoffDue: 4, governedHandoffGreen: 1, governedHandoffDraft: 2 }, 0)).includes('2 Tier H draft(s), covered or not, carry both records and are named by the row\'s draft clause (remedy: run `--handoff --dry-run`, and mark it ready only when its refusal is the draft one)'), saidBy('h43GovernedReviews', summaryLine({}, 0)).includes('in a repository that carries neither suite every one of them counts')].join(), 'true,true,true');
 
   // ⛔ No name and no surface is hardcoded: an entirely different approver set
   // drives the row, which is what "imported, never restated" has to mean.
@@ -36551,7 +36579,7 @@ Doubles as the fire's **write self-check** (step 0). \`201\` is not the reading.
   }
   {
     const src = readFileSync(fileURLToPath(import.meta.url), 'utf8');
-    b(BATTERY48B, 'H48 bounce wiring: the sweep asks the ONE reading on the review page it buys and hands it to the row', [src.includes('bounce = h48BounceReading({ rows, reviews: await prReviewRowsFor(pr.number), headSha: String(pr.head?.sha ?? \'\'), authors: recordAuthors });'), src.includes('const handoff = h48GovernedVerdictWithoutBrief(pr, governed, rows, bounce, suites);'), src.includes("const suites = bounce?.state === 'clear' && labelOff ? await prSuitesFor(pr) : undefined;")].join(), 'true,true,true');
+    b(BATTERY48B, 'H48 bounce wiring: the sweep asks the ONE reading on the review page it buys and hands it to the row', [src.includes('bounce = h48BounceReading({ rows, reviews: await prReviewRowsFor(pr.number), headSha: String(pr.head?.sha ?? \'\'), authors: recordAuthors });'), src.includes(['const handoff = h48GovernedVerdict', 'WithoutBrief(pr, governed, rows, bounce, suites);'].join('')), src.includes(['const suites = bounce?.state ', "=== 'clear' && labelOff ? await prSuitesFor(pr) : undefined;"].join(''))].join(), 'true,true,true');
   }
   b(BATTERY48B, 'H48 bounce summary: the bounced count rides the forwarding contract and the clause says what it costs', [SWEEP_COUNT_KEYS.includes('briefBounced'), saidBy('h48Brief', summaryLine({ briefJudged: 3, briefCandidates: 3, briefBounced: 2 }, 0)).includes('2 read bounced and stay quiet until a PASS on their current head')].join(), 'true,true');
   // -- H48 — the NEWEST seat verdict of either kind decides (#39628) --------------------------------------------------

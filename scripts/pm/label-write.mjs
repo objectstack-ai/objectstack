@@ -374,7 +374,8 @@
  * per-round reading of a seat's own governed pulls (execution-duties' 四件读数器) without a full patrol run: exit 7
  * when a `now` row reads ✗ and the stroke can be sent (the hand-off is owed), 0 when both read ✓. A pull whose records
  * stand and which is still a draft, or short of a green suite, is the suites refusal: exit 2, never 7, the next step
- * in its line. On the draft `now H43` reads ✗ with the patrol's own sentence (H43's draft clause: mark it ready); on a
+ * in its line. On the draft `now H43` reads ✗ with the patrol's own sentence (H43's draft clause: mark it ready), which
+ * is printed only past the gate's own records check — a refusal on a record never stands beside it; on a
  * ready pull short of green both rows are quiet, so the refusal is the per-round reader's whole signal for that one.
  * So the per-round reader acts on 7 (send the hand-off) AND on 2 (do what the refusal line says).
  * `--handoff` owns its plan: `--land`, `--release` and every label or assignee flag are refused beside it.
@@ -2217,10 +2218,13 @@ function handoffPullView(pull, labels, assignees) {
  * `handoffSuitesReading`'s answer, handed to both the same way (header: `--handoff`, suites): H43, and H48's label
  * half, are owed only once the test side is met — a ready pull with both suites green on its head, or a repository
  * that carries neither suite. H43 is the request row or, on a due hand-off that is still a draft where the suites are
- * carried, its draft clause: the sweep files both under H43, and at most one of them speaks. Pure.
+ * carried, its draft clause: the sweep files both under H43, and at most one of them speaks. The clause is asked only
+ * with `recordsStand` — the gate's OWN records check has passed. Short of it the door refuses on a record (an ACCEPT
+ * older than the head, a PASS below its tier or naming an open finding) that the patrol's reading still calls due, and
+ * "mark it ready" beside that refusal would be advice the red line does not allow. Pure.
  */
-export function handoffRowLines({ pull, matched, approvers, reviewed, handoff, rows, bounce, suites }) {
-  const h43 = h43GovernedReviewRequestGap(pull, matched, approvers, reviewed, handoff, bounce, suites) ?? h43DueHandoffStillDraft(pull, matched, approvers, handoff, bounce, suites);
+export function handoffRowLines({ pull, matched, approvers, reviewed, handoff, rows, bounce, suites, recordsStand = false }) {
+  const h43 = h43GovernedReviewRequestGap(pull, matched, approvers, reviewed, handoff, bounce, suites) ?? (recordsStand === true ? h43DueHandoffStillDraft(pull, matched, approvers, handoff, bounce, suites, true) : null);
   const h48 = h48GovernedVerdictWithoutBrief(pull, matched, rows, bounce, suites);
   return { h43, h48, clean: h43 === null && h48 === null };
 }
@@ -2309,10 +2313,11 @@ async function handoffGate(c) {
   const labels = labelNamesOf(c.card?.labels);
   const assigned = loginsOf(c.card?.assignees);
   const slice = handoffSlice(tier, paths);
-  // `now H43` / `now H48` (header): the rows as the pull stands, printed on every exit past the reads.
+  // `now H43` / `now H48` (header): the rows as the pull stands, printed on every exit past the reads. `recordsStand`
+  // is true only past the gate's own records check, below: every `stop` short of it prints no draft clause.
   let nowClean = false;
-  const printNow = (handoff) => {
-    const now = handoffRowLines({ pull: handoffPullView(pull.json, labels, assigned), matched: slice, approvers, reviewed, handoff, rows, bounce, suites });
+  const printNow = (handoff, recordsStand = false) => {
+    const now = handoffRowLines({ pull: handoffPullView(pull.json, labels, assigned), matched: slice, approvers, reviewed, handoff, rows, bounce, suites, recordsStand });
     nowClean = now.clean;
     record(`[${stamp()}] ② now H43 ${now.h43 === null ? '✓' : '✗'} · now H48 ${now.h48 === null ? '✓' : '✗'} — ${repo}#${issue} as it stands, head \`${headSha.slice(0, 12)}\`${now.h43 ? `\n      H43: ${now.h43}` : ''}${now.h48 ? `\n      H48: ${now.h48}` : ''}`);
   };
@@ -2381,7 +2386,7 @@ async function handoffGate(c) {
   // pull with both green on this head. Judged last, so a pull short of its records is told that first; on a draft
   // `now H43` is the draft clause's ✗ (mark it ready), on a ready pull short of green both `now` rows are quiet.
   if (!handoffSuitesMet(suites)) {
-    printNow(handoff);
+    printNow(handoff, true);
     const next = handoffSuitesNextStep(suites);
     if (suites.state === 'unread') return unread(`whether \`${HANDOFF_SUITES.join('\` and \`')}\` are green on the head \`${sha12}\` is unknown — ${next}`);
     if (suites.state === 'draft') return refuse(`the pull is a DRAFT, and a draft runs neither \`${HANDOFF_SUITES.join('\` nor \`')}\`: nobody is handed a pull the two suites have not read (${HANDOFF_RULE_PATH} 〈路径分叉〉 ③) — ${next}`);
@@ -2392,7 +2397,7 @@ async function handoffGate(c) {
       ? `[${stamp()}] ② hand-off suites ✓ — not judged: ${repo} carries neither \`${HANDOFF_SUITES.join('\` nor \`')}\` (only ${HANDOFF_SUITES_REPOS.join(', ')} does), so the records time the hand-off, draft or ready`
       : `[${stamp()}] ② hand-off suites ✓ — the pull is ready and ${suites.suites.map((s) => `\`${s.name}\` concluded success (check run ${s.id ?? 'id not read'})`).join(' · ')} on head \`${sha12}\``,
   );
-  printNow(handoff);
+  printNow(handoff, true);
   const plan = handoffReviewPlan({ approvers, author: pull.json.user?.login ?? null, requested: (pull.json.requested_reviewers ?? []).map((u) => u?.login).filter(Boolean), assigned, reviewed });
   const named = (l) => (l.length ? l.map((x) => `\`${x}\``).join(', ') : 'none');
   record(`[${stamp()}] ② hand-off plan — covered ${named(plan.covered)} · request ${named(plan.toRequest)} · assign the author ${named(plan.toAssign)} · \`${GOVERNED_PR_AWAITING_MERGE_LABEL}\` ${labels.includes(GOVERNED_PR_AWAITING_MERGE_LABEL) ? 'already on' : 'to add'}`);
@@ -3234,6 +3239,8 @@ export function fakeBoard(initial = {}) {
 
     if (op === 'pull-read') {
       if (board.kind !== 'pull') return wrap(404, { message: 'Not Found' });
+      // Both repositories, as GitHub answers them: H43's draft clause is quiet on a head it cannot place in its base.
+      const slug = path.match(/^\/repos\/([^/]+\/[^/]+)\//u)?.[1] ?? null;
       return wrap(200, {
         number: board.number,
         state: board.state,
@@ -3241,8 +3248,8 @@ export function fakeBoard(initial = {}) {
         auto_merge: board.autoMerge,
         title: board.title,
         body: board.body,
-        head: board.head,
-        base: { ref: board.baseRef, ...(board.baseSha === null ? {} : { sha: board.baseSha }) },
+        head: { ...board.head, repo: { full_name: slug } },
+        base: { ref: board.baseRef, ...(board.baseSha === null ? {} : { sha: board.baseSha }), repo: { full_name: slug } },
         ...(board.changedFiles === false ? {} : { changed_files: board.changedFiles ?? board.pullFiles.length }),
         user: { login: board.author },
         requested_reviewers: board.requested.map((login) => ({ login })),
@@ -5207,6 +5214,13 @@ export async function selfTest() {
     t('⭐ a draft handed over under the old rule — the label on, the other approver requested — is refused and named the same way, the row saying what it already carries', [draftHanded.exit, draftHanded.text.includes('② now H43 ✗'), draftHanded.text.includes('It already carries the `pm:awaiting-merge` label and a pending review request to `os-second`'), draftHanded.text.includes('under the rule before this one'), writesOf(draftHanded).length], [EXIT_USAGE, true, true, true, 0], draftHanded.text.slice(-1500));
     const draftNoPass = await hand(board({ draft: true, comments: [row(501, '2026-11-08T14:00:00Z', RECORD())] }), { argv: DRY, send: neverSend });
     t('…a draft WITHOUT the PASS is told the record it is short of, and `now H43` is quiet: nobody is told to flip an unreviewed pull', [draftNoPass.exit, draftNoPass.text.includes('② now H43 ✓'), draftNoPass.text.includes('mark it ready')], [EXIT_USAGE, true, false], draftNoPass.text.slice(-900));
+    // The clause is printed only past the gate's OWN records check: the patrol's reading (newest ACCEPT, newest same-head
+    // PASS) calls these two DUE, the door refuses both, and a refusal never stands beside the advice to flip.
+    const draftStale = await hand(board({ draft: true, commitDates: { [HEAD]: '2026-11-08T14:05:00Z' } }), { argv: DRY, send: neverSend });
+    t('⭐ a draft whose ACCEPT is OLDER than its head (the PASS names the head) is told to re-make the record, and `now H43` is quiet: no "mark it ready" beside that refusal', [draftStale.exit, handoffOf(draftStale.fake.board).state, draftStale.text.includes('is not newer than the head'), draftStale.text.includes('re-make the record for this head'), draftStale.text.includes('② now H43 ✓'), draftStale.text.includes('mark it ready'), draftStale.text.includes('still a DRAFT')], [EXIT_USAGE, 'due', true, true, true, false, false], draftStale.text.slice(-1500));
+    const OPEN_FINDING = PASS().replace('No must-fix, no should-fix.', 'S1 (should-fix) — the read-back skips the label.');
+    const draftOpen = await hand(board({ draft: true, comments: [row(501, '2026-11-08T14:00:00Z', RECORD()), row(502, '2026-11-08T14:10:00Z', OPEN_FINDING)] }), { argv: DRY, send: neverSend });
+    t('⭐ a draft whose same-head PASS names an OPEN finding is told the record is not PASS, and `now H43` is quiet: the fix moves the head, so the flip is not what is owed', [draftOpen.exit, handoffOf(draftOpen.fake.board).state, draftOpen.text.includes('is not PASS: it reads PASS but names 1 open must-fix/should-fix finding(s)'), draftOpen.text.includes('② now H43 ✓'), draftOpen.text.includes('mark it ready'), draftOpen.text.includes('still a DRAFT')], [EXIT_USAGE, 'due', true, true, false, false], draftOpen.text.slice(-1500));
     // The two suites are objectstack's (`HANDOFF_SUITES_REPOS`): in any other repository the test side is not judged,
     // and the door and both rows behave as they did before the suites were read (origin/main: a draft is handed over).
     const HOTCRM = ['--repo', 'objectstack-ai/hotcrm', ...argv.slice(2)];
@@ -5241,12 +5255,13 @@ export async function selfTest() {
     t('⭐ suites, the PASS: ready, both names `success` on the head — the stroke is sent whole, exit 0, the ✓ line naming both check runs and the head', [green.exit, green.sent[0]?.actions.map((a) => a.op), green.text.includes(`② hand-off suites ✓ — the pull is ready and \`Test Core\` concluded success (check run 9001) · \`Test UI\` concluded success (check run 9002) on head \`${HEAD.slice(0, 12)}\``), suiteReads(green), green.text.includes('④ H43 ✓'), green.text.includes('④ H48 ✓')], [EXIT_OK, ['comment', 'labels_add', 'assign', 'pr_request_reviewers'], true, 2, true, true], green.text.slice(-900));
     const draftNoAccept = await hand(board({ draft: true, comments: [row(502, '2026-11-08T14:10:00Z', PASS())] }));
     t('suites are judged LAST: a draft with no `## 席位核对` record is told the record first, never to mark it ready', [draftNoAccept.exit, draftNoAccept.text.includes('no `## 席位核对` record is on the thread'), draftNoAccept.text.includes('mark it ready')], [EXIT_USAGE, true, false]);
-    t('the row lines, pure: the same due hand-off prescribes the request on green suites, the FLIP on a draft, and is quiet on a red and an unread', [
+    t('the row lines, pure: the same due hand-off prescribes the request on green suites, the FLIP on a draft once the gate\'s records stand (and nothing short of that), and is quiet on a red and an unread', [
       typeof handoffRowLines({ pull: { user: { login: 'x' } }, matched: H_SLICE, approvers: PAIR, reviewed: [], handoff: { ...handoffOf(board()), state: 'due' }, rows: [], suites: GREEN_SUITES }).h43,
-      String(handoffRowLines({ pull: { user: { login: 'x' } }, matched: H_SLICE, approvers: PAIR, reviewed: [], handoff: { ...handoffOf(board()), state: 'due' }, rows: [], suites: handoffSuitesReading({ draft: true }) }).h43).includes('Remedy: mark it ready'),
+      String(handoffRowLines({ pull: { user: { login: 'x' }, head: { repo: { full_name: 'o/r' } }, base: { repo: { full_name: 'o/r' } } }, matched: H_SLICE, approvers: PAIR, reviewed: [], handoff: { ...handoffOf(board()), state: 'due' }, rows: [], suites: handoffSuitesReading({ draft: true }), recordsStand: true }).h43).includes('Remedy: mark it ready'),
+      handoffRowLines({ pull: { user: { login: 'x' }, head: { repo: { full_name: 'o/r' } }, base: { repo: { full_name: 'o/r' } } }, matched: H_SLICE, approvers: PAIR, reviewed: [], handoff: { ...handoffOf(board()), state: 'due' }, rows: [], suites: handoffSuitesReading({ draft: true }) }).h43,
       handoffRowLines({ pull: { user: { login: 'x' } }, matched: H_SLICE, approvers: PAIR, reviewed: [], handoff: { ...handoffOf(board()), state: 'due' }, rows: [], suites: handoffSuitesReading({ draft: false, runs: { 'Test Core': [suiteRun('Test Core', 1, { conclusion: 'failure' })], 'Test UI': [suiteRun('Test UI', 2)] } }) }).h43,
       handoffRowLines({ pull: { user: { login: 'x' } }, matched: H_SLICE, approvers: PAIR, reviewed: [], handoff: { ...handoffOf(board()), state: 'due' }, rows: [] }).h43,
-    ], ['string', true, null, null]);
+    ], ['string', true, null, null, null]);
 
     // The rule this mode writes is the skill's, pinned as substrings so a reworded rule reds here.
     const skill = readFileSync(new URL(HANDOFF_RULE_PATH, REPO_ROOT), 'utf8');

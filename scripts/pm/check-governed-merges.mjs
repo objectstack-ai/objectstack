@@ -3901,8 +3901,10 @@ export function renderTestVerdict(verdict) {
   return (
     `${head}\n` +
     `  ⛔  GOVERNED — a human merge is the review record for this PR (#9495 regime).\n` +
-    `      No seat enqueues it or arms auto-merge; its seat flips it ready only once ACCEPT and a same-head contract\n` +
-    `      review PASS are on record, so that \`Test Core\` and \`Test UI\` run — a draft runs neither (AGENTS.md Prime\n` +
+    `      No seat enqueues it or arms auto-merge. Where \`Test Core\` and \`Test UI\` are carried (\`HANDOFF_SUITES_REPOS\`\n` +
+    `      in \`handoff-suites.mjs\`; today objectstack-ai/objectstack alone) its seat flips it ready only once ACCEPT and a\n` +
+    `      same-head contract review PASS are on record, so that both run — a draft runs neither. In any other\n` +
+    `      repository no seat flips it before the authorized approval: the pull waits as a draft (AGENTS.md Prime\n` +
     `      Directive #14).\n` +
     `      One hit governs the whole PR — 「混合 diff 一条命中即整 PR 分叉」; proportion is not a question.\n` +
     `      ⚖️ landing tier: H(人合) — ${GOVERNED_TIERS[GOVERNED_TIER_H].landing}.\n` +
@@ -3949,8 +3951,9 @@ export function renderSizeLines(size) {
     `      as a Tier H governed diff: no seat enqueues it or arms auto-merge until an account in\n` +
     `      GOVERNED_APPROVERS has APPROVED it, on ANY commit (${SIZE_LIFT_RULING}) — then the OWNING seat lands it\n` +
     `      through the queue; the maintainer's own merge is the other landing. Its seat flips it ready earlier only as a\n` +
-    `      Tier H diff's does: ACCEPT and a same-head contract review PASS on record, so that \`Test Core\` and\n` +
-    `      \`Test UI\` run. ACCEPT on the card,\n` +
+    `      Tier H diff's does: where \`Test Core\` and \`Test UI\` are carried (\`HANDOFF_SUITES_REPOS\` in\n` +
+    `      \`handoff-suites.mjs\`; today objectstack-ai/objectstack alone), with ACCEPT and a same-head contract review PASS\n` +
+    `      on record, so that both run; in any other repository the pull waits as a draft. ACCEPT on the card,\n` +
     `      \`pm:awaiting-merge\` on the PR, the final 维护者速读, review requested from GOVERNED_APPROVERS.`
   );
 }

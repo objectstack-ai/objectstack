@@ -63,7 +63,10 @@
  * it, H43's draft clause in `check-half-states.mjs` (the sweep, and the `now H43` line of `label-write.mjs
  * --handoff`). It also names a draft handed over under the rule before this one, which carries `pm:awaiting-merge`
  * or a pending request to an approver: a person who merges from there merges code neither suite has read. The remedy
- * is one flip, `pr_ready`.
+ * is one flip, `pr_ready` — once the door's own records check has passed. The patrol's `due` is the newest ACCEPT and
+ * the newest same-head PASS; the door asks more of both (an ACCEPT newer than the head; a PASS at its tier, signed,
+ * with no open finding). So the sweep's sentence sends its reader to `--handoff --dry-run` first, and to the flip only
+ * when that refusal is the draft one; the door prints the clause, with the bare flip, only past its records check.
  */
 
 /** The two required aggregates a person's merge waits for, by their check-run names (ci.yml `test-gate`, `test-ui-gate`). */
@@ -71,7 +74,9 @@ export const HANDOFF_SUITES = Object.freeze(['Test Core', 'Test UI']);
 
 /**
  * The repositories whose CI publishes both aggregates (header: only a repository that carries the two suites is
- * judged), matched case-insensitively. ⛔ Never add one that has no check run of BOTH names on a ready pull.
+ * judged), matched case-insensitively. ⛔ Never add one that has no check run of BOTH names on a ready pull. The two
+ * sentences of `check-governed-merges.mjs` that state the flip name this list in WORDS (that file's static imports
+ * are governed rows, so it imports nothing from here): a repository that joins the list joins those two sentences.
  */
 export const HANDOFF_SUITES_REPOS = Object.freeze(['objectstack-ai/objectstack']);
 
@@ -173,11 +178,13 @@ export function handoffSuitesNextStep(reading) {
  *   labelled   the pull carries the hand-off's label. `requested` are the approvers with a pending review request.
  *              Either one says the draft was handed to a person under the rule before this one.
  *   what       the caller's words for the pull and its two records, the row's opening clause.
+ *   checked    the caller is the door and its own records check has passed: the remedy is the flip. Anywhere else
+ *              (the sweep) `due` is the patrol's reading, and the remedy is the dry run first (header).
  *
  * Bound, stated in the sentence: a pull converted back to draft for a red on this same head reads the same from here
  * until its fix is pushed (the head then moves and the PASS no longer names it). Pure.
  */
-export function dueDraftHandoffLine({ due = false, suites = undefined, bounce = undefined, labelled = false, requested = [], label = 'pm:awaiting-merge', what = 'its hand-off is due on the records' } = {}) {
+export function dueDraftHandoffLine({ due = false, suites = undefined, bounce = undefined, labelled = false, requested = [], label = 'pm:awaiting-merge', what = 'its hand-off is due on the records', checked = false } = {}) {
   if (due !== true || suites?.state !== 'draft' || bounce?.state === 'bounced') return null;
   const asked = [...requested].filter(Boolean);
   const handed = [labelled ? `the \`${label}\` label` : '', asked.length > 0 ? `a pending review request to ${asked.map((a) => `\`${a}\``).join(', ')}` : ''].filter(Boolean);
@@ -193,7 +200,12 @@ export function dueDraftHandoffLine({ due = false, suites = undefined, bounce = 
     `${what} — and it is still a DRAFT. A draft runs neither \`${HANDOFF_SUITES.join('\` nor \`')}\`, so it is handed to nobody ` +
     '(`label-write.mjs --handoff` refuses it) and no other row asks anyone anything: until its owning seat marks it ready, it waits without a word.' +
     handedClause +
-    ` Remedy: ${handoffSuitesNextStep({ state: 'draft' })}.` +
+    (checked === true
+      ? ' Remedy: '
+      : ' Remedy: run `label-write.mjs --handoff --dry-run` on it first, and flip only when its refusal is the draft one — this row reads the newest ACCEPT ' +
+        'and the newest same-head PASS, and the door asks more of both (an ACCEPT newer than the head; a PASS at its tier, signed, with no open finding), ' +
+        'so on any other refusal that refusal is what is owed, never the flip. The flip: ') +
+    `${handoffSuitesNextStep({ state: 'draft' })}.` +
     ' Bound, stated: a pull converted back to draft for a red on this same head reads the same from here until its fix is pushed — there the fix is owed, not the flip.' +
     bounceClause +
     ' Report-only patrol INPUT, not a verdict and not a gate.'
