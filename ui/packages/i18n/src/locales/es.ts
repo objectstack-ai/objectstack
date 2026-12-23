@@ -2766,6 +2766,7 @@ const es = {
       },
     },
     initializing: "Abriendo su consola…",
+    wakingEnvironment: "Activando su entorno… La primera apertura puede tardar alrededor de medio minuto.",
     skipToContent: "Saltar al contenido",
     breadcrumb: {
       system: "Sistema",
@@ -2925,6 +2926,10 @@ const es = {
     error: {
       connectionFailed: "No se puede conectar al servidor",
       checkServer: "Compruebe su conexión de red o que el backend esté en ejecución.",
+      notAnswering: "Tras {{seconds}} segundos de espera, el entorno sigue sin responder.",
+      notAnsweringStatus: "Tras {{seconds}} segundos de espera, el entorno sigue sin responder (HTTP {{status}}).",
+      refusedStatus: "El servidor rechazó la solicitud (HTTP {{status}}).",
+      unreadable: "No se pudo leer la respuesta del servidor.",
     },
     actions: {
       retry: "Reintentar",
@@ -3493,6 +3498,7 @@ const es = {
       forcedPasswordChangeDescription: "Un administrador le asignó una contraseña temporal. Elija una contraseña nueva propia para continuar.",
       forcedPasswordChangeNewPasswordLabel: "Nueva contraseña",
       forcedPasswordChangeConfirmPasswordLabel: "Confirmar nueva contraseña",
+      forcedPasswordChangeSignOutOthersLabel: "Cerrar sesión en los demás dispositivos",
       forcedPasswordChangeRuleText: "Usa al menos {min} caracteres.",
       forcedPasswordChangeSubmitButton: "Cambiar contraseña y continuar",
       forcedPasswordChangeSubmittingButton: "Actualizando…",
@@ -3540,6 +3546,9 @@ const es = {
       atLeast: "Usa al menos {{min}} caracteres.",
       tooShort: "Esta contraseña es demasiado corta. Usa al menos {{min}} caracteres.",
       tooLong: "Esta contraseña es demasiado larga. Usa como máximo {{max}} caracteres.",
+    },
+    passwordChange: {
+      signOutOthers: "Cerrar sesión en los demás dispositivos",
     },
     register: {
       title: "Crear una cuenta",

@@ -57,6 +57,7 @@
 
 import { SystemObjectName } from '@objectstack/spec/system';
 import { authSystemWriteContext } from './auth-actor-attribution.js';
+import { walkByKey } from './forced-reset-revocation.js';
 import { MEMBERSHIP_ENDED_REVOKE_REASON } from './membership-ended-session.js';
 
 /**
@@ -78,10 +79,8 @@ const NO_RESTORER_REASONS: ReadonlySet<string> = new Set([
   SCIM_DEACTIVATION_REVOKE_REASON,
 ]);
 
-/** How many key rows this revocation will consider for one user. */
-const DEFAULT_MAX_ROW_SCAN = 500;
-
-const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
+/** How many key rows one read asks for; the read repeats until every key the user owns was read. */
+const DEFAULT_PAGE_SIZE = 500;
 
 /** The slice of the data engine this module uses. */
 export interface ScimDeactivationKeyRevocationEngine {
@@ -97,19 +96,11 @@ export interface ScimDeactivationKeyRevocationOutcome {
   failed: number;
   /**
    * `true` only when every key the user owns ended revoked with a reason no
-   * one restores. `false` whenever a read or a write did not land, more rows
-   * exist than were scanned, or the engine offers no read surface at all: a
-   * revocation that cannot be measured is never reported as complete.
+   * one restores. `false` whenever a read or a write did not land, or the
+   * engine offers no read surface at all: a revocation that cannot be measured
+   * is never reported as complete.
    */
   complete: boolean;
-}
-
-function rowsOf(result: unknown): Array<Record<string, unknown>> {
-  if (Array.isArray(result)) return result as Array<Record<string, unknown>>;
-  const value = (result as { value?: unknown } | null)?.value;
-  if (Array.isArray(value)) return value as Array<Record<string, unknown>>;
-  const records = (result as { records?: unknown } | null)?.records;
-  return Array.isArray(records) ? (records as Array<Record<string, unknown>>) : [];
 }
 
 /** True when the stored value revokes the key, in any spelling a driver hands back. */
@@ -118,48 +109,41 @@ function isRevoked(value: unknown): boolean {
 }
 
 /**
- * Revoke every API key `userId` owns with {@link SCIM_DEACTIVATION_REVOKE_REASON}.
+ * Revoke every API key `userId` owns with {@link SCIM_DEACTIVATION_REVOKE_REASON},
+ * however many: the keys are walked by id, a page at a time ({@link walkByKey}).
  * Never throws; the outcome says what landed.
  */
 export async function revokeDirectoryDeactivatedApiKeys(
   engine: ScimDeactivationKeyRevocationEngine | undefined,
   userId: string,
-  opts: { maxRowScan?: number } = {},
+  opts: { pageSize?: number } = {},
 ): Promise<ScimDeactivationKeyRevocationOutcome> {
   const outcome: ScimDeactivationKeyRevocationOutcome = { apiKeys: 0, failed: 0, complete: false };
   if (!engine || typeof engine.find !== 'function' || !userId) return outcome;
-  const maxScan = opts.maxRowScan ?? DEFAULT_MAX_ROW_SCAN;
-  let incomplete = false;
 
-  try {
-    const keys = rowsOf(
-      await engine.find(
-        SystemObjectName.API_KEY,
-        { where: { user_id: userId }, fields: ['id', 'revoked', 'revoked_reason'], limit: maxScan + 1 },
-        { context: SYSTEM_CTX },
-      ),
-    );
-    if (keys.length > maxScan) incomplete = true;
-    for (const row of keys.slice(0, maxScan)) {
-      if (!row.id) continue;
+  const read = await walkByKey(
+    engine as typeof engine & Required<Pick<ScimDeactivationKeyRevocationEngine, 'find'>>,
+    SystemObjectName.API_KEY,
+    { user_id: userId },
+    ['id', 'revoked', 'revoked_reason'],
+    opts.pageSize ?? DEFAULT_PAGE_SIZE,
+    async (row, id) => {
       const reason = typeof row.revoked_reason === 'string' ? row.revoked_reason : '';
-      if (isRevoked(row.revoked) && NO_RESTORER_REASONS.has(reason)) continue;
+      if (isRevoked(row.revoked) && NO_RESTORER_REASONS.has(reason)) return;
       try {
         await engine.update(
           SystemObjectName.API_KEY,
-          { id: String(row.id), revoked: true, revoked_reason: SCIM_DEACTIVATION_REVOKE_REASON },
+          { id, revoked: true, revoked_reason: SCIM_DEACTIVATION_REVOKE_REASON },
           { context: await authSystemWriteContext() },
         );
         outcome.apiKeys += 1;
       } catch {
         outcome.failed += 1;
       }
-    }
-  } catch {
-    incomplete = true;
-  }
+    },
+  );
 
-  outcome.complete = !incomplete && outcome.failed === 0;
+  outcome.complete = read && outcome.failed === 0;
   return outcome;
 }
 
@@ -174,7 +158,7 @@ export function scimDeactivationKeyRevocationIncompleteMessage(
 ): string {
   return (
     `[auth] SCIM deactivation of user '${userId}': API key revocation INCOMPLETE — ${outcome.apiKeys} key(s) `
-    + `revoked, ${outcome.failed} write(s) refused, or a read did not finish or more keys exist than were scanned. `
+    + `revoked, ${outcome.failed} write(s) refused, or a read did not finish. `
     + 'The account is disabled and the SCIM request succeeds, so nothing looks wrong, but a key that was not '
     + 'revoked works again if the directory re-activates the user. Remedy: revoke the user\'s remaining keys '
     + `(sys_api_key rows of user_id '${userId}') in the system context with revoked: true and revoked_reason: `
