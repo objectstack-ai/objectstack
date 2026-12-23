@@ -235,6 +235,8 @@ export function registerBuiltinAnchors(): void {
         records: { type: 'array', items: { type: 'object' } },
       },
     },
+    // The picker clears to '', which the save reads as a field named ''.
+    createBuildBody: ({ externalId, ...draft }) => (externalId ? { ...draft, externalId } : draft),
   });
 
   // Approval is no longer a standalone metadata type (ADR-0019) — it is a flow

@@ -56,9 +56,9 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   }
   if (server.stored && seg[0] === 'seed' && seg[1] === 'demo' && url.searchParams.get('state') !== 'draft') {
     if (url.searchParams.has('layers') || seg[2] === 'layers') {
-      return json(200, { type: 'seed', name: 'demo', code: null, overlay: server.stored, effective: server.stored });
+      return json(200, { type: 'seed', name: 'demo', code: null, overlay: server.stored, effective: server.stored, editable: true });
     }
-    return json(200, { type: 'seed', name: 'demo', item: server.stored });
+    return json(200, { type: 'seed', name: 'demo', item: server.stored, editable: true });
   }
   return json(404, { error: { code: 'NO_DRAFT', message: 'absent' } });
 }
@@ -172,7 +172,7 @@ describe('creating seed data (objectstack#43587)', () => {
 
 describe('a saved seed (objectstack#43587)', () => {
   it('opens with its records, and an edit that breaks them is not sent', async () => {
-    server.stored = { name: 'demo', object: 'account', records: [{ name: 'Acme' }] };
+    server.stored = { object: 'account', records: [{ name: 'Acme' }] };
     openPage('demo');
     fireEvent.click(await screen.findByRole('button', { name: t('engine.edit.edit', 'en-US') }));
     await waitFor(() => expect(JSON.parse(field('records').value)).toEqual([{ name: 'Acme' }]));
