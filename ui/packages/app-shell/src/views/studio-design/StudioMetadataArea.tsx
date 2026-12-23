@@ -43,7 +43,7 @@ import { Badge } from '@object-ui/components';
 import { StudioAreaAppGate, StudioAreaAppOpen } from './StudioAreaAppOpen.js';
 import {
   MetadataAreaHostContext,
-  SETUP_DATASOURCES_PATH,
+  setupDatasourcesPath,
   useMetadataAreaHost,
   type MetadataAreaHost,
 } from '../metadata-admin/metadataAreaHost.js';
@@ -574,7 +574,7 @@ export function StudioMetadataArea({
             <Routes>
               <Route index element={<MetadataDirectoryPage />} />
               <Route path="_diagnostics" element={<MetadataDiagnosticsPage />} />
-              <Route path="datasource/*" element={<Navigate to={SETUP_DATASOURCES_PATH} replace />} />
+              <Route path="datasource/*" element={<Navigate to={setupDatasourcesPath(packageId)} replace />} />
               <Route path=":type" element={<MetadataResourceListPage />} />
               <Route path=":type/new" element={<AreaCreate customization={customization} />} />
               <Route path=":type/:name" element={<AreaItem editor={editor} />} />
