@@ -382,10 +382,10 @@ export function PositionPage(): React.ReactElement {
           })}
           confirm={c('delete.confirm')}
           object={MEMBER_OBJECT}
-          readRows={async (source) => {
-            const res = await source.find(MEMBER_OBJECT, { $filter: { [MEMBER_POSITION_FIELD]: position.name }, $top: MEMBER_PAGE_SIZE });
-            const ids = memberRowsOf(res).map((row) => row.id);
-            return { ids, truncated: truncatedAnswer(res, ids.length) };
+          readRows={async (source, where) => {
+            const res = await source.find(MEMBER_OBJECT, { $filter: { [MEMBER_POSITION_FIELD]: position.name, ...where }, $top: MEMBER_PAGE_SIZE });
+            const rows = memberRowsOf(res);
+            return { rows, truncated: truncatedAnswer(res, rows.length) };
           }}
           heldOtherwise={(source) => isInvitedInto(source, position.name)}
           onClose={() => setDeleting(false)}

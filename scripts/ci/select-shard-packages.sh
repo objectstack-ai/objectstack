@@ -27,9 +27,10 @@
 #                 The queue builds each entry as merged onto the current main
 #                 (or onto the entry ahead of it) and NAMES that base, so there
 #                 is no merge-base to compute and no frozen sha to drift from.
-#   push          affected set against `github.event.before` -- the commit main
-#                 was on before this merge landed -- with the same union
-#                 (#16467). A push to main gates nobody and re-tests a tree the
+#   push          affected set against the push base -- the last commit a push
+#                 run tested, which is the previous push only when that push
+#                 had a run of its own (scripts/ci/scheduled-full-run.mjs
+#                 HALF 5) -- with the same union (#16467). A push to main gates nobody and re-tests a tree the
 #                 merge group has just verified, so re-running the FULL list on
 #                 every merge bought coverage nobody read: measured over 60 push
 #                 runs, 36 were cancelled by the next merge before they finished.
@@ -71,9 +72,13 @@
 #                                   payload's FROZEN base, printed for the drift
 #                                   reading and never diffed from (#6195)
 #   OS_SHARD_MERGE_GROUP_BASE_SHA   `github.event.merge_group.base_sha`
-#   OS_SHARD_PUSH_BEFORE_SHA        `github.event.before` -- the commit the
-#                                   pushed-to branch was on beforehand, or 40
-#                                   zeroes when there was none (#16467)
+#   OS_SHARD_PUSH_BEFORE_SHA        the push base ci.yml's `filter` job resolved
+#                                   (`--push-base`): the nearest ancestor whose
+#                                   push run reached a verdict. Empty when none
+#                                   was resolved, which is the FULL list. ⛔ Not
+#                                   `github.event.before`: push runs on main
+#                                   run one at a time, and the previous push
+#                                   may be one no run tested
 #   RUNNER_TEMP                     the runner's temp dir; the outputs land here
 #
 # Variables absent from the event are empty strings, which is what the runner
@@ -193,10 +198,10 @@ if [ "$EVENT_NAME" = "merge_group" ]; then
     fi
   fi
 fi
-# push (#16467): the payload names the previous tip of the branch outright, so
-# like merge_group there is no merge-base to compute. `github.event.before` is
-# the commit `main` was on before this merge landed, it is an ancestor of HEAD,
-# and `git diff before HEAD` is exactly what this push added. Every failure
+# push (#16467): the workflow names the base outright, so like merge_group
+# there is no merge-base to compute. It is the last commit a push run tested
+# (see OS_SHARD_PUSH_BEFORE_SHA above), it is an ancestor of HEAD, and
+# `git diff base HEAD` is every merge since that run. Every failure
 # shape mirrors the two branches above -- an absent field, the zero sha, a sha
 # the checkout cannot resolve even after a fetch -- and every one of them falls
 # back to the FULL list with a `::warning::` naming the reason, never to a
@@ -209,7 +214,7 @@ fi
 # and a force-push are not faults; they are events with no previous commit.
 if [ "$EVENT_NAME" = "push" ]; then
   if [ -z "$PUSH_BEFORE_SHA" ]; then
-    echo "::warning::This push event carries no before sha, so the affected-set diff base cannot be computed."
+    echo "::warning::This push run was handed no push base (ci.yml's push-base step resolved none), so the affected-set diff base cannot be computed."
   elif [ "$PUSH_BEFORE_SHA" = "$ZERO_SHA" ]; then
     echo "::warning::This push event's before sha is all zeroes -- the branch's first push, or a force-push that rewrote history -- so there is no previous commit to diff from."
   else

@@ -101,6 +101,7 @@ import { agentCeilingPlanOption, planPackageUpgrade, type UpgradeServedOverride 
 import { ObjectOwnershipConflictError, collectManifestBoundActions, collectManifestObjectNames, describeBoundActionCollision, describeUnboundActionTargets, FIND_BOUND_ACTION_COLLISIONS, type BoundActionCollision } from './registry.js';
 // [#31715] The one schema-migration lock `os migrate apply` takes too.
 import { acquireSchemaMigrationLock, type SchemaMigrationLock } from './schema-migration-lock.js';
+import { SCHEMA_SYNC_COVERS_ENGINE_KEY, SchemaSyncCoverage } from './schema-sync-coverage.js';
 
 export type { Plugin, PluginContext };
 
@@ -636,6 +637,8 @@ export class ObjectQLPlugin implements Plugin {
    */
   private runPlatformMigrations?: boolean;
   private skipSchemaSync = false;
+  /** What this plugin's schema syncs covered, for the plugins that provision at `kernel:ready`. */
+  private readonly schemaSyncCoverage = new SchemaSyncCoverage();
   /** Serializes reload-time schema syncs so overlapping reloads can't race DDL. */
   private reloadSchemaSync: Promise<void> = Promise.resolve();
   private hydrateMetadataFromDb = false;
@@ -941,6 +944,11 @@ export class ObjectQLPlugin implements Plugin {
     // [#22984] Publish the resolved opt-out where boot-time provisioning
     // plugins read it — see SKIP_SCHEMA_SYNC_ENGINE_KEY.
     (this.ql as unknown as Record<string, unknown>)[SKIP_SCHEMA_SYNC_ENGINE_KEY] = this.skipSchemaSync;
+    // …and what the sync covered, so they do not ask the database again. See
+    // `schema-sync-coverage.ts`.
+    const engine = this.ql;
+    (engine as unknown as Record<string, unknown>)[SCHEMA_SYNC_COVERS_ENGINE_KEY] = (objectName: string) =>
+      this.schemaSyncCoverage.covers(engine, objectName);
 
     // [#30237, ADR-0148 D3] The recycle bin's retention: the variable is read
     // now, so a defect in it stops the boot with the refusal instead of
@@ -2976,6 +2984,7 @@ export class ObjectQLPlugin implements Plugin {
       err: unknown,
     ): void => {
       failed++;
+      this.schemaSyncCoverage.recordFailed(obj?.name);
       // NB `Logger.error` is `(message, error?, meta?)` — the Error goes in the
       // SECOND slot, unlike `warn`'s `(message, meta?)`. This call was written
       // as a mechanical warn→error swap and the mismatch only surfaced in the
@@ -3093,6 +3102,7 @@ export class ObjectQLPlugin implements Plugin {
         try {
           await driver.syncSchemasBatch(batchPayload);
           synced += entries.length;
+          for (const { obj } of entries) this.schemaSyncCoverage.recordSynced(driver, obj);
           ctx.logger.debug('Batch schema sync succeeded', {
             driver: driver.name,
             count: entries.length,
@@ -3109,6 +3119,7 @@ export class ObjectQLPlugin implements Plugin {
             try {
               await driver.syncSchema(tableName, obj);
               synced++;
+              this.schemaSyncCoverage.recordSynced(driver, obj);
             } catch (seqErr: unknown) {
               reportSyncFailure(obj, tableName, driver.name, seqErr);
             }
@@ -3120,6 +3131,7 @@ export class ObjectQLPlugin implements Plugin {
           try {
             await driver.syncSchema(tableName, obj);
             synced++;
+            this.schemaSyncCoverage.recordSynced(driver, obj);
           } catch (e: unknown) {
             reportSyncFailure(obj, tableName, driver.name, e);
           }

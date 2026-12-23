@@ -779,16 +779,14 @@ export function PermissionSetPage(): React.ReactElement {
           ])}
           confirm={c('delete.confirm')}
           object={GRANT_OBJECT}
-          readRows={async (source) => {
-            const res = await source.find(GRANT_OBJECT, { $filter: { [GRANT_SET_FIELD]: set.name }, $top: MEMBER_PAGE_SIZE });
+          readRows={async (source, where) => {
+            const res = await source.find(GRANT_OBJECT, { $filter: { [GRANT_SET_FIELD]: set.name, ...where }, $top: MEMBER_PAGE_SIZE });
             const all = exceptionRowsOf(res);
             // A grant naming no package is this set's only while no other set
             // carries the name: another set's grants are never removed here.
             const only = data.sets.filter((s) => s.name === set.name).length <= 1;
-            const ids = all
-              .filter((r) => r.permissionSetPackage === packageId || (r.permissionSetPackage === null && only))
-              .map((r) => r.id);
-            return { ids, truncated: truncatedAnswer(res, all.length) };
+            const rows = all.filter((r) => r.permissionSetPackage === packageId || (r.permissionSetPackage === null && only));
+            return { rows, truncated: truncatedAnswer(res, all.length) };
           }}
           heldOtherwise={async () => mayBeHandedOut(set, data.positions)}
           onClose={() => setDialog(null)}
