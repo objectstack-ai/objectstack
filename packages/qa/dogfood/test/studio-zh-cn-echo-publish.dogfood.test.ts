@@ -36,6 +36,14 @@ import { bootShowcase } from './showcase-boot.js';
 const PKG = 'app.zhecho29673';
 const NS = 'zhecho';
 
+/**
+ * The limit of the case that saves, publishes and serves an object.
+ * Vitest's default is 5000 ms; in 10 green merge-queue builds of 2026-12-22
+ * it ran for 1571 to 2835 ms.
+ * It is a ceiling for a loaded machine, not a claim about how fast the doors are.
+ */
+const SLOW_CASE_LIMIT_MS = 60_000;
+
 describe('dogfood: a zh-CN Studio echo of the translated read publishes and serves data (#29673)', () => {
   let stack: VerifyStack;
   let token: string;
@@ -128,7 +136,7 @@ describe('dogfood: a zh-CN Studio echo of the translated read publishes and serv
     const en = docOf((await call('GET', `/meta/object/${name}`, undefined, 'en')).json);
     expect(en?.fields?.owner_id?.label).toBe('Owner');
     expect(en?.fields?.queue?.label).toBe('Queue');
-  });
+  }, SLOW_CASE_LIMIT_MS);
 
   it('control: the same body echoed from an en read publishes and serves data', async () => {
     const en = await servedColumns('en');

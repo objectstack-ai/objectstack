@@ -12,6 +12,8 @@
  * `ObjectStackProtocolImplementation` method of the same name as it stood,
  * re-indented one level and otherwise unedited: the same reads, the same
  * cache key, epoch and TTL readings in the same order, and the same parse.
+ * `primeActiveOverlayRows` (#43263) is not one of them: it was written here,
+ * and it fills the cache `readActiveOverlayRows` reads.
  *
  * ## How the moved bodies reach the class
  *
@@ -38,6 +40,7 @@
 import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import type { StoredOverlayRow } from './item-lock.js';
 import {
+    hasMetaOverlayCacheEntry,
     metaOverlayCacheTtlMs,
     readMetaOverlayCache,
     readOverlayCacheGeneration,
@@ -141,6 +144,65 @@ export async function readActiveOverlayRows(
         );
     }
     return records;
+}
+
+/**
+ * [#43263] Fill the overlay cache for many types with ONE read, before a caller
+ * lists them one after another (the diagnostics sweep). Each of those lists
+ * reads its type's rows through {@link readActiveOverlayRows}: scoped to the
+ * package and unscoped, and each again under the type's other spelling when the
+ * first finds nothing. For a sweep of every type that was about 140 statements
+ * in series.
+ *
+ * It only fills the cache. Every list still asks `readActiveOverlayRows` and
+ * gets the row set its own read would have returned, so nothing downstream of
+ * the rows changes. It fills nothing, and each list reads for itself as before,
+ * when the cache is off or this engine cannot license it, when the read fails
+ * (the list's own read then classifies the failure), and when a write retired
+ * the cache while the read was in flight.
+ */
+export async function primeActiveOverlayRows(
+    this: Pick<StoredOverlayReadHost, 'engine' | 'findEnvironmentRows'>,
+    request: { types: readonly string[]; packageId?: string },
+): Promise<void> {
+    const { packageId } = request;
+    const ttlMs = metaOverlayCacheTtlMs();
+    const epoch = ttlMs > 0 ? readOverlayCacheGeneration(this.engine) : undefined;
+    if (epoch === undefined) return;
+    const now = Date.now();
+    const missing = (key: MetaOverlayCacheKey) => !hasMetaOverlayCacheEntry(this.engine, key, epoch, ttlMs, now);
+    const unscoped = request.types.filter((type) => missing({ type }));
+    const scoped = packageId ? request.types.filter((type) => missing({ type, packageId })) : [];
+    // One type's read is what the list itself would send.
+    if (unscoped.length + scoped.length < 2) return;
+
+    const where: Record<string, unknown> = { state: 'active' };
+    // The unscoped rows hold the package's own, so they answer both.
+    if (unscoped.length === 0) where.package_id = packageId;
+    let rows: any[];
+    try {
+        rows = await this.findEnvironmentRows('sys_metadata', { where, context: { isSystem: true } });
+    } catch {
+        return;
+    }
+    if (readOverlayCacheGeneration(this.engine) !== epoch) return;
+
+    const fill = (types: readonly string[], from: readonly any[], scope: { packageId?: string }) => {
+        const byType = new Map<string, any[]>();
+        for (const row of from) {
+            const type = String(row?.type);
+            const held = byType.get(type);
+            if (held) held.push(row);
+            else byType.set(type, [row]);
+        }
+        for (const type of types) {
+            const alt = otherCollectionSpelling(type);
+            const records = byType.get(type) ?? (alt === undefined ? undefined : byType.get(alt)) ?? [];
+            writeMetaOverlayCache(this.engine, { type, ...scope }, epoch, records, ttlMs, now);
+        }
+    };
+    fill(unscoped, rows, {});
+    if (scoped.length > 0) fill(scoped, rows.filter((row) => row?.package_id === packageId), { packageId });
 }
 
 /** The body of `ObjectStackProtocolImplementation#storedOverlayEntries`; the method's docblock there is its contract. */

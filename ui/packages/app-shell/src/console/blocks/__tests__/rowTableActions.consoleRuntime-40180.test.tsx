@@ -210,6 +210,43 @@ describe('row-table row action successMessage through the console runtime (objec
   });
 });
 
+describe('row-table row action resultMessage through the console runtime (objectstack#41478)', () => {
+  const NOTE = 'They keep admin rights until another owner signs in.';
+  const NOTED = { ...COPY, resultMessage: 'adminAccessNote' };
+
+  it.each([
+    ['enveloped', { success: true, data: { adminAccessNote: NOTE } }],
+    ['bare', { adminAccessNote: NOTE }],
+  ])('toasts the string an %s answer carries at the path, in place of the authored copy', async (_shape, body) => {
+    const { onRefresh } = renderPage({ ok: true, status: 200, body }, [{ ...NOTED, successMessage: 'Copied' }]);
+    await runCopyOnFirstRow();
+    await waitFor(() => expect((toast as any).success).toHaveBeenCalledTimes(1));
+    expect((toast as any).success.mock.calls[0][0]).toBe(NOTE);
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['nothing', {}],
+    ['a value that is not a string', { adminAccessNote: { text: NOTE } }],
+  ])('keeps today\'s toast when the answer carries %s there', async (_what, data) => {
+    renderPage({ ok: true, status: 200, body: { success: true, data } }, [NOTED]);
+    await runCopyOnFirstRow();
+    await waitFor(() => expect((toast as any).success).toHaveBeenCalledTimes(1));
+    expect(String((toast as any).success.mock.calls[0][0])).toContain('Copy company');
+  });
+
+  it('leaves the refusal toast the server\'s sentence', async () => {
+    renderPage(
+      { ok: false, status: 400, body: { success: false, error: { code: 'VALIDATION_FAILED', message: SENTENCE }, data: { adminAccessNote: NOTE } } },
+      [NOTED],
+    );
+    await runCopyOnFirstRow();
+    await waitFor(() => expect((toast as any).error).toHaveBeenCalled());
+    expect(String((toast as any).error.mock.calls[0][0])).toContain(SENTENCE);
+    expect((toast as any).success).not.toHaveBeenCalled();
+  });
+});
+
 describe('row-table row action variant through the console runtime (objectstack#41480)', () => {
   const ask = (extra: Record<string, unknown>) => ({ ...COPY, label: 'Remove', confirmText: 'Remove this company?', ...extra });
 
