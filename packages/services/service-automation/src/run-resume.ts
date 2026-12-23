@@ -30,7 +30,7 @@ import { branchesNotNaming } from './dag-traversal.js';
 import { withFlowRunSlot } from './flow-slots.js';
 import { resumeRunFlowChecksum } from './run-flow-checksum.js';
 import { deriveRunLinks, isRunLinkStamped, RECORD_RUN_CONTEXT_KEY, ROOT_RUN_CONTEXT_KEY, type RunLinkDerivation } from './root-run.js';
-import { adoptRecordChangeChain } from './record-change-chain.js';
+import { adoptRunRecordChangeChain } from './record-change-chain.js';
 import type { FlowParsed, FlowRunSummary } from '@objectstack/spec/automation';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 import type { AutomationContext, AutomationResult, ResumeSignal } from '@objectstack/spec/contracts';
@@ -1610,7 +1610,7 @@ export async function resumeInternal(
         }
         // The rest of the run, and every write it makes, goes on in the
         // record-change chain the run was started in.
-        adoptRecordChangeChain(run.context);
+        adoptRunRecordChangeChain(run.context);
         // [#8684] The two NEVER-DISPATCHED exits, classified HERE rather than
         // guessed at the transport. Both mean the suspension is real but can
         // never continue — the flow it belongs to is no longer registered, or

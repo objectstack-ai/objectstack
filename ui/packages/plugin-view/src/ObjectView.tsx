@@ -1434,6 +1434,17 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
     filterScope,
   );
 
+  // objectstack#43597 — the filter and the sort for a node whose renderer
+  // queries for itself (`gantt`, `tree`, `timesheet`; see
+  // `VIEW_TYPES_DRAWING_FETCHED_ROWS`): the node is the only way either one
+  // reaches that query. Same precedence as the fetch below. The sort is held by
+  // structure because `ObjectGantt` keys its read on the array's identity.
+  const selfQueryFilter = authoredFilters.view || authoredFilters.table;
+  const selfQuerySort = useStableIdentity(
+    (currentNamedViewConfig?.sort as ObjectGridSchema['sort']) || activeViewQueryInputs?.sort
+      || schema.table?.sort,
+  );
+
   // Current view type from named view, multi-view prop, or default
   const currentViewType: string = useMemo(() => {
     if (currentNamedViewConfig?.type) return currentNamedViewConfig.type;
@@ -2549,6 +2560,8 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
         return {
           type: 'object-gantt',
           ...baseProps,
+          filter: selfQueryFilter,
+          sort: selfQuerySort,
           ...(viewOptions.gantt?.startDateField && viewOptions.gantt?.endDateField
             ? {
                 gantt: {
@@ -2597,6 +2610,8 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
         return {
           type: 'object-tree',
           ...baseProps,
+          // No `sort`: `object-tree` declares none and `ObjectTree` reads none.
+          filter: selfQueryFilter,
           // Single-parent pointer field; auto-detected from the object's
           // `tree`/self-reference field when not specified.
           parentField: viewOptions.tree?.parentField,
@@ -2619,6 +2634,8 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
         return {
           type: 'object-timesheet',
           ...baseProps,
+          // No `sort`: `object-timesheet` declares none.
+          filter: selfQueryFilter,
           timesheet: viewOptions.timesheet,
         };
       case 'chart': {
@@ -2672,7 +2689,7 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
     // `schema.table?.columns` joins the list with the read added for
     // objectui#5269: a memo that reads a key but does not depend on it keeps
     // serving the field list the author has already replaced.
-  }, [schema.objectName, schema.table?.columns, schema.table?.fields, currentNamedViewConfig, activeView, objectSchema]);
+  }, [schema.objectName, schema.table?.columns, schema.table?.fields, currentNamedViewConfig, activeView, objectSchema, selfQueryFilter, selfQuerySort]);
 
   // Build grid schema (default content renderer)
   //

@@ -169,6 +169,11 @@ export interface MasterDetailEditOptions {
  * already known, so children reference it directly (no `$ref`). The whole set
  * commits or rolls back as one transaction.
  *
+ * `parentData` is what the save writes to the parent. `null` says it writes
+ * nothing there, and the batch then carries no parent operation
+ * (objectstack#43205): an update holding the parent as first read would reset
+ * what another session has changed since.
+ *
  * The parent update is index 0, unless it closes the record
  * ({@link closesRecord}, ADR-0162 D4): then it is the LAST operation. Inside
  * one unit of work the closed-state lock is judged on the row as stored when
@@ -179,13 +184,15 @@ export interface MasterDetailEditOptions {
 export function buildMasterDetailEditBatch(
   parentObject: string,
   parentId: string,
-  parentData: Record<string, any>,
+  parentData: Record<string, any> | null,
   details: BatchEditDetailInput[],
   options: MasterDetailEditOptions = {},
 ): BatchOp[] {
-  const parentOp: BatchOp = { object: parentObject, action: 'update' as const, id: parentId, data: parentWritable(parentData) };
-  const closing = closesRecord(parentData, options.closedStates);
-  const ops: BatchOp[] = closing ? [] : [parentOp];
+  const parentOp: BatchOp | null = parentData
+    ? { object: parentObject, action: 'update' as const, id: parentId, data: parentWritable(parentData) }
+    : null;
+  const closing = !!parentData && closesRecord(parentData, options.closedStates);
+  const ops: BatchOp[] = parentOp && !closing ? [parentOp] : [];
   for (const d of details) {
     const withFk = (d.rows || []).map((r) => ({ ...r, [d.relationshipField]: parentId }));
     const { toCreate, toUpdate, toDelete } = diffRows(d.original || [], withFk);
@@ -223,14 +230,15 @@ export function buildMasterDetailEditBatch(
       ops.push({ object: d.childObject, action: 'delete', id });
     }
   }
-  if (closing) ops.push(parentOp);
+  if (parentOp && closing) ops.push(parentOp);
   return ops;
 }
 
 /**
  * Where {@link buildMasterDetailEditBatch} put the parent update in `ops`: the
  * update of `parentId` on `parentObject` (0, or last when it closes the
- * record). `-1` when the list holds none.
+ * record). `-1` when the list holds none: the save writes nothing to the
+ * parent.
  */
 export function editBatchParentIndex(ops: readonly BatchOp[], parentObject: string, parentId: string): number {
   return ops.findIndex((op) => op.action === 'update' && op.object === parentObject && op.id === parentId);

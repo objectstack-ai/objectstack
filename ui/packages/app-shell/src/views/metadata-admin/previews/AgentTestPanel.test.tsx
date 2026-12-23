@@ -9,11 +9,12 @@
  * States pinned: a write that lands (frame 1), a draft run forced to preview
  * (frame 2), a write refused after the model ran and a run refused before it
  * (frame 3), no AI service (frame 4), no write-back field (ruling F6), and the
- * labels the write-back object and fields are named by (#43295).
+ * labels the write-back object and fields are named by (#43295), and the
+ * record picker's columns (#43429).
  */
 
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor, act, within } from '@testing-library/react';
 import {
   ApiErrorSchema,
   AiAgentRunErrorSchema,
@@ -27,6 +28,7 @@ import {
 } from '@objectstack/spec/api';
 import { I18nProvider, createI18n } from '@object-ui/i18n';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+import { AdapterCtx } from '@object-ui/react';
 import {
   AgentTestPanel,
   allowanceSpentUntil,
@@ -1159,5 +1161,141 @@ describe('#43295 AgentTestPanel — the object and fields are named by their lab
     await act(async () => answer(json(SERVED)));
     expect(await screen.findByLabelText('选一条记录（工单）')).toBeTruthy();
     expect(screen.queryByTestId('agent-test-loading')).toBeNull();
+  });
+});
+
+describe('#43429 AgentTestPanel — the record picker names its rows by the object’s own title field', () => {
+  const OBJECT = 'support_ticket';
+  /** Titled by `subject`; nothing on it is called `name`. */
+  const TICKET = {
+    name: OBJECT,
+    fields: {
+      subject: { type: 'text', label: 'Subject' },
+      status: { type: 'select', label: 'Status', options: [{ value: 'new', label: 'New' }, { value: 'done', label: 'Done' }] },
+      ai_summary: { type: 'textarea', label: 'AI Summary' },
+    },
+  };
+  const TICKETS = [
+    { id: 't1', subject: 'Printer offline', status: 'new' },
+    { id: 't2', subject: 'Cannot log in', status: 'done' },
+  ];
+  const ZH = { svc: { fields: { [OBJECT]: { subject: '主题', status: '状态' } } } };
+
+  beforeEach(() => loadStudioCatalogue('zh'));
+
+  function open(
+    schema: () => Promise<unknown>,
+    records: () => Promise<Array<Record<string, unknown>>>,
+    { locale = 'en', resources = {} }: { locale?: string; resources?: Record<string, unknown> } = {},
+  ) {
+    const adapter = {
+      getObjectSchema: vi.fn(schema),
+      find: vi.fn(async () => {
+        const data = await records();
+        return { data, total: data.length };
+      }),
+    };
+    render(
+      <I18nProvider
+        instance={createI18n({ defaultLanguage: locale, detectBrowserLanguage: false, resources: { [locale]: resources } })}
+      >
+        <AdapterCtx.Provider value={adapter as unknown as React.ContextType<typeof AdapterCtx>}>
+          <AgentTestPanel agentName="ticket_summarizer" writeBack={WRITE_BACK} runsState={READY} locale={locale} />
+        </AdapterCtx.Provider>
+      </I18nProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /choose|选择/i }));
+    return adapter;
+  }
+
+  const heads = () => screen.getAllByRole('columnheader').map((h) => h.textContent);
+  const cells = (id: string) => within(screen.getByTestId(`record-row-${id}`)).getAllByRole('cell').map((c) => c.textContent);
+
+  it('a title field that is not `name`: its label heads the column, every row shows its title, and the pick sends the record id', async () => {
+    const calls = fakeRunEndpoint(200, ok({ run: baseRun({ dryRun: true, writeBack: 'preview' }), reply: 'x' }));
+    open(async () => TICKET, async () => TICKETS, { locale: 'zh-CN', resources: ZH });
+    await screen.findByTestId('record-row-t1');
+    expect(heads()).toEqual(['主题', '状态']);
+    expect(cells('t1')).toEqual(['Printer offline', 'New']);
+    expect(cells('t2')).toEqual(['Cannot log in', 'Done']);
+
+    fireEvent.click(screen.getByTestId('record-row-t2'));
+    await waitFor(() => expect(screen.queryByTestId('record-picker-dialog')).toBeNull());
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('t2');
+    fireEvent.click(runButton());
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0].body).toEqual({ recordId: 't2', dryRun: true, version: 'published' });
+  });
+
+  it('no translation: the definition’s labels head the columns', async () => {
+    open(async () => TICKET, async () => TICKETS);
+    await screen.findByTestId('record-row-t1');
+    expect(heads()).toEqual(['Subject', 'Status']);
+  });
+
+  it('the declared name field wins over a likelier-looking one', async () => {
+    const schema = { ...TICKET, nameField: 'code', fields: { ...TICKET.fields, code: { type: 'text', label: 'Code' } } };
+    open(async () => schema, async () => [{ id: 't1', subject: 'Printer offline', code: 'T-001', status: 'new' }]);
+    await screen.findByTestId('record-row-t1');
+    expect(heads()[0]).toBe('Code');
+    expect(cells('t1')[0]).toBe('T-001');
+  });
+
+  it('an object titled by `name`: the one Name column, as before', async () => {
+    const schema = { name: OBJECT, fields: { name: { type: 'text', label: 'Full title' }, status: TICKET.fields.status } };
+    open(async () => schema, async () => [{ id: 'a1', name: 'Alpha', status: 'new' }]);
+    await screen.findByTestId('record-row-a1');
+    expect(heads()).toEqual(['Name']);
+    expect(cells('a1')).toEqual(['Alpha']);
+  });
+
+  it.each([
+    ['no field can be a title', { status: TICKET.fields.status, amount: { type: 'number', label: 'Amount' } }],
+    ['only a system field could be', { created_by: { type: 'text', label: 'Created By', system: true }, status: TICKET.fields.status, amount: { type: 'number', label: 'Amount' } }],
+  ])('no title field (%s): the record ID leads, so two like rows can be told apart', async (_why, fields) => {
+    open(async () => ({ name: OBJECT, fields }), async () => [{ id: 'r1', status: 'new', amount: 5 }, { id: 'r2', status: 'new', amount: 5 }], { locale: 'zh-CN' });
+    await screen.findByTestId('record-row-r1');
+    expect(heads()).toEqual(['记录 ID', 'Status', 'Amount']);
+    expect(cells('r1')).toEqual(['r1', 'New', '5']);
+    expect(cells('r2')).toEqual(['r2', 'New', '5']);
+  });
+
+  it('titled by a field the agent writes: the ID stands beside it, so rows no run has written yet can be told apart', async () => {
+    const schema = { name: OBJECT, nameField: 'ai_summary', fields: { day: { type: 'text', label: 'Day' }, ai_summary: TICKET.fields.ai_summary } };
+    open(async () => schema, async () => [{ id: 'r1', day: 'Mon', ai_summary: null }, { id: 'r2', day: 'Mon', ai_summary: 'All fine' }]);
+    await screen.findByTestId('record-row-r1');
+    expect(heads()).toEqual(['AI Summary', 'Record id', 'Day']);
+    expect(cells('r1').slice(1)).toEqual(['r1', 'Mon']);
+    expect(cells('r2')).toEqual(['All fine', 'r2', 'Mon']);
+  });
+
+  it.each([
+    ['refused', () => Promise.reject(new Error('no'))],
+    ['empty', () => Promise.resolve(null)],
+  ])('the definition is %s: the picker lists each record by its own title, with its ID', async (_why, schema) => {
+    open(schema, async () => [...TICKETS, { id: 't3' }]);
+    await screen.findByTestId('record-row-t1');
+    expect(heads()).toEqual(['Name', 'Record id']);
+    expect(cells('t1')).toEqual(['Printer offline', 't1']);
+    expect(cells('t3')).toEqual(['', 't3']);
+  });
+
+  it('while the definition is read: the picker is open and waits, with no column it would take back', async () => {
+    let answer: (schema: unknown) => void = () => undefined;
+    const { find } = open(() => new Promise((resolve) => (answer = resolve)), async () => TICKETS);
+    expect(await screen.findByTestId('agent-test-picker-loading')).toBeTruthy();
+    await waitFor(() => expect(find).toHaveBeenCalled());
+    expect(screen.queryAllByRole('columnheader')).toEqual([]);
+    expect(screen.queryByTestId('record-row-t1')).toBeNull();
+    await act(async () => answer(TICKET));
+    await screen.findByTestId('record-row-t1');
+    expect(heads()).toEqual(['Subject', 'Status']);
+    expect(screen.queryByTestId('agent-test-picker-loading')).toBeNull();
+  });
+
+  it('an object never published (neither its definition nor its records are served): the picker opens and says the read failed', async () => {
+    open(() => Promise.reject(new Error('404')), () => Promise.reject(new Error('Object not found')));
+    const dialog = await screen.findByTestId('record-picker-dialog');
+    await waitFor(() => expect(dialog.textContent).toContain('Object not found'));
   });
 });

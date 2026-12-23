@@ -124,7 +124,7 @@ const LIST_DAY = { de: /4\. März 2020/, en: /Mar 4, 2020/ };
 const SURFACES: Surface[] = [
   { name: 'InvitationsPage — expiry', node: () => <InvitationsPage />, settled: /ada@example\.com/, ...LIST_DAY },
   { name: 'MembersPage — join date', node: () => <MembersPage />, settled: /Ada Lovelace/, ...LIST_DAY },
-  { name: 'AcceptInvitationPage — expiry', node: () => <AcceptInvitationPage />, settled: /Acme/, de: /4\.3\.2020/, en: /3\/4\/2020/ },
+  { name: 'AcceptInvitationPage — expiry', node: () => <AcceptInvitationPage />, settled: /Acme/, ...LIST_DAY },
 ];
 
 async function faceUnder(locale: string, surface: Surface): Promise<string> {
@@ -180,6 +180,22 @@ describe('organization page days in the workspace zone (objectstack#43356)', () 
       expect(screen.getByTestId(row)).toHaveTextContent('Jan 1, 2027');
     } finally {
       stored[key] = before;
+    }
+  });
+
+  it('AcceptInvitationPage — expiry — is the browser’s day: it opens before a workspace is known', async () => {
+    const before = INVITATION.expiresAt;
+    INVITATION.expiresAt = LATE;
+    try {
+      // As the console mounts it: under no `LocalizationProvider`.
+      render(
+        <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+          <AcceptInvitationPage />
+        </I18nProvider>,
+      );
+      expect(await screen.findByText('Dec 31, 2026')).toBeInTheDocument();
+    } finally {
+      INVITATION.expiresAt = before;
     }
   });
 });
