@@ -200,6 +200,39 @@ describe('[#44239] POST /batch: everything else answers as with a recompute per 
   });
 
   it.each([
+    ['clears such a field', { reason: null }],
+    ['moves under the parent that shows it', undefined],
+  ])('`updateManyData` refuses the row that %s after an earlier row made it required, as one by one', async (_name, patch) => {
+    const reason = { type: 'text', required: true, visibleWhen: 'parent.total > 5' };
+    await sameEitherWay([undefined, ['VALIDATION_FAILED']], async (r) => {
+      const order = async (name: string) => (await r.engine.insert('b_order', { name }, SYSTEM)).id;
+      const saved = async (of: string, more = {}) => (await r.engine.insert('b_line', { order: of, amount: 1, ...more }, SYSTEM)).id;
+      const [big, small] = [await order('o'), await order('small')];
+      const first = await saved(big);
+      const second = patch ? await saved(big, { reason: 'r' }) : await saved(small);
+      const answer = await (new ObjectStackProtocolImplementation(r.engine) as any).updateManyData({
+        object: 'b_line', ...SYSTEM,
+        records: [{ id: first, data: { amount: 10, reason: 'r' } }, { id: second, data: patch ?? { order: big } }],
+      });
+      return answer.results.map((row: any) => row.errors?.map((e: any) => e.code));
+    }, [ORDER, { ...LINE, fields: { ...LINE.fields, reason } }]);
+  });
+
+  it('an atomic `updateManyData` is refused when a total on the way shows an empty required field of the header, as one by one', async () => {
+    const approver = { type: 'text', required: true, visibleWhen: 'record.total > 5' };
+    await sameEitherWay({ codes: ['ERR_SUMMARY_RECOMPUTE', 'NOT_ATTEMPTED'], total: 2 }, async (r) => {
+      const { id } = await r.engine.insert('b_order', { name: 'o' }, SYSTEM);
+      const ids: string[] = [];
+      for (const amount of [1, 1]) ids.push((await r.engine.insert('b_line', { order: id, amount }, SYSTEM)).id);
+      const answer = await (new ObjectStackProtocolImplementation(r.engine) as any).updateManyData({
+        object: 'b_line', ...SYSTEM, options: { atomic: true },
+        records: [{ id: ids[0], data: { amount: 10 } }, { id: ids[1], data: { amount: -9 } }],
+      });
+      return { codes: answer.results.map((row: any) => row.errors?.[0]?.code), total: (await r.order()).total };
+    }, [{ ...ORDER, fields: { ...ORDER.fields, approver } }, LINE]);
+  });
+
+  it.each([
     ['its new line', (id: string) => [line(5, id), { object: 'b_order', action: 'delete', id }]],
     ['its deleted line', (id: string, lineId: string) => [{ object: 'b_line', action: 'delete', id: lineId }, { object: 'b_order', action: 'delete', id }]],
     ['no other operation', (id: string) => [{ object: 'b_order', action: 'delete', id }]],
