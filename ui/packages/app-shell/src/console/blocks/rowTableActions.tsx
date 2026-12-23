@@ -15,8 +15,9 @@
  * a new action protocol:
  *
  *   - Each action runs through the page's own action runner (`useAction`),
- *     the one an `action:button` on the same page runs through, as a `url`
- *     or an `api` action with an optional confirmation. The row is stashed as
+ *     the one an `action:button` on the same page runs through: a `url` or
+ *     an `api` action the entry writes out, with an optional confirmation, or
+ *     an action an object declares (below). For the first two the row is stashed as
  *     `params._rowRecord`, the spelling every row surface uses, so the runner
  *     binds it as `${ctx.record.…}` in the target and the console's api
  *     handler fills `{field}` tokens from it. On success the page's runtime
@@ -53,6 +54,11 @@
  *     into the answer, handed to the runner as `toast.answerPath`: a string
  *     there is the success toast's text, shown as it came, ahead of
  *     `successMessage`. It is data, so it is never localized or filled here.
+ *   - An `object_action` entry (objectstack#41401) runs an action an object
+ *     declares, on the record of that object whose id the row holds at
+ *     `recordId`. The object's metadata is the whole declaration: the entry
+ *     holds none of the keys above but `name`, `label` and `visible`. How it is
+ *     offered and run is in `./rowTableObjectAction.ts`.
  *   - Every copy slot (`label`, `confirmText`, `successMessage`, an input's
  *     `label`, `placeholder` and `helpText`) is a string or an inline locale map,
  *     resolved to the viewer's language here, before the runner sees it.
@@ -89,12 +95,23 @@ import { selectElementApiPath, useAction, usePredicateScope } from '@object-ui/r
 import type { ActionParamDef } from '@object-ui/core';
 import { pickLocalized, useObjectTranslation } from '@object-ui/i18n';
 import { navigationTargetRefusal } from '@objectstack/spec/browser-safe';
+import {
+  rowObjectActionRecordId,
+  useRunRowTableObjectAction,
+  type RowTableObjectActionDefs,
+} from './rowTableObjectAction.js';
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
 
-/** The keys one row action reads, in the order its refusal names them. */
+/** The keys one `url` or `api` row action reads, in the order its refusal names them. */
 export const ROW_TABLE_ACTION_KEYS = ['name', 'label', 'visible', 'type', 'target', 'values', 'bodyExtra', 'confirmText', 'successMessage', 'resultMessage', 'variant', 'params'] as const;
+
+/**
+ * The keys one `object_action` row action reads. Everything else a row action
+ * may hold comes from the object's own action, so none of it is taken here.
+ */
+export const ROW_TABLE_OBJECT_ACTION_KEYS = ['name', 'type', 'object', 'action', 'recordId', 'label', 'visible'] as const;
 
 /**
  * The values of the object action's `variant` (`@objectstack/spec`
@@ -117,8 +134,8 @@ export const ROW_TABLE_ACTION_PARAM_TYPES = ['text', 'textarea', 'tags'] as cons
 /** An input's `name`: the request body key it fills. */
 const PARAM_NAME_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
 
-/** The action types a row action runs: the page button's `url` and `api`. */
-const ROW_TABLE_ACTION_TYPES = new Set(['url', 'api']);
+/** The action types a row action runs: the page button's `url` and `api`, and an object's own action. */
+const ROW_TABLE_ACTION_TYPES = new Set(['url', 'api', 'object_action']);
 
 /** An action's `name`: a snake_case identifier. */
 const ACTION_NAME_RE = /^[a-z_][a-z0-9_]*$/;
@@ -148,8 +165,26 @@ export interface RowTableActionParam {
   defaultFrom?: string;
 }
 
+/** One `object_action` row action (objectstack#41401), read from the props bag. */
+export interface RowTableObjectAction {
+  name: string;
+  type: 'object_action';
+  /** The object that declares the action. */
+  object: string;
+  /** The declared action's `name`. */
+  action: string;
+  /** A dotted path into the row: the id of the `object` record the action runs on. */
+  recordId: string;
+  /** The menu entry's text, in place of the declared action's label. */
+  label?: unknown;
+  visible?: unknown;
+}
+
 /** One row action, read from the props bag. */
-export interface RowTableAction {
+export type RowTableAction = RowTableRequestAction | RowTableObjectAction;
+
+/** One `url` or `api` row action, read from the props bag. */
+export interface RowTableRequestAction {
   name: string;
   label: unknown;
   visible?: unknown;
@@ -203,13 +238,13 @@ export function readRowTableActions(
   for (const [index, action] of authored.entries()) {
     const at = `row-table: rowActions[${index}]`;
     if (!isRecord(action)) return { ok: false, message: `${at} is not an action.` };
-    const unknown = Object.keys(action).find(
-      (key) => !(ROW_TABLE_ACTION_KEYS as readonly string[]).includes(key),
-    );
+    const runsObjectAction = action.type === 'object_action';
+    const keys: readonly string[] = runsObjectAction ? ROW_TABLE_OBJECT_ACTION_KEYS : ROW_TABLE_ACTION_KEYS;
+    const unknown = Object.keys(action).find((key) => !keys.includes(key));
     if (unknown !== undefined) {
       return {
         ok: false,
-        message: `${at}.${unknown} is not a key a row action reads: ${ROW_TABLE_ACTION_KEYS.join(', ')}.`,
+        message: `${at}.${unknown} is not a key ${runsObjectAction ? 'an object_action' : 'a'} row action reads: ${keys.join(', ')}.`,
       };
     }
     if (typeof action.name !== 'string' || !ACTION_NAME_RE.test(action.name)) {
@@ -219,14 +254,34 @@ export function readRowTableActions(
       return { ok: false, message: `${at}.name "${action.name}" names an earlier action too.` };
     }
     names.add(action.name);
-    if (!isLabel(action.label)) {
+    if (!isLabel(action.label) && !(runsObjectAction && action.label === undefined)) {
       return { ok: false, message: `${at}.label is not a string or a translation map.` };
     }
     if (action.visible !== undefined && !isPredicate(action.visible)) {
       return { ok: false, message: `${at}.visible is not a CEL predicate over the row.` };
     }
     if (typeof action.type !== 'string' || !ROW_TABLE_ACTION_TYPES.has(action.type)) {
-      return { ok: false, message: `${at}.type "${String(action.type)}" is not one of url, api.` };
+      return { ok: false, message: `${at}.type "${String(action.type)}" is not one of url, api, object_action.` };
+    }
+    if (runsObjectAction) {
+      for (const key of ['object', 'action'] as const) {
+        if (typeof action[key] !== 'string' || !ACTION_NAME_RE.test(action[key])) {
+          return { ok: false, message: `${at}.${key} is not a snake_case name.` };
+        }
+      }
+      if (typeof action.recordId !== 'string' || !ROW_PATH_RE.test(action.recordId)) {
+        return { ok: false, message: `${at}.recordId is not a dotted path into the row.` };
+      }
+      actions.push({
+        name: action.name,
+        type: 'object_action',
+        object: action.object as string,
+        action: action.action as string,
+        recordId: action.recordId,
+        ...(action.label !== undefined ? { label: action.label } : {}),
+        ...(action.visible !== undefined ? { visible: action.visible } : {}),
+      });
+      continue;
     }
     if (typeof action.target !== 'string' || action.target.trim() === '') {
       return { ok: false, message: `${at}.target is not a URL or an API path.` };
@@ -311,14 +366,14 @@ export function readRowTableActions(
       name: action.name,
       label: action.label,
       visible: action.visible,
-      type: action.type as RowTableAction['type'],
+      type: action.type as RowTableRequestAction['type'],
       target: action.target,
       values,
       ...(action.bodyExtra !== undefined ? { bodyExtra: action.bodyExtra as Record<string, unknown> } : {}),
       confirmText: action.confirmText,
       ...(action.successMessage !== undefined ? { successMessage: action.successMessage } : {}),
       ...(action.resultMessage !== undefined ? { resultMessage: action.resultMessage as string } : {}),
-      ...(action.variant !== undefined ? { variant: action.variant as RowTableAction['variant'] } : {}),
+      ...(action.variant !== undefined ? { variant: action.variant as RowTableRequestAction['variant'] } : {}),
       ...(params ? { params } : {}),
     });
   }
@@ -458,7 +513,7 @@ function rowParamDefault(param: RowTableActionParam, row: unknown): unknown {
  * `language`: the dialog draws the text it is handed, each input starting
  * from the row's value at its `defaultFrom`.
  */
-export function rowActionParamDefs(action: RowTableAction, language: string, row?: unknown): ActionParamDef[] | undefined {
+export function rowActionParamDefs(action: RowTableRequestAction, language: string, row?: unknown): ActionParamDef[] | undefined {
   if (!action.params) return undefined;
   return action.params.map((param) => {
     const placeholder = param.placeholder === undefined ? '' : pickLocalized(param.placeholder, language);
@@ -477,7 +532,7 @@ export function rowActionParamDefs(action: RowTableAction, language: string, row
 }
 
 /** The request body an action sends for one row: each value read at its path. */
-export function rowActionValues(action: RowTableAction, row: unknown): Record<string, unknown> {
+export function rowActionValues(action: RowTableRequestAction, row: unknown): Record<string, unknown> {
   const body: Record<string, unknown> = {};
   for (const [key, path] of Object.entries(action.values ?? {})) {
     const selected = selectElementApiPath(row, path);
@@ -500,6 +555,7 @@ export function RowTableActionsCell({
   row,
   rowIndex,
   actions,
+  objectActions,
   fallback,
   face = 'table',
   part,
@@ -507,6 +563,8 @@ export function RowTableActionsCell({
   row: unknown;
   rowIndex: number;
   actions: RowTableAction[];
+  /** The declared actions the `object_action` entries run (`useRowTableObjectActions`). */
+  objectActions: RowTableObjectActionDefs;
   fallback?: unknown;
   face?: 'table' | 'card';
   /** On the card face, the one part to draw; the table cell draws whichever applies. */
@@ -516,15 +574,21 @@ export function RowTableActionsCell({
   const { t, language } = useObjectTranslation();
   const scope = usePredicateScope();
   const { execute, runner } = useAction();
+  const runObjectAction = useRunRowTableObjectAction();
   // Set when an action with inputs was chosen under a runner that cannot ask
   // for them (objectstack#41731): the action is not run, and the cell says so.
   const [refused, setRefused] = React.useState(false);
   const admitted = React.useMemo(
-    () => actions.filter((action) => isCustomRowActionVisible(action, row, scope)),
-    [actions, row, scope],
+    () => actions.filter((action) => isCustomRowActionVisible(action, row, scope)
+      && (action.type !== 'object_action'
+        || (objectActions.defs.has(action.name) && rowObjectActionRecordId(action, row) !== undefined))),
+    [actions, objectActions, row, scope],
   );
   if (admitted.length === 0) {
     if (part === 'menu') return null;
+    // An object's metadata is still on its way: the row may yet offer its
+    // action, so it does not say that it offers none.
+    if (objectActions.pending) return null;
     const text = fallback === undefined ? '' : pickLocalized(fallback, language);
     if (!text) return null;
     if (face === 'card') {
@@ -544,6 +608,11 @@ export function RowTableActionsCell({
   }
   if (part === 'fallback') return null;
   const run = (action: RowTableAction) => {
+    if (action.type === 'object_action') {
+      const declared = objectActions.defs.get(action.name);
+      if (declared) void runObjectAction(action, declared, row).then((ran) => setRefused(!ran));
+      return;
+    }
     const question = action.confirmText === undefined ? undefined : pickLocalized(action.confirmText, language);
     const actionParams = rowActionParamDefs(action, language, row);
     // Fail closed: without a param-collection handler the runner skips the
@@ -599,17 +668,21 @@ export function RowTableActionsCell({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {admitted.map((action) => (
+        {admitted.map((action) => {
+          const declared = action.type === 'object_action' ? objectActions.defs.get(action.name)?.action : undefined;
+          const variant = action.type === 'object_action' ? declared?.variant : action.variant;
+          return (
           <DropdownMenuItem
             key={action.name}
             data-testid={`row-table-action-${action.name}`}
             // A danger entry reads destructive, as the list view row menu draws one.
-            className={action.variant === 'danger' ? 'text-destructive focus:text-destructive' : undefined}
+            className={variant === 'danger' ? 'text-destructive focus:text-destructive' : undefined}
             onSelect={() => run(action)}
           >
-            {pickLocalized(action.label, language)}
+            {pickLocalized(action.label ?? declared?.label, language)}
           </DropdownMenuItem>
-        ))}
+          );
+        })}
       </DropdownMenuContent>
     </DropdownMenu>
   );
