@@ -2414,6 +2414,39 @@ describe('[#44239] deferSummaryRecompute({ readsCurrent }): what reads a roll-up
     expect(storeFor('inv').get(inv).line_total).toBe(6);
   });
 
+  it.each([['readsCurrent', true], ['the plain scope', false]])('a required field whose `visibleWhen` reads it on `parent` is judged as one by one: %s', async (_name, readsCurrent) => {
+    engine.registry.registerObject({
+      name: 'inv_line',
+      fields: { ...LINE_FIELDS, reason: { type: 'text', required: true, visibleWhen: 'parent.line_total > 2' } },
+    } as any);
+    const write = async () => { for (const amount of [1, 2, 3]) await line(amount); };
+    await expect(engine.deferSummaryRecompute(write, { readsCurrent })).rejects.toThrow('reason is required');
+    expect(storeFor('inv_line').size).toBe(2);
+  });
+
+  it.each([['readsCurrent', true], ['the plain scope', false]])('a required field of the parent whose `visibleWhen` reads its own roll-up judges every value it takes: %s', async (_name, readsCurrent) => {
+    engine.registry.registerObject({
+      name: 'inv',
+      fields: {
+        name: { type: 'text' },
+        line_total: { type: 'summary', summaryOperations: { object: 'inv_line', field: 'amount', function: 'sum' } },
+        approver: { type: 'text', required: true, visibleWhen: 'record.line_total > 5' },
+      },
+    } as any);
+    // The first line shows `approver`, which is empty; the second hides it again.
+    const write = async () => { await line(10); await line(-10); };
+    await expect(engine.deferSummaryRecompute(write, { readsCurrent })).rejects.toThrow('recompute failed');
+    expect(storeFor('inv_line').size).toBe(1);
+  });
+
+  it('a `visibleWhen` of a field that is not required is display only and does not end the batching', async () => {
+    engine.registry.registerObject({
+      name: 'inv_line', fields: { ...LINE_FIELDS, reason: { type: 'text', visibleWhen: 'parent.line_total > 2' } },
+    } as any);
+    await current(async () => { for (const amount of [1, 2, 3]) await line(amount); });
+    expect(parentWrites).toHaveLength(1);
+  });
+
   it('a roll-up a rule reads is still recomputed after each row', async () => {
     engine.registry.registerObject({
       name: 'inv_line', fields: LINE_FIELDS,

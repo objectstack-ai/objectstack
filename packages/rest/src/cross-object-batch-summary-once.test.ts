@@ -179,6 +179,14 @@ describe('[#44239] POST /batch: everything else answers as with a recompute per 
     }, [ORDER, { ...LINE, validations: [cap] }]);
   });
 
+  it('a required field whose `visibleWhen` reads the total on `parent` judges each line over the lines before it', async () => {
+    const reason = { type: 'text', required: true, visibleWhen: 'parent.total > 5' };
+    await sameEitherWay({ status: 400, failedOperation: { index: 3, object: 'b_line' }, left: [0, 0] }, async (r) => {
+      const { status, body } = await r.batch([header, line(4), line(4), line(1)]);
+      return { status, failedOperation: body.failedOperation ?? body.error?.details?.failedOperation, left: await r.left() };
+    }, [ORDER, { ...LINE, fields: { ...LINE.fields, reason } }]);
+  });
+
   it.each([
     ['its new line', (id: string) => [line(5, id), { object: 'b_order', action: 'delete', id }]],
     ['its deleted line', (id: string, lineId: string) => [{ object: 'b_line', action: 'delete', id: lineId }, { object: 'b_order', action: 'delete', id }]],

@@ -519,8 +519,8 @@ batches of a dry run both preview valid, while the import refuses the second.
 recomputes the parents' summaries once, when the batch ends, unless a rule
 reads one of the summaries that child object rolls up: a validation rule of any
 object reading it one hop through a reference, a detail object's
-`requiredWhen` / `readonlyWhen` reading it on `parent`, or a rule of the parent
-object itself reading its own summary (a cap such as `record.line_count <= 5`,
+`requiredWhen` / `readonlyWhen`, or the `visibleWhen` of its `required` field,
+reading it on `parent`, or a rule of the parent object itself reading its own summary (a cap such as `record.line_count <= 5`,
 or a declared bound such as `min` / `max` / `precision` / `unique` on the
 summary, a declared unique index naming it, or any stored computed field of the
 parent calculated from it, whose value the recompute's write judges whatever it

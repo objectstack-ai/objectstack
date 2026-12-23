@@ -741,7 +741,8 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
      * audit and realtime run where they run outside a scope. A summary field a
      * rule reads is not deferred (ruling 6928862195). A validation rule of any
      * object reading it one hop through a reference, a detail object's
-     * `requiredWhen` / `readonlyWhen` reading it on `parent`, a rule of the
+     * `requiredWhen` / `readonlyWhen` (or the `visibleWhen` of a `required`
+     * field, which decides whether it is required) reading it on `parent`, a rule of the
      * summary's own object reading it on its own row, a declared bound
      * (`min`, `max`, `precision`, `unique`, …) or unique index on the summary,
      * or any stored computed field of that object calculated from it (the
