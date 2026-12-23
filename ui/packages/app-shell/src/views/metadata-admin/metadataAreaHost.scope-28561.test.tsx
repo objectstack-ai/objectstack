@@ -73,7 +73,8 @@ const ENTRIES = [
 ];
 
 /** The package summary Setup's pages take their scope from (objectstack#43259); the area's pages never ask it. */
-vi.mock('../studio-design/packageSummaryRead', () => ({
+vi.mock('../studio-design/packageSummaryRead', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   fetchPackageSummaries: async () => [
     { id: OTHER, name: 'HR', writable: true, namespace: null },
     { id: PROJECT, name: 'CRM', writable: true, namespace: null },

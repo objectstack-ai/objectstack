@@ -73,8 +73,10 @@ const doors = vi.hoisted(() => ({
 }));
 vi.mock('./studio-design/packages-io', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: vi.fn(async () => doors.listed),
   ensureCustomizationPackage: vi.fn((base: string) => doors.ensure(base)),
+}));
+vi.mock('./studio-design/packageSummaryRead', () => ({
+  fetchListedPackageSummaries: vi.fn(async () => doors.listed),
 }));
 const walled = vi.hoisted(() => ({ value: false }));
 vi.mock('./studio-design/customizeOverride', async (importOriginal) => ({
@@ -111,7 +113,8 @@ import '@objectstack/formula/eval-permissions';
 import '@objectstack/formula/formula-return';
 import '@objectstack/metadata-core';
 import { ReportView } from './ReportView';
-import { ensureCustomizationPackage, fetchListedPackageManifests } from './studio-design/packages-io';
+import { ensureCustomizationPackage } from './studio-design/packages-io';
+import { fetchListedPackageSummaries } from './studio-design/packageSummaryRead';
 import { DesignModeProvider, useDesignModeController } from '../layout/designMode';
 import { DesignModeBar } from '../layout/DesignModeBar';
 
@@ -246,7 +249,7 @@ describe('the report builder saves a package-shipped report into <base>.custom (
     mount({ ...STORED });
     await openEditAndSave();
 
-    expect(fetchListedPackageManifests).not.toHaveBeenCalled();
+    expect(fetchListedPackageSummaries).not.toHaveBeenCalled();
     expect(client.value.save.mock.calls[0][3]).toEqual({ mode: 'draft', ifNoneMatch: '*' });
     expect(client.value.publish).toHaveBeenCalledWith('report', 'hours_by_status_chart');
   });

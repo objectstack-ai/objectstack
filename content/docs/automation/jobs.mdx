@@ -353,7 +353,7 @@ export const OrdersPullJob = defineJob({
     real boolean or a deleted-at value; on a `connectorSource` a misspelt field
     reads as falsy on every record and marks nothing, silently.
   - **Absence**, on a full run whose read was complete: every row of the
-    mapping (its `_sync_source`) the run did not read is marked. A
+    mapping (its `_sync_source` and `_sync_source_package`) the run did not read is marked. A
     `datasourceSource` run with `full: true` is complete when its windows read
     to their end and no source row in the job's organization has a NULL
     watermark (such a row is in no window and would read as absent); it marks
@@ -367,7 +367,8 @@ export const OrdersPullJob = defineJob({
     absence (`deletes: unjudged, rows refused`). A row pulled before the
     provenance columns existed has no `_sync_source`, so no pull marks it.
   - **Two mappings on one target** each mark and clear only the rows whose
-    `_sync_source` is their own; a second mapping is not refused.
+    `_sync_source` and `_sync_source_package` are their own, two packages'
+    mappings of one name included; a second mapping is not refused.
 
   An incremental source (a `connectorSource` with a `watermark`, a
   `datasourceSource` without `full: true`) never sees an absent row, so under
@@ -377,11 +378,12 @@ export const OrdersPullJob = defineJob({
   mark, so its mapping declares `deletePolicy: 'ignore'`; `os validate` does not
   catch this one, only the pull refuses it (`mapping_target_refused`), so a
   stack that validates green still fails each run until it is fixed.
-- **Every row says where it came from.** A `synced` object carries five
+- **Every row says where it came from.** A `synced` object carries six
   hidden, read-only columns the platform adds to it, beside the tenant and audit
   columns, with an index on (`organization_id`, `_sync_source`,
   `_sync_external_id`). Every row a pull writes gets `_sync_source` (the
-  mapping's name), `_sync_external_id` (the row's `upsertKey` value as text; for
+  mapping's name), `_sync_source_package` (the package that holds the mapping,
+  below), `_sync_external_id` (the row's `upsertKey` value as text; for
   a key of several fields, a JSON array of their values in the order `upsertKey`
   lists them, such as `["10","A-1"]`), `_sync_pulled_at` (when it was written)
   and `_sync_run_id` (the pull's `sys_sync_run` row; not written when no run
@@ -397,6 +399,16 @@ export const OrdersPullJob = defineJob({
   source the mapping has, before anything is read. A `synced`
   target that declares `systemFields: false` has none of these columns, and its
   rows are written without them.
+  - **`_sync_source` and `_sync_source_package` go together**: the first is the
+    mapping's name, the second the id of the package that holds it
+    (`com.acme.erp`), or `_env` for a mapping the environment holds. Two packages
+    may each hold a mapping of one name, so a filter for one mapping's rows
+    compares both columns.
+  - **A row pulled before `_sync_source_package` existed** has it empty. The next
+    pull that reads the row fills it. Until then the row belongs to the mapping
+    whose holder ran the pull in its `_sync_run_id`, by that pull's
+    `sys_sync_run` row; once that record is gone it belongs to no mapping, and
+    no pull marks it deleted.
 - **A field the source dropped refuses the whole run.** Every source field
   `fieldMapping` reads is checked before the first write. One that is gone fails
   the run with `source_column_missing`, naming the field: no row is written or

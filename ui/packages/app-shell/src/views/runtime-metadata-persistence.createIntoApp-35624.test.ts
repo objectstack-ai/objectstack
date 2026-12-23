@@ -20,11 +20,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MetadataClient } from '@object-ui/data-objectstack';
 import { createRuntimeMetadata, viewEnvelope } from './runtime-metadata-persistence';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/spec/kernel';
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-/** `GET /api/v1/packages` as examples/app-crm answers it, cut to the rows read here. */
+/** `GET /api/v1/packages/summary` as examples/app-crm answers it, cut to the rows read here. */
 function packageList(rows: Array<{ id: string; writable: boolean }>) {
   return {
     success: true,
@@ -60,7 +62,7 @@ function stubPageFetch(rows: Array<{ id: string; writable: boolean }>) {
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       pageCalls.push(`${(init?.method ?? 'GET').toUpperCase()} ${url}`);
-      if (url === '/api/v1/packages') return json(200, packageList(rows));
+      if (url === '/api/v1/packages/summary') return json(200, packageList(rows));
       if (url.endsWith('/ensure-customization')) return json(201, ENSURED);
       return json(404, { success: false, error: { code: 'RESOURCE_NOT_FOUND', message: url, httpStatus: 404 } });
     }),
@@ -101,7 +103,7 @@ describe('createRuntimeMetadata saves a new view into the app it was made in (ob
     });
 
     expect(pageCalls).toEqual([
-      'GET /api/v1/packages',
+      'GET /api/v1/packages/summary',
       'POST /api/v1/packages/com.example.crm/ensure-customization',
     ]);
     expect(writes).toHaveLength(1);
@@ -119,7 +121,7 @@ describe('createRuntimeMetadata saves a new view into the app it was made in (ob
       app: { packageId: 'com.acme.helpdesk', askPackage: async () => null },
     });
 
-    expect(pageCalls).toEqual(['GET /api/v1/packages']);
+    expect(pageCalls).toEqual(['GET /api/v1/packages/summary']);
     expect(writes[0]!.searchParams.get('package')).toBe('com.acme.helpdesk');
   });
 
