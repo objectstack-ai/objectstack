@@ -61,6 +61,7 @@ import { t, tFormat } from '../i18n.js';
 import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 // objectui#12688 — the served titles the Studio's Interfaces pillar provides.
 import { displayWidgetTitle, useServedWidgetText } from '../../studio-design/servedDashboardText.js';
+import { servedLabelNote, shownLabel, useLabelLanguage, writtenLabel, type ServedLabelPair } from './servedLabel.js';
 
 type DashboardWidget = DashboardWidgetSchema & { id: string };
 
@@ -129,9 +130,29 @@ export function DashboardDefaultInspector({
   // Display only: selection labels and every editor keep the authored title.
   const servedWidgets = useServedWidgetText();
 
-  const labelValue = typeof draft.label === 'string' ? (draft.label as string) : '';
-  const descriptionValue =
-    typeof draft.description === 'string' ? (draft.description as string) : '';
+  // objectstack#43802 — the name and the description are shown and edited in
+  // the session's language, as a card's title is (`servedLabel.ts`).
+  const language = useLabelLanguage(locale);
+  const labelValue = shownLabel(draft.label, servedWidgets?.label, language);
+  const descriptionValue = shownLabel(draft.description, servedWidgets?.description, language);
+  // Where a translation may answer ahead of the text saved here, its box says so.
+  const servedNote = (slot: string, value: unknown, pair: ServedLabelPair | undefined) => {
+    const note = servedLabelNote(value, pair, language);
+    return (
+      note && (
+        <p
+          role="note"
+          data-testid={`dashboard-${slot}-served-note`}
+          data-note-kind={note.kind}
+          className="text-2xs leading-snug text-muted-foreground"
+        >
+          {tFormat(note.kind === 'kept' ? 'engine.inspector.servedLabel.kept' : 'engine.inspector.servedLabel.ifKept', locale, {
+            served: note.served,
+          })}
+        </p>
+      )
+    );
+  };
 
   const widgets: DashboardWidget[] = React.useMemo(
     () =>
@@ -217,17 +238,19 @@ export function DashboardDefaultInspector({
       <InspectorTextField
         label={tr('engine.inspector.dashboard.label')}
         value={labelValue}
-        onCommit={(v) => onPatch({ label: v })}
+        onCommit={(v) => onPatch({ label: writtenLabel(draft.label, servedWidgets?.label, language, v, '') })}
         placeholder={tr('engine.inspector.dashboard.labelPlaceholder')}
         disabled={readOnly}
       />
+      {servedNote('label', draft.label, servedWidgets?.label)}
       <InspectorTextField
         label={tr('engine.inspector.dashboard.description')}
         value={descriptionValue}
-        onCommit={(v) => onPatch({ description: v })}
+        onCommit={(v) => onPatch({ description: writtenLabel(draft.description, servedWidgets?.description, language, v, '') })}
         placeholder={tr('engine.inspector.dashboard.descriptionPlaceholder')}
         disabled={readOnly}
       />
+      {servedNote('description', draft.description, servedWidgets?.description)}
 
       <div className="border-t pt-3 space-y-1.5">
         <div className="flex items-center justify-between">
