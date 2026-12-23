@@ -32,7 +32,7 @@ The three live in the environment `fleet-write-service` of this repository: Sett
 
 ## Deploy
 
-`.github/workflows/fleet-write-service-deploy.yml` deploys on a change to this directory or to `scripts/pm/fleet-write/` on `main`, and by hand: Actions, **Fleet-write service**, Run workflow. It runs `cloudflare.mjs deploy`: build, create the database if the account has none, apply `schema.sql`, upload the Worker with its secret, and check that the live service answers with this source. A missing setting is a red run that names it.
+`.github/workflows/fleet-write-service-deploy.yml` deploys on a change on `main` to any file the bundle holds, and by hand: Actions, **Fleet-write service**, Run workflow. It runs `cloudflare.mjs deploy`: build, create the database if the account has none, apply `schema.sql`, upload the Worker with its secret, and check that the live service answers with this source. A missing setting is a red run that names it.
 
 The first run prints the webhook URL. Then, on the App's settings page: webhook active, that URL (`https://…workers.dev/webhook`), the same secret, and the event **Repository dispatch**.
 
@@ -48,10 +48,10 @@ On a checkout of `main` it exits 0 when the service runs the same source and 1 w
 
 ## Compare with the relay
 
-Run the same workflow with the task `compare` and a window in UTC. It reads the records from 10 minutes before the window to 10 minutes after it and the runs live from GitHub, and puts the report into the run's summary. With the Cloudflare settings in the environment and `gh` signed in, the same by hand:
+Run the same workflow with the task `compare` and a window in UTC. Write both times with their `Z`. It reads the records from 10 minutes before the window to 10 minutes after it and the runs live from GitHub, and puts the report into the run's summary. With the Cloudflare settings in the environment and `gh` signed in, the same by hand:
 
 ```bash
-node scripts/pm/fleet-write-service/cloudflare.mjs records --from 2027-01-04T23:50:00Z --to 2027-01-08T00:10:00Z --out /tmp/records.json
+node scripts/pm/fleet-write-service/cloudflare.mjs records --from 2027-01-05T00:00:00Z --to 2027-01-08T00:00:00Z --out /tmp/records.json
 node scripts/pm/fleet-write-service/compare.mjs --records /tmp/records.json --from 2027-01-05T00:00:00Z --to 2027-01-08T00:00:00Z --save-runs /tmp/runs.json
 ```
 

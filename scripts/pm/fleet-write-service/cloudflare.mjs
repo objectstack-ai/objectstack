@@ -12,13 +12,15 @@
  *
  * `deploy` builds the bundle, creates the record table's database on the first run, applies `schema.sql`, uploads the
  * Worker together with its webhook secret, and then asks the live service for its source digest: it succeeds only when
- * the answer is this checkout's. `records` writes the rows `compare.mjs` reads. They name target repositories, so the
- * file stays on the machine: ⛔ never an artifact of a public repository's run.
+ * the answer is this checkout's. `schema.sql` only creates what is missing: a later change to a column needs its own
+ * migration. `records` takes the comparison's own window and writes the rows `compare.mjs` reads for it, EDGE_MS wider on
+ * both sides. They name target repositories, so the file stays on the machine: ⛔ never an artifact of a public
+ * repository's run.
  *
  * ## Exit codes
  *
  *   0  deployed, and the live service runs this source; or the records were written.
- *   1  Cloudflare refused a step, or the live service still answers with another source.
+ *   1  Cloudflare refused a step, or the live service gives no answer or still answers with another source.
  *   2  usage.
  *   3  PREREQUISITE NOT MET: a setting is missing, or no bundle could be built. Nothing was sent.
  */
@@ -31,6 +33,7 @@ import { fileURLToPath } from 'node:url';
 
 import { isEntrypoint } from '../../invoked-as.mjs';
 import { EXIT_PREREQUISITE, EXIT_USAGE, OUTFILE, main as build } from './build.mjs';
+import { EDGE_MS } from './compare.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** Pinned: moving it is a reviewed edit here. */
@@ -133,8 +136,8 @@ export function parseArgs([command, ...rest]) {
     if (!key || rest[i + 1] === undefined) return null;
     options[key] = rest[i + 1];
   }
-  const [from, to] = [options.from, options.to].map((text) => new Date(TIME.test(text) ? text : NaN));
-  return options.out && from < to ? { command, out: options.out, from: from.toISOString(), to: to.toISOString() } : null;
+  const [from, to] = [options.from, options.to].map((text) => (TIME.test(text) ? Date.parse(text) : NaN));
+  return options.out && from < to ? { command, out: options.out, from: new Date(from - EDGE_MS).toISOString(), to: new Date(to + EDGE_MS).toISOString() } : null;
 }
 
 export async function main(argv, { env = process.env, wrangler = runWrangler, buildBundle = build, sleep = (ms) => new Promise((done) => setTimeout(done, ms)) } = {}) {

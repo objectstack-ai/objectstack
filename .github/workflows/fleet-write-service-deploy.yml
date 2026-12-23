@@ -19,10 +19,10 @@ name: Fleet-write service
 #
 # ## When it deploys
 #
-# On a change to the service or to the relay's own rules, which are in the
-# bundle, and by hand. The bundle also holds files the relay imports from
-# elsewhere in `scripts/`; a change there alone is seen as a lag by
-# `build.mjs --check-live` and is deployed by the next run.
+# By hand, and on a change to any file the bundle holds: the service, the
+# relay's rules, and the scripts those import. The two one-level patterns cover
+# more files than the bundle has, so that a new import in a seat tool needs no
+# edit here; the service's self-test fails when a bundled file is outside them.
 #
 # ## The comparison
 #
@@ -38,6 +38,8 @@ on:
     paths:
       - scripts/pm/fleet-write-service/**
       - scripts/pm/fleet-write/**
+      - scripts/pm/*.mjs
+      - scripts/*.mjs
       - .github/workflows/fleet-write-service-deploy.yml
   workflow_dispatch:
     inputs:
@@ -61,8 +63,10 @@ permissions:
 # One run per task at a time, and a running one is never cancelled: a deploy cut
 # off between the table and the upload is a state nobody asked for. GitHub keeps
 # one WAITING run per group and drops it for a newer one. Between two deploys that
-# is right, the newer one holds the older one's source; a `compare` in the same
+# is right, a newer push holds the older one's source; a `compare` in the same
 # group would drop a waiting deploy without a red run, so each task has its own.
+# ⛔ Do not re-run an old deploy: it uploads that run's older commit. Start a new
+# one by hand instead.
 concurrency:
   group: fleet-write-service-${{ inputs.task || 'deploy' }}
   cancel-in-progress: false
@@ -117,7 +121,7 @@ jobs:
       - name: Setup workspace
         uses: ./.github/actions/setup-workspace
 
-      # Ten minutes wider than the window on both sides, as compare.mjs asks.
+      # The script checks the two times and reads ten minutes wider on both sides.
       - name: Read the records
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -125,12 +129,7 @@ jobs:
           WRANGLER_SEND_METRICS: 'false'
           FROM: ${{ inputs.from }}
           TO: ${{ inputs.to }}
-        run: |
-          set -euo pipefail
-          : "${FROM:?compare needs a start}" "${TO:?compare needs an end}"
-          from="$(date -u -d "$FROM - 10 minutes" +%Y-%m-%dT%H:%M:%SZ)"
-          to="$(date -u -d "$TO + 10 minutes" +%Y-%m-%dT%H:%M:%SZ)"
-          node scripts/pm/fleet-write-service/cloudflare.mjs records --from "$from" --to "$to" --out "$RUNNER_TEMP/records.json"
+        run: node scripts/pm/fleet-write-service/cloudflare.mjs records --from "$FROM" --to "$TO" --out "$RUNNER_TEMP/records.json"
 
       - name: Compare
         env:

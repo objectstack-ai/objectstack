@@ -33,10 +33,10 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'no payload text: a planted sentence reaches no column, answer or log': 4,
   'the answer: the relay validator and its age judgement': 6,
   'storage: one row a delivery, and a failure is said': 3,
-  'the bundle: the relay sources themselves, stamped': 7,
+  'the bundle: the relay sources themselves, stamped': 8,
   'the comparison: missed, doubled, extra, late, sender, verdict': 10,
   'the comparison: coverage, input and the run list': 7,
-  'Cloudflare: the deploy, its order and its silence, and the records read back': 13,
+  'Cloudflare: the deploy, its order and its silence, and the records read back': 14,
 });
 const SELF_TEST_BATTERY_FLOOR = 9;
 let selfTestReachedVerdict = false;
@@ -159,6 +159,9 @@ async function storageBattery(t) {
 
 async function bundleBattery(t) {
   const { text, stamp, sources, imports } = await buildService({ commit: 'c'.repeat(40), dirty: false });
+  const workflow = readFileSync(new URL('../../../.github/workflows/fleet-write-service-deploy.yml', import.meta.url), 'utf8');
+  const patterns = [...workflow.slice(workflow.indexOf('    paths:'), workflow.indexOf('  workflow_dispatch:')).matchAll(/^ {6}- (\S+)$/gm)].map(([, glob]) => new RegExp(`^${glob.replace(/[.]/g, '\\.').replace(/\*+/g, (stars) => (stars === '**' ? '.*' : '[^/]*'))}$`));
+  t('a change to any file in the bundle starts a deploy', sources.filter((path) => !patterns.some((pattern) => pattern.test(path))), []);
   t('it holds the relay validator, op table and dead-letter files themselves', ['validate', 'ops', 'dead-letter'].map((name) => sources.includes(`scripts/pm/fleet-write/${name}.mjs`)), [true, true, true]);
   t('it imports built-ins of the runtime alone', [imports.length > 0, imports.filter((path) => !path.startsWith('node:') || /child_process|perf_hooks/.test(path))], [true, []]);
   t('the entry exports its handler and nothing else: the runtime refuses to start on more', Object.keys(entry), ['default']);
@@ -277,11 +280,12 @@ async function cloudflareBattery(t) {
     const rows = Array.from({ length: ROWS + 1 }, (_, i) => ({ ...rowOf(`r${i}`), row_number: i + 1 }));
     const read = await onCloudflare(['records', '--from', '2027-01-05', '--to', '2027-01-08T00:00:00Z', '--out', out], { rows, env: { ...SETTINGS, OS_FLEET_WEBHOOK_SECRET: '' } });
     t('records past one page are all read, without the webhook secret', [read.code, recordsOf(JSON.parse(readFileSync(out, 'utf8'))).length, read.seen.sql.length], [0, ROWS + 1, 2]);
-    t('the window reaches the query as two rendered times', read.seen.sql[0].includes("BETWEEN '2027-01-05T00:00:00.000Z' AND '2027-01-08T00:00:00.000Z'"), true);
+    t('the window reaches the query as two rendered times, ten minutes wider on both sides', read.seen.sql[0].includes("BETWEEN '2027-01-04T23:50:00.000Z' AND '2027-01-08T00:10:00.000Z'"), true);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
   t('text that is no time, a missing file and an unknown command are usage', [cloudflareArgs(['records', '--from', "x' OR 1", '--to', '2027-01-08', '--out', 'f']), cloudflareArgs(['records', '--from', '2027-01-05', '--to', '2027-01-08']), cloudflareArgs(['deploy', 'now']), cloudflareArgs([])], [null, null, null, null]);
+  t('a time without its zone is usage, never a local time', cloudflareArgs(['records', '--from', '2027-01-05T00:00:00', '--to', '2027-01-08T00:00:00Z', '--out', 'f']), null);
 }
 
 async function selfTest() {
