@@ -44,19 +44,24 @@ const stage: FilterBuilderRow = { id: 'r-stage', field: 'stage', operator: 'in',
 const onGroup = vi.fn<(group: FilterBuilderRowGroup) => void>();
 beforeEach(() => onGroup.mockClear());
 
-/** A host that holds the group it is handed and hands it in again. */
-function Host({ conditions }: { conditions: FilterBuilderRow[] }) {
+/**
+ * A host that holds the group it is handed and hands it in again. A field in
+ * `heldOnly` is offered only while a filter names it, as both hosts offer a
+ * hidden or draft-only field (`filterConditionFieldsOf`).
+ */
+function Host({ conditions, heldOnly = [] }: { conditions: FilterBuilderRow[]; heldOnly?: string[] }) {
   const [filters, setFilters] = React.useState<FilterBuilderRowGroup>({ id: 'root', logic: 'and', conditions });
   const change = (next: FilterBuilderRowGroup) => {
     onGroup(next);
     setFilters(next);
   };
+  const offered = FIELDS.filter((f) => !heldOnly.includes(f.value) || filters.conditions?.some((c) => c.field === f.value));
   return (
     <ConditionChipRow
       sort={[]}
       sortFields={FIELDS}
       filters={filters}
-      filterFields={FIELDS}
+      filterFields={offered}
       onFiltersChange={change}
       renderAdvanced={() => null}
       renderSortLevels={() => null}
@@ -114,6 +119,25 @@ describe('ConditionChipRow — a half-filled range keeps its chip and its panel 
     fireEvent.change(bound('due', 'to'), { target: { value: '2026-12-05' } });
     expect(heldFields()).toEqual(['due', 'stage']);
     expect(order()).toEqual(before);
+  });
+
+  it.each([
+    ['due', '2026-12-01', '2026-12-05', 'Due: between Dec 1, 2026 – …', 'Due: between Dec 1, 2026 – Dec 5, 2026'],
+    ['at', '2026-12-01T09:00', '2026-12-05T17:00', /^At: between .*Dec 1, 2026.* – …$/, /^At: between .*Dec 1, 2026.* – .*Dec 5, 2026/],
+  ] as const)('%s: a field offered only while a filter names it keeps its label and its date boxes', (field, from, to, half, full) => {
+    render(<Host conditions={[today(field)]} heldOnly={[field]} />);
+    openChip(field);
+    const input = bound(field, 'from');
+    fireEvent.change(input, { target: { value: from } });
+    expect(heldFields()).toEqual([]);
+    expect(bound(field, 'from')).toBe(input);
+    expect(screen.getByTestId(`filter-chip-open-${field}`)).toHaveTextContent(half);
+    expect(screen.getByTestId(`condition-panel-r-${field}-values`)).toHaveTextContent(new RegExp(`^${field === 'due' ? 'Due' : 'At'}`));
+
+    fireEvent.change(bound(field, 'to'), { target: { value: to } });
+    expect(heldFields()).toEqual([field]);
+    expect(bound(field, 'from')).toHaveValue(from);
+    expect(screen.getByTestId(`filter-chip-open-${field}`)).toHaveTextContent(full);
   });
 
   it('closed with one date only, the filter is gone', () => {

@@ -677,8 +677,10 @@ export function ConditionChipRow({
   // The row being edited in its chip's open panel, and its place in the group.
   // Half a range filters nothing, so the panel takes the row out of the group;
   // the chip the panel hangs from stays until the panel closes, else it would
-  // take the panel with it before the second bound (objectstack#43786).
-  const [edited, setEdited] = React.useState<{ row: FilterBuilderRow; at: number } | null>(null);
+  // take the panel with it before the second bound (objectstack#43786). Its
+  // field is kept too: a host offers a hidden field only while the group names
+  // it, so the field leaves `filterFields` with the row.
+  const [edited, setEdited] = React.useState<{ row: FilterBuilderRow; at: number; field?: ConditionField } | null>(null);
   const openPanel = (key: string | null) => {
     setOpenChip(key);
     setEdited(null);
@@ -696,6 +698,8 @@ export function ConditionChipRow({
   const chipRows = unfinished
     ? (placeCondition(filters, unfinished.row, unfinished.at).conditions ?? []).filter((c) => c === unfinished.row || isQuickRowApplied(c))
     : appliedRows;
+  const heldField = unfinished?.field;
+  const rowFields = heldField && !filterFields.some((f) => f.value === heldField.value) ? [...filterFields, heldField] : filterFields;
   const namedConditions = [
     ...viewChips.flatMap((chip) => (chip.anyOf ? chip.anyOf : [chip])),
     ...appliedRows,
@@ -721,7 +725,7 @@ export function ConditionChipRow({
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent align="start" className={POPOVER_CLASS} data-testid={`condition-popover-${key}`}>
         <FilterPanel
-          fields={filterFields}
+          fields={conditionId ? rowFields : filterFields}
           shownFields={shownFields}
           value={filters}
           // A row finished again goes back to its own place, not to the end.
@@ -731,7 +735,11 @@ export function ConditionChipRow({
           }}
           renderAdvanced={renderAdvanced}
           conditionId={conditionId}
-          onRowEdit={conditionId ? (row) => setEdited({ row, at: unfinished?.at ?? rows.findIndex((c) => c.id === row.id) }) : undefined}
+          onRowEdit={conditionId ? (row) => setEdited({
+            row,
+            at: unfinished?.at ?? rows.findIndex((c) => c.id === row.id),
+            field: fieldOf(rowFields, row.field),
+          }) : undefined}
           // The add-a-filter panel is the list's Filter panel (it was the
           // bar's Filter popover before objectstack#35878): its own id.
           testId={key === 'add' ? undefined : `condition-panel-${key}`}
@@ -825,7 +833,7 @@ export function ConditionChipRow({
 
       {independent
         ? chipRows.map((row) => {
-            const field = fieldOf(filterFields, row.field);
+            const field = fieldOf(rowFields, row.field);
             const text = chipText(field, row.field, row.operator, row.value, t, nameOf, locale);
             return (
               <span
