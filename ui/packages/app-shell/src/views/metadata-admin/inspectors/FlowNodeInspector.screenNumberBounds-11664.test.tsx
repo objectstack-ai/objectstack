@@ -57,6 +57,13 @@ import { jsonSchemaToFlowFields } from './json-schema-to-fields';
 import type { FlowConfigColumn } from './flow-node-config';
 import type { MetadataSelection } from '../preview-registry';
 import { ScreenConfigSchema } from '@objectstack/spec/automation';
+// The inspector and the screen preview reach these by a dynamic import;
+// paying their first loads here, at collection, keeps them out of a clocked
+// case (`check:test-source-alias`).
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 
 /** The `screen` descriptor's `configSchema` — see the file header for where it is read from. */
 const SCREEN_CONFIG_SCHEMA = {

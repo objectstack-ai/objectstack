@@ -84,9 +84,12 @@ import type { MetadataSelection } from '../preview-registry';
 // The inspector's CEL authoring reaches `@objectstack/lint`, and its tool
 // binding fields `@objectstack/metadata-core`, by a dynamic import; paying
 // their first loads here, at collection, keeps them out of a clocked case
-// (`check:test-source-alias`).
+// (`check:test-source-alias`). The screen node's preview reaches the
+// formula engine's two lazy entries the same way.
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 // The runtime's own answer for an omitted `escalation` key. Imported so the
 // #6620 rows below compare the RENDERED control against the installed contract
 // instead of against a literal this file would then own a second copy of.
