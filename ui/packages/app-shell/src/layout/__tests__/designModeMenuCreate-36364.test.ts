@@ -36,6 +36,11 @@ import type { NewMenuItem } from '../designModeMenuCreate';
 // All of them come from the one fresh graph: the create shares module state with
 // the advisory listener (the finding it expects) and with the loaded romanizer.
 vi.resetModules();
+// Dynamic imports of the code under test: their first load is paid here, never
+// inside a case's clock (`check:test-source-alias`).
+await import('@objectstack/formula/eval-permissions');
+await import('@objectstack/formula/formula-return');
+await import('@objectstack/metadata-core');
 const { MetadataClient } = await import('@object-ui/data-objectstack');
 const { emitSaveAdvisories } = await import('../../providers/saveAdvisoryToast');
 const { commitStagedDashboard } = await import('../../views/DashboardInPageEditor');

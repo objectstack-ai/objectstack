@@ -33,6 +33,10 @@ import type { AppMenuSaveDoors, AppMenuSaveTexts } from '../../layout/designMode
 // test or hook timeout covers the load. The reset at the end keeps the copy bound
 // to the mock from reaching the files that run after this one.
 vi.resetModules();
+// Dynamic imports of the code under test: their first load is paid here, never
+// inside a case's clock (`check:test-source-alias`).
+await import('@objectstack/spec/kernel');
+await import('@objectstack/formula/eval-permissions');
 const { addNewObjectToAppMenu, addNewReportToAppMenu, appMenuEntry } = await import('./newObjectJoinsAppMenu');
 afterAll(() => vi.resetModules());
 
