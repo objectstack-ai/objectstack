@@ -333,6 +333,33 @@ describe('@object-ui/i18n', () => {
     it('returns false for Chinese', () => {
       expect(isRTL('zh')).toBe(false);
     });
+
+    it.each(['ar-SA', 'ar-EG', 'fa-IR', 'he-IL', 'ur-PK', 'AR-sa', 'ar-arb', 'ar-SA-u-nu-latn'])(
+      'reads the language of a tag that says more: %s is right to left',
+      (tag) => {
+        expect(isRTL(tag)).toBe(true);
+      },
+    );
+
+    it.each(['en-US', 'zh-Hant', 'zh-Hant-TW', 'pt-BR', 'arn', 'arn-CL', 'fan', 'heh', 'en-AR', ''])(
+      'does not match letters that only look like an RTL language: %j is left to right',
+      (tag) => {
+        expect(isRTL(tag)).toBe(false);
+      },
+    );
+
+    it.each([
+      ['az-Arab', true],
+      ['az-Arab-IR', true],
+      ['pa-arab', true],
+      ['ur-Aran-PK', true],
+      ['yi-Hebr', true],
+      ['az-Latn', false],
+      ['ur-Latn', false],
+      ['AR-LATN-SA', false],
+    ])('follows the script a tag names: %s', (tag, rtl) => {
+      expect(isRTL(tag)).toBe(rtl);
+    });
   });
 
   describe('RTL_LANGUAGES', () => {
