@@ -2881,6 +2881,9 @@ const pt = {
         report: 'Transferidos: {{updated}}, não movidos: {{failed}}, ainda com a conta de serviço de IA: {{remaining}}.',
       },
     },
+    banDialog: {
+      agentDescription: 'Banir esta conta de serviço de IA? As chaves de API dela são recusadas imediatamente, até que a conta seja retomada. Depois deste banimento, só um administrador da plataforma pode retomá-la, e o responsável deve ser um membro ativo da organização dela. As mesmas chaves então voltam a funcionar.',
+    },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
       title: 'Alterar proprietário',

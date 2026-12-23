@@ -3509,6 +3509,10 @@ const en = {
         report: 'Handed over {{updated}}, {{failed}} could not be moved, {{remaining}} still held.',
       },
     },
+    // objectstack#43870 — what the ban dialog says on an AI service-account row, in place of the action's own description.
+    banDialog: {
+      agentDescription: 'Ban this AI service account? Its API keys are refused at once and until it is resumed. After this ban, only a platform administrator can resume it, and its accountable owner must be an active member of its organization. The same keys then work again.',
+    },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
       title: 'Change Owner',

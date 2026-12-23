@@ -3070,6 +3070,9 @@ const ar = {
         report: 'سُلّم {{updated}}، وتعذّر نقل {{failed}}، ولا يزال {{remaining}} لديه.',
       },
     },
+    banDialog: {
+      agentDescription: 'هل تريد حظر حساب خدمة الذكاء الاصطناعي هذا؟ تُرفض مفاتيح API الخاصة به فورًا إلى أن يُستأنف الحساب. بعد هذا الحظر لا يستطيع استئنافه إلا مسؤول المنصة، ويجب أن يكون المسؤول عن الحساب عضوًا نشطًا في مؤسسته. وبعدها تعود المفاتيح نفسها للعمل.',
+    },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
       title: 'تغيير المالك',

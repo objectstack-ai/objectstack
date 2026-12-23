@@ -2882,6 +2882,9 @@ const fr = {
         report: 'Transférés : {{updated}}, non déplacés : {{failed}}, encore détenus : {{remaining}}.',
       },
     },
+    banDialog: {
+      agentDescription: "Bannir ce compte de service IA ? Ses clés d'API sont refusées immédiatement, jusqu'à ce que le compte soit réactivé. Après ce bannissement, seul un administrateur de la plateforme peut le réactiver, et son responsable doit être un membre actif de son organisation. Les mêmes clés fonctionnent alors de nouveau.",
+    },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
       title: 'Changer de propriétaire',
