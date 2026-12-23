@@ -60,7 +60,9 @@ import { definitionOf, holderCountOf, isEditableSource } from '../positions/posi
 import { AdministratorCapabilityNotice, carriesAdministratorCapability } from '@object-ui/fields';
 import { PersonalExceptionsSection } from './exceptions/PersonalExceptionsSection.js';
 import { SourceBadge } from '../positions/positionsUi.js';
-import { ConfirmWriteDialog } from '../positions/ConfirmWriteDialog.js';
+import { HeldDeleteDialog } from '../positions/HeldDeleteDialog.js';
+import { MEMBER_PAGE_SIZE, truncatedAnswer } from '../positions/members/membersModel.js';
+import { GRANT_OBJECT, GRANT_SET_FIELD, exceptionRowsOf } from './exceptions/exceptionsModel.js';
 import { joinSentences } from '../positions/PositionPage.js';
 import { isWriteConflict, refusalSentence } from '../positions/positionWrites.js';
 import { refusedForHierarchyScope, usePermissionSetsCopy, type PermissionSetsC } from './permissionSetsCopy.js';
@@ -72,6 +74,7 @@ import {
   directHolderCountOf,
   highPrivilegeBitOfSet,
   isHighPrivilege,
+  mayBeHandedOut,
   permissionSetLabelOf,
   setHolderCountOf,
   usedByPositionsOf,
@@ -750,29 +753,38 @@ export function PermissionSetPage(): React.ReactElement {
         />
       )}
       {dialog === 'delete' && (
-        <ConfirmWriteDialog
+        <HeldDeleteDialog
           testId="permission-set-delete-confirm"
           title={c('delete.title', { label })}
           body={joinSentences(locale, [
             ...(used.length > 0
-              ? [
-                  c(people === null ? 'delete.usedNoCount' : 'delete.used', {
-                    positions: used.map((p) => positionLabel(data.positionsByName, p)).join(c('delete.listSep')),
-                    n: people ?? 0,
-                  }),
-                ]
+              ? [c('delete.used', { positions: used.map((p) => positionLabel(data.positionsByName, p)).join(c('delete.listSep')) })]
               : (holdersWithoutPosition(locale, set) ?? [c('delete.unused')])),
             c('delete.final'),
           ])}
           confirm={c('delete.confirm')}
+          object={GRANT_OBJECT}
+          readRows={async (source) => {
+            const res = await source.find(GRANT_OBJECT, { $filter: { [GRANT_SET_FIELD]: set.name }, $top: MEMBER_PAGE_SIZE });
+            const all = exceptionRowsOf(res);
+            // A grant naming no package is this set's only while no other set
+            // carries the name: another set's grants are never removed here.
+            const only = data.sets.filter((s) => s.name === set.name).length <= 1;
+            const ids = all
+              .filter((r) => r.permissionSetPackage === packageId || (r.permissionSetPackage === null && only))
+              .map((r) => r.id);
+            return { ids, truncated: truncatedAnswer(res, all.length) };
+          }}
+          heldOtherwise={async () => mayBeHandedOut(set, data.positions)}
           onClose={() => setDialog(null)}
-          onConfirm={async () => {
+          runDelete={async () => {
             const outcome = await deleteSet(client, set.name, packageId);
-            if (outcome.kind === 'refused') return c('write.failed', { reason: refusalSentence(outcome.error) });
+            return outcome.kind === 'refused' ? outcome : { kind: 'done' };
+          }}
+          onDone={async () => {
             toast.success(c('delete.done', { label }));
             await data.refresh();
             navigate(paths.list);
-            return null;
           }}
         />
       )}

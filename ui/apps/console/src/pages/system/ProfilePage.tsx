@@ -21,6 +21,7 @@ import {
 } from '@object-ui/auth';
 import {
   Button,
+  Checkbox,
   Input,
   Label,
   Card,
@@ -457,7 +458,7 @@ function AppLockCard() {
 }
 
 interface PasswordCardProps {
-  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  changePassword: ReturnType<typeof useAuth>['changePassword'];
   setInitialPassword: (newPassword: string) => Promise<void>;
   hasLocalPassword: () => Promise<boolean>;
   highlight?: boolean;
@@ -470,6 +471,8 @@ function PasswordCard({ changePassword, setInitialPassword, hasLocalPassword, hi
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  // Ticked to start with, as the `change_my_password` action declares it.
+  const [signOutOthers, setSignOutOthers] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -501,6 +504,7 @@ function PasswordCard({ changePassword, setInitialPassword, hasLocalPassword, hi
     setCurrentPassword('');
     setNewPassword('');
     setConfirmPassword('');
+    setSignOutOthers(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -530,7 +534,7 @@ function PasswordCard({ changePassword, setInitialPassword, hasLocalPassword, hi
           setSubmitting(false);
           return;
         }
-        await changePassword(currentPassword, newPassword);
+        await changePassword(currentPassword, newPassword, { revokeOtherSessions: signOutOthers });
         setSuccess(t('profile.password.changed', { defaultValue: 'Password changed.' }));
       } else {
         await setInitialPassword(newPassword);
@@ -636,6 +640,19 @@ function PasswordCard({ changePassword, setInitialPassword, hasLocalPassword, hi
               required
             />
           </div>
+          {hasPassword && (
+            <div className="flex items-center gap-2 max-sm:min-h-11">
+              <Checkbox
+                id="sign-out-others"
+                checked={signOutOthers}
+                onCheckedChange={(checked) => setSignOutOthers(checked === true)}
+                disabled={submitting || initializing}
+              />
+              <Label htmlFor="sign-out-others" className="font-normal">
+                {t('auth.passwordChange.signOutOthers', { defaultValue: 'Sign out other devices' })}
+              </Label>
+            </div>
+          )}
 
           {error && (
             <Alert variant="destructive">

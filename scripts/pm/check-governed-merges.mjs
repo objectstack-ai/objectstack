@@ -3694,6 +3694,8 @@ export function testVerdict(paths, { repo, size = null, fork = null, checks = nu
 export const SIZE_LIFT_RULING = 'maintainer ruling 2026-09-27, objectstack#20153';
 /** The enqueue lift's citation: the maintainer's own enqueue from an authorized account (2026-10-26). */
 export const SIZE_ENQUEUE_LIFT_RULING = 'maintainer ruling 2026-10-26, the enqueue from an authorized account';
+/** The STANDING enqueue lift's citation: an earlier authorized enqueue stands on any head (2026-12-22, ruling record 7950930396). */
+export const SIZE_STANDING_LIFT_RULING = 'maintainer ruling 2026-12-22 (ruling record 7950930396), the standing enqueue from an authorized account';
 
 /**
  * The lift an authorized-approval verdict grants the SIZE limb (maintainer
@@ -3712,6 +3714,12 @@ export const SIZE_ENQUEUE_LIFT_RULING = 'maintainer ruling 2026-10-26, the enque
  * READER: it asks for the guard's `authorized` state and a login, and decides
  * nothing about who is authorized. The approval lift is read FIRST; an
  * `unauthorized` or `undetermined` enqueue lifts nothing.
+ *
+ * ⭐ The guard's `basis` rides the lift (maintainer ruling 2026-12-22, ruling
+ * record 7950930396): `entry` when this entry's own enqueuer is authorized,
+ * `standing` when an EARLIER authorized click stands for it — then `entry` names
+ * who made THIS entry and the ruling is `SIZE_STANDING_LIFT_RULING`, so the log
+ * never presents an earlier click as this entry's own enqueue.
  */
 export function sizeLiftFrom(approval = null) {
   if (approval?.state === 'approved' && Array.isArray(approval.approvals) && approval.approvals.length > 0) {
@@ -3722,11 +3730,15 @@ export function sizeLiftFrom(approval = null) {
   }
   const enqueue = approval?.enqueue;
   if (enqueue?.state === 'authorized' && typeof enqueue.login === 'string' && enqueue.login !== '') {
+    const standing = enqueue.basis === 'standing';
+    const entry = standing
+      ? { login: typeof enqueue.entry?.login === 'string' && enqueue.entry.login !== '' ? enqueue.entry.login : null, reason: typeof enqueue.entry?.reason === 'string' ? enqueue.entry.reason : null }
+      : null;
     return {
       approvers: [],
       approvals: [],
-      enqueuedBy: { login: enqueue.login, at: typeof enqueue.at === 'string' ? enqueue.at : null },
-      ruling: SIZE_ENQUEUE_LIFT_RULING,
+      enqueuedBy: { login: enqueue.login, at: typeof enqueue.at === 'string' ? enqueue.at : null, basis: standing ? 'standing' : 'entry', entry },
+      ruling: standing ? SIZE_STANDING_LIFT_RULING : SIZE_ENQUEUE_LIFT_RULING,
     };
   }
   return null;
@@ -3935,7 +3947,12 @@ export function renderSizeLines(size) {
 
 /** The approver(s) and the commit each approval was given on — or the authorized enqueuer and when — as one clause. Pure; `--self-test` pins it. */
 export function renderLiftApprovals(lifted) {
-  if (lifted?.enqueuedBy?.login) return `${lifted.enqueuedBy.login} (enqueued it${lifted.enqueuedBy.at ? ` at ${lifted.enqueuedBy.at}` : ''})`;
+  const by = lifted?.enqueuedBy;
+  if (by?.login && by.basis === 'standing') {
+    const made = by.entry?.login ? `this entry was made by ${by.entry.login}` : `this entry's enqueuer is UNDETERMINED (${by.entry?.reason ?? 'no reading'})`;
+    return `${by.login} (a STANDING enqueue${by.at ? ` at ${by.at}` : ''}, an EARLIER entry; ${made})`;
+  }
+  if (by?.login) return `${by.login} (enqueued it${by.at ? ` at ${by.at}` : ''})`;
   return (lifted?.approvals ?? [])
     .map((a) => `${a.login} (on ${a.commitId ? a.commitId.slice(0, 12) : 'a commit the review did not name'})`)
     .join(', ');
@@ -5530,7 +5547,7 @@ export function pullSizeFrom(head) {
 export const ARM_READER_SOURCE = './check-governed-queue-guard.mjs';
 
 /** The guard exports the arm leg reads with. A missing one is NOT MEASURED, never a second parser here. */
-export const ARM_READER_EXPORTS = Object.freeze(['decomposeGovernedWork', 'readLowRiskTier', 'landsOnLowRiskArm', 'recordAuthorTrusted', 'ignoredAuthorLines', 'authorizedApprovalVerdict', 'enqueuerFromTimeline', 'authorizedEnqueueVerdict', 'loadRecordRecognisers', 'recordVerdict', 'lowRiskRecordVerdict', 'ruleChangeRecordVerdict', 'lowRiskRecordStagePending', 'lowRiskRecordStage', 'readCardLabels', 'namedCardsOf', 'readLowRiskRecordStage', 'makePullReader', 'makeReviewReader', 'makeCommentReader', 'makeTimelineReader', 'makeLabelReader']);
+export const ARM_READER_EXPORTS = Object.freeze(['decomposeGovernedWork', 'readLowRiskTier', 'landsOnLowRiskArm', 'recordAuthorTrusted', 'ignoredAuthorLines', 'authorizedApprovalVerdict', 'enqueueVerdictFromTimeline', 'loadRecordRecognisers', 'recordVerdict', 'lowRiskRecordVerdict', 'ruleChangeRecordVerdict', 'lowRiskRecordStagePending', 'lowRiskRecordStage', 'readCardLabels', 'namedCardsOf', 'readLowRiskRecordStage', 'makePullReader', 'makeReviewReader', 'makeCommentReader', 'makeTimelineReader', 'makeLabelReader']);
 
 /** Load the guard and check it still exports `names`. Never throws: `{ available, guard }`, or the reason it is not. */
 export async function loadGuardExports(names, load = (specifier) => import(specifier)) {
@@ -5823,9 +5840,18 @@ export const MERGE_QUEUE_REMOVAL_WINDOW_MS = 1000;
  * read as it was: a removal by any other actor, one further out (an ejection the queue made first), or an earlier
  * removal a re-add follows (the newest queue event is then the add). Names that are not strings drop nothing, so a
  * guard rename leaves the leg undetermined, never cleared. Pure.
+ * ⭐ A `reviewedEvent` (the guard's `REVIEWED_EVENT`) carries no `created_at` — only `submitted_at` (measured on
+ * #38404 and #34812) — so it is cut by `submitted_at`: the standing enqueue (maintainer ruling 7950930396) is voided
+ * by the approver's later request for changes, and a cut that dropped every review would hide that void. Without the
+ * name, reviews drop as every undated event does, and `readLandingClearance` then refuses a standing clearance.
+ * With it, a review whose `submitted_at` does not parse is kept, never dropped (fail closed).
  */
-export function timelineAsQueued(events, landed, { enqueueEvent, dequeueEvent } = {}) {
-  const kept = (Array.isArray(events) ? events : []).filter((e) => Date.parse(e?.created_at ?? '') < landed);
+export function timelineAsQueued(events, landed, { enqueueEvent, dequeueEvent, reviewedEvent } = {}) {
+  // A review whose `submitted_at` does not parse is KEPT: it cannot be shown to follow the landing, and the guard
+  // reads an undated voiding review as later than the click (`voidFollowsClick`), so dropping it would clear what
+  // the queue refused. Fail closed.
+  const isReview = (e) => typeof reviewedEvent === 'string' && e?.event === reviewedEvent;
+  const kept = (Array.isArray(events) ? events : []).filter((e) => (isReview(e) ? !(Date.parse(e?.submitted_at ?? '') >= landed) : Date.parse(e?.created_at ?? '') < landed));
   if (typeof enqueueEvent !== 'string' || typeof dequeueEvent !== 'string') return kept;
   const last = kept.findLastIndex((e) => e?.event === enqueueEvent || e?.event === dequeueEvent);
   const removal = kept[last];
@@ -5864,10 +5890,17 @@ async function readLandingClearance({ entry, headSha, events, guard, fetchers, a
   const approval = guard.authorizedApprovalVerdict(reviewsAsLanded(reviews.filter((r) => before(r?.submitted_at)), events, landed), headSha);
   if (approval.state === 'approved') return { settled: { state: 'cleared', by: 'review', who: approval.approvers, headSha } };
   // The merge's own terminal removal, up to `MERGE_QUEUE_REMOVAL_WINDOW_MS` before `merged_at`, is not the newest
-  // queue event the queue read (`timelineAsQueued`).
-  const queued = timelineAsQueued(events, landed, { enqueueEvent: guard.ENQUEUE_EVENT, dequeueEvent: guard.DEQUEUE_EVENT });
-  const enqueue = guard.authorizedEnqueueVerdict(guard.enqueuerFromTimeline(queued));
-  if (enqueue.state === 'authorized') return { settled: { state: 'cleared', by: 'enqueue', who: [enqueue.login], headSha } };
+  // queue event the queue read (`timelineAsQueued`); reviews are cut by `submitted_at`, so a void is seen.
+  const queued = timelineAsQueued(events, landed, { enqueueEvent: guard.ENQUEUE_EVENT, dequeueEvent: guard.DEQUEUE_EVENT, reviewedEvent: guard.REVIEWED_EVENT });
+  // ⭐ The guard's own verdict (maintainer ruling 7950930396): this entry's enqueuer, else an earlier authorized
+  // enqueue that stands on any head (`basis: 'standing'`), so a landing the queue cleared on a standing click is the
+  // maintainer's merge, never a seat's BREACH. ⛔ A standing basis read without the reviewed-event name could not
+  // see a void, so it clears nothing and the record decides.
+  const enqueue = guard.enqueueVerdictFromTimeline(queued);
+  const voidReadable = enqueue.basis !== 'standing' || typeof guard.REVIEWED_EVENT === 'string';
+  if (enqueue.state === 'authorized' && voidReadable) {
+    return { settled: { state: 'cleared', by: 'enqueue', who: [enqueue.login], basis: enqueue.basis ?? 'entry', headSha } };
+  }
   return { landed };
 }
 
@@ -6236,7 +6269,7 @@ export function armCell(entry) {
   if (a.state === 'pass') return `\n      ✅ low-risk arm landing${head}: same-head at-tier PASS record ${a.record?.where ?? ''} comment ${a.record?.id ?? '(no id)'}${unbound}${ignored}`;
   if (a.state === 'breach' && a.stage === true) return `\n      ⛔ BREACH — low-risk arm landing${head} on a record stage that reads Tier H: ${a.reason}${ignored}`;
   if (a.state === 'breach') return `\n      ⛔ BREACH — low-risk arm landing${head} WITHOUT a same-head at-tier PASS record: ${a.reason}${ignored}`;
-  if (a.state === 'cleared') return `\n      low-risk arm: its pull-read conditions held${head}, cleared by an authorized ${a.by === 'review' ? 'approval' : 'enqueue'} (${(a.who ?? []).join(', ')}) before the record was read — the maintainer's merge`;
+  if (a.state === 'cleared') return `\n      low-risk arm: its pull-read conditions held${head}, cleared by an authorized ${a.by === 'review' ? 'approval' : a.basis === 'standing' ? 'standing enqueue' : 'enqueue'} (${(a.who ?? []).join(', ')}) before the record was read — the maintainer's merge`;
   if (a.state === 'not-measured') return `\n      ⚠️  low-risk arm NOT MEASURED${head} — ${a.reason}; listed here, unjudged`;
   const reasons = a.reasons ?? [];
   const unread = (a.unread ?? []).length > 0 ? `; settled without the unread ${a.unread.join('; ')}` : '';
@@ -6253,7 +6286,7 @@ export function ruleChangeCell(entry) {
   const lead = '`.claude/**` declaration split';
   if (r.state === 'pass') return `\n      ✅ ${lead} landing${head}${said}: verified by the same-head at-tier PASS record ${r.record?.where ?? ''} comment ${r.record?.id ?? '(no id)'}${ignored}`;
   if (r.state === 'breach') return `\n      ⛔ BREACH — ${lead} landing${head}${said} WITHOUT a same-head at-tier PASS record that verifies it: ${r.reason}${ignored}`;
-  if (r.state === 'cleared') return `\n      ${lead}${said}${head}: cleared by an authorized ${r.by === 'review' ? 'approval' : 'enqueue'} (${(r.who ?? []).join(', ')}) before the record was read — the maintainer's merge`;
+  if (r.state === 'cleared') return `\n      ${lead}${said}${head}: cleared by an authorized ${r.by === 'review' ? 'approval' : r.basis === 'standing' ? 'standing enqueue' : 'enqueue'} (${(r.who ?? []).join(', ')}) before the record was read — the maintainer's merge`;
   if (r.state === 'not-measured') return `\n      ⚠️  ${lead} NOT MEASURED${head} — ${r.reason}; listed here, unjudged`;
   if (r.state === 'unbound') return `\n      ${lead}${said}${head}: its landed tree predates the split, so its queue read the row's raw Tier S — unjudged here, listed with the maintainer's merges`;
   const reasons = r.reasons ?? [];
@@ -10906,6 +10939,17 @@ async function selfTest() {
     sizeLimbFires(sizeVerdict(overSize, enqueued('unauthorized', 'objectstack-fleet[bot]'))) === true &&
       sizeLimbFires(sizeVerdict(overSize, enqueued('undetermined', null))) === true &&
       sizeLiftFrom({ state: 'unapproved', approvals: [], enqueue: { state: 'authorized', login: '' } }) === null);
+  // The STANDING basis rides the lift (maintainer ruling 2026-12-22, ruling record 7950930396; the L2 review's S1):
+  // its own ruling, the account that made THIS entry, and words that never present the earlier click as this entry's.
+  const standingLift = sizeVerdict(overSize, authorizedVerdict([], { enqueue: { state: 'authorized', basis: 'standing', login: 'os-zhuang', at: '2026-12-21T21:56:46Z', entry: { state: 'unauthorized', login: 'objectstack-fleet[bot]', reason: null } } })).lifted;
+  const undeterminedEntryLift = sizeLiftFrom(authorizedVerdict([], { enqueue: { state: 'authorized', basis: 'standing', login: 'os-zhuang', at: null, entry: { state: 'undetermined', login: null, reason: 'the newest queue event is a removal' } } }));
+  assert('⭐ a-STANDING-enqueue-lift-carries-its-basis-THIS-entrys-enqueuer-and-the-2026-12-22-ruling-and-says-so',
+    standingLift?.enqueuedBy?.basis === 'standing' && standingLift.enqueuedBy.entry?.login === 'objectstack-fleet[bot]' && standingLift.ruling === SIZE_STANDING_LIFT_RULING &&
+      /ruling record 7950930396/.test(SIZE_STANDING_LIFT_RULING) &&
+      renderLiftApprovals(standingLift) === 'os-zhuang (a STANDING enqueue at 2026-12-21T21:56:46Z, an EARLIER entry; this entry was made by objectstack-fleet[bot])' &&
+      renderLiftApprovals(undeterminedEntryLift) === 'os-zhuang (a STANDING enqueue, an EARLIER entry; this entry\'s enqueuer is UNDETERMINED (the newest queue event is a removal))' &&
+      liftedByEnqueue.lifted.enqueuedBy.basis === 'entry' && liftedByEnqueue.lifted.enqueuedBy.entry === null,
+    JSON.stringify(standingLift));
   assert('an-authorized-APPROVAL-is-the-lift-read-first-even-with-an-authorized-enqueue-beside-it',
     sizeLiftFrom(authorizedVerdict([{ login: 'os-zhuang', commitId: LIFT_SHA }], { enqueue: { state: 'authorized', login: 'os-zhuang' } })).ruling === SIZE_LIFT_RULING);
   assert('an-approval-under-the-line-lifts-nothing-because-there-is-nothing-to-lift',
@@ -11927,7 +11971,8 @@ async function selfTest() {
     assert('⛔ a-pull-closed-UNMERGED-is-never-PASS', await breach({ attribution: { ...LANDING, mergedAt: null } }, /is not merged/) === true);
     // #33711 S1: the guard's order — an authorized approval, then an authorized enqueue, then the record.
     const APPROVED = (login, at = '2026-11-15T04:10:00Z') => ({ id: 1, state: 'APPROVED', user: { login }, commit_id: HEAD, submitted_at: at });
-    const cleared = async (over, by) => { const v = await run(over); return v?.state === 'cleared' && v.by === by ? true : JSON.stringify(v); };
+    // `basis` (enqueue only): `entry` when this entry's own enqueuer cleared it, `standing` when an earlier authorized click did.
+    const cleared = async (over, by, basis = null) => { const v = await run(over); return v?.state === 'cleared' && v.by === by && (basis === null || v.basis === basis) ? true : JSON.stringify(v); };
     assert('⭐ an-authorized-APPROVAL-before-the-landing-clears-it-the-maintainers-merge-not-a-BREACH', await cleared({ prRows: [], reviews: [APPROVED('os-zhuang')] }, 'review') === true);
     // The timeline a queue merge leaves: the removal shares the merge's instant (measured on #33555, #33632 and
     // #33616) or sits `MERGE_QUEUE_REMOVAL_WINDOW_MS` (1 s) before it (all twelve BREACH rows of #34178; `QUEUED_EARLY`).
@@ -11947,26 +11992,54 @@ async function selfTest() {
       { event: 'removed_from_merge_queue', actor: { login: by }, created_at: new Date(Date.parse(MERGED_AT) - gap * 1000).toISOString().replace('.000Z', 'Z') },
       { event: 'merged', actor: { login }, created_at: MERGED_AT },
     ];
-    assert('⭐ WINDOW the-queues-own-removal-ONE-SECOND-before-merged_at-is-not-the-newest-queue-event-an-authorized-ENQUEUE-clears-it',
-      MERGE_QUEUE_REMOVAL_WINDOW_MS === 1000 && await cleared({ prRows: [], events: QUEUED_EARLY('os-zhuang') }, 'enqueue') === true);
+    assert('⭐ WINDOW the-queues-own-removal-ONE-SECOND-before-merged_at-is-not-the-newest-queue-event-an-authorized-ENQUEUE-clears-it-as-THIS-entry',
+      MERGE_QUEUE_REMOVAL_WINDOW_MS === 1000 && await cleared({ prRows: [], events: QUEUED_EARLY('os-zhuang') }, 'enqueue', 'entry') === true);
     assert('control-WINDOW the-equal-instant-removal-still-clears-and-a-seat-enqueue-on-the-one-second-shape-clears-nothing',
       await cleared({ prRows: [], events: QUEUED('os-zhuang') }, 'enqueue') === true &&
       await breach({ prRows: [], events: QUEUED_EARLY('objectstack-fleet[bot]') }, /no `## Contract review` record/) === true &&
       (await run({ events: QUEUED_EARLY('objectstack-fleet[bot]') }))?.state === 'pass');
-    assert('⛔ WINDOW a-queue-removal-OUTSIDE-the-window-stays-undetermined-the-record-decides',
-      await breach({ prRows: [], events: QUEUED_EARLY('os-zhuang', { gap: 2 }) }, /no `## Contract review` record/) === true &&
-      await breach({ prRows: [], events: QUEUED_EARLY('os-zhuang', { gap: 60 }) }, /no `## Contract review` record/) === true);
-    assert('⛔ WINDOW a-removal-inside-the-window-by-ANOTHER-actor-stays-undetermined-the-record-decides',
-      await breach({ prRows: [], events: QUEUED_EARLY('os-zhuang', { by: 'os-zhuang' }) }, /no `## Contract review` record/) === true &&
-      await breach({ prRows: [], events: QUEUED_EARLY('os-zhuang', { by: 'objectstack-fleet[bot]' }) }, /no `## Contract review` record/) === true);
+    // ⚖️ Ruling 7950930396: the entry reading an out-of-window or foreign removal leaves undetermined is no longer the
+    // whole enqueue leg — the authorized click before that removal STANDS (`basis: 'standing'`), as the guard reads it.
+    // A seat's add on the same shapes stands for nothing, so the record decides.
+    assert('⛔ WINDOW a-queue-removal-OUTSIDE-the-window-leaves-THIS-entry-undetermined-only-a-STANDING-authorized-click-clears-it',
+      await cleared({ prRows: [], events: QUEUED_EARLY('os-zhuang', { gap: 2 }) }, 'enqueue', 'standing') === true &&
+      await cleared({ prRows: [], events: QUEUED_EARLY('os-zhuang', { gap: 60 }) }, 'enqueue', 'standing') === true &&
+      await breach({ prRows: [], events: QUEUED_EARLY('objectstack-fleet[bot]', { gap: 2 }) }, /no `## Contract review` record/) === true);
+    assert('⛔ WINDOW a-removal-inside-the-window-by-ANOTHER-actor-leaves-THIS-entry-undetermined-only-a-STANDING-authorized-click-clears-it',
+      await cleared({ prRows: [], events: QUEUED_EARLY('os-zhuang', { by: 'os-zhuang' }) }, 'enqueue', 'standing') === true &&
+      await cleared({ prRows: [], events: QUEUED_EARLY('os-zhuang', { by: 'objectstack-fleet[bot]' }) }, 'enqueue', 'standing') === true &&
+      await breach({ prRows: [], events: QUEUED_EARLY('objectstack-fleet[bot]', { by: 'os-zhuang' }) }, /no `## Contract review` record/) === true);
     // The #33355 and #33394 shape: an earlier entry the queue ejected, then a re-add, then the merge's own removal.
     const EJECTED = (login) => [
       { event: 'added_to_merge_queue', actor: { login }, created_at: '2026-11-15T03:00:00Z' },
       { event: 'removed_from_merge_queue', actor: { login: MERGE_QUEUE_BOT }, created_at: '2026-11-15T03:30:00Z' },
     ];
-    assert('⭐ WINDOW after-an-earlier-ejection-the-RE-ADD-is-read-its-enqueuer-decides-never-the-first-add',
-      await cleared({ prRows: [], events: QUEUED_EARLY('os-zhuang', { before: EJECTED('objectstack-fleet[bot]') }) }, 'enqueue') === true &&
-      await breach({ prRows: [], events: QUEUED_EARLY('objectstack-fleet[bot]', { before: EJECTED('os-zhuang') }) }, /no `## Contract review` record/) === true);
+    // ⚖️ FLIPPED ON PURPOSE by maintainer ruling 7950930396 (「算,任何提交都算」): this case pinned that a seat's re-add
+    // after the maintainer's ejected entry was a BREACH. The maintainer's earlier click now STANDS on any head, so the
+    // queue cleared that landing on it and the audit reads the maintainer's merge (`basis: 'standing'`).
+    assert('⭐ WINDOW after-an-earlier-ejection-the-RE-ADD-is-read-first-and-a-seat-re-add-rides-the-maintainers-STANDING-click',
+      await cleared({ prRows: [], events: QUEUED_EARLY('os-zhuang', { before: EJECTED('objectstack-fleet[bot]') }) }, 'enqueue', 'entry') === true &&
+      await cleared({ prRows: [], events: QUEUED_EARLY('objectstack-fleet[bot]', { before: EJECTED('os-zhuang') }) }, 'enqueue', 'standing') === true &&
+      (await run({ prRows: [], events: QUEUED_EARLY('objectstack-fleet[bot]', { before: EJECTED('os-zhuang') }) }))?.who?.[0] === 'os-zhuang');
+    // The void (ruling 7950930396, as for an APPROVED review): the approver's LATER request for changes. A `reviewed`
+    // timeline event carries `submitted_at` and no `created_at` (measured on #38404 and #34812), so the cut keeps it by
+    // `submitted_at` — without that, every review would drop and a voided click would still clear.
+    const REVIEWED = (login, state, at) => ({ event: 'reviewed', id: 9, state, user: { login }, submitted_at: at });
+    const RE_QUEUED = (...between) => QUEUED_EARLY('objectstack-fleet[bot]', { before: [...EJECTED('os-zhuang'), ...between] });
+    assert('⛔ STANDING a-standing-click-the-approver-VOIDED-with-a-later-request-for-changes-is-still-a-BREACH',
+      await breach({ prRows: [], events: RE_QUEUED(REVIEWED('os-zhuang', 'changes_requested', '2026-11-15T03:45:00Z')) }, /no `## Contract review` record/) === true &&
+      await breach({ prRows: [], events: RE_QUEUED(REVIEWED('os-zhuang', 'dismissed', '2026-11-15T03:45:00Z')) }, /no `## Contract review` record/) === true &&
+      (await run({ events: RE_QUEUED(REVIEWED('os-zhuang', 'changes_requested', '2026-11-15T03:45:00Z')) }))?.state === 'pass');
+    assert('control-STANDING the-void-must-be-the-approvers-own-and-submitted-BEFORE-the-landing',
+      await cleared({ prRows: [], events: RE_QUEUED(REVIEWED('os-someone', 'changes_requested', '2026-11-15T03:45:00Z')) }, 'enqueue', 'standing') === true &&
+      await cleared({ prRows: [], events: [...RE_QUEUED(), REVIEWED('os-zhuang', 'changes_requested', '2026-11-15T06:00:00Z')] }, 'enqueue', 'standing') === true &&
+      await cleared({ prRows: [], events: RE_QUEUED(REVIEWED('os-zhuang', 'commented', '2026-11-15T03:45:00Z')) }, 'enqueue', 'standing') === true);
+    assert('⛔ STANDING a-guard-that-names-no-reviewed-event-clears-no-STANDING-click-the-record-decides-and-THIS-entry-still-clears', await (async () => {
+      const blind = { ...readers, guard: { ...readers.guard, REVIEWED_EVENT: undefined } };
+      return typeof readers.guard.REVIEWED_EVENT === 'string' &&
+        await breach({ prRows: [], rd: blind, events: RE_QUEUED() }, /no `## Contract review` record/) === true &&
+        await cleared({ prRows: [], rd: blind, events: QUEUED_EARLY('os-zhuang') }, 'enqueue', 'entry') === true;
+    })());
     assert('⛔ WINDOW timelineAsQueued-drops-only-the-terminal-queue-bot-removal-in-the-window-and-names-that-are-not-strings-drop-nothing', (() => {
       const names = { enqueueEvent: readers.guard.ENQUEUE_EVENT, dequeueEvent: readers.guard.DEQUEUE_EVENT };
       const landed = Date.parse(MERGED_AT);
@@ -11985,6 +12058,27 @@ async function selfTest() {
         timelineAsQueued(null, landed, names).length === 0
         ? true : JSON.stringify({ names, early: kinds(early), unnamed: kinds(unnamed) });
     })() === true);
+    assert('⭐ WINDOW timelineAsQueued-cuts-a-reviewed-event-by-submitted_at-and-without-the-name-drops-it-as-undated', (() => {
+      const named = { enqueueEvent: readers.guard.ENQUEUE_EVENT, dequeueEvent: readers.guard.DEQUEUE_EVENT, reviewedEvent: readers.guard.REVIEWED_EVENT };
+      const landed = Date.parse(MERGED_AT);
+      const kinds = (evs) => evs.map((e) => e.event).join(',');
+      const early = { event: 'reviewed', state: 'changes_requested', user: { login: 'os-zhuang' }, submitted_at: '2026-11-15T03:45:00Z' };
+      const late = { ...early, submitted_at: '2026-11-15T06:00:00Z' };
+      const evs = [...EJECTED('os-zhuang'), early, late];
+      return named.reviewedEvent === 'reviewed' &&
+        kinds(timelineAsQueued(evs, landed, named)) === 'added_to_merge_queue,removed_from_merge_queue,reviewed' &&
+        timelineAsQueued(evs, landed, named)[2] === early &&
+        kinds(timelineAsQueued(evs, landed, { ...named, reviewedEvent: undefined })) === 'added_to_merge_queue,removed_from_merge_queue' &&
+        timelineAsQueued([{ ...early, submitted_at: null }, { ...early, submitted_at: 'not a date' }], landed, named).length === 2
+        ? true : JSON.stringify({ named: kinds(timelineAsQueued(evs, landed, named)) });
+    })() === true);
+    // The L2 review's S2, read by the audit: the void is decided by TIME, so a request for changes the list places
+    // BEFORE the maintainer's click but submitted after it still voids the click; one submitted before it does not;
+    // and an UNDATED one before the click is kept by the cut and voids it (fail closed).
+    assert('⛔ STANDING a-void-SUBMITTED-after-the-click-but-PLACED-before-it-still-voids-it-and-an-UNDATED-one-is-kept-and-voids-it',
+      await breach({ prRows: [], events: [REVIEWED('os-zhuang', 'changes_requested', '2026-11-15T03:10:00Z'), ...RE_QUEUED()] }, /no `## Contract review` record/) === true &&
+      await breach({ prRows: [], events: [REVIEWED('os-zhuang', 'changes_requested', null), ...RE_QUEUED()] }, /no `## Contract review` record/) === true &&
+      await cleared({ prRows: [], events: [REVIEWED('os-zhuang', 'changes_requested', '2026-11-15T02:00:00Z'), ...RE_QUEUED()] }, 'enqueue', 'standing') === true);
     assert('⛔ an-approval-AFTER-the-landing-or-by-an-unauthorized-account-clears-nothing',
       await breach({ prRows: [], reviews: [APPROVED('os-zhuang', '2026-11-15T06:00:00Z')] }, /no `## Contract review` record/) === true &&
       await breach({ prRows: [], reviews: [APPROVED('os-someone')] }, /no `## Contract review` record/) === true);
@@ -12363,9 +12457,12 @@ async function selfTest() {
       await state({ prRows: [], reviews: [APPROVED('os-zhuang', '2026-11-25T06:00:00Z')] }, 'breach', /no `## Contract review` record/) === true);
     // The split leg reads the same landing half: the queue's own removal one second before `merged_at` (#34178).
     const QUEUED_EARLY = (login, by = MERGE_QUEUE_BOT) => [QUEUED(login)[0], { event: 'removed_from_merge_queue', actor: { login: by }, created_at: '2026-11-25T04:59:59Z' }, QUEUED(login)[1]];
-    assert('⭐ WINDOW the-queues-own-removal-one-second-before-the-merge-leaves-an-authorized-enqueue-CLEARING-the-split-and-another-actors-does-not',
-      (await run({ prRows: [], events: QUEUED_EARLY('os-zhuang') }))?.by === 'enqueue' &&
-      await state({ prRows: [], events: QUEUED_EARLY('os-zhuang', 'os-zhuang') }, 'breach', /no `## Contract review` record/) === true &&
+    // ⚖️ Ruling 7950930396: another actor's removal leaves THIS entry undetermined, and the authorized click before it
+    // STANDS — cleared on `basis: 'standing'`; a seat's own add stands for nothing.
+    assert('⭐ WINDOW the-queues-own-removal-one-second-before-the-merge-leaves-an-authorized-enqueue-CLEARING-the-split-and-another-actors-leaves-only-the-STANDING-click',
+      (await run({ prRows: [], events: QUEUED_EARLY('os-zhuang') }))?.basis === 'entry' &&
+      (await run({ prRows: [], events: QUEUED_EARLY('os-zhuang', 'os-zhuang') }))?.basis === 'standing' &&
+      await state({ prRows: [], events: QUEUED_EARLY('os-zhuang', 'os-zhuang') }, 'cleared') === true &&
       await state({ prRows: [], events: QUEUED_EARLY('objectstack-fleet[bot]') }, 'breach', /no `## Contract review` record/) === true);
     // Tier H on what the pull shows: the maintainer's merge, with the split's own reasons.
     assert('⭐ a-body-declaring-yes-no-line-or-a-doubled-line-stays-on-the-maintainers-list-Tier-H',

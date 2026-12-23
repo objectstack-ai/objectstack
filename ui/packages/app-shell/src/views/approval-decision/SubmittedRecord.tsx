@@ -191,7 +191,6 @@ import { deriveFieldGroupDetailSections, isWideFieldType } from '@object-ui/plug
 import {
   useAdapter,
   useDataInvalidation,
-  useMetadata,
   useMetadataItem,
   useObjectTranslation,
   useRelatedRecordActions,
@@ -199,6 +198,7 @@ import {
 import { ExternalLink, Paperclip } from 'lucide-react';
 import { deriveRecordDetailSections } from '../recordDetailSections.js';
 import { deriveRelatedLists } from '../../utils/deriveRelatedLists.js';
+import { useLinkTargets, useObjectsReferencing, useStartObjectsReferencing } from '../../console/appObjectScope.js';
 import { servedObjectLabel, servedObjectPluralLabel } from '../../hooks/servedObjectLabel.js';
 import { useReportRecordRead } from './recordReadReport.js';
 import { LazyRelatedList } from '../lazyDetailSurfaces.js';
@@ -383,6 +383,9 @@ export function useSubmittedRecord(request: {
   // The reader's permissions grant no read of the object: what they read of
   // it comes from the approval (see "Read through the approval" above).
   const readThroughApproval = target !== null && perms?.isLoaded === true && !perms.can(target, 'read');
+  // objectstack#42692 — what points at the record's object is asked beside the
+  // record, for the child tables drawn once it has read ({@link SubmittedChildTables}).
+  useStartObjectsReferencing(hasSnapshot && recordId !== null && !readThroughApproval ? target : null);
   // The definition is withheld because the reader may not read the object,
   // not because it is still loading or names no object.
   const definitionWithheld = target !== null && hasSnapshot && objectDef === null && !definitionLoading
@@ -774,10 +777,11 @@ export function SubmittedChildTables({ model, className }: { model: SubmittedRec
   const { objectPluralLabel } = useSafeFieldLabel() as unknown as {
     objectPluralLabel: (def: { name: string; label: string; pluralLabel?: string }) => string;
   };
-  const { objects } = useMetadata();
   const perms = usePermissions();
   const dataSource = useAdapter();
   const readable = model.current.status === 'readable' && model.recordId !== null;
+  // objectstack#42692 — the objects that point at the record's, by name.
+  const objects = useObjectsReferencing(readable ? model.objectName : null);
   // The child row open in the read-only sheet (see "A child row opens to read" above).
   const [openRow, setOpenRow] = React.useState<OpenChildRow | null>(null);
 
@@ -790,6 +794,12 @@ export function SubmittedChildTables({ model, className }: { model: SubmittedRec
     const children = derived.filter((relation) => relation.isPrimary || relation.isOwned);
     return [...children.filter((r) => r.isPrimary), ...children.filter((r) => !r.isPrimary)];
   }, [readable, model.objectDef, objects, perms, language, objectPluralLabel]);
+
+  // A lookup value in a row (a line's product) links to its record.
+  useLinkTargets(React.useMemo(() => {
+    const drawn = new Set(tables.map((relation) => relation.childObject));
+    return (objects as Array<{ name?: string }>).filter((o) => o?.name !== undefined && drawn.has(o.name));
+  }, [tables, objects]));
 
   if (!readable || tables.length === 0 || !dataSource) return null;
   const note = String(t('approvalsInbox.snapshotChildCurrent', {

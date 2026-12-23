@@ -80,6 +80,14 @@ const object = (name: string, label: string) => ({
 
 interface Commit { id: string; operation: string; message?: string }
 
+/**
+ * The limit of each case that publishes and then reverts package commits.
+ * Vitest's default is 5000 ms; in 10 green merge-queue builds of 2026-12-22
+ * the three ran for 1302 to 3094 ms.
+ * It is a ceiling for a loaded machine, not a claim about how fast the doors are.
+ */
+const SLOW_CASE_LIMIT_MS = 60_000;
+
 describe('dogfood: package commit revert and rollback act only on a commit of the path\'s package (ADR-0067)', () => {
   let stack: VerifyStack;
   let admin: string;
@@ -304,7 +312,7 @@ describe('dogfood: package commit revert and rollback act only on a commit of th
       success: true, revertedCount: 1, reverted: [{ type: 'view', name: OVERLAY, action: 'removed' }],
     });
     expect(await served()).toBe(shipped);
-  });
+  }, SLOW_CASE_LIMIT_MS);
 
   // [#29414] The commit a package records names its OWN rows: the plan reads the
   // pre-publish state of the publishing package's row, and the revert removes or
@@ -359,7 +367,7 @@ describe('dogfood: package commit revert and rollback act only on a commit of th
     const cleared = await call('DELETE', `/meta/view/${OVERLAY}?package=${SHOWCASE}`);
     expect(cleared.status, JSON.stringify(cleared.json)).toBe(200);
     expect(await servedLabel()).toBe(shipped);
-  });
+  }, SLOW_CASE_LIMIT_MS);
 
   it('[#29414] a commit that edited a base-bound row since deleted restores into the base\'s own row, so it is refused by the close naming the pair, and writes nothing', async () => {
     const shipped = await servedLabel();
@@ -376,7 +384,7 @@ describe('dogfood: package commit revert and rollback act only on a commit of th
     expect(res.json.data.failed[0].error).toContain('a rollback of its row bound to the read-only base is closed');
     expect(res.json.data.failed[0].error).toContain(`?package=${SHOWCASE}.custom`);
     expect(await servedLabel()).toBe(shipped);
-  });
+  }, SLOW_CASE_LIMIT_MS);
 
   // The edit commit is this case's fixture: its two object publishes (a create,
   // then the edit) run in the hook, so the case's 5 s clock times the revert it

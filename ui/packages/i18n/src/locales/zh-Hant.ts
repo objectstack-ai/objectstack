@@ -348,6 +348,7 @@ const zhHant = {
       remove: '移除 {{name}}',
       exceedsMaxSize: '“{{name}}” 超過大小上限（{{max}} MB）',
       typeNotAccepted: '“{{name}}” 不是允許的檔案型別（{{accept}}）',
+      acceptImages: '圖片',
       uploadFailed: '上傳 “{{name}}” 失敗：{{error}}',
       uploadIncomplete: '“{{name}}” 上傳未完成：未返回檔案 ID，未儲存任何內容',
       restricted: '受限檔案',
@@ -2513,6 +2514,7 @@ const zhHant = {
     savedViewsRefused: "伺服器拒絕了此請求，因此該列表為空是因為讀取失敗，而不是因為該物件沒有已儲存的檢視。請重新登入，或聯絡管理員申請訪問權限。",
     savedViewsUnreadable: "該列表為空是因為讀取失敗，而不是因為該物件沒有已儲存的檢視。請重試；如果反覆出現，請反饋此問題。",
     initializing: '正在開啟你的控制台…',
+    wakingEnvironment: '環境正在喚醒，首次開啟可能需要半分鐘…',
     skipToContent: '跳到主要內容',
     search: '搜尋…',
     breadcrumb: {
@@ -2710,6 +2712,10 @@ const zhHant = {
     error: {
       connectionFailed: '無法連線到伺服器',
       checkServer: '請檢查網路連線，或確認後端服務正在執行。',
+      notAnswering: '已等待 {{seconds}} 秒，環境仍沒有響應。',
+      notAnsweringStatus: '已等待 {{seconds}} 秒，環境仍沒有響應（HTTP {{status}}）。',
+      refusedStatus: '伺服器拒絕了請求（HTTP {{status}}）。',
+      unreadable: '無法讀取伺服器的響應。',
     },
     actions: {
       retry: '重試',
@@ -3537,6 +3543,7 @@ const zhHant = {
       forcedPasswordChangeDescription: '管理員為您設定了臨時密碼。請設定您自己的新密碼後繼續。',
       forcedPasswordChangeNewPasswordLabel: '新密碼',
       forcedPasswordChangeConfirmPasswordLabel: '確認新密碼',
+      forcedPasswordChangeSignOutOthersLabel: '退出其他裝置',
       forcedPasswordChangeRuleText: '至少使用 {min} 個字元。',
       forcedPasswordChangeSubmitButton: '修改密碼並繼續',
       forcedPasswordChangeSubmittingButton: '正在更新…',
@@ -3584,6 +3591,9 @@ const zhHant = {
       atLeast: '至少使用 {{min}} 個字元。',
       tooShort: '密碼太短，請至少使用 {{min}} 個字元。',
       tooLong: '密碼太長，最多可使用 {{max}} 個字元。',
+    },
+    passwordChange: {
+      signOutOthers: '退出其他裝置',
     },
     register: {
       title: '建立賬戶',

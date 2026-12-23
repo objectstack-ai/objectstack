@@ -443,7 +443,9 @@ export const RowTableRowActionParamSchema = z
  * `navigationTargetRefusal`, the grammar a page button's url target is judged
  * by, by reference. `bodyExtra` is the object action's constant body fields
  * (objectstack#41479). `successMessage` is the object action's success toast
- * (objectstack#41403), its `{{ }}` holes filled by that runner. `visible` is the action family's row predicate, and
+ * (objectstack#41403), its `{{ }}` holes filled by that runner, and
+ * `resultMessage` the path of a sentence the answer itself carries, shown in
+ * its place (objectstack#41478). `visible` is the action family's row predicate, and
  * `variant: 'danger'` the object action's destructive mark (objectstack#41480),
  * the one value of its `variant` a menu entry draws. The
  * block's reader (`readRowTableActions`, `@object-ui/app-shell`) refuses the
@@ -499,6 +501,18 @@ export const RowTableRowActionSchema = z
       + '`{{ record.FIELD }}` holes are filled from the row (a dotted path, such as `{{ record.owner.email }}`), '
       + '`{{ result.FIELD }}` from the endpoint\'s answer. A refusal\'s toast is the server\'s sentence either way.',
     ).optional(),
+    resultMessage: z
+      .string()
+      .regex(ROW_PATH_RE, {
+        error: () => 'A row action `resultMessage` is a dotted path into the answer, such as `adminAccessNote`.',
+      })
+      .optional()
+      .describe(
+        'For `type: \'api\'`: a dotted path into the endpoint\'s answer, such as `adminAccessNote`, rooted where a '
+        + '`successMessage` hole\'s `result` is (inside the `data` of a `{ success, data }` answer). When a string is '
+        + 'there, it is the success toast\'s text, shown as plain text exactly as the server sent it. When there is none, '
+        + 'or it is blank or not a string, the toast says `successMessage`, else the line naming the action\'s `label`.',
+      ),
     variant: z
       .enum(['danger'])
       .optional()
@@ -545,6 +559,13 @@ export const RowTableRowActionSchema = z
             + 'written: write `{{ record.FIELD }}` for a row value, or `{{ result.FIELD }}` for one of the answer.',
         });
       }
+    }
+    if (action.resultMessage !== undefined && action.type !== 'api') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['resultMessage'],
+        message: '`resultMessage` is read only by a row action of `type: \'api\'`.',
+      });
     }
     const visible = action.visible;
     if (visible !== undefined && (typeof visible === 'string' ? visible : visible.source).trim() === '') {
