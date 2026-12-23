@@ -1819,6 +1819,7 @@ const STUDIO_EN: Record<string, string> = {
     'The change would break existing references. Review the issues and confirm to force-save.',
   'engine.edit.forceSave': 'Force save',
   'engine.form.selectEllipsis': 'Select…',
+  'engine.form.enumDefault': '{value} (default)',
   'engine.form.add': 'Add',
   'engine.form.addItem': 'Add item',
   'engine.form.addRow': 'Add row',
