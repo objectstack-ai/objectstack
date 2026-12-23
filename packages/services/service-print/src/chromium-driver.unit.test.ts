@@ -1,7 +1,13 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it, vi } from 'vitest';
-import { createChromiumDriver, STABLE_POLLS, type ChromiumLauncher } from './chromium-driver.js';
+import {
+  createChromiumDriver,
+  isPrintEngineUnreachable,
+  PrintEngineUnreachableError,
+  STABLE_POLLS,
+  type ChromiumLauncher,
+} from './chromium-driver.js';
 import type { PrintSessionCookie } from './principal-session.js';
 
 /**
@@ -121,9 +127,78 @@ describe('the driver redacts the session cookie from an engine error', () => {
     });
     const driver = createChromiumDriver({ placement: 'remote', target: endpoint, consoleUrl: 'x' }, launcher);
     const r = await refusalOf(driver.renderPdf({ url: URL_, cookie: COOKIE, timeoutMs: 5_000 }));
-    expect([r.code, r.status]).toEqual(['INTERNAL_ERROR', 500]);
+    // The connection itself failed: the engine is unreachable, not the print broken.
+    expect([r.code, r.status]).toEqual(['SERVICE_UNAVAILABLE', 503]);
     expect(r.message).toContain('wss://browser.example.com');
     expect(r.message).not.toContain(ENDPOINT_TOKEN);
+  });
+});
+
+describe('a browser that cannot be opened is an unreachable engine; a failure after the open is the print\'s own', () => {
+  const REMOTE = { placement: 'remote' as const, target: 'ws://chrome:9222/devtools/browser', consoleUrl: 'x' };
+  const LOCAL = { placement: 'local' as const, target: '/usr/bin/chromium', consoleUrl: 'x' };
+  const refused = (message: string) => async () => {
+    throw new Error(message);
+  };
+
+  for (const [label, resolved, stage, launchFails] of [
+    ['remote: the endpoint refuses the connection', REMOTE, { connect: refused('connect ECONNREFUSED 10.0.0.7:9222') }, false],
+    ['remote: the handshake runs out of time', REMOTE, {
+      connect: async () => {
+        throw Object.assign(new Error('browserType.connectOverCDP: Timeout 5000ms exceeded.'), { name: 'TimeoutError' });
+      },
+    }, false],
+    ['local: the executable cannot be launched', LOCAL, {}, true],
+    ['local: the launched server cannot be connected to', LOCAL, { connect: refused('WebSocket error: socket hang up') }, false],
+  ] as const) {
+    it(`${label}: SERVICE_UNAVAILABLE / 503, typed as PrintEngineUnreachableError, nothing rendered`, async () => {
+      const staged = stagedLauncher(stage);
+      if (launchFails) staged.launchServer.mockRejectedValueOnce(new Error('spawn /usr/bin/chromium ENOENT'));
+      const driver = createChromiumDriver(resolved, staged.launcher);
+      let thrown: unknown;
+      try {
+        await driver.renderPdf({ url: URL_, cookie: COOKIE, timeoutMs: 5_000 });
+      } catch (err) {
+        thrown = err;
+      }
+      expect(isPrintEngineUnreachable(thrown)).toBe(true);
+      const r = thrown as { code: unknown; status: unknown; message: string };
+      expect([r.code, r.status]).toEqual(['SERVICE_UNAVAILABLE', 503]);
+      expect(r.message).not.toContain(COOKIE.value);
+      expect(staged.page.pdf).not.toHaveBeenCalled();
+    });
+  }
+
+  it('the probe answers the same type when the browser cannot be opened', async () => {
+    const { launcher } = stagedLauncher({ connect: refused('connect ECONNREFUSED 10.0.0.7:9222') });
+    const driver = createChromiumDriver(REMOTE, launcher);
+    await expect(driver.probe(5_000)).rejects.toBeInstanceOf(PrintEngineUnreachableError);
+  });
+
+  for (const [label, stage] of [
+    ['the page does not load', { goto: refused('net::ERR_CONNECTION_REFUSED at the console') }],
+    ['the PDF cannot be generated', { pdf: refused('Protocol error (Page.printToPDF): Printing failed') }],
+  ] as const) {
+    it(`${label} after the browser opened: INTERNAL_ERROR / 500, never the unreachable type`, async () => {
+      const { launcher } = stagedLauncher(stage);
+      const driver = createChromiumDriver(REMOTE, launcher);
+      let thrown: unknown;
+      try {
+        await driver.renderPdf({ url: URL_, cookie: COOKIE, timeoutMs: 5_000 });
+      } catch (err) {
+        thrown = err;
+      }
+      expect(isPrintEngineUnreachable(thrown)).toBe(false);
+      const r = thrown as { code: unknown; status: unknown };
+      expect([r.code, r.status]).toEqual(['INTERNAL_ERROR', 500]);
+    });
+  }
+
+  it('an open still pending when the render deadline passes answers TIMEOUT / 504, not unreachable', async () => {
+    const { launcher } = stagedLauncher({ connect: () => never() });
+    const driver = createChromiumDriver(REMOTE, launcher);
+    const r = await refusalOf(driver.renderPdf({ url: URL_, cookie: COOKIE, timeoutMs: 200 }));
+    expect([r.code, r.status]).toEqual(['TIMEOUT', 504]);
   });
 });
 
@@ -306,7 +381,7 @@ describe('the remote browser token rides every connection as a bearer header', (
     expect(probed.message).not.toContain(TOKEN);
 
     const rendered = await refusalOf(driver.renderPdf({ url: URL_, cookie: COOKIE, timeoutMs: 5_000 }));
-    expect([rendered.code, rendered.status]).toEqual(['INTERNAL_ERROR', 500]);
+    expect([rendered.code, rendered.status]).toEqual(['SERVICE_UNAVAILABLE', 503]);
     expect(rendered.message).toContain('[redacted]');
     expect(rendered.message).not.toContain(TOKEN);
   });
