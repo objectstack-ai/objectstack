@@ -48,6 +48,10 @@ import '@object-ui/plugin-detail';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 
 let clientImpl: any;
 
@@ -71,16 +75,13 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
 
 // The surface's package list (header switcher + writability gate) — two
 // writable packages so the switcher has somewhere to go.
-vi.mock('./packages-io', async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
-  return {
-    ...actual,
-    fetchPackages: vi.fn(async () => [
-      { id: 'app.a', name: 'App A', writable: true, namespace: 'a' },
-      { id: 'app.b', name: 'App B', writable: true, namespace: 'b' },
-    ]),
-  };
-});
+vi.mock('./packageSummaryRead', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchPackageSummaries: vi.fn(async () => [
+    { id: 'app.a', name: 'App A', writable: true, namespace: 'a' },
+    { id: 'app.b', name: 'App B', writable: true, namespace: 'b' },
+  ]),
+}));
 
 // Rail siblings / docks that are irrelevant to the guard — keep the render
 // light. (The OWD overview is NOT mocked: its dirty report is under test.)

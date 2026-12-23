@@ -2,15 +2,16 @@
 
 /**
  * [#42129] `GET /packages/summary` — the package list slimmed to what the
- * Console's entry gate reads, with its validator (`ListPackageSummariesResponseSchema`).
+ * Console's entry gate and (#43261) Studio's pages read, with its validator (`ListPackageSummariesResponseSchema`).
  *
  * Driven through the real dispatcher over a REAL {@link SchemaRegistry}, with
  * `manifests` standing in for the engine's boot map as
  * `packages-writable-verdict.test.ts` does next door. Pinned:
  *
  *  - the rows: every row the full list carries, kernel packages included, each
- *    projected onto `manifest.{id,name,scope,namespace}` and the full list's own
- *    `writable` verdict — nothing else of the manifest travels;
+ *    projected onto `manifest.{id,name,scope,namespace,version}` and the full
+ *    list's own `writable` verdict and `admittedTypes` — nothing else of the
+ *    manifest travels;
  *  - the validator: `private, no-cache` and a weak `ETag` that is the hash of
  *    the answer sent; a request naming it gets a bodiless `304` with the same
  *    headers, one naming another gets the answer;
@@ -28,6 +29,11 @@ import '@objectstack/metadata';
 import { describe, expect, it, vi } from 'vitest';
 import { SchemaRegistry } from '@objectstack/objectql';
 import { ListPackageSummariesResponseSchema } from '@objectstack/spec/api';
+import {
+    ORGANIZATION_CUSTOMIZATION_METADATA_TYPES,
+    ORGANIZATION_CUSTOMIZATION_NAMESPACE,
+    ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
+} from '@objectstack/spec/kernel';
 import { representationEtag } from '@objectstack/types';
 import { HttpDispatcher } from '../http-dispatcher.js';
 import { ROUTE_LEDGER } from '../route-ledger.js';
@@ -85,18 +91,33 @@ describe('[#42129] GET /packages/summary — the rows', () => {
         expect(data.packages.find((p: any) => p.manifest.id === BOOTED).writable).toBe(false);
     });
 
-    it('keeps id, name, scope and namespace of the manifest and nothing else', async () => {
+    it('keeps id, name, scope, namespace and version of the manifest and nothing else', async () => {
         const { dispatcher } = make();
         const rows = (await summary(dispatcher)).response?.body?.data?.packages;
         expect(rows.find((p: any) => p.manifest.id === BOOTED)).toEqual({
-            manifest: { id: BOOTED, name: 'Acme CRM', scope: 'project', namespace: 'crm' },
+            manifest: { id: BOOTED, name: 'Acme CRM', scope: 'project', namespace: 'crm', version: '1.0.0' },
             writable: false,
         });
         // A member the manifest does not carry stays absent rather than null.
-        expect(rows.find((p: any) => p.manifest.id === BASE)).toEqual({ manifest: { id: BASE, name: BASE }, writable: true });
+        expect(rows.find((p: any) => p.manifest.id === BASE)).toEqual({ manifest: { id: BASE, name: BASE, version: '1.0.0' }, writable: true });
         const full = (await dispatcher.handlePackages('/', 'GET', undefined, {}, reader())).response?.body;
         expect(JSON.stringify((await summary(dispatcher)).response?.body).length)
             .toBeLessThan(JSON.stringify(full).length / 10);
+    });
+
+    it('serves `admittedTypes` on the organization customization package alone, as the full list does (#43261)', async () => {
+        const { dispatcher, registry } = make();
+        registry.installPackage(manifest(ORGANIZATION_CUSTOMIZATION_PACKAGE_ID, {
+            namespace: ORGANIZATION_CUSTOMIZATION_NAMESPACE,
+        }), 'authored');
+        const data = (await summary(dispatcher)).response?.body?.data;
+        expect(ListPackageSummariesResponseSchema.safeParse(data).success).toBe(true);
+        const full = (await dispatcher.handlePackages('/', 'GET', undefined, {}, reader())).response?.body?.data?.packages;
+        for (const row of data.packages) {
+            expect(row.admittedTypes, row.manifest.id).toEqual(full.find((p: any) => p.manifest.id === row.manifest.id).admittedTypes);
+        }
+        expect(data.packages.filter((p: any) => 'admittedTypes' in p).map((p: any) => [p.manifest.id, p.admittedTypes]))
+            .toEqual([[ORGANIZATION_CUSTOMIZATION_PACKAGE_ID, [...ORGANIZATION_CUSTOMIZATION_METADATA_TYPES]]]);
     });
 
     it('the ledger row names the schema this file parses with', () => {
@@ -153,6 +174,15 @@ describe('[#42129] GET /packages/summary — every write moves the validator', (
         expect(after.response?.status).toBe(200);
         expect(after.response?.headers?.ETag).not.toBe(before);
         expect(after.response?.body?.data?.packages.map((p: any) => p.manifest.id)).toContain('com.acme.agentmade');
+    });
+
+    it('a new version of a package changes it (#43261)', async () => {
+        const { dispatcher, registry } = make();
+        const before = (await summary(dispatcher)).response?.headers?.ETag as string;
+        registry.installPackage(manifest(BASE, { version: '1.1.0' }), 'authored');
+        const after = await summary(dispatcher, reader({ 'if-none-match': before }));
+        expect(after.response?.status).toBe(200);
+        expect(after.response?.body?.data?.packages.find((p: any) => p.manifest.id === BASE).manifest.version).toBe('1.1.0');
     });
 
     it('a package turning read-only server-side (booted over its row) changes it', async () => {

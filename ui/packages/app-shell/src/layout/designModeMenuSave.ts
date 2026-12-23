@@ -79,12 +79,12 @@ import { draftReceiptVersion, isDraftVersionConflict, publishedPinOf, type Draft
 import { overrideDraftBody } from '../views/studio-design/customizeOverride.js';
 import {
   ensureCustomizationPackage,
-  fetchListedPackageManifests,
   listedCustomizationPairOf,
   listedPackageVersion,
   type EnsuredCustomizationPackage,
-  type ListedPackageManifest,
+  type ListedPackageSummary,
 } from '../views/studio-design/packages-io.js';
+import { fetchListedPackageSummaries } from '../views/studio-design/packageSummaryRead.js';
 import { navPayloadOf } from '../views/metadata-admin/previews/AppNavCanvas.js';
 import {
   inShownOrder,
@@ -106,7 +106,7 @@ function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Respon
 
 /** The doors the save goes through; the defaults are the console's own. */
 export interface AppMenuSaveDoors {
-  readonly listPackages: () => Promise<ReadonlyMap<string, ListedPackageManifest>>;
+  readonly listPackages: () => Promise<ReadonlyMap<string, ListedPackageSummary>>;
   readonly ensureCustomization: (basePackageId: string) => Promise<EnsuredCustomizationPackage>;
   /**
    * The deployment's languages (`GET /i18n/locales`, {@link fetchDeploymentLocales}),
@@ -382,7 +382,7 @@ export async function saveAppMenu(
 /** The console's doors, around `client` (`useMetadataClient()`). */
 export function consoleAppMenuDoors(client: AppMenuSaveDoors['client']): AppMenuSaveDoors {
   return {
-    listPackages: fetchListedPackageManifests,
+    listPackages: fetchListedPackageSummaries,
     ensureCustomization: ensureCustomizationPackage,
     readLocales: fetchDeploymentLocales,
     client,

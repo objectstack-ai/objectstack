@@ -57,7 +57,7 @@
  */
 
 import { isPairAdjustmentType, storedPairRowDocument, unreadableStoredBodyReason } from './unreadable-pair-row-body.js';
-import { hashSpec, orderedMapKeys, ConflictError, readLegacyOrganizationRows } from '@objectstack/metadata-core';
+import { hashSpec, itemDiscriminator, orderedMapKeys, ConflictError, readLegacyOrganizationRows } from '@objectstack/metadata-core';
 // #4867 — the SAME discriminator `DatabaseLoader` uses (#4825), imported, not
 // re-implemented. A second hand-rolled "which driver errors are benign?" here
 // would be two vocabularies for one question, which is the dual-source debt
@@ -72,6 +72,7 @@ import { ENVIRONMENT_HISTORY_MARK, historyRowAttribution, refusePlatformRecordRe
 import { EXTENSION_WRITER_RECORDED_TYPES } from './protocol-extension-rollback-refusal.js';
 import { POSITION_EXTENSION_TYPE } from './protocol-position-extension-item.js';
 import { PERMISSION_EXTENSION_TYPE } from './protocol-permission-extension-item.js';
+import { declaresOverride } from './protocol-own-package-item.js';
 import { readEnvWithDeprecation } from '@objectstack/types';
 import type {
   MetadataRepository,
@@ -828,6 +829,8 @@ export function draftsWithheldBesideEnvironmentItem(
 /** The registry read the draft write address asks; the holder judgment reads the rest, each optional-called. */
 export interface DraftWithholdingRegistry {
   isPackageDisabled?(id: string): boolean;
+  /** [#43648] Asked by {@link SysMetadataRepository.put} for one member of a bundled type. */
+  getArtifactItem?(type: string, name: string, currentPackageId?: string, member?: string): unknown;
 }
 
 /**
@@ -1314,50 +1317,71 @@ export class SysMetadataRepository implements MetadataRepository {
   }
 
   /**
+   * The ACTIVE row a draft bound to `targetPackageId` replaces once published
+   * ({@link promoteDraft} writes the draft's binding): that package's row,
+   * else the package-less one a read of that package is served (ADR-0048
+   * prefer-local), else `null`, and the draft is a new item. Read inside the
+   * caller's transaction, so the row answered is the one the save sees.
+   */
+  private async activeRowUnderDraft(
+    ref: Pick<MetaRef, 'type' | 'name'>,
+    targetPackageId: string | null,
+    member: string | null | undefined,
+    ctx: Record<string, unknown>,
+  ): Promise<any | null> {
+    const context = { ...ctx, isSystem: true };
+    const own = await this.findEnvironmentRow({ where: this.whereFor(ref, 'active', targetPackageId, member), context });
+    if (own || targetPackageId === null) return own ?? null;
+    return (await this.findEnvironmentRow({ where: this.whereFor(ref, 'active', null, member), context })) ?? null;
+  }
+
+  /**
+   * [#43648] Whether a save changes an item an app ships in code: its body
+   * declares the shipped item it `overrides` (the customization package's
+   * row, which the override write gate has judged), or the write is stated as
+   * `override-artifact`. The intent is stated per NAME, so for a bundled type
+   * the registry is asked for the member `body` writes: a language the app
+   * does not ship is a new item.
+   */
+  private editsShippedItem(
+    ref: Pick<MetaRef, 'type' | 'name'>,
+    body: Record<string, unknown>,
+    intent: MetadataWriteIntent | undefined,
+  ): boolean {
+    if (declaresOverride(body)) return true;
+    if (intent !== 'override-artifact') return false;
+    const type = pluralToSingular(ref.type);
+    const member = itemDiscriminator(type, body);
+    if (member === undefined) return true;
+    return this.engine.registry?.getArtifactItem?.(type, ref.name, undefined, member) !== undefined;
+  }
+
+  /**
    * [#24395] The draft row's `draft_changes` after a draft {@link put} of
-   * `body` over `existing` (the draft row it updates, `null` for a create):
-   * the serialized entries to write, or `undefined` when they do not change
-   * (the save changed no key path), so the column is left as it was.
+   * `body` over `existing` (the draft row it updates, `null` for its first
+   * save): the serialized entries to write, or `undefined` when they do not
+   * change (the save changed no key path), so the column is left as it was.
    *
    * The body the save replaced is the draft row's; for the draft's first save
-   * it is the ACTIVE row its publish would replace ({@link promoteDraft}
-   * writes the draft's binding): that package's row, else the package-less one
-   * a read of that package is served (ADR-0048 prefer-local). With neither the
-   * save created the item as a draft, recorded as `[]`, the whole body. Read
-   * inside the caller's transaction, so the body compared is the one replaced.
+   * it is `published`, the row {@link activeRowUnderDraft} answers. With
+   * neither the save created the item as a draft, recorded as `[]`, the whole
+   * body.
    */
-  private async recordDraftChanges(
+  private recordDraftChanges(
     ref: Pick<MetaRef, 'type' | 'name'>,
     body: Record<string, unknown>,
     existing: any | null,
-    args: {
-      ctx: Record<string, unknown>;
-      member: string | null | undefined;
-      targetPackageId: string | null;
-      stamp: DraftChangeStamp;
-    },
-  ): Promise<string | undefined> {
-    let replaced: any | null = existing;
-    if (!replaced) {
-      const context = { ...args.ctx, isSystem: true };
-      replaced = await this.findEnvironmentRow({
-        where: this.whereFor(ref, 'active', args.targetPackageId, args.member),
-        context,
-      });
-      if (!replaced && args.targetPackageId !== null) {
-        replaced = await this.findEnvironmentRow({
-          where: this.whereFor(ref, 'active', null, args.member),
-          context,
-        });
-      }
-    }
+    published: any | null,
+    stamp: DraftChangeStamp,
+  ): string | undefined {
+    const replaced = existing ?? published;
     // [ADR-0168 D4.7] An unreadable pair adjustment row holds no content, so a
     // draft written over it changes every path it states.
     const before = replaced ? servedRowBody(ref.type, replaced) : undefined;
     const paths = draftChangedPaths(before, body, ref.type);
     if (paths.length === 0) return undefined;
     const kept = existing ? storedDraftChanges(existing.draft_changes) ?? [] : [];
-    return JSON.stringify(mergeDraftChanges(kept, paths, args.stamp));
+    return JSON.stringify(mergeDraftChanges(kept, paths, stamp));
   }
 
   /**
@@ -1518,7 +1542,16 @@ export class SysMetadataRepository implements MetadataRepository {
       }
 
       const now = new Date().toISOString();
-      const baseOp: 'create' | 'update' = existing ? 'update' : 'create';
+      // The published row this draft's first save edits, `null` for any other
+      // write. Read once, for the operation and the draft's provenance.
+      const published = state === 'draft' && !existing
+        ? await this.activeRowUnderDraft(ref, targetPackageId, member, ctx)
+        : null;
+      // [#43648] `create` is for an item that did not exist. The write may be
+      // an edit with no row of its own yet: the first draft after a publish,
+      // or the first save over an item an app ships.
+      const baseOp: 'create' | 'update' =
+        existing || published || this.editsShippedItem(ref, body, opts.intent) ? 'update' : 'create';
       const op: ExtendedOperation = opts.opType ?? baseOp;
 
       // Per-(org,type,name) lineage counter. Use MAX from history so
@@ -1571,17 +1604,14 @@ export class SysMetadataRepository implements MetadataRepository {
       }
       // [#24395] The draft's per-key provenance, recorded in this transaction
       // against the body this write replaces: the draft row's, else (the
-      // draft's first save) the active row its publish would replace, else
-      // nothing (`[]`, the whole body). Only a column that changes is written.
+      // draft's first save) the published row's, else nothing (`[]`, the whole
+      // body). Only a column that changes is written.
       if (state === 'draft' && opts.draftChangesBy !== undefined) {
-        const draftChanges = await this.recordDraftChanges(ref, body, existing, {
-          ctx, member, targetPackageId: parentRowData.package_id as string | null,
-          stamp: {
-            by: opts.draftChangesBy,
-            actor: opts.actor ?? null,
-            at: now,
-            ...(opts.draftChangesClient ? { client: opts.draftChangesClient } : {}),
-          },
+        const draftChanges = this.recordDraftChanges(ref, body, existing, published, {
+          by: opts.draftChangesBy,
+          actor: opts.actor ?? null,
+          at: now,
+          ...(opts.draftChangesClient ? { client: opts.draftChangesClient } : {}),
         });
         if (draftChanges !== undefined) parentRowData.draft_changes = draftChanges;
       }

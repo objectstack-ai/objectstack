@@ -18,6 +18,10 @@ import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
 import { useMetadataAreaHost } from '../metadata-admin/metadataAreaHost';
 import { registerMetadataResource } from '../metadata-admin/registry';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 
 function PageStub({ page }: { page: string }) {
   const host = useMetadataAreaHost();
@@ -84,7 +88,7 @@ vi.mock('./StudioPermissionSetPage.js', () => ({
   ),
 }));
 
-/** `GET /api/v1/packages` as the listed manifests read it: one writable, one read-only, one kernel. */
+/** `GET /api/v1/packages/summary` as the listed manifests read it: one writable, one read-only, one kernel. */
 let listed: Map<string, { id: string; name: string; writable: boolean; manifest: Record<string, unknown> }>;
 let listFails = false;
 // objectstack#36904 — the object designer, stubbed: only where the area mounts it is under test.
@@ -93,9 +97,8 @@ vi.mock('./DataPillar.js', () => ({
     <div data-testid="object-designer" data-package={props.packageId} data-object={props.objectName} data-readonly={String(!!props.readOnly)} />
   ),
 }));
-vi.mock('./packages-io.js', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: vi.fn(async () => {
+vi.mock('./packageSummaryRead.js', () => ({
+  fetchListedPackageSummaries: vi.fn(async () => {
     if (listFails) throw new Error('HTTP 503');
     return listed;
   }),

@@ -1556,11 +1556,13 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // a snapshot of served objects cannot see. `hook` stays out: no member
     // judges a hook write.
     // [#30023] `page` joins, NARROW by the same mechanism: a page write reaches
-    // exactly `validateSortableFields`, the one member that declares `page`,
-    // so a stored page sort naming a field the list door refuses
+    // only the members that declare `page`. `validateSortableFields` refuses a
+    // stored page sort naming a field the list door refuses
     // (`sortable: false`, a `formula`, and since #30093 a field the object
-    // does not have, as `page-field-unknown`) is refused at publish rather
-    // than at its first fetch. Every other member keeps its declaration.
+    // does not have, as `page-field-unknown`) at publish rather than at its
+    // first fetch. [#41401] `validateRowTableActionRefs` reports, as an
+    // advisory, a `row-table` row action naming an action its object does not
+    // declare. Every other member keeps its declaration.
     // [#38623] `translation` joins, NARROW by the same mechanism and ADVISORY
     // by the member's own save-door reading: a translation write reaches
     // exactly `validateTranslationReferences`, which at this door judges only

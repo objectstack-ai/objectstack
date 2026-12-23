@@ -69,13 +69,11 @@ vi.mock('./i18n', async (importOriginal) => ({
 
 vi.mock('../../hooks/useCanAuthorMetadata', () => ({ useCanAuthorMetadata: () => true }));
 
-/** The server's package list the ask reads, with its `writable` verdict. */
-vi.mock('../studio-design/packages-io', async (importOriginal) => ({
+/** The package summary: the list the ask reads, with its `writable` verdict, and where the page takes its scope from (objectstack#43259). */
+vi.mock('../studio-design/packageSummaryRead', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchPackages: async () => PACKAGES,
+  fetchPackageSummaries: () => packageSummaries(),
 }));
-/** The package summary the list takes its scope from (objectstack#43259). */
-vi.mock('../studio-design/packageSummaryRead', () => ({ fetchPackageSummaries: () => packageSummaries() }));
 
 // Imported AFTER the mocks so the page picks them up.
 import { MetadataResourceListPage } from './ResourceListPage';
