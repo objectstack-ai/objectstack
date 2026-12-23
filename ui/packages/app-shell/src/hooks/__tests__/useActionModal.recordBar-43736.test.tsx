@@ -16,9 +16,7 @@ import * as React from 'react';
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup, act, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
-// Both are reached through a dynamic import: that load is paid here, during
-// collection, and not inside a case's clock.
-import '@object-ui/react-runtime';
+// The first load of this module is paid here, during collection, and not inside a case's clock.
 import '@objectstack/formula/eval-permissions';
 import { RecordHeaderBarContext } from '@object-ui/components';
 import { ActionProvider, RecordContextProvider, SchemaRenderer } from '@object-ui/react';
