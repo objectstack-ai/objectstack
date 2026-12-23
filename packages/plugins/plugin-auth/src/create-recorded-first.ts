@@ -17,14 +17,21 @@
  *    was sent. Here the pending invitation is looked for again, right before
  *    the insert, one insert at a time per person and organization.
  *
+ * `POST /organization/add-member` also takes turns per user
+ * ({@link addMemberInTurn}). The adapter adopts a membership it finds right
+ * before the insert (`adopt-membership.ts`), so a later request that arrived
+ * after the first row was stored adopted it and was answered as if it had
+ * added the member. In turn, the vendor's own check answers it.
+ *
  * ⛔ A duplicate `sys_user` is NOT read as a verdict at the adapter: public
  * sign-up inserts through it too, and "this address has an account" is an
  * answer that door withholds. {@link duplicateVerdict} serves the
  * administrator doors, which already say it.
  *
- * What the invitation half does not carry: two servers on one database each
- * order their own inserts only (`per-key-serial.ts`), so two invitations sent
- * through two servers at one moment can still both be written.
+ * What taking turns does not carry: two servers on one database each order
+ * their own requests only (`per-key-serial.ts`). Two invitations sent through
+ * two servers at one moment can still both be written, and a member added
+ * through two at one moment is one row that both may say they added.
  */
 
 import { SystemObjectName } from '@objectstack/spec/system';
@@ -87,6 +94,27 @@ async function refuse(verdict: VendorVerdict, cause?: unknown): Promise<never> {
   throw refusal;
 }
 
+/**
+ * Did the store refuse the organization's own row for its slug? A hook on the
+ * insert can be refused a duplicate of another row, with the organization
+ * stored: that one names its own table and is not this verdict. MySQL names no
+ * column, and the slug is the unique value a create sends.
+ */
+function isTakenSlug(error: unknown): boolean {
+  if (!isDuplicateRefusal(error)) return false;
+  const { object, field } = error as { object?: unknown; field?: unknown };
+  return object === SystemObjectName.ORGANIZATION && (field === undefined || field === 'slug');
+}
+
+/**
+ * Run one add-member call for `userId` after every earlier one for that user.
+ * Keyed by the user alone: a call that names no organization has the vendor
+ * take the caller's active one, so the pair is not known here.
+ */
+export function addMemberInTurn<R>(userId: string, add: () => Promise<R>): Promise<R> {
+  return serializePerKey(`add-member:${userId}`, add);
+}
+
 /** The read {@link insertUnlessRecorded} makes; the auth adapter's data engine. */
 export interface PendingInvitationReader {
   find(object: string, query: { where: Record<string, unknown>; fields: string[] }): Promise<unknown>;
@@ -108,7 +136,7 @@ export async function insertUnlessRecorded<R>(
     try {
       return await insert();
     } catch (err) {
-      if (!isDuplicateRefusal(err)) throw err;
+      if (!isTakenSlug(err)) throw err;
       return refuse(ORGANIZATION_EXISTS, err);
     }
   }

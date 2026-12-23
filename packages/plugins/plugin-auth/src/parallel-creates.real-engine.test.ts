@@ -204,6 +204,39 @@ describe('creates that arrive together: one is recorded, the others hear what th
     expect(await rows('sys_member', { user_id: user.id })).toHaveLength(1);
   });
 
+  it('a member added while another request for them is under way: the first role stays', async () => {
+    const { engine, admin, rows } = await deployment();
+    await admin('/admin/create-user', { email: 'late@acme.example', name: 'Late', password: PASSWORD, mustChangePassword: false });
+    const [user] = await rows('sys_user', { email: 'late@acme.example' });
+    await engine.delete('sys_member', { where: { user_id: user.id }, multi: true, context: { isSystem: true } });
+    // The order a networked database gives: every request has looked for a member, and each
+    // later look, the one before the insert included, comes after an earlier request stored its row.
+    let looks = 0;
+    engine.registerHook('beforeFind', async () => {
+      looks += 1;
+      if (looks > 3) await new Promise((resolve) => setTimeout(resolve, (looks - 3) * 15));
+    }, { object: 'sys_member' });
+    const answers = await Promise.all(['member', 'admin', 'admin'].map((role) =>
+      admin('/organization/add-member', { userId: user.id, role, organizationId: ORG })));
+    expect(answers.map((a) => [a.status, a.code])).toEqual([
+      [200, undefined],
+      [400, 'USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION'],
+      [400, 'USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION'],
+    ]);
+    expect((await rows('sys_member', { user_id: user.id })).map((m) => m.role)).toEqual(['member']);
+  });
+
+  it('a duplicate a hook ran into on another table is not told as a taken slug', async () => {
+    const { engine, asOwner, rows } = await deployment();
+    engine.registerHook('afterInsert', async () => {
+      const [member] = await rows('sys_member', { organization_id: ORG });
+      await engine.insert('sys_member', { organization_id: ORG, user_id: member.user_id, role: 'member', created_at: new Date() }, SYSTEM);
+    }, { object: 'sys_organization' });
+    const answer = await asOwner('/organization/create', { name: 'Fresh', slug: 'fresh' });
+    expect(answer.status).toBe(500);
+    expect(answer.code).not.toBe('ORGANIZATION_ALREADY_EXISTS');
+  });
+
   it('public sign-up is not told that an address has an account', async () => {
     const { signUp } = await deployment();
     const answers = await together(3, () => signUp('public@acme.example'));
