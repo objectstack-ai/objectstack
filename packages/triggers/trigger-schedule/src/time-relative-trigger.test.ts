@@ -15,7 +15,7 @@ import {
 } from './index.js';
 import { TimeRelativeTriggerPlugin } from './time-relative-plugin.js';
 import { timeRelativeDispatchKey } from './time-relative-trigger.js';
-import { withScheduledWorkOff, withScheduledWorkOn } from './deployment-switch.test-support.js';
+import { PER_RECORD_POLICY, withScheduledWorkOff, withScheduledWorkOn } from './deployment-switch.test-support.js';
 import { SCHEDULED_WORK_ENV } from '@objectstack/types';
 
 // ─── Test doubles ───────────────────────────────────────────────────
@@ -1349,8 +1349,8 @@ describe('TimeRelativeTrigger — switched ON under `single` (#17396)', () => {
  * host mounts is the real engine, which has `getSchema`. The degradation case
  * is pinned separately, last.
  */
-describe('TimeRelativeTrigger — switched ON under `group` (#18378)', () => {
-    withScheduledWorkOn('group');
+describe('TimeRelativeTrigger — a host policy with per-record ownership (#18378)', () => {
+    const OPTIONS = { scheduledWorkPolicy: PER_RECORD_POLICY };
 
     const DESC = { object: 'contracts', dateField: 'end_date', withinDays: 60 };
     const orgLess = () => binding(DESC, { organization: undefined, config: { timeRelative: DESC } });
@@ -1389,6 +1389,8 @@ describe('TimeRelativeTrigger — switched ON under `group` (#18378)', () => {
             () => groupDataEngine([]).engine,
             silentLogger(),
             NOW,
+            undefined,
+            OPTIONS,
         );
         expect(() => trigger.start(orgLess(), async () => {})).not.toThrow();
         expect(job.jobs.size).toBe(1);
@@ -1399,7 +1401,7 @@ describe('TimeRelativeTrigger — switched ON under `group` (#18378)', () => {
         // changes ownership of the WRITES, not the reach of the reads.
         const job = fakeJobService();
         const data = groupDataEngine(twoPlants());
-        const trigger = new TimeRelativeTrigger(() => job.service, () => data.engine, silentLogger(), NOW);
+        const trigger = new TimeRelativeTrigger(() => job.service, () => data.engine, silentLogger(), NOW, undefined, OPTIONS);
 
         trigger.start(orgLess(), async () => {});
         await flush();
@@ -1415,7 +1417,7 @@ describe('TimeRelativeTrigger — switched ON under `group` (#18378)', () => {
     it('⇒ each launched run acts as ITS OWN swept record’s organization', async () => {
         const job = fakeJobService();
         const data = groupDataEngine(twoPlants());
-        const trigger = new TimeRelativeTrigger(() => job.service, () => data.engine, silentLogger(), NOW);
+        const trigger = new TimeRelativeTrigger(() => job.service, () => data.engine, silentLogger(), NOW, undefined, OPTIONS);
         const seen: AutomationContext[] = [];
 
         trigger.start(orgLess(), async (ctx) => void seen.push(ctx));
@@ -1449,7 +1451,7 @@ describe('TimeRelativeTrigger — switched ON under `group` (#18378)', () => {
             getSchema: (name: string) =>
                 name === 'contracts' ? { name, fields: { id: {}, end_date: {}, organization_id: {} } } : undefined,
         } as TimeRelativeDataEngine;
-        const trigger = new TimeRelativeTrigger(() => job.service, () => engine, silentLogger(), NOW);
+        const trigger = new TimeRelativeTrigger(() => job.service, () => engine, silentLogger(), NOW, undefined, OPTIONS);
         const seen: AutomationContext[] = [];
 
         trigger.start(binding(DESC, { organization: PLANT_A, config: { timeRelative: DESC } }), async (ctx) =>
@@ -1472,7 +1474,7 @@ describe('TimeRelativeTrigger — switched ON under `group` (#18378)', () => {
             { id: 'orphan', end_date: '2026-07-25T00:00:00.000Z' },
             { id: 'b1', end_date: '2026-07-26T00:00:00.000Z', organization_id: PLANT_B },
         ]);
-        const trigger = new TimeRelativeTrigger(() => job.service, () => data.engine, silentLogger(), NOW);
+        const trigger = new TimeRelativeTrigger(() => job.service, () => data.engine, silentLogger(), NOW, undefined, OPTIONS);
         const seen: AutomationContext[] = [];
 
         trigger.start(orgLess(), async (ctx) => void seen.push(ctx));
@@ -1503,7 +1505,7 @@ describe('TimeRelativeTrigger — switched ON under `group` (#18378)', () => {
                     ? { name, tenancy: { enabled: false }, fields: { id: {}, end_date: {}, organization_id: {} } }
                     : undefined,
         } as TimeRelativeDataEngine;
-        const trigger = new TimeRelativeTrigger(() => job.service, () => engine, silentLogger(), NOW);
+        const trigger = new TimeRelativeTrigger(() => job.service, () => engine, silentLogger(), NOW, undefined, OPTIONS);
         const seen: AutomationContext[] = [];
 
         trigger.start(orgLess(), async (ctx) => void seen.push(ctx));
@@ -1550,7 +1552,7 @@ describe('TimeRelativeTrigger — switched ON under `group` (#18378)', () => {
                       }
                     : undefined,
         } as TimeRelativeDataEngine;
-        const trigger = new TimeRelativeTrigger(() => job.service, () => engine, silentLogger(), NOW);
+        const trigger = new TimeRelativeTrigger(() => job.service, () => engine, silentLogger(), NOW, undefined, OPTIONS);
         const seen: AutomationContext[] = [];
 
         trigger.start(orgLess(), async (ctx) => void seen.push(ctx));
@@ -1569,6 +1571,8 @@ describe('TimeRelativeTrigger — switched ON under `group` (#18378)', () => {
             () => groupDataEngine([]).engine,
             { info: (m: string) => void infos.push(String(m)), warn: () => {}, debug: () => {} },
             NOW,
+            undefined,
+            OPTIONS,
         );
 
         trigger.start(orgLess(), async () => {});
@@ -1595,6 +1599,8 @@ describe('TimeRelativeTrigger — switched ON under `group` (#18378)', () => {
             () => data.engine,
             { info: () => {}, warn: (m: string) => void warns.push(String(m)), debug: () => {} },
             NOW,
+            undefined,
+            OPTIONS,
         );
         const seen: AutomationContext[] = [];
 

@@ -436,6 +436,8 @@
     "api/PublishMetaItemResponse",
     "api/PublishPackageDraftsRequest",
     "api/PublishPackageDraftsResponse",
+    "api/PurgeSyncedRowsRequest",
+    "api/PurgeSyncedRowsResponse",
     "api/PushDeliveryData",
     "api/PushRelayDelivery",
     "api/PushRelayError",

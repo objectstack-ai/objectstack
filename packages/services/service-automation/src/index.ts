@@ -162,6 +162,13 @@ export {
     DEFAULT_MAX_TERMINAL_RUNS_PER_FLOW,
 } from './suspended-run-store.js';
 export type { SuspendedRunStoreEngine, ObjectStoreSuspendedRunStoreOptions } from './suspended-run-store.js';
+// The only-if-absent park, for the reason `SuspensionClaimOutcome` is exported
+// above. A consumed-suspension restore calls `parkIfAbsent` on ANY store that
+// has it, a host's own included, and that is what keeps two processes from
+// both restoring one run; so a host supplying its own store has to be able to
+// NAME the capability it implements and its two-valued answer. Both stores
+// above implement it; a store without it re-arms through `save` as before.
+export type { ParksSuspensionIfAbsent, SuspensionParkOutcome } from './suspension-park-if-absent.js';
 
 // The sys_automation_run object backing the durable store — registered by
 // AutomationServicePlugin and exported for hosts wiring a custom store.

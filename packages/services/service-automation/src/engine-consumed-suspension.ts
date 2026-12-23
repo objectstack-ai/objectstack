@@ -76,6 +76,7 @@ export class ConsumedSuspensionModule {
         private readonly readResuming: () => ResumeGate,
         private readonly loadSuspendedRunStrict: SuspendedRunsModule['loadSuspendedRunStrict'],
         private readonly persistSuspendedRun: SuspendedRunsModule['persistSuspendedRun'],
+        private readonly parkSuspendedRunIfAbsent: SuspendedRunsModule['parkSuspendedRunIfAbsent'],
         private readonly getRun: AutomationEngine['getRun'],
         private readonly recordLog: RunModule['recordLog'],
     ) {}
@@ -364,6 +365,7 @@ export class ConsumedSuspensionModule {
             consumedSuspensions: this.consumedSuspensions,
             getRun: (...a) => this.getRun(...a),
             persistSuspendedRun: (...a) => this.persistSuspendedRun(...a),
+            parkSuspendedRunIfAbsent: (...a) => this.parkSuspendedRunIfAbsent(...a),
             recordLog: (...a) => this.recordLog(...a),
         };
         return restoreOneConsumedSuspension.call(host, runId, options, chainRestoreOf);

@@ -26,7 +26,7 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, cleanup } from '@testing-library/react';
 // First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
 import '@objectstack/formula/eval-permissions';
 import '@objectstack/metadata-core';
@@ -196,6 +196,12 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+/** The report's description, read as a user does: behind the info icon beside the heading (objectstack#43766). */
+function readDescription() {
+  fireEvent.click(screen.getByTestId('page-header-info'));
+  return screen.getByTestId('page-header-description');
+}
+
 describe('opening the report editor keeps the page in the session language (objectstack#36373)', () => {
   it('the heading and subtitle stay as served once the editor is open', async () => {
     client.value = makeClient({ draft: null });
@@ -207,7 +213,7 @@ describe('opening the report editor keeps the page in the session language (obje
     expect(screen.getByTestId('stub-report-edit')).toHaveAttribute('data-label', SOURCE.label);
     // … and the page above it still reads as served.
     expect(screen.getByText('任务概览（联合）')).toBeInTheDocument();
-    expect(screen.getByText('将多个任务子报表堆叠在一个联合视图中。')).toBeInTheDocument();
+    expect(readDescription()).toHaveTextContent('将多个任务子报表堆叠在一个联合视图中。');
     expect(screen.queryByText(SOURCE.label)).toBeNull();
     expect(screen.queryByText(SOURCE.description)).toBeNull();
   });
@@ -218,7 +224,10 @@ describe('opening the report editor keeps the page in the session language (obje
     await openEditor();
     fireEvent.click(screen.getByTestId('stub-report-edit'));
 
-    expect(await screen.findByText('Edited description')).toBeInTheDocument();
+    readDescription();
+    await waitFor(() =>
+      expect(screen.getByTestId('page-header-description')).toHaveTextContent('Edited description'),
+    );
     expect(screen.getByText('任务概览（联合）')).toBeInTheDocument();
   });
 

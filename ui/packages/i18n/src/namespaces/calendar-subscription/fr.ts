@@ -12,7 +12,7 @@
 const fr = {
   calendarSubscription: {
     button: 'S’abonner au calendrier',
-    warning: 'Ce lien est la clé : quiconque l’a peut lire ces événements. Ne le transférez pas. Le lien ne s’affiche que maintenant. Si vous le perdez, réinitialisez-le dans Compte → Abonnements de calendrier.',
+    warning: 'Ce lien est la clé : quiconque l’a peut lire ces événements. Ne le transférez pas. Le lien ne s’affiche que maintenant. Si vous le perdez, réinitialisez-le dans Compte → Abonnements d’agenda.',
     exists: 'Vous avez déjà un lien pour cette vue. Réinitialisez-le pour en obtenir un nouveau ; l’ancien cesse aussitôt de fonctionner.',
     create: 'Obtenir mon lien',
     reset: 'Réinitialiser le lien',
