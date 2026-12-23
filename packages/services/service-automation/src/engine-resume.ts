@@ -67,9 +67,21 @@ export function isRetryableResumeRefusal(code: AutomationResult['code']): boolea
  */
 export const ENGINE_BUILT_SIGNAL = Symbol('objectstack.automation.resume.engineBuilt');
 
-/** Tag a signal the engine constructed for its own continuation. */
-export function engineBuilt(signal: ResumeSignal): ResumeSignal {
-    return Object.assign(signal, { [ENGINE_BUILT_SIGNAL]: true });
+/** On an engine-built signal: the called run or `map` item whose end it tells. */
+const ENDED_RUN = Symbol('objectstack.automation.resume.endedRun');
+
+/**
+ * Tag a signal the engine constructed for its own continuation. `endedRunId`
+ * is the called run or `map` item whose end it tells: a resume goes on by it
+ * only from the pause that waits for that run ({@link tellsEndOf}).
+ */
+export function engineBuilt(signal: ResumeSignal, endedRunId?: string): ResumeSignal {
+    return Object.assign(signal, { [ENGINE_BUILT_SIGNAL]: true, ...(endedRunId ? { [ENDED_RUN]: endedRunId } : {}) });
+}
+
+/** Whether the engine built `signal` to tell the end of run `runId`. */
+export function tellsEndOf(signal: ResumeSignal, runId: string): boolean {
+    return isEngineBuilt(signal) && (signal as Record<symbol, unknown>)[ENDED_RUN] === runId;
 }
 
 /** Whether the engine built `signal` ({@link engineBuilt}). */

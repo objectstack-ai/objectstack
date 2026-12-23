@@ -391,6 +391,7 @@ export class SuspensionModule {
             claimMarkedAdvance: (...a) => this.admission.claimMarkedAdvance(...a),
             releaseAdvance: (...a) => this.admission.releaseAdvance(...a),
             releaseHandedAdvance: (...a) => this.admission.releaseHandedAdvance(...a),
+            keepUndelivered: (...a) => this.bubble.keepUndelivered(...a),
             evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
             forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
             executeNode: (...a) => this.executeNode(...a),

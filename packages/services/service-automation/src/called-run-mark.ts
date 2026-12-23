@@ -10,7 +10,8 @@
  * again or ends the store holds no other row for it. This module keeps the
  * missing fact in the same store: before the claim, the resume writes a mark
  * row for the called run, and removes it once the run is parked again, or has
- * ended and its result has reached the run that called it.
+ * ended and the run that called it went on with its result or waits for it no
+ * more. A result that did not reach a run still waiting for it leaves the mark.
  *
  * So, for a run the store ever held, one read tells three cases apart:
  *

@@ -33,7 +33,7 @@ import type { AutomationEngine } from './engine.js';
 import { engineBuilt } from './engine-resume.js';
 import { AutomationServicePlugin } from './plugin.js';
 import { SysAutomationRun } from './sys-automation-run.object.js';
-import { installDefaultOrganization } from './default-organization.testkit.js';
+import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 
 const SYSTEM = { isSystem: true } as never;
 const TABLE = 'sys_automation_run';
@@ -284,6 +284,48 @@ describe('a calling flow waits for the flow it called', () => {
         }
     });
 
+    it('shows the form the called run waits on, and its own row stays as it was', async () => {
+        for (const context of [{}, { tenantId: DEFAULT_ORGANIZATION_ID }]) {
+            const started = await a.engine.execute('wizard_caller', context as never);
+            const caller = started.runId!;
+            const row = async () => (await rows(b)).find((r) => r.id === caller);
+            const before = await row();
+            expect((await b.engine.getSuspendedScreen(caller))?.title).toBe('first');
+
+            expect((await a.engine.resume(caller, { variables: { a: '1' } } as never)).screen?.title).toBe('second');
+            for (const p of [a, b]) expect((await p.engine.getSuspendedScreen(caller))?.title).toBe('second');
+            expect(await row()).toEqual(before);
+
+            expect((await b.engine.resume(caller, { variables: { b: '2' } } as never)).success).toBe(true);
+            for (const p of [a, b]) {
+                expect(await p.engine.resume(caller, { variables: { b: '2' } } as never)).toMatchObject({ success: false, code: 'RUN_NOT_FOUND' });
+                expect(await p.engine.getSuspendedScreen(caller)).toBeNull();
+            }
+        }
+    });
+
+    it('shows no form while the called run waits on anything else', async () => {
+        const runs = await start('outer');
+        expect((await b.engine.getSuspendedScreen(runs.outer))?.title).toBe('form');
+        await a.engine.resume(runs.outer, note);
+        for (const p of [a, b]) expect(await p.engine.getSuspendedScreen(runs.outer)).toBeNull();
+    });
+
+    it.each([
+        ['a form', 'wizard_caller', 'wizard', { variables: { a: '1' } }, 'first'],
+        ['anything else', 'outer', 'inner', { variables: { note: 'n' } }, 'form'],
+    ])('shows the form the call first paused at once the called run is cancelled at %s, and checks a resume against it', async (_name, caller, name, form, first) => {
+        const runs = await start(caller, name);
+        await a.engine.resume(runs.outer, form as never);
+        expect(await a.engine.cancelRun(runs.inner, 'withdrawn')).toBe(true);
+        for (const p of [a, b]) {
+            expect((await p.engine.getSuspendedScreen(runs.outer))?.title).toBe(first);
+            expect(await p.engine.resume(runs.outer, { variables: { b: '2' } } as never)).toMatchObject({ success: false, code: 'INVALID_SCREEN_INPUT' });
+        }
+        expect((await b.engine.resume(runs.outer, form as never)).success).toBe(true);
+        expect(trail[trail.length - 1]).toBe('after:null');
+    });
+
     it('its result reaches the calling run while another resume of that run is being answered', async () => {
         for (let i = 0; i < 12; i++) {
             trail = [];
@@ -294,6 +336,32 @@ describe('a calling flow waits for the flow it called', () => {
             const [, other] = await Promise.all([ended, a.engine.resume(runs.outer, note)]);
             expect(other.success).toBe(false);
             expect(trail).toEqual(['work', 'sign', 'after:{"signed":"yes"}']);
+        }
+    });
+});
+
+describe('a stored pause', () => {
+    it.each([
+        ['', false],
+        [' and the store could not be read right after', true],
+    ])('is served from the store by every process, also when its save answered an error%s', async (_name, unreadable) => {
+        const started = await a.engine.execute('wizard', {} as never);
+        const insert = a.ql.insert.bind(a.ql);
+        let lost: { mockRestore(): void } | undefined;
+        const spy = vi.spyOn(a.ql, 'insert').mockImplementation((async (object: string, data: any, options: any) => {
+            const stored = await insert(object, data, options);
+            if (object !== TABLE || data?.id !== started.runId) return stored;
+            if (unreadable) lost = vi.spyOn(a.ql, 'find').mockRejectedValue(new Error('connection lost'));
+            throw new Error('connection lost');
+        }) as never);
+        expect((await a.engine.resume(started.runId!, { variables: { a: '1' } } as never)).screen?.title).toBe('second');
+        spy.mockRestore();
+        lost?.mockRestore();
+        expect((await b.engine.resume(started.runId!, { variables: { b: '2' } } as never)).success).toBe(true);
+        await vi.waitFor(async () => expect((await rows(b)).some((r) => r.id === `run_${started.runId}`)).toBe(true));
+        for (const p of [a, b]) {
+            expect(await p.engine.hasSuspendedRun(started.runId!)).toBe(false);
+            expect(await p.engine.resume(started.runId!, { variables: { b: '2' } } as never)).toMatchObject({ success: false, code: 'RUN_NOT_FOUND' });
         }
     });
 });
@@ -310,6 +378,28 @@ describe('the mark of a called run going on', () => {
         spy.mockRestore();
         expect((await a.engine.resume(runs.outer, note)).status).toBe('paused');
         expect(trail).toEqual(['work', 'sign']);
+    });
+
+    it.each([
+        ['by its own id', 'inner'],
+        ['through the calling run', 'outer'],
+    ] as const)('stays when the called run ended %s and its result was not handed on: the calling run waits until it is cancelled', async (_name, target) => {
+        const runs = await start('outer');
+        await a.engine.resume(runs.inner, note);
+        const remove = a.ql.delete.bind(a.ql);
+        const spy = vi.spyOn(a.ql, 'delete').mockImplementation(((object: string, options: any) =>
+            object === TABLE && options?.where?.id === runs.outer ? Promise.reject(new Error('connection lost')) : remove(object, options)) as never);
+        await a.engine.resume(runs[target], signed('yes'));
+        spy.mockRestore();
+        expect(await pausedAt(b, runs.inner)).toBeUndefined();
+
+        for (const p of [a, b]) {
+            expect(await p.engine.resume(runs.outer, note)).toMatchObject({ success: false, code: 'RESUME_IN_PROGRESS' });
+        }
+        expect(await pausedAt(b, runs.outer)).toBe('call');
+        expect(trail).toEqual(['work', 'sign']);
+        expect(await b.engine.cancelRun(runs.outer, 'given up')).toBe(true);
+        expect(await marksOf(b, runs.inner)).toEqual([]);
     });
 
     it('is one per resume: the one that did not get the run removes its own and leaves the other', async () => {
@@ -407,6 +497,35 @@ describe('a paused run goes on only when the pause it takes allows the caller', 
         }
         expect(await pausedAt(a, runId)).toBe('sign');
         expect((await b.engine.resume(runId, signed('yes'))).success).toBe(true);
+    });
+
+    it('a signal that tells the end of one run takes only the pause that waits for that run', async () => {
+        await a.engine.execute('round', {} as never);
+        const [round, batch, item] = [await called(a, 'round'), await called(a, 'batch_inner'), await called(a, 'inner')];
+        const before = await rows(b);
+        for (const runId of [round, batch, item]) {
+            for (const ended of [undefined, 'run_of_another']) {
+                const told = engineBuilt({ output: { output: { signed: 'other' } }, variables: { 'each.$mapItemDone': true } } as never, ended);
+                expect(await take(b, runId, told)).toMatchObject({ success: false, code: 'RESUME_IN_PROGRESS' });
+            }
+        }
+        expect(await rows(b)).toEqual(before);
+    });
+
+    it('past a cancelled item a map goes on by one item, and the calling run gets the map\'s result', async () => {
+        const started = await a.engine.execute('round', {} as never);
+        const round = started.runId!;
+        const own = { output: { output: 'own' }, variables: { result: 'own' } } as never;
+        for (const left of [1, 0]) {
+            const item = await called(a, 'inner');
+            expect(await b.engine.resume(round, own)).toMatchObject({ success: false, code: 'RESUME_CHILD_PENDING' });
+            expect(await a.engine.cancelRun(item, 'withdrawn')).toBe(true);
+            await vi.waitFor(async () => expect((await rows(a)).some((r) => r.id === `run_${item}` && r.status === 'cancelled')).toBe(true));
+            expect((await b.engine.resume(round, own)).success).toBe(true);
+            expect((await rows(a)).filter((r) => r.flow_name === 'inner' && r.status === 'paused')).toHaveLength(left);
+        }
+        expect(trail).toEqual([expect.stringMatching(/^after:\[\{.*\},\{.*\}\]$/), 'after:{}']);
+        expect(trail[0]).not.toContain('own');
     });
 
     it('and a calling run stays parked when its called run answers so', async () => {

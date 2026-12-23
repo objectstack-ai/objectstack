@@ -106,6 +106,23 @@ export class SubflowBubbleModule {
     }
 
     /**
+     * The called run `runId` has ended and `parentRunId`, which called it, did
+     * not take its result. When the parent still waits for it, or cannot be
+     * read, the mark of the called run stays, so no later resume takes the
+     * parent past it without that result: an operator ends the parent. Answers
+     * what a log line about it adds, `''` when no mark stayed. Never throws.
+     */
+    async keepUndelivered(runId: string, parentRunId: string): Promise<string> {
+        const waits = await this.loadSuspendedRunStrict(parentRunId).then(
+            (parent) => parent?.correlation === `subflow:${runId}`,
+            () => true,
+        );
+        if (!waits || !this.keepAdvance(runId)) return '';
+        return ` The result was not handed over and nothing hands it over later, so the parent goes on waiting for run ` +
+            `'${runId}': end it with cancelRun('${parentRunId}') and start it again.`;
+    }
+
+    /**
      * Whether the run `parentRunId` waits for `run` at a `map` node, and not at
      * a `subflow` node. A context that carries the links of both (a child's
      * starts as a copy of its caller's) does not say which is its own; the
@@ -182,8 +199,8 @@ export class SubflowBubbleModule {
             const sig = typeof mapNode === 'string' && mapNode
                 // Engine-built: these ARE the reserved handoff keys, and this is
                 // the one writer allowed to set them (#3853 follow-up).
-                ? engineBuilt({ variables: { [`${mapNode}.$mapItemOutput`]: output ?? null, [`${mapNode}.$mapItemDone`]: true } })
-                : this.buildSubflowResumeSignal(run.context, output);
+                ? engineBuilt({ variables: { [`${mapNode}.$mapItemOutput`]: output ?? null, [`${mapNode}.$mapItemDone`]: true } }, run.runId)
+                : engineBuilt(this.buildSubflowResumeSignal(run.context, output), run.runId);
             carryChildEndingDelegation(sig, endingContext ?? run.context);
             // A calling flow waits for the flow it called, so it is not taken
             // past it without this result: the result waits for a resume of
@@ -241,8 +258,7 @@ export class SubflowBubbleModule {
                 // ⛔ Deliberately NOT the whole arm. `RESUME_IN_PROGRESS` (a
                 // replica is already advancing the parent) and
                 // `STORE_UNAVAILABLE` (the parent's suspension was not
-                // consumed, so it stays parked and the identical resume works
-                // once the store recovers) are exactly the functional cases
+                // consumed, so it stays parked) are exactly the functional cases
                 // the old verdict was right about, and escalating those is how
                 // `error` becomes unreadable. `status === 'stranded'` is the
                 // ONE exit that journalled a snapshot, so it is the one an
@@ -289,15 +305,16 @@ export class SubflowBubbleModule {
                         { error: parentRes.error ?? 'unknown error', parentRunId, status: parentRes.status },
                     );
                 } else {
+                    const waits = await this.keepUndelivered(run.runId, parentRunId);
                     // #4632 verdict: FUNCTIONAL — stays `warn`, unchanged: on
                     // every other exit nothing claimed-persisted fails to land
                     // — the parent either failed terminally (recorded in run
-                    // history) or stays visibly parked and resumable — and the
-                    // child's own completion, which is what its resumer was
-                    // told, is genuine.
+                    // history) or stays visibly parked, and the line says how
+                    // it is ended — and the child's own completion, which is
+                    // what its resumer was told, is genuine.
                     this.logger.warn(
                         `[automation] subflow run '${run.runId}' completed but resuming parent '${parentRunId}' ` +
-                            `failed — the parent's failure envelope is in this record's meta.`,
+                            `failed — the parent's failure envelope is in this record's meta.${waits}`,
                         { error: parentRes.error ?? 'unknown error' },
                     );
                 }
@@ -308,11 +325,12 @@ export class SubflowBubbleModule {
             // (#6299). #4632 verdict: FUNCTIONAL — stays `warn`, the same
             // consequence envelope as the branch above: the parent's
             // suspension was either consumed with a recorded outcome or
-            // survives parked and resumable; nothing reads as success that
+            // survives parked, as above; nothing reads as success that
             // is not.
+            const waits = await this.keepUndelivered(run.runId, parentRunId);
             this.logger.warn(
                 `[automation] subflow run '${run.runId}' completed but resuming parent '${parentRunId}' ` +
-                    `threw — the thrown failure is in this record's meta.`,
+                    `threw — the thrown failure is in this record's meta.${waits}`,
                 describeThrownForLog(err),
             );
         }

@@ -256,13 +256,15 @@ export class ResumeAdmissionModule {
     /**
      * The result of the ended run `runId` did not reach the run that called
      * it: keep its mark, so the calling run is not taken past it without that
-     * result.
+     * result. Answers `false` when this process holds no mark to keep.
      */
-    keepAdvance(runId: string): void {
+    keepAdvance(runId: string): boolean {
         const advance = this.advances.get(runId);
-        if (!advance) return;
-        this.advances.delete(runId);
-        this.handedAdvances.set(runId, advance);
+        if (advance) {
+            this.advances.delete(runId);
+            this.handedAdvances.set(runId, advance);
+        }
+        return this.handedAdvances.has(runId);
     }
 
     /**
