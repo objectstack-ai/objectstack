@@ -670,7 +670,15 @@ export const ShowcaseTranslationBundle = {
           churn_reason_present: { message: '客户标记为流失时必须填写流失原因。' },
           churn_reason_absent: { message: '只有客户已流失时才能填写流失原因。' },
         },
-        _sections: { profile: { label: '客户概况' }, contact: { label: '联系方式与地址' }, tax_support: { label: '税务与服务' } },
+        _sections: {
+          profile: { label: '客户概况' },
+          contact: { label: '联系方式与地址' },
+          tax_support: { label: '税务与服务' },
+          // The two child tables' grid headings on the account's form: the
+          // groups that place them.
+          invoices: { label: '发票' },
+          projects: { label: '项目' },
+        },
       },
       showcase_contact: {
         label: '联系人',

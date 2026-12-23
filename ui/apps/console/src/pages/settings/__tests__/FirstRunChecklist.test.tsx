@@ -449,13 +449,15 @@ describe('a session answered "not shown" asks nothing again on this device (obje
     expect(screen.queryByTestId('first-run-checklist')).toBeNull();
   });
 
-  it('an administrator reads on every open, and is shown the checklist each time', async () => {
+  it("an administrator's answers are no \"not shown\" answer: the checklist is shown on every open, read or kept (objectstack#42699)", async () => {
     renderChecklist(ADMIN);
     expect(await screen.findByTestId('first-run-checklist')).toBeTruthy();
     await reopen(ADMIN);
     expect(await screen.findByTestId('first-run-checklist')).toBeTruthy();
-    expect(listCalls()).toHaveLength(2);
-    expect(calls('GET', '/api/settings/localization')).toHaveLength(2);
+    expect(localStorage.getItem('os:first-run-checklist-not-shown:org_1:u_admin')).toBeNull();
+    // The second open draws the first one's answers (firstRunChecklistKeptAnswers-42699).
+    expect(listCalls()).toHaveLength(1);
+    expect(calls('GET', '/api/settings/localization')).toHaveLength(1);
   });
 
   it('a changed capability set reads again: a member made an administrator is shown it at once', async () => {
@@ -1996,7 +1998,10 @@ describe('objectstack#42130 — a checklist that stands aside reads nothing on a
     fireEvent.click(within(openAccountMenu()).getByTestId('first-run-checklist-menu-item'));
     const dialog = await screen.findByTestId('first-run-checklist-dialog');
     await waitFor(() => expect(within(dialog).getByTestId('first-run-checklist')).toBeTruthy());
-    for (const [path, n] of Object.entries(reads(adapter))) expect(n, path).toBeGreaterThan(0);
+    // A first record that was created stays created: the one answer not asked again (objectstack#42699).
+    const { firstRecord, ...asked } = reads(adapter);
+    for (const [path, n] of Object.entries(asked)) expect(n, path).toBeGreaterThan(0);
+    expect(firstRecord).toBe(0);
     expect(within(dialog).getByTestId('first-run-checklist-row-connect_assistant').getAttribute('data-done')).toBe('true');
     expect(within(dialog).getByTestId('first-run-checklist-row-first_record').getAttribute('data-done')).toBe('true');
     expect(screen.queryByTestId('first-run-checklist-pill')).toBeNull();
