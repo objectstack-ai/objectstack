@@ -6,22 +6,23 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { useId } from 'react';
-import { CommandInput, cn } from '@object-ui/components';
+import type { ReactNode } from 'react';
+import { cn } from '@object-ui/components';
 
 /**
- * The ⌘K palette's input, with a chip before it that says what the rows under
- * it act on (objectstack#43809): the record's name, or how many rows are
- * ticked. The chip takes the magnifier's place; without one the input is the
- * plain `CommandInput`. The chip is what the input is described by.
+ * The line of the ⌘K palette's input, with a chip before it that says what the
+ * rows under it act on (objectstack#43809): the record's name, or how many rows
+ * are ticked. The chip takes the magnifier's place; without one the input is
+ * the plain `CommandInput`. The palette draws the input itself, beside its list
+ * (the free-text census of objectstack#39560 reads the two in one file), and
+ * names `chipId` as what describes it.
  */
-export function PaletteInput({ chip, placeholder, value, onValueChange }: {
+export function PaletteInputLine({ chip, chipId, children }: {
   chip: string | undefined;
-  placeholder: string;
-  value: string;
-  onValueChange: (value: string) => void;
+  chipId: string;
+  /** The palette's `CommandInput`. */
+  children: ReactNode;
 }) {
-  const chipId = useId();
   return (
     // One wrapper with or without a chip, so a chip that comes or goes never remounts the input.
     <div
@@ -40,12 +41,7 @@ export function PaletteInput({ chip, placeholder, value, onValueChange }: {
           {chip}
         </span>
       )}
-      <CommandInput
-        placeholder={placeholder}
-        value={value}
-        onValueChange={onValueChange}
-        aria-describedby={chip ? chipId : undefined}
-      />
+      {children}
     </div>
   );
 }

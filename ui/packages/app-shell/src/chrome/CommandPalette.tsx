@@ -26,7 +26,7 @@
  * next open draws a fresh palette (objectui#13387).
  */
 
-import { useEffect, useState, useMemo, type ReactNode } from 'react';
+import { useEffect, useId, useState, useMemo, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Command,
@@ -36,6 +36,7 @@ import {
   DialogTitle,
   CommandEmpty,
   CommandGroup,
+  CommandInput,
   CommandItem,
   CommandList,
   CommandSeparator,
@@ -111,7 +112,7 @@ import {
   usePaletteCurrentPageRows,
   type PaletteCurrentPageRow,
 } from './PaletteCurrentPage.js';
-import { PaletteInput } from './PaletteInput.js';
+import { PaletteInputLine } from './PaletteInput.js';
 import { useNavDocTargetCheck } from '../hooks/useNavDocTargetCheck.js';
 import { PaletteNavActionGroup, navActionName, usePaletteNavActionRunner } from './PaletteNavActions.js';
 
@@ -318,6 +319,7 @@ function CommandPaletteBody(
   },
 ) {
   const { gates, pageRows, pageChip } = props;
+  const chipId = useId();
   const inStudio = props.scope === 'studio';
   const { apps, activeApp, objects, onAppChange, dataSource } = inStudio ? NO_APP : props;
   const { open, setOpen } = useCommandPalette();
@@ -748,12 +750,14 @@ function CommandPaletteBody(
       onValueChange={setSelectedValue}
       wide={showPreview}
     >
-      <PaletteInput
-        chip={pageChip}
-        placeholder={t('console.commandPalette.placeholder')}
-        value={inputValue}
-        onValueChange={setInputValue}
-      />
+      <PaletteInputLine chip={pageChip} chipId={chipId}>
+        <CommandInput
+          placeholder={t('console.commandPalette.placeholder')}
+          value={inputValue}
+          onValueChange={setInputValue}
+          aria-describedby={pageChip ? chipId : undefined}
+        />
+      </PaletteInputLine>
       <CommandList className="min-w-0">
         <CommandEmpty>
           {isSearching || studio.loading || surfaceLoading ? (
