@@ -239,6 +239,18 @@ describe('BookPreview reads the designer locale (objectui#10862)', () => {
       mount(async () => ({ name: 'crm_guide', groups: [{ key: 'intro', label: 'Intro', entries: [] }] }));
       await waitFor(() => expectSites(lang, [{ key: 'engine.bookPreview.noDocuments' }]));
       cleanup();
+      window.history.replaceState(null, '', '/?package=com.acme.ops');
+      const FAQ = { key: 'faq', label: 'FAQ', include: 'crm_*', package: 'com.acme.crm' };
+      BOOK.groups.push(FAQ);
+      mount(async () => ({ name: 'crm_guide', groups: BOOK.groups.map((g) => ({ ...g, entries: [] })) }));
+      await waitFor(() =>
+        expectSites(lang, [
+          { key: 'engine.bookPreview.noPackageDocuments' },
+          { key: 'engine.bookPreview.otherPackage', vars: { package: 'com.acme.crm' } },
+        ]),
+      );
+      window.history.replaceState(null, '', '/');
+      cleanup();
       mount(async () => {
         throw new Error('offline');
       });

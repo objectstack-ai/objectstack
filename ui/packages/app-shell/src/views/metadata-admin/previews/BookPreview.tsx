@@ -179,7 +179,10 @@ function membershipOf(group: Group): string {
 /** What a group card may say about its documents. */
 type GroupDocs =
   | { status: 'loading' }
-  | { status: 'loaded'; entries: ResolvedEntry[] }
+  /** `scoped`: the read named a package, so it speaks for that package's documents only. */
+  | { status: 'loaded'; entries: ResolvedEntry[]; scoped: boolean }
+  /** The rule takes another package's documents, which the read of this one does not carry. */
+  | { status: 'elsewhere'; packageId: string }
   /** The group, or its membership, differs from the published book's. */
   | { status: 'unpublished' }
   /** Nothing is known: the read failed, or its answer does not cover the group. */
@@ -192,13 +195,13 @@ function docsOf(group: Group, publishedGroups: Group[], tree: TreeState): GroupD
   }
   if (tree.status === 'loading') return { status: 'loading' };
   if (tree.status === 'failed') return { status: 'unknown' };
-  // A gated book's tree leaves out the groups this reader sees nothing in.
+  // Where some book is gated, the tree leaves out a group with nothing to read in it.
   const entries = tree.tree.groups.find((g) => g.key === group.key)?.entries;
-  if (entries?.length) return { status: 'loaded', entries };
-  // A read that names a package answers with that package's documents, so an
-  // empty group whose rule names another one is not known to be empty.
-  const outOfScope = !!tree.packageId && !!group.package && group.package !== tree.packageId;
-  return entries && !outOfScope ? { status: 'loaded', entries } : { status: 'unknown' };
+  if (!entries) return { status: 'unknown' };
+  if (entries.length === 0 && tree.packageId && group.package && group.package !== tree.packageId) {
+    return { status: 'elsewhere', packageId: group.package };
+  }
+  return { status: 'loaded', entries, scoped: !!tree.packageId };
 }
 
 /** A resolved entry as the row the authored `pages` are drawn with. */
@@ -394,7 +397,14 @@ function GroupCard({
           </ol>
         ) : (
           <div className="space-y-1 text-xs text-muted-foreground">
-            {docs.status === 'loaded' && <p>{tr('engine.bookPreview.noDocuments', locale)}</p>}
+            {docs.status === 'loaded' && (
+              <p>
+                {tr(docs.scoped ? 'engine.bookPreview.noPackageDocuments' : 'engine.bookPreview.noDocuments', locale)}
+              </p>
+            )}
+            {docs.status === 'elsewhere' && (
+              <p>{tFormat('engine.bookPreview.otherPackage', locale, { package: docs.packageId })}</p>
+            )}
             {group.include == null ? (
               <p>
                 {withNodes(tr('engine.bookPreview.noRule', locale), {
@@ -404,7 +414,8 @@ function GroupCard({
                 })}
               </p>
             ) : (
-              docs.status !== 'loaded' && <p>{tr('engine.bookPreview.derived', locale)}</p>
+              docs.status !== 'loaded' &&
+              docs.status !== 'elsewhere' && <p>{tr('engine.bookPreview.derived', locale)}</p>
             )}
           </div>
         )}
