@@ -182,7 +182,6 @@ One of the largest consumers of the flag;
 | 38 | Share-link policy `enabled` check bypassed; system callers re-enter under a system context | Get: link **creation** while the policy is off — resolution is **not** bypassed since #14033 (`publicSharing.enabled` is a standing policy held at every redemption): a link minted this way does not resolve until the block is enabled | `createLink`, `revokeLink`, `listLinks` |
 | 39 | Sharing-rule provenance stamp skipped | Lose: the row is not marked as an admin customization — seeder / `defineRule` / boot reconcilers are "the package door" | `bindRuleProvenanceStamp` |
 | 40 | Sharing-rule service write + delete paths return early | Lose: the manage-rules gate on the service surface and the declared-name guard on `sys_sharing_rule` writes (a new row or a rename taking a declared rule's name, 409) — `defineRule` makes that check itself before its own system write, and the other system writers are the platform's machinery (the ownership ceremony, migrations); and the object-enforcement guard on the same writes (a rule whose object is not under record-sharing enforcement, 422 `SHARING_NOT_ENABLED`), which `defineRule` likewise makes for its non-system callers; and the recipient guard on the same writes (a `user` recipient that names no user the rule could share with, 400 `VALIDATION_FAILED`), which `defineRule` likewise makes for its non-system callers | `assertCanManageRules`, `bindDeclaredRuleNameGuard`, `bindRuleObjectEnforcementGuard`, `bindRuleRecipientGuard`, `defineRule` |
-| 40b | **Business unit of a membership is judged as stored** — a system write of `sys_business_unit_member` reads the unit whatever organization its context names | Get: the switched-off refusal (400 `VALIDATION_FAILED` on `business_unit_id`) holds for a seed, an HR sync and a `runAs: 'system'` flow too, on create, on a change of unit and on a hand-over to another person. The door reads in the caller's scope first. Lose: handing over a membership whose stored unit no longer exists is not refused | `isSystemWrite` |
 
 ### 4. Approvals, attachments, comments, knowledge
 
@@ -658,7 +657,6 @@ and CI refuses one that differs from what the tree produces.
 | `packages/plugins/plugin-security/src/stored-permission-set-package-stamp.ts#oneGrantOnUpdate` | 1 | 23h |
 | `packages/plugins/plugin-security/src/suggested-audience-bindings.ts#assertDeploymentAuthority` | 1 | 58 |
 | `packages/plugins/plugin-security/src/system-write-guard.ts#isUserContextWrite` | 1 | 25 |
-| `packages/plugins/plugin-sharing/src/business-unit-member-write-rules.ts#isSystemWrite` | 1 | 40b |
 | `packages/plugins/plugin-sharing/src/rule-hooks.ts#bindRuleHooks` | 1 | 31 |
 | `packages/plugins/plugin-sharing/src/rule-hooks.ts#bindRuleObjectEnforcementGuard` | 1 | 40 |
 | `packages/plugins/plugin-sharing/src/rule-hooks.ts#bindRuleRecipientGuard` | 1 | 40 |

@@ -46,15 +46,18 @@
  * ## Whose read judges the unit
  *
  * The door reads in the caller's scope first ({@link unitTheWriterReads},
- * inside the write's transaction). A unit that read does not return is not
- * judged here: the engine's own reference check answers for the unit a payload
- * names (`engine-referential-integrity.ts`, `reference_not_found`), and
- * {@link unknownUnit} answers with that code when a membership of such a unit
- * is handed to another person. For a system writer the stored unit then
- * decides, whatever organization its context names.
+ * inside the write's transaction), and rule 2 judges the units that read
+ * returns. A system write whose context names no organization reads every unit;
+ * one whose context names an organization is judged inside that organization
+ * only.
  *
- * Limit: a unit that an app's own before-insert hook fills in, and that a
- * writer other than a system one cannot read, is not judged by rule 2.
+ * Limits: any other unit is left to the engine's own reference check
+ * (`engine-referential-integrity.ts`, `reference_not_found`), where that check
+ * applies: it judges the unit a payload names, for a person's write and a
+ * flow's, and not for other system writes. So a unit that an app's own
+ * before-insert hook fills in, and that the writer cannot read, is not judged.
+ * A membership handed to another person is answered by {@link unknownUnit},
+ * for every writer.
  *
  * ## The organization of a membership
  *
@@ -192,20 +195,11 @@ async function primaryMembershipsIn(
   return (Array.isArray(rows) ? rows : []).filter((r) => isRecord(r) && idOf(r.organization_id) === organizationId);
 }
 
-/** The write's own context is a system one: a seed, an HR sync, a flow that runs as the system. */
-const isSystemWrite = (ctx: any): boolean => ctx?.session?.isSystem === true;
-
-/** The unit as stored, whatever organization it is in. */
-async function storedUnit(engine: WriteRulesEngine, ctx: any, unitId: string): Promise<Row | null> {
-  const rows = await engine.find(BUSINESS_UNIT_OBJECT, { where: { id: unitId }, limit: 1, context: systemContext(ctx) });
-  return Array.isArray(rows) && isRecord(rows[0]) ? rows[0] : null;
-}
-
 /**
- * The unit as the writer reads it, through the hook's `api`, which carries the
- * write's own execution context. `null` = that read returns no such unit, a
- * refusal of the read included. A read that failed throws, so it refuses the
- * write instead of passing for an answer.
+ * The unit as the writer reads it: through the hook's `api`, which carries the
+ * write's own execution context, a system one included. `null` = that read
+ * returns no such unit, a refusal of the read included. A read that failed
+ * throws, so it refuses the write instead of passing for an answer.
  */
 async function unitTheWriterReads(ctx: any, unitId: string): Promise<Row | null> {
   try {
@@ -219,8 +213,8 @@ async function unitTheWriterReads(ctx: any, unitId: string): Promise<Row | null>
 
 /** A write that would place somebody in a unit that is switched off. `unit` is {@link unitTheWriterReads}'s answer. */
 async function assertUnitActive(engine: WriteRulesEngine, ctx: any, unit: Row | null, unitId: string): Promise<void> {
-  if (!unit && !isSystemWrite(ctx)) return; // the reference check's to answer
-  if (unit && isFalse(unit.active)) {
+  if (!unit) return; // the reference check's to refuse
+  if (isFalse(unit.active)) {
     const name = typeof unit.name === 'string' && unit.name !== '' ? `Business unit '${unit.name}'` : 'This business unit';
     throw refuse(
       'business_unit_id',
@@ -228,9 +222,10 @@ async function assertUnitActive(engine: WriteRulesEngine, ctx: any, unit: Row | 
         'Choose an active business unit, or switch this one on first.',
     );
   }
-  if (unit && isTrue(unit.active)) return;
-  // The writer's read served no switch, or a system writer's no unit: the stored one decides.
-  if (isFalse((await storedUnit(engine, ctx, unitId))?.active)) {
+  if (isTrue(unit.active)) return;
+  // The writer's read served no switch: the stored one decides.
+  const [stored] = await engine.find(BUSINESS_UNIT_OBJECT, { where: { id: unitId }, limit: 1, context: systemContext(ctx) });
+  if (isFalse(stored?.active)) {
     throw refuse('business_unit_id', 'Nobody can be added to this business unit. Choose another one.');
   }
 }
@@ -239,10 +234,8 @@ async function assertUnitActive(engine: WriteRulesEngine, ctx: any, unit: Row | 
  * The answer for a unit the write does not name anew, when a membership is
  * handed to another person: the reference check judges only what a payload
  * adds, so a unit the writer's read does not return is answered here, with that
- * check's code. The words are the standard message, or English where the
- * payload does not name the unit. A system writer is not answered this way: a
- * stored unit that no longer exists is not its to answer for in that check
- * either.
+ * check's code, for a system writer too. The words are the standard message,
+ * or English where the payload does not name the unit.
  */
 function unknownUnit(ctx: any, data: Row, unitId: string): Error {
   const label = 'Business Unit';
@@ -321,7 +314,7 @@ async function beforeUpdate(engine: WriteRulesEngine, ctx: any): Promise<void> {
   const unitId = idOf(row.business_unit_id);
   if (unitId !== null && (changed('business_unit_id') || changed('user_id'))) {
     const unit = await unitTheWriterReads(ctx, unitId);
-    if (!unit && !changed('business_unit_id') && !isSystemWrite(ctx)) throw unknownUnit(ctx, data, unitId);
+    if (!unit && !changed('business_unit_id')) throw unknownUnit(ctx, data, unitId);
     await assertUnitActive(engine, ctx, unit, unitId);
   }
 

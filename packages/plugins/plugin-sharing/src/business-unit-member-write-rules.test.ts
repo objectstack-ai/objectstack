@@ -312,47 +312,73 @@ describe('the unit is judged on what the writer reads', () => {
     expect(err.message).toContain("Business unit 'Unit closed' is switched off");
   });
 
-  it('a system writer is judged on the stored unit, whatever organization its context names: on create and on hand-over', async () => {
+  /** A system write that runs for ORG: a plain one, and a flow's. */
+  const BOUND = { isSystem: true, tenantId: ORG } as any;
+  const FLOW = markFlowWriteReferenceCheck({ ...BOUND, userId: 'u1', actor: 'svc:flow:join' }) as any;
+  const expectSwitchedOff = (err: any, unit: string) => {
+    expectRefusal(err, 'business_unit_id');
+    expect(err.message).toContain(`Business unit 'Unit ${unit}' is switched off`);
+  };
+
+  it('a system write is judged on the units its context reads: every unit, or those of the organization it runs for', async () => {
     vi.stubEnv('OS_TENANCY_POSTURE', 'isolated');
     const engine = await boot();
-    for (const unit of ['closed', 'far_closed']) {
-      const err = await add(engine, 'm1', unit).catch((e) => e);
-      expectRefusal(err, 'business_unit_id');
-      expect(err.message).toContain(`'Unit ${unit}' is switched off`);
-    }
-    const BOUND = { isSystem: true, tenantId: ORG } as any;
-    const FLOW = markFlowWriteReferenceCheck({ ...BOUND, userId: 'u1', actor: 'svc:flow:join' }) as any;
-    const expectPlain = (err: any) => {
-      expectRefusal(err, 'business_unit_id');
-      expect(err.message).toContain('Nobody can be added to this business unit.');
-      expect(err.message).not.toMatch(/Unit far|switched/);
-    };
+    for (const unit of ['closed', 'far_closed']) expectSwitchedOff(await add(engine, 'm1', unit).catch((e) => e), unit);
     for (const context of [BOUND, FLOW]) {
-      const near = await engine.insert(MEMBER, own('m1', 'closed'), { context }).catch((e) => e);
-      expectRefusal(near, 'business_unit_id');
-      expect(near.message).toContain("'Unit closed' is switched off");
-      expectPlain(await engine.insert(MEMBER, own('m1', 'far_closed'), { context }).catch((e) => e));
+      expectSwitchedOff(await engine.insert(MEMBER, own('m1', 'closed'), { context }).catch((e) => e), 'closed');
     }
     expect(await flags(engine)).toEqual({});
+  });
 
-    // An active unit of another organization: the rule lets it pass, and it is
-    // compared inside the organization the context names.
-    await engine.insert(MEMBER, own('m1', 'far'), { context: BOUND });
-    await engine.insert(MEMBER, own('m2', 'east'), { context: BOUND });
-    expect(await flags(engine)).toEqual({ m1: true, m2: false });
-    const hand = (user_id: string, context: any) => engine.update(MEMBER, { id: 'm1', user_id }, { context } as any);
-    await hand('u2', BOUND);
-    await engine.update(BU, { id: 'far', active: false }, { context: SYS } as any);
-    for (const context of [BOUND, FLOW]) expectPlain(await hand('u1', context).catch((e) => e));
-    const unbound = await hand('u1', SYS).catch((e) => e);
-    expectRefusal(unbound, 'business_unit_id');
-    expect(unbound.message).toContain("'Unit far' is switched off");
-    const stored = (await engine.findOne(MEMBER, { where: { id: 'm1' }, context: SYS })) as any;
-    expect([stored.user_id, stored.organization_id]).toEqual(['u2', ORG]);
+  it('a change of unit into a switched-off one is refused by name, for a person and for a system write', async () => {
+    vi.stubEnv('OS_TENANCY_POSTURE', 'isolated');
+    const engine = await boot();
+    await add(engine, 'm1', 'east');
+    for (const context of [ADMIN, SYS, BOUND, FLOW]) {
+      const move = engine.update(MEMBER, { id: 'm1', business_unit_id: 'closed' }, { context } as any);
+      expectSwitchedOff(await move.catch((e) => e), 'closed');
+    }
+    expect(((await engine.findOne(MEMBER, { where: { id: 'm1' }, context: SYS })) as any).business_unit_id).toBe('east');
+  });
 
-    // No stored unit: nothing to judge, as for the engine's own check of a system write.
-    await engine.insert(MEMBER, own('m3', UNKNOWN), { context: BOUND });
-    await engine.update(MEMBER, { id: 'm3', user_id: 'u2' }, { context: BOUND } as any);
+  it("a flow's write naming a unit outside the organization it runs for gets the reference check's one answer", async () => {
+    vi.stubEnv('OS_TENANCY_POSTURE', 'isolated');
+    const engine = await boot();
+    await add(engine, 'm1', 'east');
+    // Memberships of outside units, stored by a system write.
+    const held: Record<string, string> = { far_closed: 'h1', far: 'h2', [UNKNOWN]: 'h3' };
+    for (const [unit, id] of Object.entries(held)) await engine.insert(MEMBER, own(id, unit), { context: BOUND });
+    const before = await flags(engine);
+    const update = (data: Record<string, unknown>) => engine.update(MEMBER, data as any, { context: FLOW } as any);
+    const named: Record<string, (unit: string) => Promise<unknown>> = {
+      create: (unit) => engine.insert(MEMBER, own('m2', unit), { context: FLOW }),
+      'change of unit': (unit) => update({ id: 'm1', business_unit_id: unit }),
+      'hand-over that names the unit': (unit) => update({ id: held[unit], business_unit_id: unit, user_id: 'u2' }),
+    };
+    const expected = await answer(named.create(UNKNOWN), UNKNOWN);
+    expect(expected).toMatchObject({ status: 400, code: 'VALIDATION_FAILED', fields: [{ field: 'business_unit_id', code: 'reference_not_found' }] });
+    for (const [name, write] of Object.entries(named)) {
+      for (const unit of Object.keys(held)) expect(await answer(write(unit), unit), `${name}: ${unit}`).toEqual(expected);
+    }
+    const hand = (unit: string) => answer(update({ id: held[unit], user_id: 'u2' }), unit);
+    const unnamed = await hand(UNKNOWN);
+    expect(unnamed).toMatchObject({ status: 400, code: 'VALIDATION_FAILED', fields: [{ field: 'business_unit_id', code: 'reference_not_found' }] });
+    for (const unit of Object.keys(held)) expect(await hand(unit), `hand-over: ${unit}`).toEqual(unnamed);
+    expect(await flags(engine)).toEqual(before);
+  });
+
+  it('stated limit: a plain system write that runs for one organization passes the rule for any other unit, and a hand-over of it is refused', async () => {
+    vi.stubEnv('OS_TENANCY_POSTURE', 'isolated');
+    const engine = await boot();
+    await add(engine, 'm0', 'east', { user_id: 'u2' });
+    for (const [id, unit] of [['h1', 'far_closed'], ['h2', 'far'], ['h3', UNKNOWN]]) {
+      await engine.update(MEMBER, { id: 'm0', business_unit_id: unit }, { context: BOUND } as any);
+      await engine.insert(MEMBER, own(id, unit), { context: BOUND });
+      const hand = engine.update(MEMBER, { id, user_id: 'u2' }, { context: BOUND } as any);
+      expect(await answer(hand, unit)).toMatchObject({ status: 400, code: 'VALIDATION_FAILED', fields: [{ field: 'business_unit_id', code: 'reference_not_found' }] });
+    }
+    // The three are compared inside the organization the context names: the first is the primary one.
+    expect(await flags(engine)).toEqual({ h1: true, h2: false, h3: false, m0: true });
   });
 
   it('a writer who reads no units places nobody: naming one, or handing a membership over, answers the same for each', async () => {
