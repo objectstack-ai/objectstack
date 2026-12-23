@@ -175,14 +175,19 @@ export class StorageFacet {
 
   /**
    * [#40387] Tell every {@link onPackageInstalled} listener that package `id`'s
-   * body has registered. Announced by `ObjectQL.registerApp` (the one caller of
+   * body has registered. [#40984] The `manifest` service (`plugin.ts`) also
+   * announces a stack's residual here, by the residual's owner id, once the
+   * whole artifact has registered. That id may have no package record, and
+   * where it names one of the stack's bodies a listener is told it twice, so a
+   * listener reads the holders the registry serves, never the id's record. A
+   * body is announced by `ObjectQL.registerApp` (the one caller of
    * `SchemaRegistry#replacingPackageBody`) once its registration run has ended
-   * without a refusal: at the top level the body is in; inside another
-   * caller's run (an artifact's packages, a reload) that run is still open, so
-   * what a listener records with `SchemaRegistry#recordRestoreOnRefusal` is put
-   * back if a later member is refused. For state derived from which packages
-   * hold a name, brought current at the install on every install door at once,
-   * as {@link onPackageEnabled} does at an enable: the protocol takes down a
+   * without a refusal: at the top level the body is in; inside another caller's
+   * run (an artifact's packages, a reload) that run is still open, so what a
+   * listener records with `SchemaRegistry#recordRestoreOnRefusal` is put back
+   * if a later member is refused. For state derived from which packages hold a
+   * name, brought current at the install on every install door at once, as
+   * {@link onPackageEnabled} does at an enable: the protocol takes down a
    * package-less stored `doc` row's entry the new holder makes its unserved
    * leftover (ruling 7520215027).
    *
