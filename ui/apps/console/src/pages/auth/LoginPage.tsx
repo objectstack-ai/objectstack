@@ -98,13 +98,14 @@ import { useOauthPromptLogin, withoutPromptLogin } from './oauthPromptLogin';
 import { handoffMarkQuery, useHandoffRedirect } from './handoffRedirect';
 import {
   accessDeniedExits,
-  isRefusedAddress,
+  holdsSignedInPerson,
   REFUSAL_REASON_PARAM,
   ssoCallbackRefusalMessage,
   type AccessDeniedExits,
 } from './ssoCallbackRefusal';
-import { REFUSED_ADDRESS_WAY_ON, RefusalTechnicalDetails, RefusedAddressNotice } from './RefusedAddressNotice';
+import { REFUSED_SIGN_IN_WAY_ON, RefusalTechnicalDetails, RefusedSignInNotice } from './RefusedSignInNotice';
 import {
+  clearPromptLoginStart,
   decideDirectSignIn,
   directSignInStartUrl,
   isWrongAccountRefusal,
@@ -304,19 +305,20 @@ export function LoginPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // objectstack#43537 — the sign-in service refused the address of the system
-  // the person was signing in to. Someone who arrives signed in is held here
-  // with the reason until they press the way on. Someone who signs in on this
-  // page read the reason above the form and goes on as after any sign-in; an
-  // OAuth or mobile hand-off on the address goes first, `error` or not.
+  // objectstack#43537, #43697 — a sign-in was refused, and the person who comes
+  // back from it is already signed in. They are held here with the reason until
+  // they press the way on, whatever the code (`holdsSignedInPerson`). Someone
+  // who signs in on this page read the reason above the form and goes on as
+  // after any sign-in; an OAuth or mobile hand-off on the address goes first,
+  // `error` or not.
   const [signedOutArrival, setSignedOutArrival] = useState(false);
   useLayoutEffect(() => {
     if (!isLoading && !user) setSignedOutArrival(true);
   }, [isLoading, user]);
   const [refusalLeft, setRefusalLeft] = useState(false);
-  const holdRefusedAddress =
+  const holdRefusal =
     callbackError !== null
-    && isRefusedAddress(callbackError)
+    && holdsSignedInPerson(callbackError)
     && !signedOutArrival
     && !refusalLeft
     && !handoff.target
@@ -363,6 +365,10 @@ export function LoginPage() {
   // arrival); a note that cannot be kept holds instead.
   const [promptLoginRestarted] = useState(readPromptLoginRestart);
   const [restartUnnoted, setRestartUnnoted] = useState(false);
+  const signedIn = user !== null;
+  useEffect(() => {
+    if (signedIn) clearPromptLoginStart();
+  }, [signedIn]);
   const directSignInDecision =
     configRead === 'known' && typeof window !== 'undefined'
       ? decideDirectSignIn({
@@ -453,19 +459,18 @@ export function LoginPage() {
       return;
     }
 
-    // A refused address holds the page until the person goes on (above).
-    if (holdRefusedAddress) return;
+    // A refused sign-in holds the page until the person goes on (above).
+    if (holdRefusal) return;
 
     // Every exit below lands in the console. A signed-in person who came back
     // from linking another sign-in with a refusal (`?error=`) is never shown
     // this page's form, so the reason goes with them to where they land
-    // (`../../components/LinkRefusalNotice`); a code without a sentence of its
-    // own is not carried.
+    // (`../../components/LinkRefusalNotice`).
     holdLinkRefusalForLanding(callbackError?.code);
     // A `signup_disabled` arrival goes on to Linked Accounts to link the refused method.
-    // A refused address goes on to a page that cannot start that sign-in again.
+    // A held refusal goes on to a page that cannot start that sign-in again.
     const landing = refusalLeft
-      ? REFUSED_ADDRESS_WAY_ON
+      ? REFUSED_SIGN_IN_WAY_ON
       : signupDisabledLanding(callbackError?.code, callbackError?.link)
         ?? (isInAppPath(redirect) ? redirect : '/');
 
@@ -508,15 +513,15 @@ export function LoginPage() {
     promptLogin.holdForSignIn,
     signInPickSaved,
     callbackError,
-    holdRefusedAddress,
+    holdRefusal,
     refusalLeft,
     formSignInStep,
   ]);
 
-  if (holdRefusedAddress && hasBootstrapped && !signInNeeded) {
+  if (holdRefusal && hasBootstrapped && !signInNeeded) {
     return (
       <AuthLayout formWidth="base">
-        <RefusedAddressNotice error={callbackError} onContinue={() => setRefusalLeft(true)} />
+        <RefusedSignInNotice error={callbackError} onContinue={() => setRefusalLeft(true)} />
       </AuthLayout>
     );
   }

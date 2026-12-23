@@ -97,7 +97,7 @@ const KEY_FIRST_SENTENCE = {
     + "`type: 'split'` form resizable, and `split` left the form view `type` in the same release, so no form view "
     + 'draws panes.',
 } as const;
-const MIGRATE_SENTENCE = 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources;';
+const MIGRATE_SENTENCE = 'Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources;';
 
 const RETIRED_TYPES = ['split', 'drawer', 'modal'] as const;
 const LIVE_TYPES = ['simple', 'tabbed', 'wizard'] as const;

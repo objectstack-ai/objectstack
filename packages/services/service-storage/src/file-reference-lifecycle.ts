@@ -5,12 +5,13 @@ import { FILE_REFERENCE_TYPES, isFileIdToken, RAW_FILE_VALUES_CONTEXT_KEY } from
 import type { IStorageService } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import {
+  itemOwnerPackageId,
+  itemTranslateOptions,
   renderValidationMessage,
   resolveBundleLocale,
   translateObject,
   type ObjectLike,
   type RenderValidationMessageOptions,
-  type ResolveOptions,
   type TranslationBundle,
 } from '@objectstack/spec/system';
 import { isEmptyForRequired } from '@objectstack/core';
@@ -317,6 +318,7 @@ export interface FileReferenceLabelI18n {
   getFallbackLocale?(): string | undefined;
   getSourceLocale?(): string | undefined;
   getDefaultLocale?(): string | undefined;
+  getPackageSourceLocale?(packageId: string): string | undefined;
 }
 
 /** [#41444] Reads the i18n service per refusal; absent ⇒ the declared labels. */
@@ -349,16 +351,7 @@ function translatedFieldLabels(
       if (data && typeof data === 'object') bundle[code] = data;
     }
     if (Object.keys(bundle).length === 0) return out;
-    const fallback = typeof i18n.getFallbackLocale === 'function' ? i18n.getFallbackLocale() : undefined;
-    const source = typeof i18n.getSourceLocale === 'function' ? i18n.getSourceLocale() : undefined;
-    const authored = typeof source === 'string' && source.length > 0
-      ? source
-      : typeof i18n.getDefaultLocale === 'function' ? i18n.getDefaultLocale() : undefined;
-    const options: ResolveOptions = {
-      locale,
-      ...(typeof fallback === 'string' && fallback.length > 0 ? { fallbackChain: [fallback] } : {}),
-      ...(typeof authored === 'string' && authored.length > 0 ? { defaultLocale: authored } : {}),
-    };
+    const options = itemTranslateOptions(i18n, locale, itemOwnerPackageId(engine.getObject?.(object)));
     const doc: ObjectLike = {
       name: object,
       fields: Object.fromEntries(fields.map((field) => {
