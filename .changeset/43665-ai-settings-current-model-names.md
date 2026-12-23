@@ -2,12 +2,12 @@
 '@objectstack/service-settings': patch
 ---
 
-fix(service-settings): the AI settings page prefills and names models their providers still offer
+fix(service-settings): the AI settings page prefills and names current models
 
 Clause-②: no
 Metadata-protocol: none
 
-Four of the models the AI settings page prefilled were ones their provider had retired or listed for shutdown, and its help texts named more of them. The prefill of a provider's **Model** field changed as follows:
+Four models that the AI settings page prefilled were retired by their provider or listed for shutdown, and its help texts named more of them. The prefill of a provider's **Model** field changed as follows:
 
 | Provider | Before | Now |
 |:---|:---|:---|
