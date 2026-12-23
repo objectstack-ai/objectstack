@@ -52,10 +52,11 @@
  * Every grouped field under its own name holding the RAW stored value — a
  * lookup key is the referenced record's id, never the record, and the empty
  * group's key is `null`. Resolving a key to a label is the consumer's, exactly
- * as for a cell, so a reference-typed grouping key is resolved here with one
- * `find` on the referenced object per grouped field (the same resolution
- * `ObjectChart` applies to a grouped series); a failed resolution keeps the id
- * rather than failing the grid. Ordering the groups is the consumer's too:
+ * as for a cell, so a reference-typed grouping key is resolved here with a
+ * `find` on the referenced object per `LABEL_READ_CHUNK` keys of a grouped
+ * field (the same resolution `ObjectChart` applies to a grouped series); a
+ * failed read keeps the ids of its own keys rather than failing the grid.
+ * Ordering the groups is the consumer's too:
  * `useGroupedData` applies `GroupingField.order` over the header set — by the
  * group key, or, for a level naming an `orderBy` (objectstack#25786), by the
  * `min` / `max` column the header query compiles for it, read under the name
