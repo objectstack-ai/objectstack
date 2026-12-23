@@ -5056,6 +5056,9 @@ const fr = {
       label: 'Arrêté',
       note: 'Les modifications déjà effectuées ne sont pas annulées.',
     },
+    conversationWindow: {
+      start: "L’assistant voit la conversation à partir d’ici et consulte les parties précédentes si nécessaire",
+    },
     questionCard: {
       aiAsks: 'L’IA demande :',
       progress: 'Question {{current}} sur {{total}}',
@@ -5078,6 +5081,7 @@ const fr = {
       query_dataset: "Interroger un indicateur",
       query_records: "Rechercher les enregistrements",
       read_package_doc: "Lire le guide de l’application",
+      search_conversation: "Revenir sur cette conversation",
       search_knowledge: "Consulter la base de connaissances",
       search_package_docs: "Chercher dans les guides de l’application",
       visualize_data: "Représenter les données en graphique",

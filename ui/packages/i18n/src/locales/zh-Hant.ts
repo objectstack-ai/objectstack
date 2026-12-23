@@ -5221,6 +5221,9 @@ const zhHant = {
       label: '已停止',
       note: '已完成的更改不會撤銷。',
     },
+    conversationWindow: {
+      start: '從這裡往後助手直接看得到，更早的內容需要時會去翻查',
+    },
     questionCard: {
       aiAsks: 'AI 問：',
       progress: '第 {{current}}/{{total}} 題',
@@ -5243,6 +5246,7 @@ const zhHant = {
       query_dataset: '按指標查詢',
       query_records: '查詢相關記錄',
       read_package_doc: '閱讀應用文件',
+      search_conversation: '翻查這個對話',
       search_knowledge: '在知識庫中查詢',
       search_package_docs: '在應用文件中查詢',
       visualize_data: '把資料畫成圖表',

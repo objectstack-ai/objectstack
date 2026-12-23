@@ -4967,6 +4967,9 @@ const ja = {
       label: '停止しました',
       note: 'すでに行われた変更は元に戻りません。',
     },
+    conversationWindow: {
+      start: "アシスタントに直接見えているのはここから先の会話です。それより前の内容は必要に応じて調べます",
+    },
     questionCard: {
       aiAsks: 'AI からの質問：',
       progress: '質問 {{current}}/{{total}}',
@@ -4989,6 +4992,7 @@ const ja = {
       query_dataset: "指標で照会する",
       query_records: "該当するレコードを探す",
       read_package_doc: "アプリのガイドを読む",
+      search_conversation: "この会話をさかのぼって調べる",
       search_knowledge: "ナレッジベースで調べる",
       search_package_docs: "アプリのガイドで調べる",
       visualize_data: "データをグラフにする",

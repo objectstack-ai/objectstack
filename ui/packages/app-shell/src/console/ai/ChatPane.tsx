@@ -59,6 +59,7 @@ import { getUpgradeUrl } from '../../runtime-config.js';
 import { cloudConsoleUrl } from '../marketplace/marketplaceApi.js';
 import {
   sanitizeChatMessagesForCache,
+  useConversationRead,
   writeConversationMessagesCache,
   type HydratedUIMessage,
 } from '../../hooks/useChatConversation.js';
@@ -408,6 +409,9 @@ export function ChatPane({
   const focusHonoured =
     conversationFocus !== undefined && agentHasCapability(agents, activeAgent, 'focus');
 
+  // From which message on the assistant sees this conversation, as it was last read.
+  const conversationRead = useConversationRead(conversationId);
+
   const {
     messages,
     isLoading,
@@ -421,6 +425,7 @@ export function ChatPane({
   } = useObjectChat({
     api: chatApi,
     conversationId,
+    conversationRead,
     // objectstack#40047 — Stop tells the server to stop the turn, on the same
     // AI service the conversation is read from.
     turnStopApiBase: apiBase,

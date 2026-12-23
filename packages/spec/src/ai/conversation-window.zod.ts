@@ -70,8 +70,7 @@ import { strictObject } from '../shared/strict-object';
  *   so a window this schema refuses costs it the mark only. The same goes for
  *   an id that no message has: nothing is marked.
  *
- * Declared ahead of both: no host sends the part or the field yet, and the
- * console does not read them yet.
+ * The console reads both places. No host sends the part or the field yet.
  */
 
 /**
