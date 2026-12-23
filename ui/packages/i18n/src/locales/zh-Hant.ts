@@ -223,6 +223,8 @@ const zhHant = {
     noPermissionToEdit: '您沒有編輯{{object}}的權限，欄位均為只讀。',
     noPermissionToEditRecord: '您沒有編輯此記錄的權限，欄位均為只讀。',
     submitFailed: '儲存失敗，請重試。',
+    environmentStarting: '環境正在喚醒，這次儲存沒有提交。你填寫的內容都還在，請稍後再點「{{button}}」。',
+    environmentStartingNoButton: '環境正在喚醒，這次儲存沒有提交。你填寫的內容還在，請稍後再試。',
     noPermissionToOpenRecord: '您沒有權限檢視這條記錄。',
     recordNotFoundOrHidden: '這條記錄不存在，或者您沒有權限檢視它。',
     openRecordFailed: '無法開啟這條記錄，請重試。',

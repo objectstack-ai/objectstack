@@ -214,6 +214,8 @@ const ja = {
     noPermissionToEdit: "{{object}}を編集する権限がありません。フィールドは読み取り専用です。",
     noPermissionToEditRecord: "このレコードを編集する権限がありません。フィールドは読み取り専用です。",
     submitFailed: "保存できませんでした。もう一度お試しください。",
+    environmentStarting: "環境を起動しているため、この保存は送信されませんでした。入力した内容はすべて残っています。しばらくしてから、もう一度「{{button}}」をクリックしてください。",
+    environmentStartingNoButton: "環境を起動しているため、この保存は送信されませんでした。入力した内容は残っています。しばらくしてから、もう一度お試しください。",
     noPermissionToOpenRecord: "このレコードにアクセスする権限がありません。",
     recordNotFoundOrHidden: "このレコードは存在しないか、アクセスする権限がありません。",
     openRecordFailed: "このレコードを開けませんでした。もう一度お試しください。",

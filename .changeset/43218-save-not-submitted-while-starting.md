@@ -6,6 +6,7 @@
 '@object-ui/plugin-form': patch
 '@object-ui/app-shell': patch
 '@object-ui/console': patch
+'@object-ui/i18n': patch
 ---
 
 Clause-②: yes (widening)

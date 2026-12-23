@@ -214,6 +214,8 @@ const ko = {
     noPermissionToEdit: "{{object}} 편집 권한이 없습니다. 필드는 읽기 전용입니다.",
     noPermissionToEditRecord: "이 레코드를 편집할 권한이 없습니다. 필드는 읽기 전용입니다.",
     submitFailed: "저장하지 못했습니다. 다시 시도해 주세요.",
+    environmentStarting: "환경을 시작하는 중이어서 이번 저장은 제출되지 않았습니다. 입력한 내용은 모두 그대로 있습니다. 잠시 후 '{{button}}' 버튼을 다시 클릭해 주세요.",
+    environmentStartingNoButton: "환경을 시작하는 중이어서 이번 저장은 제출되지 않았습니다. 입력한 내용은 그대로 있습니다. 잠시 후 다시 시도해 주세요.",
     noPermissionToOpenRecord: "이 레코드에 접근할 권한이 없습니다.",
     recordNotFoundOrHidden: "이 레코드가 존재하지 않거나 접근할 권한이 없습니다.",
     openRecordFailed: "이 레코드를 열지 못했습니다. 다시 시도해 주세요.",
