@@ -7911,7 +7911,8 @@ export class ObjectStackProtocolImplementation implements
      * package-unbound draft `headAt` answers there. With none stored, [#42621,
      * #42667] the holders decide (`judgeAmbiguousDraftHolders`): two or more
      * ENABLED are refused (409), one is served under its `version`, none is no
-     * pending draft. No first match is left (ADR-0048 §3.3).
+     * pending draft. No first match is left (ADR-0048 §3.3). Beside a disabled
+     * package's draft: `StrictDraftReadAddress` there.
      *
      * Before, the read took its content from the item's ACTIVE rows
      * ({@link packagelessReadAddress}). Over an item never published into a
@@ -7919,14 +7920,13 @@ export class ObjectStackProtocolImplementation implements
      * a package-agnostic lookup returned (#8907) while the `version` was the
      * package-unbound draft's.
      */
-    private strictDraftReadAddress(
-        type: string,
-        name: string,
-        member?: string,
-    ): Promise<{ packageId: string | null; bestEffort: boolean }> {
+    private strictDraftReadAddress(type: string, name: string, member?: string): ReturnType<typeof strictDraftReadAddress> {
         // [#25467 cut 5] The body moved to `protocol-lock-version-gates.ts` (see `LockVersionGateHost`).
+        const readEngine = () => this.engine;
         const host: ThisParameterType<typeof strictDraftReadAddress> = {
+            get engine() { return readEngine(); },
             packagelessDraftAddress: (...a) => this.packagelessDraftAddress(...a),
+            shippedArtifactsOf: (...a) => this.shippedArtifactsOf(...a),
         };
         return strictDraftReadAddress.call(host, type, name, member);
     }
