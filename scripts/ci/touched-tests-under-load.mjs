@@ -103,6 +103,10 @@ export const RUN_LIMIT_MS = 5 * 60_000;
 /** Busy loops beside each run on its processor: 2 leaves it a third. */
 export const COMPETITORS = 2;
 
+/** The one tree whose tests run from its root, not from their package. */
+const UI = 'ui';
+const under = (path, dir) => path.startsWith(`${dir}/`);
+
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const OUT_ENV = 'OS_TEST_TOUCHED_RESULT';
 /** The runner's command files: a test has no business writing them. */
@@ -183,14 +187,14 @@ export function planFiles(paths, packages, read) {
   const skipped = [];
   for (const path of paths.filter((p) => TEST_FILE.test(p))) {
     const owner = packages
-      .filter((p) => path.startsWith(`${p.dir}/`))
+      .filter((p) => under(path, p.dir))
       .sort((a, b) => b.dir.length - a.dir.length)[0];
     if (/(?:^|\/)e2e\//.test(path) || /['"]@playwright\/test['"]/.test(read(path))) {
       skipped.push({ path, reason: REASON.browser });
     } else if (!owner) {
       skipped.push({ path, reason: REASON.unowned });
     } else {
-      const cwd = path.startsWith('ui/') ? 'ui' : owner.dir;
+      const cwd = under(path, UI) ? UI : owner.dir;
       files.push({ path, cwd, rel: path.slice(cwd.length + 1), pkg: owner.name });
     }
   }
@@ -206,12 +210,12 @@ export function buildTargets(files, manifests) {
   const names = new Set(manifests.map((m) => m.name));
   const targets = new Set();
   for (const file of files) {
-    if (file.cwd !== 'ui') {
+    if (file.cwd !== UI) {
       targets.add(file.pkg);
       continue;
     }
     for (const m of manifests) {
-      if (m.dir !== 'ui' && !m.dir.startsWith('ui/')) continue;
+      if (m.dir !== UI && !under(m.dir, UI)) continue;
       for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
         for (const dep of Object.keys(m.manifest[field] ?? {})) {
           if (dep.startsWith('@objectstack/') && names.has(dep)) targets.add(dep);
