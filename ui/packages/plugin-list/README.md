@@ -30,7 +30,8 @@ The toolbar and cell renderers are tuned for low visual noise on dense tables:
   control saves what its own toolbar button saves; the panel stores nothing
   of its own. A view that sets `compactToolbar: false` gets one toolbar
   button per control instead (objectui#12423).
-- **Flat user-filter pills**: `userFilters` (dropdown mode) render as ghost
+- **Flat user-filter pills**: `userFilters` (dropdown mode, which a block
+  without an `element` takes too) render as ghost
   text + count. Active state is shown via `text-foreground font-medium`
   rather than a filled / bordered pill. A field with `showCount` lists each
   option's record count over the whole filtered set, as if the field itself

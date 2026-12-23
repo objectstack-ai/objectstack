@@ -182,6 +182,32 @@ describe('an optional enum row offers "— None —", which writes the key as ab
   });
 });
 
+describe('an unset enum names the schema\'s declared default (objectstack#43571)', () => {
+  const schema = (element: object, required: string[] = []) =>
+    ({ type: 'object', properties: { element: { type: 'string', title: 'Element', enum: ['dropdown', 'toggle'], ...element } }, required }) as never;
+  const trigger = () => screen.getByRole('combobox', { name: 'Element' });
+
+  it('the trigger reads the default, and nothing is written', () => {
+    const onChange = vi.fn();
+    render(<SchemaForm schema={schema({ default: 'dropdown' })} value={{}} onChange={onChange} />);
+    expect(trigger()).toHaveTextContent('dropdown (default)');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('a stored value reads as itself, the default\'s own value included', () => {
+    render(<SchemaForm schema={schema({ default: 'dropdown' })} value={{ element: 'dropdown' }} onChange={() => {}} />);
+    expect(trigger().textContent).toBe('dropdown');
+  });
+
+  it.each([
+    ['declares no default', schema({})],
+    ['declares a default outside its enum', schema({ default: 'tabs' })],
+  ])('CONTROL: an enum that %s keeps "Select…"', (_what, s) => {
+    render(<SchemaForm schema={s} value={{}} onChange={() => {}} />);
+    expect(trigger()).toHaveTextContent(t('engine.form.selectEllipsis', 'en-US'));
+  });
+});
+
 describe('CONTROL — no None item where the value cannot be absent', () => {
   it('a REQUIRED enum (schema-enum path) offers only its values', async () => {
     render(

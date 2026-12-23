@@ -2802,7 +2802,10 @@ function FieldControl({
   }
   
   if (Array.isArray(enumValues) && enumValues.length > 0) {
-    // Fallback to schema.enum
+    // Fallback to schema.enum. An unset key's trigger names the schema's
+    // declared `default`, the value in effect, as the switch and the number box
+    // below do: shown, never written (objectstack#43571).
+    const declaredDefault = offerUnset && enumValues.includes(effective?.default) ? effective?.default : undefined;
     return (
       <Select
         value={value == null ? '' : String(value)}
@@ -2810,7 +2813,11 @@ function FieldControl({
         disabled={readOnly}
       >
         <SelectTrigger id={id} aria-labelledby={ariaLabelledBy} aria-required={ariaRequired}>
-          <SelectValue placeholder={t('engine.form.selectEllipsis', locale)} />
+          <SelectValue
+            placeholder={declaredDefault == null
+              ? t('engine.form.selectEllipsis', locale)
+              : tFormat('engine.form.enumDefault', locale, { value: translateEnumOption(fieldName ?? '', String(declaredDefault), locale) })}
+          />
         </SelectTrigger>
         <SelectContent>
           {offerUnset && <EnumUnsetItem locale={locale} />}
