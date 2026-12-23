@@ -26,6 +26,8 @@
 // the real resolver.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+// The first load of each is paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/metadata';
 import { AppPlugin } from './app-plugin';
 import type { PluginContext } from '@objectstack/core';
 

@@ -26,6 +26,16 @@
 // real env vars are set and the real `resolveTenancyPosture()` folds them.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+// The first load of each is paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/service-datasource';
+import '@objectstack/driver-turso';
+import '@objectstack/runtime';
+import '@objectstack/driver-sql';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/cloud-connection';
+import '@objectstack/spec/migrations';
 import { resolveVerifyMultiTenant } from './verify.js';
 
 const OLD_POSTURE = process.env.OS_TENANCY_POSTURE;

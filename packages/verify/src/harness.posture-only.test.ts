@@ -24,6 +24,8 @@
 // claim untestable: green whether or not the option actually stands alone.
 
 import { describe, it, expect, afterEach, beforeAll } from 'vitest';
+// The first load of each is paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/service-automation';
 import { bootStack } from './harness.js';
 
 const app = {

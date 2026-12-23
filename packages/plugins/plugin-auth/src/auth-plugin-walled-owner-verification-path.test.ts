@@ -28,6 +28,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+// The first load of each is paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/core/egress';
 import { AuthPlugin } from './auth-plugin';
 import {
   WALLED_OWNER_NO_VERIFICATION_PATH,

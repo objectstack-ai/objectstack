@@ -98,6 +98,19 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+// The first load of each is paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/metadata-protocol';
+import '@objectstack/metadata';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/service-datasource';
+import '@objectstack/rest';
+import '@objectstack/service-settings';
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-turso';
+import '@objectstack/driver-sql';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-security';
+import '@objectstack/spec/migrations';
 import type { HostDeclaration } from '@objectstack/types/node';
 import { REQUESTABLE_TENANCY_POSTURES } from '@objectstack/types';
 

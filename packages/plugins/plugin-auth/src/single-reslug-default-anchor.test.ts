@@ -39,6 +39,8 @@
  */
 
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
+// The first load of each is paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/core/egress';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { resetPlatformAdminEmailMemo, resolveAuthzContext } from '@objectstack/core';

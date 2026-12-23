@@ -37,6 +37,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// The first load of each is paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/metadata';
 
 import { resetPlatformAdminEmailMemo } from '@objectstack/core';
 import { ADMIN_FULL_ACCESS } from '@objectstack/spec/identity';

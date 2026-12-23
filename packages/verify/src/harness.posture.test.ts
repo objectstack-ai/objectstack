@@ -17,6 +17,8 @@
 // multi-org integration test.
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
+// The first load of each is paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/service-automation';
 import { bootStack } from './harness.js';
 
 class FakeOrganizationsPlugin {
