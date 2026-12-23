@@ -36,11 +36,15 @@
  * deletes nothing until all of it passed:
  *
  * 1. The target is a registered `synced` object whose rows each belong to an
- *    organization (`organization_id`, ADR-0153 D8), and its table is the
- *    platform's. Rows with no organization are every organization's, so no one
- *    organization purges them, under any tenancy posture; they never block an
- *    organization's delete. An `external` binding means the rows live in the
- *    source system, and a purge deletes only the platform's copy.
+ *    organization (ADR-0153 D8), and its table is the platform's. The column
+ *    is the one the engine files and counts the object's rows by
+ *    (`resolveTenantFieldName`: a declared `tenancy.tenantField`, else
+ *    `organization_id`), never a name spelled here: on an object with both,
+ *    `organization_id` can hold another organization, or nothing. Rows with no
+ *    organization are every organization's, so no one organization purges
+ *    them, under any tenancy posture; they never block an organization's
+ *    delete. An `external` binding means the rows live in the source system,
+ *    and a purge deletes only the platform's copy.
  * 2. The purge's `sys_sync_run` row is opened. A pull does the same before it
  *    looks for a purge, so of the two starting together at least one sees the
  *    other: a pull of the mapping still open refuses the purge by name, and an
@@ -57,16 +61,17 @@
  *    another replica closes the open run records, a live one's too.
  *
  * The batches then run in the background, and the run row carries the count. A
- * purge that stops (the server stopped, a reference written meanwhile, a hook
- * that refused) keeps what it removed and says so on the row; running it again
- * removes the rest.
+ * purge that stops (the server stopped, a reference written meanwhile or one
+ * that restricts a record the rows' delete cascades to, a hook that refused)
+ * keeps what it removed and says so on the row; running it again removes the
+ * rest.
  *
  * A job that pulls the mapping is not stopped: its next run fills the table
  * again, from the start. The answer names those jobs.
  */
 
 import {
-    findRestrictingReferences, type ObjectQL, type PackageScopedResolution, type RestrictingReference,
+    findRestrictingReferences, resolveTenantFieldName, type ObjectQL, type PackageScopedResolution, type RestrictingReference,
 } from '@objectstack/objectql';
 import type { Logger, SyncPurgeRequest, SyncPurgeStarted, SyncPurgeJob } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
@@ -99,9 +104,17 @@ export class SyncPurgeError extends Error {
     readonly reason: SyncPurgeRefusalReason;
     /** `rows_referenced`: the references that hold the rows, at most {@link PURGE_BLOCKERS_NAMED}. */
     readonly details?: { references: Array<RestrictingReference & { externalId: string | null }> };
+    /**
+     * The sentence the run row keeps, where it is not the message. Every reader
+     * of `sys_sync_run` reads `failure`, so it names no row's source key: those
+     * are for the person who asked (the row's own key lists ask `setup.access`).
+     */
+    readonly recorded?: string;
 
     constructor(
-        init: { code: string; status: number; reason: SyncPurgeRefusalReason; details?: SyncPurgeError['details'] },
+        init: {
+            code: string; status: number; reason: SyncPurgeRefusalReason; details?: SyncPurgeError['details']; recorded?: string;
+        },
         message: string,
     ) {
         super(message);
@@ -110,6 +123,7 @@ export class SyncPurgeError extends Error {
         this.status = init.status;
         this.reason = init.reason;
         if (init.details) this.details = init.details;
+        if (init.recorded) this.recorded = init.recorded;
     }
 }
 
@@ -213,7 +227,6 @@ export class SyncPurger {
         }
         const address = addressOf(request);
         const purge = new Purge(deps, request, address);
-        purge.judgeTarget();
         await purge.open();
         let counted: { rows: number; left: number; withoutSource: number };
         let jobs: SyncPurgeJob[];
@@ -233,6 +246,37 @@ export class SyncPurger {
             ...counted, jobs,
         };
     }
+}
+
+/**
+ * Refuse a target no purge may delete from; answer the column that holds each
+ * row's organization.
+ */
+function organizationFieldOf(engine: ObjectQL, object: string): string {
+    const target = engine.registry.getObject(object) as { managedBy?: string; fields?: Rec; external?: unknown } | undefined;
+    if (!target) {
+        throw new SyncPurgeError({ code: 'RESOURCE_NOT_FOUND', status: 404, reason: 'target_refused' }, `No object named '${object}' is registered.`);
+    }
+    if (target.managedBy !== 'synced' || !target.fields || !(SYNC_SOURCE in target.fields)) {
+        throw new SyncPurgeError(
+            { code: 'VALIDATION_ERROR', status: 400, reason: 'target_refused' },
+            `Object '${object}' holds no rows a pull is known to have written (it is not managedBy: 'synced' with the platform's _sync_ columns), so there is nothing to purge by source.`,
+        );
+    }
+    const organizationField = resolveTenantFieldName(target);
+    if (organizationField === null) {
+        throw new SyncPurgeError(
+            { code: 'VALIDATION_ERROR', status: 400, reason: 'target_refused' },
+            `Object '${object}' has no organization column, so its rows are every organization's and no one organization may purge them.`,
+        );
+    }
+    if (target.external !== undefined && target.external !== null) {
+        throw new SyncPurgeError(
+            { code: 'VALIDATION_ERROR', status: 400, reason: 'target_refused' },
+            `Object '${object}' is bound to a table of an external system (\`external\`), and a purge removes only rows the platform keeps itself.`,
+        );
+    }
+    return organizationField;
 }
 
 /** One purge. */
@@ -258,7 +302,7 @@ class Purge {
             );
         }
         this.organizationId = request.organizationId;
-        this.organization = { organization_id: request.organizationId };
+        this.organization = { [organizationFieldOf(deps.engine, request.object)]: request.organizationId };
         // The user is attribution only: the per-row audit names who asked.
         this.context = {
             isSystem: true, tenantId: request.organizationId, ...(request.userId ? { userId: request.userId } : {}),
@@ -271,32 +315,6 @@ class Purge {
             this.rows = new SyncSourceRows(syncSourceOf(mapping, mappingPackage), ownRuns);
         }
         this.where = this.rows?.where ?? (mapping === null ? rowsWithoutSource() : rowsWithoutPackage(mapping));
-    }
-
-    judgeTarget(): void {
-        const { object } = this.request;
-        const target = this.engine.registry.getObject(object) as { managedBy?: string; fields?: Rec; external?: unknown } | undefined;
-        if (!target) {
-            throw new SyncPurgeError({ code: 'RESOURCE_NOT_FOUND', status: 404, reason: 'target_refused' }, `No object named '${object}' is registered.`);
-        }
-        if (target.managedBy !== 'synced' || !target.fields || !(SYNC_SOURCE in target.fields)) {
-            throw new SyncPurgeError(
-                { code: 'VALIDATION_ERROR', status: 400, reason: 'target_refused' },
-                `Object '${object}' holds no rows a pull is known to have written (it is not managedBy: 'synced' with the platform's _sync_ columns), so there is nothing to purge by source.`,
-            );
-        }
-        if (!('organization_id' in target.fields)) {
-            throw new SyncPurgeError(
-                { code: 'VALIDATION_ERROR', status: 400, reason: 'target_refused' },
-                `Object '${object}' has no organization column, so its rows are every organization's and no one organization may purge them.`,
-            );
-        }
-        if (target.external !== undefined && target.external !== null) {
-            throw new SyncPurgeError(
-                { code: 'VALIDATION_ERROR', status: 400, reason: 'target_refused' },
-                `Object '${object}' is bound to a table of an external system (\`external\`), and a purge removes only rows the platform keeps itself.`,
-            );
-        }
     }
 
     /** Write the purge's `running` row. */
@@ -375,15 +393,22 @@ class Purge {
         if (references.length > 0) {
             // Synced rows that reference each other: nobody can delete the referencing one by hand either.
             const own = [...new Set(references.filter((r) => r.object === this.request.object).map((r) => r.field))];
-            const named = references.map((r) => `${r.externalId ?? r.id} (by ${r.object}.${r.field})`).join(', ');
-            throw new SyncPurgeError(
-                { code: 'DELETE_RESTRICTED', status: 409, reason: 'rows_referenced', details: { references } },
-                `Rows of '${this.request.object}' ${this.address.words} are still referenced: ${named}`
-                + `${references.length >= PURGE_BLOCKERS_NAMED ? ', and maybe more' : ''}. Nothing was removed. Delete or reassign the referencing records first.`
+            const full = references.length >= PURGE_BLOCKERS_NAMED;
+            const said = (which: string) => `Rows of '${this.request.object}' ${this.address.words} are still referenced: ${which}. `
+                + 'Nothing was removed. Delete or reassign the referencing records first.'
                 + (own.length > 0
                     ? ` Rows of '${this.request.object}' reference each other through ${own.map((field) => `\`${field}\``).join(', ')}: `
                         + `change that field's \`deleteBehavior\` to 'set_null' (to 'cascade' on a required field), then purge again.`
-                    : ''),
+                    : '');
+            const named = references.map((r) => `${r.externalId ?? r.id} (by ${r.object}.${r.field})`).join(', ');
+            const fields = [...new Set(references.map((r) => `${r.object}.${r.field}`))].join(', ');
+            const held = new Set(references.map((r) => r.id)).size;
+            throw new SyncPurgeError(
+                {
+                    code: 'DELETE_RESTRICTED', status: 409, reason: 'rows_referenced', details: { references },
+                    recorded: said(`${full ? 'at least ' : ''}${held} row(s), by ${fields}${full ? ' and maybe other fields' : ''}`),
+                },
+                said(`${named}${full ? ', and maybe more' : ''}`),
             );
         }
         const withoutSource = this.address.rows === 'without_source' ? 0 : await this.engine.count(this.request.object, {
@@ -469,9 +494,9 @@ class Purge {
                 purged_count: this.purged,
                 left_count: this.address.rows === 'mapping' ? this.left : null,
                 failure_reason: !error ? null : refused?.reason ?? reason ?? (restricted ? 'rows_referenced' : 'failed'),
-                failure: !error ? null : refused?.message
+                failure: !error ? null : refused?.recorded ?? refused?.message
                     ?? (reason ? `The server stopped this purge. ${kept} Run it again to remove the rest.`
-                        : restricted ? `A record started to reference the rows while the purge ran: ${(error as Error).message} ${kept} Clear the references, then run it again to remove the rest.`
+                        : restricted ? `The delete of a batch was refused: ${(error as Error).message} The reference was written after the purge had started, or it holds a record that would be deleted with the rows. ${kept} Clear the references, then run it again to remove the rest.`
                             : `The purge stopped on an error; the server log of this run has it. ${kept} Run it again to remove the rest.`),
             }, { where: { id: this.id }, context: SYSTEM_CONTEXT as never });
         } catch (closeError) {

@@ -422,7 +422,10 @@ export const OrdersPullJob = defineJob({
   **It cannot be undone.** The rows go for good, with no copy in the recycle bin.
   - **Who and where.** It needs `setup.write`, from a signed-in person: an agent,
     an OAuth token and an API key are refused. It removes rows of the caller's
-    current organization only, and the request cannot name another.
+    current organization only, and the request cannot name another. A row's
+    organization is the one in the object's organization column: a declared
+    `tenancy.tenantField`, else `organization_id`. A row where that column is empty
+    is removed by no purge, and it never keeps an organization from being deleted.
   - **What it does not purge.** An object with no organization column
     (`tenancy.enabled: false`) is refused with `400 VALIDATION_ERROR`: its rows are
     every organization's, and they never keep an organization from being deleted.
@@ -441,6 +444,13 @@ export const OrdersPullJob = defineJob({
     follow their `deleteBehavior` as in any delete. When the synced rows reference
     each other through such a field (a parent order, say), nobody can delete the
     referencing row by hand: change that field's `deleteBehavior`, then purge.
+    This check covers records that reference the rows directly. A `restrict`
+    further down (on a record that a `cascade` would delete with a row) stops the
+    purge at that batch instead, and `failure` on its run row says so. For the
+    direct ones the run row names the referencing fields and how many rows, and
+    only the answer names the rows.
+  - **The count and that check run before the answer**, page by page, so a mapping
+    with very many rows holds the request until both are done.
   - **The mapping's read position goes too**, so its next pull reads from the
     start and writes the source's rows again. The answer's `jobs` lists the jobs
     that will do so. To remove the rows for good, disable those jobs first. The

@@ -154,6 +154,33 @@ describe('sync purge: whose rows', () => {
         expect(await h.ledger.lastCommitted(other.scope)).toBeDefined();
     });
 
+    // The object declares its own organization column and still carries the injected `organization_id`.
+    it.each(['single', 'group', 'isolated'])('goes by the organization column the object declares, not by `organization_id` (%s)', async (posture) => {
+        process.env.OS_TENANCY_POSTURE = posture;
+        const base = target();
+        const workspace = { name: 'workspace_id', label: 'Workspace', type: 'lookup', reference: 'sys_organization' };
+        const h = await harness([], { target: {
+            ...base, tenancy: { enabled: true, tenantField: 'workspace_id' }, fields: { ...(base.fields as Rec), workspace_id: workspace },
+        } });
+        expect('organization_id' in (h.ql.registry.getObject(TARGET) as { fields: Rec }).fields).toBe(true);
+        const unstamped = { _sync_source: null, _sync_source_package: null };
+        const mine = { workspace_id: ORG, organization_id: null };
+        const theirs = { workspace_id: OTHER_ORG, organization_id: ORG };
+        await h.rows(PKG, ['MINE'], mine);
+        await h.rows(null, ['MINE-NO-SOURCE'], { ...mine, ...unstamped });
+        await h.rows(PKG, ['THEIRS'], theirs);
+        await h.rows(null, ['THEIRS-NO-SOURCE'], { ...theirs, ...unstamped });
+        const left = async () => (await h.main.find(TARGET, {} as never) as Rec[]).map((row) => row.external_no).sort();
+        const started = await h.purger.start(request());
+        expect(started).toMatchObject({ rows: 1, withoutSource: 1 });
+        expect(await h.ended(started.runId)).toMatchObject({ status: 'completed', purged_count: 1, organization_id: ORG });
+        expect(await left()).toEqual(['MINE-NO-SOURCE', 'THEIRS', 'THEIRS-NO-SOURCE']);
+        const second = await h.purger.start(request(WITHOUT_SOURCE));
+        expect(second.rows).toBe(1);
+        expect((await h.ended(second.runId)).purged_count).toBe(1);
+        expect(await left()).toEqual(['THEIRS', 'THEIRS-NO-SOURCE']);
+    });
+
     it('refuses with no organization', async () => {
         const h = await harness();
         await h.rows(PKG, ['A-1']);
@@ -378,6 +405,27 @@ describe('sync purge: references', () => {
         expect(await h.ledger.lastCommitted(scope)).toBeDefined();
         const [run] = await h.ql.find(SYNC_RUN_OBJECT, { where: { operation: 'purge' }, context: SYSTEM }) as Rec[];
         expect(run).toMatchObject({ status: 'failed', failure_reason: 'rows_referenced', purged_count: 0 });
+        // Every reader of the run rows reads this sentence: the fields and a count, no row's source key or id.
+        expect(run.failure).toContain('1 row(s), by crm_note.order.');
+        for (const key of ['A-1', 'A-2', 'r_000001']) expect(run.failure).not.toContain(key);
+    });
+
+    it('stops on a restriction further down, which its check before the start does not see, and says no false cause', async () => {
+        const lineA = { name: 'line_a', label: 'Line A', fields: {
+            order: { name: 'order', label: 'Order', type: 'lookup', reference: TARGET, deleteBehavior: 'cascade' },
+        } };
+        const lineB = { name: 'line_b', label: 'Line B', fields: {
+            line: { name: 'line', label: 'Line', type: 'lookup', reference: 'line_a', deleteBehavior: 'restrict' },
+        } };
+        const h = await harness([lineA, lineB]);
+        await h.rows(PKG, ['A-1']);
+        await h.main.create('line_a', { id: 'a_1', order: 'r_000000', organization_id: ORG });
+        await h.main.create('line_b', { id: 'b_1', line: 'a_1', organization_id: ORG });
+        const run = await h.ended((await h.purger.start(request())).runId);
+        expect(run).toMatchObject({ status: 'failed', failure_reason: 'rows_referenced', purged_count: 0 });
+        expect(run.failure).toContain('or it holds a record that would be deleted with the rows');
+        expect(run.failure).not.toContain('A-1');
+        expect(await h.nos()).toEqual(['A-1']);
     });
 
     it('names the field and its deleteBehavior when the synced rows reference each other', async () => {
