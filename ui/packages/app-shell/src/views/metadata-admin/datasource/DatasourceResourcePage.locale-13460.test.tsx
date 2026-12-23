@@ -34,6 +34,11 @@ vi.mock('../useMetadata.js', () => ({
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
+// Loaded lazily by the source under test: paid here, at collection, so no
+// case's own timeout measures the load (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { t } from '../i18n';
 import { DatasourceResourcePage } from './DatasourceResourcePage';
 
@@ -131,7 +136,7 @@ describe('Setup → Datasources reads engine.datasource.* (objectui#13460)', () 
 
 describe('Setup → Datasources draws the console page header (objectstack#39047)', () => {
   // objectstack#41436 (ADR-0167 D1 / D3): a column page. The header is its
-  // 44px bar, naming the page and holding refresh and New; the title, the one
+  // 48px bar, naming the page and holding refresh and New; the title, the one
   // `h1`, and its description sit first in the column.
   it('the bar holds the name, refresh and New; the title and its description lead the column', async () => {
     serve([]);
