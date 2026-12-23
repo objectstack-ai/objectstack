@@ -1541,7 +1541,11 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Feld"
       },
       "sort.order": {
-        label: "Richtung"
+        label: "Richtung",
+        options: {
+          asc: "Aufsteigend",
+          desc: "Absteigend"
+        }
       },
       searchableFields: {
         label: "Durchsuchbare Felder",
@@ -1870,7 +1874,11 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Feld"
       },
       "interfaceConfig.sort.order": {
-        label: "Richtung"
+        label: "Richtung",
+        options: {
+          asc: "Aufsteigend",
+          desc: "Absteigend"
+        }
       },
       "interfaceConfig.levels": {
         label: "Ebenen",
@@ -2955,7 +2963,11 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Sortieren nach"
       },
       "order.direction": {
-        label: "Richtung"
+        label: "Richtung",
+        options: {
+          asc: "Aufsteigend",
+          desc: "Absteigend"
+        }
       },
       drilldown: {
         label: "Drilldown",

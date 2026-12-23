@@ -153,6 +153,7 @@ import { emitMetadataRefresh, subscribeMetadataRefresh } from '../../assistant/a
 import { StudioRefusalStrip } from '../studio-design/StudioRefusalStrip.js';
 import {
   BUNDLE_MEMBER_PARAM,
+  bundleMemberOf,
   getMetadataResource,
   resolveResourceConfig,
   listAnchorsFor,
@@ -2421,8 +2422,18 @@ function MetadataResourceEditPageImpl({
       // refuses only a draft, so over a published item the publish would
       // replace it live. The same name in another package is allowed
       // (ADR-0150 D2/D9).
+      // objectstack#43566 — a create's address names no member: the one it
+      // writes is its body's own, and every step below names it, so the publish,
+      // its take-back, the re-read and the landing all address the draft saved.
+      const memberField = config.bundleMemberField;
+      const savedMember = createMode ? bundleMemberOf(itemToSave as Record<string, unknown>, memberField) : bundleMember;
+      const savedMemberScope = savedMember ? { member: savedMember } : {};
+      const takenScope = {
+        ...(activePackage ? { packageId: activePackage } : {}),
+        ...(memberField ? { bundle: { memberField, ...savedMemberScope } } : {}),
+      };
       if (createMode) {
-        const taken = await findTakenIdentifier(client, type, savedName, locale, activePackage ? { packageId: activePackage } : {});
+        const taken = await findTakenIdentifier(client, type, savedName, locale, takenScope);
         if (taken) {
           setError(createTakenSentence(type, translateMetadataType(type, locale, entry?.label ?? type), taken, locale));
           setSaving(false);
@@ -2480,7 +2491,7 @@ function MetadataResourceEditPageImpl({
               type,
               name: savedName,
               ...(activePackage ? { packageId: activePackage } : {}),
-              ...memberScope,
+              ...savedMemberScope,
               ...(draftVersion ? { draftVersion } : {}),
             },
             hadDraft,
@@ -2521,7 +2532,7 @@ function MetadataResourceEditPageImpl({
           // draft. Said in the translated taken-name sentence, naming the
           // holder's label as the check reads it, as the draft write's refusal is.
           if (createMode && isDraftVersionConflict(live.error)) {
-            const held = await findTakenIdentifier(client, type, savedName, locale, activePackage ? { packageId: activePackage } : {}).catch(() => null);
+            const held = await findTakenIdentifier(client, type, savedName, locale, takenScope).catch(() => null);
             setError(createTakenSentence(type, translateMetadataType(type, locale, entry?.label ?? type), held ?? { name: savedName, label: '' }, locale));
             return;
           }
@@ -2544,7 +2555,7 @@ function MetadataResourceEditPageImpl({
       // Refresh layered + draft state after save — scope to the same package
       // as the initial load (ADR-0048) so a same-name collision re-reads this
       // package's own row, not another's.
-      const refreshScope = { ...(ownerPackageId ? { packageId: ownerPackageId } : {}), ...memberScope };
+      const refreshScope = { ...(ownerPackageId ? { packageId: ownerPackageId } : {}), ...savedMemberScope };
       // objectui#11799 — a create's page navigates to the item, whose load
       // reads it afresh, so `/layers` is not asked here.
       // objectstack#29793, objectstack#30786 — …except for a type whose buffer
@@ -2553,7 +2564,7 @@ function MetadataResourceEditPageImpl({
       const [lay, draftRead] = await Promise.all([
         layerless ? layered : client.layered<any>(type, savedName, refreshScope),
         // objectui#11773 — read at the address the next save writes, so its answer pins that save.
-        readDraftForSave<any>(client, type, savedName, activePackage, bundleMember),
+        readDraftForSave<any>(client, type, savedName, activePackage, savedMember),
       ]);
       if (!layerless) setLayered(lay);
       if (wroteDraft && firstPublish && !activePackage) {
@@ -2643,6 +2654,7 @@ function MetadataResourceEditPageImpl({
         // saved draft doesn't exist — so it reloads a blank form.
         const landing = new URLSearchParams(searchParams);
         if (activePackage) landing.set('package', activePackage);
+        if (savedMember) landing.set(BUNDLE_MEMBER_PARAM, savedMember);
         const qs = landing.toString();
         navigate(`../${encodeURIComponent(savedName)}${qs ? `?${qs}` : ''}`, {
           relative: 'path',
