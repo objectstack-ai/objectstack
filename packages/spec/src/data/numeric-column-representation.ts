@@ -156,8 +156,10 @@
  *
  * ⛔ This table decides what a NEW column is created as, and nothing else. It
  * retypes no existing column (schema sync is additive and never alters a
- * column's type in place), it plans no migration, and no drift finding reads
- * it. A deployment created before this table keeps its `real` columns, keeps
+ * column's type in place), and it plans no migration of the columns an earlier
+ * release built. One drift finding reads it (#43978): an integer column under a
+ * field whose type was since changed to an exact member is widened. A
+ * deployment created before this table keeps its `real` columns, keeps
  * their values, and keeps reading them back as JS numbers through
  * `NUMERIC_SCALAR_TYPES`' read coercion — which is also what makes the new
  * columns read back as numbers, since node-postgres parses `numeric` to a

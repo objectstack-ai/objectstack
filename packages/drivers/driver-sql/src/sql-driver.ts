@@ -5762,7 +5762,8 @@ export class SqlDriver implements IDataDriver {
    * [#32590] Bring one PUBLISHED object's table to its declaration, for every
    * column divergence that cannot lose data and cannot fail on existing rows:
    * the `safe` column entries — a `date` column under a field now declared
-   * `datetime` (`widen_date_to_datetime`), a varchar narrower than a declared
+   * `datetime` (`widen_date_to_datetime`), an integer column under a field that
+   * holds decimals (`widen_integer_to_numeric`), a varchar narrower than a declared
    * `maxLength` (`widen_varchar`), a stale column DEFAULT (`drop_column_default`,
    * `set_column_default`) — and a NOT NULL column under a field that
    * declares `storage: { notNull: false }` in words (`relax_not_null`, which

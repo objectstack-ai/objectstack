@@ -44,6 +44,7 @@ import type { SchemaDiffEntry } from '@objectstack/spec/shared';
 import { SystemFieldName } from '@objectstack/spec/system';
 
 import { retiredGeneratedIndex, retiredGeneratedIndexDropMessage } from './retired-generated-indexes.js';
+import { widenedIntegerColumn } from './integer-column-widening.js';
 import { mysqlTextColumnDefault } from './mysql-column-restatement.js';
 import { isPgPreCanonicalNowTextDefault, pgPreCanonicalNowTextDefaultMessage } from './pg-now-text-default.js';
 
@@ -233,6 +234,15 @@ export type DriftOp =
    * auto-reconcile and `os migrate apply`.
    */
   | { type: 'widen_date_to_datetime'; table: string; column: string }
+  /**
+   * Widen an integer column under a field that now holds decimals (#43978), as
+   * a `rating` retyped `number` does, to the column `createColumn` builds for
+   * the declared type. PostgreSQL and MySQL only; `integer-column-widening.ts`
+   * states which columns are judged and why.
+   *
+   * `safe`: every stored integer converts exactly and no value is refused.
+   */
+  | { type: 'widen_integer_to_numeric'; table: string; column: string }
   /**
    * REPORT ONLY (#12121). The column is a `varchar(n)` under a TEXT-family
    * field that declared NO usable bound — the shape `createColumn` emits as
@@ -552,7 +562,7 @@ const DESTRUCTIVE_COLUMN_REMEDY = {
 
 /**
  * The remedy sentence each `safe` COLUMN entry of a declared field
- * (`widen_date_to_datetime`, `widen_varchar`, `drop_column_default`,
+ * (`widen_date_to_datetime`, `widen_integer_to_numeric`, `widen_varchar`, `drop_column_default`,
  * `set_column_default`) ends
  * with, naming the act per object kind as the `relax_not_null` message does.
  * A publish applies these entries (`applyPublishedColumnChanges`) only for an
@@ -1403,6 +1413,31 @@ export function diffManagedTable(args: {
 
     const col = columnsByName.get(fieldName);
     if (!col) continue; // additive sync adds it; not drift
+
+    // ── base type: a decimal-holding field over an integer column (#43978) ──
+    // Before the DEFAULT entries of the same column, which are applied in this
+    // order: a declared default of 3.5 is not one an integer column can take.
+    const widened = isMultiValueField({ type: String(field.type ?? ''), multiple: field.multiple === true })
+      ? null
+      : widenedIntegerColumn(dialect, field.type, String(col.type));
+    if (widened !== null) {
+      out.push({
+        kind: 'type_mismatch',
+        remoteName: table,
+        table,
+        column: fieldName,
+        expected: widened,
+        actual: col.type,
+        severity: 'warning',
+        category: 'safe',
+        op: { type: 'widen_integer_to_numeric', table, column: fieldName },
+        message:
+          `${table}.${fieldName}: metadata declares \`${field.type}\` but the column is \`${col.type}\`, so the ` +
+          `database ${dialect === 'mysql' ? 'rounds every decimal written to it to a whole number' : 'refuses every decimal written to it'}. ` +
+          `Widening the column to \`${widened}\` keeps every stored value and refuses none. ` +
+          SAFE_COLUMN_REMEDY,
+      });
+    }
 
     // ── nullability (ADR-0113: compared against `storage.notNull`, the
     // explicit physical constraint — NOT against `required`, which is the
