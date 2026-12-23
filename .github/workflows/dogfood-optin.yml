@@ -30,8 +30,8 @@
 # `pull_request` event starts a run, and a run whose guard says no (an unlabelled
 # PR, or an unrelated label added later) publishes it as `skipped`. So the reader
 # asks "is there a `success` of this name on this head", never "what does the
-# newest one say". The four shard check runs
-# (`Dogfood battery shard (k/4, opt-in)`) are evidence for a human reader; the
+# newest one say". The shard check runs
+# (`Dogfood battery shard (k/6, opt-in)`) are evidence for a human reader; the
 # door reads the one aggregate, so a shard-count change never moves its contract.
 # ⛔ Neither name is `Dogfood Regression Gate`: that literal is a required context
 # (`scripts/check-required-contexts.mjs`), and a check run here carrying it would
@@ -49,35 +49,27 @@
 #      (auto-detect), not the one ruled.
 #   ⛔ Never a required context, and no `merge_group:` trigger: a `merge_group`
 #      event carries no pull request, so the label cannot be read there, and the
-#      queue already runs the same four shards on every entry (the matrix below
+#      queue already runs the same shards on every entry (the matrix below
 #      is held equal to the queue's, see "Drift").
 #
 # When to apply the label: on a PR whose title carries `!` or whose body carries
 # `Clause-②:` with `(narrowing)`, once its head is the one the seat means to
 # land. Every later push to a labelled PR is another full run (cost below).
 #
-# Cost. The four shards are the queue's slicing (#36646, which moved the queue
-# from three shards to four and left this lane at three until #41677). On the
-# 30 most recent green merge-queue runs of `ci.yml` (runs 49816322561 to
-# 49874547101, 120 `Dogfood Regression Gate (k/4)` jobs) a queue shard job takes
-# 15.5 min median, 20.9 p90 and 22.9 max; its test step is 11.9 / 15.1 / 16.0,
-# and its closure build mostly replays from the remote cache (0.4 min median).
-# An opt-in shard cannot replay it: a `pull_request` run gets no remote-cache
-# credentials (see "Wiring decisions"), so each shard builds the closure
-# itself. On the 12 shard jobs of the four complete three-shard opt-in runs
-# before this change (runs 49832431176, 49854891695, 49869716387 and
-# 49876471419) that build step took 5.7 to 9.5 min and the test step 11.8 to
-# 19.9; the jobs took 18.5 to 30.3 min, and the slowest was cancelled at this
-# job's cap. A quarter of the battery instead of a third cuts each test step
-# by a quarter and leaves the build where it is, which projects an opt-in shard
-# job at about 23 min median and 25.4 at the slowest of those 12 (NOT yet
-# measured on a four-shard opt-in run), and one labelled push at about 82 to
-# 93 runner-minutes (74 to 83 measured on three shards: the fourth shard adds
-# one more closure build). The ruling's figure is about 8 % in shard jobs:
-# 12.5 breaking PRs a day against 164 queue builds a day, each queue build
-# running the same four shards, is 12.5 / 164 = 7.6 % more dogfood shard jobs,
-# at one labelled push per PR. An unlabelled PR costs nothing: its jobs skip,
-# and a skipped job bills no minutes.
+# Cost. The six shards are the queue's slicing (#44261). Measured at four, on
+# the 27 green opt-in runs of 2026-12-23 (runs 51349437478 to 51399604425, 108
+# shard jobs): a job took 21.4 min median, 26.7 p90 and 29.1 max, under a cap of
+# 30. Its test step took 13.2 / 16.8 / 17.9 and its closure build 7.4 / 9.4 /
+# 10.0. A queue shard replays that build from the remote cache; an opt-in shard
+# cannot, because a `pull_request` run gets no remote-cache credentials (see
+# "Wiring decisions"). PROJECTED at six, not yet measured: each test step loses
+# a third and the build stays, so a shard job takes about 17 min median and 23
+# at the slowest of those 108, and one labelled push about 107 runner-minutes
+# instead of 89 (medians: the two added shards each build the closure again).
+# The ruling's figure is about 8 % in shard jobs: 12.5 breaking PRs a day against
+# 164 queue builds a day, each queue build running the same shards, is
+# 12.5 / 164 = 7.6 % more dogfood shard jobs, at one labelled push per PR. An
+# unlabelled PR costs nothing: its jobs skip, and a skipped job bills no minutes.
 #
 # ## Wiring decisions (the `pack-smoke-optin.yml` ones, for the same reasons)
 #
@@ -154,9 +146,9 @@ concurrency:
 
 jobs:
   shard:
-    # Four in parallel, the queue's slicing; about 23 minutes each, projected
+    # Six in parallel, the queue's slicing; about 17 minutes each, projected
     # ("Cost" in the header). Opt-in only -- see the header.
-    name: Dogfood battery shard (${{ matrix.shard }}/4, opt-in)
+    name: Dogfood battery shard (${{ matrix.shard }}/6, opt-in)
     if: >-
       contains(github.event.pull_request.labels.*.name, 'needs:dogfood-battery')
       && (github.event.action != 'labeled' || github.event.label.name == 'needs:dogfood-battery')
@@ -171,7 +163,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       # No `ref:` -- the MERGE PREVIEW (header, "Wiring decisions").
       - name: Checkout the merge preview
@@ -211,7 +203,7 @@ jobs:
         run: |
           export VITEST_MAX_WORKERS="$(node scripts/vitest-worker-cap.mjs)"
           mkdir -p "$RUNNER_TEMP/stall-reports"
-          export OS_TEST_SHARD="${{ matrix.shard }}/4"
+          export OS_TEST_SHARD="${{ matrix.shard }}/6"
           node scripts/run-with-stall-guard.mjs --log "$RUNNER_TEMP/dogfood.log" --stall-minutes 10 \
             --report-dir "$RUNNER_TEMP/stall-reports" -- \
             pnpm turbo run test --filter=@objectstack/dogfood --log-order=stream
@@ -242,13 +234,13 @@ jobs:
       - name: Attest this shard ran and passed
         run: |
           node scripts/check-shard-attestation.mjs --emit \
-            --job dogfood-optin --shard ${{ matrix.shard }} --total 4 \
+            --job dogfood-optin --shard ${{ matrix.shard }} --total 6 \
             --out "$RUNNER_TEMP/shard-attestation"
 
       - name: Publish this shard's attestation
         uses: actions/upload-artifact@v7
         with:
-          name: shard-attest-dogfood-optin-${{ matrix.shard }}-of-4
+          name: shard-attest-dogfood-optin-${{ matrix.shard }}-of-6
           path: ${{ runner.temp }}/shard-attestation/
           if-no-files-found: error
           retention-days: 7
@@ -289,12 +281,12 @@ jobs:
           OS_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           missing=''
-          for k in 1 2 3 4; do
-            [ -f "$OS_ATTEST_DIR/dogfood-optin-$k-of-4.json" ] || missing="$missing $k/4"
+          for k in 1 2 3 4 5 6; do
+            [ -f "$OS_ATTEST_DIR/dogfood-optin-$k-of-6.json" ] || missing="$missing $k/6"
           done
           echo "head ${OS_HEAD_SHA}: shard matrix result '${OS_SHARD_RESULT}', attestation download '${OS_DOWNLOAD_OUTCOME}', missing credentials:${missing:- none}"
           if [ "$OS_SHARD_RESULT" != 'success' ] || [ -n "$missing" ]; then
             echo "::error::Dogfood battery NOT proven on ${OS_HEAD_SHA}: matrix '${OS_SHARD_RESULT}', missing credentials:${missing:- none}. Read the red shard's log; push a fix (or re-run the failed jobs) to prove the head again."
             exit 1
           fi
-          echo "Dogfood battery proven on ${OS_HEAD_SHA}: 4 of 4 shards ran and passed."
+          echo "Dogfood battery proven on ${OS_HEAD_SHA}: 6 of 6 shards ran and passed."

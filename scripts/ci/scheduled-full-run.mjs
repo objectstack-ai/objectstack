@@ -1046,7 +1046,7 @@ export function renderSnapshotCardBody({ identity, kind, reason, runUrl, commit,
 // ---------------------------------------------------------------------------
 //
 // A PR or queue build carries the FAST SET since #22998 (ci.yml's THE TWO
-// SPEEDS; a queue build adds the three dogfood shards since #30461 and runs
+// SPEEDS; a queue build adds the dogfood shards since #30461 and runs
 // neither Test Core nor Test UI since #43502);
 // `dogfood-verify` and the temporal leg run only on `main`'s push, 4-hourly
 // schedule and dispatch runs. "Tested before a release" is
