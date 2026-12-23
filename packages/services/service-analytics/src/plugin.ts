@@ -3,7 +3,7 @@
 import type { JsonColumnFieldClass, Plugin, PluginContext } from '@objectstack/core';
 import { isFederatedObject, registryObjectPackageDisabled } from '@objectstack/core';
 import type { Cube, FilterCondition } from '@objectstack/spec/data';
-import { AggregationFunction, referenceCarrierOf } from '@objectstack/spec/data';
+import { AggregationFunction, isVirtualSearchField, referenceCarrierOf } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { IAnalyticsService, IDataDriver, IDataEngine, IObjectQLEngine, II18nService } from '@objectstack/spec/contracts';
 import { translateObject, type ObjectLike, type ObjectFieldLike, type TranslationBundle } from '@objectstack/spec/system';
@@ -82,7 +82,7 @@ const AGGREGATE_ORDER_CUT: unique symbol = Symbol.for('objectstack.objectql.aggr
 
 type DataEngineLike =
   Pick<IDataEngine, 'aggregate'>
-  & Partial<Pick<IDataEngine, 'execute' | 'resolveEffectiveDatasource' | 'getDriverForObject'>>
+  & Partial<Pick<IDataEngine, 'find' | 'execute' | 'resolveEffectiveDatasource' | 'getDriverForObject'>>
   & Partial<Pick<IObjectQLEngine, 'getObject' | 'judgeFilter' | 'hasObjectMiddleware' | 'fixedReadLeafClassOf'>>;
 
 /**
@@ -409,6 +409,10 @@ export class AnalyticsServicePlugin implements Plugin {
     // executor serves; a host that supplied its own `executeAggregate` has not
     // said which engine that is, so it is not guessed.
     let judgeFilter: AnalyticsServiceConfig['judgeFilter'];
+    // The same engine's record read, for a title no aggregate can group by (see
+    // `fetchRecordLabels`). Bridged on the judge's terms: a host that supplied
+    // its own `executeAggregate` has not said which engine holds its records.
+    let recordReader: (() => DataEngineLike['find']) | undefined;
     if (!executeAggregate) {
       const tryGetDataEngine = (): DataEngineLike | undefined => {
         try {
@@ -564,6 +568,10 @@ export class AnalyticsServicePlugin implements Plugin {
         return { served: false, reason: typeof reason === 'string' ? reason : 'the "data" engine did not order and cut the groups' };
       };
       autoBridged = true;
+      recordReader = () => {
+        const engine = tryGetDataEngine();
+        return typeof engine?.find === 'function' ? engine.find.bind(engine) : undefined;
+      };
 
       // [#19995, ruling C] …and the judge, resolved per call through the same
       // `tryGetDataEngine` the executor above uses, so the two are one engine by
@@ -1151,7 +1159,8 @@ export class AnalyticsServicePlugin implements Plugin {
     // record's display name. Wire the two low-level capabilities the resolver
     // needs from the 'data' engine (resolved lazily so plugin-init order is free):
     //   - field metadata (select options + lookup target), via getObject
-    //   - id→name pairs, via the executeAggregate bridge (group by id + name)
+    //   - id→name pairs, via the executeAggregate bridge (group by id + name),
+    //     or via the engine's record read where the name is a formula
     const dataEngine = (): DataEngineLike | undefined => {
       try {
         const svc = ctx.getService<DataEngineLike>('data');
@@ -1209,10 +1218,16 @@ export class AnalyticsServicePlugin implements Plugin {
       getObjectFields: (objectName) => dataEngine()?.getObject?.(objectName)?.fields,
       fetchRecordLabels: async (targetObject, ids, scope, context) => {
         const map = new Map<unknown, string>();
-        // The target's declared `nameField` first (ADR-0079), then the
-        // name/title/label/first-text convention — see `pickDisplayField`.
+        // The record's title field (ADR-0079) — see `pickDisplayField`. A
+        // `formula` title has no column to group by, so it is read off the
+        // records instead; with no record read to ask, the title is picked
+        // among the stored fields.
         const target = dataEngine()?.getObject?.(targetObject);
-        const displayField = pickDisplayField(target?.fields, target?.nameField);
+        const findRecords = recordReader?.();
+        const fields = findRecords || !target?.fields
+          ? target?.fields
+          : Object.fromEntries(Object.entries(target.fields).filter(([, field]) => !isVirtualSearchField(field)));
+        const displayField = pickDisplayField(fields, target?.nameField);
         if (!displayField || !executeAggregate || ids.length === 0) return map;
         // [#14329] The FOURTH read-scope door, and the same guard the other
         // three answer with. #13640 guarded the ObjectQL engine merge and
@@ -1277,20 +1292,30 @@ export class AnalyticsServicePlugin implements Plugin {
           // would hide (fires when the referenced object is stricter than the base).
           const idFilter: Record<string, unknown> = { id: { $in: ids.slice(i, i + CHUNK) } };
           const filter = scope ? { $and: [idFilter, scope] } : idFilter;
-          // Group by (id, displayField) — one row per record — reusing the aggregate
-          // bridge rather than adding a record-fetch capability. A count keeps engines
-          // that require ≥1 aggregation happy; the count itself is unused.
-          const rows = await executeAggregate(targetObject, {
-            groupBy: ['id', displayField],
-            aggregations: [{ field: 'id', method: 'count', alias: '_c' }],
-            filter,
-            // #3602 second belt — `scope` above is the analytics layer's own
-            // predicate on this per-record read; the context makes the engine's
-            // middleware scope it as well.
-            context,
-          });
+          // #3602 second belt, on both reads — `scope` above is the analytics
+          // layer's own predicate on this per-record read; the context makes the
+          // engine's middleware scope it as well.
+          //
+          // A formula title is evaluated by the engine's record read, one read
+          // for the whole chunk, under the caller's own field permissions: a
+          // title the caller may not read on the record (or one computed from a
+          // field they may not) comes back absent, and the id stays.
+          //
+          // A stored title is grouped by (id, displayField) — one row per record.
+          // A count keeps engines that require ≥1 aggregation happy; the count
+          // itself is unused.
+          const rows: Record<string, unknown>[] = findRecords && isVirtualSearchField(fields?.[displayField])
+            ? await findRecords(targetObject, { where: filter as FilterCondition, fields: ['id', displayField], context })
+            : await executeAggregate(targetObject, {
+                groupBy: ['id', displayField],
+                aggregations: [{ field: 'id', method: 'count', alias: '_c' }],
+                filter,
+                context,
+              });
           for (const r of rows) {
-            if (r.id != null && r[displayField] != null) map.set(r.id, String(r[displayField]));
+            const title = r[displayField];
+            // A blank title names nothing, so the id stays.
+            if (r.id != null && title != null && String(title).trim() !== '') map.set(r.id, String(title));
           }
         }
         return map;

@@ -37,6 +37,12 @@ import { getMetadataCreateSeed, getMetadataTypeSchema } from '@objectstack/spec/
 import { resolveMetadataFormLabels } from '@objectstack/spec/system';
 import type { TranslationData } from '@objectstack/spec/system';
 import { MetadataClient } from '@object-ui/data-objectstack';
+// The page's own zh rows live in `@object-ui/i18n`'s `studio` namespace, whose
+// `zh` catalogue is fetched on demand. The `useMetadataLocale` mock below has no
+// `useStudioCatalogue`, so nothing re-renders the page when it lands: resident
+// before any case, or a zh case can stay on the `en` fallback.
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+await loadStudioCatalogue('zh');
 
 type FormsTable = NonNullable<TranslationData['metadataForms']>;
 type Locale = 'en-US' | 'zh-CN';
