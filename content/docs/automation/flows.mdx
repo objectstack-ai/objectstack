@@ -884,6 +884,36 @@ Two things worth knowing:
   `config.fields[N].visibleWhen` — but a predicate that *parses* and simply
   names the wrong field still shows up as a field that never hides.
 
+#### The types a field can have
+
+`type` takes one of the types a screen has a control for. Leave it out for a
+plain text input.
+
+| `type` | What the user gets |
+|:---|:---|
+| `text`, `url`, `phone` | One-line text input |
+| `email` | One-line input for an email address |
+| `textarea` | Multi-line text box |
+| `number`, `currency`, `percent` | Number input |
+| `date`, `datetime` | Date picker, with a time for `datetime` |
+| `boolean` | Checkbox |
+| `select` | Picker over the field's `options` |
+| `lookup` | Record picker over the object `reference` names |
+| `file` | File upload ([a file field](#a-file-field)) |
+| `record_link` | Read-only link to a record; it takes no input |
+
+`checkbox` and `markdown` are also accepted: they draw what `boolean` and
+`textarea` draw, and Studio does not offer them.
+
+Any other word is **refused** when the flow is saved, by `os validate` and by
+`registerFlow()`, with the list above in the message. That includes a display
+label (`文本`) and an object field type no screen draws (`rating`,
+`multiselect`). ⚠️ This is a **narrowing**: before `@objectstack/spec` 19.1.0 any
+word was accepted, and a word a screen did not know drew a plain text input. A
+stored flow keeps running and its fields keep the inputs they drew: when it is
+read, a case variant (`Number`) is lowercased and any other unknown word is
+dropped. `os migrate meta --from 19.0` lists the same edits for source files.
+
 #### A field's bound, help text and lookup target
 
 A screen field spells these three with **the object field's own key names** —
@@ -938,8 +968,7 @@ again.
 **What these keys refuse:**
 
 - **A bound that is not a number.** `max: '20'` is refused at parse time
-  (`invalid_type`). The bound is a closed constraint even though the `type`
-  beside it is an open widget hint.
+  (`invalid_type`).
 - **The neighbouring spellings, by name and with their target.** `helpText`,
   `help`, `hint` and `tooltip` are refused and named onto `inlineHelpText`;
   `object`, `referenceTo`, `targetObject`, `lookupObject`, `relatedTo` and
@@ -961,11 +990,9 @@ again.
 
 **What they deliberately do NOT refuse:**
 
-- **A bound on a non-numeric field.** A screen field's `type` has no closed
-  vocabulary, so this schema cannot judge which types a bound is meaningful on.
-  A bound on a `text` field constrains nothing and is not an error — the shape
-  check above reads the three numeric kinds alone (not `rating`, `slider` or
-  `progress`), never the presence of a bound.
+- **A bound on a non-numeric field.** A bound on a `text` field constrains
+  nothing and is not an error — the shape check above reads the three numeric
+  kinds alone, never the presence of a bound.
 - **An absent value.** A bound constrains a value that is present — an optional
   bounded field left empty is conformant. Presence is `required`'s question.
 - **A bound on a field the user was never shown.** Like `required`, a bound on a

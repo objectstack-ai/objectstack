@@ -122,6 +122,7 @@ import { flowAssignmentTargets, flowBoundVariableNameRefusal, flowBoundVariableN
 // The one key a screen field's option is addressed by as text — the option
 // collision refusal below reads it, as `translateFlow` and the extractor do.
 import { flowScreenFieldOptionKey } from './flow-screen-option-key';
+import { SCREEN_FIELD_TYPES, SCREEN_FIELD_TYPE_SYNONYMS } from './screen-field-types';
 import { SCREEN_FIELD_RECORD_LINK_TYPE } from './screen-field-record-link-type';
 
 /** What a rejected key on these contracts silently did before #4001 批 9. */
@@ -977,6 +978,17 @@ function screenFieldOptionCollision(first: number, firstValue: unknown, second: 
   );
 }
 
+/** What a `type` outside {@link SCREEN_FIELD_TYPES} is answered with: the value, the types to pick from, the way back. */
+function screenFieldTypeRefusal(value: unknown): string {
+  const offered = SCREEN_FIELD_TYPES.filter((type) => !(SCREEN_FIELD_TYPE_SYNONYMS as readonly string[]).includes(type));
+  return (
+    `${quoteOptionValue(value)} is not a type a screen field can render. Write one of `
+    + `${offered.map((type) => `\`${type}\``).join(', ')} (the type's own name, not its display label), or delete `
+    + '`type` for a plain text input. Before @objectstack/spec 19.1.0 any word was accepted and drew a text input. '
+    + 'Coming from 18.x, start from 18 instead of 19.0. Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.'
+  );
+}
+
 export const ScreenFieldConfigSchema = lazySchema(() => strictObject({
   surface: 'this screen field',
   history: BUILTIN_NODE_CONFIG_HISTORY,
@@ -1033,8 +1045,10 @@ export const ScreenFieldConfigSchema = lazySchema(() => strictObject({
   /** Display label. */
   label: z.string().optional().describe('Display label'),
   /**
-   * Input type — an open widget hint (`text`, `number`, `select`, …) the client
-   * maps to a control.
+   * Input type — one of {@link SCREEN_FIELD_TYPES}, the closed set of types the
+   * client has a control for; absent is `text`. A value outside the set is
+   * refused ({@link screenFieldTypeRefusal}) rather than drawn as a text box
+   * nobody asked for.
    *
    * Nine members are also VALUE domains, which the resume enforces
    * (`validateScreenInputs`): the three numeric kinds `'number'` (ruling A′),
@@ -1064,8 +1078,13 @@ export const ScreenFieldConfigSchema = lazySchema(() => strictObject({
    * never written back into a flow variable. It is how a screen flow ends on a
    * result screen that links the records the run created.
    */
-  type: z.string().optional().describe(
-    'Input type — an open widget hint (text, number, select, …); `number`, `currency` and `percent` take a finite '
+  type: z.enum(SCREEN_FIELD_TYPES, {
+    error: (issue) => (issue.input === undefined ? undefined : screenFieldTypeRefusal(issue.input)),
+  }).meta({
+    // Parsed, never offered: each draws another member's control.
+    xEnumDeprecated: [...SCREEN_FIELD_TYPE_SYNONYMS],
+  }).optional().describe(
+    'Input type — a closed set, the types a screen can render (`text` when absent); `number`, `currency` and `percent` take a finite '
     + 'number on resume (a numeric string is refused); `text`, `textarea`, `email`, `url` and `phone` take a string '
     + 'on resume (any other JSON type is refused, never coerced); `file` renders the platform upload widget and '
     + "the screen resumes with the uploaded file's id, which a later node writes into a `file` field; "
@@ -1122,8 +1141,7 @@ export const ScreenFieldConfigSchema = lazySchema(() => strictObject({
    * "a caller that skips the dialog is refused too" holds with no qualifier.
    *
    * Unconditioned on `type` in the SHAPE, exactly as `FieldSchema.min` /
-   * `.max` are: a screen field's `type` is an open widget hint, so this schema
-   * cannot judge which types a bound is meaningful on. A bound declared on a
+   * `.max` are. A bound declared on a
    * non-numeric field still constrains nothing the client renders — the shape
    * refusal above reads the three numeric kinds alone, not the presence of a
    * bound.
@@ -1203,8 +1221,8 @@ export const ScreenFieldConfigSchema = lazySchema(() => strictObject({
     return;
   }
   // Conditional requirement, not a shape change: the key set is unchanged and
-  // `.shape` still enumerates twelve keys. `type` is an open widget hint, so
-  // this reads ONE member of it — the member whose whole meaning is "resolve
+  // `.shape` still enumerates twelve keys. This reads ONE member of `type` —
+  // the member whose whole meaning is "resolve
   // records from another object", which cannot be done without naming one.
   if (field.type !== 'lookup') return;
   if (typeof field.reference === 'string' && field.reference.trim() !== '') return;

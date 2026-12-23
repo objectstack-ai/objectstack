@@ -80,6 +80,21 @@ describe('registerFlow canonicalizes stored flows (ADR-0087 D2 runtime seam)', (
     expect(stored?.nodes.filter((n) => n.id === 'n' || n.id === 'm').map((n) => n.type)).toEqual(['http', 'http']);
     expect(warns.filter((w) => w.includes('OS_METADATA_CONVERTED'))).toHaveLength(2);
   });
+
+  it('keeps a stored screen flow whose field `type` no screen draws, as the plain input it drew', () => {
+    // The set closed after such a flow was saved. Refusing it here would stop a
+    // running app's flow on upgrade.
+    const warns: string[] = [];
+    const engine = new AutomationEngine(collectingLogger(warns));
+    const registered = engine.registerFlow('f', flowWith({
+      id: 'n', type: 'screen',
+      config: { fields: [{ name: 'purpose', type: '文本' }, { name: 'amount', type: 'Number' }] },
+    }));
+
+    expect(registered.nodes[1]!.config).toMatchObject({ fields: [{ name: 'purpose' }, { name: 'amount', type: 'number' }] });
+    expect((registered.nodes[1]!.config as { fields: object[] }).fields[0]).not.toHaveProperty('type');
+    expect(warns.filter((w) => w.includes('screen-field-type-outside-set-removed'))).toHaveLength(2);
+  });
 });
 
 describe('registerNodeExecutor refuses the reserved callout names (#23543 F5-http)', () => {
