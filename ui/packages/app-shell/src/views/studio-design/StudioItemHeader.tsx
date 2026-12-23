@@ -55,9 +55,15 @@
  * pillar says where they go (`foldMenu`): into its own ⋯ menu, which mounts
  * `StudioItemHeaderFoldedItems`, or into a ⋯ the header draws at the end of
  * the actions. The status chip stays in the row (its text already folds, and
- * its icon says a draft is there). Folded, the row's boxes fit the row, so
- * the ⋯ trigger stays inside the column, not under the right panel. Like
- * every rule here, it measures the header's own row, never the viewport.
+ * its icon says a draft is there). Like every rule here, it measures the
+ * header's own row, never the viewport.
+ *
+ * objectstack#42964 — on a phone the actions alone can be as wide as the row,
+ * so folding is not enough: the title had no width left and the last action
+ * ran past the edge. The last step gives the actions a line of their own
+ * under the title, wrapping where one line cannot hold them, so every action
+ * stays inside the column. The title keeps the first line, with the `pager`
+ * (‹ ›) at its end.
  *
  * objectstack#37455 — the page's Cancel and Save and the AI assistant, which
  * sat in the Studio top bar, end the actions slot: Cancel and Save after the
@@ -86,10 +92,13 @@ import {
   STUDIO_API_CHIP,
   STUDIO_HEADER_ICON_BUTTON,
   STUDIO_ICON_TILE,
+  STUDIO_ITEM_ACTIONS_LINE,
   STUDIO_ITEM_HEADER,
   STUDIO_ITEM_META_FOLD,
   STUDIO_ITEM_ROW,
+  STUDIO_ITEM_ROW_LINES,
   STUDIO_ITEM_TITLE,
+  STUDIO_ITEM_TITLE_LINE,
   STUDIO_META,
   STUDIO_STATUS_TEXT_FOLD,
   STUDIO_TAB,
@@ -216,19 +225,42 @@ type StudioFoldRow =
   | { kind: 'title'; row: React.RefObject<HTMLElement | null>; title: React.RefObject<HTMLElement | null> };
 const StudioFoldRowContext = React.createContext<StudioFoldRow | null>(null);
 
-/**
- * objectui#12897 — the room the title row leaves its title: the row's width
- * less every other box it draws and the gaps between them. The meta slot is
- * not counted: it takes only what the row has left (objectui#12611).
- */
-function titleRoom(row: HTMLElement, title: HTMLElement): number {
-  const boxes = Array.from(row.children)
+/** The boxes a flex row lays out: a `contents` child's own children, and nothing hidden. */
+function rowBoxes(row: Element): Element[] {
+  return Array.from(row.children)
     .flatMap((el) => (getComputedStyle(el).display === 'contents' ? Array.from(el.children) : [el]))
     .filter((el) => getComputedStyle(el).display !== 'none');
+}
+
+/** The title row's actions box. */
+const ACTIONS_BOX = '[data-slot="item-actions"]';
+
+/**
+ * objectstack#42964 — the width the actions take on one line: their box's own,
+ * or, on a line of their own (where the box is as wide as the row), what the
+ * box holds. So the room below reads the same whichever line they are on, and
+ * the last fold step is undone only where the row has the room for it.
+ */
+function actionsWidth(actions: HTMLElement): number {
+  if (!actions.hasAttribute('data-own-line')) return actions.getBoundingClientRect().width;
+  const boxes = rowBoxes(actions);
+  const gap = parseFloat(getComputedStyle(actions).columnGap) || 0;
+  return boxes.reduce((sum, el) => sum + el.getBoundingClientRect().width, gap * Math.max(0, boxes.length - 1));
+}
+
+/**
+ * objectui#12897 — the room the title row leaves its title with everything on
+ * one line: the row's width less every other box it draws and the gaps
+ * between them. The meta slot is not counted: it takes only what the row has
+ * left (objectui#12611).
+ */
+function titleRoom(row: HTMLElement, title: HTMLElement): number {
+  const boxes = rowBoxes(row);
   const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
   let others = 0;
-  for (const el of boxes) {
-    if (el !== title && (el as HTMLElement).dataset?.slot !== 'meta') others += el.getBoundingClientRect().width;
+  for (const el of boxes as HTMLElement[]) {
+    if (el === title || el.dataset?.slot === 'meta') continue;
+    others += el.matches(ACTIONS_BOX) ? actionsWidth(el) : el.getBoundingClientRect().width;
   }
   return row.clientWidth - others - gap * Math.max(0, boxes.length - 1);
 }
@@ -507,9 +539,10 @@ export function StudioItemHeaderFoldedItems({ separator = true }: { separator?: 
 /**
  * objectstack#29693 — how far the title row has folded: `0` nothing; `1` the
  * identity chips and the item tools are in the ⋯ menu; `2` the header's
- * labelled actions show their icon alone too (`STUDIO_FOLD_LABEL`).
+ * labelled actions show their icon alone too (`STUDIO_FOLD_LABEL`); `3` the
+ * actions are on a line of their own under the title (objectstack#42964).
  */
-type TitleRowFoldStage = 0 | 1 | 2;
+type TitleRowFoldStage = 0 | 1 | 2 | 3;
 
 /** The width the labelled actions' labels take (`data-studio-fold-label`). */
 function foldLabelWidth(row: HTMLElement): number {
@@ -525,9 +558,13 @@ function foldLabelWidth(row: HTMLElement): number {
  * for the ⋯ menu, then the labelled actions drop their labels. Each step reads
  * the room it freed (the room after it, less the room before), so it is given
  * back only once the title would keep its width without that room: the step
- * never undoes itself the moment it is taken. A title still short after both
- * is cut, its whole text in its tooltip (objectui#12897); the ⋯ stays in the
- * row.
+ * never undoes itself the moment it is taken.
+ *
+ * objectstack#42964 — a title still short after both gets the line to itself:
+ * the actions move to a line under it, and come back once the title would keep
+ * its width beside them ({@link titleRoom} reads the one-line room from either
+ * form). A title longer than that line is cut, its whole text in its tooltip
+ * (objectui#12897).
  */
 function useTitleRowFold(
   enabled: boolean,
@@ -536,12 +573,15 @@ function useTitleRowFold(
 ): TitleRowFoldStage {
   const [stage, setStage] = React.useState<TitleRowFoldStage>(0);
   /**
-   * `freed[0]`: the room the first stage freed; `freed[1]`: the second's.
+   * `freed[0]`: the room the first stage freed; `freed[1]`: the second's;
+   * `freed[2]`: none is expected, since {@link titleRoom} reads the one-line
+   * room from either form; what it holds is the difference between the two
+   * readings, so the last step cannot undo itself either.
    * `pending`: a step just taken, with the room before it, read on the next
    * measure.
    */
-  const memo = React.useRef<{ freed: [number, number]; pending: { step: 0 | 1; before: number } | null }>({
-    freed: [0, 0],
+  const memo = React.useRef<{ freed: [number, number, number]; pending: { step: 0 | 1 | 2; before: number } | null }>({
+    freed: [0, 0, 0],
     pending: null,
   });
   const measureRef = React.useRef<() => void>(() => {});
@@ -561,25 +601,30 @@ function useTitleRowFold(
         m.pending = null;
       }
       const short = (width: number) => width + 0.5 < readable;
-      const fold = (next: 1 | 2) => {
-        m.pending = { step: next === 1 ? 0 : 1, before: room };
-        if (next === 2 && stage === 0) m.freed[0] = 0;
+      const fold = (next: 1 | 2 | 3) => {
+        if (next === 3 && !rowEl.querySelector(ACTIONS_BOX)) return;
+        // A stage passed over had nothing to free.
+        m.freed.fill(0, stage, next - 1);
+        m.pending = { step: (next - 1) as 0 | 1 | 2, before: room };
         setStage(next);
       };
       if (stage === 0) {
         if (!short(room)) return;
         if (foldableWidth(rowEl) > 0) return fold(1);
         if (foldLabelWidth(rowEl) > 0) return fold(2);
-        return;
+        return fold(3);
       }
       if (stage === 1) {
         // A pixel of margin, so a row exactly at the edge does not flip.
         if (!short(room - m.freed[0] - 1)) return setStage(0);
-        if (short(room) && foldLabelWidth(rowEl) > 0) fold(2);
-        return;
+        if (!short(room)) return;
+        return fold(foldLabelWidth(rowEl) > 0 ? 2 : 3);
       }
-      if (short(room - m.freed[1] - 1)) return;
-      if (m.freed[0] > 0) return setStage(short(room - m.freed[1] - m.freed[0] - 1) ? 1 : 0);
+      if (stage === 2 && short(room)) return fold(3);
+      const beside = stage === 3 ? room - m.freed[2] : room;
+      if (stage === 3 && short(beside - 1)) return;
+      if (short(beside - m.freed[1] - 1)) return setStage(2);
+      if (m.freed[0] > 0) return setStage(short(beside - m.freed[1] - m.freed[0] - 1) ? 1 : 0);
       setStage(0);
     };
     measureRef.current = measure;
@@ -619,6 +664,12 @@ export interface StudioItemHeaderProps {
   meta?: React.ReactNode;
   /** The right-aligned actions slot. */
   actions?: React.ReactNode;
+  /**
+   * objectstack#42964 — ‹ ›, the first of the actions. When the actions take a
+   * line of their own it stays on the title's line, so that line holds the
+   * item and the way through the list, and the one under it what the page does.
+   */
+  pager?: React.ReactNode;
   /** The tab row; built from `StudioTab`. */
   tabs?: React.ReactNode;
   /** A leading control before the tile (the mobile rail toggle). */
@@ -652,6 +703,7 @@ export function StudioItemHeader({
   status,
   meta,
   actions,
+  pager,
   tabs,
   leading,
   foldMenu,
@@ -674,6 +726,7 @@ export function StudioItemHeader({
   // ⋯ menu before the title drops below its readable width.
   const foldStage = useTitleRowFold(foldMenu !== undefined, titleRowRef, titleRef);
   const folded = foldStage > 0;
+  const ownLine = foldStage === 3;
   const [tools, setToolsState] = React.useState<StudioFoldedTool[]>([]);
   const setTools = React.useCallback((next: StudioFoldedTool[] | null) => setToolsState(next ?? []), []);
   const foldValue = React.useMemo<StudioItemHeaderFoldValue | null>(
@@ -686,9 +739,10 @@ export function StudioItemHeader({
   const titleRowControls = useStudioTitleRowControls(titleRowRef);
   const save = titleRowControls?.save ?? null;
   const assistant = titleRowControls?.assistant ?? null;
+  const pagerInActions = ownLine ? null : pager;
   return (
     <div data-testid={testId} className={cn(STUDIO_ITEM_HEADER, !tabs && 'pb-3', className)}>
-      <div ref={titleRowRef} className={STUDIO_ITEM_ROW}>
+      <div ref={titleRowRef} className={cn(STUDIO_ITEM_ROW, ownLine && STUDIO_ITEM_ROW_LINES)}>
         {leading}
         {Icon && objectTile ? (
           <ObjectIconTile glyph={Icon} color={objectTile.color} size="lg" />
@@ -697,7 +751,12 @@ export function StudioItemHeader({
             <Icon className="h-4 w-4" />
           </span>
         ) : null}
-        <h1 {...titleProps} ref={titleRef} title={titleTooltip} className={cn(STUDIO_ITEM_TITLE, titleProps?.className)}>
+        <h1
+          {...titleProps}
+          ref={titleRef}
+          title={titleTooltip}
+          className={cn(STUDIO_ITEM_TITLE, ownLine && STUDIO_ITEM_TITLE_LINE, titleProps?.className)}
+        >
           {title}
         </h1>
         <span className="contents" data-slot="identity-chips">
@@ -710,11 +769,20 @@ export function StudioItemHeader({
             {meta}
           </span>
         )}
-        {(actions || (ownMenu && hasFolded) || save || assistant) && (
+        {ownLine && pager && (
+          // The actions' group, so the pager's text stays folded with their labels.
+          <div data-slot="item-pager" data-fold="labels" className="group/item-actions ml-auto shrink-0">
+            {pager}
+          </div>
+        )}
+        {(pagerInActions || actions || (ownMenu && hasFolded) || save || assistant) && (
           <div
-            className="group/item-actions ml-auto flex shrink-0 items-center gap-2"
-            data-fold={foldStage === 2 ? 'labels' : undefined}
+            data-slot="item-actions"
+            className={cn('group/item-actions ml-auto flex shrink-0 items-center gap-2', ownLine && STUDIO_ITEM_ACTIONS_LINE)}
+            data-fold={foldStage >= 2 ? 'labels' : undefined}
+            data-own-line={ownLine ? '' : undefined}
           >
+            {pagerInActions}
             <StudioItemHeaderFoldContext.Provider value={foldValue}>
               <StudioFoldRowContext.Provider value={titleFold}>{actions}</StudioFoldRowContext.Provider>
               {ownMenu && hasFolded && (
@@ -739,7 +807,7 @@ export function StudioItemHeader({
             {save}
             {assistant && (
               <>
-                {(actions || (ownMenu && hasFolded) || save) && <StudioTitleRowDivider />}
+                {(pagerInActions || actions || (ownMenu && hasFolded) || save) && <StudioTitleRowDivider />}
                 {assistant}
               </>
             )}
@@ -747,7 +815,11 @@ export function StudioItemHeader({
         )}
       </div>
       {note && (
-        <p data-slot="item-note" className="-mt-1 truncate pb-1 text-[11px] leading-4 text-muted-foreground">
+        <p
+          data-slot="item-note"
+          // Pulled up beside the title's row; under a row of buttons it keeps its distance.
+          className={cn('truncate pb-1 text-[11px] leading-4 text-muted-foreground', ownLine ? 'mt-1' : '-mt-1')}
+        >
           {note}
         </p>
       )}

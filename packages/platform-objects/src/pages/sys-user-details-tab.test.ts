@@ -23,7 +23,7 @@ import { SysUserDetailPage } from './sys-user.page.js';
 
 type Rec = Record<string, unknown>;
 
-/** The details body: its sections and hidden fields. */
+/** The details body: its sections, and fields it hides on purpose (it hides more, derived from the object). */
 const HIDE_FIELDS = [
   'id',
   'email',
@@ -48,7 +48,7 @@ const SECTIONS = [
   {
     // #27859: a banned user reads as banned, with the reason, not as active.
     label: { en: 'Account Status', 'zh-CN': '账号状态', 'ja-JP': 'アカウントの状態', 'es-ES': 'Estado de la cuenta', 'zh-Hant': '帳號狀態', ar: 'حالة الحساب', fr: 'État du compte', 'pt-BR': 'Status da conta', ru: 'Статус учётной записи', de: 'Kontostatus', ko: '계정 상태' },
-    fields: ['banned', 'ban_reason', 'ban_expires'],
+    fields: ['banned', 'ban_cause', 'ban_reason', 'ban_expires'],
   },
   {
     label: { en: 'Audit', 'zh-CN': '审计', 'ja-JP': '監査', 'es-ES': 'Auditoría', 'zh-Hant': '稽核', ar: 'التدقيق', fr: 'Audit', 'pt-BR': 'Auditoria', ru: 'Аудит', de: 'Audit', ko: '감사' },
@@ -79,14 +79,15 @@ describe('sys_user_detail — the details body lives in the first tab', () => {
     // The details grid, then the Direct Reports list (pinned below).
     expect(children.map((c) => c.type)).toEqual(['record:details', 'record:related_list']);
     const props = children[0]!.properties as Rec;
-    expect(props.hideFields).toEqual(HIDE_FIELDS);
-    expect(props.sections).toEqual(SECTIONS);
+    expect(props.hideFields).toEqual(expect.arrayContaining(HIDE_FIELDS));
+    // The fields an installed package adds come last (#42792, sys-user-added-fields.test.ts).
+    expect(props.sections).toEqual([...SECTIONS, { group: '*' }]);
   });
 
   it('shows locale and the ban state, and hides none of them (#27859)', () => {
     const props = (items[0]!.children as Rec[])[0]!.properties as Rec;
-    const shown = (props.sections as { fields: string[] }[]).flatMap((s) => s.fields);
-    for (const f of ['locale', 'banned', 'ban_reason', 'ban_expires']) {
+    const shown = (props.sections as { fields?: string[] }[]).flatMap((s) => s.fields ?? []);
+    for (const f of ['locale', 'banned', 'ban_cause', 'ban_reason', 'ban_expires']) {
       expect(shown, f).toContain(f);
       expect(props.hideFields, f).not.toContain(f);
     }
@@ -124,8 +125,8 @@ describe('sys_user_detail — the reporting line is shown in the Details tab', (
 
   it('a Details section names `manager_id`, and nothing hides it', () => {
     const props = children.find((c) => c.type === 'record:details')!.properties as Rec;
-    const sections = props.sections as { label: Rec; fields: string[] }[];
-    const holding = sections.filter((s) => s.fields.includes('manager_id'));
+    const sections = props.sections as { label: Rec; fields?: string[] }[];
+    const holding = sections.filter((s) => s.fields?.includes('manager_id'));
     expect(holding.map((s) => s.label.en)).toEqual(['Reporting Line']);
     expect(props.hideFields).not.toContain('manager_id');
   });
@@ -157,7 +158,7 @@ describe('sys_user_detail — the reporting line is shown in the Details tab', (
   it('both labels carry the same locales as the tab they sit in', () => {
     const tabLocales = Object.keys(details.label as Rec).sort();
     const props = children.find((c) => c.type === 'record:details')!.properties as Rec;
-    const section = (props.sections as { label: Rec; fields: string[] }[]).find((s) => s.fields.includes('manager_id'))!;
+    const section = (props.sections as { label: Rec; fields?: string[] }[]).find((s) => s.fields?.includes('manager_id'))!;
     const list = children.find((c) => c.type === 'record:related_list')!.properties as Rec;
     expect(Object.keys(section.label).sort()).toEqual(tabLocales);
     expect(Object.keys(list.title as Rec).sort()).toEqual(tabLocales);

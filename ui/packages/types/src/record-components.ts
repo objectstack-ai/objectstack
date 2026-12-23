@@ -164,6 +164,10 @@ export interface RecordDetailsComponentProps {
      * every key the group itself declares; a page keeps only `columns`,
      * `showBorder` and `headerColor`, which describe how THIS page lays the
      * section out.
+     *
+     * `{ group: '*' }`, written once and with no other key, is the rest: every
+     * field no other section of the block draws, a field another package adds
+     * to the object included (objectstack#43131).
      */
     group?: string;
     /**
@@ -562,6 +566,12 @@ export interface RecordRelatedListComponentProps {
    * widened together.
    */
   title?: I18nLabel;
+  /**
+   * The list's own surface (`RecordRelatedListProps.variant`): `card` (the
+   * default) or `bare`, which drops the list's outline, fill and side inset
+   * for a list already sitting inside a card.
+   */
+  variant?: 'card' | 'bare';
   /** Show "View All" link */
   showViewAll?: boolean;
   /** Available actions for the related list */

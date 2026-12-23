@@ -75,6 +75,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Motif",
         help: "Explication libre facultative montrée au destinataire"
       },
+      grant_key: {
+        label: "Clé de l'octroi",
+        help: "Identifie l'octroi afin qu'il ne soit enregistré qu'une fois. Écrite par le service de partage."
+      },
       created_at: {
         label: "Créé le"
       },

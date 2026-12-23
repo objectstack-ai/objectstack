@@ -196,6 +196,29 @@ export type ListUrlStateSchemas = Pick<
   'GroupingConfigSchema' | 'ListViewSchema' | 'ViewFilterRuleSchema'
 >;
 
+/**
+ * Do these params carry a piece that a spec schema judges (the Filter panel's
+ * group, the sort or the grouping)? A render reads the schemas through
+ * `useSpecUiRenderSchemasWhen` with this answer, so a list whose address
+ * carries none draws without waiting for them (objectstack#42813).
+ */
+export function listUrlNeedsSchemas(searchParams: URLSearchParams): boolean {
+  return [LIST_FILTER_PARAM, LIST_SORT_PARAM, LIST_GROUP_PARAM].some((param) => searchParams.has(param));
+}
+
+/**
+ * The schemas a carried piece is judged with. A piece with no schema handed in
+ * is a caller's mistake, thrown rather than read as a piece the address lacks.
+ */
+function requireSchemas(schemas: ListUrlStateSchemas | undefined): ListUrlStateSchemas {
+  if (!schemas) {
+    throw new Error(
+      '[ObjectUI] userFilterUrlState: a filter, sort or grouping was carried, and no spec schemas were handed in to judge it.',
+    );
+  }
+  return schemas;
+}
+
 function parseJson(raw: string | null): unknown {
   if (!raw) return undefined;
   try {
@@ -208,7 +231,7 @@ function parseJson(raw: string | null): unknown {
 function parseFilterParam(
   raw: string | null,
   acceptField: ListUrlFieldGate,
-  schemas: ListUrlStateSchemas,
+  schemas: ListUrlStateSchemas | undefined,
 ): FilterBuilderRowGroup | undefined {
   const parsed = parseJson(raw);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
@@ -216,7 +239,7 @@ function parseFilterParam(
   if ((logic !== 'and' && logic !== 'or') || !Array.isArray(conditions)) return undefined;
   const rules: ViewFilterRule[] = [];
   for (const condition of conditions) {
-    const rule = schemas.ViewFilterRuleSchema.safeParse(condition);
+    const rule = requireSchemas(schemas).ViewFilterRuleSchema.safeParse(condition);
     if (rule.success && acceptField(rule.data.field)) rules.push(rule.data);
   }
   if (rules.length === 0) return undefined;
@@ -229,11 +252,11 @@ function parseFilterParam(
 function parseSortParam(
   raw: string | null,
   acceptField: ListUrlFieldGate,
-  schemas: ListUrlStateSchemas,
+  schemas: ListUrlStateSchemas | undefined,
 ): ListSortRule[] | undefined {
   const parsed = parseJson(raw);
   if (!Array.isArray(parsed)) return undefined;
-  const sortEntrySchema = schemas.ListViewSchema.shape.sort.unwrap().element;
+  const sortEntrySchema = requireSchemas(schemas).ListViewSchema.shape.sort.unwrap().element;
   const sort: ListSortRule[] = [];
   for (const entry of parsed) {
     const item = sortEntrySchema.safeParse(entry);
@@ -250,7 +273,7 @@ function parseSortParam(
 function parseGroupingParam(
   raw: string | null,
   acceptField: ListUrlFieldGate,
-  schemas: ListUrlStateSchemas,
+  schemas: ListUrlStateSchemas | undefined,
 ): GroupingConfig | undefined {
   const parsed = parseJson(raw);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
@@ -259,7 +282,8 @@ function parseGroupingParam(
   // Level by level, as the sort is read entry by entry: a level the spec
   // refuses, or one naming a field the caller does not accept, is dropped and
   // the levels around it keep their order.
-  const levelSchema = schemas.GroupingConfigSchema.shape.fields.element;
+  const { GroupingConfigSchema } = requireSchemas(schemas);
+  const levelSchema = GroupingConfigSchema.shape.fields.element;
   const levels: GroupingConfig['fields'] = [];
   for (const entry of fields) {
     const level = levelSchema.safeParse(entry);
@@ -268,7 +292,7 @@ function parseGroupingParam(
   if (levels.length === 0) return undefined;
   // The envelope is the spec's too: a key `GroupingConfigSchema` does not
   // declare beside `fields` drops the whole value.
-  const config = schemas.GroupingConfigSchema.safeParse({ ...parsed, fields: levels });
+  const config = GroupingConfigSchema.safeParse({ ...parsed, fields: levels });
   return config.success ? config.data : undefined;
 }
 
@@ -279,19 +303,20 @@ function parseGroupingParam(
 export function acceptGroupingConfig(
   value: unknown,
   acceptField: ListUrlFieldGate,
-  schemas: ListUrlStateSchemas,
+  schemas: ListUrlStateSchemas | undefined,
 ): GroupingConfig | undefined {
   return value ? parseGroupingParam(JSON.stringify(value), acceptField, schemas) : undefined;
 }
 
 /**
  * Read the list state a URL carries. Each piece is `undefined` when the URL
- * does not carry it, or when nothing in it survives the checks above.
+ * does not carry it, or when nothing in it survives the checks above. The
+ * schemas are needed only when {@link listUrlNeedsSchemas}.
  */
 export function parseListStateParams(
   searchParams: URLSearchParams,
   acceptField: ListUrlFieldGate,
-  schemas: ListUrlStateSchemas,
+  schemas: ListUrlStateSchemas | undefined,
 ): ListUrlState {
   const state: ListUrlState = {};
   const filters = parseFilterParam(searchParams.get(LIST_FILTER_PARAM), acceptField, schemas);

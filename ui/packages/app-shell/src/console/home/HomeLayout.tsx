@@ -148,9 +148,12 @@ interface HomeLayoutProps {
 
 export function HomeLayout({ children, variant = 'home' }: HomeLayoutProps) {
   const { setContext, currentAppName } = useNavigationContext();
-  const { user } = useAuth();
-  // The shared `current_user` normaliser, keyed on the session user (objectui#6515).
-  const expressionUser = useMemo(() => buildExpressionUser(user), [user]);
+  const { user, session } = useAuth();
+  // The shared `current_user` normaliser, keyed on the session user and its active organization (objectui#6515).
+  const expressionUser = useMemo(
+    () => buildExpressionUser(user, session?.activeOrganizationId),
+    [user, session?.activeOrganizationId],
+  );
   const { apps } = useMetadata();
   const dataSource = useAdapter();
   const navigate = useNavigate();

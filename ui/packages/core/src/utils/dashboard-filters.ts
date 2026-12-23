@@ -145,6 +145,16 @@ export interface DashboardFilterDef {
    * waits on nothing keeps the key set it always had.
    */
   awaitingSession?: true;
+  /**
+   * `true` when the author declared no `type` (`GlobalFilterSchema.type` is
+   * optional and the spec declares no default for it). `type` then reads
+   * `'text'`, which fits a field that holds text only: a renderer that can
+   * read the bound field's definition takes the control and the lowering from
+   * the field instead (`settleUntypedFilters` in
+   * `@object-ui/plugin-dashboard`). Omitted on a filter that declares its
+   * type, so such a def keeps the key set it always had.
+   */
+  untyped?: true;
 }
 
 /** Value shape held by a `dateRange`-typed filter variable. */
@@ -650,6 +660,7 @@ export function resolveDashboardFilterDefs(
       ...(typeof f.object === 'string' && f.object ? { object: f.object } : {}),
       label: f.label,
       type,
+      ...(f.type === undefined || f.type === null ? { untyped: true as const } : {}),
       // `name` is the identifying context the dropped-member warning needs, and
       // the local above already resolved it — nothing new is threaded through a
       // public signature for it. `normalizeFilterOptions` is module-private, so

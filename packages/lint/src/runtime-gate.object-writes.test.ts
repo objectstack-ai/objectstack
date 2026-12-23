@@ -223,11 +223,20 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       // writes through `ctx.api` with no `api.write` grant. Door cases in
       // `validate-action-body-capabilities.test.ts`.
       'validateActionBodyCapabilities',
+      // An inline action body whose `ctx.api` `update` carries fields as options.
+      // Door cases in `validate-body-update-options.test.ts`.
+      'validateBodyUpdateOptions',
       'validateRuleSchemaFormats',
       // [#39441] A validation rule's predicate comparing a choice field with an
       // option label: the object write carries the rules it judges. Door cases
       // in `validate-validation-rule-option-labels.test.ts`.
       'validateValidationRuleOptionLabels',
+      // An inline action open to AI that deletes without
+      // `ai.requiresConfirmation: true`: the object write carries the action it
+      // judges, and the ruling asks for the advisory in the draft's verdict. It
+      // speaks only of such an action. Door cases in
+      // `validate-action-delete-confirmation.test.ts`.
+      'validateActionDeleteConfirmation',
     ]);
   });
 
@@ -615,8 +624,10 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       'validateRuleCompilability',
       'validateActionBodyCompiles', // see the roster pin above
       'validateActionBodyCapabilities', // [#35143] — see the roster pin above
+      'validateBodyUpdateOptions', // see the roster pin above
       'validateRuleSchemaFormats',
       'validateValidationRuleOptionLabels', // [#39441] — see the roster pin above
+      'validateActionDeleteConfirmation', // see the roster pin above
     ]);
   });
 

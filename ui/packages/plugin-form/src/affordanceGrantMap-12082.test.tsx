@@ -633,6 +633,7 @@ const WRITE_HELPERS: Readonly<Record<string, Verb>> = {
   emulateBatchTransaction: 'batch',
   'recordDelete.run': 'delete',
   saveWithOcc: 'update',
+  saveBatchWithOcc: 'batch',
   claimQueuedRecord: 'update',
 };
 
@@ -683,6 +684,7 @@ const RELATED_LIST_BLOCK = 'packages/plugin-detail/src/renderers/record-related-
 const ASSIGNED_USERS = 'packages/app-shell/src/views/metadata-admin/AssignedUsersSection.tsx';
 const POSITION_HOLDERS = 'packages/app-shell/src/views/metadata-admin/PositionHoldersSection.tsx';
 const POSITION_MEMBERS_TAB = 'packages/app-shell/src/views/setup/positions/members/MembersTab.tsx';
+const HELD_DELETE = 'packages/app-shell/src/views/setup/positions/HeldDeleteDialog.tsx';
 const SET_EXCEPTIONS = 'packages/app-shell/src/views/setup/permission-sets/exceptions/PersonalExceptionsSection.tsx';
 // Setup's declared sharing rules: the list offers Clone only where the caller
 // holds the authored object's create grant.
@@ -770,8 +772,8 @@ const WRITE_SITES: Record<string, WriteSite> = {
   // the related list's rows: a holder added is a junction row created
   // (`relatedNew`, as Add existing with a link field), a holder removed one
   // deleted (`relatedRowDelete`), each asked of the assignment object.
-  'packages/app-shell/src/views/metadata-admin/AssignedUsersSection.tsx :: AssignedUsersSection > addUsers :: create':
-    mapped(['relatedNew'], ASSIGNED_USERS),
+  // objectstack#43085 — the permission set's section has no Add (a new grant needs an end date and a reason, which
+  // Setup's Usage tab asks for), so it writes no row; only its Remove is left.
   'packages/app-shell/src/views/metadata-admin/AssignedUsersSection.tsx :: AssignedUsersSection > removeUser :: delete':
     mapped(['relatedRowDelete'], ASSIGNED_USERS),
   'packages/app-shell/src/views/metadata-admin/PositionHoldersSection.tsx :: PositionHoldersSection > addHolders :: create':
@@ -799,6 +801,10 @@ const WRITE_SITES: Record<string, WriteSite> = {
     mapped(['relatedNew', 'relatedRowDelete'], POSITION_MEMBERS_TAB),
   'packages/app-shell/src/views/setup/positions/members/MembersTab.tsx :: MembersTab > move :: batch':
     mapped(['relatedNew', 'relatedRowDelete'], POSITION_MEMBERS_TAB),
+  // Setup's "Remove N and delete" of a position or permission set people hold removes the same assignment rows,
+  // each a delete the dialog offers only where the caller's grant on them admits it.
+  'packages/app-shell/src/views/setup/positions/HeldDeleteDialog.tsx :: removeHeldRows :: delete':
+    mapped(['relatedRowDelete'], HELD_DELETE),
   // A permission set's personal exceptions (objectstack#41281) are rows of the same grant junction: Add creates one
   // (`relatedNew`); Set an end date and End early update its `valid_until` (`relatedRowEdit`) and never delete it.
   // Since objectstack#42597 Add's re-add of a person whose row has ended removes that row and writes the fresh one
@@ -955,6 +961,7 @@ const WRITE_SITES: Record<string, WriteSite> = {
   'packages/plugin-form/src/WizardForm.tsx :: WizardForm > handleStepSubmit :: create': mapped(['createFormFields'], FIELD_WRITE_GATE),
   'packages/plugin-form/src/WizardForm.tsx :: WizardForm > handleStepSubmit :: update': mapped(['editFormFields'], FIELD_WRITE_GATE),
   'packages/plugin-form/src/occSave.tsx :: useOccSave > saveWithOcc :: update': helper('saveWithOcc'),
+  'packages/plugin-form/src/occSave.tsx :: useOccSave > saveBatchWithOcc :: batch': helper('saveBatchWithOcc'),
   // ── plugin-gantt ──
   'packages/plugin-gantt/src/ObjectGantt.tsx :: ObjectGantt > handleTaskUpdateDefault :: update':
     mapped(['rowEdit'], OBJECT_GANTT),

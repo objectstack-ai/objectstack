@@ -101,8 +101,11 @@ function DesktopDocsPortalShell({ children, userId }: DocsPortalShellProps) {
   // does: a narrow window's first frame is already collapsed.
   useState(primeConsoleSidebarOpen);
   const { setContext, currentAppName } = useNavigationContext();
-  const { user } = useAuth();
-  const expressionUser = useMemo(() => buildExpressionUser(user), [user]);
+  const { user, session } = useAuth();
+  const expressionUser = useMemo(
+    () => buildExpressionUser(user, session?.activeOrganizationId),
+    [user, session?.activeOrganizationId],
+  );
   const { apps } = useMetadata();
   const dataSource = useAdapter();
   const connectionState = useAdapterConnectionState(dataSource);

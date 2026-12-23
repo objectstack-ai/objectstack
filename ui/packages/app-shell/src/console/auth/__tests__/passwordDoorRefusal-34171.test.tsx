@@ -104,7 +104,12 @@ describe('passwordDoorRefusalMessages — the reset doors carry the managed sent
 
   it('maps RESOURCE_CONFLICT and the length bounds, and nothing from the sign-in step', () => {
     const map = passwordDoorRefusalMessages(t);
-    expect(Object.keys(map)).toEqual(['RESOURCE_CONFLICT', 'PASSWORD_TOO_SHORT', 'PASSWORD_TOO_LONG']);
+    expect(Object.keys(map)).toEqual([
+      'RESOURCE_CONFLICT',
+      'PASSWORD_TOO_SHORT',
+      'PASSWORD_TOO_LONG',
+      'PASSWORD_POLICY_VIOLATION:dev_seed_password',
+    ]);
     // The sign-in map's two-factor sentence must not reach a reset door.
     expect(map.INVALID_CODE).toBeUndefined();
     expect(signInRefusalMessages(t).INVALID_CODE).toBeTruthy();

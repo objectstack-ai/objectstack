@@ -5058,6 +5058,20 @@ describe('runtime authoring gate on PERMISSION writes — hierarchy scope withou
         expect(rowsOf(rows, 'active')).toHaveLength(0);
     });
 
+    it('no resolver, a Chinese request: the draft save, the active save and the publish each answer in Chinese', async () => {
+        const { protocol } = permissionProtocol(NO_RESOLVER);
+        const write = { packageId: TEST_PKG, type: 'permission', name: 'sales_manager', item: managerSet(), userTextLocales: ['zh-CN', 'en'] };
+        const active = await settle(protocol.saveMetaItem(write));
+        const draft = await settle(protocol.saveMetaItem({ ...write, mode: 'draft' }));
+        const promoted = await settle(protocol.publishMetaItem({ type: 'permission', name: 'sales_manager', userTextLocales: ['zh-CN', 'en'] }));
+        for (const list of [active.err?.issues, draft.result?.advisories, promoted.err?.issues]) {
+            const findings = hierarchyFindings(list) as Array<{ message?: string; userMessage?: string }>;
+            expect(findings).toHaveLength(1);
+            expect(findings[0]!.userMessage).toMatch(/^权限集“Sales Manager”中“leave_request”的“记录范围（看）”设为“本部门及下级”，当前环境不支持这一档：/);
+            expect(findings[0]!.message).toContain('`hierarchy-security`');
+        }
+    });
+
     it('a resolver mounted: the same grant publishes, and neither door says anything about it', async () => {
         const { protocol, rows } = permissionProtocol(RESOLVER);
         const draft = await settle(

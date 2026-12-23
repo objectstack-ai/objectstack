@@ -171,12 +171,12 @@ function makeRawApp() {
     };
 }
 
-function makeC(body: any) {
+function makeC(body: any, acceptLanguage?: string) {
     const json = vi.fn((payload: any, status?: number) => ({ payload, status: status ?? 200 }));
     return {
         req: {
             url: 'http://localhost:3000/api/v1/marketplace/install-local',
-            raw: new Request('http://localhost:3000/x'),
+            raw: new Request('http://localhost:3000/x', acceptLanguage ? { headers: { 'Accept-Language': acceptLanguage } } : {}),
             json: async () => body,
             param: () => undefined,
         },
@@ -389,6 +389,30 @@ describe('[ADR-0126 §6 wall 3] the confirmation is the finding set\'s token, on
         expect(entry?.version).toBe('2.0.0');
         expect(entry?.accessUpgradeConfirmation).toMatchObject({ findingSet, confirmedBy: INSTALLER });
         expect(logger.warn.mock.calls.some(([m]: any[]) => String(m).includes(`confirmed by ${INSTALLER}`))).toBe(true);
+    });
+
+    it('[#42711] the refusal says its findings in the request\'s Accept-Language; its token is the English one, and installs', async () => {
+        const state = TYPES[0].state();
+        const { install, check } = await mountWithV1(state);
+        const v2 = vendorBody('2.0.0', TYPES[0].upgrade);
+        const details = async (language?: string) => {
+            const res = await install(makeC({ manifest: v2 }, language));
+            expect(res.status).toBe(409);
+            return res.payload.error.details as { findingSet: string; findings: Row[] };
+        };
+        const none = await details();
+        const zh = await details('zh-CN,zh;q=0.9,en;q=0.8');
+        expect(zh.findings).toHaveLength(1);
+        expect(zh.findings[0]).toEqual({ ...none.findings[0], describe: expect.stringMatching(/^权限集「acme_sales_rep」：你已停用它/) });
+        expect(zh.findingSet).toBe(none.findingSet);
+        // The CLI sends no language (`*`), an English console `en`: today's English.
+        expect(none.findings[0].describe).toMatch(/^permission 'acme_sales_rep' is switched off in this system/);
+        expect(await details('*')).toEqual(none);
+        expect(await details('en-US')).toEqual(none);
+        expect(check.mock.calls.map(([request]) => request.locale)).toEqual([undefined, 'zh-CN', undefined, 'en-US']);
+
+        const ok = await install(makeC({ manifest: v2, confirmAccessUpgrade: zh.findingSet }));
+        expect(ok.status).toBe(200);
     });
 
     it('a bare `true` confirms nothing', async () => {
@@ -951,8 +975,10 @@ describe('[ADR-0168 D2] install-local reads every member\'s pair of a multi-pack
         return mounted;
     };
     const consequences = `That uninstall is refused, naming what blocks it, while a customization package of '${MEMBER}' `
-        + '(or of the app it belongs to) is installed or another package extends its objects: a customization package must '
-        + `be deleted first, and the customizations made in it are lost. The uninstall also withdraws '${MEMBER}' from the `
+        + 'is installed, another package extends its objects, or an active validation rule of another package reads a field it '
+        + 'adds. A customization package must be deleted first, and the customizations made in it are lost. If the package that '
+        + `extends the objects belongs to the install of '${VENDOR}', uninstall that whole install first, and install it again `
+        + `afterwards. The uninstall also withdraws '${MEMBER}' from the `
         + `running runtime and revokes the grants that name its permission sets; '${MEMBER}' is served again once the install `
         + `that still holds it is upgraded or the runtime restarts, and those grants must be made again. ${tail}`;
 

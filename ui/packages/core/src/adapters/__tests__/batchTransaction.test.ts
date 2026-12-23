@@ -186,3 +186,90 @@ describe('emulateBatchTransaction — MutationEvents fire exactly once per op', 
     expect(stored).toMatchObject({ project: 'p1' });
   });
 });
+
+describe('emulateBatchTransaction — an operation\'s version token (objectstack#42729)', () => {
+  it('forwards expectedVersion as the single write\'s ifMatch on update and delete, and sends none when absent', async () => {
+    const ds = makeRecordingDataSource();
+    await emulateBatchTransaction(ds, [
+      { object: 'invoice', action: 'update', id: 'i1', data: { memo: 'x' }, expectedVersion: '2026-01-01T00:00:00.000Z' },
+      { object: 'invoice_line', action: 'delete', id: 'l1', expectedVersion: '2026-01-02T00:00:00.000Z' },
+      { object: 'invoice_line', action: 'update', id: 'l2', data: { qty: 2 } },
+    ]);
+    expect(ds.update).toHaveBeenNthCalledWith(1, 'invoice', 'i1', { memo: 'x' }, { ifMatch: '2026-01-01T00:00:00.000Z' });
+    expect(ds.delete).toHaveBeenCalledWith('invoice_line', 'l1', { ifMatch: '2026-01-02T00:00:00.000Z' });
+    expect((ds.update as any).mock.calls[1]).toEqual(['invoice_line', 'l2', { qty: 2 }]);
+  });
+});
+
+describe('emulateBatchTransaction — a refusal names its operation, as a server batch does', () => {
+  /** A 409 shaped like the adapter's typed `ConcurrentUpdateError`: no `details` bag of its own. */
+  const stale = () =>
+    Object.assign(new Error('Record was modified by another user'), {
+      name: 'ConcurrentUpdateError',
+      code: 'CONCURRENT_UPDATE',
+      currentVersion: '2026-02-02T00:00:00.000Z',
+    });
+
+  it('a stale update names its index and object, and lists the writes before it as still committed', async () => {
+    const ds = makeRecordingDataSource();
+    (ds.update as any).mockImplementation(async (object: string, id: string, data: any) => {
+      ds.calls.push({ op: 'update', object, id });
+      if (id === 'l2') throw stale();
+      return { id, ...data };
+    });
+    const err: any = await emulateBatchTransaction(ds, [
+      { object: 'invoice', action: 'update', id: 'i1', data: { memo: 'x' } },
+      { object: 'invoice_line', action: 'delete', id: 'l1' },
+      { object: 'invoice_line', action: 'update', id: 'l2', data: { qty: 2 } },
+      { object: 'invoice_line', action: 'update', id: 'l3', data: { qty: 3 } },
+    ]).catch((e) => e);
+
+    expect(err.code).toBe('CONCURRENT_UPDATE');
+    expect(err.currentVersion).toBe('2026-02-02T00:00:00.000Z');
+    expect(err.details.failedOperation).toEqual({ index: 2, object: 'invoice_line' });
+    expect(err.details.committedOperations).toEqual([
+      { index: 0, result: { id: 'i1', memo: 'x' } },
+      { index: 1, result: true },
+    ]);
+    // The operation after the refusal never ran.
+    expect(ds.calls.map((c) => c.id)).toEqual(['i1', 'l1', 'l2']);
+  });
+
+  it('a compensated create is not committed; one whose compensation failed is', async () => {
+    const ds = makeRecordingDataSource({ failCreateOn: 'boom' });
+    // Newest first: `b` is compensated first and its delete fails; `a`'s succeeds.
+    (ds.delete as any).mockRejectedValueOnce(new Error('delete blew up'));
+    const err: any = await emulateBatchTransaction(ds, [
+      { object: 'a', action: 'create', data: {} },
+      { object: 'b', action: 'create', data: {} },
+      { object: 'boom', action: 'create', data: {} },
+    ]).catch((e) => e);
+    expect(err.message).toMatch(/create failed for boom/);
+    expect(err.details.failedOperation).toEqual({ index: 2, object: 'boom' });
+    expect(err.details.committedOperations).toEqual([{ index: 1, result: { id: 'b-2' } }]);
+  });
+
+  it('adds to a refusal that already carries a details bag, without replacing its other keys', async () => {
+    const ds = makeRecordingDataSource();
+    (ds.update as any).mockRejectedValueOnce(
+      Object.assign(new Error('refused'), { details: { code: 'CONCURRENT_UPDATE', currentVersion: 'v9' } }),
+    );
+    const err: any = await emulateBatchTransaction(ds, [
+      { object: 'invoice', action: 'update', id: 'i1', data: {} },
+    ]).catch((e) => e);
+    expect(err.details).toEqual({
+      code: 'CONCURRENT_UPDATE',
+      currentVersion: 'v9',
+      failedOperation: { index: 0, object: 'invoice' },
+      committedOperations: [],
+    });
+  });
+
+  it('control: a thrown non-object is rethrown as it was', async () => {
+    const ds = makeRecordingDataSource();
+    (ds.update as any).mockRejectedValueOnce('plain string');
+    await expect(
+      emulateBatchTransaction(ds, [{ object: 'invoice', action: 'update', id: 'i1', data: {} }]),
+    ).rejects.toBe('plain string');
+  });
+});

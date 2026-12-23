@@ -13,7 +13,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
@@ -41,11 +41,14 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
   useAuth: () => auth,
 }));
 
+import { LocalizationProvider } from '@object-ui/i18n';
 import { LinkedAccountsPage } from './LinkedAccountsPage';
 import { getAppComponent } from '../../services/componentRegistry';
 // The registry check loads every built-in page, which reaches the metadata
-// admin's dynamic `@objectstack/lint` and `@objectstack/metadata-core`
-// imports: pay those loads at collection, never inside a test's clocked window.
+// admin's dynamic `@objectstack/*` imports: pay those loads at collection,
+// never inside a test's clocked window.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import '../../services/builtinComponents';
@@ -120,6 +123,37 @@ describe('the list', () => {
   });
 });
 
+// The browser is in UTC, the zone the suite runs in; the workspace is in Shanghai.
+describe('the day a method was linked (objectstack#43356)', () => {
+  const page = (locale: string, timezone?: string) => (
+    <LocalizationProvider value={{ locale, timezone }}>
+      <MemoryRouter initialEntries={[PAGE]}>
+        <LinkedAccountsPage />
+      </MemoryRouter>
+    </LocalizationProvider>
+  );
+
+  it('is in the workspace’s zone and drawn again when the zone arrives', async () => {
+    serve([PASSWORD, { ...GITHUB, createdAt: '2026-12-31T21:04:05.000Z' }]);
+    const view = render(page('en-US'));
+    expect(await screen.findByTestId('linked-accounts-linked-github')).toHaveTextContent('Dec 31, 2026');
+    view.rerender(page('en-US', 'Asia/Shanghai'));
+    expect(screen.getByTestId('linked-accounts-linked-github')).toHaveTextContent('Jan 1, 2027');
+  });
+
+  it('is written in the display locale, not the UI language', async () => {
+    serve([PASSWORD, GITHUB]);
+    render(page('de-DE'));
+    expect(await screen.findByTestId('linked-accounts-linked-github')).toHaveTextContent('3. Nov. 2026');
+  });
+
+  it('is left out when the stored value is not a time', async () => {
+    serve([PASSWORD, { ...GITHUB, createdAt: 'soon' }]);
+    render(page('en-US'));
+    expect(await screen.findByTestId('linked-accounts-linked-github')).toHaveTextContent('«linkedAccounts.linked»');
+  });
+});
+
 describe('unlink', () => {
   it('asks first, naming the method and the account, then unlinks the row id and reads again', async () => {
     serve([PASSWORD, GITHUB]);
@@ -148,7 +182,9 @@ describe('unlink', () => {
   it('asks a stale session to sign in again, says nothing changed, and comes back here', async () => {
     serve([PASSWORD, GITHUB]);
     auth.unlinkAccount.mockRejectedValue(Object.assign(new Error('Session is not fresh'), { code: 'SESSION_NOT_FRESH', status: 403 }));
-    auth.signOut.mockResolvedValue(undefined);
+    // Held here, so the case, not the machine, decides when the sign-out lands.
+    let signedOut!: () => void;
+    auth.signOut.mockReturnValue(new Promise<void>((done) => { signedOut = done; }));
     renderAt(PAGE);
 
     fireEvent.click(await screen.findByTestId('linked-accounts-unlink-github'));
@@ -158,7 +194,13 @@ describe('unlink', () => {
 
     fireEvent.click(screen.getByTestId('linked-accounts-sign-in-again'));
     await waitFor(() => expect(auth.signOut).toHaveBeenCalledTimes(1));
-    expect(await screen.findByTestId('where')).toHaveTextContent(`/login?redirect=${encodeURIComponent(PAGE)}`);
+    // Still here while the sign-out runs: the sign-in page must not open on a live session.
+    expect(screen.getByTestId('where')).toHaveTextContent(new RegExp(`^${PAGE}$`));
+    await act(async () => signedOut());
+    // `where` is on the page before and after the move, so wait for the address, not the element.
+    await waitFor(() =>
+      expect(screen.getByTestId('where')).toHaveTextContent(`/login?redirect=${encodeURIComponent(PAGE)}`),
+    );
   });
 
   it('says a refused unlink failed, naming the method', async () => {

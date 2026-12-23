@@ -62,7 +62,7 @@ import {
 } from './registry.js';
 import { t, tFormat, translateMetadataType, useMetadataLocale } from './i18n.js';
 import { servedListColumns, valueAtPath, withExtraColumns, type ListColumns } from './servedListColumns.js';
-import { buildPackageScopeOptions } from './package-scope.js';
+import { useProjectPackages } from './package-scope.js';
 import { ENVIRONMENT_SCOPE_QUERY, isEnvironmentScope, useWalledCatalogReadOnly } from './catalog-scope.js';
 import { useMetadataAreaHost } from './metadataAreaHost.js';
 import { customizationPackageId, isCustomizationPackage } from '@objectstack/spec/browser-safe';
@@ -142,6 +142,7 @@ import { formatChangedAt, useListChangedAt } from './listChangedAt.js';
 import { useListDraftMarks } from './listDraftMarks.js';
 import { ListChangedCell } from './ListChangedCell.js';
 import { StudioListHeader } from './StudioListHeader.js';
+import { agentPlanListSentence, isTypeWithheldByPlan, PaidFeatureChip, UpgradePlanButton } from './AgentPlanUpgrade.js';
 // [cloud ADR-0118 D5] Each app's ask skill text against the cap, on the Skills list.
 import { SkillTextCapTotals } from './SkillTextCapTotals.js';
 import { STUDIO_MENU_TYPE_ICONS } from '../studio-design/StudioMenu.js';
@@ -407,29 +408,13 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // door picks the package, and the copy opens at its own address.
   const [newSimilarFrom, setNewSimilarFrom] = React.useState<{ name: string; sourcePackage?: string } | null>(null);
 
-  // Studio is scoped to a single *project* package at a time. Load the
-  // installed packages and keep only project-scoped ones — anything not
-  // tagged `system`/`cloud` (a missing scope counts as project). System
+  // Setup's list is scoped to a single *project* package at a time: anything
+  // not tagged `system`/`cloud` (a missing scope counts as project). System
   // metadata therefore never leaks: the scope selector never offers a
   // system package and an unscoped view is not allowed.
-  const [projectPackages, setProjectPackages] = React.useState<
-    { id: string; name: string }[] | null
-  >(null);
-  React.useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const list = await client.list<any>('package');
-        if (cancelled) return;
-        setProjectPackages(buildPackageScopeOptions(list));
-      } catch {
-        if (!cancelled) setProjectPackages([]);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [client]);
+  // objectstack#43259 — Studio's area supplies the package and the environment
+  // scope needs none, so neither reads the packages: `null` for good there.
+  const projectPackages = useProjectPackages(!host && !envScope);
 
   // Resolve the CURRENT APP's package so the list defaults to the scope the
   // admin is actually working in (e.g. opening Pages from the Showcase app
@@ -526,7 +511,8 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // address (a link that names it, or a choice in the scope selector). The
   // heuristic pick — the current app's package, the package owning the most
   // rows of the type, the first — and the address the repair above wrote from
-  // it are not named: the ask pre-selects that pick instead.
+  // it are not named: the ask pre-selects that pick instead. `false` under
+  // the area and in the environment scope, which read no packages.
   const { ask: askPackage, dialog: packageAskDialog } = usePackageCreateAsk();
   const pickedState = (routeLocation.state as Record<string, unknown> | null | undefined)?.[PACKAGE_PICKED_STATE];
   const packageNamed =
@@ -935,7 +921,11 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   const dashboardNew = useStudioDashboardNew(
     canCreateHere && type === 'dashboard' && host?.packageId ? host.packageId : null,
   );
-  const canCreate = canCreateHere && (dashboardNew === 'off' || dashboardNew === 'offered');
+  // objectstack#43141 — where the plan has no customer agents the upgrade
+  // entry stands where New would, for whoever New would be offered to.
+  const planWithheld = isTypeWithheldByPlan(type);
+  const canCreate = canCreateHere && !planWithheld && (dashboardNew === 'off' || dashboardNew === 'offered');
+  const paidChip = planWithheld ? <PaidFeatureChip locale={locale} /> : null;
   // The wall is the gate to NAME only where the type would otherwise admit a
   // write: a type with no runtime write channel is read-only for the operator
   // too, and its page says nothing about the wall.
@@ -1018,17 +1008,18 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // list whose New is withheld never falls through to the read-only hint: the
   // package is writable. While its apps are read it says nothing yet; on a
   // phone it says where a dashboard is made; with no app, why there is no New.
-  const emptyHint: string | null =
-    config.emptyStateHint ??
-    (canCreate
-      ? tFormat('engine.list.createHint', locale, { type: typeLabel })
-      : dashboardNew === 'no-app'
-        ? t('engine.list.dashboardNewNoApp', locale)
-        : dashboardNew === 'phone'
-          ? t('engine.list.dashboardNewWiderScreen', locale)
-          : dashboardNew === 'pending'
-            ? null
-            : t('engine.list.readOnlyHint', locale));
+  const emptyHint: string | null = planWithheld
+    ? agentPlanListSentence(locale)
+    : (config.emptyStateHint ??
+      (canCreate
+        ? tFormat('engine.list.createHint', locale, { type: typeLabel })
+        : dashboardNew === 'no-app'
+          ? t('engine.list.dashboardNewNoApp', locale)
+          : dashboardNew === 'phone'
+            ? t('engine.list.dashboardNewWiderScreen', locale)
+            : dashboardNew === 'pending'
+              ? null
+              : t('engine.list.readOnlyHint', locale)));
   // objectstack#37918 (decision 8 of epic objectstack#37424) — on a read-only
   // base, New is offered because the item goes to the base's `.custom` pair
   // (ADR-0146 D3), and its tooltip says so: the package is read-only, the new
@@ -1084,7 +1075,10 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   ) : (
     studioNewButton
   );
-  const createButton = (canCreate && newButton) || (dashboardNew === 'no-app' && (
+  const createButton = (canCreate && newButton) || (planWithheld && canCreateHere && scopedItems.length > 0 && (
+    // On an empty list the one entry is the empty state's.
+    <UpgradePlanButton locale={locale} />
+  )) || (dashboardNew === 'no-app' && (
     <span role="note" className="max-w-xs text-xs text-muted-foreground" data-testid="metadata-list-create-unavailable">
       {t('engine.list.dashboardNewNoApp', locale)}
     </span>
@@ -1897,6 +1891,9 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
                 </Button>
               </div>
             )}
+            {scopedItems.length === 0 && planWithheld && canCreateHere && (
+              <UpgradePlanButton locale={locale} className="mt-4" />
+            )}
           </Empty>
         )}
         {/* objectstack#38150 — the "Loose" list's selection bar: select every
@@ -2025,6 +2022,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
           badge={
             <span className="inline-flex shrink-0 items-center gap-1.5">
               <WritabilityBadge entry={entry} readOnly={!!authoredObject} locale={locale} />
+              {paidChip}
               {diagnosticStats.map((s, i) => (
                 <span key={i} className="inline-flex items-center gap-1 text-xs" title={s.label}>
                   {s.value}
@@ -2057,8 +2055,9 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
           })}
           title={typeLabel}
           badge={
-            diagnosticStats.length > 0 ? (
+            paidChip || diagnosticStats.length > 0 ? (
               <span className="inline-flex shrink-0 items-center gap-1.5">
+                {paidChip}
                 {diagnosticStats.map((s, i) => (
                   <span key={i} className="inline-flex items-center gap-1 text-xs" title={s.label}>
                     {s.value}
@@ -2090,6 +2089,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
       ]}
       actions={
         <>
+          {paidChip}
           {typeActions}
           <Button
             variant="ghost"

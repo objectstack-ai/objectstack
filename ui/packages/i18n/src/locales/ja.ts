@@ -16,6 +16,7 @@ const ja = {
   },
   // objectui#2600 B5 — capability picker scope group headers (labels come from the capability registry).
   capability: {
+    administratorNotice: "「{{capability}}」が含まれます。保有者はすべての権限セットとポジションが付与する権限を変更できます。管理者に任命できる人にだけ付与してください。",
     label: {
       manage_users: "ユーザー管理",
       manage_org_users: "組織ユーザーの管理",
@@ -33,7 +34,7 @@ const ja = {
     description: {
       manage_users: "プラットフォーム全体でユーザーを作成、編集、無効化します。",
       manage_org_users: "呼び出し元の組織内のメンバーを管理します。",
-      manage_metadata: "オブジェクト、ビュー、フローなどのメタデータを作成して公開します。",
+      manage_metadata: "オブジェクト、ビュー、フローなどのメタデータを作成して公開します。保有者はすべての権限セットとポジションが付与する権限を変更できるため、管理者に任命できる人にだけ付与してください。",
       manage_platform_settings: "プラットフォーム全体の設定(メール、ストレージ、AI、ライセンスなど)と、プラットフォーム専用の設定ページを構成します。",
       setup_access: "設定アプリに入ります。",
       setup_write: "テナントおよび設定ページの変更を保存します。",
@@ -192,6 +193,7 @@ const ja = {
     undone: '変更を元に戻しました',
     undoneOperation: '元に戻す: {{description}}',
     redoneOperation: 'やり直す: {{description}}',
+    undoConflict: 'この操作の後にレコードが変更されたため、最新の内容を維持しました。',
   },
   validation: {
     required: "{{field}}は必須です",
@@ -391,6 +393,7 @@ const ja = {
       remove: '{{name}} を削除',
       exceedsMaxSize: '「{{name}}」は最大サイズ（{{max}} MB）を超えています',
       typeNotAccepted: '「{{name}}」は許可されていないファイル形式です（{{accept}}）',
+      acceptImages: '画像',
       uploadFailed: '「{{name}}」のアップロードに失敗しました：{{error}}',
       uploadIncomplete: '「{{name}}」のアップロードが完了しませんでした：ファイル ID が返されなかったため、何も保存されていません',
       restricted: '制限付きファイル',
@@ -1866,6 +1869,9 @@ const ja = {
     approvalAdminRescueYours: "承認待ち · 承認者が見つかりません",
     approvalAdminRescueStep: "承認中 · {{step}} · 管理者に転送済み",
     approvalAdminRescue: "承認中 · 管理者に転送済み",
+    approvalNoApprover: "承認者がいません",
+    approvalNoApproverAsk: "承認者なし · 組織の管理者に連絡",
+    approvalNoApproverHandOn: "承認者なし · 再割り当てが必要",
     approvalPendingNotEditableTooltip: "このレコードには承認待ちのリクエストがあります",
     approvalProgress: "承認 — {{need}} 件中 {{got}} 件",
     approvalProgressGroups: "合議 — {{need}} グループ中 {{got}} グループ",
@@ -2423,6 +2429,17 @@ const ja = {
         sms: "SMS 招待",
         temporary: "ワンタイムパスワード",
       },
+      notSavedTitle: "取り込みましたが、行の一部は保存されませんでした",
+      notSaved: {
+        fields: "項目",
+        positions: "役職",
+        manager: "上司",
+        notAllowed: "変更する権限がありません",
+        duplicate: "この値はすでに使用されています",
+        notFound: "見つかりません",
+        unreadable: "セルを読み取れませんでした",
+      },
+      ignoredTitle: "保存されなかった列と、値があった行数",
     },
     ai: {
       pendingDrafts: {
@@ -2680,6 +2697,7 @@ const ja = {
       },
     },
     initializing: "コンソールを開いています…",
+    wakingEnvironment: "環境を起動しています。初回は 30 秒ほどかかることがあります…",
     skipToContent: "コンテンツへスキップ",
     breadcrumb: {
       system: "システム",
@@ -2837,6 +2855,10 @@ const ja = {
     error: {
       connectionFailed: "サーバーに接続できません",
       checkServer: "ネットワーク接続、またはバックエンドが稼働していることを確認してください。",
+      notAnswering: "{{seconds}} 秒待ちましたが、環境からまだ応答がありません。",
+      notAnsweringStatus: "{{seconds}} 秒待ちましたが、環境からまだ応答がありません（HTTP {{status}}）。",
+      refusedStatus: "サーバーがリクエストを拒否しました（HTTP {{status}}）。",
+      unreadable: "サーバーの応答を読み取れませんでした。",
     },
     actions: {
       retry: "再試行",
@@ -3016,7 +3038,8 @@ const ja = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: "クラウドで管理されています。メンバーはクラウドの組織で招待してください。「未認可」のユーザーは基本的なアクセスのみです。権限セットまたは役職を割り当ててください。",
+        inviteLine: "クラウドで管理されています。メンバーはこのページで追加してください。「未認可」のユーザーは基本的なアクセスのみです。権限セットまたは役職を割り当ててください。",
+        inviteLineNoAdd: "クラウドで管理されています。メンバーはプラットフォーム管理者がこのページで追加します。「未認可」のユーザーは基本的なアクセスのみです。権限セットまたは役職を割り当ててください。",
         unauthorized: "未認可",
         unauthorizedHint: "サインイン済みの全メンバーが持つ基本権限以外の権限セットを持っていません。権限セットまたは役職を割り当ててください。",
         // objectstack#41302 — the roster state the hosting cloud reports for a row.
@@ -3351,8 +3374,11 @@ const ja = {
         invalidOrigin: "このシステムは、このページを開いたアドレスからのサインインを受け付けていません。{{url}} でこのページを開いて、もう一度お試しください。",
         invalidOriginNoUrl: "このシステムは、このページを開いたアドレスからのサインインを受け付けていません。管理者から案内されたアドレスで開いて、もう一度お試しください。",
         accountDisabled: "アカウントが無効になっているため、サインインできません。再度有効にするよう管理者に依頼してください。",
+        serviceUnavailable: "サーバーの問題により、現在サインインできません。しばらくしてからもう一度お試しください。問題が続く場合は、管理者に連絡してください。",
         passwordTooShort: "このパスワードは、このシステムの最小文字数より短いです。より長いパスワードを設定するか、最小文字数を管理者に確認してください。",
         passwordTooLong: "このパスワードは、このシステムで使用できる長さを超えています。より短いパスワードを設定してください。",
+        defaultPasswordChoice: "これは開発専用の既定のパスワードのため、このシステムでは使用できません。別のパスワードを設定してください。",
+        defaultPasswordSignIn: "これは開発専用の既定のパスワードのため、このシステムへのサインインには使用できません。サーバーの管理担当者がコマンド「os user set-password」で新しいパスワードを設定できます。",
         invalidCredentials: "メールアドレスまたはパスワードが正しくありません。失敗が続くと、サインインはしばらく一時停止されます。パスワードをお忘れの場合は、リセットするとすぐにサインインできます。",
         invalidCredentialsNoMail: 'メールアドレスまたはパスワードが正しくありません。失敗が続くと、サインインはしばらく一時停止されます。パスワードをお忘れの場合は、管理者にリセットを依頼してください。',
         emailNotVerified: "サインインする前にメールアドレスを確認してください。",
@@ -3396,6 +3422,7 @@ const ja = {
       forcedPasswordChangeDescription: "管理者が一時パスワードを設定しました。続行するには、ご自身の新しいパスワードを設定してください。",
       forcedPasswordChangeNewPasswordLabel: "新しいパスワード",
       forcedPasswordChangeConfirmPasswordLabel: "新しいパスワード（確認）",
+      forcedPasswordChangeSignOutOthersLabel: "他のデバイスからサインアウト",
       forcedPasswordChangeRuleText: "{min}文字以上で入力してください。",
       forcedPasswordChangeSubmitButton: "パスワードを変更して続行",
       forcedPasswordChangeSubmittingButton: "更新しています…",
@@ -3443,6 +3470,9 @@ const ja = {
       atLeast: "{{min}}文字以上で入力してください。",
       tooShort: "パスワードが短すぎます。{{min}}文字以上にしてください。",
       tooLong: "パスワードが長すぎます。{{max}}文字以下にしてください。",
+    },
+    passwordChange: {
+      signOutOthers: "他のデバイスからサインアウト",
     },
     register: {
       title: "アカウントを作成",
@@ -5031,6 +5061,7 @@ const ja = {
       dataset: 'データセット',
       metrics: '指標',
       noAddedFilter: 'データセットの定義に追加されたフィルターなし',
+      nonMetricReading: '指標定義外の集計',
     },
     recordCitations: {
       title: 'レコードからの引用',
@@ -5499,6 +5530,9 @@ const ja = {
     waitingOn: '承認待ちの担当者',
     adminRescueNotice: "このステップで指定された承認者が見つからなかったため、申請は組織の管理者に回されました。理由は下のアクティビティに記載されています。",
     adminRescueHint: "後続の申請が届くよう、このステップの承認者を設定してください（役職なら担当者を割り当てるなど）。この申請は「再割り当て」で適切な人に渡せます。",
+    noApproverNotice: "この申請を承認できる人がまだいません。",
+    noApproverAsk: "組織の管理者に連絡し、承認できる人に再割り当てしてもらってください。",
+    noApproverHandOn: "「再割り当て」で承認できる人に渡してください。該当するメンバーがいない場合は、先に組織に追加してください。",
     approverNameSeparator: '、',
     approverUnstaffed: '{{seat}}（現在の担当者なし）',
     history: '承認履歴',

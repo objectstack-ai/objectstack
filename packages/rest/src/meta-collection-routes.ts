@@ -372,13 +372,13 @@ export function registerMetaCollectionRoutes(this: MetaCollectionRouteHost, scop
                     // type environment → code, the partition every `/meta`
                     // write now lands in. A legacy organization-scoped row
                     // is not swept; its promotion is ADR-0131 C7's.
-                    const result = await (p as any).getMetaDiagnostics({
+                    const result = await measureMetaRead(() => (p as any).getMetaDiagnostics({
                         type: diagnosticsType,
                         severity,
                         // [#22188] The list's reading ({@link metaItemPackageBinding}):
                         // each swept type is a list read, so `all` names no package.
                         packageId: metaItemPackageBinding(req.query?.package),
-                    });
+                    }));
                     // [#27514] A named type that is not a metadata type at all
                     // was swept as one empty type: `200 {scannedTypes: 1}` with
                     // zero issues, an all-clear over nothing. Refused by the

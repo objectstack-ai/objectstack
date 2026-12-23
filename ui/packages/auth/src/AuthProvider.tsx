@@ -8,15 +8,17 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { authGateEvents } from './auth-gate-events.js';
+import { readBootSession } from './bootSession.js';
 import { sessionEndEvents } from './session-end-events.js';
 import { keepSameUser, useServerOrganizationAdoption } from './useServerOrganizationAdoption.js';
 import { runBeforeSignOut } from './beforeSignOut.js';
-import type { AuthUser, AuthClient, AuthProviderOptions, PreviewModeOptions, AuthOrganization, AuthOrganizationMember, AuthInvitation, AuthInvitationPreview, AuthInvitationOneStepInput, AuthInvitationOneStepOutcome, AuthPublicConfig, SignInWithProviderOptions, SignInTwoFactorCodeKind, TwoFactorChallenge } from './types.js';
+import type { AuthUser, AuthClient, AuthProviderOptions, PreviewModeOptions, AuthOrganization, AuthOrganizationMember, AuthInvitation, AuthInvitationPreview, AuthInvitationOneStepInput, AuthInvitationOneStepOutcome, AuthPublicConfig, SignInWithProviderOptions, SignOutOptions, SignInTwoFactorCodeKind, TwoFactorChallenge } from './types.js';
 import { TWO_FACTOR_CHALLENGE_ENDED_CODES } from './two-factor-codes.js';
 import { AuthCtx, type AuthContextValue } from './AuthContext.js';
 import { createAuthClient, sessionReadWasInconclusive, takePreflightSession, TokenStorage } from './createAuthClient.js';
 import { ActiveOrganizationStorage, SessionUserScope, purgeSignedOutUserClientState } from './ActiveOrganizationStorage.js';
-import { clearSignOutRoundTrip, readSignOutRoundTrip } from './signOutRoundTrip.js';
+import { notifyActiveOrganizationMayHaveMoved } from './organization-change-events.js';
+import { clearSignOutRoundTrip, readSignOutReturnTo, readSignOutRoundTrip } from './signOutRoundTrip.js';
 
 /**
  * Sign-out leaves none of the signed-out user's client state in this browser
@@ -132,6 +134,10 @@ export function AuthProvider({
   // and the first mount after the round trip starts raised. The initializer
   // only reads; the mount effect below drops the note, so it is read once.
   const [sessionEndedBySignOut, setSessionEndedBySignOut] = useState(() => readSignOutRoundTrip());
+  // objectstack#42893 — the page that sign-out asked for, off the same note,
+  // held here until the landing page takes it over.
+  const [signOutReturnTo, setSignOutReturnTo] = useState(() => readSignOutReturnTo());
+  const clearSignOutReturnTo = useCallback(() => setSignOutReturnTo(null), []);
   useEffect(() => {
     clearSignOutRoundTrip();
   }, []);
@@ -210,11 +216,17 @@ export function AuthProvider({
    * `isCancelled` mirrors `refreshOrganizations` further down: an unmount or a
    * superseding call must not write state, and must not clear the loading flag
    * on behalf of a newer load.
+   *
+   * `atBoot` marks the mount's load: while a stored token waits for a server
+   * that cannot answer yet, it keeps asking and `isLoading` stays up, so the
+   * loading frame shows and not the sign-in page (objectstack#43338).
    */
-  const loadSession = useCallback(async (isCancelled?: () => boolean) => {
+  const loadSession = useCallback(async (isCancelled?: () => boolean, atBoot = false) => {
     sessionLoadInFlight.current = true;
     try {
-      const result = await client.getSession();
+      const result = atBoot
+        ? await readBootSession(client, () => isCancelled?.() ?? false)
+        : await client.getSession();
       if (isCancelled?.()) return;
       if (result) {
         // objectstack#42904 — a renewed session token re-reads the session at
@@ -400,7 +412,7 @@ export function AuthProvider({
     }
 
     let cancelled = false;
-    loadSession(() => cancelled);
+    loadSession(() => cancelled, true);
     return () => { cancelled = true; };
   }, [client, enabled, isPreviewMode, previewMode, loadSession, authUrl, externalClient, bootSession]);
 
@@ -509,13 +521,15 @@ export function AuthProvider({
     [client],
   );
 
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(async (options?: SignOutOptions) => {
     setIsLoading(true);
     try {
       // Steps that need the session (a push device's unregister) run while it
       // still exists. Bounded, and never rejects: it cannot hold sign-out back.
       await runBeforeSignOut();
-      await client.signOut();
+      // Only a `returnTo` goes on: `onClick={signOut}` hands an event here.
+      const returnTo = options?.returnTo;
+      await (typeof returnTo === 'string' ? client.signOut({ returnTo }) : client.signOut());
       setUser(null);
       setSession(null);
       setSessionEndedBySignOut(true);
@@ -729,12 +743,34 @@ export function AuthProvider({
   const changePassword = useCallback(
     async (currentPassword: string, newPassword: string, options?: { revokeOtherSessions?: boolean }) => {
       setError(null);
+      // Ending the other sessions replaces this one too, and the server opens
+      // the new one in the account's default organization. The person stays in
+      // the one they are working in: it is set active again, then the new
+      // session is read. The held user stays, since only its stamps moved and
+      // a new object would mount the page again and drop its confirmation.
+      const keepOrgId = options?.revokeOtherSessions ? activeOrgIdRef.current : null;
+      const generation = keepOrgId ? ++sessionLoadGeneration.current : null;
+      if (keepOrgId) sessionLoadInFlight.current = true;
       try {
         await client.changePassword(currentPassword, newPassword, options);
       } catch (err) {
+        if (keepOrgId) sessionLoadInFlight.current = false;
         const authError = err instanceof Error ? err : new Error(String(err));
         setError(authError);
         throw authError;
+      }
+      if (!keepOrgId) return;
+      try {
+        await client.setActiveOrganization(keepOrgId);
+        const reading = await client.getSession();
+        if (reading && sessionLoadGeneration.current === generation) setSession(reading.session);
+        sessionLoadInFlight.current = false;
+      } catch {
+        // The password IS changed, so this is not its failure. Adopt the
+        // organization the server put the new session in instead; the flag is
+        // lowered first, for that re-read to hold it.
+        sessionLoadInFlight.current = false;
+        notifyActiveOrganizationMayHaveMoved();
       }
     },
     [client],
@@ -1255,6 +1291,8 @@ export function AuthProvider({
       session,
       isAuthenticated,
       sessionEndedBySignOut,
+      signOutReturnTo,
+      clearSignOutReturnTo,
       isAuthEnabled,
       isLoading,
       error,
@@ -1318,7 +1356,7 @@ export function AuthProvider({
       listUserInvitations,
     }),
     [
-      user, session, isAuthenticated, sessionEndedBySignOut, isAuthEnabled, isLoading, error, isPreviewMode, previewMode,
+      user, session, isAuthenticated, sessionEndedBySignOut, signOutReturnTo, clearSignOutReturnTo, isAuthEnabled, isLoading, error, isPreviewMode, previewMode,
       signIn, twoFactorChallenge, verifySignInTwoFactor, cancelTwoFactorChallenge, signUp, signOut, refreshSession, updateUser, forgotPassword, sendVerificationEmail, resetPassword, changePassword, setInitialPassword, hasLocalPassword, client, getAuthConfig, refreshAuthConfig, signInWithProvider,
       sendPhoneOtp, signInWithPhoneOtp, signInWithPhonePassword, requestPhonePasswordReset, resetPasswordWithPhoneOtp,
       remediationRequired, enrollTotp, verifyTotp,

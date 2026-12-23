@@ -20,7 +20,7 @@ import {
   mapMissSentence,
 } from './map-shape.js';
 import type { IPubSub } from '@objectstack/spec/contracts';
-import { assertWriteServed } from './cloud-managed-settings.js';
+import { assertWriteServed, rowsInForce } from './cloud-managed-settings.js';
 import {
   SETTINGS_CHANGE_CLUSTER_CHANNEL,
   type ClusterSettingsChangePayload,
@@ -795,8 +795,13 @@ function firstFormatMiss(type: string, value: unknown): FormatMiss | null {
     type,
     code: declared.code,
     expected: declared.expected,
-    shape: `a string of ${value.length} character${value.length === 1 ? '' : 's'}`,
+    shape: stringShape(value),
   };
+}
+
+/** What a line may say of a text value it does not print: its length, never its content. */
+function stringShape(value: string): string {
+  return `a string of ${value.length} character${value.length === 1 ? '' : 's'}`;
 }
 
 /** A `json` value that is not a JSON object or array — see {@link jsonShapeMiss}. */
@@ -839,7 +844,7 @@ function jsonShapeMiss(type: string, value: unknown): JsonShapeMiss | null {
     return { shape: 'a non-plain object' };
   }
   if (typeof value === 'string') {
-    return { shape: `a string of ${value.length} character${value.length === 1 ? '' : 's'}` };
+    return { shape: stringShape(value) };
   }
   return { shape: `a ${typeof value}` };
 }
@@ -874,7 +879,7 @@ function mapMissConstraint(miss: MapShapeMiss, allowedKeys: string[]): Record<st
 
 /** A rejected override's map value, described for the log line without its content. */
 function describedMapValue(value: unknown): string {
-  if (typeof value === 'string') return `a string of ${value.length} character${value.length === 1 ? '' : 's'}`;
+  if (typeof value === 'string') return stringShape(value);
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     const n = Object.keys(value).length;
     return `an object of ${n} entr${n === 1 ? 'y' : 'ies'}`;
@@ -1729,7 +1734,8 @@ export class SettingsService {
     // there: after the option table, before the domain membership and the
     // value window. A key with no compilable pattern has nothing to enforce
     // ({@link declaredPattern} — the write gate's invalid-RegExp tolerance,
-    // shared by construction).
+    // shared by construction). The line gives the value's length, never the
+    // value: a pattern may be there to keep a credential out of the key.
     const pattern = reg.patterns.get(key);
     if (pattern) {
       const miss = firstPatternMiss(pattern, value);
@@ -1738,6 +1744,7 @@ export class SettingsService {
           what: 'does not match the declared pattern for',
           detail: `Allowed values: strings matching /${pattern.source}/.`,
           fix: 'a value matching the declared pattern',
+          shape: stringShape(miss.value),
         });
         return null;
       }
@@ -1879,8 +1886,8 @@ export class SettingsService {
      * consequence/fix prose instead of growing a second reporter beside them.
      *
      * `shape`, when given, replaces the value in the line for EVERY key, not
-     * only an encrypted one: the format family (#24882) reports what the value
-     * looks like (its length) and never the value itself.
+     * only an encrypted one: the pattern and format (#24882) families report
+     * what the value looks like (its length) and never the value itself.
      */
     rejection: { what: string; detail: string; fix: string; shape?: string },
   ): void {
@@ -4388,6 +4395,10 @@ export class SettingsService {
    * read. That is what keeps {@link getMany}'s grouped load at one
    * `sys_setting` read per grouping argument (#10826) with the rung's own read
    * added once, rather than once per group.
+   *
+   * On a cloud-managed process a row of a key the hosting platform manages is
+   * left out of every set ({@link rowsInForce}), so each resolution reads that
+   * key as if nothing were stored. The row itself stays.
    */
   private async loadRowSets(
     namespace: string,
@@ -4399,7 +4410,7 @@ export class SettingsService {
         this.loadGlobalRows(namespace),
         ...userIds.map((userId) => this.loadScopedRows(namespace, userId, reach)),
       ]);
-      return scopedSets.map((scoped) => [...globalRows, ...scoped]);
+      return scopedSets.map((scoped) => rowsInForce(namespace, [...globalRows, ...scoped]));
     }
     // The engine branch above was not taken. When a bind is DECLARED-but-pending
     // that is the pre-bind window, and this read is about to be answered from a
@@ -4415,12 +4426,12 @@ export class SettingsService {
     // reach is applied to the tenant and user rungs exactly as the engine
     // query applies it; a global row belongs to no organization.
     return userIds.map((userId) =>
-      this.memory.filter(
+      rowsInForce(namespace, this.memory.filter(
         (r) =>
           r.namespace === namespace &&
           (userId === null || r.user_id === userId || r.scope === 'tenant' || r.scope === 'global') &&
           (r.scope === 'global' || SettingsService.withinReach(r, reach)),
-      ),
+      )),
     );
   }
 

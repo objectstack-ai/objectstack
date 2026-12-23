@@ -44,6 +44,17 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       ban_reason: {
         label: "利用停止理由"
       },
+      ban_cause: {
+        label: "利用停止の要因",
+        help: "プラットフォームがこのユーザーを無効にした理由（プラットフォームが無効にした場合に記録）。AI サービスアカウントの一時停止：アカウントが一時停止され、停止時に入力された説明（あれば）は利用停止理由に記録されます。責任者が組織を離脱、責任者がディレクトリにより無効化、責任者が管理者により利用停止：責任者が原因でアカウントが一時停止されました。ディレクトリにより無効化：組織のディレクトリ（SCIM）がユーザーを無効化または削除しました。管理者による利用停止では空欄で、理由は利用停止理由に記録されます。",
+        options: {
+          service_account_suspended: "AI サービスアカウントの一時停止",
+          owner_left: "責任者が組織を離脱",
+          owner_deactivated: "責任者がディレクトリにより無効化",
+          owner_banned: "責任者が管理者により利用停止",
+          scim_deactivated: "ディレクトリにより無効化"
+        }
+      },
       ban_expires: {
         label: "利用停止期限",
         help: "設定されている場合、この日時に利用停止が自動解除されます。"
@@ -193,7 +204,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         description: "このユーザーを利用停止にしますか？サインアウトされてサインインできなくなり、利用停止中は API キー、OAuth アクセストークン、トークンの更新がすべて拒否されます。利用停止により、このユーザーが責任者である AI サービスアカウントも停止され、登録した OAuth アプリケーションは無効化、発行した SCIM 認証情報は失効します。利用停止が終わってもこれらは元に戻りません。",
         successMessage: "ユーザーを利用停止にしました",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "このシステムでユーザーを無効化しました。クラウド側の組織には、接続できるようになりしだい反映されます。"
         },
         params: {
           banReason: {
@@ -210,7 +221,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         description: "このユーザーを無効にしますか？すぐにサインアウトされ、ホスト組織から削除されてシートが解放されます。再有効化すると新しい招待が送信されます。本人の AI サービスアカウント、OAuth アプリ、SCIM 資格情報も無効になり、再有効化しても元に戻りません。",
         successMessage: "ユーザーを無効化しました",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "このシステムでユーザーを無効化しました。クラウド側の組織には、接続できるようになりしだい反映されます。"
         },
         params: {
           banReason: {
@@ -719,7 +730,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "タイトル",
-        help: "レコードタイトル：検証対象の識別子（読み取り時に計算）"
+        help: "レコードタイトル：検証の有効期限（識別子とトークンの列は内部用で、タイトルには使われません）"
       },
       created_at: {
         label: "作成日時"

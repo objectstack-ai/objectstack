@@ -36,6 +36,7 @@ import {
 import type { SqlDriver } from './sql-driver.js';
 import { presentRecordKey } from './exact-integer-read.js';
 import { isDateOnInstantColumn, utcMidnightOfDay } from './date-on-instant-column.js';
+import { comparesColumnNamesExactly, mappedColumn } from './sql-driver-field-mapping.js';
 
 /**
  * The `SqlDriver` members the bodies of {@link SqliteSerialisationFacet} read — every one of
@@ -194,6 +195,7 @@ export interface SqliteSerialisationHost {
   readonly isOracle: SqlDriver['isOracle'];
   readonly isSqlite: SqlDriver['isSqlite'];
   readonly jsonFields: SqlDriver['jsonFields'];
+  readonly knex: SqlDriver['knex'];
   readonly mediaFields: SqlDriver['mediaFields'];
   readonly numericFields: SqlDriver['numericFields'];
   readonly numericValueFields: SqlDriver['numericValueFields'];
@@ -461,22 +463,37 @@ export class SqliteSerialisationFacet {
   }
 
   /** The body of `SqlDriver#formatOutput`; the method's docblock there is its contract. */
-  static formatOutput(this: Pick<SqliteSerialisationHost, 'booleanFields' | 'columnFieldByObject' | 'dateFields' | 'datetimeFields' | 'isMssql' | 'isMysql' | 'isOracle' | 'isSqlite' | 'jsonFields' | 'mediaFields' | 'numericFields' | 'numericValueFields' | 'timeFields' | 'toDateOnly' | 'toTimeOnly'>, object: string, data: any): any {
+  static formatOutput(this: Pick<SqliteSerialisationHost, 'booleanFields' | 'columnFieldByObject' | 'dateFields' | 'datetimeFields' | 'isMssql' | 'isMysql' | 'isOracle' | 'isSqlite' | 'jsonFields' | 'knex' | 'mediaFields' | 'numericFields' | 'numericValueFields' | 'timeFields' | 'toDateOnly' | 'toTimeOnly'>, object: string, data: any): any {
     if (!data) return data;
 
     // External columnMap (ADR-0015): rename physical remote-column keys to local
     // field names BEFORE coercion (which is keyed by local field). No-op for
     // managed objects and external objects without a columnMap.
+    //
+    // The whole row is computed once, from the row the remote answered: every
+    // mapped value is read before any is written, so a remote column may be
+    // spelled as another field. The row object itself is kept, because
+    // `findRows()` relies on it.
     const colToField = this.columnFieldByObject[object];
     if (colToField && typeof data === 'object') {
-      for (const [remoteCol, localField] of Object.entries(colToField)) {
-        if (remoteCol !== localField && Object.prototype.hasOwnProperty.call(data, remoteCol)) {
-          // Explicit columnMap wins: the remote column is the source of truth for
-          // this local field, even if a same-named native column also exists.
-          data[localField] = data[remoteCol];
-          delete data[remoteCol];
-        }
+      // Where the dialect resolves a column name without regard to case, the row
+      // key is the remote's own spelling and the map may spell it in another one:
+      // it is the same column, and it is presented under the field it is mapped to.
+      // A row that also has the map's own spelling comes from a table whose names
+      // do differ by case (a SQL Server collation): only that key is the mapped one.
+      const exact = comparesColumnNamesExactly(this);
+      const renamed: Array<[field: string, column: string]> = [];
+      for (const column of Object.keys(data)) {
+        const remoteCol = mappedColumn(colToField, column, exact);
+        if (remoteCol === undefined || colToField[remoteCol] === column) continue;
+        if (remoteCol !== column && Object.prototype.hasOwnProperty.call(data, remoteCol)) continue;
+        renamed.push([colToField[remoteCol]!, column]);
       }
+      const values = renamed.map(([, column]) => data[column]);
+      for (const [, column] of renamed) delete data[column];
+      // Explicit columnMap wins: the remote column is the source of truth for
+      // this local field, even if a same-named native column also exists.
+      renamed.forEach(([localField], i) => { data[localField] = values[i]; });
     }
 
     // [#31327] SQL Server too: a federated JSON field lives in an `nvarchar`

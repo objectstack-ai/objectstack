@@ -14,7 +14,8 @@
  *    locale map; `helpText` took it in #28266);
  *  - a page action row — `action:button` / `action:icon` `properties`, and
  *    each `properties.actions[]` member of an `action:group` / `action:menu` —
- *    all three keys;
+ *    all three keys, and on a container member each with the inline locale map
+ *    (#41390), every value of it judged;
  *  - a page component's inline `properties.action` (`InlineActionSchema`, the
  *    pick of `ActionSchema` an `element:button` carries): `confirmText`,
  *    `successMessage`, `description` and each `params[].helpText`, each with
@@ -249,7 +250,7 @@ export function actionCopyTemplateIssues(stack: AnyRec, scope: ActionCopyTemplat
         if (ROW_COMPONENTS.has(type)) judgeAction(issues, props, `${path} (${type}) ·`, ROW_KEYS, false);
         if (CONTAINER_COMPONENTS.has(type) && Array.isArray(props.actions)) {
           props.actions.forEach((member: unknown, mi: number) => {
-            if (isRec(member)) judgeAction(issues, member, `${path} (${type}) · actions[${mi}]`, ROW_KEYS, false);
+            if (isRec(member)) judgeAction(issues, member, `${path} (${type}) · actions[${mi}]`, ROW_KEYS, true);
           });
         }
         if (isRec(props.action)) judgeAction(issues, props.action, `${path} (${type}) · action`, INLINE_KEYS, true);

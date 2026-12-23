@@ -610,7 +610,7 @@ import {
 } from './protocol-exact-qualifier.js';
 import { getMetaItemLayered, packagelessLayeredReadRefusal } from './protocol-meta-layered-reads.js';
 // [#25467 E2 section 3] The single-record data writes.
-import { createData, deleteData, updateData, validateData } from './protocol-data-writes.js';
+import { assertRecordVersion, createData, deleteData, updateData, validateData } from './protocol-data-writes.js';
 // [#29985 codemod] Class head: fields, stored-row conversion, resolvers, registration hooks, authoring gates, mutation pub/sub, overlay index: the members below delegate to its facet, `ProtocolClassHeadFacet`.
 import { ProtocolClassHeadFacet } from './protocol-class-head.js';
 import type { StoredExtensionReading } from './protocol-object-extension-item.js';
@@ -2778,14 +2778,7 @@ export class ObjectStackProtocolImplementation implements
         stats: Record<string, { count: number; locked: number; packages: string[] }>;
     }> {
         // [#25467 cut 2] The body moved to `protocol-meta-diagnostics.ts` (see `MetaDiagnosticsHost`).
-        const host: ThisParameterType<typeof getMetaDiagnostics> = {
-            artifactLockLayerAt: (...a) => this.artifactLockLayerAt(...a),
-            getMetaItems: (...a) => this.getMetaItems(...a),
-            isArtifactBacked: (...a) => this.isArtifactBacked(...a),
-            servedLockState: (...a) => this.servedLockState(...a),
-            shippingPackagesOf: (...a) => this.shippingPackagesOf(...a),
-        };
-        return getMetaDiagnostics.call(host, request);
+        return getMetaDiagnostics.call(protocolHost(this), request);
     }
 
     /** Docblock and body: {@link ProtocolDiscoveryAndBasesFacet.rethrowUnlessMetadataStoreUnprovisioned} in `protocol-discovery-and-bases.ts` [#29985 codemod]. */
@@ -5334,14 +5327,14 @@ export class ObjectStackProtocolImplementation implements
     }
 
     async updateData(request: { object: string, id: string, data: any, expectedVersion?: string, context?: any }) {
-        // [#25467 E1] The body moved to `protocol-data-writes.ts`; it reaches this class through `protocol-host.ts`.
+        // [#25467 E1] This body, and those of `deleteData` and `assertRecordVersion` below, moved to `protocol-data-writes.ts`; they reach this class through `protocol-host.ts`.
         return updateData(protocolHost(this), request);
     }
 
     async deleteData(request: { object: string, id: string, expectedVersion?: string, context?: any }) {
-        // [#25467 E1] The body moved to `protocol-data-writes.ts`; it reaches this class through `protocol-host.ts`.
         return deleteData(protocolHost(this), request);
     }
+    async assertRecordVersion(request: { object: string, id: string, expectedVersion?: string, context?: any }): Promise<void> { return assertRecordVersion(protocolHost(this), request); }
 
     /**
      * [#7823] The write-response `internal: true` strip, exposed for generic
@@ -8037,10 +8030,10 @@ export class ObjectStackProtocolImplementation implements
      *    unless the bare read serves the row-held base, whose draft they address (#34681).
      *  - bound to none (an item never published into a package): the
      *    package-unbound draft. With no such draft, the one package's draft
-     *    when exactly one package holds a draft (the only draft the read
-     *    naming no package can serve); two or more is `ambiguous`; none at
-     *    all is `none`. [#23657] The draft save naming no package writes the
-     *    same draft and is refused the same way: one rule,
+     *    when exactly one package holds a draft, except a disabled package's
+     *    beside the environment's own published row (`none`, #42826); two or
+     *    more is `ambiguous`; none at all is `none`. [#23657] The draft save
+     *    naming no package writes the same draft: one rule,
      *    {@link unboundItemDraftAddress}, which `resolveWriteHead` asks too.
      *
      * Every row is read in full, never sampled: a package-agnostic `findOne`
@@ -8074,7 +8067,7 @@ export class ObjectStackProtocolImplementation implements
     > {
         // [#25467 cut 5] The body moved to `protocol-lock-version-gates.ts` (see `LockVersionGateHost`).
         const host: ThisParameterType<typeof packagelessDraftAddress> = {
-            packagelessAddress: (...a) => this.packagelessAddress(...a),
+            engine: this.engine, packagelessAddress: (...a) => this.packagelessAddress(...a),
             getOverlayRepo: (...a) => this.getOverlayRepo(...a),
             readItemActiveRows: (...a) => this.readItemActiveRows(...a),
         };

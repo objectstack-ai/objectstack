@@ -71,6 +71,18 @@ function resolveRefs(
  * This is the documented reason a server-backed `batchTransaction` is
  * strictly better — a true transaction simply never commits.
  *
+ * The rethrown error names the operation that failed the way a refused server
+ * batch does, `details.failedOperation: { index, object }` (the client's
+ * `details` bag is the refusal body, where the server puts it), so a caller
+ * that answers a refusal per operation (the form's conflict dialog re-keying
+ * only the stale record) can do so over the emulation too. Because the
+ * emulation is not atomic it also says what did NOT roll back:
+ * `details.committedOperations`, one `{ index, result }` per operation that
+ * ran and is still written (every update and delete before the failure, and
+ * any create whose compensation delete failed). A server batch never carries
+ * that list — nothing it ran is still written — and a caller retrying the
+ * batch leaves those operations out instead of writing them a second time.
+ *
  * MutationEvents are deliberately NOT emitted here: the underlying
  * `create`/`update`/`delete` primitives already emit per-op on adapters that
  * support `onMutation`, so emitting here too would double-fire.
@@ -80,10 +92,13 @@ export async function emulateBatchTransaction<T = any>(
   operations: BatchTransactionOperation[],
 ): Promise<{ results: any[] }> {
   const results: any[] = [];
-  const created: Array<{ object: string; id: string }> = [];
+  const created: Array<{ index: number; object: string; id: string }> = [];
+  // The operation being run: on a throw, the one that failed.
+  let index = 0;
 
   try {
-    for (const op of operations) {
+    for (; index < operations.length; index++) {
+      const op = operations[index];
       const action = op.action ?? 'create';
       if (action === 'create') {
         const record = await dataSource.create(
@@ -92,7 +107,7 @@ export async function emulateBatchTransaction<T = any>(
         );
         results.push(record);
         const id = idOf(record);
-        if (id) created.push({ object: op.object, id });
+        if (id) created.push({ index, object: op.object, id });
       } else if (action === 'update') {
         if (op.id == null) {
           throw new Error(`batchTransaction: update on "${op.object}" requires an id`);
@@ -102,26 +117,66 @@ export async function emulateBatchTransaction<T = any>(
             op.object,
             op.id,
             resolveRefs(op.data ?? {}, results) as Partial<T>,
+            // The operation's version token is the single write's `ifMatch`:
+            // dropping it here would run a guarded save unguarded.
+            ...(op.expectedVersion !== undefined ? [{ ifMatch: op.expectedVersion }] : []),
           ),
         );
       } else {
         if (op.id == null) {
           throw new Error(`batchTransaction: delete on "${op.object}" requires an id`);
         }
-        results.push(await dataSource.delete(op.object, op.id));
+        results.push(await dataSource.delete(
+          op.object,
+          op.id,
+          ...(op.expectedVersion !== undefined ? [{ ifMatch: op.expectedVersion }] : []),
+        ));
       }
     }
     return { results };
   } catch (err) {
     // Best-effort compensation: undo the creates we made, newest first, so a
     // child is removed before the parent it points at. Failures are ignored —
-    // there is nothing more we can do client-side.
-    if (created.length > 0) {
-      await Promise.allSettled(
-        [...created].reverse().map((c) => dataSource.delete(c.object, c.id)),
-      );
+    // there is nothing more we can do client-side — except that a create whose
+    // delete failed is still written, and is reported as committed below.
+    const newestFirst = [...created].reverse();
+    const undone = newestFirst.length > 0
+      ? await Promise.allSettled(newestFirst.map((c) => dataSource.delete(c.object, c.id)))
+      : [];
+    const stillCreated = new Set(
+      newestFirst.filter((_, k) => undone[k].status === 'rejected').map((c) => c.index),
+    );
+    const committedOperations: Array<{ index: number; result: unknown }> = [];
+    for (let k = 0; k < index && k < results.length; k++) {
+      const action = operations[k].action ?? 'create';
+      if (action !== 'create' || stillCreated.has(k)) committedOperations.push({ index: k, result: results[k] });
     }
+    nameFailedOperation(err, { index, object: operations[index]?.object }, committedOperations);
     throw err;
+  }
+}
+
+/**
+ * Write the failing operation (and what stayed committed) into the refusal's
+ * `details` bag, where a refused server batch puts `failedOperation`. A value
+ * that is not an object (a thrown string) or whose `details` is not an object
+ * is rethrown as it was: there is nowhere to put the index.
+ */
+function nameFailedOperation(
+  err: unknown,
+  failedOperation: { index: number; object: string | undefined },
+  committedOperations: Array<{ index: number; result: unknown }>,
+): void {
+  if (!err || typeof err !== 'object') return;
+  const e = err as { details?: unknown };
+  if (e.details !== undefined && (e.details === null || typeof e.details !== 'object')) return;
+  const details = (e.details ?? {}) as Record<string, unknown>;
+  try {
+    details.failedOperation = failedOperation;
+    details.committedOperations = committedOperations;
+    if (e.details === undefined) e.details = details;
+  } catch {
+    // A frozen error or bag: rethrown unannotated, as before.
   }
 }
 

@@ -171,6 +171,82 @@ describe('row-table row actions through the console runtime (objectstack#40180)'
   });
 });
 
+describe('row-table row action bodyExtra through the console runtime (objectstack#41479)', () => {
+  it('sends the constants in the request body beside the row\'s values', async () => {
+    renderPage(
+      { ok: true, status: 200, body: { success: true } },
+      [{ ...COPY, values: { memberId: 'id' }, bodyExtra: { role: 'admin', notify: false } }],
+    );
+    await runCopyOnFirstRow();
+    const [url, init] = authFetchSpy.mock.calls[0];
+    expect(String(url)).not.toContain('role');
+    expect(JSON.parse(init.body)).toEqual({ memberId: 'c1', role: 'admin', notify: false });
+  });
+});
+
+describe('row-table row action successMessage through the console runtime (objectstack#41403)', () => {
+  const SENT = { ...COPY, successMessage: { en: 'Copied {{ record.name }} as {{ result.code }}', 'zh-CN': '已复制 {{ record.name }}' } };
+
+  it('toasts the authored sentence on success, its holes filled from the row and the answer', async () => {
+    renderPage({ ok: true, status: 200, body: { success: true, data: { code: 'ACME-2' } } }, [SENT]);
+    await runCopyOnFirstRow();
+    await waitFor(() => expect((toast as any).success).toHaveBeenCalledTimes(1));
+    expect((toast as any).success.mock.calls[0][0]).toBe('Copied Acme as ACME-2');
+  });
+
+  it('keeps the line naming the label when none is authored', async () => {
+    renderPage({ ok: true, status: 200, body: { success: true } });
+    await runCopyOnFirstRow();
+    await waitFor(() => expect((toast as any).success).toHaveBeenCalledTimes(1));
+    expect(String((toast as any).success.mock.calls[0][0])).toContain('Copy company');
+  });
+
+  it('leaves the refusal toast the server\'s sentence', async () => {
+    renderPage({ ok: false, status: 400, body: { success: false, error: { code: 'VALIDATION_FAILED', message: SENTENCE } } }, [SENT]);
+    await runCopyOnFirstRow();
+    await waitFor(() => expect((toast as any).error).toHaveBeenCalled());
+    expect(String((toast as any).error.mock.calls[0][0])).toContain(SENTENCE);
+    expect((toast as any).success).not.toHaveBeenCalled();
+  });
+});
+
+describe('row-table row action resultMessage through the console runtime (objectstack#41478)', () => {
+  const NOTE = 'They keep admin rights until another owner signs in.';
+  const NOTED = { ...COPY, resultMessage: 'adminAccessNote' };
+
+  it.each([
+    ['enveloped', { success: true, data: { adminAccessNote: NOTE } }],
+    ['bare', { adminAccessNote: NOTE }],
+  ])('toasts the string an %s answer carries at the path, in place of the authored copy', async (_shape, body) => {
+    const { onRefresh } = renderPage({ ok: true, status: 200, body }, [{ ...NOTED, successMessage: 'Copied' }]);
+    await runCopyOnFirstRow();
+    await waitFor(() => expect((toast as any).success).toHaveBeenCalledTimes(1));
+    expect((toast as any).success.mock.calls[0][0]).toBe(NOTE);
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['nothing', {}],
+    ['a value that is not a string', { adminAccessNote: { text: NOTE } }],
+  ])('keeps today\'s toast when the answer carries %s there', async (_what, data) => {
+    renderPage({ ok: true, status: 200, body: { success: true, data } }, [NOTED]);
+    await runCopyOnFirstRow();
+    await waitFor(() => expect((toast as any).success).toHaveBeenCalledTimes(1));
+    expect(String((toast as any).success.mock.calls[0][0])).toContain('Copy company');
+  });
+
+  it('leaves the refusal toast the server\'s sentence', async () => {
+    renderPage(
+      { ok: false, status: 400, body: { success: false, error: { code: 'VALIDATION_FAILED', message: SENTENCE }, data: { adminAccessNote: NOTE } } },
+      [NOTED],
+    );
+    await runCopyOnFirstRow();
+    await waitFor(() => expect((toast as any).error).toHaveBeenCalled());
+    expect(String((toast as any).error.mock.calls[0][0])).toContain(SENTENCE);
+    expect((toast as any).success).not.toHaveBeenCalled();
+  });
+});
+
 describe('row-table row action variant through the console runtime (objectstack#41480)', () => {
   const ask = (extra: Record<string, unknown>) => ({ ...COPY, label: 'Remove', confirmText: 'Remove this company?', ...extra });
 
@@ -314,7 +390,7 @@ describe('row-table row action inputs through the console runtime (objectstack#4
     renderActors('zh');
     const dialog = await pick('停用');
     fireEvent.click(within(dialog).getByRole('button', { name: '确认' }));
-    expect(await within(dialog).findByText('原因 为必填项')).toBeInTheDocument();
+    expect(await within(dialog).findByText('原因为必填项')).toBeInTheDocument();
     const text = dialog.textContent ?? '';
     expect(text).toContain('停用');
     expect(text).toContain('在本组织停用这个 AI 吗?');

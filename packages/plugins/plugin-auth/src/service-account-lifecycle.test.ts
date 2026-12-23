@@ -41,7 +41,7 @@ import {
 } from './service-account-lifecycle.js';
 import {
   directoryDeactivatedOwnerSuspensionIncompleteMessage, isOwnedAccountSuspensionComplete,
-  registerServiceAccountOwnerLeavesTrigger, SERVICE_ACCOUNT_OWNER_DEACTIVATED_REASON, SERVICE_ACCOUNT_OWNER_LEFT_REASON,
+  registerServiceAccountOwnerLeavesTrigger, SERVICE_ACCOUNT_OWNER_LEFT_REASON,
   suspendAccountsOfDirectoryDeactivatedOwner, type ServiceAccountOwnerLeavesEngine,
 } from './service-account-owner-leaves.js';
 import { SCIM_DEACTIVATION_BAN_REASON } from './user-ban-write.js';
@@ -69,6 +69,7 @@ const OBJECTS = [
       source: text('source'),
       banned: bool('banned'),
       ban_reason: text('ban_reason'),
+      ban_cause: text('ban_cause'),
       ban_expires: text('ban_expires'),
     },
   },
@@ -204,11 +205,17 @@ const revokeKey = (by: ServiceAccountCaller, keyId: string) => runRevokeServiceA
 const restoreKey = (by: ServiceAccountCaller, keyId: string) => runRestoreServiceAccountKey(deps(), by, post({ keyId }));
 
 describe('[ADR-0151 D6] suspend: the ban state, written by the owner or an administrator', () => {
-  it('the owner suspends the account: banned, with the default reason and no expiry', async () => {
+  it('the owner suspends the account: banned, with the suspension\'s cause, no reason and no expiry', async () => {
     const id = await account();
     const r = await suspend(OWNER, { userId: id });
-    expect(r).toMatchObject({ status: 200, body: { data: { userId: id, suspended: true } } });
-    expect(await userRow(id)).toMatchObject({ banned: true, ban_reason: SERVICE_ACCOUNT_SUSPENDED_REASON, ban_expires: null });
+    expect(r).toMatchObject({
+      status: 200,
+      body: { data: { userId: id, suspended: true, reason: null, cause: 'service_account_suspended' } },
+    });
+    // #42235: the closed code, never the English phrase.
+    expect(await userRow(id)).toMatchObject({
+      banned: true, ban_reason: null, ban_cause: 'service_account_suspended', ban_expires: null,
+    });
   });
 
   it('an organization administrator and a platform administrator suspend it, with a reason of their own', async () => {
@@ -216,7 +223,8 @@ describe('[ADR-0151 D6] suspend: the ban state, written by the owner or an admin
     const b = await account('B');
     expect((await suspend(ADMIN, { userId: a, reason: 'Runaway loop' })).status).toBe(200);
     expect((await suspend(PLATFORM, { userId: b })).status).toBe(200);
-    expect((await userRow(a)).ban_reason).toBe(`${SERVICE_ACCOUNT_SUSPENDED_REASON}: Runaway loop`);
+    // #42235: the caller's own words are the reason, beside the cause.
+    expect(await userRow(a)).toMatchObject({ ban_reason: 'Runaway loop', ban_cause: 'service_account_suspended' });
     expect((await userRow(b)).banned).toBe(true);
   });
 
@@ -260,7 +268,22 @@ describe('[ADR-0151 D6] resume: an administrator only, and never with nobody acc
     const id = await account();
     await suspend(OWNER, { userId: id, reason: 'Paused' });
     expect(await resume(ADMIN, id)).toMatchObject({ status: 200, body: { data: { suspended: false } } });
-    expect(await userRow(id)).toMatchObject({ banned: false, ban_reason: null, ban_expires: null });
+    expect(await userRow(id)).toMatchObject({ banned: false, ban_reason: null, ban_cause: null, ban_expires: null });
+  });
+
+  it('#42235 a stop written before the cause existed is read by its English reason: an organization administrator lifts it', async () => {
+    for (const legacy of [`${SERVICE_ACCOUNT_SUSPENDED_REASON}: Paused`, SERVICE_ACCOUNT_OWNER_LEFT_REASON]) {
+      const id = await account(legacy.slice(0, 4));
+      await engine.update('sys_user', { id, banned: true, ban_reason: legacy, ban_cause: null, ban_expires: null }, SYSTEM);
+      expect(await resume(ADMIN, id), legacy).toMatchObject({ status: 200, body: { data: { suspended: false } } });
+      expect(await userRow(id)).toMatchObject({ banned: false, ban_reason: null, ban_cause: null });
+    }
+  });
+
+  it('#42235 the cause decides, not the words: a stop whose reason is the administrator\'s own words but whose cause is the family\'s is lifted by an organization administrator', async () => {
+    const id = await account();
+    await suspend(OWNER, { userId: id, reason: 'Abuse report' });
+    expect(await resume(ADMIN, id)).toMatchObject({ status: 200, body: { data: { suspended: false } } });
   });
 
   it('an account whose owner left is not resumed until a new owner is named; then it is', async () => {
@@ -459,7 +482,7 @@ describe('[ADR-0151 D6] the owner leaves: the account is suspended', () => {
   it('the owner\'s membership of the account\'s organization ends: the account is suspended for that reason', async () => {
     const id = await account();
     await engine.delete('sys_member', { where: { user_id: 'usr_owner', organization_id: ORG }, multi: true, ...SYSTEM });
-    expect(await userRow(id)).toMatchObject({ banned: true, ban_reason: SERVICE_ACCOUNT_OWNER_LEFT_REASON });
+    expect(await userRow(id)).toMatchObject({ banned: true, ban_reason: null, ban_cause: 'owner_left' });
   });
 
   it('CONTROL: the owner leaving ANOTHER organization suspends nothing here', async () => {
@@ -485,7 +508,7 @@ describe('[ADR-0151 D6] the owner leaves: the account is suspended', () => {
     const id = await account();
     await suspend(ADMIN, { userId: id, reason: 'Runaway loop' });
     await engine.delete('sys_member', { where: { user_id: 'usr_owner', organization_id: ORG }, multi: true, ...SYSTEM });
-    expect((await userRow(id)).ban_reason).toBe(`${SERVICE_ACCOUNT_SUSPENDED_REASON}: Runaway loop`);
+    expect(await userRow(id)).toMatchObject({ ban_reason: 'Runaway loop', ban_cause: 'service_account_suspended' });
   });
 });
 
@@ -494,7 +517,7 @@ describe('a directory deactivation of the owner suspends the accounts, and resum
     engine.update('sys_user', { id: userId, banned: true, ban_reason: SCIM_DEACTIVATION_BAN_REASON, ban_expires: null }, SYSTEM);
   const directoryReactivate = (userId: string) =>
     engine.update('sys_user', { id: userId, banned: false, ban_reason: null, ban_expires: null }, SYSTEM);
-  const SUSPENDED_BY_DIRECTORY = { banned: true, ban_reason: SERVICE_ACCOUNT_OWNER_DEACTIVATED_REASON };
+  const SUSPENDED_BY_DIRECTORY = { banned: true, ban_reason: null, ban_cause: 'owner_deactivated' };
 
   it('every account the owner is accountable for is suspended with its own reason, in every organization; another owner\'s is not', async () => {
     const here = await account();
@@ -517,7 +540,7 @@ describe('a directory deactivation of the owner suspends the accounts, and resum
     await suspend(ADMIN, { userId: id, reason: 'Runaway loop' });
     const outcome = await suspendAccountsOfDirectoryDeactivatedOwner(dataEngine() as unknown as ServiceAccountOwnerLeavesEngine, 'usr_owner');
     expect(outcome.suspended).toEqual([]);
-    expect((await userRow(id)).ban_reason).toBe(`${SERVICE_ACCOUNT_SUSPENDED_REASON}: Runaway loop`);
+    expect(await userRow(id)).toMatchObject({ ban_reason: 'Runaway loop', ban_cause: 'service_account_suspended' });
   });
 
   it('resume is refused while the owner is deactivated, by an organization administrator and a platform administrator alike', async () => {
@@ -676,5 +699,114 @@ describe('the resume door\'s refusals carry a userMessage in the request\'s lang
     const ok = await resumeIn(ADMIN, a, 'zh-CN');
     expect(ok).toMatchObject({ status: 200, body: { data: { suspended: false } } });
     expect(ok.body.error).toBeUndefined();
+  });
+});
+
+/**
+ * The set-owner door's refusals, by the resume door's rule above: each
+ * carries `userMessage` in the request's language, and `code`, `status`, the
+ * English `message` and the `fields` entries stay as they were.
+ */
+describe('the set-owner door\'s refusals carry a userMessage in the request\'s language', () => {
+  const doorIn = (door: typeof runSetServiceAccountOwner, by: ServiceAccountCaller, body: unknown, acceptLanguage?: string) =>
+    door(deps(), by, new Request('http://localhost/api/v1/auth/service-account/x', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(acceptLanguage ? { 'accept-language': acceptLanguage } : {}) },
+      body: JSON.stringify(body),
+    }));
+  const setOwnerIn = (by: ServiceAccountCaller, userId: string, ownerId: string, acceptLanguage?: string) =>
+    doorIn(runSetServiceAccountOwner, by, { userId, ownerId }, acceptLanguage);
+  const errorOf = (r: Awaited<ReturnType<typeof setOwnerIn>>) =>
+    r.body.error as { code: string; message: string; userMessage?: string; fields?: Array<{ field: string; code: string; message: string }> };
+  const LANGUAGES = ['en', 'zh-CN', 'zh-TW', 'es-ES', 'ar', 'fr', 'pt-BR', 'ru', 'de', 'ja-JP', 'ko'];
+  const INVALID_OWNER = {
+    status: 400, body: { error: { code: 'VALIDATION_FAILED', fields: [{ field: 'ownerId', code: 'invalid_value' }] } },
+  };
+
+  type Scenario = [
+    name: string, expected: typeof DENIED | typeof CONFLICT | typeof INVALID_OWNER, by: ServiceAccountCaller, ownerId: string,
+    prepare: () => Promise<string>, englishMessage: RegExp,
+  ];
+  const SCENARIOS: Scenario[] = [
+    ['a new owner outside the organization', INVALID_OWNER, ADMIN, 'usr_other_admin', () => account(),
+      /^The accountable owner 'usr_other_admin' is not a member of the AI service account's organization\./],
+    ['a new owner who is disabled', INVALID_OWNER, ADMIN, 'usr_member', async () => {
+      const id = await account();
+      await engine.update('sys_user', { id: 'usr_member', banned: true, ban_reason: SCIM_DEACTIVATION_BAN_REASON, ban_expires: null }, SYSTEM);
+      return id;
+    }, /^The accountable owner 'usr_member' is disabled/],
+    ['a retired account', CONFLICT, PLATFORM, 'usr_member', async () => {
+      const id = await account();
+      await retire(ADMIN, id);
+      return id;
+    }, /^The AI service account '.+' was retired/],
+    ['a caller who is not an administrator', DENIED, MEMBER, 'usr_member', () => account(),
+      /^Only an administrator of the AI service account's organization, or a platform administrator, can change its owner\.$/],
+  ];
+
+  it.each(SCENARIOS)('%s: the code, status, English message and fields are kept, and each language answers its own userMessage', async (_name, expected, by, ownerId, prepare, englishMessage) => {
+    const id = await prepare();
+    const seen = new Map<string, string>();
+    for (const language of LANGUAGES) {
+      const r = await setOwnerIn(by, id, ownerId, language);
+      expect(r, language).toMatchObject(expected);
+      const error = errorOf(r);
+      expect(error.message, language).toMatch(englishMessage);
+      expect(error.fields?.map((f) => f.message), language).toEqual(expected === INVALID_OWNER ? [error.message] : undefined);
+      expect(typeof error.userMessage, language).toBe('string');
+      expect(error.userMessage, language).not.toContain(id);
+      expect(error.userMessage, language).not.toContain(ownerId);
+      expect(error.userMessage, language).not.toMatch(/\/api\/|service-account\/|set-owner|ownerId/);
+      seen.set(language, error.userMessage!);
+    }
+    expect(new Set(seen.values()).size, 'every language its own sentence').toBe(LANGUAGES.length);
+    expect(seen.get('zh-CN')).toMatch(/[\u4e00-\u9fff]/);
+    expect(seen.get('ja-JP')).toMatch(/[\u3040-\u30ff]/);
+    expect(seen.get('ko')).toMatch(/[\uac00-\ud7af]/);
+    expect(seen.get('ar')).toMatch(/[\u0600-\u06ff]/);
+    expect(seen.get('ru')).toMatch(/[\u0400-\u04ff]/);
+    // No header, a language the table does not hold, and a full browser list.
+    const english = seen.get('en');
+    expect(errorOf(await setOwnerIn(by, id, ownerId)).userMessage).toBe(english);
+    expect(errorOf(await setOwnerIn(by, id, ownerId, 'xx-YY')).userMessage).toBe(english);
+    expect(errorOf(await setOwnerIn(by, id, ownerId, 'fr-CA,fr;q=0.9,en;q=0.8')).userMessage).toBe(seen.get('fr'));
+    expect((await userRow(id)).accountable_user_id, 'nothing is written').toBe('usr_owner');
+  });
+
+  it('the four refusals answer four different sentences in one language: the line is keyed off the refusal', async () => {
+    const retiredId = await account('Retired');
+    const id = await account('Running');
+    await retire(ADMIN, retiredId);
+    await engine.update('sys_user', { id: 'usr_member', banned: true, ban_reason: SCIM_DEACTIVATION_BAN_REASON, ban_expires: null }, SYSTEM);
+
+    const answers = [
+      await setOwnerIn(ADMIN, id, 'usr_other_admin', 'zh-CN'),
+      await setOwnerIn(ADMIN, id, 'usr_member', 'zh-CN'),
+      await setOwnerIn(PLATFORM, retiredId, 'usr_admin', 'zh-CN'),
+      await setOwnerIn(OWNER, id, 'usr_admin', 'zh-CN'),
+    ];
+    expect(answers.map((r) => r.status)).toEqual([400, 400, 409, 403]);
+    expect(answers.map((r) => errorOf(r).message)).toEqual([
+      expect.stringMatching(/is not a member/),
+      expect.stringMatching(/is disabled/),
+      expect.stringMatching(/was retired/),
+      expect.stringMatching(/can change its owner/),
+    ]);
+    expect(new Set(answers.map((r) => errorOf(r).userMessage)).size).toBe(4);
+  });
+
+  it('CONTROL: an owner set, and the retire door\'s refusals that share the English lines, carry no userMessage', async () => {
+    const id = await account();
+    const ok = await setOwnerIn(ADMIN, id, 'usr_member', 'zh-CN');
+    expect(ok).toMatchObject({ status: 200, body: { data: { ownerId: 'usr_member' } } });
+    expect(ok.body.error).toBeUndefined();
+
+    const refused = await doorIn(runRetireServiceAccount, OWNER, { userId: id }, 'zh-CN');
+    expect(refused).toMatchObject(DENIED);
+    expect(errorOf(refused).userMessage).toBeUndefined();
+    await retire(ADMIN, id);
+    const again = await doorIn(runRetireServiceAccount, PLATFORM, { userId: id }, 'zh-CN');
+    expect(again).toMatchObject(CONFLICT);
+    expect(errorOf(again).userMessage).toBeUndefined();
   });
 });

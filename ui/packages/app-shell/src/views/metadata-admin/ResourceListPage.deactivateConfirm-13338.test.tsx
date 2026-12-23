@@ -24,6 +24,10 @@ import * as React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 // The switch column waits on `audienceAnchorsOf`'s dynamic import of this exact
 // specifier; loaded here so its cost lands in the import phase.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import '@objectstack/spec/identity';
 
 const PROJECT_PKG = 'com.example.showcase';
@@ -44,19 +48,18 @@ const POSITIONS: Record<string, unknown>[] = [
 /** Stable singleton — the page's load effect keys on the client identity. */
 const CLIENT = {
   list: async (type: string) =>
-    type === 'package'
-      ? [{ manifest: { id: PROJECT_PKG, scope: 'project', name: 'Showcase' } }]
-      : type === 'permission'
-        ? PERMISSION_SETS
-        : type === 'position'
-          ? POSITIONS
-          : [],
+    type === 'permission' ? PERMISSION_SETS : type === 'position' ? POSITIONS : [],
 };
 
 const ENTRIES = [
   { type: 'permission', label: 'Permission Set', allowEnvironmentOverlay: false, allowRuntimeCreate: true },
   { type: 'position', label: 'Position', allowEnvironmentOverlay: false, allowRuntimeCreate: true },
 ];
+
+/** The package summary the page takes its scope from (objectstack#43259). */
+vi.mock('../studio-design/packageSummaryRead', () => ({
+  fetchPackageSummaries: async () => [{ id: PROJECT_PKG, name: 'Showcase', writable: true, namespace: null }],
+}));
 
 vi.mock('./useMetadata', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

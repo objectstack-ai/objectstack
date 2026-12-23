@@ -20,7 +20,7 @@
  * registered over whatever the registry holds (the `@object-ui/plugin-grid`
  * import registers the real one; `afterAll` puts it back):
  *   1. mount `ListView` with a stub `object-grid` and keep the node it hands
- *      the grid, and the `$select` of its own window fetch;
+ *      the grid, and the `$select` of its own window;
  *   2. render the real `ObjectGrid` with that node, and read the `$select` of
  *      the group row pages it asks for.
  * The registry glue between the two (`ObjectGridRenderer`, the element
@@ -42,7 +42,7 @@
 import '@testing-library/jest-dom/vitest';
 import React from 'react';
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, cleanup, act } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, act, fireEvent } from '@testing-library/react';
 
 /**
  * One stub, swapped by nothing: `ListView` and `ObjectGrid` both name `perms`
@@ -209,6 +209,10 @@ afterAll(() => {
 beforeEach(() => {
   vi.clearAllMocks();
   lastGridProps = null;
+  // The client export writes a file; jsdom has no object URLs and no download.
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
   // objectstack#27365 — an inline-editable grid asks the record-grained
   // `update` verdict for its rows (`POST /api/v1/security/explain`). Answer it
   // here, every row permitted, so it never reaches the network; any other URL
@@ -230,6 +234,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -237,23 +242,27 @@ const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve
 
 /**
  * Step 1: mount the list view and return the node it hands the grid, and the
- * `$select` of its own window fetch.
+ * `$select` of its own window. The grid owns the fetch, so the list sends that
+ * window only when the reader exports it on the client (objectstack#42687).
  */
 async function listViewHandOff(view: Record<string, unknown>) {
   const ds = makeDataSource();
-  const schema: any = { type: 'list-view', objectName: OBJECT, viewType: 'grid', ...view };
+  const schema: any = { type: 'list-view', objectName: OBJECT, viewType: 'grid', compactToolbar: false, exportOptions: { formats: ['json'] }, ...view };
   render(
     <SchemaRendererProvider dataSource={ds}>
       <ListView schema={schema} dataSource={ds} />
     </SchemaRendererProvider>,
   );
-  // The projection reads the object's definition: wait for a request built
-  // with it, and for the node to carry the grouping that hands the fetch over.
-  await waitFor(() => expect(ds.find.mock.calls.at(-1)?.[1]?.$select ?? []).toContain('region'));
+  // Wait for the node to carry the grouping that hands the fetch over, and past
+  // the object's definition, which the projection reads.
   await waitFor(() => expect(lastGridProps?.schema?.grouping).toBeTruthy());
   await settle();
   expect(lastGridProps.data, 'the grouped grid has to own its fetch: no rows handed down').toBeUndefined();
+  expect(ds.find, 'and the list sends no window of its own').not.toHaveBeenCalled();
   const node = lastGridProps.schema;
+  fireEvent.click(screen.getByRole('button', { name: /export/i }));
+  fireEvent.click(await screen.findByRole('button', { name: /export as json/i }));
+  await waitFor(() => expect(ds.find.mock.calls.at(-1)?.[1]?.$select ?? []).toContain('region'));
   const listSelect = [...(ds.find.mock.calls.at(-1)?.[1]?.$select as string[])].sort();
   cleanup();
   return { node, listSelect };
@@ -279,7 +288,7 @@ async function gridGroupSelect(node: any) {
 describe('ListView → grouped grid: the row colour reaches the grid\'s own fetch (objectui#12393)', () => {
   it('a grouped grid tinted by a non-column field asks for it on its group pages, and tints the row', async () => {
     const { node, listSelect } = await listViewHandOff(TINTED_VIEW);
-    // objectui#12376's half: the list's own window fetch already asks for it.
+    // objectui#12376's half: the list's own window already asks for it.
     expect(listSelect).toContain('tier');
     expect(node.rowColor).toEqual(ROW_COLOR);
 
