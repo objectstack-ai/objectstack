@@ -3,7 +3,7 @@
 /**
  * The rule behind `viewer.superseded` and `assertLatestForRun`, read by read:
  * what one list call costs (#41042), and which newer request on the run
- * supersedes a returned one (#42184). The rule through the real service and
+ * supersedes a returned one (#42184, #42873). The rule through the real service and
  * automation engine is pinned in `approval-revise.test.ts`.
  */
 
@@ -45,6 +45,9 @@ const request = (id: string, node: string | null, second: number, status = 'retu
   ({ id, flow_run_id: run, flow_node_id: node, created_at: at(second), status });
 const resubmit = (requestId: string, second: number) =>
   ({ id: `act_${requestId}_${second}`, request_id: requestId, action: 'resubmit', created_at: at(second) });
+/** The `recall` row of a closed request: `actor` null where the platform closed it. */
+const recall = (requestId: string, actor: string | null) =>
+  ({ id: `act_${requestId}_recall`, request_id: requestId, action: 'recall', actor_id: actor, created_at: at(9) });
 
 describe('newestRequestByRun (#41042)', () => {
   it('reads each distinct run once, limit 1, projected, and never more than RUN_READS_AT_ONCE at a time', async () => {
@@ -62,7 +65,7 @@ describe('newestRequestByRun (#41042)', () => {
     expect(reader.peak()).toBeLessThanOrEqual(RUN_READS_AT_ONCE);
     for (const { opts } of reader.asked) {
       expect(opts.limit).toBe(1);
-      expect(opts.fields).toEqual(['id', 'flow_run_id', 'flow_node_id', 'created_at']);
+      expect(opts.fields).toEqual(['id', 'flow_run_id', 'flow_node_id', 'status', 'created_at']);
       expect(opts.orderBy).toEqual([{ field: 'created_at', order: 'desc' }, { field: 'id', order: 'desc' }]);
     }
     expect(newest.size).toBe(30);
@@ -84,7 +87,7 @@ describe('newestRequestByRun (#41042)', () => {
   });
 });
 
-describe('which newer request supersedes a returned one (#42184)', () => {
+describe('which newer request supersedes a returned one (#42184, #42873)', () => {
   const cases: Array<[string, any[], any[], boolean, number]> = [
     ['nothing newer', [], [], false, 1],
     ['a sibling on another node, no resubmit', [request('b', 'other', 3, 'recalled')], [], false, 3],
@@ -96,6 +99,18 @@ describe('which newer request supersedes a returned one (#42184)', () => {
     ['a later node past an unrecorded round of the node',
       [request('r2', 'step', 2, 'approved'), request('n', 'other', 3, 'pending')], [], true, 3],
     ['a newer request that names no node', [request('x', null, 3, 'pending')], [], true, 1],
+    // A second branch reached the same step while the run stood in the window.
+    ['a request on the node closed by nobody, no resubmit', [request('v', 'step', 3, 'recalled')], [recall('v', null)], false, 4],
+    ['two of them', [request('v', 'step', 3, 'recalled'), request('w', 'step', 4, 'recalled')],
+      [recall('v', null), recall('w', null)], false, 5],
+    ['one of them from before a resubmit that opened nothing', [request('v', 'step', 2, 'recalled')],
+      [recall('v', null), resubmit('r1', 3)], false, 4],
+    ['one of them over an unrecorded round of the node',
+      [request('r2', 'step', 2, 'approved'), request('v', 'step', 3, 'recalled')], [recall('v', null)], true, 4],
+    ['the next round, closed by nobody when its run ended', [request('r2', 'step', 3, 'recalled')],
+      [resubmit('r1', 2), recall('r2', null)], true, 2],
+    ['an unrecorded round its submitter recalled', [request('r2', 'step', 3, 'recalled')], [recall('r2', 'submitter')], true, 4],
+    ['a recalled request on the node that says not who closed it', [request('r2', 'step', 3, 'recalled')], [], true, 4],
   ];
 
   it.each(cases)('%s', async (_name, others, actions, superseded, reads) => {
@@ -103,7 +118,8 @@ describe('which newer request supersedes a returned one (#42184)', () => {
     const reader = countingReader({ sys_approval_request: [r1, ...others], sys_approval_action: actions });
     expect((await supersededIds(reader as any, [r1])).has('r1')).toBe(superseded);
     expect(reader.asked).toHaveLength(reads);
-    for (const { opts } of reader.asked) expect(opts.limit).toBe(1);
+    // One row each, but for the requests of the one step, which are bounded.
+    for (const { opts } of reader.asked) expect(opts.limit).toBe(opts.where.flow_node_id ? 100 : 1);
   });
 
   it('a request of another status is superseded by any newer one, and the served leaf never asks about it', async () => {
