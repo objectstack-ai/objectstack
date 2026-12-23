@@ -592,7 +592,7 @@ export interface StoredObjectExtensionRefusal {
  * The FieldSchema narrowings a stored extension row written before them can
  * carry, each with the issue it parses to under an extension's `fields`
  * (`fields.NAME.…`). A save or publish answers the same issue as a 422; a
- * stored row is not rewritten by either entry (neither has a conversion), so
+ * stored row is not rewritten by any of these entries (none has a conversion), so
  * the boot names the entry the author's fix follows.
  */
 const STORED_FIELD_NARROWINGS: ReadonlyArray<{ readonly entryId: string; readonly matches: (tail: readonly PropertyKey[], code: string) => boolean }> = [
@@ -602,6 +602,11 @@ const STORED_FIELD_NARROWINGS: ReadonlyArray<{ readonly entryId: string; readonl
     {
         entryId: 'field-option-value-repeated-refused',
         matches: (tail, code) => tail.length === 3 && tail[0] === 'options' && typeof tail[1] === 'number' && tail[2] === 'value' && code === 'custom',
+    },
+    // `LookupFilterEntrySchema.field`: `z.string().regex(…)`, a blank name at `lookupFilters.N.field`.
+    {
+        entryId: 'lookup-filter-empty-field-refused',
+        matches: (tail, code) => tail.length === 3 && tail[0] === 'lookupFilters' && typeof tail[1] === 'number' && tail[2] === 'field' && code === 'invalid_format',
     },
 ];
 
