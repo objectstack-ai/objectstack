@@ -41,9 +41,22 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+// The first load of each is paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/metadata-protocol';
+import '@objectstack/metadata';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/service-datasource';
+import '@objectstack/rest';
+import '@objectstack/service-settings';
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-turso';
+import '@objectstack/driver-sql';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-security';
+import '@objectstack/spec/migrations';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TENANCY_POSTURES } from '@objectstack/spec/security';
+import { REQUESTABLE_TENANCY_POSTURES } from '@objectstack/types';
 
 import Serve, { resolveTenancyPostureOrRefusal } from './serve.js';
 
@@ -76,8 +89,8 @@ afterEach(() => {
 });
 
 describe('resolveTenancyPostureOrRefusal — accepted values', () => {
-  it('passes every posture the spec vocabulary declares', () => {
-    for (const posture of TENANCY_POSTURES) {
+  it('passes every posture a deployment can request', () => {
+    for (const posture of REQUESTABLE_TENANCY_POSTURES) {
       process.env.OS_TENANCY_POSTURE = posture;
       expect(resolveTenancyPostureOrRefusal()).toEqual({ ok: true, posture });
     }
@@ -98,6 +111,22 @@ describe('resolveTenancyPostureOrRefusal — accepted values', () => {
   it('treats a blank value as unset — a gate that refused it would break `OS_TENANCY_POSTURE=` in a .env', () => {
     process.env.OS_TENANCY_POSTURE = '   ';
     expect(resolveTenancyPostureOrRefusal()).toEqual({ ok: true, posture: 'single' });
+  });
+});
+
+describe('resolveTenancyPostureOrRefusal — the closed posture', () => {
+  it.each(['group', ' Group '])('%j is refused as no longer available, offering isolated and never single', (value) => {
+    process.env.OS_TENANCY_POSTURE = value;
+    const verdict = resolveTenancyPostureOrRefusal();
+    if (verdict.ok) throw new Error('expected a refusal');
+    const text = plain(verdict.fatal);
+    expect(text).toContain('is no longer available');
+    expect(text).not.toContain('not a recognized tenancy posture');
+    expect(text).toContain('OS_TENANCY_POSTURE=isolated');
+    expect(text).toContain('Do not choose single for such a deployment');
+    // Neither the default nor the unset variable that derives to it is a way out here.
+    expect(text).not.toContain('OS_TENANCY_POSTURE=single —');
+    expect(text).not.toContain('unset OS_TENANCY_POSTURE');
   });
 });
 
@@ -130,15 +159,15 @@ describe('resolveTenancyPostureOrRefusal — the refusal', () => {
     expect(text).not.toContain('AuthPlugin');
   });
 
-  it('prescribes a way out for EVERY posture the vocabulary declares (drift guard)', () => {
+  it('prescribes a way out for EVERY posture a deployment can request (drift guard)', () => {
     process.env.OS_TENANCY_POSTURE = 'bogus';
     const verdict = resolveTenancyPostureOrRefusal();
     if (verdict.ok) throw new Error('expected a refusal');
 
     const text = plain(verdict.fatal);
-    // Generated from TENANCY_POSTURES rather than restated, so a posture added
+    // Generated from REQUESTABLE_TENANCY_POSTURES rather than restated, so a posture added
     // to the spec cannot leave this advice quietly incomplete.
-    for (const posture of TENANCY_POSTURES) {
+    for (const posture of REQUESTABLE_TENANCY_POSTURES) {
       expect(text).toContain(`set OS_TENANCY_POSTURE=${posture}`);
     }
     // …plus the escape the enumeration cannot express.

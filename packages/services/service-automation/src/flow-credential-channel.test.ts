@@ -1115,3 +1115,50 @@ describe('[#20790] Q3 A at the inbound door: a packaged literal asks the channel
         await expect(started[0]!.resolveSecret!()).rejects.toBeInstanceOf(FlowCredentialUnresolvableError);
     });
 });
+
+describe('a load of the index, beside many flows packages store', () => {
+    it('has a bounded number of stored-package reads in flight, and answers every flow as before', async () => {
+        const ql = await boot();
+        const names = Array.from({ length: 12 }, (_, i) => `pin_many_${i}`);
+        for (const name of names) {
+            await channelFor(ql, P1).store({ name, packageId: P1, state: 'active', body: { ...inbound({ hook: HOOK }), name } });
+        }
+        const seen = { asks: 0, inFlight: 0, most: 0 };
+        const channel = new FlowCredentialChannel(() => ql as never, {
+            ...heldBy(),
+            storedPackagesOf: async (_name, states) => {
+                seen.asks += 1;
+                seen.inFlight += 1;
+                seen.most = Math.max(seen.most, seen.inFlight);
+                await new Promise((settle) => setTimeout(settle, 5));
+                seen.inFlight -= 1;
+                return states.includes('active') ? [P1] : [];
+            },
+        });
+        expect(await channel.loadIndex()).toBe(true);
+        expect(seen.asks).toBe(names.length);
+        expect(seen.most).toBeGreaterThan(1);
+        expect(seen.most).toBeLessThanOrEqual(4);
+        for (const name of names) expect(await channel.resolve(name, 'begin', 'secret'), name).toBe(HOOK);
+        expect(seen.asks).toBe(names.length);
+    });
+
+    it('still refuses, never passes over, a flow whose read fails among many', async () => {
+        const ql = await boot();
+        const names = Array.from({ length: 9 }, (_, i) => `pin_many_${i}`);
+        for (const name of names) {
+            await channelFor(ql, P1).store({ name, packageId: P1, state: 'active', body: { ...inbound({ hook: HOOK }), name } });
+        }
+        const channel = new FlowCredentialChannel(() => ql as never, {
+            ...heldBy(),
+            storedPackagesOf: async (name) => {
+                if (name === 'pin_many_4') throw new Error('store down');
+                return [P1];
+            },
+        });
+        await channel.loadIndex();
+        expect(channel.holds('pin_many_4', 'begin', 'secret')).toBe(true);
+        expect(() => channel.held('pin_many_4')).toThrow(FlowCredentialUnresolvableError);
+        for (const name of names.filter((n) => n !== 'pin_many_4')) expect(channel.held(name), name).toEqual([{ nodeId: 'begin', key: 'secret' }]);
+    });
+});

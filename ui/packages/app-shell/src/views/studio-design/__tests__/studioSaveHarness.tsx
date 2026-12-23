@@ -46,10 +46,14 @@ export async function pressStudioSave({ settle = true }: { settle?: boolean } = 
   });
 }
 
-/** Press the top bar's Cancel once it is drawn. */
+/** Press the top bar's Cancel once it is drawn, and agree to its question (objectstack#43645). */
 export async function pressStudioCancel(): Promise<void> {
   const cancel = await screen.findByTestId('studio-cancel', undefined, { timeout: 4000 });
   await act(async () => {
     fireEvent.click(cancel);
+  });
+  const discard = await screen.findByTestId('discard-question-discard');
+  await act(async () => {
+    fireEvent.click(discard);
   });
 }

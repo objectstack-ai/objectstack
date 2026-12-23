@@ -182,6 +182,11 @@ const READERS: Record<string, Row> = {
     via: 'cascadeRelationBehavior',
     why: "counts a tenant column only once the cascade's own relation reading admits it, so a federated object's unprovisioned injected column is never counted",
   },
+  // [ADR-0153 D4] The kinds of synced row the refusal names a purge for.
+  'engine-cascade-planning.ts#syncedRowKinds :: isFederatedObject()': {
+    disposition: 'exempt',
+    why: 'a purge refuses a federated object, so none is named for it, and its rows are never counted by the provenance columns its remote table does not have',
+  },
   // [ruling 7035627429, option B] The organization delete removes its units.
   'engine-cascade-planning.ts#removeOrganizationUnits :: resolveTenantFieldName()': {
     disposition: 'not-a-read',
@@ -448,6 +453,18 @@ const READERS: Record<string, Row> = {
   'plugin.ts#registerAuditHooks :: updated_at': {
     disposition: 'writer',
     why: 'stamps the write instant onto a record the caller writes, where the object has the column (`isStampableColumn`); it reads nothing',
+  },
+  'seed-owner-fill.ts#fillSeedOwner :: owner_id': {
+    disposition: 'writer',
+    why: "stamps a sample row a package's own seed load inserts, after returning on a federated (`external`) object; it reads nothing",
+  },
+  'seed-owner-fill.ts#fillSeedOwner :: created_by': {
+    disposition: 'writer',
+    why: "stamps a sample row a package's own seed load inserts, after returning on a federated (`external`) object; it reads nothing",
+  },
+  'seed-owner-fill.ts#fillSeedOwner :: organization_id': {
+    disposition: 'row-value',
+    why: 'the wall: the organization of the row in hand, not a storage read',
   },
   'plugin.ts#registerAuditHooks :: isFederatedObject()': {
     disposition: 'not-a-read',

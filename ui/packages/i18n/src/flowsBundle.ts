@@ -31,6 +31,7 @@
  * (objectstack#39930): a page that names no flow never asks for them.
  */
 
+import { platformLocaleTagOf } from '@objectstack/spec/browser-safe';
 import type { ResolveOptions, TranslationBundle, TranslationData } from '@objectstack/spec/system';
 
 /** The `flows` group of a spec `TranslationData` — typed by the spec, so the address below is checked against it. */
@@ -190,7 +191,12 @@ function fetchDeferredFlows(i18n: TranslationResourceReader, language: string, d
   });
 }
 
-const sameTag = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+/** One locale, case-insensitively, or two spellings of one platform table language (objectstack#39867). */
+const sameTag = (a: string, b: string) => {
+  const tag = platformLocaleTagOf(a);
+  return a.toLowerCase() === b.toLowerCase() || (tag !== undefined && tag === platformLocaleTagOf(b));
+};
+const baseLanguage = (code: string) => code.split('-')[0].toLowerCase();
 
 /**
  * The spec `ResolveOptions` the flow-label readers hand the resolvers in
@@ -216,22 +222,26 @@ export function flowsResolveOptions(i18n: TranslationResourceReader | undefined,
 
 /**
  * The locales a lookup with `options` consults, in order — the walk the spec
- * resolvers run (`localeChain`, `@objectstack/spec/system` i18n-resolver,
+ * resolvers run (`localeChain`, `packages/spec/src/system/locale-chain.ts`,
  * not exported): the requested locale, then the declared `fallbackChain`,
- * unless the requested locale is the authored one (`defaultLocale`, tags
- * compared case-insensitively), duplicates dropped. For the keys no spec
- * resolver reads (a step's `nodes` / `screens` label, a screen field's copy);
- * `flowLabels-fallback-chain-36809.test.ts` pins it equal to the resolvers'.
+ * duplicates dropped. A reader of the authored language (`defaultLocale`) walks
+ * no chain, and a reader of the same base
+ * language in another script or region (`zh-TW` for `zh-CN`) walks only its
+ * entries of that language: the authored text comes before another language's
+ * (objectstack#43803). For the keys no spec resolver reads (a step's `nodes` /
+ * `screens` label, a screen field's copy) and for the loader, which fetches no
+ * bundle the walk leaves out; `flowLabels-fallback-chain-36809.test.ts` pins it
+ * equal to the resolvers'.
  */
 export function flowsLocaleChain(options: ResolveOptions): string[] {
   const locale = options.locale ?? 'en';
-  const authored = typeof options.defaultLocale === 'string' && options.defaultLocale.length > 0
-    && sameTag(locale, options.defaultLocale);
-  const chain: string[] = [];
-  for (const code of [locale, ...(authored ? [] : (options.fallbackChain ?? []))]) {
-    if (!chain.includes(code)) chain.push(code);
+  const authored = options.defaultLocale || undefined;
+  let fallbacks = options.fallbackChain ?? [];
+  if (authored && sameTag(locale, authored)) fallbacks = [];
+  else if (authored && baseLanguage(locale) === baseLanguage(authored)) {
+    fallbacks = fallbacks.filter((code) => baseLanguage(code) === baseLanguage(locale));
   }
-  return chain;
+  return [...new Set([locale, ...fallbacks])];
 }
 
 /**

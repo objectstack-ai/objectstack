@@ -32,6 +32,11 @@
  * Replacing it shows the client fields again. Every other instance connects
  * with no form.
  *
+ * Who connected an instance is stored as a user id and shown as that user's
+ * name. While the name is being read, and when the directory answers none (the
+ * person was deleted, or this reader may not see them: the two look the same
+ * from here), the line says only when it was connected, never the id.
+ *
  * ⛔ It never displays a token, a code, a client secret or the authorization
  * URL: none of the door's status answers carries a token or a secret, and
  * the URL goes only to the window.
@@ -63,8 +68,11 @@ import {
 } from '@object-ui/components';
 import { formatDateTimeStamp } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
+import { useSettingsPagesNamespace } from '@object-ui/i18n/namespaces/settings-pages';
 import type { ConnectorConnectionState } from '@objectstack/spec/contracts';
+import { I18nNamespaceGate } from '../../components/I18nNamespaceGate.js';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
+import { useHistoryActorNames } from '../item-tools/historyActors.js';
 import {
   beginConnection,
   fetchConnection,
@@ -136,7 +144,20 @@ export interface ConnectorConnectionsPageProps {
   pollMs?: number;
 }
 
-export function ConnectorConnectionsPage({ pollMs = 2000 }: ConnectorConnectionsPageProps) {
+/**
+ * Its strings are the lazy `settings-pages` i18n namespace's, so the page body
+ * renders under `I18nNamespaceGate`, waiting on `useSettingsPagesNamespace()`.
+ */
+export function ConnectorConnectionsPage(props: ConnectorConnectionsPageProps) {
+  const settingsPagesNamespace = useSettingsPagesNamespace();
+  return (
+    <I18nNamespaceGate name="settings-pages" namespace={settingsPagesNamespace} className="mx-auto max-w-5xl">
+      <ConnectorConnectionsPageBody {...props} />
+    </I18nNamespaceGate>
+  );
+}
+
+function ConnectorConnectionsPageBody({ pollMs = 2000 }: ConnectorConnectionsPageProps) {
   const { t } = useObjectTranslation();
   const displayLocale = useDisplayLocale();
   const [nonce, setNonce] = useState(0);
@@ -145,6 +166,11 @@ export function ConnectorConnectionsPage({ pollMs = 2000 }: ConnectorConnections
   const [waiting, setWaiting] = useState<Waiting | null>(null);
   const [revokeDraft, setRevokeDraft] = useState<RevokeDraft | null>(null);
   const [clientDraft, setClientDraft] = useState<ClientDraft | null>(null);
+  const connectedByNames = useHistoryActorNames(
+    listing?.kind === 'listed'
+      ? listing.rows.flatMap(({ connection }) => (connection.ok && connection.state.connectedBy ? [connection.state.connectedBy] : []))
+      : [],
+  );
   const clientIdInput = useId();
   const clientSecretInput = useId();
 
@@ -381,6 +407,7 @@ export function ConnectorConnectionsPage({ pollMs = 2000 }: ConnectorConnections
             const state = connection.ok ? connection.state : undefined;
             const connectedAt = formatAt(state?.connectedAt);
             const expiresAt = formatAt(state?.expiresAt);
+            const connectedBy = state?.connectedBy ? connectedByNames.get(state.connectedBy) : undefined;
             const isWaiting = waiting?.name === name;
             return (
               <TableRow key={name} id={`connection-${name}`} data-testid={`connection-row-${name}`}>
@@ -419,8 +446,8 @@ export function ConnectorConnectionsPage({ pollMs = 2000 }: ConnectorConnections
                 <TableCell className="align-top text-xs text-muted-foreground">
                   {connectedAt ? (
                     <p>
-                      {state?.connectedBy
-                        ? t('connectorConnections.connectedBy', { defaultValue: 'Connected {{at}} by {{user}}', at: connectedAt, user: state.connectedBy })
+                      {connectedBy?.kind === 'resolved'
+                        ? t('connectorConnections.connectedBy', { defaultValue: 'Connected {{at}} by {{user}}', at: connectedAt, user: connectedBy.name })
                         : t('connectorConnections.connectedAt', { defaultValue: 'Connected {{at}}', at: connectedAt })}
                     </p>
                   ) : null}

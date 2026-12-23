@@ -112,9 +112,10 @@ object; mirror the title onto a stored text field, as below.
 #### Searching by a related record's title — mirror the value
 
 `$search` scans **the queried object's own columns**. A dotted path such as
-`project_id.name` is not a search target: unlike `$select` / `$orderby` /
-`$filter`, the search axis does not resolve traversal, and a dotted entry is
-refused rather than silently dropped (#4254). That refusal is deliberate, not a
+`project_id.name` is not a search target, nor an entry of `$select` or `$orderby`: a
+dotted entry is refused rather than silently dropped (#4254). Only a filter reaches
+a related record, in its nested form (`{ "project_id": { "name": "Apollo" } }`).
+Refusing a dotted search target is deliberate, not a
 missing feature — cross-object search paths are rejected by design.
 
 The declarative answer is a **mirror field**: copy the related record's title

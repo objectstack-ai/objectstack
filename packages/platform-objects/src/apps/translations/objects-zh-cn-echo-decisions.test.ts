@@ -200,6 +200,11 @@ const DECISIONS: readonly Decision[] = [
     'sys_work_calendar',
     'sys_work_calendar_exception',
     'sys_search_term',
+    'sys_migration_journal',
+    'sys_metadata_activation',
+    'sys_trusted_key',
+    'sys_recycle_bin',
+    'sys_seed_landed_key',
   ].map((object) => echo(`${object}.fields.id.label`, 'ID', BARE_ID)),
 
   // ── #43554: the leaves that arrived since the walk above ────────────────
@@ -232,6 +237,9 @@ const DECISIONS: readonly Decision[] = [
   echo('sys_sso_provider._actions.edit_saml_provider.params.entryPoint.label', 'IdP SSO URL', IDP_SSO_URL),
   echo('sys_platform_setting_audit.fields.source.options.ui', 'UI', CHANNEL_INITIALISM),
   echo('sys_platform_setting_audit.fields.source.options.api', 'API', CHANNEL_INITIALISM),
+
+  // ── #43681: the objects no bundle carried before ────────────────────────
+  echo('sys_identity_email.fields.message_id.label', 'Message-ID', MESSAGE_ID),
 ];
 
 /** Every string leaf of a bundle, keyed by its dotted path. */
@@ -259,10 +267,13 @@ describe('#20462 — the ledger itself (controls before verdicts)', () => {
   // [#43554] 34 → 60: the leaves that arrived after the walk (the SAML and
   // OIDC dialogs, the platform-setting audit, the unit, exchange-rate and
   // work-calendar objects) were read, and those that stay English are recorded.
-  it('is the size it claims: 3 pinned translations and 60 declared echoes, no path twice', () => {
-    expect(DECISIONS.length).toBe(63);
+  // [#43681] 60 → 64: the account mail log, the migration journal, the package
+  // switches and the trusted keys joined the bundles; these leaves stay English.
+  // [#43681] 64 → 66: the ids of the recycle bin and the seed marks.
+  it('is the size it claims: 3 pinned translations and 66 declared echoes, no path twice', () => {
+    expect(DECISIONS.length).toBe(69);
     expect(DECISIONS.filter((d) => d.verdict === 'translate').length).toBe(3);
-    expect(DECISIONS.filter((d) => d.verdict === 'echo').length).toBe(60);
+    expect(DECISIONS.filter((d) => d.verdict === 'echo').length).toBe(66);
     expect(new Set(DECISIONS.map((d) => d.path)).size).toBe(DECISIONS.length);
   });
 

@@ -125,7 +125,7 @@ const FILE_FORMAT =
 const TYPED_ATTRIBUTE =
   'A placeholder shows the literal value the admin types: a claim or assertion attribute name the identity provider matches byte for byte, not prose.';
 const SAME_WORD_ADJECTIVE =
-  'Spanish spells the word exactly as English (un ámbito global, una entrada manual), so the Spanish option and the English one are the same letters.';
+  'Spanish spells the word exactly as English (un ámbito global, una entrada manual, un origen local), so the Spanish option and the English one are the same letters.';
 
 function echo(path: string, en: string, departure: string): Decision {
   return {
@@ -224,6 +224,11 @@ const DECISIONS: readonly Decision[] = [
     'sys_work_calendar',
     'sys_work_calendar_exception',
     'sys_search_term',
+    'sys_migration_journal',
+    'sys_metadata_activation',
+    'sys_trusted_key',
+    'sys_recycle_bin',
+    'sys_seed_landed_key',
   ].map((object) => echo(`${object}.fields.id.label`, 'ID', BARE_ID)),
 
   // ── #43554: the leaves that arrived since the walk above ────────────────
@@ -259,6 +264,12 @@ const DECISIONS: readonly Decision[] = [
   echo('sys_platform_setting_audit.fields.actor_id.label', 'Actor', SAME_WORD_ACTOR),
   echo('sys_platform_setting_audit.fields.scope.options.global', 'Global', SAME_WORD_ADJECTIVE),
   echo('sys_exchange_rate.fields.source.options.manual', 'Manual', SAME_WORD_ADJECTIVE),
+
+  // ── #43681: the objects no bundle carried before ────────────────────────
+  echo('sys_identity_email.fields.message_id.label', 'Message-ID', MESSAGE_ID),
+  echo('sys_identity_email.fields.cc_addresses.label', 'Cc', COPY_HEADER),
+  echo('sys_identity_email.fields.error.label', 'Error', SAME_WORD_ERROR),
+  echo('sys_trusted_key.fields.source.options.local', 'Local', SAME_WORD_ADJECTIVE),
 ];
 
 /** Every string leaf of a bundle, keyed by its dotted path. */
@@ -294,10 +305,13 @@ describe('#20493 es-ES — the ledger itself (controls before verdicts)', () => 
   // [#43554] 44 → 73: the leaves that arrived after the walk (the SAML and
   // OIDC dialogs, the platform-setting audit, the unit, exchange-rate and
   // work-calendar objects) were read, and those that stay English are recorded.
-  it('is the size it claims: 3 pinned translations and 73 declared echoes, no path twice', () => {
-    expect(DECISIONS.length).toBe(76);
+  // [#43681] 73 → 80: the account mail log, the migration journal, the package
+  // switches and the trusted keys joined the bundles; these leaves stay English.
+  // [#43681] 80 → 82: the ids of the recycle bin and the seed marks.
+  it('is the size it claims: 3 pinned translations and 82 declared echoes, no path twice', () => {
+    expect(DECISIONS.length).toBe(85);
     expect(DECISIONS.filter((d) => d.verdict === 'translate').length).toBe(3);
-    expect(DECISIONS.filter((d) => d.verdict === 'echo').length).toBe(73);
+    expect(DECISIONS.filter((d) => d.verdict === 'echo').length).toBe(82);
     expect(new Set(DECISIONS.map((d) => d.path)).size).toBe(DECISIONS.length);
   });
 

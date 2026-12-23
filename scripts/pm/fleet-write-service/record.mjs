@@ -45,9 +45,9 @@ export async function signatureHolds({ secret, body, signature }) {
   return crypto.subtle.verify('HMAC', key, mac, body);
 }
 
-/** Whether the relay's workflow would start a run for this delivery: its event type, on its repository. */
-export function isRelayDispatch(event, delivery) {
-  return event === WEBHOOK_EVENT && delivery?.action === RELAY_EVENT_TYPE && delivery?.repository?.full_name === RELAY_REPO;
+/** Whether this delivery is a dispatch of that type on the board. By default the relay's: its workflow starts a run for it. */
+export function isRelayDispatch(event, delivery, eventType = RELAY_EVENT_TYPE) {
+  return event === WEBHOOK_EVENT && delivery?.action === eventType && delivery?.repository?.full_name === RELAY_REPO;
 }
 
 function loginOf(delivery) {

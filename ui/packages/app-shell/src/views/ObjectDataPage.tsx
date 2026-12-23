@@ -79,6 +79,7 @@ import {
   URL_TRIPLE_OP_WORD,
   type FilterTriple,
 } from './drillUrlFilters.js';
+import { askMembershipOnMultiValueFields, holdsSeveralValues } from './multiValueAddressFilter.js';
 import {
   defaultColumnsFromObject,
   defaultKanbanFromObject,
@@ -110,7 +111,7 @@ import { usePreviewListDataSource } from '../preview/unpublishedObjectReads.js';
 import { useTenancyPosture } from '../hooks/useTenancyPosture.js';
 import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
 import { mayManageViews } from './objectViewViewSharing.js';
-import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
+import { metadataText, servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import type { RowCrudPredicates } from '../utils/crudAffordances.js';
 import { servesRecordRead } from '../utils/recordReadServed.js';
 import type { RecordFormOpenOptions } from '../utils/recordFormNavigation.js';
@@ -510,11 +511,14 @@ export function ObjectDataPage({ dataSource, objects }: any) {
     // can carry `{current_user_id}`. Routed through the shared resolver so a
     // link also gets `{current_org_id}` and date macros, instead of the single
     // hard-coded token this used to compare against (objectstack-ai/objectstack#3574).
-    return resolveFilterPlaceholders(readable, {
+    const resolved = resolveFilterPlaceholders(readable, {
       currentUserId: user?.id ?? null,
       currentOrgId: activeOrganization?.id ?? null,
     }) as FilterTriple[];
-  }, [filterParamsKey, canRead, user?.id, activeOrganization?.id]);
+    // objectstack#43869 — no list is drawn before `objectDef` is known, so no
+    // read goes out in the form a multi-value field refuses.
+    return askMembershipOnMultiValueFields(resolved, objectDef?.fields);
+  }, [filterParamsKey, canRead, user?.id, activeOrganization?.id, objectDef?.fields]);
 
   /**
    * objectstack#35601 — a list opened by a record's related list (「↗」)
@@ -582,7 +586,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
       (opt) => String(opt.value) === raw,
     );
     return option ? optionDisplayLabel(option) : raw;
-  });
+  }, (field) => holdsSeveralValues(objectDef?.fields, field));
 
   const conditionsAreSourced = sourceConditionOn
     && Array.from(searchParams.keys()).every((k) => k === sourceFilterKey || !(k.startsWith('filter[') || k.startsWith('uf_')));
@@ -1171,7 +1175,12 @@ export function ObjectDataPage({ dataSource, objects }: any) {
               key={field}
               className="inline-flex items-center gap-1 rounded-full border bg-muted/40 px-2 py-0.5 text-xs"
             >
-              <span className="font-medium">{fieldLabel(objectDef.name, field, field)}</span>
+              {/* objectstack#44032 — the translation, else the declared label, as
+                  the column header reads. A key that is no field of the object
+                  (a dotted path, an unknown name) keeps its own text. */}
+              <span className="font-medium">
+                {fieldLabel(objectDef.name, field, metadataText(objectDef.fields?.[field]?.label, language) ?? field)}
+              </span>
               {/*
                 A chip carrying `textKey` is one whose text is PROSE rather than
                 the user's own comparand, so it is translated HERE — the same
