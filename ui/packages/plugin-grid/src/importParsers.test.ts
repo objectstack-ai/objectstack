@@ -226,6 +226,13 @@ describe('suggestColumnMappings', () => {
     expect(s[0].reason).toBe('synonym');
   });
 
+  it.each(['部门', '所属部门', 'Department', 'Dept', 'business_unit'])('maps a %s column onto the business unit (#44077)', (header) => {
+    const s = suggestColumnMappings([header, '公司'], [
+      { name: 'business_unit', label: 'Business Unit', type: 'text' }, { name: 'company', label: 'Company', type: 'text' },
+    ]);
+    expect(byCol(s)).toEqual({ 0: 'business_unit', 1: 'company' });
+  });
+
   it('assigns each field to at most one column (global greedy)', () => {
     // Two columns both look like email; only the better one wins the field.
     const s = suggestColumnMappings(['email', 'e-mail address'], FIELDS,

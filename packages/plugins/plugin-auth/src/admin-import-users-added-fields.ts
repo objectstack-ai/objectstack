@@ -38,6 +38,7 @@
 
 import { isBlank } from '@objectstack/core';
 import { isSummaryRecomputeRefusal, resolveThrownHttpError } from '@objectstack/types';
+import { BUSINESS_UNIT_COLUMN } from './admin-import-users-business-unit.js';
 import { packageAddedFields } from './package-added-fields.js';
 import { SYS_USER_IMPORT_UPDATE_FIELDS } from './sys-user-writable-fields.js';
 
@@ -170,9 +171,10 @@ export function addedFieldsPass(engine: AddedFieldsEngine, logger?: { warn(msg: 
   };
 }
 
-/** Read off every row: the identity, the profile, and the two second-pass columns. */
+/** Read off every row: the identity, the profile, and the second-pass columns. */
 const TAKEN_ON_CREATE: ReadonlySet<string> = new Set([
   'email', 'phone_number', 'phoneNumber', 'phone', 'name', 'role', 'manager_id', 'positions',
+  BUSINESS_UNIT_COLUMN,
 ]);
 
 /**

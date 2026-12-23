@@ -270,6 +270,7 @@ const SYNONYM_GROUPS: string[][] = [
   ['status', 'state', '状态'],
   ['address', '地址'],
   ['company', 'organization', 'org', '公司', '单位', '组织', '企业'],
+  ['businessunit', 'department', 'dept', '部门', '所属部门', '业务单元'],
   ['description', 'desc', 'note', 'notes', 'remark', 'remarks', '备注', '描述', '说明'],
   ['id', 'code', 'number', 'no', '编号', '编码', '代码'],
   ['quantity', 'qty', 'count', '数量'],
