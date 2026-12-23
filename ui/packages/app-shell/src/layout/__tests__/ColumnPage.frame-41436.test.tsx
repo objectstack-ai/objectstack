@@ -9,7 +9,7 @@
 /**
  * The frame of a hand-built column page (ADR-0167 D1 / D3 / D7,
  * objectstack#41436): a Setup settings page draws the console page header as
- * its 44px bar, whose name is plain text, and the page's one `h1` first in a
+ * its 48px bar, whose name is plain text, and the page's one `h1` first in a
  * centred 720px or 960px column, with the description under it. A phone
  * draws no bar; the page's actions sit under the title there. Inside Setup
  * too, the frame wins over the header's Setup posture, which stays for
@@ -22,6 +22,7 @@ import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { PAGE_BAR_HEIGHT } from '@object-ui/components';
 import { ColumnPage } from '../ColumnPage';
 
 afterEach(() => {
@@ -81,7 +82,7 @@ describe('the hand-built column page frame (objectstack#41436)', () => {
     mount({}, app);
     const bar = screen.getByTestId('page-header');
     expect(bar).toHaveAttribute('data-posture', 'column');
-    expect(bar.className).toContain('h-11');
+    expect(bar).toHaveClass(PAGE_BAR_HEIGHT);
     expect(within(bar).getByTestId('page-header-name')).toHaveTextContent('Mail');
     expect(within(bar).getByTestId('icon')).toBeTruthy();
     expect(within(bar).queryByRole('heading')).toBeNull();

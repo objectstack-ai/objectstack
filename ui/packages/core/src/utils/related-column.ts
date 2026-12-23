@@ -1,0 +1,133 @@
+/**
+ * ObjectUI
+ * Copyright (c) 2024-present ObjectStack Inc.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ *
+ * A RELATED COLUMN: a list column whose `field` is `<lookup>.<field>`, one
+ * field of the record a reference field of the listed object points at.
+ *
+ * The server serves no dotted `$select`: one such name fails the whole list.
+ * A related column is therefore requested through its lookup, which is
+ * selected and expanded, and the related record arrives whole under the
+ * lookup's key. Every surface that turns column names into a request reads
+ * them through this module, so none of them spells that rule itself.
+ */
+
+import { isMultiValueField, referenceTargetOf } from '@objectstack/spec/browser-safe';
+import { columnIdentity } from './column-identity.js';
+import { parentRelationshipFieldDef } from './parent-scope.js';
+import type { FieldContainerLike } from './predicate-record.js';
+
+/** A related column's two halves. */
+export interface RelatedColumn {
+  /** The reference field of the listed object. */
+  lookup: string;
+  /** The field of the record it points at. */
+  field: string;
+}
+
+/**
+ * The reference types a related column may start with. Not the expandable
+ * family (`EXPANDABLE_FIELD_TYPES`): `user` points at a person, whose fields a
+ * list does not offer, and `tree` at the listed object itself.
+ */
+const RELATED_COLUMN_HEAD_TYPES: ReadonlySet<string> = new Set(['lookup', 'master_detail']);
+
+/** The object holding user accounts. A lookup at it is refused like a `user` field. */
+const USER_OBJECT = 'sys_user';
+
+/** The object a field points at; `undefined` when it names none that can be read. */
+function targetOf(def: unknown): string | undefined {
+  try {
+    return referenceTargetOf(def);
+  } catch {
+    // The spec's reader throws on a `reference` that is not a name. A column is
+    // no place to report it: the field is not one a related column can follow.
+    return undefined;
+  }
+}
+
+/**
+ * Read a column as a related one. `null` for every other column.
+ *
+ * A related column names exactly ONE relationship of the listed object, and
+ * that relationship holds one record. `null` also when the object declares a
+ * field under the whole dotted name, and when `fields` is not known: neither
+ * can be told apart from a column of the object itself.
+ *
+ * The second half is NOT checked. Whether the target declares the field is a
+ * question about another object's definition, which a caller building a request
+ * does not hold and does not need.
+ *
+ * @param column - A column entry in any shape `columnIdentity` reads.
+ * @param fields - The listed object's fields, as the Record or as the array.
+ */
+export function parseRelatedColumn(column: unknown, fields: FieldContainerLike): RelatedColumn | null {
+  const name = columnIdentity(column);
+  if (!name) return null;
+  const dot = name.indexOf('.');
+  if (dot <= 0 || dot === name.length - 1 || name.indexOf('.', dot + 1) !== -1) return null;
+  if (parentRelationshipFieldDef(fields, name) !== undefined) return null;
+  const lookup = name.slice(0, dot);
+  const def = parentRelationshipFieldDef(fields, lookup);
+  if (def === undefined || !RELATED_COLUMN_HEAD_TYPES.has(def.type) || isMultiValueField(def)) return null;
+  const target = targetOf(def);
+  if (target === undefined || target === USER_OBJECT) return null;
+  return { lookup, field: name.slice(dot + 1) };
+}
+
+/**
+ * The field of the listed object a column makes a request READ.
+ *
+ *  - a column of the object itself: its own name;
+ *  - a related column: its lookup;
+ *  - a dotted name that starts at a declared field but is no related column (a
+ *    list of records, a person, two hops): `undefined`, since no request can
+ *    carry it and sending it would fail the rows of every other column;
+ *  - a dotted name that starts at nothing the object declares, or any name
+ *    while `fields` is not known: the name as written. That is a column a host
+ *    joined on its own, and only its data source can judge it.
+ *
+ * Read access to a drawn column is asked of this name too: a related column is
+ * readable only when its lookup is.
+ */
+export function columnRequestField(column: unknown, fields: FieldContainerLike): string | undefined {
+  const name = columnIdentity(column);
+  if (!name) return undefined;
+  const dot = name.indexOf('.');
+  if (dot <= 0 || parentRelationshipFieldDef(fields, name) !== undefined) return name;
+  const related = parseRelatedColumn(name, fields);
+  if (related) return related.lookup;
+  return parentRelationshipFieldDef(fields, name.slice(0, dot)) === undefined ? name : undefined;
+}
+
+/**
+ * The field names a column list asks a request for, in column order.
+ *
+ * The object's own columns are kept exactly as listed, a repeated one
+ * included, so a list without a related column sends the request it always
+ * sent. A related column adds its lookup once, and only when no own column
+ * already names it.
+ */
+export function columnRequestFields(columns: readonly unknown[], fields: FieldContainerLike): string[] {
+  const own = new Set<string>();
+  for (const column of columns) {
+    const name = columnIdentity(column);
+    if (name && columnRequestField(name, fields) === name) own.add(name);
+  }
+  const added = new Set<string>();
+  const names: string[] = [];
+  for (const column of columns) {
+    const name = columnIdentity(column);
+    const requested = columnRequestField(name, fields);
+    if (requested === undefined) continue;
+    if (requested !== name) {
+      if (own.has(requested) || added.has(requested)) continue;
+      added.add(requested);
+    }
+    names.push(requested);
+  }
+  return names;
+}
