@@ -780,7 +780,7 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                     // services are registered — never per-caller, so there is
                     // no cross-viewer leak to avoid. What rules out sharing
                     // the cached path is the validator itself: the ETag is
-                    // `simpleHash(locale + JSON.stringify(item))` over the
+                    // `representationEtag({ locale, item })` over the
                     // UNFILTERED document (metadata-protocol `getMetaItemCached`),
                     // so it cannot express the gate dimension at all, and
                     // `notModified` is decided inside the protocol before this

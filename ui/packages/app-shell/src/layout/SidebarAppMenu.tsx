@@ -50,7 +50,7 @@ import { useObjectTranslation } from '@object-ui/i18n';
 import { useAuth } from '@object-ui/auth';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { matchAppBySegment } from '../utils/index.js';
-import { appAddressSegment, appStudioDesignPath } from '../utils/appRoute.js';
+import { appAddressSegment, appIdentityKey, appStudioDesignPath, isSameApp } from '../utils/appRoute.js';
 import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { useLauncherApps } from '../hooks/useLauncherApps.js';
 import { appSwitcherOrder } from '../console/workbenchApp.js';
@@ -160,21 +160,22 @@ function AddAppSubmenu({ entries }: { entries: readonly AddAppEntry[] }) {
 
 /**
  * The menu's app list: the viewer's apps, with a search field above them once
- * there are more than {@link APP_MENU_SEARCH_FROM}. `activeAppName` is checked
- * and choosing it does nothing; without one (the docs portal, which is in no
- * app) no row is checked.
+ * there are more than {@link APP_MENU_SEARCH_FROM}. `activeApp` is checked and
+ * choosing it does nothing; without one (the docs portal, which is in no app)
+ * no row is checked. An app of the same name in another package is another row
+ * (objectstack#43614).
  */
 function AppMenuList({
   apps,
   launcherApps,
-  activeAppName,
+  activeApp,
   query,
   onQueryChange,
   onAppChange,
 }: {
   apps: NonNullable<ReturnType<typeof useMetadata>['apps']>;
   launcherApps: ReturnType<typeof useLauncherApps>['apps'];
-  activeAppName?: string;
+  activeApp?: Parameters<typeof isSameApp>[0];
   query: string;
   onQueryChange: (query: string) => void;
   onAppChange: (segment: string) => void;
@@ -207,15 +208,16 @@ function AppMenuList({
       )}
       <div className="max-h-[min(60vh,28rem)] overflow-y-auto">
         {listed.map((app: any) => {
-          const isActive = activeAppName !== undefined && app.name === activeAppName;
+          const isActive = isSameApp(app, activeApp);
+          const key = appIdentityKey(apps, app);
           return (
             <DropdownMenuItem
-              key={app.name}
+              key={key}
               onSelect={() => {
                 if (!isActive) onAppChange(appAddressSegment(apps, app) ?? app.name);
               }}
               className="flex items-center gap-2.5 py-2"
-              data-testid={`sidebar-app-menu-row-${app.name}`}
+              data-testid={`sidebar-app-menu-row-${key}`}
             >
               <AppMark app={app} size="sm" />
               <span className="flex-1 truncate">{appLabel(app)}</span>
@@ -234,6 +236,7 @@ function AppMenuList({
 }
 
 export interface SidebarAppMenuProps {
+  /** The open app's key (`appIdentityKey`) or route segment. */
   activeAppName: string;
   /** Opens the app at this address segment (the host asks first about unsaved edits). */
   onAppChange: (segment: string) => void;
@@ -255,9 +258,9 @@ export function SidebarAppMenu({ activeAppName, onAppChange }: SidebarAppMenuPro
 
   // The route may name an app the launcher does not offer (a direct URL to an
   // app the viewer's permission sets hide): the row still names where they are.
-  const activeApp =
-    matchAppBySegment(launcherApps, activeAppName) ||
-    matchAppBySegment(apps.filter((a: any) => a.active !== false), activeAppName);
+  // Resolved among every app the route opens, so a key read back here names the
+  // app it was made for.
+  const activeApp = matchAppBySegment(apps.filter((a: any) => a.active !== false), activeAppName);
   if (!activeApp) return null;
   const activeLabel = appLabel(activeApp);
 
@@ -279,7 +282,7 @@ export function SidebarAppMenu({ activeAppName, onAppChange }: SidebarAppMenuPro
         <AppMenuList
           apps={apps}
           launcherApps={launcherApps}
-          activeAppName={activeApp.name}
+          activeApp={activeApp}
           query={query}
           onQueryChange={setQuery}
           onAppChange={onAppChange}

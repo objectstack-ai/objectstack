@@ -40,6 +40,7 @@ import {
 import { handleRouteError } from './error-response.js';
 import { refuseUnknownQueryParams } from './query-allowlist.js';
 import { wiredEngineOrLoud, type RestServer } from './rest-server.js';
+import { answerNotReady } from './not-ready-route-answer.js';
 
 /** The `RestServer` members {@link registerUserWorkEndpoints} reads — every one of them, and no other. */
 export interface UserWorkRouteHost {
@@ -113,6 +114,7 @@ export function registerUserWorkEndpoints(this: UserWorkRouteHost, basePath: str
                 const summary = await countUserAssignedWork(engine, userId, context);
                 return sendOk(res, summary);
             } catch (err) {
+                if (answerNotReady(res, err)) return;
                 return sendServerFault(res, 500, 'INTERNAL_ERROR', 'Counting the user\'s assigned work failed', err);
             }
         },
@@ -162,6 +164,7 @@ export function registerUserWorkEndpoints(this: UserWorkRouteHost, basePath: str
                     } : undefined);
                 }
             } catch (err) {
+                if (answerNotReady(res, err)) return;
                 return sendServerFault(res, 500, 'INTERNAL_ERROR', 'Transferring the user\'s assigned work failed', err);
             }
         },

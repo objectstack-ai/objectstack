@@ -258,6 +258,8 @@ export interface SchemaSyncHost {
   nowColumnDefault: SqlDriver['nowColumnDefault'];
   readonly numericFields: SqlDriver['numericFields'];
   readonly numericValueFields: SqlDriver['numericValueFields'];
+  readonly mssqlGuidColumnsByObject: SqlDriver['mssqlGuidColumnsByObject'];
+  readonly mssqlPagingKeyByObject: SqlDriver['mssqlPagingKeyByObject'];
   readonly objectByPhysicalTable: SqlDriver['objectByPhysicalTable'];
   readonly oracleRawUuidFieldsByObject: SqlDriver['oracleRawUuidFieldsByObject'];
   readonly physicalSchemaByObject: SqlDriver['physicalSchemaByObject'];
@@ -1464,8 +1466,8 @@ export async function createNullSafeUniqueIndex(this: Pick<SchemaSyncHost, 'isMy
 }
 
 /** The body of `SqlDriver#detectTableDrift`; the method's docblock there is its contract. */
-export async function detectTableDrift(this: Pick<SchemaSyncHost, 'detectTableIndexDrift' | 'dialectName' | 'fileColumnsMoved' | 'introspectColumns' | 'resolveTenantField' | 'varcharColumnChars'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[]): Promise<ManagedDriftEntry[]> {
-  const cols = await this.introspectColumns(tableName);
+export async function detectTableDrift(this: Pick<SchemaSyncHost, 'detectTableIndexDrift' | 'dialectName' | 'fileColumnsMoved' | 'introspectColumns' | 'resolveTenantField' | 'varcharColumnChars'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[], columns?: IntrospectedColumn[]): Promise<ManagedDriftEntry[]> {
+  const cols = columns ?? (await this.introspectColumns(tableName));
   const physical: PhysicalColumn[] = cols.map((c) => ({
     name: c.name,
     type: c.type,
@@ -1669,10 +1671,10 @@ export async function planMediaColumnMove(this: Pick<SchemaSyncHost, 'dialectNam
 }
 
 /** The body of `SqlDriver#reconcileAndWarnDrift`; the method's docblock there is its contract. */
-export async function reconcileAndWarnDrift(this: Pick<SchemaSyncHost, 'applyMigrationEntries' | 'autoMigrate' | 'detectTableDrift' | 'driftWarned' | 'isProductionEnv' | 'isTenantKeyCertified' | 'logger' | 'schemaMode'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[]): Promise<void> {
+export async function reconcileAndWarnDrift(this: Pick<SchemaSyncHost, 'applyMigrationEntries' | 'autoMigrate' | 'detectTableDrift' | 'driftWarned' | 'isProductionEnv' | 'isTenantKeyCertified' | 'logger' | 'schemaMode'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[], columns?: IntrospectedColumn[]): Promise<void> {
   let drift: ManagedDriftEntry[];
   try {
-    drift = await this.detectTableDrift(tableName, fields, declaredIndexes);
+    drift = await this.detectTableDrift(tableName, fields, declaredIndexes, columns);
   } catch (e: any) {
     this.logger.warn(`[schema-drift] could not introspect '${tableName}' for drift detection`, e?.message ?? e);
     return;
@@ -2669,7 +2671,7 @@ export function rotationColumnList(obj: { fields?: Record<string, any> }): strin
 }
 
 /** The body of `SqlDriver#registerExternalObject`; the method's docblock there is its contract. */
-export function registerExternalObject(this: Pick<SchemaSyncHost, 'autoNumberFields' | 'booleanFields' | 'columnFieldByObject' | 'computeAndRecordTenantField' | 'dateFields' | 'datetimeFields' | 'fieldColumnByObject' | 'fractionalNumericFields' | 'isJsonField' | 'isSqlite' | 'jsonFields' | 'logger' | 'mediaFields' | 'numericFields' | 'numericValueFields' | 'objectByPhysicalTable' | 'oracleRawUuidFieldsByObject' | 'physicalSchemaByObject' | 'physicalTableByObject' | 'tenantFieldByTable' | 'timeFields' | 'valueShapeFields'>, schema: {
+export function registerExternalObject(this: Pick<SchemaSyncHost, 'autoNumberFields' | 'booleanFields' | 'columnFieldByObject' | 'computeAndRecordTenantField' | 'dateFields' | 'datetimeFields' | 'fieldColumnByObject' | 'fractionalNumericFields' | 'isJsonField' | 'isSqlite' | 'jsonFields' | 'logger' | 'mediaFields' | 'mssqlGuidColumnsByObject' | 'mssqlPagingKeyByObject' | 'numericFields' | 'numericValueFields' | 'objectByPhysicalTable' | 'oracleRawUuidFieldsByObject' | 'physicalSchemaByObject' | 'physicalTableByObject' | 'tenantFieldByTable' | 'timeFields' | 'valueShapeFields'>, schema: {
   name: string;
   fields?: Record<string, any>;
   tenancy?: any;
@@ -2678,10 +2680,26 @@ export function registerExternalObject(this: Pick<SchemaSyncHost, 'autoNumberFie
   const key = schema.name;
   const remoteName = schema.external?.remoteName || schema.name;
   const remoteSchema = schema.external?.remoteSchema;
+  // [#43047] A re-registration replaces the binding whole. What the new one does
+  // not declare is cleared here: a kept schema or column map went on reading the
+  // old table, or the old columns, until the process restarted.
+  const previousTable = this.physicalTableByObject[key];
+  if (previousTable !== undefined && previousTable !== remoteName && this.objectByPhysicalTable[previousTable] === key) {
+    // Another object bound to that table takes it over, as if it had been the last one registered.
+    const heir = Object.keys(this.physicalTableByObject).find((o) => o !== key && this.physicalTableByObject[o] === previousTable);
+    if (heir === undefined) delete this.objectByPhysicalTable[previousTable];
+    else this.objectByPhysicalTable[previousTable] = heir;
+  }
+  delete this.physicalSchemaByObject[key];
+  delete this.fieldColumnByObject[key];
+  delete this.columnFieldByObject[key];
   this.physicalTableByObject[key] = remoteName;
-  // [#31390] A re-registration may point the object at another remote table, so
-  // its RAW(16) uuid columns are read from the catalog again on its next door.
+  // [#31390] What was read from the old table's catalog is read again on the
+  // object's next door: its RAW(16) uuid columns on Oracle, its paging key and
+  // its uniqueidentifier columns on SQL Server.
   this.oracleRawUuidFieldsByObject.delete(key);
+  this.mssqlPagingKeyByObject.delete(key);
+  this.mssqlGuidColumnsByObject.delete(key);
   this.objectByPhysicalTable[remoteName] = key;
   if (remoteSchema) {
     if (this.isSqlite) {

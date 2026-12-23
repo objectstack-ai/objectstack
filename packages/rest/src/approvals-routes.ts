@@ -77,6 +77,7 @@ import {
     readDeclaredQueryNumber,
     type RestServer,
 } from './rest-server.js';
+import { answerNotReady } from './not-ready-route-answer.js';
 
 /**
  * [#26314] The closed query-parameter set of
@@ -524,6 +525,7 @@ export function registerApprovalsEndpoints(this: ApprovalsRouteHost, basePath: s
                 }
                 res.json({ data: rows });
             } catch (error: any) {
+                if (answerNotReady(res, error)) return;
                 logError('[REST] List approval requests error:', error);
                 res.status(500).json({ code: 'APPROVAL_REQUEST_LIST_FAILED', error: String(error?.message ?? error).slice(0, 500) });
             }
@@ -545,6 +547,7 @@ export function registerApprovalsEndpoints(this: ApprovalsRouteHost, basePath: s
                 if (!row) return;
                 res.json(row);
             } catch (error: any) {
+                if (answerNotReady(res, error)) return;
                 logError('[REST] Get approval request error:', error);
                 res.status(500).json({ code: 'APPROVAL_REQUEST_GET_FAILED', error: String(error?.message ?? error).slice(0, 500) });
             }
@@ -694,6 +697,7 @@ export function registerApprovalsEndpoints(this: ApprovalsRouteHost, basePath: s
                         throw err;
                     }
                 } catch (error: any) {
+                    if (answerNotReady(res, error)) return;
                     logError(`[REST] ${decision} approval error:`, error);
                     res.status(500).json({ code: `APPROVAL_${decision.toUpperCase()}_FAILED`, error: String(error?.message ?? error).slice(0, 500) });
                 }
@@ -728,6 +732,7 @@ export function registerApprovalsEndpoints(this: ApprovalsRouteHost, basePath: s
                     throw err;
                 }
             } catch (error: any) {
+                if (answerNotReady(res, error)) return;
                 logError('[REST] recall approval error:', error);
                 res.status(500).json({ code: 'APPROVAL_RECALL_FAILED', error: String(error?.message ?? error).slice(0, 500) });
             }
@@ -764,6 +769,7 @@ export function registerApprovalsEndpoints(this: ApprovalsRouteHost, basePath: s
                         throw err;
                     }
                 } catch (error: any) {
+                    if (answerNotReady(res, error)) return;
                     logError(`[REST] ${action} approval error:`, error);
                     res.status(500).json({ code: `APPROVAL_${action.toUpperCase()}_FAILED`, error: String(error?.message ?? error).slice(0, 500) });
                 }
@@ -815,6 +821,7 @@ export function registerApprovalsEndpoints(this: ApprovalsRouteHost, basePath: s
                         throw err;
                     }
                 } catch (error: any) {
+                    if (answerNotReady(res, error)) return;
                     logError(`[REST] ${action} approval error:`, error);
                     res.status(500).json({ code: `APPROVAL_${action.toUpperCase().replace('-', '_')}_FAILED`, error: String(error?.message ?? error).slice(0, 500) });
                 }
@@ -868,6 +875,7 @@ export function registerApprovalsEndpoints(this: ApprovalsRouteHost, basePath: s
                 const rows = await svc.listActions(req.params.id, context ?? {});
                 res.json({ data: rows });
             } catch (error: any) {
+                if (answerNotReady(res, error)) return;
                 logError('[REST] List approval actions error:', error);
                 res.status(500).json({ code: 'APPROVAL_ACTIONS_FAILED', error: String(error?.message ?? error).slice(0, 500) });
             }

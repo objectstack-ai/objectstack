@@ -331,6 +331,7 @@ privileged accessor, when it claims the row for sending.
 | `response_code`   | number   | Last HTTP status code received.                                              |
 | `response_body`   | textarea | Truncated to the first 16 KB.                                                |
 | `error`           | textarea | Last transport-level error (DNS, connect, timeout).                         |
+| `record_change_chain` | json | The place this delivery has in a [chain of record-change flows](/docs/automation/flows#record-change-chain-limit); empty when no such flow run led to it. Hidden in the Console. |
 | `created_at`      | datetime | A `Field.datetime` UTC instant — not an epoch-ms number like the columns above. |
 | `updated_at`      | datetime | A `Field.datetime` UTC instant — not an epoch-ms number like the columns above. |
 

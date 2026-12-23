@@ -3101,7 +3101,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "标题",
-        help: "记录标题：投射的角色及被授予该角色的用户（读取时计算）"
+        help: "记录标题：权限集及被授予该权限集的用户（读取时计算）"
       },
       connection_id: {
         label: "连接 ID"
@@ -3130,8 +3130,8 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         help: "来源属性值（当来源类型携带该值时）"
       },
       role: {
-        label: "角色",
-        help: "投影到该用户上的角色 / 权益"
+        label: "权限集",
+        help: "组映射授予该用户的权限集，按名称记录"
       },
       grant_key: {
         label: "授权键",

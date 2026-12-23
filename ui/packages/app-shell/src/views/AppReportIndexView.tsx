@@ -53,7 +53,7 @@ import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { PageHeader } from '../layout/PageHeader.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { useLauncherApps } from '../hooks/useLauncherApps.js';
-import { appAddressSegment } from '../utils/appRoute.js';
+import { appAddressSegment, appIdentityKey } from '../utils/appRoute.js';
 import { useExpressionContext } from '../providers/ExpressionProvider.js';
 import { useNavMemberGates } from '../hooks/useNavMemberGates.js';
 import { useRecentItems } from '../context/RecentItemsProvider.js';
@@ -220,11 +220,11 @@ export function AppReportIndexView() {
                 </p>
                 <ul className="flex flex-wrap justify-center gap-2">
                   {otherApps.map((other) => (
-                    <li key={String(other.name)}>
+                    <li key={appIdentityKey(metadataApps, other)}>
                       <Link
                         to={`/apps/${appAddressSegment(metadataApps, other) ?? String(other.name)}/reports`}
                         className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        data-testid={`report-index-other-app-${String(other.name)}`}
+                        data-testid={`report-index-other-app-${appIdentityKey(metadataApps, other)}`}
                       >
                         <BarChart3 className="h-4 w-4 text-muted-foreground" aria-hidden />
                         {appLabel({ ...other, name: String(other.name) })}

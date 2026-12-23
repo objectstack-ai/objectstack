@@ -53,6 +53,7 @@ const EN = {
   'page.usage': 'Used by {positions} {positions|position|positions}, {people} {people|person|people}',
   'page.usagePositionsOnly': 'Used by {positions} {positions|position|positions}',
   'page.usageDirect': ', personal exceptions: {n}',
+  'page.usageHere': 'people counted in this organization only',
   'page.edit': 'Edit',
   'page.more': 'More',
   'page.newSimilar': 'New similar',
@@ -141,6 +142,7 @@ const EN = {
   'usage.source': 'Source',
   'usage.people': 'People',
   'usage.none': 'No position uses it yet. Add it on a position with “Add permission set”.',
+  'usage.here': 'People and personal exceptions are counted in this organization only. The permission set is shared by the whole environment.',
   'ex.title': 'Personal exceptions ({n})',
   'ex.titleNoCount': 'Personal exceptions',
   'ex.hint': 'Given directly to a person, not through a position. For temporary needs; a new one must have an end date.',
@@ -201,6 +203,8 @@ const EN = {
   'ex.retry': 'Try again',
 
   'save.dirty': 'Unsaved changes. Saving takes effect at once for {n} {n|person|people}.',
+  'save.dirtyHere':
+    'Unsaved changes. Saving takes effect at once for {n} {n|person|people} in this organization, and for anyone who holds it in another.',
   'save.dirtyNoCount': 'Unsaved changes. Saving takes effect at once.',
   'save.becameHigh': 'This change makes it high privilege (holds {what}).',
   'save.blocked': 'Cannot save: {reason}. Remove it, or first take this permission set out of Every member.',
@@ -250,8 +254,7 @@ const EN = {
   'edit.save': 'Save',
 
   'delete.title': 'Delete permission set “{label}”?',
-  'delete.used': 'It is used by “{positions}”, {n} {n|person|people} in all. After deleting they lose these permissions at once.',
-  'delete.usedNoCount': 'It is used by “{positions}”. After deleting its holders lose these permissions at once.',
+  'delete.used': 'It is used by “{positions}”. Take it out of them first; it cannot be deleted while a position uses it.',
   'delete.unused': 'No position or person uses it.',
   'delete.final': 'This cannot be undone.',
   'delete.confirm': 'Delete permission set',
@@ -387,6 +390,7 @@ const ZH: Record<PermissionSetsTableKey, string> = {
   'page.usage': '用于 {positions} 个岗位、{people} 人',
   'page.usagePositionsOnly': '用于 {positions} 个岗位',
   'page.usageDirect': '，个人例外 {n} 人',
+  'page.usageHere': '人数只算本组织',
   'page.edit': '编辑',
   'page.more': '更多',
   'page.newSimilar': '新建相似',
@@ -472,6 +476,7 @@ const ZH: Record<PermissionSetsTableKey, string> = {
   'usage.source': '来源',
   'usage.people': '人数',
   'usage.none': '还没有岗位使用。到岗位上「添加权限集」。',
+  'usage.here': '人数和个人例外只算本组织；权限集由整个环境共用。',
   'ex.title': '个人例外（{n}）',
   'ex.titleNoCount': '个人例外',
   'ex.hint': '不通过岗位、直接给某个人。用于临时情况，新加的必须填到期时间。',
@@ -532,6 +537,7 @@ const ZH: Record<PermissionSetsTableKey, string> = {
   'ex.retry': '重试',
 
   'save.dirty': '有未保存的修改，保存后 {n} 人立即生效。',
+  'save.dirtyHere': '有未保存的修改，保存后本组织 {n} 人立即生效，其他组织里如果有人持有，也一样。',
   'save.dirtyNoCount': '有未保存的修改，保存后立即生效。',
   'save.becameHigh': '这次修改让它变成了高权限（含{what}）。',
   'save.blocked': '不能保存：{reason}。去掉它，或先把这个权限集从全体成员中移除。',
@@ -580,8 +586,7 @@ const ZH: Record<PermissionSetsTableKey, string> = {
   'edit.save': '保存',
 
   'delete.title': '删除权限集「{label}」？',
-  'delete.used': '正在被 「{positions}」 使用，共 {n} 人。删除后他们立即失去这些权限。',
-  'delete.usedNoCount': '正在被 「{positions}」 使用。删除后持有人立即失去这些权限。',
+  'delete.used': '正在被「{positions}」使用，要先从这些岗位中移出，才能删除。',
   'delete.unused': '没有岗位或个人在用。',
   'delete.final': '删除后无法恢复。',
   'delete.confirm': '删除权限集',

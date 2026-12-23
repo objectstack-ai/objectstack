@@ -293,6 +293,12 @@ export * from './namespace-resolver.js';
 // It lives here because it is a timing primitive belonging to neither domain.
 export * from './dispatch-loop.js';
 
+// How many record-change flow runs the code being executed descends from: the
+// async scope and its stored form. Here because its readers
+// (`@objectstack/service-automation`, which limits the chain, and
+// `@objectstack/service-messaging`, whose queues carry it) cannot import each other.
+export * from './record-change-chain.js';
+
 // Re-export contracts from @objectstack/spec for backward compatibility
 export type { 
     Logger,

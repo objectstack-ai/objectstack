@@ -1582,6 +1582,25 @@ function displayScalarValue(value: FilterBuilderRow["value"]): string {
  */
 const DATETIME_INPUT_TYPE = FILTER_INPUT_TYPE_BY_FAMILY.datetime
 
+/**
+ * Does a RANGE edited with this input type take a line of its own, as wide as
+ * the filter row (objectstack#43559)?
+ *
+ * A date or time box holds its text plus one or two icon buttons and does not
+ * get readable below that, so two of them do not fit in one cell of the row:
+ * the platform's date boxes showed icons and no text, and two native time
+ * inputs ran over the remove button. On their own line they stand side by side
+ * where both fit, else one under the other. A number box shrinks and stays in
+ * its cell.
+ */
+function takesOwnLine(inputType: string): boolean {
+  return (
+    inputType === FILTER_INPUT_TYPE_BY_FAMILY.date ||
+    inputType === DATETIME_INPUT_TYPE ||
+    inputType === FILTER_INPUT_TYPE_BY_FAMILY.time
+  )
+}
+
 function nativeInputText(value: FilterBuilderRow["value"], inputType: string): string {
   return inputType === DATETIME_INPUT_TYPE
     ? toDateTimeInputValue(zonelessDateTimeAsUtc(value))
@@ -2155,13 +2174,18 @@ function FilterBuilder({
               error={missingBound === index ? t('validation.required', { field: incompleteLabel }) : undefined}
               className={missingBound === index ? "border-destructive" : undefined}
               testId={`filter-range-${condition.field}-${index === 0 ? 'start' : 'end'}`}
+              wrap
             />
           )
         }
         return (
           <Input
             type={inputType}
-            className={cn("h-9 text-sm max-sm:h-11 max-sm:text-base", missingBound === index && "border-destructive")}
+            className={cn(
+              "h-9 text-sm max-sm:h-11 max-sm:text-base",
+              takesOwnLine(inputType) && "w-auto min-w-0 flex-auto",
+              missingBound === index && "border-destructive",
+            )}
             placeholder={boundLabel}
             aria-label={boundLabel}
             aria-invalid={boundInvalid(index)}
@@ -2173,7 +2197,10 @@ function FilterBuilder({
       }
       return (
         <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-1.5" data-testid={`filter-range-${condition.field}`}>
+          <div
+            className={cn("flex items-center gap-1.5", takesOwnLine(inputType) && "flex-wrap")}
+            data-testid={`filter-range-${condition.field}`}
+          >
             {renderBound(0)}
             <span className="text-xs text-muted-foreground shrink-0">-</span>
             {renderBound(1)}
@@ -2337,11 +2364,17 @@ function FilterBuilder({
    * editor; any other placeholder value (`['{7_days_ago}', '{tomorrow}']`) is
    * kept, shown as its own text and still filters; a date, or nothing yet, is
    * `Custom…` with today's date editor under it.
+   *
+   * The cell it returns is `span` wide. A range of dates or times is the
+   * exception, see {@link takesOwnLine}.
    */
-  const renderValueInput = (condition: FilterBuilderRow) => {
+  const renderValueInput = (condition: FilterBuilderRow, span: string) => {
     const field = fields.find((f) => f.value === condition.field)
     const kind = relativeDateKind(field?.type, condition.operator)
-    if (kind === undefined) return renderValueEditor(condition)
+    if (kind === undefined) {
+      const wide = filterValueArity(condition.operator) === "pair" && takesOwnLine(getInputType(condition.field))
+      return <div className={wide ? "col-span-12" : span}>{renderValueEditor(condition)}</div>
+    }
 
     const choices: ReadonlyArray<{ value: string; label: string }> =
       kind === "window"
@@ -2368,32 +2401,36 @@ function FilterBuilder({
       })
     }
 
+    const custom = selected === CUSTOM_RELATIVE_DATE
     return (
-      <div className="flex flex-col gap-1">
-        <Select value={selected} onValueChange={choose}>
-          <SelectTrigger
-            className="h-9 text-sm"
-            aria-label={t('filterBuilder.value')}
-            data-testid={`filter-relative-date-${condition.field}`}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {choices.map((choice) => (
-              <SelectItem key={choice.value} value={choice.value}>
-                {choice.label}
-              </SelectItem>
-            ))}
-            {stored && (
-              <SelectItem value={STORED_RELATIVE_DATE} data-testid={`filter-relative-date-stored-${condition.field}`}>
-                {storedText}
-              </SelectItem>
-            )}
-            <SelectItem value={CUSTOM_RELATIVE_DATE}>{t('dashboard.filters.custom')}</SelectItem>
-          </SelectContent>
-        </Select>
-        {selected === CUSTOM_RELATIVE_DATE && renderValueEditor(condition)}
-      </div>
+      <>
+        <div className={cn(span, "flex flex-col gap-1")}>
+          <Select value={selected} onValueChange={choose}>
+            <SelectTrigger
+              className="h-9 text-sm"
+              aria-label={t('filterBuilder.value')}
+              data-testid={`filter-relative-date-${condition.field}`}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {choices.map((choice) => (
+                <SelectItem key={choice.value} value={choice.value}>
+                  {choice.label}
+                </SelectItem>
+              ))}
+              {stored && (
+                <SelectItem value={STORED_RELATIVE_DATE} data-testid={`filter-relative-date-stored-${condition.field}`}>
+                  {storedText}
+                </SelectItem>
+              )}
+              <SelectItem value={CUSTOM_RELATIVE_DATE}>{t('dashboard.filters.custom')}</SelectItem>
+            </SelectContent>
+          </Select>
+          {custom && kind !== "window" && renderValueEditor(condition)}
+        </div>
+        {custom && kind === "window" && <div className="col-span-12">{renderValueEditor(condition)}</div>}
+      </>
     )
   }
 
@@ -2496,11 +2533,7 @@ function FilterBuilder({
                 </Select>
               </div>
 
-              {needsValueInput(condition.operator) && (
-                <div className={span}>
-                  {renderValueInput(condition)}
-                </div>
-              )}
+              {needsValueInput(condition.operator) && renderValueInput(condition, span)}
 
               {pairsWith && (
                 <div className={span}>
@@ -2607,6 +2640,12 @@ interface TemporalValueEditorProps {
   error?: string
   className?: string
   testId?: string
+  /**
+   * One bound of a range. The widget's text box has no width of its own, so
+   * this asks for the room the longest date and time needs beside its two icon
+   * buttons, and the range's line wraps when two do not fit.
+   */
+  wrap?: boolean
 }
 
 /**
@@ -2644,6 +2683,7 @@ function TemporalValueEditor({
   error,
   className,
   testId,
+  wrap,
 }: TemporalValueEditorProps) {
   const rootRef = React.useRef<HTMLDivElement | null>(null)
   const inputId = React.useId()
@@ -2667,7 +2707,7 @@ function TemporalValueEditor({
   }
 
   return (
-    <div ref={rootRef} className="min-w-0 flex-1" data-testid={testId}>
+    <div ref={rootRef} className={cn("min-w-0 flex-1", wrap && "basis-60")} data-testid={testId}>
       <label htmlFor={inputId} className="sr-only">
         {label}
       </label>
@@ -2696,6 +2736,45 @@ function TemporalValueEditor({
 // ============================================================================
 // MultiValueInput — token input for the LIST operators on an optionless field
 // ============================================================================
+
+/**
+ * The box of a value list. Below `sm` (objectstack#42965) each of its lines is
+ * 44 px high: the draft input fills one, and a value fills one with its margins.
+ * So the lines need no padding above, below or between them.
+ */
+const VALUE_LIST_BOX_CLASS =
+  "flex flex-wrap items-center gap-1.5 rounded-md border border-input bg-background p-1.5 max-sm:gap-y-0 max-sm:py-0"
+
+/**
+ * One value. Below `sm` it is drawn 32 px high with a 6 px margin above and
+ * below. The padding it drops is the one at its remove button's end, which is
+ * on the left in a right-to-left page. A value wider than the box shortens its
+ * text, so its remove button stays in the box.
+ */
+const VALUE_LIST_TAG_CLASS =
+  "gap-1 max-sm:my-1.5 max-sm:min-h-8 max-sm:max-w-full max-sm:gap-0 max-sm:py-1 max-sm:pe-0"
+
+/**
+ * A value's remove button, sized the way `TagsField` sizes its own: below `sm`
+ * it is a 44 px wide part of the value, and an invisible `::after` takes the tap
+ * 44 px high. The value's margins hold what the `::after` adds, so it never
+ * reaches another value or the draft input.
+ */
+const VALUE_LIST_REMOVE_CLASS =
+  "ml-0.5 rounded-full text-muted-foreground hover:text-foreground max-sm:relative max-sm:ml-0 max-sm:flex max-sm:w-11 max-sm:shrink-0 max-sm:items-center max-sm:justify-center max-sm:self-stretch max-sm:after:absolute max-sm:after:left-0 max-sm:after:top-1/2 max-sm:after:size-11 max-sm:after:-translate-y-1/2 max-sm:after:content-['']"
+
+/**
+ * The draft input: 44 px high below `sm`, with 16 px text, which keeps iOS
+ * Safari from zooming on focus.
+ *
+ * `min-w-[6ch]`, not the `8ch` its `TagsField` twin uses: that utility is
+ * produced ONLY by `@object-ui/fields`, and its CSS build subtracts the
+ * components sheet from its own — emitting it here would delete it from the
+ * fields bundle, which `build-css.mjs` refuses as over-subtraction
+ * (objectui#4059).
+ */
+const VALUE_LIST_INPUT_CLASS =
+  "h-7 flex-1 border-0 bg-transparent p-0 px-1 shadow-none focus-visible:ring-0 min-w-[6ch] text-sm max-sm:h-11 max-sm:text-base"
 
 interface MultiValueInputProps {
   values: FilterListEntry[]
@@ -2759,19 +2838,19 @@ function MultiValueInput({ values, inputType, numeric, testId, onChange }: Multi
 
   return (
     <div
-      className="flex flex-wrap items-center gap-1.5 rounded-md border border-input bg-background p-1.5"
+      className={VALUE_LIST_BOX_CLASS}
       data-testid={testId}
     >
       {values.map((v, index) => (
-        <Badge key={`${String(v)}-${index}`} variant="secondary" className="gap-1">
+        <Badge key={`${String(v)}-${index}`} variant="secondary" className={VALUE_LIST_TAG_CLASS}>
           <span className="truncate max-w-[12ch]">{String(v)}</span>
           <button
             type="button"
             onClick={() => removeAt(index)}
-            className="ml-0.5 rounded-full text-muted-foreground hover:text-foreground"
+            className={VALUE_LIST_REMOVE_CLASS}
             aria-label={t('filterBuilder.removeValue', { value: String(v) })}
           >
-            <X className="h-3 w-3" />
+            <X className="h-3 w-3 max-sm:h-4 max-sm:w-4" />
           </button>
         </Badge>
       ))}
@@ -2783,12 +2862,7 @@ function MultiValueInput({ values, inputType, numeric, testId, onChange }: Multi
         onBlur={() => commit(draft)}
         placeholder={values.length === 0 ? t('filterBuilder.addValue') : ""}
         aria-label={t('filterBuilder.addValue')}
-        // `min-w-[6ch]`, not the `8ch` its `TagsField` twin uses: that utility
-        // is produced ONLY by `@object-ui/fields`, and its CSS build subtracts
-        // the components sheet from its own — emitting it here would delete it
-        // from the fields bundle, which `build-css.mjs` refuses as
-        // over-subtraction (objectui#4059).
-        className="h-7 flex-1 border-0 bg-transparent p-0 px-1 shadow-none focus-visible:ring-0 min-w-[6ch] text-sm"
+        className={VALUE_LIST_INPUT_CLASS}
       />
     </div>
   )

@@ -27,11 +27,12 @@ import { useMetadata } from '../providers/MetadataProvider.js';
 import { useLauncherApps } from '../hooks/useLauncherApps.js';
 import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { matchAppBySegment } from '../utils/index.js';
+import { appIdentityKey, isSameApp } from '../utils/appRoute.js';
 import { appSwitcherOrder } from '../console/workbenchApp.js';
 import { AppMark } from './AppMark.js';
 
 export interface PhoneAppListProps {
-  /** The app open now (its route segment or name), checked and highlighted in place. */
+  /** The app open now (its route segment or its `appIdentityKey`), checked and highlighted in place. */
   activeAppName?: string;
   /** Called with the picked app. */
   onPick: (app: any) => void;
@@ -47,24 +48,28 @@ const CURRENT_ROW_CLASS = 'border-primary/40 bg-primary/5 hover:bg-primary/10';
 export function PhoneAppList({ activeAppName, onPick, variant }: PhoneAppListProps) {
   const { t } = useObjectTranslation();
   const { apps: metadataApps } = useMetadata();
-  const { apps: launcherApps } = useLauncherApps(metadataApps || []);
+  const apps = metadataApps || [];
+  const { apps: launcherApps } = useLauncherApps(apps);
   const { appLabel } = useServedAppLabel();
   const [query, setQuery] = React.useState('');
 
-  const current = activeAppName ? matchAppBySegment(launcherApps, activeAppName) : undefined;
+  const current = activeAppName
+    ? matchAppBySegment(apps.filter((a: any) => a.active !== false), activeAppName)
+    : undefined;
   const needle = query.trim().toLocaleLowerCase();
   const matches = (app: any) => !needle || String(appLabel(app) ?? '').toLocaleLowerCase().includes(needle);
   const rows = appSwitcherOrder(launcherApps).filter(matches);
 
   const row = (app: any) => {
-    const isCurrent = app === current;
+    const isCurrent = isSameApp(app, current);
+    const key = appIdentityKey(apps, app);
     return (
-      <li key={app.name}>
+      <li key={key}>
         <button
           type="button"
           onClick={() => onPick(app)}
           aria-current={isCurrent ? 'true' : undefined}
-          data-testid={`phone-app-row-${app.name}`}
+          data-testid={`phone-app-row-${key}`}
           className={cn(ROW_CLASS, isCurrent && CURRENT_ROW_CLASS)}
         >
           <AppMark app={app} size="md" />
