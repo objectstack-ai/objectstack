@@ -12,11 +12,13 @@
  * names one, so the list and the grid leave those columns out and say which.
  */
 
+import type React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, fireEvent, screen, waitFor } from '@testing-library/react';
 import { SchemaRendererProvider, ActionProvider } from '@object-ui/react';
 import { MePermissionsProvider, type MePermissionsResponse } from '@object-ui/permissions';
 import { Toaster, toast } from '@object-ui/components';
+import { I18nProvider } from '@object-ui/i18n';
 import { ObjectGrid } from '@object-ui/plugin-grid';
 import { ListView, type ListExportDoor, type ListToolbarTrailingState } from '../ListView';
 
@@ -34,7 +36,7 @@ const EXPORTABLE = { allowRead: true, allowExport: true };
 
 type Access = { account?: Record<string, unknown>; fields?: Record<string, unknown> };
 
-function mount(kind: 'list' | 'grid', { account, fields }: Access, columns: unknown[] = COLUMNS, failure?: unknown, listProps: Record<string, unknown> = {}) {
+function mount(kind: 'list' | 'grid', { account, fields }: Access, columns: unknown[] = COLUMNS, failure?: unknown, listProps: Record<string, unknown> = {}, language = 'en') {
   const exportDownload = vi.fn(async (_object: string, _request: { fields?: string[] }) => {
     if (failure) throw failure;
     return new Blob(['x'], { type: 'text/csv' });
@@ -50,7 +52,9 @@ function mount(kind: 'list' | 'grid', { account, fields }: Access, columns: unkn
     objects: { crm_opportunity: EXPORTABLE, ...(account ? { crm_account: account } : {}) },
   } as unknown as MePermissionsResponse;
   const shared = { objectName: 'crm_opportunity', columns, exportOptions: { formats: ['csv'] } };
-  render(
+  const host = (children: React.ReactElement) => (language === 'en' ? children
+    : <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>{children}</I18nProvider>);
+  render(host(
     <SchemaRendererProvider dataSource={dataSource}>
       <MePermissionsProvider initialPermissions={permissions}>
         <ActionProvider>
@@ -61,7 +65,7 @@ function mount(kind: 'list' | 'grid', { account, fields }: Access, columns: unkn
       </MePermissionsProvider>
       <Toaster />
     </SchemaRendererProvider>,
-  );
+  ));
   return { exportDownload, asked: () => exportDownload.mock.calls.map(([, request]) => request.fields) };
 }
 
@@ -97,14 +101,14 @@ describe.each(['list', 'grid'] as const)('[#43831] the %s\'s export of related c
     expect(document.querySelector('[data-sonner-toast]')!.closest('[aria-live="polite"]')).not.toBeNull();
   });
 
-  it.each<[string, Access]>([
-    ['the related object may be exported', { account: EXPORTABLE }],
-    ['the permission table does not name the object: the server decides', {}],
-    ['the user may not read the object: the server leaves the cells empty', { account: { allowRead: false } }],
-  ])('sends every column when %s', async (_when, access) => {
+  it.each<[string, Access, string[]]>([
+    ['every column when the related object may be exported', { account: EXPORTABLE }, ALL],
+    ['the columns it draws, so none of an object the user may not read', { account: { allowRead: false } }, ['name']],
+    ['the columns it draws, so none of an object the permission table does not name', {}, ['name']],
+  ])('sends %s, and says nothing', async (_what, access, fields) => {
     const { asked } = mount(kind, access);
     await exportCsv();
-    await waitFor(() => expect(asked()).toEqual([ALL]));
+    await waitFor(() => expect(asked()).toEqual([fields]));
     // The menu closes in the step that would also raise the notice.
     await waitFor(() => expect(screen.queryByRole('button', { name: /export as csv/i })).toBeNull());
     // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that no notice follows
@@ -112,11 +116,19 @@ describe.each(['list', 'grid'] as const)('[#43831] the %s\'s export of related c
     expect(toasts()).toEqual([]);
   });
 
-  it('sends the column whose field the user may not read, which the server leaves empty', async () => {
+  it('does not name a column it does not draw, whose field the user may not read', async () => {
     const { asked } = mount(kind, { account: READ_ONLY, fields: { 'crm_account.city': { readable: false, editable: false } } });
     await exportCsv();
     await waitFor(() => expect(toasts()).toEqual([expect.stringContaining('leaves out Customer › Industry.')]));
-    expect(asked()).toEqual([['name', 'customer.city']]);
+    expect(asked()).toEqual([['name']]);
+  });
+
+  it('joins the names as the reader\'s language does', async () => {
+    mount(kind, { account: READ_ONLY }, COLUMNS, undefined, {}, 'zh');
+    await screen.findByText('Acme');
+    fireEvent.click(screen.getByRole('button', { name: /^导出$/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /导出为 CSV/i }));
+    await waitFor(() => expect(toasts()).toEqual([expect.stringContaining('Customer › Industry、Customer › City')]));
   });
 
   it('makes no file when no column is left, and says so', async () => {
@@ -134,7 +146,7 @@ describe.each(['list', 'grid'] as const)('[#43831] the %s\'s export of related c
     const refusal = Object.assign(new Error('Export is not permitted on object \'crm_account\' for this user'), {
       status: 403, code: 'EXPORT_NOT_PERMITTED', column: 'customer.industry',
     });
-    mount(kind, {}, COLUMNS, refusal);
+    mount(kind, { account: EXPORTABLE }, COLUMNS, refusal);
     await exportCsv();
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(
       'No file was exported. You don’t have permission to export the records these columns come from: Customer › Industry. Contact your administrator if you think you should be able to.',
@@ -144,7 +156,7 @@ describe.each(['list', 'grid'] as const)('[#43831] the %s\'s export of related c
 
 describe('[#43831] an export run from a menu that closes with the pick', () => {
   it.each<[string, Access, unknown[], unknown, string]>([
-    ['the server\'s refusal of a related column', {}, COLUMNS,
+    ['the server\'s refusal of a related column', { account: EXPORTABLE }, COLUMNS,
       Object.assign(new Error('refused'), { status: 403, code: 'EXPORT_NOT_PERMITTED', column: 'customer.city' }), 'come from: Customer › City.'],
     ['no column left', { account: READ_ONLY }, [CITY], undefined, 'come from: Customer › City.'],
     ['any other failure', {}, COLUMNS, new Error('Export timed out'), 'Export timed out'],

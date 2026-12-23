@@ -1687,6 +1687,8 @@ export const LIST_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'view.exportNotPermitted': 'You don’t have permission to export these records. Contact your administrator if you think you should be able to.',
   'view.exportColumnsLeftOut': 'The exported file leaves out {{columns}}. You don’t have permission to export the records these columns come from. Contact your administrator if you think you should be able to.',
   'view.exportColumnsNotPermitted': 'No file was exported. You don’t have permission to export the records these columns come from: {{columns}}. Contact your administrator if you think you should be able to.',
+  // Between the column names of the two sentences above.
+  'validation.formInvalidJoiner': ', ',
   'list.color': 'Color',
   'list.rowColor': 'Row Color',
   'list.colorByField': 'Color by field',
@@ -6885,7 +6887,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         .filter((f) => !refersToDraftOnlyField(f, queryDropFields));
       const leftOut = columnsNotExportable(listed, objectDef?.fields, affordancePerms);
       const fields = listed.filter((f) => !leftOut.includes(f));
-      const leftOutLabels = leftOut.map(columnLabel).join(', ');
+      const leftOutLabels = leftOut.map(columnLabel).join(t('validation.formInvalidJoiner'));
       if (leftOut.length > 0 && fields.length === 0) {
         sayExportFailure(t('view.exportColumnsNotPermitted', { columns: leftOutLabels }));
         return;

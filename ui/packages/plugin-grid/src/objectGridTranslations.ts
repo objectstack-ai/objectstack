@@ -18,6 +18,8 @@ const GRID_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'view.exportNotPermitted': 'You don’t have permission to export these records. Contact your administrator if you think you should be able to.',
   'view.exportColumnsLeftOut': 'The exported file leaves out {{columns}}. You don’t have permission to export the records these columns come from. Contact your administrator if you think you should be able to.',
   'view.exportColumnsNotPermitted': 'No file was exported. You don’t have permission to export the records these columns come from: {{columns}}. Contact your administrator if you think you should be able to.',
+  // Between the column names of the two sentences above.
+  'validation.formInvalidJoiner': ', ',
   'grid.loading': 'Loading grid…',
   'grid.errorLoading': 'Error loading grid',
   // objectui#9050 — the malformed-filter state, shared with `RelatedList`

@@ -2406,7 +2406,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       const fields = listed.filter((name) => !leftOut.includes(name));
       const labelsOf = (names: readonly string[]) => names
         .map((name) => cols.find((c) => c.accessorKey === name)?.header || name)
-        .join(', ');
+        .join(t('validation.formInvalidJoiner'));
       if (leftOut.length > 0 && fields.length === 0) {
         setExportError(t('view.exportColumnsNotPermitted', { columns: labelsOf(leftOut) }));
         return;
