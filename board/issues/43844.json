@@ -1,0 +1,37 @@
+{
+  "number": 43844,
+  "kind": "issue",
+  "title": "Kernel boot: about 90 read-only checks, sweeps and backfills run one query at a time before `kernel:ready` settles, so a hosted cold start waits on work no request needs",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud",
+    "bug",
+    "domain:server",
+    "priority:p2"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T07:47:43Z",
+  "updated_at": "2026-12-23T11:53:55Z",
+  "closed_at": "2026-12-23T11:50:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43844",
+  "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP\n\nIf-never-done: customer-visible — the first visitor to an idle hosted environment waits for every one of these round trips (cloud#6187: 30 to 72 s on staging).\nCategory: ① product defect (performance), area cloud. Found by the cloud#6187 reading; raw readings in the cloud seat's project evidence (cloud-6187). Dedupe: searched open issues for \"provisionSystemTables\", \"boot round trips\", \"syncObjectSchema loop\": none.\n\n## What happens\nA rebuild of an existing hosted environment makes 271 database round trips, about 243 of them strictly one after another. After the repeated provisioning (separate card) is set aside, the largest group is boot maintenance: 92 round trips under functions named report*, backfill*, sweep*, reconcile*, audit*, renew* and similar, in plugin-security, plugin-sharing, plugin-auth, service-automation and others. They wrote almost nothing on a rebuild: the whole boot issued 5 write statements outside the schema batch.\nA further 40 round trips repeat a read already made in the same boot with the same arguments (13 of them on `sys_organization`), partly inside the group above.\n\n## Readings (pin 18fc22d4, 2026-12-23, bootstrap-curve --hosted, 20 ms added per round trip, one attributed boot)\n275 round trips, 5.2 s of database wait: maintenance group 92 trips, 1.8 s; repeated reads 40 trips, 0.7 s (overlapping).\nPer-function list: `classes-new-pin.txt`; per-plugin list: `attribution-new-pin.txt`.\nThe grouping is by function name. It does not show that each one is safe to move.\n\n## Suggested direction\nSort the group by whether a request depends on it. Reports and sweeps that nothing waits for can run after the kernel is ready; those that guard access (for example the platform-admin bootstrap and the audience binding reconcile) stay in the build. Read the default organization once per boot.\n\n## Acceptance\nA statement-count test for a rebuild in remote mode, with a ceiling, so the number cannot grow unnoticed (it was 242 on 2026-08-22, cloud#1555)."
+}

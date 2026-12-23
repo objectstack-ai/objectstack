@@ -1,0 +1,32 @@
+{
+  "number": 44061,
+  "kind": "issue",
+  "title": "Dashboard select filter on a related multi-value field is refused when it declares its own options",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T12:48:54Z",
+  "updated_at": "2026-12-23T13:27:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44061",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nIf-never-done: customer-visible — a dashboard filter an author declared breaks every widget bound to it when a person picks an option.\n\n## What happens\nA dashboard global filter `{ field: 'project.labels', type: 'select', options: [...] }`, where `labels` on the related object holds several values. Picking an option sends `{ 'project.labels': 'frontend' }`, and the dataset door answers `INVALID_FILTER`, so the bound widgets fail.\n\nRead: the refusal was measured on 2026-12-23 by sending that query to a showcase server (SQLite). What the dashboard sends was read in the code, not run.\n\n## Expected\nThe filter sends `{ $contains: value }`, as it does on the widget's own multi-value fields, and as a select with no options does on a related one since PR #44034.\n\n## Where\n`ui/packages/plugin-dashboard/src/filterFieldFacts.ts`, `relatedOptionPaths`: it asks for the related definition only for a select with no option source. `jsonColumnOperatorsFor` therefore has no fact for this field and keeps `=`.\n\n## Fix direction\nAsk for the dotted paths of every declared `select` and `lookup`, with a test for each. Cost to weigh: one more definition read per related object on dashboards that have such a filter.\n\n## Re-check\nGive one project the label Frontend, bind the filter above to a dataset of tasks with `include: ['project']`, pick Frontend: the widget counts that project's tasks. A related single-value field still sends `=`.\n\nFound while building #43733 (PR #44034, noted there). Not caused by that PR."
+}

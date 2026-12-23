@@ -1,0 +1,32 @@
+{
+  "number": 43957,
+  "kind": "issue",
+  "title": "An organization that changes its time zone keeps sharing grants computed in the old zone until a restart",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "enhancement",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T10:59:52Z",
+  "updated_at": "2026-12-23T11:20:42Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43957",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① a follow-up the maintainer's ruling names (ruling record 7989875908 on #42999) · Source: fleet\nType: Task · area:data · Grade: p2 — the ruling asked for it at p2\nIf-never-done: wrong-data — after an organization changes its time zone, sharing rules whose criteria hold a bare day keep the grants of the old zone until the next restart or Evaluate\nreach: an administrator who changes the organization's time zone, in an organization with sharing rules that bound a date-time by a bare day\nDedupe: none open; this is the follow-up of #42999 PR #43902.\nBlocked-by: #43902\n\n## 维护者速读\n- 是什么：组织改时区后，带日期条件的共享规则要按新时区重算，现在要等重启或手动 Evaluate。\n- 为什么：裁决（升级时自动重算）把“改时区后的重算”另开 p2 卡跟进。\n- 影响谁：改过组织时区、又有按日期限定的共享规则的组织。\n- 要你做什么：无。\n\n## Ask\n\nWhen an organization's time zone setting changes, re-evaluate its sharing rules whose criteria bound a date-time field by a bare day, in the new zone. Grants then match the new day without a restart. PR #43902 adds the same re-evaluation at the first boot after the upgrade, and its migration note tells administrators to restart or Evaluate after a zone change until this card lands.\n\n## Done when\n\n- Changing the organization's time zone re-evaluates exactly those rules, for both stored and declared rules.\n- Rules without a bare-day bound are not touched.\n- A test pins both, east and west of UTC.\n- The migration note line from #43902 is removed."
+}

@@ -2,8 +2,8 @@
   "number": 43570,
   "kind": "issue",
   "title": "A half-filled view type setting blocks every later save after the author switches back to the grid",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:build",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T00:08:02Z",
-  "updated_at": "2026-12-23T00:55:07Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T09:05:26Z",
+  "closed_at": "2026-12-23T09:01:50Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43570",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `ui/packages/app-shell/src/views/metadata-admin/inspectors/ViewVariantInspector.tsx` and the view save path (the settings of a type the view no longer has stay in the draft); reach: Studio, measured by hand) · Source: fleet\nGrade (proposed): area:build · Bug → priority:p2\nIf-never-done: daily-path-broken — trying a view type blocks the save\n\n_Measured in the browser on 2026-12-22, local build of `main` 95d9711108, Chinese interface, a package made for the test. A landing that states a mechanism was read in the code (`origin/main` 0302694258); one that does not is where the claimer starts reading._\n\n## What happens\n\n- View designer: switch a grid view to Timeline, choose a title field, leave the start date empty, switch back to Grid, save.\n- The save is refused with `config → timeline → startDateField` required, shown twice. The panel now shows grid settings only, so there is nothing to correct. The way out is to discard every change.\n- Switching types without filling anything does not trigger it.\n\n## Expected\n\nSettings of a type the view is not using do not block the save.\n\n## Fix direction\n\nLeave the unused types' incomplete settings out of the saved body, and keep them in the editor only.\n\n## Re-check\n\nRepeat the steps: the grid view saves.\n\nSize: S.\nBusiness reason: trying another view type costs the author all the unsaved work.\nReader: the seat that takes area:build cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `view timeline startDateField required switch back grid save blocked`: 6 hits, first five titles read, none covers this. The full Studio walk-through was also searched as a set on 2026-12-22.\n\n**Dedupe words:** view type switch stale config, timeline startDateField required, save blocked grid"

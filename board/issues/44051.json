@@ -1,0 +1,33 @@
+{
+  "number": 44051,
+  "kind": "issue",
+  "title": "Docs gates disagree on a record:details section that only references a field group",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "finding",
+    "lean-close"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T12:38:19Z",
+  "updated_at": "2026-12-23T13:36:41Z",
+  "closed_at": "2026-12-23T13:36:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44051",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmRs1djSg59eH4MHV8Z\n\nFiling gate: ② tooling defect: two repo gates disagree on one docs example · Source: fleet (the #42946 dev, PR #44014; L1 7992806061 asked for this finding)\nSuggested-grade: priority:p3 · area:build · Type: Bug.\n\nIf-never-done: internal only. A docs author who writes a `record:details` example with group-reference sections has to rewrite it, because the two gates do not agree, and readers lose the shorter example the schema allows.\n\n## What happens\nOn PR #44014, the `layout-dsl.mdx` example first used `record:details` with `sections: [ { group: header } ]`. The spec accepts that section as a group reference (`packages/spec/src/ui/component.zod.ts`, `RecordDetailsSectionGroupSchema`). `node scripts/check-docs-section-name.mjs` judges every section mapping in a YAML fence and calls a section with no `name`/`label` nameless. The dev could keep only one of the two gates green with that example, so commit 80125b94 changed it to a `fields:` list. The exact error text was not kept; re-run both gates on the old example (`git show 80125b94^:content/docs/protocol/objectui/layout-dsl.mdx`) to reproduce.\n\n## Where\n- `scripts/check-docs-section-name.mjs` (which section literals it judges)\n- `check:yaml-examples` (`os:check-yaml page`), which parses the same fence against the spec\n\n## Direction\nOne rule for both: the section-name gate exempts a section that is a pure group reference (`{ group: X }` with nothing else), as the schema does, or the schema owns the rule and the docs gate defers to it.\n\n## Done when\n- The old example passes both gates, or both refuse it with the same reason.\n- A `--self-test` case pins a group-reference section.\n"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 43725,
+  "kind": "issue",
+  "title": "Console i18n: the eager English pack is at its size ceiling; move grid.import.* out of it",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T04:48:51Z",
+  "updated_at": "2026-12-23T10:53:28Z",
+  "closed_at": "2026-12-23T10:49:00Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43725",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt\n\nFiling gate: ① a required check stops unrelated work · Source: fleet · the developer of #43537, PR #43691\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui · Type: Bug · size M\nIf-never-done: nearly every PR that adds an English text to the console fails `check:eager-closure`, or is thrown out of the merge queue when two of them land together. PR #43691 is stopped by it now.\nWho benefits: every zone that ships a new message; and each first page load, which gets smaller by the texts of a dialog that few visits open.\nReader: the zone that takes `area:ux` for translated text (ost-UX3); first step: `ui/packages/i18n/src/namespaces/organization/`, the pattern to follow.\nDedupe: searched `i18n-locale-en`, `eager language pack` and `grid.import` (is:issue, open): no card for this. #42238 (closed) did the same for `organization`.\n\n## What happens\nMeasured by the developer of PR #43691 with a local console build at fd1103a5: the `i18n-locale-en` chunk is 80,623 bytes gzipped and its ceiling is 80,600. By their estimate (the packs compressed side by side), main has about 14 bytes left.\n\n## Done when\n- `grid.import` (the import wizard's texts, about 2,870 gzipped bytes by the same estimate) is a lazy namespace, as `organization` is, in all eleven languages, and no pack holds those keys any more.\n- Outside tests, two files in `ui/packages/plugin-grid/src` read these texts: `ImportWizard.tsx` and `importIdentityRowErrors.ts`. The wizard never shows a raw key or a flash of English while its texts load, from both places that open it (`ObjectView.tsx`, `RelatedListImportWizard.tsx`). A test pins this with a slow load.\n- The ceiling of `i18n-locale-en` goes down with the measured size, in the same PR. It is not raised.\n- The PR states the chunk's size before and after, from a build.\n"
+}

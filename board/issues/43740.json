@@ -1,0 +1,38 @@
+{
+  "number": 43740,
+  "kind": "pull_request",
+  "title": "docs(adr): ADR-0146 records that the organization customization package installs whole or not at all",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T04:59:19Z",
+  "updated_at": "2026-12-23T10:53:38Z",
+  "closed_at": "2026-12-23T10:53:36Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T10:53:36Z",
+  "comments": 9,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43740",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBChWmh1uXZjdWgNAS8cXnWW)_\n\nFixes #42515\n\nClause-②: no\nMetadata-protocol: none\nRuling-ref: 7968260606 on #42515, 「先整体检查,系统自带授权照收」 (E1 + E2)\n\nChangeset-correction: .changeset/new-position-starts-with-no-holders.md — the import no longer stops at a held name: the item is listed in the install's one 422 and nothing is written (PR #43530)\nChangeset-correction: .changeset/40333-organization-customization-type-gate.md — a failed item no longer answers alone: every item is checked first and all refused ones are listed in one 422 (PR #43530)\nChangeset-correction: .changeset/40333-permission-set-copy-into-organization-customization.md — the install no longer stops at the first set whose objects are missing: it lists every such set and writes none (PR #43530); a grant the target's own set already holds is accepted\nChangeset-correction: .changeset/42515-organization-customization-installs-whole.md — a grant on a missing object is also accepted when the target's package already holds a published set of the same name that grants on it, by the save door's own older rule\n\n## 维护者速读\n\n- 这是第二部分,只改文字:把 2026-12-22 的裁决「先整体检查,系统自带授权照收」写进 ADR-0146,代码已由 PR #43530 合入。\n- ADR 只加不改:合并问题 19 原来写着「Not decided」,下面加一段带日期的补记作答;D3、合并问题 22、D11 各加一句指引。原句一个字没动。\n- 裁决时没提到的一种情况:对方的「组织定制」里已有同名权限集、并且早就带着这条授权,那么再次安装时,即使对象已经不在,今天也会照收。这是保存时原有的规则,不是这次裁决定的。补记里如实写明,要不要改由 #43814 单独决定,不影响本 PR 合并。\n- 仍未裁决的写明了两条:上面这种情况;应用卸载之后,拿着权限集副本的人会看到什么。\n- 三条待发布的更新说明和一条升级指南原来说「导入停在第一个装不了的那条」,改成现在的行为;另一条更新说明和命令行文档补上上面那种情况。\n- 要做的:请批准或合并,这是 ADR,只能由维护者落地。\n\n## What changes\n\n- **ADR-0146**, additions only, no line removed:\n  - merge question 19: a note of 2026-12-23 that answers \"Not decided\", except its last sentence. It records the ruling, what an install does now, the bound on the accepted grants, the one grant the save door's own older rule accepts besides, what was not chosen, and what stays open (#43814 carries the question of that grant);\n  - D3, \"Exported and installed\": one sentence that points at the note;\n  - merge question 22: the same pointer, where it says that an install writes each item of its body;\n  - D11, **Close**: a pointer to the ADR-0150 D3 note of 2026-12-22 (PR #43610), because over a disabled package the refusal gives the enable as its remedy and names no pair;\n  - one entry each in the status list and in Refs.\n- **Three pending changesets and the upgrade entry `new-position-or-set-under-a-held-name-refused`** said that the import stops at the first refused item, or answers with that item's own status. Each now says what the import answers since PR #43530: one `422 INVALID_METADATA` that lists every refused item, and nothing written.\n- **PR #43530's own pending changeset and `cli.mdx`** said that a grant on a missing object is accepted only when a platform set grants on it. Both now name the second case: the target's package already holds a published set of the same name that grants on that object. Read in the save door's rule and its pin, not run through the install.\n- **`protocol-save-judge.ts`**, comment only: the two grant fields of the verdict are for a publish-mode save that names its package.\n\nNo behaviour changes.\n\n## Verification\n\n- `dispatch-gates.mjs` derived 117 gates for the eight files. 108 pass, and the two readings of `check-empty-changeset` pass with this body's `Changeset-correction:` lines. Seven measured nothing here (exit 3) and are left to CI: six of `@objectstack/spec` that need a build (`check:api-surface`, `check:browser-reachable-entries`, `check:dual-source-exports`, `check:entry-nameability`, `check:exported-any`, `check:skill-examples`) and the self-test of `check-plugin-teardown-shape`.\n- `git diff` removes no line of ADR-0146.\n- Every sentence about behaviour was read against the code PR #43530 merged. \"Is still not run\", for what a holder sees after an uninstall, rests on the card's records.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhvQBNvV9BvNJQHi2P\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhvQBNvV9BvNJQHi2P -->"
+}

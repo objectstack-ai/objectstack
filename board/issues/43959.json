@@ -1,0 +1,35 @@
+{
+  "number": 43959,
+  "kind": "issue",
+  "title": "pm-dispatch: the merge-main hold before landing asks what main touched, not only how many commits",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T11:04:09Z",
+  "updated_at": "2026-12-23T12:51:05Z",
+  "closed_at": "2026-12-23T12:49:44Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 9,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43959",
+  "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8EdebwWy1vFNtKp8Wq\n\nIf-never-done: `nothing — kept: maintainer-directed — 「应该先立卡才开发吧」`\n\nFiling gate: ③ the maintainer ordered this card on 2026-12-23 in this account's fleet project: 「应该先立卡才开发吧」, on the proposal to relax the K ≥ 15 hold, after passing on seat `repo:objectstack@os-elon-musk`'s 「建议做，由 Jerry 那边接着做，我们不重复做」 · Source: maintainer\nGrade: priority:p2 · Area: area:fleet · Type: Task · Size: M\nReader who acts: this seat's project thread, which claims it on filing.\nDedupe: open and closed issues searched for `landing-k`, `K ≥ 15`, `merge main first`, `behind main re-run`: none is this. Nearest, open: #43852 (hand-over of a ready pull request), which edits the same skill; see \"Beside #43852\".\n\n## 维护者速读\n- 是什么：现在的规则是 PR 落后主干满 15 个提交，就必须先合一次主干、把检查重跑一轮，才能入队。改成先看主干这段时间改的东西和这个 PR 有没有关系，有关系才重跑。\n- 为什么：这条规则定的时候主干一天进约 100 个提交，现在一小时就进 15 到 20 个。一轮检查加排队要 40 多分钟，所以 PR 常常刚跑完又超限。每多跑一轮约 341 机器分钟，12 月 22 日平均每个合并的 PR 跑了 2.9 轮。\n- 守住什么：合并队列不跑两套大测试，这条规则是合并前防「两个 PR 单独都绿、合到一起却坏」的主要一关。所以放宽有三个条件：相关性要算上包之间的依赖；公共部分被改了照旧重跑；落后太多不管相不相关都重跑一次。\n- 要你做什么：规则文字和上限数字写好后，批准那个 PR。\n\n## Why\n\nReadings on `objectstack-ai/objectstack`, `main`:\n\n| Reading | Value |\n|---|---|\n| Pull requests merged, 2026-12-22 | 333 (97 on 12-15 and on 12-21) |\n| First-parent commits on `main`, 2026-12-22 | 372, about 15.5 an hour; 42 in the busiest hour |\n| `pull_request` runs of `ci.yml`, 2026-12-22 | 963, or 2.9 per merged pull request |\n| Runner minutes of one pull request run | about 249 in `CI` and 92 in `Lint & Type Check` (mean of 8 green runs, 12-23 00:00Z to 03:00Z) |\n| Wall time of one pull request run of `CI` | median 34 minutes, p90 45 |\n\nAt that rate K reaches 15 about one hour after the last green run, and a run plus its wait is most of that hour. Seat `repo:objectstack@os-elon-musk` reports the same on #43170: accepted, then 17 commits behind, one more merge of `main` and one more round of checks. Pull request runs were about 57 % of the day's runner minutes, and the account's concurrent-job allowance was full (451 jobs running and 313 waiting at 2026-12-23 04:55Z).\n\nThe count was a proxy for \"main may have changed something this pull request depends on\". At 100 commits a day it was a cheap one. At 370 it holds nearly every pull request once, whatever `main` touched.\n\n## Wanted\n\n`scripts/pm/landing-k.mjs` and the K block of `.claude/skills/pm-dispatch/references/landing-operations.md` say \"merge main first\" when any of these holds, and name which:\n\n1. **Related, with dependencies counted.** A package `main` changed since PRBASE is the same as, a dependency of, or a dependent of a package this pull request changes, through the workspace dependency graph in both directions. ⛔ Not \"the same package\" alone.\n2. **A shared part moved.** `main` since PRBASE touches something every package is built or judged with: the spec package, the dependency set (`pnpm-lock.yaml`, `pnpm-workspace.yaml`, the root `package.json`), the build configuration (`turbo.json`, root `tsconfig*`), and the CI configuration (`.github/workflows/**`, `.github/actions/**`, `scripts/ci/**`). The pull request names the closed list.\n3. **A ceiling.** K at or over a second, larger number: merge first whatever `main` touched. The pull request sets the number from the readings above and says how it was chosen; seat `repo:objectstack@os-elon-musk` suggested 50 as a starting point.\n4. **Unreadable is related.** A changed file no package owns and the shared list does not name, a dependency graph that cannot be read, a file list that is short: each answers \"merge main first\" or CAN'T ANSWER, as the file's fail-closed rule already says. Never \"not related\".\n\nThe locale leg and the shared-budget leg stay as they are, at any K. So do PRBASE and how it is read.\n\n## The risk this must not open\n\nSince #43502 the merge queue runs neither `Test Core` nor `Test UI`. The pull request run on a recent base is the last time both read the change before `main`, and since PR #43778 a red on `main` is read up to one push run later. A looser hold that misses a real interaction lands a break that is found after the merge. Items 1, 2 and 4 are the guard; the self-test carries a case for each direction of the dependency walk.\n\n## Beside #43852\n\n#43852 (seat `repo:objectstack@os-elon-musk`, zone em-fleet, claimed) changes the hand-over rules in the same skill and names section C of `landing-operations.md`. This card changes the K block of that file (the lines from 「挂 auto-merge/入队前读 K」 to 「标签即 …」) and the `RULE_PHRASES` that `landing-k.mjs` pins to them. Before the first edit this seat knocks that seat's mailbox (#43196) with the exact lines it will touch, and takes its answer on order.\n\n## Done when\n\n- `landing-k.mjs` prints, for a pull request under the ceiling, which packages `main` changed, which of them are related and through what, and which shared part moved; its verdict follows the four items above.\n- Its self-test has a case for: a dependency changed on `main`; a dependent changed on `main`; an unrelated package (no hold); each shared part; the ceiling; an unowned file; an unreadable graph.\n- The K block of `landing-operations.md` states the rule in the same words the script pins, and the skill stays under its token ratchet.\n- The pull request body says `Rule-change: yes`, quotes the maintainer, and shows him the exact wording and the ceiling before he approves.\n\n<!-- signed: repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8EdebwWy1vFNtKp8Wq -->"
+}

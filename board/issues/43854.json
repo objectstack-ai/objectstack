@@ -1,0 +1,36 @@
+{
+  "number": 43854,
+  "kind": "pull_request",
+  "title": "fix(app-shell): a stale save of a record page asks before it overwrites another person's change",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T08:01:13Z",
+  "updated_at": "2026-12-23T09:00:17Z",
+  "closed_at": "2026-12-23T09:00:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T09:00:15Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43854",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi95iZQ2DB4UAdXhSGSVzQbM6)_\n\nFixes #43692\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：两个人在记录页点「编辑」改同一条记录或同一行明细，后保存的人会看到「保存冲突」，可以选「继续编辑」或「覆盖」。\n- 为什么做：以前后保存的人直接成功，先保存的人填的值被悄悄盖掉，双方都不知道。编辑表单和明细表格已有这项检查，只差记录页。\n- 出错会怎样：最坏是多弹一次「保存冲突」，选「覆盖」就能照常保存；没有更新时间的数据仍按原来的方式保存。可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nThe edit state of a record page (`recordEditState.tsx`) sent no version, for the record alone and for the batch with its lines. It now saves through the form's own guarded save, `useOccSave`, and draws the form's \"Save conflict\" dialog. There is no second guarded path.\n\n| Case | After this change |\n|---|---|\n| The record's fields | Sends the version of the record the page held when the first field was changed. A later re-read by the page does not move it. |\n| A changed or removed line | Sends the version of that line as its editor read it. |\n| A new line | Sends no version. |\n| Record or line without `updated_at` | Saved with no version, as before. |\n| Keep editing | Writes nothing and keeps every edit. |\n| Cancel after that | Reads the page again, so it shows the other person's change. Otherwise the next edit would start from the old version and conflict again. |\n| Overwrite | Sends the save again with the version the refusal named. A second stale row is asked about in turn. |\n\nThe form's dialog has no Reload button, so neither has this one.\n\n**The widening:** `@object-ui/plugin-form` now exports `useOccSave` and `masterDetailBaseRecords`. Both existed inside the package. `occSave.tsx` changes in one comment only.\n\n**Read first:** `recordEditState.tsx`. The part to judge is `baseRecordRef`, which decides the version the record's update carries.\n\n## Why\n\nReproduced on `main` at 654a8ccb with the showcase app. One session opens an expense report's edit state, another changes the same field, the first saves. The save answered 200 with no dialog, and the other session's value was gone. The same happened on an expense line.\n\n## Tests\n\nSix new tests in the edit state's block of `RecordDetailView.harness.test.tsx`:\n\n- An unchanged version saves as before. The record and each changed or removed line carry the version read, and a new line carries none.\n- A stale record opens the dialog. Keep editing writes nothing and keeps the edits in the fields and in both tables. Cancel reads the record again, and the next edit saves with the new version.\n- A stale line opens the dialog. Overwrite moves only that line to the version the refusal named.\n- Two stale rows ask twice, and nothing is stored until one batch is accepted whole.\n- The record alone, when its tables cannot be saved with it: the same dialog, through `If-Match`.\n- A re-read after the first change does not move the version sent.\n\nOne existing assertion changed: the plain update of a record served without a version now passes an explicit `undefined` as its fourth argument.\n\n## Screenshots\n\nReal console on the showcase app, light theme. The files are in the project folder `card-43692/shots/`.\n\n| File | Width | State |\n|---|---|---|\n| `conflict-1280.png` | 1280 | The dialog over an expense report with three lines, one of them stale |\n| `conflict-390.png` | 390 | The same on a phone |\n| `keep-editing-1280.png` | 1280 | After Keep editing: the typed value is still there and Save is on |\n\nUI quality lines 1 to 6: the dialog is the shared one and the page's layout does not change, so there is nothing new to judge.\n\n## Acceptance notes\n\n- When another person changes a line that feeds a total on the record, the record's own version moves too. Someone who changed a field of the record then gets the dialog, although the other change was on a line. The form behaves the same since #42975.\n- Editing one field in place on the same page already sends `If-Match` (`InlineEditSaveBar`). It is not changed.\n- Owed: the QA checklist item `records-forms.concurrent-edit-conflict` should name this save. Its file is held by #42853, so the edit follows after that card.\n\n## Verification\n\n- With `recordEditState.tsx` put back to `main`, the six new tests and the changed assertion fail (7 failed, 10 passed).\n- Real app with this change: a stale record and a stale line each answered 409 and opened the dialog, with the other session's value still stored. Overwrite stored the second value. With two stale lines, both stored values were untouched while the second dialog was open. A save that changed a field and a line amount, and the save right after it, met no conflict from the record's own totals.\n- 205 tests in 14 files pass: the whole harness file, the edit state's helpers, and the form package's conflict, body-table and line-grid tests. The 39 app-shell files that mock the form package pass too (299 tests).\n- Type checks of both packages pass, tests included. ESLint on the changed files: 0 errors.\n- Gates: 39 derived from the diff, all run here, 38 pass. `check-empty-changeset --correction-only` exits 1, which is its \"this is not a correction-only change\" answer; the workflow reads it as a condition.\n\nTwo-minute check: open a record that has a line table in two windows and press Edit in both. Change the same field in each and save both. The second window shows \"Save conflict\".\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (`packages/spec` is not touched.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; ESLint on the changed files reports 0 errors. The whole-repository `pnpm lint` is left to CI.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The four lines for the maintainer are in Chinese, as the fleet's rules ask.)\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmRQh6iTbubPbCtKBbA)_\n"
+}

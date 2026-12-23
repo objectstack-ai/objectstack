@@ -1,0 +1,32 @@
+{
+  "number": 44111,
+  "kind": "issue",
+  "title": "A list of dashboards, reports or email templates gives a package's own published item another package's id, or leaves it out",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T13:19:08Z",
+  "updated_at": "2026-12-23T13:19:08Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44111",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzf4RJNY3FszGBKdJSZ\n\nFiling gate: ① (named landing: the last loop of `readFlattenedMetaItems`, `packages/metadata-protocol/src/protocol-meta-list-reads.ts`; reach: `GET /api/v1/meta/:type`, measured in process on the real engine) · Source: fleet (found by the measurement of #43741)\nGrade (proposed): area:package · Bug · Impeded (an item does not appear where its package is managed) · a team whose package publishes a dashboard, a report or an email template under a name that another installed app ships in code → priority:p3\nIf-never-done: customer-visible — a published dashboard of one's own package does not appear in Studio's list for that package\n\n## Problem\n\nMeasured on `main` 9f7f2eb43, real engine on SQLite, both install orders. Package A publishes its own item under a name that package B ships in code.\n\n| List read | Types | Answer |\n|:--|:--|:--|\n| naming A | `email_template`, `dashboard`, `report`, `view` | A's own item, but with B's `_packageId` |\n| naming no package | `email_template`, `dashboard`, `report` | A's item is missing; a `page` lists both |\n\nIf B published the name as a stored item, or the type is one of `page`, `flow`, `action`, `permission`, `dataset`, `skill`, `app`, `object`, the answers are right. The read of one item naming A is right too.\n\nBy reading: Studio's list page reads the list that names no package and filters it by `_packageId` (`ResourceListPage.tsx`), so A's item would not appear under A.\n\n## Cause, as far as read\n\nThe last loop of the list read looks up the code package's stamp for each item and falls back to B's when A ships no such item. The guard against that covers only the types in `OWN_PACKAGE_ITEM_TYPES`; `dashboard`, `report` and `email_template` are left out there on purpose, so read the reason first. #43741 corrects the drafts of a list read by package and leaves published items alone.\n\n## Done when\n\n- A list that names A carries A's stamp for each row of the table, in both install orders.\n- The list that names no package has one entry for each holder, or the reason why it cannot is written on this card.\n- Items that only one package holds are answered as before.\n\nBusiness reason: a person must find what their package publishes.\nReader: the seat that claims the next `area:package` card, after #43741.\nRelated: #43741, #43523.\nDedupe: REST search, is:issue, open and closed, for `own published dashboard missing list bare read another package ships`: titles read, none covers this. #43523 is about reads of one item by order.\n\n**Dedupe words:** list read wrong _packageId published dashboard report email_template, own item missing from package-less list, mergeArtifactProtection stamp"
+}

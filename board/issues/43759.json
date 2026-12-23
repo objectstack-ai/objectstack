@@ -1,0 +1,35 @@
+{
+  "number": 43759,
+  "kind": "issue",
+  "title": "右上角「评论」和「问 AI」的图标太像：问 AI 换成星光图标，整组按钮统一 28 高",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T05:48:55Z",
+  "updated_at": "2026-12-23T10:04:38Z",
+  "closed_at": "2026-12-23T09:58:38Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43759",
+  "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-23): 「还有我们右上角评论图标和ai太像了」\nReader: the objectstack lane that holds `ui/packages/app-shell/src/layout/AssistantTopBarButton.tsx` and `ShellPageActions.tsx` (domain:ui), one PR.\nDedupe: `repo:objectstack-ai/objectstack comment icon assistant icon` → 78, `问 AI 图标 气泡` → 1, `Sparkles icon assistant` → 0 (closed included). #37858 chose the chat bubble for Ask AI; closed. No card about the two icons looking alike.\nGrading: area:ux · Bug · priority:p3 (the grade is the director's; the maintainer named none)\n\n## 维护者速读\n「评论」是方形对话气泡，「问 AI」是圆形对话气泡，挨在一起分不清；窗口窄时「问 AI」的文字会先收起，只剩两个气泡。评论保留气泡，问 AI 换成产品里别处已经代表 AI 的星光图标。\n\n## Reading (`origin/main` `ba971d93`)\n- Comments: `MessageSquare` (`plugin-detail/src/comments/CommentsButton.tsx:46`). Ask AI: `MessageCircle` (`AssistantTopBarButton.tsx:122`). On a narrow header the words fold first, so two bubbles stand side by side; on a phone Ask AI is always icon only.\n- `Sparkles` already means AI in the console: the app's AI page (`AppAskPage.tsx:404`), Studio's AI menu group (`studioMenuData.ts:54`), AI draft notices.\n- The same `MessageCircle` opens the assistant from the record pane (`ObjectDataPage.tsx:1269`), the record drawer (`recordDrawerStack.tsx:548`) and the workbench (`WorkbenchAskSlot.tsx:271`).\n- Sizes in the one group (hosted console, 2026-12-22): comments 28, help 32, Ask AI 32.\n\n## Ask\n1. Every entry that opens the assistant draws `Sparkles`; the comments icon stays a bubble. Words, order, pressed state, the waiting-for-approval dot and the shortcut do not change.\n2. From 768px up the group's buttons are all 28px high. Phone targets stay 44px.\n\nNot in this card: `Bot` as the mark of an AI employee in a record's history (#43015), and icons inside a conversation.\n\n## Acceptance (lane-run)\n- A test that the assistant entries listed above draw the same icon, and that it is not the comments icon.\n- Playwright: on a list page and a record page, comments, help and Ask AI are 28px high at 1440px; with the words folded the two icons differ; at 375px the target is 44px.\n- Before/after screenshots of the group, with words and icon only, light and dark.\n\n## 总监席自己加的（不是维护者原话）\n- 选星光图标（维护者只指出两个太像，没有指定换成什么）；统一 28 高来自同一次讨论里的建议。"
+}

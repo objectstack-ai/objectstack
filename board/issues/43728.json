@@ -1,0 +1,35 @@
+{
+  "number": 43728,
+  "kind": "issue",
+  "title": "\"Save as my view\" drops the toolbar filters, so the saved view shows every record",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T04:50:54Z",
+  "updated_at": "2026-12-23T09:14:23Z",
+  "closed_at": "2026-12-23T09:13:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43728",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `ui/packages/app-shell/src/views/ObjectView.tsx` (`handleSaveAsMyView` and three sibling readers build the saved state from `readPanelFilters()` alone) against `ui/packages/plugin-list/src/ListView.tsx` (`userFilterConditions.length > 0` counts the toolbar chips as an unsaved filter); reach: measured by hand in the running console) · Source: fleet (found in a front-end walk-through; the maintainer ordered in the seat's direct chat on 2026-12-22 that the findings worth reporting be filed after a second reading: 「看哪些值得报的都报」)\nGrade (proposed): area:ux · Bug → priority:p2\nIf-never-done: wrong-data: a saved view shows more records than its name and its save promised\nRelated: #29635 (closed: personal views, first version; its text says a saved view keeps the current filter).\n\n_Measured in the browser on 2026-12-22, local build of `main` 69ac64eb76, Chinese interface. The code was read on `origin/main` 4a648c1271._\n\n## What happens\n\n- Ticket list, toolbar chip Status = Done: 7 records. The bar offers \"Save as my view\" and its tooltip reads \"Unsaved changes: filter\".\n- Save it under the name \"My done tickets\". The new view opens with all 70 records and no filter, and the same after a reload. Measured twice.\n- The stored row (`sys_personal_view.config`) has no `filter` key.\n- The two halves disagree on purpose or by oversight: `ui/packages/app-shell/src/views/personalViews.ts` says the chips \"are a session's, and not stored\", while the list reports them as a change that saving would keep.\n\n## Expected\n\nThe saved view opens on the records that were on screen when it was saved.\n\n## Fix direction\n\nFold the chip values into the saved filter, together with the panel's conditions, so that the reader can see and remove them in the filter panel of the new view. `readPanelFilters()` is read at four places in `ObjectView.tsx` (save to my view, apply to the shared view, save as, new view in place): change them together. Check how date range, boolean and tab chips fold. Clear the chips on the source view after the save, as is done for the other list state.\n\n## Re-check\n\nFor each kind of change the bar can name (filter, sort, grouping, columns, row colour, summaries): change it, save as my view, reload. The new view shows the same records in the same form. A test over that list keeps a later kind from being forgotten.\n\nSize: S to M.\nBusiness reason: people save a view to keep its filter; a view named \"My done tickets\" that holds every ticket gives wrong counts.\nReader: the seat that takes area:ux cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `save as my view user filter chips not stored`: 39 hits, first five titles read, none covers this.\n\n**Dedupe words:** personal view loses quick filter, uf_ chips not saved, readPanelFilters userFilterConditions"
+}

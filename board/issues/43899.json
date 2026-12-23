@@ -1,0 +1,37 @@
+{
+  "number": 43899,
+  "kind": "pull_request",
+  "title": "fix(platform-objects): sys_user.ban_reason declares the 500 characters the suspend door admits",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T09:20:44Z",
+  "updated_at": "2026-12-23T10:37:48Z",
+  "closed_at": "2026-12-23T10:37:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T10:37:46Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43899",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DCbCYxpR8jaeJASQjDQW5vL)_\n\nFixes #43395\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感：停用 AI 服务账号时能填的原因长度不变，仍是最多 500 个字。\n- 为什么做：入口允许 500 个字，用户表却写着最多 255 个字，两处说法不一；现在都是 500。\n- 出错会怎样：只改了一个声明的数字，数据库不用升级，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n- `sys_user.ban_reason` declares `maxLength: 500` instead of 255.\n- The suspend door keeps its limit of 500. No reason accepted today is refused after this.\n- Tests in `service-account-lifecycle.test.ts`:\n  - the test table now uses the shipped `ban_reason` field;\n  - a 500-character reason is stored whole;\n  - the declared length is admitted by the door and one character more is refused, so the two numbers cannot part again.\n\n## Why\n\n`POST /api/v1/auth/service-account/suspend` admits 500 characters, and the field it writes declared 255. The card expected a longer reason to be cut or refused late. Measured first, on `main`: it is not. The field is read-only and in no index, so its column is `text` and nothing checks the declared length on this write. Only the declared number was wrong.\n\n## Verification\n\n**Before the change**, through the real door with the shipped `sys_user` object:\n\n| Database | Declared | Reason | Answer | Stored |\n|---|---|---|---|---|\n| SQLite | 255 | 256 | 200 | 256, identical |\n| SQLite | 255 | 500 | 200 | 500, identical |\n| PostgreSQL 16.16 | 255 | 256 | 200 | 256, identical |\n| PostgreSQL 16.16 | 255 | 500 | 200 | 500, identical |\n\n**No database change.** On the same two databases, a table created at 255 and synced again at 500 ran no DDL statement, and the schema comparison that feeds `os migrate plan` reported nothing.\n\n**MySQL** was not run on a live server. The driver's own SQL for MySQL is `ban_reason text` at both lengths, and its schema comparison reports nothing for either.\n\n**The new test fails without the change.** With 255: `one character past the declared bound is refused: expected 200 to be 400`. With 500: 52 of 52 pass.\n\n<details><summary>Other local runs</summary>\n\n- `platform-objects`: 3419 tests pass. Type check passes for `platform-objects` and `plugin-auth`. eslint passes on both changed source files.\n- `plugin-auth`: only the changed test file was run. The rest is left to CI.\n- 74 repository gates derived for this diff: 66 were run, 8 were not measured. Six were stopped or skipped at a 230-second limit (`check-comment-mask-corpus`, `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:slot-lookup`, `check:type-check-debt`). Two need a full workspace build (`check:i18n`, `check:dual-build-cjs-loads`).\n- Of the 66, one answers \"not applicable\": the changeset-correction question, because this pull request corrects no older changeset.\n\n</details>\n\n## Acceptance notes\n\n- No generated file carries this field's length: no reference page, snapshot or translation bundle.\n- The administrator's \"Ban User\" door writes the same field and has no length limit of its own. Read in the code, not changed here.\n- `sys-user.object.ts` ships in `@objectstack/platform-objects`, so this carries a `patch` changeset.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint passes on the changed files (the full `pnpm lint` is left to CI).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done, except the full `pnpm lint` and full test run, which are left to CI.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cxBkCoaTRthzDr8jzs\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxBkCoaTRthzDr8jzs -->"
+}

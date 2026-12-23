@@ -1,0 +1,37 @@
+{
+  "number": 43912,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): a doc read naming an app answers that app's own doc when both apps were installed on the running server",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T09:42:34Z",
+  "updated_at": "2026-12-23T11:08:02Z",
+  "closed_at": "2026-12-23T11:08:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T11:08:00Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43912",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBHpQNJp5p3By6nYa7Nb18k9)_\n\nFixes #43611\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：两个后来安装的应用带有同名的说明文档，环境里又存了一份不属于任何应用的同名文档时，指明应用打开文档，以前两边看到的都是环境里存的那份；现在各自看到自己应用带的那份。不指明应用时，仍和以前一样看到环境里存的那份。\n- 为什么做：随系统部署的应用本来就是这样答的，应用是后来安装的还是随系统部署的，不该改变答案。\n- 出错会怎样：按名称打开说明文档或表单时可能看到另一份同名内容；不动已存的数据，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n`GET /api/v1/meta/TYPE/NAME?package=APP` asks a stored row first, then the metadata service, then the registry. The registry step asked APP's own slot only when the metadata service had just answered another app's copy. The service holds the items of the booted artifact alone, so when both apps were installed on the running server it had no copy to decline, and the registry's bare slot answered: the stored doc that belongs to no app, stamped with APP's `_packageId`, at both addresses.\n\nThe registry step in `protocol-meta-item-reads.ts` now always asks the named app's own slot first, and reads the bare slot where that app holds no item of the name. Two groups stay out of it: the types an exact address already judges, and `object`, whose definition the registry resolves over its contributors.\n\n## Tests\n\nMeasured over the dispatcher on a SQLite-backed kernel. Every cell is the answer of `?package=A`, `?package=B`, and the read that names no package. The kernel with an environment and the one without, both install orders, the running server and the restarted one all gave the same cells.\n\n| doc `qa_shared`, shipped by A and B, plus a stored one of no app | before | after |\n|---|---|---|\n| A and B both installed | stored, stored, stored | **A's, B's**, stored |\n| A in the booted artifact, B installed | A's, B's, stored | the same |\n| A and B both in the booted artifact | A's, B's, stored | the same |\n| an installed app C that ships none | stored | the same |\n\nEvery other type that reaches this step:\n\n| type | does the answer move? |\n|---|---|\n| `form` | Yes, the same way, on the kernel with an environment (what `os dev` boots). On the kernel without one, the app installed first can still answer the stored form, because its list read registers that row under the first holder. |\n| `view`, `translation` | Not with a stored row: it is the app's customization, and an earlier step serves it at both addresses. Only beside an entry a plugin registers for no app. |\n| `position`, `capability` | No: a second holder is refused before this step. |\n| `seed`, `datasource`, `external_catalog`, `object_extension`, `picklist_extension` | Only with holders put straight into the registry; no app manifest gives two. |\n| `field`, `position_extension`, `permission_extension` | Not measured: no app manifest registers a same-named item of these here. |\n| `object` | No, kept out and pinned. |\n\nNo answer became a refusal and no refusal opened, in 396 probe cells.\n\nNew file: `meta-doc-read-named-package-43611.integration.test.ts`, 19 of 19 pass at `2c26cc487`. Against the source of `main`, 8 of the 19 fail and the 11 controls pass.\n\n<details><summary>Ablations and suites</summary>\n\nEach ablation rebuilt `dist` and its hash changed; the source was restored afterwards.\n\n| line taken out | new tests failing |\n|---|---|\n| the whole package-slot read | 12 of 19 |\n| the exclusion of `object` | 1 of 19 |\n\nSuites, run before the first merge of `main` with rebuilt `dist`: `@objectstack/metadata-protocol` 25067 passed, 72 skipped; the by-name-read files of `@objectstack/objectql` 2570 passed, of `@objectstack/runtime` 8733 passed and 6 skipped, of `@objectstack/rest` 3628 passed and 27 skipped. After the merges the new file, the type checks and the ratchet gates were run again; the suites are CI's.\n\n</details>\n\n## Acceptance notes\n\n- **The read naming no app moves in one case: while the other app is disabled.** Such a read is already answered at the address of the one enabled app, so it cannot be told apart from the read that names that app. It moves for a stored `form` on the kernel with an environment, and for an item a plugin registers for no app where no row is stored. A stored `doc` keeps today's answer there. The changeset says so.\n- One app alone that ships a `form` still answers the stored form at its address, as on `main`. The layered read of that form shows the app's own as effective. Not changed here.\n- An installed app that ships no doc of the name still gets the stored one, stamped with the id of the app installed first, as on `main`.\n\n## Verification\n\nTwo minutes, after a build: `pnpm --filter @objectstack/runtime exec vitest run src/meta-doc-read-named-package-43611.integration.test.ts`. Expect 19 passed.\n\nRead first: the registry step in `protocol-meta-item-reads.ts`. Its condition is the only hunk that changes an answer.\n\nLocal gates: every derived gate passes except these. NOT MEASURED, left to CI: `check:type-check-debt` and `check:dual-build-cjs-loads` (both need a full build), `check-plugin-teardown-shape --self-test` (no verdict in this shallow clone), and `check-comment-mask-corpus`, `check:changeset-gate-self-tests` and its registration self-test (over the time limit on a shared machine). `check-empty-changeset --correction-only` does not apply: no earlier changeset is changed.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; eslint ran on the changed files only and passed, the full run is CI's.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzgNWzzMmEA7H9vufBb\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgNWzzMmEA7H9vufBb -->"
+}

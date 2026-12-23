@@ -2,8 +2,8 @@
   "number": 43524,
   "kind": "issue",
   "title": "An action switch shared by two actions of one name can be switched off but not on again while both packages are there",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:package",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T22:28:38Z",
-  "updated_at": "2026-12-23T04:45:27Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T11:20:49Z",
+  "closed_at": "2026-12-23T10:42:28Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43524",
   "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgNWzzMmEA7H9vufBb\n\nFiling gate: ① (named landing: `refuseAmbiguousActionActivation`, `packages/runtime/src/domains/actions.ts`; reach: the action activation door) · Source: fleet (os-dev report 7969924269 on #43414, open question 2)\nGrade (proposed): area:package · Bug · an action that was switched off before a second package declared the same name · rare → priority:p3\nRelated: #43414\nIf-never-done: customer-visible — an administrator who switched an action off cannot switch it on again after another app that uses the same action name is installed\n\n## What happens\n\nThe ledger holds one row per action name (ADR-0126 §4), and the door refuses `409 RESOURCE_CONFLICT` when two objects declare the name. It refuses in both directions. If the row was stored while only one declaration was there (a second app came later, or was disabled at the time), it then stops both actions, and switching it on is refused as well. The way out is to disable or uninstall one of the two packages. That an installed app package may not be disabled was read, not measured; if so, only the uninstall is left.\n\n## Expected\n\nDecide whether the door lets a switch-on through when the shared row is off. Switching on returns every action of the name to what its package ships and changes nothing that a caller did not have before. Switching off stays refused. If the answer is no, the refusal names the way out.\n\nSize: S.\nBusiness reason: a switch that an administrator turned off must have a way back on.\nReader: seat repo:objectstack@os-wangyibo.\nDedupe: searched (REST search, is:issue, open and closed) `action activation 409 switch on`, `RESOURCE_CONFLICT action enable again`; #43414 is the neighbour, no card on the way back on.\n\n**Dedupe words:** action activation, switch on refused, shared ledger row, RESOURCE_CONFLICT, enable again"

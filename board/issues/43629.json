@@ -2,7 +2,7 @@
   "number": 43629,
   "kind": "pull_request",
   "title": "fix(lint)!: the i18n tools ask for a child table's heading and an arranged tab title",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -24,10 +24,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-23T01:33:22Z",
-  "updated_at": "2026-12-23T07:12:31Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-23T10:46:38Z",
+  "closed_at": "2026-12-23T10:46:36Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T10:46:36Z",
   "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/43629",

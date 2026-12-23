@@ -1,0 +1,35 @@
+{
+  "number": 43847,
+  "kind": "issue",
+  "title": "Chat \"How this was computed\": a dataset filter shows the field's machine name and `{today}` beside a labelled date window",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:ui",
+    "enhancement",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T07:53:15Z",
+  "updated_at": "2026-12-23T13:32:35Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43847",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg\n\nFiling gate: ② finding with a named location · Source: fleet (L1 of PR #43703, record 7980147519)\nSuggested-grade: priority:p3 · Area: area:ai · Domain: domain:ui · Type: Enhancement\nreach: read in the source and in the review of PR #43703; the filter form was not driven again for this card.\nIf-never-done: customer-visible — one Filter row speaks two languages: \"Close date: Today\" and `close_date` `{today}`.\n\n## 维护者速读\n- 是什么：聊天答案的「怎么算出来的」里，日期范围写的是字段名称和「今天」，同一行里问题自带的筛选却写字段的内部名和 `{today}`。\n- 影响：业务用户看不懂后一半。\n- 要你做什么：无。\n\n## Problem\n`ui/packages/plugin-chatbot/src/AnswerSource.tsx`: `AnswerSourceDateRanges` draws a window by its label and a preset in words. `AnswerSourceFilter`, which draws the dataset `runtimeFilter` in the same row, prints `row.field` and the comparand as sent.\n\nTwo texts are also behind the code since PR #43703:\n- `content/docs/frontend/plugins/plugin-chatbot.mdx` lists what the block draws for `query_dataset` and names neither the date window nor the line that says only the reader's visible records were read.\n- The header of `packages/services/service-analytics/src/dataset-row-restriction.ts` says that `sourceLine` alone reads the slot. `provenance.scope` now reads it too, and `sourceLine` is composed from that.\n\n## Change\nDraw a runtime filter's field by its label where the answer carries one, with the machine name on the tooltip, and a date macro in the words the window uses. If the answer carries no label for a filtered field, say on this card which side should add it before changing the contract. Correct the two texts.\n\n## Done when\n- A window and a filter on the same date field read alike in the row, in en and zh.\n- A field with no label known still shows its machine name.\n- The two texts say what the code does.\n\nDedupe: `plugin-chatbot.mdx` (is:issue, open), read 2026-12-23: none on this."
+}

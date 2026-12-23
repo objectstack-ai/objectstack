@@ -1,0 +1,36 @@
+{
+  "number": 43820,
+  "kind": "pull_request",
+  "title": "fix(app-shell): a pending invitation shows its whole expiry day on a phone",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T07:22:06Z",
+  "updated_at": "2026-12-23T08:49:04Z",
+  "closed_at": "2026-12-23T08:49:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T08:49:01Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43820",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9Mf6YbVy2zmcXVJCG2g3XKb)_\n\nFixes #43756\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：手机上看组织列表，待处理邀请的到期日能完整看到了。“查看邀请”按钮移到文字下面，文字太长时换行。平板和电脑上和以前一样。\n- 为什么做：以前角色、到期日和按钮挤在一行，手机上日期会被截断，例如英文只剩 `Expires Dec …`。\n- 出错会怎样：只影响这一行的排版，不改任何数据；能直接撤回。\n- 要你做什么：无\n\n## What changes\n\nLayout classes on the pending-invitation row of `OrganizationsPage`. The list is now a container, and the rule follows the width of the row:\n\n- **Narrower than `@md` (448 px):** the row wraps, \"View invitation\" takes its own line under the text, and the role and expiry line wraps instead of being cut off.\n- **`@md` and wider:** the same single line, and the same truncation, as before.\n\nNo text, export or behavior changes.\n\n### Measured\n\nThe real console with stubbed answers. Three rows: a short one, one with a 51-character organization name and a role of 47 characters without a space, and one with a long role in words. Languages: English, German, Russian, Arabic and Chinese.\n\n| Width | Before | After |\n|:--|:--|:--|\n| 360 | cut off in all 15 rows | whole in all 15 rows |\n| 390 | cut off in 14 of 15 rows (the short Chinese row fits) | whole in all 15 rows |\n| 768 and 1280 | — | position and size of the row, its text and its button are identical to before |\n\nA short row grows from 74 to 122 px, and a row whose line wraps to 138 px. The page does not scroll sideways at 360 or 390. Arabic was also measured with the page set right to left, with the same results.\n\n## Tests\n\n- New case: the role and expiry line is cut only from `@md` up, and the button takes its own line below that. jsdom has no layout, so it pins the classes; the measurements above show the effect. With `main`'s source file put back, it fails.\n- The organizations tests and every other test file that reaches the page: 37 files, 360 passed. `type-check` of `@object-ui/app-shell`: exit 0.\n\n<details><summary>Gates</summary>\n\n40 derived commands. The 35 quick ones ran locally: 34 with exit 0. `check-empty-changeset --correction-only` answers exit 1, because this pull request corrects no older changeset; the plain run passes. The five slow ones (`ui/scripts` tests, type-check debt, the changeset and ADR-0087 self-tests, query-options erasure) are read from the checks of this pull request.\n\n`Clause-②: no`: no new export, i18n key or changed signature.\n\n</details>\n\n## Screenshots\n\nLight theme, before and after, in the project folder `objectstack-seat-os-steve/card-43756/`:\n\n- `{before,after}-list-390-{en,de,ru,zh}.png` and `{before,after}-list-390-ar-rtl.png`: the three rows on a phone.\n- `{before,after}-list-1280-en.png`: unchanged on a desktop.\n\n## Acceptance notes\n\n- A long organization name is still cut off on a phone, as before, and has more room now.\n- From 448 px of row width up a very long role can still push the day out of the line, as before. The card asks for no change there.\n- Seen on the way and not changed here: with the language tag `ar-SA`, the console draws Arabic text left to right. `isRTL` in `ui/packages/i18n/src/locales/rtl.ts` matches only the bare `ar`. The right-to-left pictures were taken with the page direction set by hand.\n\n## Verification\n\n`pnpm --dir ui exec vitest run packages/app-shell/src/console/organizations/__tests__/OrganizationsPage.test.tsx` passes.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint on the changed source files reports 0 errors, the full `pnpm lint` is CI's.\n- [x] 4. One issue, one branch, one pull request at a time: this branch's earlier pull requests have merged.\n- [x] 5. A changeset is included, and both declaration lines are filled in here and in it.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmR32s8HQLqpeBJkNiD\n"
+}

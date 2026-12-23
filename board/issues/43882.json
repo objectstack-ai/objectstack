@@ -1,0 +1,37 @@
+{
+  "number": 43882,
+  "kind": "pull_request",
+  "title": "fix(i18n): Arabic with a region in its tag is laid out right to left",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T08:58:09Z",
+  "updated_at": "2026-12-23T10:36:53Z",
+  "closed_at": "2026-12-23T10:36:51Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T10:36:51Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43882",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9U5t2L1JxQRxS886aL7KGfL)_\n\nFixes #43850\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户看到什么：语言是带国家的阿拉伯语（如 `ar-SA`）时，控制台整页改为从右到左排版；以前文字是阿拉伯语，页面却按英语从左到右排。\n- 为什么改：浏览器和工作区的语言通常都带国家，原来只认不带国家的 `ar`，所以多数阿拉伯语用户看到的是反的页面。\n- 万一出错：只影响页面的左右方向，不影响数据和权限，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\n`isRTL` in `locales/rtl.ts` compared the whole language tag with `ar`, `he`, `fa` and `ur`. It now reads the parts of the tag:\n\n- The language part decides: `ar-SA`, `ar-EG`, `fa-IR` and `he-IL` are right to left, in any letter case. A language that only begins with the same letters (`arn`, `fan`) is not.\n- A script named in the tag decides alone: `az-Arab` is right to left, `ur-Latn` is left to right.\n- Regions, variants and extensions do not matter.\n\n`RTL_LANGUAGES` keeps its four codes. There is no new export and no new dependency.\n\nWhat each caller gets:\n\n| Caller | Change |\n|---|---|\n| `provider.tsx`, `<html dir>` at start and on a language change | right to left for `ar-SA` |\n| `provider.tsx`, `direction` from `useObjectTranslation` (read by the chat's `QuestionCard`) | the same |\n| `LanguageOptions.tsx`, the direction of a language's own name in the language menu | none today: the menu lists the platform's languages, where Arabic is the bare `ar` |\n| `getDirection`, exported again by `@object-ui/i18n` and `@object-ui/react` | the same answer for hosts that call it |\n\n## Why\n\nA person whose workspace or profile language is `ar-SA` read Arabic texts in a page laid out for English.\n\nWhen only the browser says `ar-SA`, the console already starts in the bare `ar`, so that case was right before. The fault shows when the workspace or the profile answers a tag with a region, because the console keeps that tag as stated.\n\n## Tests\n\n- `i18n.test.ts`: 26 tags for `isRTL`: with a region, in mixed case, with a script, and lookalikes.\n- `regional-tag-direction-43850.test.tsx`: the real provider sets `<html dir=\"rtl\">` when it starts from a workspace locale of `ar-SA`, with the Arabic texts, and turns the page on a change to `ar-SA` and back to `en-US`.\n- With `rtl.ts` put back to `main` and the new tests kept, 15 tests fail. The source was then restored and `git diff HEAD` was empty.\n\n## Screenshots\n\nLight theme, showcase app, the Projects list and the new-project form. The browser language is `ar-SA`, and the localization answer is stubbed to `ar-SA`. Files are in the project folder `/mnt/project-files/card-43850/shots/`, named `list-` or `form-ar-SA-WIDTH-before.png` and `-after.png`, at 1280 and 390. The showcase has no Arabic texts for its own objects, so their names stay in English.\n\nQuality check on the shots: the menu, header, table, cards and form fields are mirrored, and the page does not scroll sideways at either width.\n\n## Acceptance notes\n\n- `ar` and `ar-SA` show the same texts on both pages, and the form title and the table sit at the same positions. Only the digits differ (`5` and `٥`), which is how the two locales write numbers.\n- Two layout faults are now visible to `ar-SA` readers. Plain `ar` already has both, measured in the same run. They are not changed here:\n  - On a phone, the close button of the form dialog covers the start of the title. Its position is fixed to the right edge.\n  - Select fields stay left to right (`dir=\"ltr\"` on the control) on a right-to-left page.\n- `RTL_LANGUAGES` has no other right-to-left languages, such as Pashto (`ps`) or Uyghur (`ug`). The card does not ask for them.\n\n## Verification\n\nFirst read `isRTL` in `ui/packages/i18n/src/locales/rtl.ts`.\n\nTwo-minute check: in the browser console of a signed-out page, run `localStorage.setItem('objectui-locale-seed', 'ar-SA')` and reload. The page is Arabic and starts at the right.\n\n<details><summary>Local runs</summary>\n\n- `ui` vitest on head `dcaa7396`: all of `packages/i18n`, 117 files, 2052 passed, 13 skipped; `LanguageDialog`, `LoadingScreen` and `QuestionCard.i18n`, 3 files, 25 passed. The rest is left to CI.\n- `type-check` of `@object-ui/i18n`: exit 0. eslint on the changed files: 0 errors.\n- `dispatch-gates --commands`: 39 derived, 33 run, 32 exit 0. `check-empty-changeset --correction-only` exits 1 because this pull request corrects no existing changeset; the plain form exits 0. The gates ran just before the last rebase, which brought 9 commits and touched none of these files.\n- NOT MEASURED locally, left to CI because they are too long for this container: `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`, `check-comment-mask-corpus`, `check-adr-0087-registration --self-test`, `pnpm --dir ui exec vitest run scripts/`.\n\n</details>\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; eslint passes on the changed files, the full run is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The four-line maintainer summary is in Chinese, as the fleet asks.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (The full runs are left to CI.)\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmRGiNVTbrtkrVvc9VZ)_\n"
+}

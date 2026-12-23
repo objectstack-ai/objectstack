@@ -1,0 +1,37 @@
+{
+  "number": 43911,
+  "kind": "pull_request",
+  "title": "feat(ui): duplicate a record from its page through the create form",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T09:42:21Z",
+  "updated_at": "2026-12-23T13:21:30Z",
+  "closed_at": "2026-12-23T13:21:27Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T13:21:27Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43911",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #43804\n\nClause-②: yes\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：记录页「更多」菜单里多了「复制」，点开是填好内容的新建表单，改完点「创建」才会保存；表单顶上一行写明内容来自哪条记录、状态改回了什么、哪些内容不会复制。\n- 为什么做：以前要照着旧记录新建一条，只能一个字段一个字段重填。\n- 出错会怎样：多带或少带某个字段的值，用户在创建之前就能看到并改掉；不会动到原来的记录，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n**Duplicate** in a record page's More menu, just ahead of Share, opens the object's ordinary create form filled from the record. Nothing is stored until Create. It works on the record's own page, in a drawer, and for an object with `editMode: 'page'`.\n\n- **What is carried** (`utils/recordDuplicate.ts`). The create form decides: only the fields it lists, and only those `createKeepsField` says it would save, so numbers, formulas, roll-ups, read-only, system-stamped and refused fields stay out with no second list of them. Two rules are the copy's own: a unique field is left empty, and a field a `state_machine` validation governs returns to its create-time value. A field the person may not read, a password, a secret and a masked value are never carried.\n- **Where it is offered.** Where New is (the new `recordDuplicate` row of the affordance map: create affordance and create grant, with the object's `userActions.create` predicates), and not when `enable.clone` is `false`.\n- **How it travels.** On the history entry, never in the address, in page mode too: a whole record is not a link to copy, and the query string would turn every value into text.\n- **The line on the form.** `ModalForm` takes an optional `notice` and draws it above the fields in both its arms; the full-page form draws the same line.\n- **After Create** the new record opens. From a record page that means its own page, with the back link naming the list.\n\nThe clone endpoint is unchanged. One test reads `cloneData`'s strip rules from its source and fails if that copy starts leaving out a type or column the form would carry.\n\n## Rulings applied\n\nFrom the card: the copy is a create form, so a locked record copies with its content and returns to its first state; assignee and dates are carried, and the mockup's empty ones are not the design.\n\n## Tests\n\nRead at `c938fa7a9`.\n\n- New tests: 5 files (the copy's rules and its parity with the server copy, the menu entry, the overlay from opening to landing, the full-page form, the notice in both dialog arms), plus cases in the state-machine and affordance-map files. All pass.\n- Neighbouring suites: `plugin-form` with core's validation and utils 5,514 passed; `i18n` 2,024 passed; app-shell's AppContent, utils and RecordFormPage 1,403 passed; RecordDetailView 997 passed. No failures.\n- `type-check` of `@object-ui/app-shell`, tests included, passes. eslint on the changed files: 0 errors.\n- `main` merged in once at `eda75a3a0`, after #43691 freed room in the eager English pack. On the merged tree: this PR's tests 108 passed, `i18n` 2,099 passed, app-shell type check exit 0.\n\n**Running app** (showcase on SQLite, Console dev server), each copy made by clicking Duplicate and Create:\n\n| Record | Result |\n|:--|:--|\n| Project, `active` / `yellow`, two state machines | no write before Create; one POST; new record `planned` / `green`, account, budget and dates carried, no tasks |\n| Task on a phone (390 px), `in_review` | new record `backlog`, assignee and dates carried |\n| Task in the list's drawer | same form; the new record opens |\n| Invoice with lines (master-detail form) | form opens with the header filled and no lines; Cancel: 0 writes, back on the source |\n| Field Zoo, all field types, with an image and a file | 201; the form sends the stored file ids and the server gives the copy files of its own; new autonumber; password and secret empty |\n\nThe drawer run found the More menu left open behind the form. It is fixed here, and the entry test asserts it.\n\n- NOT MEASURED in the running app: a page-mode object, an object with `enable.clone: false`, and a unique field, reason: the showcase declares none. Unit tests cover the three.\n\n## Screenshots\n\nLight theme, from the running app above. Files are in the seat's project folder, `card-43804/shots/`, handed to the reviewer.\n\n- `desktop-zh-1-menu.png`, `desktop-zh-2-form.png`, `desktop-zh-3-created.png`: 1440 px, Chinese.\n- `desktop-en-invoice-form.png`: 1440 px, English, the master-detail form.\n- `drawer-zh-form.png`: 1440 px, from the list's drawer.\n- `phone-zh-1-menu.png`, `phone-zh-2-form.png`, `phone-zh-3-created.png`: 390 px, Chinese.\n\n## Acceptance notes\n\n- **A stated reading, for L1.** A field with `showOnCreate: false` or `hidden` is not carried. The card text of Q4 says 「除编号、唯一编码和状态外,其余字段全部带过来,包括处理人和日期,用户在表单里自己改。」 (ruling record: comment 7986514479 on the card). Read here as every field the form shows, because the person changes the values in the form and cannot see or change one it does not show.\n- \"Status\" means a field a `state_machine` validation governs. An invoice's plain status select has no such rule in the showcase, so its value is carried.\n- The related lists on the line are the ones the record page shows, by their titles; Attachments is added when the object has `enable.files`.\n- A carried file shows in the form without its name until the record is saved, because a create accepts the file's id and not its details (read from the file widget's code). An image shows its picture.\n\n## Verification\n\nRead first: `ui/packages/app-shell/src/utils/recordDuplicate.ts`, then `views/recordDuplicateHost.tsx`.\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/app-shell/src/utils/__tests__/recordDuplicate.test.ts packages/app-shell/src/console/__tests__/AppContent.duplicate-43804.test.tsx` passes. By hand: open a project in the showcase, More, Duplicate, Create.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHBSjW5fmXZ5ZQpyWam\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHBSjW5fmXZ5ZQpyWam -->\n"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 43924,
+  "kind": "pull_request",
+  "title": "fix(app-shell): Explain access lists records by the object's own title field",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T09:56:08Z",
+  "updated_at": "2026-12-23T12:03:43Z",
+  "closed_at": "2026-12-23T12:03:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T12:03:41Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43924",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9Mf6YbVy2zmcXVJCG2g3XKb)_\n\nFixes #43672\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：Studio 的“为什么该用户可以访问？”面板里选记录时，每行显示记录自己的标题。以前对象的标题字段不叫 `name` 时，整个列表都是空白行。\n- 为什么做：管理员没法挑记录，只能先知道记录 ID。\n- 出错会怎样：只影响这个面板和 AI 员工“试运行”页的选记录弹窗，不改任何数据；能直接撤回。\n- 要你做什么：无\n\n## What changes\n\n- **`TitledRecordPicker.tsx` (new):** the record picker PR #43641 added inside `AgentTestPanel`, moved out unchanged. It reads the object's definition, leads with the title field from `leadWithNameField`, and takes its columns from `deriveLookupColumns`.\n- **`AccessExplainPanel`** mounts it for the object under explanation, where it gave `RecordPickerDialog` the object name alone.\n- **`AgentTestPanel`** mounts the same component. Its behavior does not change; one test id was renamed, since it is no longer the agent's own.\n\n`AgentBatchPanel` is not a third caller. It picks many records and has its own columns, filters and page size.\n\n### Measured\n\nThe real panel on a test page with stubbed records:\n\n| Object | Before | After |\n|:--|:--|:--|\n| Titled by `subject` | one Name column, every row blank | Subject, Status, Priority; every row shows its title |\n| Has a `name` field | one Name column with the names | the same |\n| No title field | one Name column, every row blank | Record id, Status, Hours |\n\nIf the definition cannot be read, each record is listed by its own title with its ID beside it, as on the agent panel.\n\n## Tests\n\n- New file, four cases read off the real dialog: titled by another field (and the pick fills in the record ID), titled by `name`, no title field, definition unreadable. With `main`'s panel put back, three fail and the `name` case, the control, passes.\n- The existing picker cases of `AgentTestPanel` pass against the shared component; only the renamed test id changed in them.\n- Every test file that reaches either panel, and the other agent panel tests: 58 files, 845 passed, 22 skipped. That ran before one assertion moved between cases of the new file, which was run again on its own. `type-check` of `@object-ui/app-shell`: exit 0.\n\n<details><summary>Gates</summary>\n\n40 derived commands. The 35 quick ones ran locally: 34 with exit 0. `check-empty-changeset --correction-only` answers exit 1, because this pull request corrects no older changeset; the plain run passes. The five slow ones (`ui/scripts` tests, type-check debt, the changeset and ADR-0087 self-tests, query-options erasure) are read from the checks of this pull request.\n\n`Clause-②: no`: the new component is not exported from the package, and there is no new i18n key.\n\n</details>\n\n## Screenshots\n\nLight theme, in the project folder `objectstack-seat-os-steve/card-43672/`, each with `before-` and `after-`:\n\n- `support_ticket-1280-en`, `support_ticket-1280-zh`, `support_ticket-390-en`: an object titled by `subject`.\n- `time_entry-1280-en`: no title field.\n- `project-1280-en`: an object with a `name` field, unchanged.\n\nAt 390 a long title wraps inside its column, and the page does not scroll sideways.\n\n## Acceptance notes\n\n- The ID column's heading reuses the agent panel's words (\"Record id\", 记录 ID), so no text is added to the language packs.\n\n## Verification\n\n`pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/AccessExplainPanel.recordPicker-43672.test.tsx` passes.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint on the changed source files reports 0 errors, the full `pnpm lint` is CI's.\n- [x] 4. One issue, one branch, one pull request at a time: this branch's earlier pull requests have merged.\n- [x] 5. A changeset is included, and both declaration lines are filled in here and in it.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmR32s8HQLqpeBJkNiD\n"
+}

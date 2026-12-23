@@ -1,0 +1,37 @@
+{
+  "number": 43909,
+  "kind": "pull_request",
+  "title": "fix(list): a toolbar filter on a field that holds several values shows the records instead of an error",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "os-steve",
+    "id": 317605050,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T09:39:36Z",
+  "updated_at": "2026-12-23T11:00:56Z",
+  "closed_at": "2026-12-23T11:00:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T11:00:53Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43909",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi94iSU2g1K4DQjW2zgnQtHKL)_\n\nFixes #43856\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在列表工具栏上，用「多个人员」「多个关联」「多选」这类字段筛选，现在能看到对应的记录。以前一选就是整页报错。\n- 为什么会错：这类字段服务器只接受「包含某个值」，列表却按「等于某个值」去问，被拒绝。\n- 选多个值时：包含其中任意一个就算。\n- 以前存下来、一打开就报错的视图，现在也能正常打开。\n- 要你做什么：不用做什么，等审核合并。\n\n## What was wrong\n\nA toolbar chip says every choice as `[field, 'in', values]`, and the list turned that into `=`. On a field that holds a list of values the server refuses both with `400 INVALID_FILTER` and names the repair: `$contains` for one member, an `or` of them for several. So every pick on such a chip put \"This view's query was rejected\" in place of the records. The Filter panel learned this in #35559; the chips did not.\n\n## What changes\n\n- `multiValueMembership.ts` (new): `in` on a field that holds several values becomes `contains`, one per value, joined with `or`. Which fields those are is the spec's `isMultiValueField`, not a list of types here.\n- `ListView.tsx` applies it in the one place where the list's filter sources become a query, so the rows, the export, the counts, and the layouts that read for themselves all ask the same.\n- It is done there and not in the chip, because the object definition says which fields hold several values, and it loads after the chip bar mounts. The chip keeps `[field, 'in', values]`, which its option counts and its URL state read by field name.\n- \"Save as my view\" (#43728) is handed the lowered form, so a new saved view stores `contains`, which the server accepts wherever it reads the view.\n\n**A view saved before the fix.** Such a view holds `in`. The view's own filter and the Filter panel's rows pass through the same step, so it opens on its records. The stored view is not rewritten.\n\n**What is left alone.** Only `in` is lowered: \"is any of\" has one meaning on a list of values. `=` could mean \"is exactly this list\", so the server's refusal of it stands. A view's own filter given as a MongoDB-style object becomes nodes first, so its `$in` on such a field is asked as `contains` too; only an object nested inside a list of nodes stays as it is. `not_in` on such a field is still refused, as before.\n\n## Readings\n\nChromium on the showcase (Field Zoo, 8 records), one real server, the console built from the base and from this branch. \"Records that hold it\" is counted from the raw records, not from a filter.\n\n| On the toolbar | Records that hold it | Before | After | Saved as my view and reopened |\n|---|---|---|---|---|\n| One person | 3 | error | 3 | 3, `contains Dev Admin`, opens for editing |\n| The same, picked by hand in the chip | 3 | error | 3 | |\n| One record (lookup) | 4 | error | 4 | 4 |\n| Two records | 6 | error | 6 | 6, an \"any of\" group of two |\n| A multi-select option | 4 | error | 4 | 4 |\n| One person and one choice | 2 | error | 2 | 2, two conditions |\n\n| A view that already holds `in` | Before | After |\n|---|---|---|\n| One person | error | 3 |\n| Two records | error | 6 |\n| One record beside the view's own \"any of\" group | error | 2 |\n\nTwo values picked beside another filter are saved as an \"any of\" group beside a condition. The filter row draws that as locked conditions, as described in #43858.\n\n## Tests\n\n- `ListView.multiValueChip-43856.test.tsx` (new, 6 cases) on the real list and its chips: what the read asks, what the host is told to save, a default chip, and a view that holds `in`, both as its own filter and as a panel row. With main's `ListView.tsx` 5 fail; the sixth is the control on a single-value field.\n- `multiValueMembership-43856.test.ts` (new, 10 cases), and two cases in `listToolbarFilterFold.test.ts`: the server's own schema accepts the saved form.\n- Related tests (chip bar, toolbar report, fold, saved views): 18 files, 230 cases, all pass.\n- Type-check of `plugin-list` sources: exit 0. ESLint: 0 errors.\n- Repository gates: 40 are listed for these paths. 35 pass here. `check-empty-changeset --correction-only` exits 1 here because this PR corrects no changeset. The other four (two changeset self-tests, query-options erasure, type-check debt) were cut off by a restart of my container and are left to `lint.yml`, whose jobs are green on this head.\n\n## Screenshots\n\nLight theme. Files are in the project folder `objectstack-seat-os-steve/card-43856/`.\n\n| File | Width | State |\n|---|---|---|\n| `before-person-picked`, `after-person-picked` | 1280 | a person picked: the error; 3 records |\n| `before-person-saved`, `after-person-saved` | 1280 | saved as my view and reopened |\n| `after-saved-chip-open` | 1280 | that condition open for editing |\n| `after-two_records-picked`, `after-two_records-saved` | 1280 | two records picked; the saved view |\n| `before-old_person`, `after-old_person` | 1280 | a view that already holds `in` |\n| `after-old_own_group` | 1280 | such a view with its own \"any of\" group |\n| `after-pop`, `after-byhand` | 1280 | the chip's list; after picking a person in it |\n| `before-phone-picked`, `after-phone-picked` | 390 | a person picked |\n\nQuality line: no control, colour, size or place changed. The page shows the ordinary list where it showed the error.\n\n## Verification\n\nFirst file to read: `multiValueMembership.ts`, then `mergeEffectiveFilterSources` in `ListView.tsx`.\n\nTwo-minute check: on a list whose toolbar has a filter on a field with several people, pick a person. The list shows the records that hold them.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; ESLint passes on the changed files.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to generated references, changelogs or release notes.\n- [x] 8. Title, body and comments are in English, except the short summary above.\n\nhttps://claude.ai/code/session_01ADHkmQHpa1bipQRSS2q35K\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+}

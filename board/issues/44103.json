@@ -1,0 +1,28 @@
+{
+  "number": 44103,
+  "kind": "issue",
+  "title": "Exporting a list with a long filter is refused because the filter goes in the address",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "finding"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T13:13:20Z",
+  "updated_at": "2026-12-23T13:13:20Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44103",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmRs1djSg59eH4MHV8Z\n\nFiling gate: ① product defect with a named place · Source: fleet (the #42966 card thread, PR #44054; L1 7993880159 asked for this finding)\nSuggested-grade: priority:p2 · area:ux · Type: Bug. It is the same fault #42966 fixes for list reads, on the export path.\n\nIf-never-done: customer-visible. Exporting a list whose filter is long (for example one that excludes or includes many people or records) is refused by the server with 431 \"Request Header Fields Too Large\", and the member gets no file.\n\n## What happens\nPR #44054 sends a list read whose address would pass 6,000 characters through the existing `POST /data/:object/query` door. That fixes `find`. `exportDownload` still puts the whole filter in the address of its GET. On main, #42966 measured the list read refused from about 400 excluded people (1,001 people make a 41,122-character address). That was measured for the list read; the export was read in the code, not run.\n\n## Where\n- `ui/packages/data-objectstack/src/index.ts`, `exportDownload` (and the template variant beside it that shares its request path)\n\n## Direction\nGive the export the same rule: a request over the length limit carries its query in a body, through a door the server already has or one the export route accepts. Reuse `find-request.ts` from #44054 for the length rule.\n\n## Done when\n- An export with a filter over the limit downloads its file.\n- A pin drives a 1,000-id filter through `exportDownload`.\n"
+}

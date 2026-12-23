@@ -2,8 +2,8 @@
   "number": 43780,
   "kind": "issue",
   "title": "An object that stops being external keeps reading and writing the old remote table until a restart",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,21 @@
     "area:data",
     "bug",
     "domain:server",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T06:20:51Z",
-  "updated_at": "2026-12-23T07:29:56Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T10:34:21Z",
+  "closed_at": "2026-12-23T10:33:06Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43780",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CXTP4dRztP9ugqQd5H\n\nFiling gate: ① a product defect, found by a review and measured through the metadata save · Source: fleet\nreach: an administrator saves an external object again without its `external` block, on the same datasource; every read and write of the object until the server restarts\nGrade: area:data · Bug · p2 · size S\nIf-never-done: wrong-data — records written after the save go into the old remote table with no error, and after the next restart the object no longer shows them\nBusiness reason: turning an imported table into an object of our own is a normal step when a customer moves off an old database, and the records entered on that day are the ones that go missing.\nReader: whichever seat takes `area:data` cards.\nDedupe: searched titles and bodies, open and closed, on 2026-12-23: `registerExternalObject` (9 results), `external object becomes managed` (2), `external managed initObjects remote table restart` (1). By title, the only one on the same mechanism is #43047, which covers an object that stays external; its fix is PR #43727.\n\n## What happens\n\n`registerExternalObject` records the remote table of an external object. Nothing removes that record when the object stops being external: the next save goes through `syncSchema` and `initObjects`, which do not clear it. Until the process restarts, the object is still sent to the old remote table.\n\nThis is note N1 of the review of PR #43727 (record 7981811786). The review measured it at the driver on PostgreSQL, MySQL and SQLite, and saw the same on `main`.\n\n## Measured through a save\n\nAt 4ffab8e8697195022bf7ed2f749f596b7db044dd (the head of PR #43727), on PostgreSQL 16, through `saveMetaItem`. The object `fed_cust` is saved with `external: { remoteName: 'custx' }`, then saved again on the same datasource without `external`. The remote table `custx` holds one row.\n\n| After the second save | Datasource in the default schema mode | Datasource with `schemaMode: 'external'` |\n|---|---|---|\n| The save | succeeds and creates the table `fed_cust` | succeeds, and `fed_cust` is not created |\n| A read of the object | the row of `custx` | the row of `custx` |\n| An insert | succeeds, and the row is in `custx`; `fed_cust` stays empty | succeeds, and the row is in `custx` |\n| The columns of `custx` | unchanged | unchanged |\n| A new driver on the same database, as after a restart | reads `fed_cust`, which is empty | the read fails, because `fed_cust` does not exist |\n\nNot affected: moving the object to another datasource in the same save. It then reads its own new table.\n\nNot possible: an external object on the default datasource. The save refuses it.\n\nNot measured: SQL Server, Oracle, and the Studio screen itself.\n\n## Ask\n\nWhen an object is set up as a managed one, clear what an earlier external registration recorded for it. PR #43727 clears the same records when an external object is registered again (`registerExternalObject` in `packages/drivers/driver-sql/src/sql-driver-schema-sync.ts`), so start from there once it has merged.\n\n## Done when\n\n- On a datasource in the default schema mode, an object saved without its `external` block reads and writes its own table at once, with no restart.\n- With `schemaMode: 'external'`, reads and writes no longer reach the old remote table. Whether that save should be refused is for whoever takes the card to settle.\n- Tests pin both."

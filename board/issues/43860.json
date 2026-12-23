@@ -1,0 +1,37 @@
+{
+  "number": 43860,
+  "kind": "pull_request",
+  "title": "fix(spec): a marketplace listing can be translated under zh-Hans and zh-Hant",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T08:14:48Z",
+  "updated_at": "2026-12-23T12:03:42Z",
+  "closed_at": "2026-12-23T12:03:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T12:03:40Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43860",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBFfkK6RocCg6Lo3nMdHaG4f)_\n\nFixes #43441\n\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: none — no skill teaches the keys of a listing's `translations`\n\n## 维护者速读\n- 用户能看到什么变化：应用上架时，商品介绍的翻译可以直接用 `zh-Hans`（简体）和 `zh-Hant`（繁体）做键，和应用自己的翻译用同一套语言标记。\n- 为什么做：以前规则只认 `zh`、`zh-CN`、`zh-TW` 这类写法，平台自己语言表里的两个中文标记反而被判为不合法。\n- 出错会怎样：只是多接受两个键，以前能用的都还能用；可以直接撤回。\n- 要您做什么：无。\n\n## What changes\n\n`PackageLocaleSchema` (`packages/spec/src/marketplace/package.zod.ts`), the key of a listing's `translations`, accepts the tags of the platform's locale table that carry a script, `zh-Hans` and `zh-Hant`, beside the two forms it already took: a language (`zh`) and a language with a region (`zh-CN`).\n\n- The two tags are read off `PLATFORM_LOCALE_TAGS`. A tag added to the table is accepted with no edit here, and the test goes over the table.\n- Table tags only. `zh-Latn`, `en-Hans` and `zh-Hant-TW` stay refused: the last is a read alias, and the table says that a new write uses the tag itself.\n- The published JSON Schema stays one plain pattern. The refusal message and the description name the accepted forms.\n\n## Why\n\nWhich doors run this schema today, measured or read on the base:\n\n| Door | Refuses `zh-Hant` today | How known |\n|---|---|---|\n| Parsing with the published schema (create, update, listing, template manifest) | yes | run |\n| `check:template-manifests` in this repo | yes, exit 1 before and 0 after | run |\n| HotCRM's own publish script | yes, until it moves to a release with this change | read |\n| `os package publish` | no, it sends any key | run with a stubbed fetch |\n| Hosted publish and listing edit | no, they store any key | read |\n| Install | no, it does not read `translations` with this schema | read |\n\nSo a listing with these keys could already reach a store while the published contract called it invalid.\n\n## Verification\n\nOn the current head, with `main` merged: the `marketplace` tests of `@objectstack/spec` (9 files, 240 passed), its build and `check:generated`, all exit 0. Since `8522b2ec` only the declared kind and level and one docblock sentence in `marketplace.zod.ts` changed.\n\nAt `8522b2ec`:\n\n- `package-locale-keys.test.ts` (new) with `package-l10n.test.ts`: 106 passed. With the old schema, 6 fail and 100 pass. The new file covers every platform tag, every form accepted before, refused spellings, the JSON Schema pattern, the four shapes that carry the map, and a `zh-Hant` text served to a `zh-TW` reader.\n- `@objectstack/spec` local tests: 989 files, 31098 passed. Typecheck: exit 0.\n- 91 derived gates: 89 exit 0. `check-empty-changeset --correction-only` does not apply to this diff. `check:dual-build-cjs-loads` measured nothing here, because it needs a full build; CI runs it.\n- One generated file changed, `packages/spec/docs/references/marketplace/package.md`.\n\nNot run: the hosted doors and HotCRM's script; they were only read.\n\n## Acceptance notes\n\n`os package publish` and the hosted door check no key of `translations` at all, so a key such as `not a tag` is sent and stored, and no reader matches it. The hosted half was only read. Not filed here.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhuNRZRpXzNdc87inw\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw -->"
+}

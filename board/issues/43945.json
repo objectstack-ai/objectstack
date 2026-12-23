@@ -1,0 +1,36 @@
+{
+  "number": 43945,
+  "kind": "pull_request",
+  "title": "fix(ui): a page opened in a dialog from a record keeps its header inside the dialog",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T10:44:22Z",
+  "updated_at": "2026-12-23T12:22:04Z",
+  "closed_at": "2026-12-23T12:22:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T12:22:02Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43945",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9A2JMq8PTAUKYS6uxUqz92x)_\nFixes #43736\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在记录页或侧边抽屉里点按钮打开一个弹窗页面时，页面标题现在画在弹窗里；以前它会挤进弹窗后面那条顶栏，出现两个标题、两个状态、两个「编辑」，关掉弹窗后记录名还会重复一次。\n- 为什么做：看说明或填弹窗页面时，后面的记录页看起来像坏了。\n- 出错会怎样：只影响弹窗里页面标题画在哪里，不影响数据；可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nA record page and a record drawer offer their top bar to the page header inside them through a React context. A dialog opened from the record sat inside that context, so a page header in the dialog drew into the bar behind it.\n\n- `useActionModal.tsx`: the modal the hook returns now closes that context around itself. Every host of the hook gets it: record page, record drawer, list pages, dashboards, the shell. `RecordDetailView.tsx` is untouched.\n- `dialog.tsx`, `alert-dialog.tsx`, `sheet.tsx`, `drawer.tsx` (the components an author can place on a record page): the same around their content. All four showed the same fault when measured.\n- The drawer keeps its own bar for its own record.\n\n**A correction to the card.** It says that closing the dialog restores the bar. It does not on `97684d74`: the record's name then stands in the bar twice, on the page and in the drawer, because the dialog's header gives the bar back on its way out. This change cures that too.\n\nRead first: the last lines of the `useActionModal` hook.\n\n## Tests\n\n- New `useActionModal.recordBar-43736.test.tsx`: the bar holds the record's one title before, during and after the dialog, and the page's title is in the dialog. Five cases: centred, full screen, side and bottom placement from a record page, and centred from a record drawer. Without the fix all 5 fail.\n- `page-header-record-bar-35593.test.tsx` gains one case for each of the four authored components. Without the fix all 4 fail.\n- Every test file of `components`, `app-shell` and `plugin-detail` that names the hook, the bar's context, a page header, the drawer stack or one of the four components: 380 files, 4695 passed. The rest of the two packages (about 3,000 files) is left to CI: a full local run was stopped after 22 minutes, unfinished, so it is no verdict.\n- `type-check` of `@object-ui/components` and `@object-ui/app-shell` passes, sources and tests; eslint reports no error on the changed files.\n\n<details><summary>Gates run locally</summary>\n\nRead at `5027cc86`, or at a commit before it that differs only in the import lines of the new test file. 37 of the 40 derived commands were run and exit 0, among them the changeset, ADR-0087 registration, SDUI manifest, test source alias, cross-package test inputs and type-check coverage gates.\n\n- NOT MEASURED, left to CI: `check:type-check-debt` and `vitest run scripts/` under `ui/`.\n- `check-empty-changeset --correction-only` answers that it does not apply: it is for a pull request that corrects an existing changeset, and this one does not.\n\n</details>\n\n## Screenshots\n\nShowcase app, light theme, English, with a temporary action and page that are not part of this pull request. Files are in the project folder `/mnt/project-files/card-43736/shots/`:\n\n| State | Window | Before | After |\n|---|---|---|---|\n| Record page, dialog open | 1280 by 800 | `page-desktop-open-before.png` | `page-desktop-open-after.png` |\n| Record page, dialog closed again | 1280 by 800 | `page-desktop-closed-before.png` | `page-desktop-closed-after.png` |\n| Record drawer, dialog open | 1280 by 800 | `drawer-desktop-open-before.png` | `drawer-desktop-open-after.png` |\n| Record drawer, dialog closed again | 1280 by 800 | `drawer-desktop-closed-before.png` | `drawer-desktop-closed-after.png` |\n| Dialog component written on the page | 1280 by 800 | `authored-before.png` | `authored-after.png` |\n| Record page, dialog open | 390 by 844 | `page-phone-open-before.png` | `page-phone-open-after.png` |\n\nRead from the running page, titles in the bar before, during and after: 1, 2, 1 with the name doubled; now 1, 1, 1. A phone has no such bar and already drew the header in the dialog: it is the same before and after.\n\n## Acceptance notes\n\n- The header in the dialog is a record header, as a phone already drew it: beside the page's title it shows the record's stage and Edit. A page that wants a bare title sets `recordChrome: false`, as before.\n- When the dialog opens, the focus goes to its first button. With the header inside, that is the copy-id button, so its \"Copy record ID\" tip is open, and the first Escape closes the tip and the second the dialog. A phone-width window already did this. Not changed here.\n- A `popover` or `hover-card` component placed on a record page has the same shape in code. It was not measured and is left as it is.\n\n## Verification\n\nOn a record page with an action that opens a page with a header, press the action. Expect the page's title inside the dialog and one title in the record's bar; close the dialog and expect the record's name once. Repeat from the record drawer of a list.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmPZtggq21n9zi2nP9S)_\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPZtggq21n9zi2nP9S -->\n"
+}

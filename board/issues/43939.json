@@ -1,0 +1,36 @@
+{
+  "number": 43939,
+  "kind": "pull_request",
+  "title": "fix(studio): a lookup filter without a field is no longer saved",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T10:30:10Z",
+  "updated_at": "2026-12-23T12:04:22Z",
+  "closed_at": "2026-12-23T12:04:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T12:04:20Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43939",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"zhuangjianguo\"} -->\n_Requested by **Jerry** · [project thread](https://claude.ai/code/project/chan_01TDs6FKQBEu7hXLqvQLaLep?thread=cmsg_01TDs6FKQBEu7hXLqvQLaLep1bPPt6iNRUjTHZjUesLDQ3)_\n\nFixes #43564\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：应用搭建者给关联字段添加筛选条件但没选字段时，这一行会留在面板上并标明「未保存」，不会存进对象；使用应用的人打开选择框能正常看到记录。以前已经存进去的空条件会直接标出问题。\n- 为什么做：搭建时多点一下「添加筛选条件」，所有人的选择框就报错；字段必填时整条记录都建不了。\n- 出错会怎样：只影响搭建界面里关联字段的筛选条件编辑，可以直接撤回；已填好的条件照常保存。\n- 要你做什么：无。\n\n## What changes\n\n\"Add filter\" under a lookup or master-detail field's \"Selectable records\" wrote a filter with an empty field into the object. The picker sends every stored entry, and the server refuses a filter on an empty field name.\n\n- **`inspectors/lookupFilterRows.ts` (new).** Holds the rows of the editor. A row without a field stays in the panel, is marked \"Not saved — needs a field\", and is not part of the draft. It joins the draft, at its place in the list, when its field is picked. Adding or typing in such a row is not a change to the object.\n- **A filter already stored without a field** is shown with the reason: \"This filter was saved without a field, so nobody can pick a record here. Pick a field, or remove the filter.\" The next change to that field's filters leaves it out.\n- **Row identity.** Each row has its own id, so adding, finishing or removing one never moves another row's content. The editor is mounted per object and field, so a row never shows on another field.\n- **A row with a field and an empty value is stored as before**, with one repair. The server answers 200 for an empty value under every operator except \"in\" and \"not in\", which it refuses over a single value. Changing the operator now changes the form of the value with it (an empty list there), and a list becomes text again on the way back.\n- One new text in the `studio` namespace, English and Chinese. The other mark reuses an existing one.\n\n`packages/spec` is not touched.\n\n## Tests\n\n`ObjectFieldInspector.test.tsx`: 8 new cases, replacing the one that pinned the stored empty row. They cover: the added row is shown, marked and sends no change; it is stored with the value typed before once a field is picked, and the result parses with `FieldSchema`; identity over add, finish and remove; no row carried to another field or back; a stored empty entry is flagged and dropped with the next filter edit, or removed outright; the value follows the operator; a definition changed from outside leads and keeps the open row.\n\n<details><summary>Readings</summary>\n\n- At `85318c18b4`: that file, 77 passed. Changed files under eslint: 0 errors.\n- On the same source files, before the last test-only edits: every `ObjectFieldInspector` and `inspectorStrings` suite and `@object-ui/i18n` `__tests__`: 158 files, 2796 passed, 13 skipped. `@object-ui/i18n` and `@object-ui/app-shell` `type-check`: exit 0. The test program was type-checked again after the host rewrite: exit 0.\n- `ui-style-ratchet`: every count at or under its baseline; its test passes.\n- Not measured locally, over this shared machine's time limit, left to CI: the `ui` `scripts/` suite, `check:type-check-debt`, `check:query-options-erasure`, `check:changeset-gate-self-tests`, the ADR-0087 self-test, `check-comment-mask-corpus`.\n\nReal server (starter app) and browser, a package made for the test, required lookup to companies:\n\n| | before | after |\n|:--|:--|:--|\n| Add a row, pick no field, save | stored with an empty field | `lookupFilters` absent |\n| Picker on the create form | 400 | 200, lists the companies |\n| Object saved earlier with an empty row | 400, not marked in the designer | marked; after one filter edit and Save the picker lists the companies |\n| Three rows, the second finished, the first removed | not measured | one filter stored; the picker lists the one match |\n\n</details>\n\n## Screenshots\n\nStarter server and console from this branch, light theme, Chinese. Files are in `/mnt/project-files/evidence/objectstack-43564/`.\n\n- `before-1-row-added-1440.png`, `after-1-row-added-1440.png`: 1440, a row just added.\n- `before-3-create-picker-1440.png`, `after-3-create-picker-1440.png`: 1440, the picker on the create form after that save.\n- `after-5-old-app-designer-1440.png`, `after-5-old-app-designer-390.png`: 1440 and 390, a filter stored earlier without a field.\n- `after-4-old-app-picker-1440.png`, `after-6-old-app-picker-fixed-1440.png`: 1440, that object's picker before and after the repair in the designer.\n- `after-7-one-finished-1440.png`, `after-8-picker-filtered-1440.png`: 1440, one finished and one open row, and the picker with the finished one.\n\nQuality lines:\n\n- ① Pass: the mark is inside the row's own box.\n- ② Pass: it is under the field control it is about, and the remove button is on the same row.\n- ③ Pass: the rows keep their boxes; no list was added.\n- ④ Pass: the state is a short colored note, not punctuation in a label.\n- ⑤ Pass: the layout is unchanged.\n- ⑥ Pass: the note uses `text-2xs` and the warning color token. The panel's older `text-[11px]` texts are not changed.\n\n## Acceptance notes\n\n- A filter with a field and an empty value stays the author's to finish: \"equals\" with no value matches no record and answers 200, so the picker is empty without an error.\n- An open row is not kept when the author selects another field, renames this one, or reloads the page. It was never saved, and the row says so.\n- The roll-up summary's filter rows are another function and never store an empty field. While the child object is not chosen, their Add button does nothing visible.\n- An app written in files can still carry an empty `field`: `os validate` and the metadata save accept it. It is in the report for the seat; the schema is held by another claim.\n\n## Verification\n\n- Read first: `lookupFilterRows.ts`, above all `useLookupFilterRows` (what is written, and when stored rows replace the open ones), then `LookupConfigFields`.\n- Two minutes: in Studio open a lookup field, press \"Add filter\", change another setting and save. The row says it is not saved, and the picker on the create form lists records.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01TsNV8FAsZRwqo5Ma1szcTE\n"
+}

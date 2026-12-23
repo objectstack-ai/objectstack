@@ -1,0 +1,37 @@
+{
+  "number": 43905,
+  "kind": "pull_request",
+  "title": "feat(service-automation): the rows a pull refused stay listed, by key and reason, and the mapping stays degraded until they are written",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T09:32:59Z",
+  "updated_at": "2026-12-23T12:17:47Z",
+  "closed_at": "2026-12-23T12:17:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T12:17:45Z",
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43905",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgErTUSueEgPsEYQy9LsGCzC)_\n\nFixes #42795\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到的变化:外部数据同步时,如果某一行写不进去(比如必填项缺失、数值超限),而更新的行写进去了,系统以后不会再去读那一行。以前下一次同步会显示「完成」,也查不到是哪一行、为什么。现在运行记录会列出这些行的来源编号和原因,这条同步一直显示「有问题」,直到那一行写进来,或做一次全量同步。接口类来源要声明了分页方式,全量同步才算读全,没声明时只划掉它自己写进去的行。\n- 规则没有变(ADR-0153 D2 早已写明),只是以前没做到。\n- 升级后,以前显示「完成」的同步可能变成「有问题」。升级前被拒的行不在名单里,做一次全量同步就能找出来。\n- 请看一眼下面的「Decision for review」:来源编号可能是邮箱这类个人信息,名单只给管理员看。\n\n## What changes\n\nADR-0153 D2, \"Why the committed value is capped\", is the source of the rule: \"a refused row above every written row is read again by the next run, and one below stays in the refused count (`degraded`) until a full pull.\" The code took a run's status from that run's own errors, and kept no reason.\n\n- **`sys_sync_run` gains three columns.** `refused_rows`: the first 50 rows the run refused (`key`, `code`, `field`). `open_refused_rows`: the rows refused and not written since, up to 200, with the run and time that refused each last. `open_refused_count`: how many at the run's end.\n- **The open list sits only on the run that holds the read position.** Retention never removes that run, and the list is stored in the same UPDATE as the position, so a server stop between two windows loses neither.\n- **A row leaves** when a pull writes its key, or when a run that did not resume from the stored position reads to its end without refusing it. A `connectorSource` with no `paging` declared may have been answered a first page only (D2: \"the platform does not treat that response as complete\"), so such a run removes only the rows it wrote. A row the source deleted while it was refused stays open until such a full pull.\n- **A run is `degraded`** while the list is not empty. The job run says the same, with the count (\"at least N\" past the bound) and what to do.\n- New `refused-rows.ts`; the wiring is in `connector-pull.ts`, `datasource-pull.ts` and `sync-run-ledger.ts`. The contract's result gains an optional `openRefused`.\n\n## Decision for review\n\n**The key is shown.** It is the row's `upsertKey` value and can be personal data, such as an email address; without it nobody can find the row. By default a member cannot read `sys_sync_run`, but a holder of `viewer_readonly` can, and reads every run of the organization. So both lists carry `requiredPermissions: ['setup.access']`, which organization administrators hold. Counts and status stay readable as before. No other source value is stored: the import runner's sentence quotes the cell, so only its code and field are kept.\n\nHow long it is kept: an open row stays on the run that holds the position, which is never aged out, until a pull writes it or a full pull clears it. `sys_sync_run` is not on the audit plugin's skip list, so where that plugin runs, a write that changes a list also leaves the old and the new list in the audit log, for that log's own time. The audit log leaves out a field its reader may not see, so the same people see a key there.\n\n## Limits\n\n- There is no \"run one full pull\" action: set `full: true` on a datasource source, or take `watermark` out of a connector source for one run. The connector source needs `paging` declared (`none` counts) for that run to clear rows it did not write.\n- Two jobs that pull one mapping at the same moment: the later one takes over what the earlier one left open, also when the later one is a full pull that stores no position. A small window between that read and the commit remains.\n- A changed `upsertKey` spells keys differently, so entries listed before it need a full pull.\n\n## Tests\n\n`service-automation`: the pull, run-record and provenance test files, 360 passed; `runtime`: the pull job files, 75 passed. Both on a real SQLite engine; the field gate runs over the real security plugin with the shipped permission sets. Typecheck clean.\n\n| Guard off | Failed tests |\n|---|---|\n| the status counts earlier refusals | 6 |\n| the list is stored with the position | 1 |\n| a run without a commit updates the list | 4 |\n| the field gate | 3 |\n| the later of two pulls takes the list over | 1 |\n| a full pull that stores no position takes it over too | 1 |\n| a run that lost the position writes no second list | 1 |\n| a full pull with no `paging` keeps what it did not write | 1 |\n| a key over 255 characters has one spelling, with a digest | 1 |\n\n## Verification\n\n`dispatch-gates.mjs --commands` derives 126 commands. 98 were run on this change, on main at 00d973ed: all exit 0. After the last edit, which only decides which run's row the open list is written to, the 59 quick ones were run again: all exit 0. The other 28 were not run here: checker self-tests, whose scripts this change does not touch, the checks that need a whole-repo build, `check-empty-changeset --correction-only`, which only judges a pull request that corrects an existing changeset, and the comment-mask sweep. This pull request's checks cover them.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZ2nH3mY2SgWerVda6\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CZ2nH3mY2SgWerVda6 -->"
+}

@@ -1,0 +1,38 @@
+{
+  "number": 43866,
+  "kind": "pull_request",
+  "title": "fix(auth): every directory deactivation ends what was issued in the sessions it ends",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "security",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T08:31:48Z",
+  "updated_at": "2026-12-23T09:35:35Z",
+  "closed_at": "2026-12-23T09:35:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T09:35:33Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43866",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsTAL3s9jRfcQkrbZ19SWpxA)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- **用户能看到什么变化**：企业目录把一个人设为停用时，这个人被结束的每个登录，连同外部应用从这些登录拿到的令牌一起结束，相关应用会收到通知。\n- **为什么做**：结束登录的规则对目录的每一次停用都应当一致生效。\n- **出错会怎样**：影响的只是目录停用这一处；没有数据结构变化，可以直接撤回。\n- **要你做什么**：无。\n\n## What changes\n\n- **Every directory deactivation ends what was issued in the sessions it ends.** A SCIM write that sets a person inactive, repeated or not, ends each session the person signed in with, and the access tokens and refresh tokens issued in it, by the rules already in force, and tells every application holding one that registered a back-channel logout address. A token that could not be revoked, or an application that could not be told, is logged; the answer to the directory does not change. Sessions the person opened as another user end as before: they are ended, without the token and notice step.\n\nIt uses the scope #43739 added (`vendor-endpoint-scope.ts`), in the same form as an administrator's ban.\n\n## Tests\n\nOn a real SQL engine (better-sqlite3), through the SCIM route, with the OAuth provider on. `scim-deactivation-reconcile-user.test.ts` gains two cases with one set of assertions: the write that deactivates, and an identical repeated one. On `main` at 2d181e0a the first passes and the second is red; both are green here.\n\n## Acceptance notes\n\n- An `offline_access` refresh token outlives the session it was issued in, as at every other door that ends a session.\n\n## Verification\n\nRead first: `rerunScimCleanupAfterUnchangedWrite` in `packages/plugins/plugin-auth/src/auth-manager.ts`.\n\nTwo-minute check, expected all green: `pnpm --filter @objectstack/plugin-auth exec vitest run src/scim-deactivation-reconcile-user.test.ts src/scim-unchanged-write-cleanup.test.ts`\n\n- 137 tests in the three related files pass, and `tsc --noEmit` passes. The whole package suite was not run locally; CI runs it.\n- Derived gates: 84. 79 exit 0; most of these ran on the same diff on the head #43739 merged, and the changeset, census and test-source gates ran again on `main`. `check-empty-changeset --correction-only` exits 1 because it does not apply: this PR adds a changeset. NOT MEASURED locally, CI runs them: `check:i18n`, `check:dual-build-cjs-loads`, `check:lean-entry-closure` (need more packages built) and `check-plugin-teardown-shape --self-test` (needs a commit this clone lacks).\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; the full lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request. (No issue: work assigned directly.)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, but for the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcV25npvJK2TouaVCx3\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcV25npvJK2TouaVCx3 -->\n"
+}

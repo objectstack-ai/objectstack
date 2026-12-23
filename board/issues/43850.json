@@ -1,0 +1,36 @@
+{
+  "number": 43850,
+  "kind": "issue",
+  "title": "Arabic with a region in the language tag (ar-SA) is shown left to right in the console",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T07:56:28Z",
+  "updated_at": "2026-12-23T10:37:54Z",
+  "closed_at": "2026-12-23T10:36:52Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43850",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt\n\nFiling gate: ① product defect · Source: fleet · the developer of #43756, PR #43820\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui · Type: Bug · size XS\nIf-never-done: customer-visible — a person whose language tag names a region, such as `ar-SA`, reads Arabic in a console laid out left to right.\nWho benefits: everyone who uses the console in Arabic with a browser or workspace language that names a country, which is the usual form in browsers.\nReader: the zone that takes `area:ux` for translated text (ost-UX3); first step: `isRTL` in `ui/packages/i18n/src/locales/rtl.ts`, called by `ui/packages/i18n/src/i18n.ts`.\nDedupe: #43838 is the step form's drawing once the direction is right. Searched \"right-to-left Arabic\" (is:issue, open): no card on the direction itself.\n\n## What happens\n`reach:` seen in the running console, with the browser language and a stubbed workspace locale both set to `ar-SA`: the texts are Arabic and the page is laid out left to right. `isRTL` compares the whole tag with `ar`, `he`, `fa`, `ur`, so only the bare code matches. Choosing Arabic in the language menu was not tested.\n\n## Done when\n- The direction follows the language of the tag: `ar-SA`, `ar-EG`, `fa-IR` and `he-IL` are right to left, in any letter case; `en-US`, `zh-Hant` and a language that only begins with the same letters are not.\n- A tag that names a script follows the script where it decides the direction (`az-Arab` right to left, `ur-Latn` left to right), or the pull request says why that is left out.\n- A test covers the function, and one covers the console's document direction with `ar-SA`.\n- `## Screenshots`: one console page with `ar-SA`, before and after."
+}

@@ -1,0 +1,38 @@
+{
+  "number": 43790,
+  "kind": "pull_request",
+  "title": "fix(service-automation): two packages' mappings of one name no longer mark each other's rows deleted",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:data",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T06:40:17Z",
+  "updated_at": "2026-12-23T08:48:25Z",
+  "closed_at": "2026-12-23T08:48:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T08:48:23Z",
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43790",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgV7BipD1VRvsde5FoNWEjmb)_\n\nPart of #32062\n\nClause-②: yes (widening)\nMetadata-protocol: none\nRuling-ref: 6731568115 on #31763, carried out as ADR-0153 D4 with its amendment note of 2026-12-22 (#43154, merged in #43166)\nSkills-docs: none — no published skill teaches the `_sync_` columns; `content/docs/automation/jobs.mdx` carries the rule and is updated here\n\n## 维护者速读\n\n- 用户能看到的变化:两个应用包各有一个同名的同步映射、又同步到同一个对象时,一方全量同步不再把另一方的数据标成「源头已删除」。\n- 属于「外部数据单向同步」第 10 块的前一半,规则是 ADR-0153 D4 的 2026-12-22 说明;后一半(按来源清理同步数据)是另一个 PR,叠在这个之后。\n- 出错会影响用同步功能的应用:数据可能被错标或漏标为已删除。每个同步对象多一个隐藏的只读列,升级时自动加上,不改旧数据。\n- 需要知道的一点:升级前同步的旧数据,如果 30 天内没有再被同步读到,就认不出属于哪个包,以后源头删了也不会自动标记。升级后 30 天内跑一次全量同步可避免源头仍有的数据出现这种情况。\n\n## What changes\n\nA mapping is addressed by package and name (ADR-0150), but a pull stamped the name alone. Two packages with a mapping of one name on one `managedBy: 'synced'` object therefore marked each other's rows deleted on every full pull.\n\n- **A sixth provenance column, `_sync_source_package`**: the id of the package that holds the mapping, or `_env` for a mapping no package holds. `_sync_source` keeps the mapping's name. The column is hidden and read-only like the other five, and an existing table the platform provisions gains it by the ordinary schema sync.\n- **A mapping's rows are those with its name and its package.** The delete mark and its clearing read both. The index does not change; the package filters what it returns.\n- **A row with no package**, written before the column, belongs to the mapping whose holder its `_sync_run_id`'s `sys_sync_run` row names. With no such record it belongs to no mapping, and no pull marks it. Nothing is guessed or backfilled.\n- **A pull that reads such a row again, or marks it deleted, stamps the package.**\n- `SyncRunLedger` gains an optional `ownRuns`, which `ObjectStoreSyncRunLedger` implements. If the run records cannot be read, the pull stops with `503 run_record_unavailable`; what it marked before that read stays marked.\n- The null-guard lint judges the new column like the other five.\n\n**Why the attribution is a second read and not a join.** `_sync_run_id` is text and never a lookup, so that run retention cannot cascade into data (ADR-0153 D4, D7). The engine has no relation to follow from the target to `sys_sync_run`, and the target may live in another datasource. The read matches package, name and organization together. It runs at most once per page of 500 rows, only for rows with no package, and asks about each run once per pull.\n\n## Tests\n\n- `sync-source-identity.test.ts` runs the shipped pull on a real engine over SQLite: each package's full pull marks and clears its own rows only; an old row goes to the holder its run record names, and to nobody without one; both stamps; a table made before the column; the `503`.\n- Five ablations are red and restored: the package filter, the run-record attribution, the stamp on a read, the reading of a null package, and the stamp on a mark.\n\n## Acceptance notes\n\n- No `_sync_` column has a label in any locale file, so the new one has none either.\n- No ADR-0087 entry: no released value changes and nothing an author writes is newly refused.\n\n## Decision for review\n\n- **Run records are kept 30 days.** After that, an old row the source has not sent again belongs to no mapping, and no pull marks it deleted. Before this change it was marked by its name alone. This reaches an incremental mapping most, also where one package holds the name. A full pull within 30 days of the upgrade stamps every row it reads. The changeset says so. ADR-0153's note rules out a guess, because a wrong one marks another package's rows.\n\n## Verification\n\nOn this head, locally: the spec (260), objectql (59) and lint expression and null-guard (1063) tests, and the service-automation tests of the pull, the run records and the jobs (246) pass. `tsc` is clean for service-automation and lint. `overlap-check` is clean against `main` and #43115.\n\nBefore the branch was moved from `6ef57c3b` onto `c3ea8323`:\n\n- `@objectstack/service-automation` whole, 5106 tests in three shards. One timed out while other jobs ran and passed alone (`runas-system-reference-check.integration.test.ts`, 5 of 5).\n- Affected suites: spec 318, objectql 59, metadata-protocol 45, lint 619 pass.\n- The 102 derived gates that read this change pass. Not run: 24 commands that test the gate scripts themselves (their `--self-test`s and the changeset gates' own suites).\n\n**First to read:** `sync-source-identity.ts` (whose row it is), then `sync-delete-mark.ts` (who is marked). **Two-minute check:** `cd packages/services/service-automation && npx vitest run src/sync-source-identity.test.ts`; every case passes, among them \"each full pull marks and clears its own rows only, run after run\".\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CaAyRPvYAu74mipWiV\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CaAyRPvYAu74mipWiV -->\n"
+}

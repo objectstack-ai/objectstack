@@ -1,0 +1,33 @@
+{
+  "number": 44066,
+  "kind": "issue",
+  "title": "Arabic: menu rows and the confirmation dialog still use fixed left and right sides",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T12:54:24Z",
+  "updated_at": "2026-12-23T13:28:42Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44066",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ② review follow-up with named locations · Source: fleet (L1 review 7993149937 of PR #43977)\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui · Type: Bug\nIf-never-done: customer-visible — in Arabic the icons and marks inside several menus sit against the text, and a confirmation's title starts on the wrong side.\nRelated: #43896, #43897, #43900\nBlocked-by: #43897\n\n## What happens\n`reach:` the console in Arabic, once PR #43977 turns menus and dialogs to the page's direction.\n\n1. Rows inside menus still use fixed sides (`mr-2`, `ml-auto`): LocaleSwitcher, ModeToggle, HelpMenu, AccountMenu.\n2. `AlertDialogHeader` is still `sm:text-left`, so the title of a confirmation starts at the left.\n\n## Done when\n- In Arabic the icons, check marks and shortcuts of these menus stand on the side the reading direction asks for, and a confirmation's title starts at the right, at 390 and 1280.\n- A left-to-right language does not change.\n- The report lists any other fixed side found by a search of the same classes in menus and dialogs.\n\nDedupe: the three cards above fix the shared dialog, sheet, controls and money; none covers these rows."
+}

@@ -1,0 +1,33 @@
+{
+  "number": 44019,
+  "kind": "issue",
+  "title": "Docs and UI skill: say what an undeclared resetOnSuccess does for a create form in a page (follow-up of #43805)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "documentation",
+    "domain:spec",
+    "finding",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T12:14:07Z",
+  "updated_at": "2026-12-23T13:25:05Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44019",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPJwWXPcQnSZpfnsgx\n\n## What is out of date\n\nAfter PR #43995 (#43805), an `object-form` with `mode: 'create'` that sits in a page, declares neither `submitBehavior` nor `navigateOnSuccess`, and has no host `onSuccess` / `submitHandler`, clears itself after a save when `resetOnSuccess` is left undeclared, and shows one line that names the new record and links to it. `resetOnSuccess: false` keeps the saved values.\n\nThe docs of `resetOnSuccess` say only \"Clear the form after a successful submit instead of keeping the saved values\", which no longer tells an author (or an AI writing metadata) what the undeclared default does.\n\n## Files\n\nSources first:\n- `packages/spec/src/ui/react-blocks.ts` (around line 322)\n- `packages/spec/src/ui/component.zod.ts` (around line 7515)\n- `ui/packages/plugin-form/src/index.tsx` (around line 434)\n- `ui/packages/types/src/zod/objectql.zod.ts` (around line 1004)\n\nGenerated or written from those:\n- `skills/objectstack-ui/references/react-blocks.md`\n- `content/docs/ui/components/plugins.mdx`\n- `content/docs/references/ui/component.mdx`\n\n## Done when\n\nEvery place above states the undeclared default for a create form in a page, the conditions, and that `resetOnSuccess: false` keeps the values; the generated references are regenerated, not hand-edited.\n\nBlocked-by: #43805\n\nDedupe words: resetOnSuccess default, object-form create in a page, Created line"
+}

@@ -1,0 +1,35 @@
+{
+  "number": 43773,
+  "kind": "pull_request",
+  "title": "fix(metadata): the history cleanup counts each package's versions on their own",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "os-wangyibo",
+    "id": 318092878,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T06:03:43Z",
+  "updated_at": "2026-12-23T09:56:49Z",
+  "closed_at": "2026-12-23T09:56:47Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T09:56:47Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43773",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB8Te2BFrbxHZh4aDdjQbXXs)_\n\nFixes #43375\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：两个应用各有一个同名的仪表盘、报表或页面时，清理旧版本不再把两家的版本算在一起，一家改得勤，不会再把另一家的旧版本挤掉。\n- 为什么做：被清掉的版本找不回来，那个应用就没法回滚。技能、权限集等类型早已分开计数，这里补上剩下的七类。\n- 出错会怎样：最坏是历史表多留几条旧版本，不会多删，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\n- The version limit of the metadata history cleanup counts per package for `dashboard`, `report`, `app`, `page`, `hook`, `book` and `analytics_cube`, as it already did for the types stored per package. The list is the spec's `PACKAGE_ADDRESSED_HISTORY_META_TYPES` (PR #43178), so there is no second one, and `doc` follows when #43568 adds it.\n- The delete (`runCleanup`) and its preview (`getCleanupStats`) count through one function.\n- A version that names no package, saved before the platform recorded it, stays while it is among the latest `maxVersions` of the name, as before. No version that is kept today is deleted.\n\n- One line outside the subject: the case \"over every combination of the two apps' pages\" in `packages/rest/src/meta-app-bundle-shared-names-43302.test.ts` gets its own time limit. It ran at the 5 s default and failed twice on this pull request (5.0 s and 5.3 s). PR #43771 carries the identical line.\n\nRead first: `rowsPastRetention` in `packages/metadata/src/utils/history-cleanup.ts`.\n\n## Why\n\nFor these seven types the limit counted a name's versions across packages. Where two packages hold one name, enough saves in one removed the other's versions for good.\n\n## Verification\n\nMeasured on the real `SysMetadataRepository` over SQLite with a limit of 2, package B saving a name twice and then package A four times. Before, the cleanup removed both of B's versions, for each of the seven types. After, it keeps B's two and A's latest two, and the preview gives the same count.\n\n`history-cleanup-package-retention.test.ts` holds the cases: two packages, one package, rows with no package beside rows with one, and `view` and `object` as controls that do not change. On the old code 28 of its 94 cases fail.\n\nTwo-minute check: `pnpm --filter @objectstack/metadata exec vitest run src/utils/history-cleanup`, expect 125 passed. The package's whole suite passed (3076) before `main` was merged in; its type check passes after.\n\n## Acceptance notes\n\n- Where two packages hold a name, versions saved before PR #43178 name no package, so either package's new saves can still push them out, as today.\n- Nothing outside the tests in this repository constructs `HistoryCleanupManager`; it is exported for a host that does.\n- `object_extension`, `picklist_extension`, `position_extension` and `permission_extension` still count per name. Their versions record a package, but they are not in the list.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes (run on the changed files; the full run is CI's).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufziLYkVwCzpZRqea9LM\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufziLYkVwCzpZRqea9LM -->\n"
+}

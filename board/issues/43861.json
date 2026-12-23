@@ -1,0 +1,37 @@
+{
+  "number": 43861,
+  "kind": "pull_request",
+  "title": "fix(objectql): a stack's own item may share a name with an app of another namespace",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T08:15:58Z",
+  "updated_at": "2026-12-23T10:27:38Z",
+  "closed_at": "2026-12-23T10:27:36Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T10:27:36Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43861",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBFfkK6RocCg6Lo3nMdHaG4f)_\n\nFixes #43608\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：一个由多个包组成的应用，如果自己顶层带了邮件模板、动作、工具等，和另一个应用重名但命名空间不同，现在可以在运行中的服务器上正常安装；反过来先装它、再装另一个应用也可以。\n- 为什么做：规则本来就允许不同命名空间用同一个名字，重启服务器也能同时用；只有安装时被误拒，报错还怪到两个本来可以重名的应用头上。\n- 出错会怎样：最坏是放过一个本该拒绝的重名。同一命名空间、没有命名空间的情况仍然拒绝；权限集和岗位的判断没有动。\n- 要您做什么：无。\n\n## What changes\n\nA `packages[]` stack registers the top-level items none of its packages declares under its own id. That id has no package record, so the bare-name rule read it as a holder with no namespace, and such a holder may share a name with nobody.\n\n- `registry-bare-names.ts`: the rule now asks for the package record's namespace and, for an id with no record, the namespace the stack declares. The package door, the item seam, the function claim and the cold-boot check all ask the same reader.\n- `plugin.ts`: the `manifest` service records that namespace inside the stack's registration run, before anything of it registers. A refused install or upgrade puts the old value back. Registering the stack again replaces it.\n- When the stack's id names one of its own packages, that package's record answers, as before.\n\n**The security catalog keeps today's answer.** Its two readers still read package records alone, so a stack's own permission set or position shares a name with nobody. Reading the stack's namespace there would accept names that are refused today, and ADR-0150 does not say so for a stack's own permission sets. Tests hold this in both directions.\n\n## Why\n\nMeasured on a real kernel through the `manifest` service, for 11 types (agent, skill, tool, action, email template, flow, mapping, dataset, API, webhook, connector):\n\n| Case | Before | After |\n|---|---|---|\n| Different namespaces, stack installed second or first | refused, `NAMESPACE_CONFLICT` | installed, both items held |\n| Different namespaces, cold-boot check | reports a conflict that is none | none |\n| Same namespace, or the stack declares none | refused, or reported at boot | the same |\n| Refused upgrade | | the old namespace is back |\n\nThe \"before\" column was measured with only the new reading switched off. The card named the email template; every type whose rule has narrowed to the namespace was refused the same way.\n\n## Verification\n\nAt `afcb617e`:\n\n- `manifest-service-residual-bare-name.test.ts` (new): 50 cases. With the new reading off 35 fail, with the put-back off 2, with the drop on uninstall off 1, with the security separation removed 2.\n- `@objectstack/objectql`: the 227 test files that touch the registry or the manifest door pass, and the other 458 local files pass. Build, typecheck and eslint on the changed files: exit 0.\n- `manifest-service-residual-namespace-name.test.ts`: one control case expected this defect for `tool`. That exception is gone.\n- 79 derived gates: 73 exit 0. `check-empty-changeset --correction-only` does not apply. Five measured nothing here, for want of a full build or of time, and are left to CI: `check:dual-build-cjs-loads`, `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:type-check-debt`.\n\n## Acceptance notes\n\n- `plugin.ts` is shared with PR #43626 by agreement. The lines do not meet; whoever lands second merges `main`.\n- `protocol-own-package-item.ts` also reads a holder's namespace from the package record alone. Read only, no wrong result measured.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhuNRZRpXzNdc87inw\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw -->"
+}

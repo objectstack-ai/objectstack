@@ -1,0 +1,36 @@
+{
+  "number": 43756,
+  "kind": "issue",
+  "title": "Organizations on a phone: the expiry day of a pending invitation is cut off in English",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T05:42:02Z",
+  "updated_at": "2026-12-23T08:51:59Z",
+  "closed_at": "2026-12-23T08:49:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43756",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt\n\nFiling gate: ② seen while verifying another card · Source: fleet · the developer of #43650, PR #43719\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui · Type: Bug · size XS\nIf-never-done: customer-visible — a person who reads the list on a phone in English cannot see until when an invitation is valid; the accept page shows it one tap later.\nWho benefits: people invited to an organization who open the console on a phone.\nReader: the zone that takes `area:ux` for Setup and access (ost-UX3), after PR #43719 has merged; first step: the pending-invitation row in `ui/packages/app-shell/src/console/organizations/OrganizationsPage.tsx`.\nDedupe: #43650 covers how the day is written, not that it is cut off. Searched `OrganizationsPage` (is:issue, open): no other card.\n\n## What happens\n`reach:` seen in the running console, 390 px wide, English. The row's second line holds the role and the expiry on one truncated line beside the \"View invitation\" button. It ends as \"Member · Expires 12/2…\" today, and as \"Expires Dec …\" with PR #43719. In Chinese it fits.\n\n## Done when\n- At 390 px the whole expiry day can be read in every language, for example by letting the line wrap or by putting the button under the text. A test or a screenshot in English and in one longer language shows it.\n- From tablet width up, the row looks as it does today.\n"
+}

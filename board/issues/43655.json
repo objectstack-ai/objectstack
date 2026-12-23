@@ -1,0 +1,37 @@
+{
+  "number": 43655,
+  "kind": "pull_request",
+  "title": "docs(adr): ADR-0053 D-D1 amendment — a bare day on a date-time field is the organization's day",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T02:14:31Z",
+  "updated_at": "2026-12-23T08:04:18Z",
+  "closed_at": "2026-12-23T08:04:15Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T08:04:14Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43655",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nPart of #42999. This is the decision text only. The code follows in later pull requests, and the card stays open for them.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 改了什么:ADR-0053 加一条修订。日期时间字段按\"天\"筛选时,服务端把这一天读成组织时区的一天,不再读成 UTC 的一天。只改这一个文件,没有代码。\n- 为什么改:卡上已裁「服务端统一按组织时区」(评论 7957674183)。今天同一个\"本季度\"有两个答案:服务端解析的预设从组织的 0 点算起,写成日期的范围从 UTC 0 点算起。在北京时间,每天前 8 小时\"今天创建的\"列表是空的。\n- 风险与回滚:合并本 PR 不改变任何行为。之后的代码 PR 会让非 UTC 组织的历史数字变化,批量修改、批量删除和行级权限规则里的\"天\"也一起移动。没设时区或时区是 UTC 的组织不变。回滚即 revert。\n- 先看:D-D1 末尾 2026-12-23 的修订,第 11 到 20 条。重点是第 13 条(读不到字段类型的地方仍按 UTC)、第 18 条(写入和权限一起变)和第 20 条(留给代码 PR 实测的四点)。\n- 需要你做的:这是受管文本(Tier H),契约审核通过后请 os-zhuang 批准。\n\n## What changes\n\nOne file, `docs/adr/0053-date-and-datetime-semantics.md`:\n\n- **Status line:** one dated clause, \"Decided, not landed\".\n- **D-D1, new dated note, items 11 to 20.** They continue the numbering of the 2026-09-30 amendment, so existing \"item N\" citations still hold.\n  - A bare day under `$gte`, `$gt`, `$lt`, `$lte` or `$between` on a declared `datetime` is the day of the organization's zone, or of the `timezone` a query names for itself. The whole-day rule runs first.\n  - Equality keeps midnight UTC. An instant, a `Date` and a zone-less timestamp keep their meaning.\n  - A seam that cannot read the column's type keeps UTC; the note names each one.\n  - A day starts at its first instant in the zone, because some zones skip midnight.\n  - No zone, or `UTC`, is byte-identical to today.\n  - A per-user zone, which Phase 2 designs and nothing builds yet, must not reach these bounds without its own decision.\n  - The lowering pull request declares the change of meaning (`Metadata-protocol: semantic`, one ADR-0087 semantic entry, the migration note).\n- **Existing text this contradicts, amended in place:** D-D1's opening paragraph; items 1, 6, 7 and 8; the \"Scope of that agreement\" note; one pointer under the Phase 2 tables; the matrix note in D-D2.\n\nNo changeset: `docs/adr/**` does not publish.\n\n## Why\n\nThe ADR recorded this seam as open, and stated the UTC reading as the contract. An accepted ADR binds until it is amended, so the text goes before the code.\n\n## What the code pull requests must know\n\nThree facts differ from the analysis on the card:\n\n1. `zonedDateStartToUtcMs` lives in `@objectstack/core`, which `@objectstack/spec` cannot import. The code moves it beside the lowering, which widens the public surface.\n2. The code waits for #43228. On `main`, that function answers the day before for a skipped midnight in Santiago, Havana and the Azores.\n3. `isDatetimeColumn` answers `true` for a column nobody named on three analytics seams. The lowering needs a way to tell \"declared `datetime`\" from \"not named\".\n\nItem 20 leaves four points open for those pull requests to measure: two seams reading one row-access filter, `using` against `check`, the year 1000 edge, and one query with two zones.\n\n## Acceptance notes\n\n- A flow's data context carries no zone (`resolveRunDataContext` in `service-automation`), so the day filters inside a flow stay on UTC after this change (item 16). Read from the code, not run. carrier: #43683.\n\n## Verification\n\n- Head `7d83e544`. All 21 locally derived gate families exit 0 (`dispatch-gates --commands`); the rest are CI's.\n- The code claims were read at base `f96c4ae7`. Day starts were computed with Node 22 for the five zones named in item 17, for 2026.\n- NOT MEASURED: no server, database or browser was run.\n- The text was drafted at the tier `dispatch-gates --tier` mandates for `docs/adr/**`, then checked against the code in a second read.\n- `7d83e544` takes S1, S2 and N1 to N3 of contract review 7976808419 (on `4410fb11`, PASS), drafted at the same tier.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHBay6ib4acnaVU1sac\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHBay6ib4acnaVU1sac -->\n"
+}

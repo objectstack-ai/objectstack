@@ -1,0 +1,33 @@
+{
+  "number": 43948,
+  "kind": "pull_request",
+  "title": "fix(packages): a package export carries its starting data, translations and email texts, and names what it leaves out",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T10:50:58Z",
+  "updated_at": "2026-12-23T11:42:24Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43948",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBFfkK6RocCg6Lo3nMdHaG4f)_\n\nFixes #43792\n\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: none — no skill teaches `os package export` or the keys of an exported package file\n\n## 维护者速读\n- 用户能看到什么变化：把应用导出再装到另一个环境，初始数据、翻译、各语言的邮件模板都会一起过去，初始数据只载入一次。带不走的（比如数据源）会在导出结果和 `os package export` 的结尾逐项写明是什么、几个、为什么。\n- 为什么做：以前这些内容会悄悄丢掉，导出和安装都显示成功，管理员要等用户发现才知道。\n- 出错会怎样：最坏是导出文件多带了内容，或安装时多载入一份初始数据；原环境的数据不受影响，可以直接撤回。\n- 要您做什么：无。\n\n## What changes\n\n**The export carries** (`GET /api/v1/packages/ID/export`, and the bundle read that composes it):\n\n- seeds as `data` and translations as `translations`, the keys a built package uses and an install reads, whether the content was made in the running server or came with an installed package;\n- email templates as `emailTemplates`, every language of each;\n- the choices an installed package adds to shared picklists (`picklistExtensions`), which were lost the same way.\n\n**The export names what it leaves out**, in a new optional key beside `withheldMaps`:\n\n```json\n\"leftOut\": [{ \"type\": \"datasource\", \"count\": 1, \"names\": [\"crm_dw\"], \"reason\": \"connection_details\" }]\n```\n\n- Reasons are a closed list: `connection_details`, `database_snapshot`, `customization_package`, `no_language`, `not_supported`. The key is absent when nothing was left out.\n- `names` is given only to a caller who may read items of that type; count and reason are always given. No setting, credential or record is ever in the list.\n- Every metadata type is decided in one place (`package-export-content.ts`), over the registry's own list. A type added later without a manifest key is named as `not_supported`, and a test holds that no type is silent.\n- An install accepts the key in both modes and does not act on it.\n\n**`os package export`** prints that list per package, the connector maps that were withheld, and one line: business records, users and position assignments are not part of a package. The install lines and the adjusted-package warning of PR #42730 are unchanged. `cli.mdx` says the same.\n\n**An unmanaged install** no longer refuses an email template in two languages as two items with one name. Without this, an export that installed unmanaged before would now be refused. The same language twice is still refused.\n\n## Why\n\nTwo booted servers, export from one and install on the other:\n\n| On the target | Before | After |\n|---|---|---|\n| App built in Studio: three seeded records, a Chinese label, a template in two languages | none of them, both answers 200 | all, each record once; a second install adds none |\n| App installed from a manifest, two seed sets for one object | none of them | all, once |\n| Its datasource | dropped without a word | named, no setting in the answer |\n| Its customization package: template in two languages, translation, seed | nothing written, nothing said | template written; translation named as left out; seed in the file, and the install says it was not loaded |\n| Unmanaged install of the export | not measured | accepted; the copy exports the same content once |\n\nA customization package's translations are named and not carried, because its install refuses a body with that key whole.\n\n## Verification\n\nOn `d89c7fa0b4`, with `main` merged in a second time:\n\n- `packages/runtime`, all `domains/packages*` tests: 67 files, 1341 passed. `packages/spec`, the two touched files: 87 passed. `packages/metadata-protocol`, unmanaged install: 120 passed. `packages/cli`, export and withheld maps: 42 passed.\n- `packages/qa/dogfood`, the new round trip and the three other export files: 28 passed.\n- Spec build and `check:generated`: exit 0.\n\nOn `3d9f00a32f`, the first merge: `packages/cloud-connection`, withheld maps, customization pair, unmanaged: 86 passed.\n\nBefore `main` was merged in, at `0df1dcac`:\n\n- With the change taken out, the new tests fail: spec 6, runtime 20, metadata-protocol 1, cli 2, dogfood 5.\n- The whole suite of `metadata-protocol`: 25082 passed. Typecheck of the five packages and eslint on the touched files: exit 0.\n- 107 derived gates: 104 exit 0. `check:query-options-erasure`: its measurement passes when run alone, its self-test ran out of time. `check-empty-changeset --correction-only` does not apply. `check:dual-build-cjs-loads` measured nothing, because it needs a full build. `check:type-check-debt` was killed for want of memory. CI runs both.\n\nNot run: the whole suites of `runtime`, `cli` and `dogfood`, and an external catalog on a real server (unit test only).\n\n## Acceptance notes\n\n- Two losses outside this pull request: an installed package's `navigationContributions` are not metadata items and are still missing from its export without a word (measured); `installModes`, `engines` and a few other manifest keys look the same by reading. And a customization package's install does not take translations, so they cannot move at all today. Filed as #43950 and #43949.\n- An unmanaged install refuses `picklistExtensions` by its existing rule. An export of such a package is now refused there with that reason, where the choices used to be lost silently.\n- `package-unmanaged-install.ts` is shared with PR #43115, and `cli.mdx` with PR #43115 and PR #43740, by agreement. Whoever lands second merges `main`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhuNRZRpXzNdc87inw\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw -->\n"
+}

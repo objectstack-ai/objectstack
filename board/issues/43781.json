@@ -2,8 +2,8 @@
   "number": 43781,
   "kind": "issue",
   "title": "audit-seal-sealer test \"resumes a chain that fell behind\" can pass the 5 s limit on a busy CI runner",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:fleet",
     "bug",
     "domain:server",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-23T06:20:54Z",
-  "updated_at": "2026-12-23T07:29:59Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T13:20:04Z",
+  "closed_at": "2026-12-23T10:32:14Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43781",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CXTP4dRztP9ugqQd5H\n\nFiling gate: ① a test on `main` that fails on a busy CI runner · Source: fleet\nreach: `Test Core` on any pull request that runs the plugin-audit tests, and on the merge queue\nGrade: area:fleet · Bug · p2 · size XS\nIf-never-done: nothing — no customer sees it; a red in the merge queue removes the pull request and rebuilds those behind it\nBusiness reason: a fix that waits to land is held back by a test that has nothing to do with it, and each extra round costs CI time that is already short.\nReader: whichever seat takes `area:fleet` cards.\nDedupe: searched titles and bodies, open and closed, on 2026-12-23: `audit-seal-sealer` (15 results; by title, of those listed first, none is about this test), `plugin-audit sealer test timeout` (0).\n\n## What happens\n\n`packages/plugins/plugin-audit/src/audit-seal/audit-seal-sealer.test.ts`, the test \"resumes a chain that fell behind by itself, as window checkpoints verify accepts, and says once which hours were sealed late\", failed with `Test timed out in 5000ms`.\n\n- **Where:** `Test Core (11/14)` on PR #43727, [job 158313386074](https://github.com/objectstack-ai/objectstack/actions/runs/51250382837/job/158313386074), attempt 1. That pull request changes driver-sql only, and the test uses an in-memory store.\n- **On the runner:** 5,629 ms, against vitest's limit of 5,000 ms. The other 69 tests of the file passed.\n- **On the re-run of the job:** passed, with no change to the code.\n- **On a development container:** about 700 ms.\n- **Origin:** the test came with #43180, merged 2026-12-23T00:24Z.\n- **How often:** seen once. In the failed CI runs since that merge I found no other plugin-audit failure in `Test Core`.\n\nThe test seals 1,200 records of one hour and then verifies the whole ledger. I did not measure which part takes the time.\n\n## Ask\n\nMake the test finish well inside its limit on a busy runner, and keep what it checks: an hour split over two checkpoints, and one log line for the hours sealed late.\n\n## Done when\n\n- The test has clear headroom on a loaded runner, with a reading in the pull request.\n- It still covers an hour that needs more than one checkpoint."

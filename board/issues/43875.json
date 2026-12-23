@@ -1,0 +1,37 @@
+{
+  "number": 43875,
+  "kind": "pull_request",
+  "title": "perf(boot): system tables the boot sync covered are not probed again one by one",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T08:45:57Z",
+  "updated_at": "2026-12-23T09:35:36Z",
+  "closed_at": "2026-12-23T09:35:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T09:35:33Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43875",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsUkkvxPM69K9rCXV9NVtCAX)_\n\nFixes #43841\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：长时间没人访问的云端环境，第一位访客等待打开的时间会缩短，数据库离得越远省得越多。\n- 为什么做：每次启动都会把 17 张系统表重复检查一遍，多出 51 次与数据库的来回，访客只能干等。\n- 出错会怎样：最坏情况是某张系统表或某个新增字段没有及时建好，相应的审计或通知记录写不进去；测试覆盖了首次启动、后加字段和建表失败这几种情况。\n- 要你做什么：无\n\n## What changes\n\n- `packages/objectql/src/schema-sync-coverage.ts` (new) records which objects the engine plugin's boot sync covered, with the driver instance and the storage definition that were synced. `ObjectQLPlugin` fills it at its three success points and clears an entry on a refusal.\n- `ObjectQLPlugin.init()` publishes the question on the engine as `schemaSyncCovers(name)`, next to the `skipSchemaSync` value it already publishes there. It is undeclared in the same way: no new name on `ObjectQL` or `IDataEngine`, and an engine without it reads as \"nothing is covered\".\n- `AuditPlugin` (7 tables) and `MessagingServicePlugin` (10 tables) skip `syncObjectSchema` for a covered object. The datasource placement report, the failure line at `error` and `skipSchemaSync` are untouched.\n\nCovered means all of these. Otherwise the plugin provisions as before.\n\n- The last sync of the object succeeded.\n- The driver performed its DDL (not `schemaDdlDeferred`, which `os migrate` sets).\n- The object still resolves to the same driver instance.\n- Its storage definition still equals the synced one, by value.\n\n## Why\n\n`syncObjectSchema` on driver-turso's remote face is three sequential round trips per existing table. The batched boot sync has already covered the same 17 tables in the same boot, so an idle hosted environment pays 51 round trips that find nothing to do before it answers its first visitor.\n\n## Readings\n\ncloud's `scripts/dev-local/bootstrap-curve.mjs --hosted --plan free --objects 10 --repeat 3`, against this branch's framework build. \"Before\" is the same build with the published answer hidden from the plugins at load time.\n\n| | before | after |\n|---|---|---|\n| round trips (median of 3) | 264 | 213 |\n| boot, no added delay | 0.28 s | 0.25 s |\n| boot, 20 ms per round trip | 5.26 s | 4.20 s |\n\nThe difference is the 51 the card names: 17 table checks, 17 column reads and 17 index reads. The card's own totals were 271 and 220, also 51 apart. They were taken at framework pin 18fc22d4 and this branch is built on 85491b80, and both totals here are 7 lower; I did not trace which of the changes between the two accounts for the 7.\n\n## Two limits to know\n\n**A table dropped between the boot sync and `kernel:ready`.** It is not recreated in that boot; the next boot's sync creates it. Until then reads and writes of that table fail. The old loop recreated it only when the drop fell inside that window, never when it came later. I found one place in this repository that drops an object's table in process, the metadata delete with `dropStorage`, and it is a request-time path, so only something outside the process could drop one in the window. The module header states this limit.\n\n**The cost of comparing by value.** All 17 comparisons together take about 0.07 ms at the median, and 0.36 ms when the registry's cached definitions were just dropped and have to be rebuilt. The slowest single reading was 5.6 ms, the first one after such a drop. One round trip to a remote database costs more than the median.\n\n## Verification\n\n- New `schema-sync-coverage.test.ts` (8 tests): every \"covered\" and \"not covered\" case above, over the real plugin and engine.\n- `audit-plugin.test.ts` and `messaging-service-plugin.test.ts`: two new tests each, with the real `ObjectQLPlugin`. A covered table is not provisioned again, and a refused one is retried and still reported at `error`.\n- New dogfood test over driver-turso's remote face, recording each statement: a first boot on an empty database creates all 17 tables, a second boot sends no per-table probe for any of them while the batched sync names all 17, and a field that an extension adds after the sync still gets its column.\n- With the published name changed in the objectql build, those plugin and dogfood tests fail (2 in each of the three files), and 34 table and column probes come back.\n- Full suites: plugin-audit 2224 passed, service-messaging 1335 passed, objectql 15735 passed (its `local` project).\n- Type checks of objectql, plugin-audit and service-messaging pass. The dogfood type check reports 3 errors in two files this branch does not touch, because `@object-ui/data-objectstack` was not built here.\n- Derived gates: 87 derived, 85 exit 0. `check:dual-build-cjs-loads` is NOT MEASURED (exit 3: it needs every package built) and is left to CI. `check-empty-changeset --correction-only` exits 1 because no existing changeset is changed, so it has nothing to check.\n\n## Acceptance notes\n\n- `packages/objectql/src/plugin.ts` is also changed by the open drafts #43861 and #43626. `overlap-check.mjs` merges this branch cleanly with both and with `main`; whichever lands later merges `main` first.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `eslint` passes on the changed files (the full `pnpm lint` is left to CI).\n- [x] 4. One issue, one branch, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, apart from the short maintainer section.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcU8isDwKqawaYpMRcs\n\n<!-- signed: repo:objectstack@sunhaolin · sunhaolin · session_017xRBcU8isDwKqawaYpMRcs -->\n"
+}

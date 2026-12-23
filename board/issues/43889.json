@@ -1,0 +1,34 @@
+{
+  "number": 43889,
+  "kind": "issue",
+  "title": "Automation skill still calls a screen field's type an open widget hint",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "documentation",
+    "domain:skills",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T09:10:29Z",
+  "updated_at": "2026-12-23T13:09:06Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43889",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZHwM8nDNuBQVgsF1B\n\nFiling gate: ② a finding with a named location · Source: fleet (the `Skills-docs: follow-up owed` line of PR #43848, for #43580)\nIf-never-done: customer-visible — an AI that builds a screen flow from the skill may write a field type the save now refuses.\nBlocked-by: #43848\nTriage: lands in `skills/objectstack-automation`; rationale: how a screen flow is authored, so `area:workflow`; p3, because the refusal lists the types and one more try fixes it · size S\n\n\n`skills/objectstack-automation/references/examples-flows.md` describes a screen field's `type` as \"an open widget hint\". PR #43848 closes it to the types a screen can render and refuses any other word.\n\n**Wanted.** The line says that `type` is one of a closed set and names the types, or names the contract key that lists them. `SCREEN_FIELD_TYPES` in `@objectstack/spec/automation` is the list; `checkbox` and `markdown` are accepted and not offered, so the skill need not teach them. No type is a plain text input. Check the other files of this skill for examples that use a word outside the set.\n\n**Acceptance.** No text under `skills/` calls the type open, and every screen field in its examples uses a listed type. The `skills/**` rules of AGENTS.md apply: contract tier for the work and the review, and a human merge."
+}

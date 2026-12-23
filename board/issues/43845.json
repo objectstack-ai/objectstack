@@ -1,0 +1,38 @@
+{
+  "number": 43845,
+  "kind": "issue",
+  "title": "Studio: the bind-account dialog covers the notice that two agents of one name share the account",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:ui",
+    "enhancement",
+    "finding",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T07:48:56Z",
+  "updated_at": "2026-12-23T13:31:34Z",
+  "closed_at": "2026-12-23T12:26:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43845",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg\n\nFiling gate: ② finding with a named location · Source: fleet (dev of #43422, PR #43832)\nSuggested-grade: priority:p3 · Area: area:ai · Domain: domain:ui · Type: Enhancement\nreach: seen on a running console with stubbed background routes, at 390 and 1440 wide, in en and zh-CN.\nIf-never-done: customer-visible — on a narrow window the administrator picks an account without seeing that the pick also binds the other package's agent.\n\n## 维护者速读\n- 是什么：两个应用包有同名 AI 员工时，「后台运行」页签会提示两边共用账号。点「绑定账号」后，弹窗把这条提示盖住了，弹窗里没有再说。\n- 影响：窄屏上几乎看不到提示；读屏软件在弹窗打开时读不到它。\n- 要你做什么：无。\n\n## Problem\nPR #43832 draws `engine.agentBackground.nameShared` at the top of the Background tab. `ui/packages/app-shell/src/views/metadata-admin/previews/AgentBackgroundBindDialog.tsx` opens over it. At 390 wide one line of the notice stays in view; at 1440 it is legible behind the backdrop when the account list is empty.\n\n## Change\nWhen the name is shared, the dialog says that the account is bound for both agents, near its Bind button. The panel already reads whether the name is shared (`useAgentNameShared`) and can pass it down, so no second read is needed.\n\n## Done when\n- With a shared name, the open dialog says so in en and zh, at 390 and 1440 wide, and a screen reader reads it.\n- With a name one package holds, or while that is unread, the dialog looks as today.\n\nBlocked-by: #43422\nDedupe: `BindDialog` (is:issue, open), read 2026-12-23: none."
+}

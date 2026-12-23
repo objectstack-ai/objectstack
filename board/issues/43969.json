@@ -1,0 +1,36 @@
+{
+  "number": 43969,
+  "kind": "pull_request",
+  "title": "docs(approvals): how to find and free a request that ended while its flow run stayed paused",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T11:17:24Z",
+  "updated_at": "2026-12-23T13:21:30Z",
+  "closed_at": "2026-12-23T13:21:27Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T13:21:27Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43969",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgFGes1UzKNhyugCrM1maEkf)_\n\nFixes #43125\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:审批指南多了一节,教运维人员找出升级前就卡住的审批(单据已经结束、流程还停着),并说明两种处理办法。产品行为不变。\n- 为什么做:升级只防止新的卡住,不会自动恢复旧的;现在有办法处理,但没有一页文档写出来。\n- 出错会怎样:只改文档,可直接撤回。查询只读数据;真正有影响的是取消流程,文档写明只有平台管理员能做。\n- 要你做什么:无\n\n## What changes\n\nOne new section in `content/docs/automation/approvals.mdx`, \"A request that ended while its flow run stayed paused\", between \"Error codes\" and \"Best practices\". No other paragraph is touched. It says:\n\n- what such a request looks like, and that an upgrade does not change the ones already there;\n- a read-only query that lists them, and when to act on a row;\n- how to end the run and start again: a platform administrator cancels the run, the status field is set by hand, the flow is started again where the approval is still wanted;\n- how to go on from a recorded `approved` or `rejected` decision with `continueRestoredRun` in server-side code, and which requests that call refuses;\n- what the platform does by itself on an object that declares `closedStates`, and which rows are left to the operator;\n- what to do where a `subflow` or a `map` started the run: resume the calling run once the listed one is cancelled, or cancel it too.\n\nThree points differ from the card, each measured on `main`:\n\n- **The query.** The card's version misses a request that ended in its revise window in round 2 or later, because the request of round 1 stays `returned` for good. The page's version asks for a newer request of the same run instead of an open one.\n- **Calling runs.** A cancel ends only the run it names. The run that called it stays paused. Resuming it moves a batch on to its next item, and moves a calling flow on along its way for no result; cancelling it is for a run that should not go on.\n- **The second way out.** `continueRestoredRun` refuses a `recalled` or `cancelled` request, and a run that waits in the revise window.\n\n## Tests\n\nNo test is added: the change is one docs section. Its claims were measured with a scratch test, not committed, on `bf6ae5903`; the two readings on `closedStates` and on the calling run after a cancel were taken again on `11090b80`. It runs the real kernel, engine, automation service, approval service and HTTP dispatcher, and the page's own query, on SQLite, PostgreSQL 16 and MySQL 8.0. All three gave the same result.\n\n<details><summary>Readings</summary>\n\n- Healthy requests, none listed: pending; returned; round 2 pending, returned and approved; two approvals on one record with the second pending, approved and recalled; step 2 pending and returned; approved and then parked at a `wait`; recalled from pending and from the revise window; a called flow pending and returned; the second item of a batch.\n- Stuck requests, all 16 listed (the card's query lists 14): ended at the step as approved, rejected, recalled and cancelled; ended in the revise window in round 1 and round 2; round 2 and step 2 approved; a called flow and a batch item approved. The stuck state was written into the store in the shape the card describes, not produced by an older release.\n- Three passes of the sweeps, with the clock three hours ahead, change none of them.\n- Cancel: `403` for an ordinary user and for a tenant administrator, `200` with `cancelled: true` for a platform administrator. The request keeps its outcome and the field keeps `pending`. Starting the flow again opened a new request, and its approval completed the run.\n- Cancelling a called run or a batch item leaves the calling run `paused`; cancelling the calling run leaves the called one `paused`.\n- `continueRestoredRun`: approved and rejected complete on their own branch, the field stays `pending`, and a second call answers `INVALID_STATE`. A calling flow and a batch complete with it. Recalled, cancelled and both revise-window shapes answer `INVALID_STATE`.\n- An object with `closedStates` (SQLite only), more than an hour after the mark was set. Where a later approval step could follow, the run is cancelled, the field reads `recalled` and the row leaves the list. Where the decided step was the last one, the field reads `approved` or `rejected`, the run stays `paused`, the row stays listed, and `continueRestoredRun` completes it. With no mark, nothing changes, and `continueRestoredRun` goes on from the decision. A recalled request stays listed.\n- The calling run after a cancel (SQLite, `11090b80`, which has #43837). Before the cancel, a resume of the calling run answers `403`. After it, the resume answers `200`: a calling flow completes; a batch of three opens its second item, then its third, and completes. The cancelled item's record keeps `pending`. The test has no permission service, so who may resume is taken from the flows guide, not measured.\n\n</details>\n\n## Acceptance notes\n\n- **Read first:** the query, and the paragraph after it that says when to act on a row.\n- **Two-minute check:** open the page's new section and run the query on any deployment that uses approvals. On a healthy one it returns no row.\n- PR #43797 and local work for #42873 and #42869 edit other paragraphs of this page. Whichever lands second takes both sides.\n\n## Verification\n\n- `dispatch-gates.mjs --commands` names 44 local commands for this diff. All 44 pass on this tree (head `fbb4e81b7`; only the commit message was reworded after the run). `check:docs` first failed on a leftover schema file from a build of a newer `main` in the same tree, and passed once the schemas were generated again.\n- No changeset: the page ships in no package (`skip-changeset`).\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6CYivV5hwtYgWk7VDc5)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CYivV5hwtYgWk7VDc5\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CYivV5hwtYgWk7VDc5 -->\n"
+}

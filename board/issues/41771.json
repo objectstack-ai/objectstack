@@ -2,8 +2,8 @@
   "number": 41771,
   "kind": "issue",
   "title": "Row-table row dialogs: let confirm text name the row it acts on",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,22 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
+    "lean-close",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-17T13:25:50Z",
-  "updated_at": "2026-12-17T14:19:10Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T11:16:06Z",
+  "closed_at": "2026-12-23T11:16:06Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41771",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nFollow-up from the L2 of cloud#5914 (cloud#5874), finding S3.\n\n**Problem.** A row-table row action opens a dialog whose title and `confirmText` are static strings. On desktop the dialog covers the row it was opened from. A turn-off or limit dialog therefore reads \"在本组织停用这个 AI 吗？\" and never says which row it acts on. A wrong-row click goes unnoticed.\n\n**Ask.**\n1. Let a row action's dialog title, `confirmText` and description interpolate fields of the row, for example `{name}`, as a localized map.\n2. Escape the interpolated values.\n3. Add a test that the rendered confirm shows the row's value.\n\nCloud will use it on the AI workforce page once a pin carries it."

@@ -1,0 +1,32 @@
+{
+  "number": 44107,
+  "kind": "issue",
+  "title": "lint: a label that an extension patches onto a field of another package's object is not judged for a clash",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:spec",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T13:15:45Z",
+  "updated_at": "2026-12-23T13:19:35Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44107",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ① a product defect with a named landing, `packages/lint/src/object-graph.ts` (`objectsAsServed`) · Source: #34134, which was folded into the sweep #39767 and never fitted one.\nIf-never-done: customer-visible — an extension that renames a field to a label the object already has is published, and the person who fills in the form sees two fields of one name.\nType: Bug · area:build · domain:spec · Grade: p3 · size S\nReader: the seat that takes area:build cards.\n\n## What happens\n\n`field-label-duplicate` compares the fields that an object serves. It takes them from `objectsAsServed`, which folds in the fields an extension adds. The `fieldPatches` of an extension are not read there: the comment of that function says so (\"`fieldPatches` add no field …, so they are not read\"). The registry does apply the label of a patch. So the rule and the served object differ in two ways:\n\n1. A patch that gives a field a label which the object already shows is accepted.\n2. An extension that adds a field under a taken label, and patches one of the two away in the same entry, is refused, although the served object has no clash.\n\nRead in the code on `main` at 0be2e2d83e, 2026-12-23; not run. #34134 holds the first finding and the reach limits it named.\n\n## Done when\n\n- Both cases answer as the served object does, at `os validate` and at the publish door, each with a test.\n- A caller that needs only the field set of `objectsAsServed` sees no change.\n\nIt is p3: few extensions patch a label, and the person who does it sees the result."
+}

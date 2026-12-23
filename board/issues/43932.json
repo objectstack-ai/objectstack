@@ -1,0 +1,37 @@
+{
+  "number": 43932,
+  "kind": "pull_request",
+  "title": "fix(app-shell): a long word in an action dialog no longer pushes its field over the next one",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T10:09:46Z",
+  "updated_at": "2026-12-23T12:04:22Z",
+  "closed_at": "2026-12-23T12:04:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T12:04:20Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43932",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9K6XCfaNFXmZ3g3ow3n7yg3)_\nFixes #43776\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在「设置 → SSO 提供方 → 注册 SAML 提供方」里，下半部分的字段不再互相压住；说明文字里的长网址会在自己的格子里换行。手机上这个表单也不再左右滑动。\n- 为什么做：管理员看不清下面几个字段，而这个表单通常只填一次，必须填对。\n- 出错会怎样：只影响操作弹窗里长词的换行和列宽，不影响提交的内容；可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nAll in the shared action dialog, `ActionParamDialog.tsx`, so every action gets it and no help text was shortened.\n\n- Each grid of the dialog now declares one column that its content cannot widen (`grid-cols-1`). Before, a field was as wide as the longest word in it, so a help text with a long address pushed its input and itself over the next field.\n- A word longer than its line breaks (`break-words` on the dialog, inherited). That covers labels, help texts, the title and the description.\n- Two labels that share a row with a control or a hint (a checkbox's and a read-only value's) may shrink, so a long word in them breaks too.\n\nRead first: the comment above `DialogContent` in `ActionParamDialog.tsx`.\n\n## Tests\n\nRead at `552335dc`.\n\n- New `ui/e2e/action-param-dialog-long-words-43776.spec.ts` draws the real dialog with its real field widgets in a browser, with a long word in the title, the description, labels, help texts and default values. It asserts that nothing passes the edge of its own field or of the dialog, in two columns at 1440 px, in one at 390 px, and in the narrow dialog. 3 passed.\n- Each half of the fix alone is not enough: without `break-words` all 3 fail, and without the field's `grid-cols-1` all 3 fail. Restored after each, `git diff HEAD` is empty.\n- The dialog's own unit tests: 23 files, 228 passed. Every other `ui` test file that names the dialog: 152 files, 1638 passed. The rest of the package's suite is left to CI.\n- `@object-ui/app-shell` type-check passes for sources and tests; eslint passes on both changed code files.\n\n<details><summary>Gates run locally</summary>\n\n35 of the 40 derived commands were run and exit 0, among them the changeset, ADR-0087 registration, test source alias and type-check coverage gates, and `vitest run scripts/` under `ui/` (5270 passed, 2 skipped).\n\n- NOT MEASURED, not started: `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`. Each takes over 400 s here, so they are left to CI.\n- NOT RUN: `check-empty-changeset --correction-only`. It is for a pull request that corrects an existing changeset, and this one does not.\n\n</details>\n\n## Screenshots\n\nShowcase app, light theme, English. Files are in the project folder `/mnt/project-files/card-43776/shots/`:\n\n| Dialog | Window | Before | After |\n|---|---|---|---|\n| Register SAML Provider, top | 1440 by 900 | `before-saml-en-1440-top.png` | `after-saml-en-1440-top.png` |\n| Register SAML Provider, lower fields | 1440 by 900 | `before-saml-en-1440-lower.png` | `after-saml-en-1440-lower.png` |\n| Register SAML Provider, top | 390 by 844 | `before-saml-en-390-top.png` | `after-saml-en-390-top.png` |\n| Register SAML Provider, lower fields | 390 by 844 | `before-saml-en-390-lower.png` | `after-saml-en-390-lower.png` |\n| Users, add a user (an ordinary dialog) | 1440 by 900 | `before-adduser-1440.png` | `after-adduser-1440.png` |\n\nRead from the running page: at 1440 px \"Map: Email attribute\" was 36 px wider than its column, \"First name\" 23 px and \"Last name\" 11 px; now 0. At 390 px the form was 435 px wide in 388 px of dialog and slid sideways; now 388 px.\n\nNothing else moved: in the add-user dialog at 1440 px, and in the other SSO registration dialog (15 fields) at 1440 and 390 px, every element has the same position and size before and after.\n\n## Acceptance notes\n\n- An address breaks at the end of its line, not at a slash, because the browser has no better place in it.\n- PR #43817 changes one other line of the same file. Its change to that file applies cleanly on this branch.\n\n## Verification\n\nIn Setup, open SSO Providers, press Register SAML Provider, and scroll to the \"Map:\" fields. Expect two separate columns, with each address inside its own. In a phone-wide window, expect one column that does not slide sideways.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmPvL12zfdZxYdvyt8A)_\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPvL12zfdZxYdvyt8A -->\n"
+}

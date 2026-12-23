@@ -1,0 +1,36 @@
+{
+  "number": 43713,
+  "kind": "pull_request",
+  "title": "fix(studio): \"Revert to last publish\" says what it discards and what stays",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T04:01:56Z",
+  "updated_at": "2026-12-23T08:32:21Z",
+  "closed_at": "2026-12-23T08:32:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T08:32:19Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43713",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBFfkK6RocCg6Lo3nMdHaG4f)_\n\nFixes #43589\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在 Studio 点「还原到上次发布」时，确认框会写明有几项未发布的改动会被丢弃，并说明已经生效的内容不会变。操作后的提示、按钮变灰的原因、发布历史的说明也一起改准确了。\n- 为什么做：以前说「上次发布之后的所有改动都会被丢弃」，其实只丢弃未发布的草稿。管理员会以为改错的内容已经撤回，用户却还看得到。\n- 出错会怎样：只改文字，操作本身和以前一样；可以直接撤回。\n- 要您做什么：无。真正回到某个已发布的版本是另一个功能，这次没有做。\n\n## What changes\n\n`POST /packages/:id/revert` discards the package's drafts and touches nothing live. The texts now say that, in English and Chinese:\n\n| Key | Before | Now |\n|---|---|---|\n| `packageMenu.revertDescription` | Every change made since the last publish is discarded, and the package goes back to its last published version. Discarded changes cannot be recovered. | {count} unpublished changes will be discarded and cannot be recovered. What is already live stays as it is, including changes saved live since the last publish. |\n| `packageMenu.noChanges` | Nothing has changed since the last publish. | There are no unpublished changes. |\n| `packages.detail.reverted` | Reverted to last published state. | Unpublished changes discarded. |\n| `overview.history.note` | Every publish of this package, newest first. | Every publish of the whole package, newest first. Changes saved live are not listed. |\n| `overview.history.noteCustomizations` | Every publish of the customizations of {name}, newest first. | Every publish of all the customizations of {name}, newest first. Changes saved live are not listed. |\n\nTwo new published keys in `@object-ui/i18n`, which is the widening: `revertDescriptionOne` (one change) and `revertDescriptionUncounted` (the count is not known yet). `StudioPackageOverviewPage.tsx` picks between the three by the count the tab already shows. The button's name and the dialog's title stay.\n\n## Verification\n\n- In the running app, with one doc saved live and one draft: before, the dialog promised a full undo, the draft went and the live doc stayed. Now the dialog names 1 unpublished change and says live content stays, and the result is the same.\n- `StudioPackageOverview-37454.test.tsx`: 69 passed. With the old language files, the 8 new cases fail and 61 pass. With 7 related files: 192 passed.\n- Type-check of `@object-ui/i18n` and `@object-ui/app-shell` and eslint on the changed files: exit 0.\n- 39 gates derived: 35 exit 0; two printed their pass lines but their exit codes were not captured; `check-empty-changeset --correction-only` does not apply; `vitest run scripts/` is left to CI. All before `main` was merged in.\n\nNot run: full suites, and a package with a customization pair in the browser (tests only).\n\n## Screenshots\n\nChinese, light theme, 1280 px: the open dialog with one draft, and the Publish history tab. The text fits in both. The two images are in the project's shared folder and go to the reviewer there.\n\n## Acceptance notes\n\n- The dialog gives the number of drafts, not their names; the Pending tab beside it lists them.\n- Moving loose items into a package also makes a history entry. The note does not mention that rare case.\n- Not changed here, and still speaking of \"the last published state\": the comment on `revertPackage` in `packageActions.tsx` and the one in `packages/client/src/index.ts`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhuNRZRpXzNdc87inw\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw -->\n"
+}

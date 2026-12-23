@@ -1,0 +1,33 @@
+{
+  "number": 43955,
+  "kind": "issue",
+  "title": "Chat \"How this was computed\": a date range written as `$gte` with `$lte` in one condition shows served JSON, not words",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T10:57:59Z",
+  "updated_at": "2026-12-23T11:20:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43955",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg\n\nFiling gate: ② finding with a named location · Source: fleet (L1 7988338042 and contract review 7988356286 on PR #43923, card #43847)\nSuggested-grade: priority:p2 · Area: area:ai · Domain: domain:ui · Type: Enhancement\nreach: read in the source and stated in PR #43923; a range in this form was not driven in a browser.\nIf-never-done: customer-visible — a business user who asks about a period can get a line of code where the answer explains itself.\n\n## 维护者速读\n- 是什么：聊天答案的「怎么算出来的」里，起止日期写在同一个条件里时，整条筛选显示成一段代码。\n- 影响：问某段时间的数字很常见，业务用户看不懂这一行。\n- 要你做什么：无。\n\n## Problem\n`lowerCondition` in `ui/packages/plugin-chatbot/src/AnswerSource.tsx` lowers a condition only when it holds one operator. `{ close_date: { $gte: \"{quarter_start}\", $lte: \"{today}\" } }` holds two, so the whole filter is drawn as sent: JSON, the machine name and `{today}`, even when the answer carries the field's label. `$not` and nested groups are drawn that way too.\n\n## Change\nLower several operators in one condition as an AND of that field's conditions. Where the pair is `$gte` with `$lte` and both bounds are a preset's own, read it as that preset, as `$between` does since PR #43923. Keep the row's logic right inside an `$or`. `$not` and nested groups may stay as sent.\n\n## Done when\n- The filter above reads in words, in en and zh, for a dataset answer and for an object query.\n- The same condition beside another one, and inside an `$or`, keeps its meaning.\n\nBlocked-by: #43847\nDedupe: `AnswerSource gte lte` (is:issue), read 2026-12-23: nearest #43847."
+}

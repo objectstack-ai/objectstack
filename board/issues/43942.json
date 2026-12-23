@@ -1,0 +1,31 @@
+{
+  "number": 43942,
+  "kind": "issue",
+  "title": "Remove Member and Leave Organization do not say that the person's API keys are revoked for good",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T10:43:13Z",
+  "updated_at": "2026-12-23T13:52:46Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43942",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbZW2anvQhc5Unw2en\n\nFiling gate: ② a confirmation text that a ruled change makes incomplete (note N5 of contract review 7989408055) · Source: fleet\nreach: public entry (console: Remove Member on a member row, Leave Organization) for every administrator who removes the wrong person, and everyone who leaves an organization\nGrade: area:data · Task · p3 · size S · the behaviour is ruled, only the text is short of it\nIf-never-done: customer-visible — an administrator removes the wrong person, adds them back at once, and finds that the person's API keys are gone for good, which the confirmation did not say\nBusiness reason: a confirmation has to name the part that cannot be undone.\nReader: the data zone.\nDedupe: searched open issues on 2026-12-23: `\"Remove Member\" confirm`; none is about this text.\n\n## What it says today\n\n- `packages/platform-objects/src/identity/sys-member.object.ts`: \"Remove this member from the organization? They will lose access to all org resources.\"\n- `packages/platform-objects/src/identity/sys-organization.object.ts`: \"Leave this organization? You will lose access to its environments and members.\"\n- The description that an AI assistant reads for each of the two actions says the same.\n\n## Ask\n\nAfter #43876, let both confirmations and both descriptions add that the person's API keys for this organization are revoked for good, and that joining again needs new keys. Regenerate the translations of the platform objects for every language.\n\n## Done when\n\n- Both dialogs show the sentence in every language of the console, with a screenshot at 1280 and 390.\n\nBlocked-by: #43876"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 43640,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol,app-shell): duplicating a package with a public form succeeds and opens the copy",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T01:56:10Z",
+  "updated_at": "2026-12-23T08:04:18Z",
+  "closed_at": "2026-12-23T08:04:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T08:04:15Z",
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43640",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBSoA7MCCyiMJb3SVmey7NM9)_\n\nFixes #43598\n\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: none — no skill describes the duplicate's answer\n\n## 维护者速读\n用户能看到什么变化:管理员在应用搭建里复制一个带公开表单的软件包,以前弹出一段红色英文「部分失败」且找不到副本,现在提示复制成功、说明哪些表单没有带走公开链接,并可一键打开副本;副本在各处显示自己的名字。\n为什么做:副本其实已经建好,却被说成失败;而且副本和原件同名,分不清哪个是哪个。\n出错会怎样:只影响新复制出来的副本,原软件包和已有数据不变,可以直接撤回。\n要你做什么:无\n\n## What changes\n\n**Server (`duplicatePackage`).**\n\n- A copied form is saved without its `sharing.publicLink`, whether the original is switched on or off. It stays in `copied[]`, and the original keeps its address. Switched-off forms are included on purpose: measured on `main`, such a form copied with its link, and the original could then not be switched on again (`409 FORM_ADDRESS_TAKEN`).\n- The answer gets one optional member, `notes[]`: `type`, `name`, `label`, `code: 'form_public_link_removed'`, `publicLink`. It carries a code and no sentence. It is absent when there is nothing to say, and no other member changes its meaning.\n- When the package has exactly one app and the caller names the copy, the copied app takes that name, and copied translations give up their label for it (a package is named by its app, ADR-0084). With several apps the labels stay.\n\n**Studio.**\n\n- The dialog says in the reader's language what happened, names the forms without a link, and opens the copy. A partial or empty copy says so, lists the items with the server's reason, and still leads to the copy.\n- A form that admits anonymous visitors and has no address shows an empty address field, so the copy can be given its own.\n\n**Not changed.** A flow whose signing secret cannot be copied stays a real failure. Found on the way and filed as cards of their own: #43630 (import of an editable copy) and #43631 (a copied outbound webhook).\n\n## Why\n\nThe copy was made, and the reader was told it failed, in English, with no way to it.\n\n## Tests\n\n- New unit tests for the notes and the naming (`package-duplicate-notes.test.ts`), the response schema, the dialog's outcome, the menu, the `packages-io` call and the form designer.\n- New dogfood file `package-duplicate-public-form.dogfood.test.ts`, three cases on a real server, each with its own time limit.\n- In a browser, Chinese interface, on this code: duplicate, open the copy, both names in the switcher and on the home page, give the copied form a new address (`200`) with the original's address still answering `200`; the original's address is refused for the copy.\n\n## Screenshots\n\nLight theme, Chinese. Files are in the project folder `card-43598/`.\n\n- Before, 1280 px: `step0/before-dialog.png`, `step0/before-switcher.png`, `step0/before-copied-form.png`.\n- After, 1280 px: `after/dialog.png` (two forms without a link), `after/partial.png` (one item not copied), `after/switcher.png` (original and copy), `after/form-empty-address.png`, `after/form-opened.png`, `after/home.png`.\n- After, 390 px: `after/dialog-390.png`, `after/partial-390.png`, `after/form-empty-address-390.png`.\n\nQuality lines: ① the texts are inside the dialog, the failed items in a bordered block; ② the buttons are under the message they act on; ③ failed items are a list block; ④ no state is written with punctuation; ⑤ no large empty area; ⑥ existing text sizes and tokens.\n\n## Acceptance notes\n\n- `Metadata-protocol: added`: the new key is recorded in `packages/spec/authorable-surface/api.json`, and the changeset gate refuses `none` for that.\n- The server's reason for an item that could not be copied is still the server's English text. The sentences around it are translated.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufziBFtjgM2tzqRgRyUS\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufziBFtjgM2tzqRgRyUS -->\n"
+}

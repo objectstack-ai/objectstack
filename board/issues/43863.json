@@ -1,0 +1,36 @@
+{
+  "number": 43863,
+  "kind": "issue",
+  "title": "Two bundle tests in packages/rest make 72 requests under vitest's 5 second default and time out on a slow runner",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:server",
+    "finding",
+    "lean-close",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T08:25:28Z",
+  "updated_at": "2026-12-23T13:18:59Z",
+  "closed_at": "2026-12-23T13:18:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43863",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ① a CI failure with a named location: `packages/rest/src/meta-app-bundle-shared-names-43302.test.ts` · Source: fleet (PR #43722, comment 7985271156)\nSuggested-grade: priority:p2 · Area: area:build · Type: Bug\nIf-never-done: blocks landings — two tests can fail any PR whose runner is slow, and each failure costs a re-run of a Test Core shard.\nReader: PR #43771 is open and edits this test file, so its author can take the two lines along.\n\n## What happens\nTwo tests in this file make 72 requests each and have no timeout of their own, so vitest's default of 5 seconds applies. On a slow runner both ran past it in `Test Core (8/14)` of run 51278326330, on a PR that changes nothing in `packages/rest`.\n\n## Done when\nBoth tests carry a timeout that fits their 72 requests, or make fewer requests for the same reading.\n\nDedupe: no open card names this file with a timeout."
+}

@@ -1,0 +1,34 @@
+{
+  "number": 44000,
+  "kind": "issue",
+  "title": "Importing a second remote table with the same bare name answers \"created\" and silently rebinds the existing object to the other table",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T12:02:16Z",
+  "updated_at": "2026-12-23T13:49:42Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44000",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① a product defect, measured · Source: fleet (found while reading #43211)\nType: Bug · area:data · Grade: p1 — wrong data × builders: the existing object starts reading another table, with a success answer\nIf-never-done: wrong-data — after the second import, every read and write of the first object goes to the other schema's table, and nothing says so\nreach: Studio's external tables \"Import selected\" (by reading) and `POST /external/tables/NAME/import` with `remoteSchema`, on any datasource that lists two schemas holding a table of one name (SQL Server, PostgreSQL)\nDedupe: #43211 is the Setup dialog that cannot reach this today (the bare name is refused since PR #43124); this card is the server side it would open.\nBlocked-by: none\n\n## 维护者速读\n- 是什么：外部数据源里两个架构各有一张同名表，先后导入两张，都回答“已创建”，但只留下一个对象，而且第一个对象悄悄改读第二张表。\n- 为什么：导入时没有检查这个对象名是不是已经绑在另一张远程表上。\n- 影响谁：在 Studio 或接口里从 SQL Server、PostgreSQL 等多架构库导入表的管理员。\n- 要你做什么：无。\n\n## What happens (measured)\n\nA throwaway probe ran the real `ExternalDatasourceService` over the real `saveMetaItem` (ObjectQL, better-sqlite3), with a SQL Server-shaped listing of `dbo.Customers` and `Sales.Customers`, each imported with its schema:\n\n| Columns | First import | Second import | Stored |\n|:--|:--|:--|:--|\n| the same in both | created `customers` | created `customers` | one object, now bound to `Sales` |\n| the second has more | created `customers` | created `customers` | one object, now bound to `Sales` |\n| the second lacks one | created `customers` | refused `DESTRUCTIVE_CHANGE` | one object, bound to `dbo` |\n\nRun on 64b5f1f1. `external-datasource-service.ts` has changed by 14 lines on main since, and the probe was not re-run there. Studio's \"Import selected\" sends the same requests, so by reading it can do this today (not run in a browser).\n\n## Ask\n\nRefuse an import whose object name is already bound to a different remote table, and name the way out (import it under another `name`). Importing the same table again must keep working. This refuses requests accepted today, so it is likely a narrowing: an L2 at the contract review tier, then os-zhuang.\n\n## Done when\n\n- The second import of a same-named table from another schema is refused, with a message naming the bound table and the `name` way out.\n- Re-importing the same table still works.\n- Tests cover both, with schemas, on the service and through the route."
+}

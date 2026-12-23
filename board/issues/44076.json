@@ -1,0 +1,33 @@
+{
+  "number": 44076,
+  "kind": "issue",
+  "title": "Setup: adding a permission to a position while a colleague does the same shows a raw server sentence with a hash, and the dialog overflows",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T12:59:57Z",
+  "updated_at": "2026-12-23T13:29:52Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44076",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt\n\nFiling gate: ① product defect · Source: fleet · L1 of PR #44047, comment 7993435523\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui · Type: Bug\nIf-never-done: customer-visible — an administrator who adds a permission while a colleague does the same reads a technical English sentence with a version hash and cannot tell what to do.\nWho benefits: every customer with more than one administrator, and every administrator who does not read English.\nReader: the zone that takes `area:ux` for Setup (ost-UX3), after PR #44047 (#43150), which changes the same file.\nDedupe: searched `AddPermissionSetDialog` (open and closed) and `position permission conflict dialog raw` (open). Nearest: #42649 (closed, the hierarchy scopes) and #44011 (the package question). Neither covers a conflict.\n\n## What happens\nSetup, Positions, a position, \"What it can do\", \"Add permission\": two people each add a single permission to the same position at the same moment. The second one reads, also on a Chinese page:\n\n> 保存没有成功：permission/position_showcase_manager_extra: this save asserted that no draft row exists (the first-write pin, If-None-Match: * on the REST door), but one does (current is hmac-sha256:47cd3e0f…). Send that version as If-Match to save over it, or re-read the item to merge first.\n\nThe hash has no place to break, so at 1280 px it pushes the fields and the buttons past the right edge of the dialog; \"Add\" stands outside it.\n\nCause: `singleRefusal` in `ui/packages/app-shell/src/views/setup/positions/AddPermissionSetDialog.tsx` puts the server's sentence into `write.failed` for every refusal except the scope one. The permission set page asks `isWriteConflict` first and says `save.conflict` (\"Someone else just changed this permission set; it has been read again. Please make your change again.\"). Older than PR #44047.\n\nSeen in a screenshot of that pull request's thread, 2026-12-23. I did not reproduce it myself.\n\n## Done when\n- On a conflict the dialog says in the reader's language that someone else just changed the position's permissions, and what to do. The set is read again, and what the person had chosen stays in the dialog.\n- The other callers of `write.failed` in `ui/packages/app-shell/src/views/setup/` that can meet a conflict (`SetFormDialogs.tsx`, `HeldDeleteDialog.tsx`) are read for the same gap.\n- A long word in the dialog's error breaks and never widens the dialog, at 390 and 1280 px.\n- A test for the conflict, and screenshots in English and Chinese.\n"
+}

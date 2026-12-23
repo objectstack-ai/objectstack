@@ -1,0 +1,33 @@
+{
+  "number": 44042,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): a refused save of an installed app's item names the way that works",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T12:29:50Z",
+  "updated_at": "2026-12-23T12:31:45Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44042",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DPQytxSJ6vLNLG2Ynzeb5we)_\n\nFixes #43562\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n管理员直接保存已安装应用里的岗位、选项列表、页面或对象会被拒绝。以前提示去改源码再部署，或只说不能写；现在提示会说清该在哪里改、怎么改。\n已安装应用的管理员改不了源码，照旧提示走不通；这次让每条提示指向一条真正能保存成功的路。\n只改提示文字，哪些保存会被拒绝没有变化；如果文字有误，可以直接撤回。\n无\n\n## What changes\n\nA refused save of an installed app's item now names the way that is accepted. Codes, statuses, `lockSource` and which writes are refused stay as they are.\n\n| Type | What the refused save names |\n| :--- | :--- |\n| `position` | Its adjustment in Setup, `PUT /api/v1/security/positions/:name/adjustment` |\n| `permission` | Its adjustment in Setup, `PUT /api/v1/security/permission-sets/:name/adjustment`, beside the clone it named before |\n| `object` | An `object_extension` in the app's paired `.custom` package, now also when the save names no package or the pair |\n| `picklist` | A `picklist_extension` in the same package |\n| `page`, `app`, `dataset`, `doc`, `book`, `mapping`, `form` | A declared override in the same package |\n\n- Each sentence also says which kernel or platform items take none of this. Those doors were measured: they refuse.\n- A removal keeps its old sentence, because none of these ways removes anything.\n- `form` is not on the card. The set of types is read from the closed override list, and that list opens `form` too.\n- One same-class repair: a `picklist` body that declares `overrides` was told the type \"changes only with a new version\" of the app. It now names the `picklist_extension`.\n- `isOpenOverrideType` moved, unchanged, into the regime module. No package entry exports anything new.\n- The docs page `metadata-lifecycle.mdx` follows, in the ADR-0126 section and the `permission`, `position` row only.\n\nFirst file to read: `packages/metadata-protocol/src/packaged-base-regime.ts` (`PACKAGED_BASE_EXTENSION`, `declaredOverrideRemedy`, `packagedBaseRegimePrescription`).\n\n## Tests\n\n- New `protocol.refused-save-names-the-way-43562.test.ts` (metadata-protocol, 38 cases): code, status, `lockSource`, the named way, and at most 500 characters with a 60-character package id and an 88-character name. The longest is 493.\n- New `refused-save-names-the-way-43562.test.ts` (runtime, 21 cases): each of the 11 types is refused, then the way the sentence names is followed through the real HTTP dispatcher and store, and the save is accepted. It lives in `packages/runtime` because the two Setup doors do.\n- Reverse check: with the three source files put back to the old sentences, 31 of 38 and 20 of 21 cases fail. One of the 31 fails because the moved helper is missing, not on a sentence. The runtime case that still passes is `object` saved into the app's own package, whose sentence was already right. Restored, all pass.\n- `@objectstack/metadata-protocol` at `13a69b87`: 446 test files passed, 25119 tests passed, 72 skipped; `typecheck` exit 0.\n- Before the last merge of main, which changed none of this code: 24 objectql, 7 rest, 13 runtime and 2 plugin-security test files that touch these refusals, all passed; `typecheck` exit 0 for rest, and for runtime again at `13a69b87`.\n- Derived gates at `13a69b87`: 106 run, 105 exit 0. The other, `check-empty-changeset.mjs --correction-only`, exits 1 because it applies only to a pull request that adds no changeset; CI does not run it here.\n\n## Acceptance notes\n\n- **A checklist line goes out of date.** `docs/qa/platform-checklist/areas/studio-authoring.json` line 2266 says the package-less refusal of an `object` is exactly two sentences. A third now follows for `object`. The file is outside this card's file surface, so it is not edited here. Proposed wording: \"opens with exactly those two sentences; for an object, the `object_extension` remedy follows\".\n- **The data-layer lock needs the same correction.** `packaged-permission-set-lock.ts` in plugin-security names only \"Save as new\" when it refuses an edit of a packaged permission set. An installed app's set can also be adjusted in Setup, so the adjustment would be true there too. Not changed here.\n- **A kernel page saved with no package is still told a way that is refused.** It reads \"declare an override from\" the kernel package's pair, and a kernel package has no pair. This sentence is older than this change and has another builder (`sealedDeclareOrRenameTail`).\n- A `position` or `permission` body that declares `overrides` is told only to create its own under a new name. That is true, but it does not mention the adjustment.\n- Types not on this card keep \"Edit the source artifact and redeploy\" when the save names the app's package. For `field` a better way exists: an `object_extension` in the pair.\n- Two test files hold the old text as hand-made fixtures (`protocol.batch-verb-driver-text.test.ts`, `protocol.driver-text-disclosure.test.ts`), and so does one console test with a mocked answer. They do not read the live sentence, so they stay.\n\n## Verification\n\nTwo-minute check, after building the runtime package's dependencies: `pnpm --filter @objectstack/runtime exec vitest run src/domains/refused-save-names-the-way-43562.test.ts`. Expect 21 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cxNSeWhRodW9y38qN7)_\n"
+}

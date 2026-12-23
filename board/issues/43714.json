@@ -1,0 +1,37 @@
+{
+  "number": 43714,
+  "kind": "issue",
+  "title": "Flows of the same name: a package that is not installed still holds a slot, and the upgrade text misses two cases",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T04:12:14Z",
+  "updated_at": "2026-12-23T11:05:58Z",
+  "closed_at": "2026-12-23T10:58:53Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43714",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZHwM8nDNuBQVgsF1B\n\nFiling gate: ② findings with a named location, the second measured · Source: fleet (contract review 7978515325 and first review 7977967201 of PR #43625, for #42773)\nIf-never-done: customer-visible — after the upgrade a flow left behind by a package that is no longer installed runs on its trigger and makes the bare name refused, and the upgrade text does not say so or how to remove it.\nBlocked-by: #43625\nTriage: lands in `packages/metadata-protocol` and one changeset; rationale: which flows run and how they are addressed, so `area:workflow`; p3, because each case needs an unusual package and has a way out · size S\n\n\nPR #43625 gives each package its own slot for a flow name. Its reviews left these points; none of them blocks it. Claim this after #43625 merges.\n\n1. **A flow of a package that is not installed.** Its row counts as a holder too. Measured beside one writable package that holds the same name: after a restart both flows run on their trigger, and the bare name is refused naming both. The row cannot be saved (422, no such package), so `status: obsolete` is not open to it. The delete door with its package id removes it, and the bare name is served again. Decide whether such a row should take a slot at all; if it should, the upgrade text says so and names the delete door.\n2. **Two packages that declare no namespace.** Both can hold the name, and then neither flow has a `NAMESPACE/NAME` address; one of them has to be renamed. `POST /packages` always gives a namespace, so this needs a package made another way. The upgrade text should name the rename. By reading.\n3. **One rule written twice.** The hydration condition in `packages/metadata-protocol/src/protocol-registry-hydration.ts` stands beside `isOwnPackageItemRow` instead of using it, so the two can drift.\n4. **The changeset.** `.changeset/42773-studio-flow-of-its-own-package.md` has no `Clause-②:` and no `Metadata-protocol:` line. It should read `yes (widening)`, for the optional `packageId` on the exported `MetadataPreviewProps`, and `none`. This and the text of 1 and 2 are due before the release that carries #43625; if its branch moves for another reason, they go along with it.\n\nAcceptance: a test covers a flow row bound to a package that is not installed, beside a writable holder of the same name; hydration and the own-item rule read one function; the changeset carries both lines and the two sentences."
+}

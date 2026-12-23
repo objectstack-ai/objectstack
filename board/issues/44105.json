@@ -1,0 +1,31 @@
+{
+  "number": 44105,
+  "kind": "issue",
+  "title": "Group edition 2-4 — the isolation switch: impact report first, company by company, reversible",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "enhancement",
+    "pm:blocked",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T13:14:35Z",
+  "updated_at": "2026-12-23T13:48:45Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44105",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CXp1JBWRwQnBGSE17R\n\nBody refreshed 2026-12-23T13:48Z: the rule changes ruled in comment 7994842944 on objectstack-ai/objectstack#43915.\n\nFiling gate: ③ (a task the maintainer ordered: Bill (os-bill), project thread, 2026-12-23T12:43Z, 「同意，开始立专题卡」, after the design and the staged row list had been put to him) · Source: topic #43915\nGrade (proposed): area:data · Feature → priority:p1 (the topic card's grade; every row of stages 0 to 2 is needed for the release, so none is graded below it)\nIf-never-done: customer-visible — isolation is switched on blind, and the customer reports lost data\nTopic: objectstack-ai/objectstack#43915 · row 2-4\nRuling-ref: objectstack-ai/objectstack#43915 comment 7993197452 (the ruling record: D1 to D9, the ten rules, the rows)\n\nBlocked-by: #44098\nBlocked-by: #44096\nBlocked-by: #44099\nBlocked-by: #44102\nBlocked-by: #44087\n\nNot dispatchable yet: the topic card reserves one confirmation of the ruling record for the maintainer who ordered the topic. It is recorded on #43789; until then this card stays blocked.\n\n## 维护者速读\n\n- **做什么**：隔离开关：先出影响报告，再逐家隔离，可以重新打开。界面上叫「公司隔离」，文字是「本公司的记录不对其他公司开放」。\n- **业务例子**：报告写着「华南有 12 人将看不到华东的 3,400 条记录，2 个审批步骤在华东找不到人，135 条记录没有归属，3 个人的岗位任职在集团财务部、一家公司也覆盖不到」。处理完再打开华东的隔离；出了问题关掉，立即恢复，数据不用动。\n- **做完的判据**：报告里的数字和隔离后的实际一致；只隔离一部分公司的情况有测试。这一项最后合并，它所在的版本就是阶段 2 发布的版本。\n\n## What\n\n- An impact report before isolating, for the whole organization: who loses sight of how many records, approval steps left with no holder, unmarked records, people whose post is held at a head-office department and so covers no company.\n- The report also names: the administrators who would lose a company (a set granted directly to a member of a head-office department reaches none); every post that covers more than one company; the open approval requests whose approvers would change.\n- At isolation, the approver lists of open approval requests are computed again where the approver was found by position; an approver named in person stays (ruled in comment 7994842944 on the topic card). Measured by the topic's seat without this: 3 of company B's 13 records stayed readable for company A's manager.\n- Isolate one company, and reopen it, with no data change. Once one company is isolated, a new company starts isolated.\n- When the licence ends, an isolated company stays isolated.\n- Named 「公司隔离」 in the interface, not \"closing\", which reads as shutting the company down.\n- Isolating some companies and not others is tested. The topic card simulated only all of them; the reading that isolation is one-way (it hides this company's records from others, and does not limit what its own people see elsewhere) is to be confirmed here.\n\n## Acceptance\n\n- The report's counts equal what is observed after isolating.\n- Reopening restores exactly the earlier answers.\n- A test covers one of two companies isolated.\n- After isolating, no open approval request of the company waits for a person found by position who does not serve it.\n\n## Where\n\nRead at `main` 4e40f7a294: Setup and the licence check. File landing to be named by the first read.\n\n## Re-check\n\nNot applicable before row 2-1b.\n\n## Rules of the topic\n\nThe ten rules are in the ruling record named above, and row 0-1 writes them into the ADRs. The four lines under 「每个子卡都要遵守」 on the topic card apply: a new door uses the one company judgment and is listed in the door test; a key lands with its first reader (ADR-0049); HotCRM must run on the open edition, which records the company and does not isolate; a narrowing ships as `minor` with a BREAKING note.\n\n## Notes\n\n- Enterprise edition.\n- Merges last in the stage.\n- The topic card names a cloud half; the cloud seat owns it.\n- Mockup: owed.\n\nSize: M (a rough estimate, not a commitment).\nBusiness reason: the topic's — a group customer exists today, and one organization with several companies is the only group usage left (objectstack-ai/objectstack#43915).\nReader: the lane that holds topic #43915; first act: the Re-check on current `main`, once the block above is lifted.\nDedupe: searched (REST search, is:issue, open and closed, 2026-12-23): `owning_business_unit_id` in title, 3 hits (#33435, #5677, #5767, all closed, the ADR-0117 D1 column itself); `\"owning company\"` in title, 1 (#43789, the decision card); `\"seller company\"`, 1 (#43915, the parent); `\"company profile\"` in title, 0; `\"unique\" \"business unit\"` in title, 0; `\"primary department\" OR \"primary unit\"` in title, 2 (#38515, #14172, closed, other questions). None is this row. The parent's own searches (`集团`, `subsidiary`, `owning_business_unit`, `\"company boundary\"`) found 0.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n"
+}

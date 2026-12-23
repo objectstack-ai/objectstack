@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repo": "objectstack-ai/objectstack",
-  "generated_at": "2026-12-23T08:23:08.409Z",
+  "generated_at": "2026-12-23T14:26:31.361Z",
   "walk_phase": "incremental",
   "walk": {
     "open_set": {
@@ -11,8 +11,8 @@
     },
     "delta": {
       "complete": false,
-      "cursor": "2026-12-23T07:37:26Z",
-      "since": "2026-12-23T02:01:05Z",
+      "cursor": "2026-12-23T13:57:27Z",
+      "since": "2026-12-23T07:37:26Z",
       "slice": 300
     },
     "history": {
@@ -20,22 +20,22 @@
       "cursor": "2026-09-23T20:24:00Z"
     }
   },
-  "since": "2026-12-23T02:01:05Z",
-  "since_reason": "resuming the previous run at 2026-12-23T02:01:05Z",
+  "since": "2026-12-23T07:37:26Z",
+  "since_reason": "resuming the previous run at 2026-12-23T07:37:26Z",
   "next_since": "2026-12-22T08:12:49.265Z",
   "resume": {
-    "since": "2026-12-23T07:37:26Z",
+    "since": "2026-12-23T13:57:27Z",
     "phase": "incremental",
     "stopped_by": "budget",
     "reason": "the per-run budget of 800 requests is spent"
   },
   "counts": {
-    "issues_open": 479,
-    "issues_closed": 19782,
+    "issues_open": 494,
+    "issues_closed": 19925,
     "issues_transferred": 16,
-    "pulls_open": 59,
-    "pulls_closed": 21311,
-    "records": 41647
+    "pulls_open": 63,
+    "pulls_closed": 21427,
+    "records": 41925
   },
   "board": {
     "open_issues_count": null,
@@ -46,21 +46,21 @@
     "verdict": "pending",
     "reason": "the board's own count was not read this run, so there is nothing to compare the census with",
     "expected": 0,
-    "archived": 479,
+    "archived": 494,
     "shortfall": null,
     "surplus": null,
     "gone_ledger": 62,
     "ok": null
   },
   "freshness": {
-    "verdict": "fresh",
+    "verdict": "stale",
     "pending_since": "2026-12-22T14:20:38.841Z",
-    "reason": "no count-check verdict since 2026-12-22T14:20:38.841Z, still inside the 24 h this archive accepts"
+    "reason": "no run has reached a count-check verdict since 2026-12-22T14:20:38.841Z, longer than the 24 h this archive accepts — it is behind the live board by an unknown amount"
   },
   "requests": 800,
   "run": {
-    "numbers_read": 440,
-    "files_written": 759,
+    "numbers_read": 504,
+    "files_written": 975,
     "walk_complete": false,
     "open_set_completed_here": false,
     "delta_ran": false,

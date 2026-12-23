@@ -1,0 +1,37 @@
+{
+  "number": 43907,
+  "kind": "pull_request",
+  "title": "fix(plugin-grid): apply a saved import mapping only to a file that has its columns",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T09:37:00Z",
+  "updated_at": "2026-12-23T10:42:27Z",
+  "closed_at": "2026-12-23T10:42:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T10:42:25Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43907",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #43731\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：导入文件时，系统里唯一的一份已保存映射，只有在文件里有它要的列时才会自动套用；以前任何文件都会套用，列对不上时每一行都失败，还只提示「必填」。手动选了对不上的映射时，会逐列写明缺哪一列。\n- 为什么做：替一个对象只存了一份导入映射的客户解决；为旧系统存的映射会让其他文件全部导入失败，提示又指错了原因。\n- 出错会怎样：只影响导入向导里自动选哪份映射、能不能点下一步，不改已有数据，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nThe import wizard compares a saved mapping's source columns with the file's headers before it uses the mapping.\n\n- **Applied by itself** only when the file has at least one of the mapping's source columns, and every required field the mapping fills still has a source. For an `update` or `upsert` mapping the match key takes the place of the required fields. Otherwise the step opens on automatic matching. A mapping that reads no column (constants only) is applied as before.\n- **Picked by hand with columns missing:** each missing source is named in the summary table. Next is held only when a required field, or the match key, has no source left, with the existing \"Can't continue\" text naming the field.\n- **Decided for each file.** A second file in the same opening is judged again, until the user has chosen a mapping or manual matching by hand. A mapping applied by itself is dropped with the write mode it set.\n- **Matched columns travel under the mapping's own spelling.** The preview matches headers trimmed and without regard to case, but the server reads `row[source]` by its exact spelling. A file headed `summary` with a mapping on `Summary` looked mapped and failed on every row. An exact match still wins over a loose one, and a column feeds one source.\n\nNo new strings: both texts are existing keys, already in every locale.\n\n## Why\n\nOne mapping saved for an old system broke the import of every other file, with a message that named the wrong cause. The match key is held for the same reason as a required field: in `upsert` mode the server creates a new record for a row with a blank key, so a mapping that lost its key column would duplicate every record.\n\n## Tests\n\nRead at `8242dc339`.\n\n- New file `ImportWizard.savedMappingColumns-43731.test.tsx` drives the real wizard, 14 cases. On the unfixed wizard 10 failed; the other 4 hold either way.\n- `savedMapping.test.ts`: new unit cases for the header matching, `join`, compound parts, repeated targets and fields the import fills itself.\n- One existing case changed: `ImportWizard.fixedValues-42538.test.tsx` pinned that an upsert whose key column is missing was sent. That import is now held, so the case asserts the hold.\n- All import tests of `plugin-grid` with the style ratchet: 35 files, 367 tests, passed.\n- Read before the last two commits, which change only CSS classes: `app-shell`'s identity and related-list import tests and the i18n parity test passed (31); `type-check` of `@object-ui/plugin-grid` passed; eslint on the changed files, 0 errors.\n- **Running app** (showcase on SQLite, Console dev server, signed in as the admin). For the reading only, one insert mapping was saved on tasks, reading Summary, Board, Level and Owner; it is not in this diff.\n\n| File | Before | After |\n|:--|:--|:--|\n| Title, Project, Priority, Assignee (3 rows) | mapping applied; 3 of 3 rows failed, \"Title: This field is required\" | automatic matching; 3 created |\n| The same file, mapping picked by hand | nothing said, Next enabled | four missing columns named, Next held for Title and Project |\n| Summary, Board, Owner (Level missing) | nothing said | mapping applied, \"no Level column\", Next enabled |\n| summary, BOARD, LEVEL, Owner (2 rows) | mapping applied; 2 of 2 rows failed | mapping applied; 2 created |\n\n**Gates.** The families `dispatch-gates.mjs` derives for this file surface passed, among them `check:query-options-erasure`. One, `check-empty-changeset --correction-only`, exits 1 here because no earlier changeset is corrected; the plain run passes. `vitest run scripts/` under `ui`: 5262 passed and 1 failed, the style ratchet, on a raw amber class this change had added. It now uses the warning token, and that file passes on the current head; the other script tests were not run again.\n\n## Screenshots\n\nLight theme, from the running app above. The files are handed to the reviewer.\n\n- `before-1-other-file-1440.png`, `after-1-other-file-1440.png`, `after-1-other-file-390.png`: the mapping step for a file from another system.\n- `before-3-other-result-1440.png`, `after-3-other-result-1440.png`: its result, 0 then 3 imported.\n- `before-4-picked-by-hand-1440.png`, `after-4-picked-by-hand-1440.png`, `after-4-picked-by-hand-390.png`: the mapping picked for that file.\n- `after-5-partial-1440.png`, `after-5-partial-390.png`: one optional column missing.\n\nQuality lines, judged on the shots:\n\n- ① Content sits in the dialog's own table and notice boxes: pass.\n- ② Each note sits under the column it is about; the reason for the held Next sits above the buttons. On a phone the list scrolls, so that reason is below the fold; the column notes are in view: pass.\n- ③ Columns are listed in the existing table: pass.\n- ④ Missing columns use the icon the step already uses for a type mismatch, in the dark warning token, readable on white: pass.\n- ⑤ The dialog fits its content; no large blank area: pass.\n- ⑥ No new type size, colour or frame: pass.\n\n## Acceptance notes\n\n- On a phone, the held Next button is narrower than the other footer buttons (`after-4-picked-by-hand-390.png`). The manual path already draws it that way when a required field is unmapped; not touched here.\n- A required field that the mapping never names is still left to the server, as before.\n- With several saved mappings none is applied by itself, as before, even when only one fits the file.\n- `ImportWizard.tsx` is also changed by the open #43691. `overlap-check.mjs` reads both `main` and that head as merging cleanly.\n\n## Verification\n\nRead first: `savedMappingCoverage` and `matchSourceHeaders` in `ui/packages/plugin-grid/src/savedMapping.ts`, then `coverageOf` in `ImportWizard.tsx`.\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/plugin-grid/src/ImportWizard.savedMappingColumns-43731.test.tsx` passes. By hand: save one import mapping on an object, then import a file with other headers; the mapping step opens on \"Map columns manually\" with the columns matched.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH85XDt2nxLUs2Xfq3s\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH85XDt2nxLUs2Xfq3s -->\n"
+}

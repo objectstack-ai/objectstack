@@ -14,18 +14,20 @@
     "area:build",
     "bug",
     "domain:ui",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T02:01:09Z",
-  "updated_at": "2026-12-23T02:18:25Z",
+  "updated_at": "2026-12-23T12:21:24Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43646",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `ui/packages/app-shell/src/views/metadata-admin/inspectors/PageBlockInspector.tsx` (changing a block's object leaves its field settings; `boundObjectRebind.ts#clearFieldsMissingFrom` runs only for the object the whole item is bound to); reach: measured by hand in the running console) · Source: fleet (found in a walk-through; the maintainer chose it for filing in the seat's direct chat on 2026-12-22)\nGrade (proposed): area:build · Bug → priority:p2\nIf-never-done: customer-visible — a broken block goes live\nRelated: #41517 (closed: the same rule for a form's bound object).\n\n_Measured in the browser on 2026-12-22, local build of `main` 95d9711108, Chinese interface. The cause was read on `origin/main` 38a93276cf._\n\n## What happens\n\n- Page designer, a table block on object A with columns chosen. Change its object to B. The columns stay, shown as empty drop-downs.\n- The page saves and goes live. The app shows `Unknown field '…' … NARROWER projection …` in place of the table.\n\n## Expected\n\nChanging the object clears the fields the new object does not have, and says so. A page whose block names a field its object lacks is refused or warned about at save.\n\n## Fix direction\n\nApply the existing rebind rule to a block's own object. The save check is what also covers a page written in code: measure whether `os validate` reports it today, and split it off if it needs a new rule.\n\n## Re-check\n\nChange the object of a table block with columns: the missing ones are gone, and the app draws the table.\n\nSize: S.\nBusiness reason: end users meet a developer's error message where their list was.\nReader: the seat that takes area:build cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `page block object change stale columns unknown field`: 311 hits, first five titles read, none covers this.\n\n**Dedupe words:** page table block object change columns stay, NARROWER projection page, clearFieldsMissingFrom block"

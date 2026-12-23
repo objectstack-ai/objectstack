@@ -14,18 +14,20 @@
     "area:data",
     "bug",
     "domain:data",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-yushun"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T04:52:04Z",
-  "updated_at": "2026-12-23T05:44:48Z",
+  "updated_at": "2026-12-23T11:51:50Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43730",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: the record write path (no loop check exists for a `tree` field) and `ui/packages/plugin-tree/src/ObjectTree.tsx#buildForest` (only a record that is its own parent is handled); reach: measured by hand in the running console) · Source: fleet (found in a front-end walk-through; the maintainer ordered in the seat's direct chat on 2026-12-22 that the findings worth reporting be filed after a second reading: 「看哪些值得报的都报」)\nGrade (proposed): area:data · Bug → priority:p2\nIf-never-done: customer-visible: records vanish from the only view that shows the hierarchy\nRelated: #40367 (closed: the same check for the business unit only; its rule can be made general).\n\n_Measured in the browser on 2026-12-22, local build of `main` 69ac64eb76, Chinese interface. The code was read on `origin/main` 4a648c1271._\n\n## What happens\n\n- Object \"Area\" with a tree field `parent`. Edit \"Floor 1\": the picker lists \"Floor 1\" itself as a possible parent.\n- Set A's parent to B when B's parent is A. The save succeeds with no message.\n- The tree view then shows neither A nor B, while its footer still counts them. The comment on `buildForest` says that nothing is dropped.\n- A record that is its own parent stays visible.\n\n## Expected\n\nA save that would make a record its own ancestor is refused, and the message names the field. The tree view shows every record it counts, also when stored data already holds a loop.\n\n## Fix direction\n\nWalk up the parent chain on write and refuse a loop, with a depth limit. It covers create, update, import and the API. A save that breaks an existing loop must pass. In the tree view, make a record that reaches no root a root. In the picker, leave out the record being edited; leaving out all its descendants can come later.\n\n## Re-check\n\nA to B to A is refused through the form, the API and an import. With such a loop stored beforehand, both records are visible and either can be repaired.\n\nSize: M.\nBusiness reason: areas, departments and categories are kept in trees; after one wrong pick the user believes the records are gone.\nReader: the seat that takes area:data cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `tree field parent loop records missing tree view`: 376 hits, first five titles read, none covers this.\n\n**Dedupe words:** tree field cycle accepted, parent loop hides records, buildForest nothing is dropped"

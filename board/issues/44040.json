@@ -1,0 +1,33 @@
+{
+  "number": 44040,
+  "kind": "pull_request",
+  "title": "fix(objectql): a field removed from an object extension is no longer served after a restart",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T12:28:46Z",
+  "updated_at": "2026-12-23T13:10:46Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44040",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nFixes #43677\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n管理员给已安装的应用加了字段，服务器重启后再删掉它，以前表单仍显示这个字段，填了就存不进去；现在删掉后马上消失。\n替自己定制应用的管理员省掉一次为了让删除生效而做的重启。\n出错时最坏是回到以前的样子：表单多显示一个已删的字段，重启后恢复；不动任何记录数据，改动可以直接撤回。\n无\n\n## What changes\n\nAt boot, ObjectQL copies each merged object, extension fields included, into the metadata service. The by-name read takes that copy as its base and folds the current extensions onto it. The mutation listener refreshed the copy for `object` mutations only, so a field taken out of an `object_extension` stayed in the base.\n\n- The listener now also handles a non-draft `object_extension` mutation, and writes the registry's current definition of the extended object over the copy.\n- Only a copy a bridge wrote is replaced. The bridges remember the bodies they wrote, not the names: on a kernel with no `environmentId`, the booted artifact's own definition later replaces a bridged copy without an announcement, and that one is the code layer and stays as it is.\n- Save, publish, rollback, delete and the uninstall of the `.custom` package all reach the listener through that one event.\n\n## Why\n\n`GET /meta/object/NAME`, `/layers` and `/published` kept serving the field until the next restart, so forms offered it, and creating a record with it filled in was refused with `INVALID_FIELD`. The object list was already correct. It happens for an app installed on a running server, on every kernel, and for an app a plugin registers during boot on a kernel with no `environmentId`. An app inside the booted artifact is not affected.\n\nThe same stale copy kept removed validation rules in the by-name read, and kept a field added after the restart out of `/published` and out of the copy MCP reads. Both are fixed with it.\n\n## Verification\n\nTwo-minute check, after building the runtime package's dependencies: `pnpm --filter @objectstack/runtime exec vitest run extension-field-removed-after-restart-43677`; expect 16 passed.\n\nRead first: `followObjectExtensionCopy` and `settleExtendedObjectCopy` in `packages/objectql/src/plugin.ts`.\n\n<details><summary>Tests</summary>\n\n- The new test boots a real kernel twice over one SQLite file, on both kernel shapes. With the listener's new call taken out of the built `objectql`, 11 of 16 fail; the other 5 are the cells that were never affected and the two controls on the artifact's copy. With it, all pass.\n- `packages/objectql`: the plugin, extension and withheld-field test files, 37 files, 737 passed. The whole suite is left to CI.\n- `typecheck` passes in `objectql`. In `runtime` it reports three existing test files this PR does not touch and nothing in the new one; CI has the reading.\n- `eslint` passes on the changed files.\n\n</details>\n\n<details><summary>Gates</summary>\n\nThe gates `dispatch-gates.mjs` derives for this diff were run, and none reported a violation in it. `check-empty-changeset --correction-only` exits 1 because it only asks whether the diff corrects an existing changeset, and this one adds one. `check:fetch-history` fails one self-test case about reading an older blob from this machine's clone.\n\nNOT MEASURED here and left to CI: `check:query-options-erasure`, `check:type-check-debt`, the `--self-test` runs, `check-comment-mask-corpus` (stopped at 100 s), `check:dual-build-cjs-loads` and `check:published-readme-exports` (packages not built), and the gates that read the PR or the CI environment.\n\n</details>\n\n## Acceptance notes\n\n- **Left out: a disabled `.custom` package.** After a restart, `/published` still serves its fields; the plain read, `/layers` and the list are correct. Disabling a package emits no `object_extension` event, so this fix does not reach it.\n- **Not run:** a real marketplace install (its registration step is reproduced through the `manifest` service), a browser, a metadata service that stores through a writable database loader, and a cluster peer.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (Run on the changed source files only; the whole-repo run is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The maintainer summary is Chinese, as the fleet's PR convention asks.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH8Zj7G4pQE8CFUfGho\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH8Zj7G4pQE8CFUfGho -->\n"
+}

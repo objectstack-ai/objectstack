@@ -2,8 +2,8 @@
   "number": 43643,
   "kind": "issue",
   "title": "Permission set editor: ticking and then unticking \"Modify All\" leaves \"View All\" and Delete on",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,20 +14,21 @@
     "area:data",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-yushun"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T01:59:25Z",
-  "updated_at": "2026-12-23T05:27:37Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T11:21:13Z",
+  "closed_at": "2026-12-23T11:08:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43643",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `ui/packages/app-shell/src/views/setup/permission-sets/permissionSetsModel.ts#withObjectFlag` (ticking `modifyAllRecords` sets `viewAllRecords`, `allowRead` and `allowDelete`; unticking it resets none of them); reach: measured by hand in the running console) · Source: fleet (found in a walk-through; the maintainer chose it for filing in the seat's direct chat on 2026-12-22)\nGrade (proposed): area:data · Bug → priority:p2\nIf-never-done: customer-visible — a corrected slip leaves extra grants on the row\nRelated: #42510 (closed: the same round trip lost the record depth; its stash is the pattern to extend).\n\n## Ruling\n\nThe maintainer approved this direction in the seat's direct chat on 2026-12-22, after being told that the present behaviour is deliberate and pinned: 「这个要立，加上前5张」. The direction shown to them: unticking restores what the row had before the tick.\n\n_Measured in the browser on 2026-12-22, local build of `main` 95d9711108, Chinese interface. The cause was read on `origin/main` 38a93276cf._\n\n## What happens\n\n- An object row reads \"own records\", no delete. Tick \"Modify All\": View All, Read and Delete come on, as the schema requires.\n- Untick it at once. View All and Delete stay on, and the record scope reads \"All\" where it read \"Own\".\n- The boxes do show this, and nothing is stored before Save. But the editor adds two grants on the way back that the administrator never chose, and says nothing.\n- `permissionSetsModel.test.ts` pins \"View All stays on\".\n\n## Expected\n\nUnticking restores the row to what it was before the tick, as the record depth already is. A grant the administrator set themselves in between is kept.\n\n## Fix direction\n\nStash the flags the tick turned on, beside the dropped depths (`DROPPED_DEPTHS`), and restore them on untick. Change the pinned test with it. Check the other permission-set editor (`PermissionMatrixEditor.tsx`), which applies different implications for the same box.\n\n## Re-check\n\nOwn scope, no delete: tick and untick Modify All. The row equals the start and the page shows no unsaved change.\n\nSize: S.\nBusiness reason: an administrator who corrects a slip hands out more than before.\nReader: the seat that takes area:data cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `permission set modify all view all untick restore`: 4 hits, first five titles read, none covers this.\n\n**Dedupe words:** modifyAllRecords untick viewAllRecords allowDelete stay, withObjectFlag restore"

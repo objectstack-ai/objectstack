@@ -1,0 +1,37 @@
+{
+  "number": 43849,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the flow debugger checks the start condition, and Advanced JSON follows the selected step",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T07:54:13Z",
+  "updated_at": "2026-12-23T09:28:06Z",
+  "closed_at": "2026-12-23T09:28:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T09:28:01Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43849",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgVd4mT63j7LgndmWnrFzMzN)_\n\nFixes #43579\nFixes #43592\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在流程设计器里调试时，先检查开始条件。例如条件是金额大于 200、填 50，以前每一步都显示正常，现在停在开始并显示「不会启动」；想看后面的步骤可以点「仍然运行」。另外，高级设置里没写完的内容不会再跟着跳到下一个步骤。\n- 为什么做：发布前只有调试能检查开始条件，以前的结果会让人误以为条件已经生效；没写完的设置还可能存到别的步骤上。\n- 出错会怎样：只影响设计器里的调试和这个输入框，不影响已发布流程的运行；可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\n**The debugger checks the start condition (#43579).** `FlowSimulator` passed the start node through. It now evaluates `config.condition` before anything else, through `evalGuard`, the evaluator the edges already use. It follows the server's one start gate, `startConditionHolds`:\n\n| Start condition | Debug run |\n|---|---|\n| none (absent, `null`, `''`) | starts, as before |\n| true | starts; the start step names the condition it met |\n| false | stops at the start: status \"would not start\", the step names the condition |\n| cannot be evaluated | stops at the start as an error, with the evaluator's reason and what to check. It is not called \"would not start\" |\n\n- \"Run anyway\" appears only after the start condition stopped a run. It walks the steps for that one run, and the start step says the condition was passed over. The next Run checks it again.\n- A condition stored as `{ source }` with no `dialect` is read as CEL here, as the server reads it at the start node. The edge guard stays stricter, because an edge's schema asks for `dialect`.\n- `previous` reads as `null` in the start condition unless the author sets it, as on the server.\n\n**Advanced (JSON) follows the selection (#43592).** The box was reset only when the node's extra keys changed, and two nodes with none compare equal. It is now also reset when the selection moves. The key is the selection and not the node id, because two regions of one container may each hold a node of the same id.\n\n**What widens.** `@object-ui/i18n` gains six Studio texts in English and Chinese. No existing key or text changes.\n\nRead first: `executeStart` in `flow-simulator.ts`, then `advShownFor` in `FlowNodeInspector.tsx`.\n\n## Tests\n\nRead at `fbaf3aba6`, except where a line says otherwise.\n\n- New cases in the three existing test files: a false, true, missing and unevaluable condition; the false and true ones as a string, an envelope and an envelope with no `dialect`; `previous`; a scheduled flow with no condition; \"Run anyway\" and the Run after it; unfinished JSON between two top-level nodes and between two nested nodes of one id. The simulator folder and the panel: all passed. `FlowNodeInspector.test.tsx` passed at `dda4be931` and is unchanged since.\n- The reviewer's comparison with the server's engine, 32 conditions over 4 records each, run again at this head: the one difference left is `''`, which registration refuses at a save and the server's gate reads as no condition.\n- At `dda4be931`, with both fixes taken out, 10 of the new cases fail. Restored from a copy, the tree is clean.\n- `packages/i18n`, the whole `previews` folder and the flow inspectors, run once before the last wording and test-import edits: 5855 passed, 36 skipped, 1 failed. The one failure was a wrong region key in a new test, since corrected and passing.\n- `@object-ui/app-shell` type-checks for sources and tests. eslint: 0 errors.\n\n<details><summary>Gates run locally</summary>\n\n36 of the 42 derived commands exit 0 at `dda4be931`. `check:test-source-alias` was red on the first run and is green at this head, where the changeset, ADR-0087 registration and nul-byte gates ran again too.\n\n- NOT MEASURED, stopped at 240 s here and left to CI: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`.\n- NOT RUN: `pnpm --dir ui exec vitest run scripts/`, left to CI.\n- `check-empty-changeset --correction-only` exits 1 because this pull request corrects no existing changeset; it does not apply.\n\n</details>\n\n## Screenshots\n\nStudio, Chinese, light theme, a flow that starts when `amount > 200`, debugged with 50. Files are in the project folder `/mnt/project-files/card-43579/shots/`:\n\n| State | Width | Before | After |\n|---|---|---|---|\n| Debug, condition false | 1440 | `before-debug.png` | `after-debug.png` |\n| Debug, after \"Run anyway\" | 1440 | not applicable | `after-debug-anyway.png` |\n| Debug, condition cannot be evaluated | 1440 | not applicable | `after-debug-fault.png` |\n| Debug, condition false | 390 | not taken | `after-debug-phone.png` |\n| Advanced (JSON) on the second node | 1440 | `before-advanced.png` | `after-advanced-open.png` |\n\nQuality check on the shots: the new button sits beside Run and the status is a badge. The panel's layout, font sizes and colours are the ones it had. In the 1440 px window the status badge wraps to a second line when \"Run anyway\" shows, as it does for an approval's buttons.\n\n## Acceptance notes\n\n- The third bullet of #43592 did not reproduce. A key an end node does not know stays in the box, and the save is refused with a 422 that names the key and the step. Nothing was changed there.\n- Renaming a node also clears unfinished Advanced JSON, because a rename moves the selection.\n- Elsewhere in a debug run, an edge condition that reads `previous` still fails when `previous` was not set. That was so before.\n\n## Verification\n\nIn Studio, open a flow whose start has a condition, choose Debug, set a value that fails it and press Run: one step, \"would not start\". Press \"Run anyway\": every step runs.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CYcY1EfnHnxJwt1Wsc\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CYcY1EfnHnxJwt1Wsc -->\n"
+}

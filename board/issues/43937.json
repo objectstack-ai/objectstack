@@ -1,0 +1,36 @@
+{
+  "number": 43937,
+  "kind": "pull_request",
+  "title": "fix(app-shell): an action dialog's refusal is shown once, not again in a toast",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T10:27:44Z",
+  "updated_at": "2026-12-23T12:30:48Z",
+  "closed_at": "2026-12-23T12:30:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T12:30:46Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43937",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9T5KV3WkYgf4ZFUsV1iXsiB)_\n\nFixes #43605\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 在动作对话框里填写后被拒绝时（例如管理员新建用户），拒绝原因只在对话框里显示一次，右下角不再弹出同样内容的提示；没有对话框的动作被拒绝时，提示照旧弹出。\n- 为所有在动作对话框里被拒绝的人解决：以前同一句话要读两遍，读屏软件也会念两遍，手机上提示还会挡住确认按钮。\n- 出错的话，最坏情况是对话框里的某条拒绝原因不显示提示、但对话框仍会显示它；本改动只在界面层，可以直接撤回。\n- 要你做什么：无\n\n## Summary\n- `ui/packages/app-shell/src/hooks/useConsoleActionRuntime.tsx`: while the open param dialog runs its action (the runner's `run`, objectui#13161), the console runtime holds the error toasts raised during that run. When the run answers, a held toast whose sentence the dialog draws (the run's own `error`, as the refusal box or as the marks on the params it names) is dropped; any other held toast is raised. Every other toast, and a refusal with no dialog on screen, is raised at once as before. The dialog's panel (`role=\"alert\"`) is then the one place the refusal is shown and announced, and at 390 px no toast lies over Confirm.\n- `ActionParamDialog.tsx` is untouched (held by #42367's claim); the fix lives only in the runtime hook.\n- The existing pin `useConsoleActionRuntime.oneToastPerRefusal-13340.test.tsx` asserted one toast per in-dialog refusal, the behaviour this card retires; its expectations now read zero toasts while the dialog shows the refusal. That file is outside the claim's amended file surface: it is the stale pin of the behaviour this card changes.\n\n## Tests\n- New `ui/packages/app-shell/src/views/ActionParamDialog.refusalOnce-43605.test.tsx`: the console's own handlers wired into a real `ActionRunner`, the real dialog, `sonner` counted. Dialog case: the panel shows the refusal, one alert carries it, zero error toasts. No-dialog case: the refusal keeps its one toast.\n- Reverse check: with `useConsoleActionRuntime.tsx` put back to main, the dialog case and both updated 13340 cases go red (`expected [ 'Password is too common' ] to deeply equal []`), and the no-dialog case stays green.\n\n<details><summary>Test runs</summary>\n\n- `pnpm --dir ui exec vitest run` the new file + 13340 + 13161: 3 files, 5 tests passed.\n- Every `*useConsoleActionRuntime*.test.tsx` and `ActionParamDialog*.test.tsx` in app-shell: 55 files, 499 tests passed.\n- The seven other app-shell suites that wire the param handler with toasts (RecordDetailView param suites, listDeepLinkOpensOnly, useOfferedNavRunAction): 7 files, 63 tests passed.\n- `pnpm type-check` in `ui/packages/app-shell` (src + tests): exit 0.\n- Derived gates (`node scripts/pm/dispatch-gates.mjs --commands`, 40 families): all exit 0, reconciled with `--ran` (40 derived, 40 run). `check:test-source-alias` first went red on both edited test files (the runtime reaches the permissions evaluator through a dynamic import); both now import it at module top, and the gate is green. `check-empty-changeset --correction-only` exits 1 with \"route 0 does not apply\", which is expected for a PR that adds a changeset rather than correcting one.\n- `pnpm --dir ui exec vitest run scripts/`: 175 files passed, 2 skipped. Final targeted run on head 19aa27b912: 3 files, 5 tests passed.\n</details>\n\n## Screenshots\nLight theme, deviceScaleFactor 2, a throwaway preview rendering the real console runtime, `ActionRunner`, `ActionParamDialog` and `ConsoleToaster` (network canned 400):\n- 1280, Create User after a refusal: the panel shows the sentence, no toast. `dialog-refusal-1280.png`\n- 390, the same: Confirm and Cancel are uncovered (element at Confirm's centre is Confirm). `dialog-refusal-390.png`\n- 390, the same refusal with no dialog on screen: the toast still shows. `no-dialog-toast-390.png`\n\nUI quality line: the diff changes no layout; nothing drawn is new.\n\n## Acceptance notes\n- A held toast whose sentence differs from what the dialog draws is still raised: that is an action's authored `errorMessage`, which the runner toasts in place of the run's `error` while the dialog panel shows the run's `error`. No action in the repo authors one today; for such an action the toast can still lie over Confirm at 390 px. Making the panel show the authored text belongs to the dialog file (held by #42367).\n- Read first: the `run` wrapper in the param handler and the new `toastHandler` in `useConsoleActionRuntime.tsx`, then the new test.\n- Two-minute check: `pnpm --dir ui exec vitest run packages/app-shell/src/views/ActionParamDialog.refusalOnce-43605.test.tsx`, expect 2 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRs1djSg59eH4MHV8Z\n"
+}

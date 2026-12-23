@@ -1,0 +1,36 @@
+{
+  "number": 43813,
+  "kind": "pull_request",
+  "title": "fix(plugin-chatbot): a refused chat attachment names pictures in words",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T07:11:49Z",
+  "updated_at": "2026-12-23T08:26:23Z",
+  "closed_at": "2026-12-23T08:26:21Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T08:26:21Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43813",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9U5t2L1JxQRxS886aL7KGfL)_\n\nFixes #43653\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户看到什么：在聊天里添加不支持的文件时，提示里的可用类型写“图片”，不再写内部写法 `image/*`；所有语言都一样。\n- 为什么改：图片和文件字段上一轮已经改成“图片”，聊天框用的是同一句话却还显示内部写法，普通人看不懂。\n- 万一出错：只影响这一句提示的文字，聊天能收哪些文件没有变，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nWhen the chat composer refuses a file for its type, the sentence lists what the chat takes. The any-picture pattern in that list is now shown with the word the picture and file fields use, `fields.file.acceptImages`, which all 11 language packs already have. File endings, exact types and other patterns are shown as the host declares them.\n\nThe change is in `useAttachmentRefusalNotice` in `composerAttachments.tsx`. The conversation composer, the question box on an app's AI page and the question box on the My Work page all take their notice from that hook, so one edit covers them.\n\nWhat the chat accepts and refuses is unchanged.\n\n## Why\n\nA person who attached a file the chat does not take read `image/*`, an internal pattern, in the middle of a sentence in their own language.\n\n## Tests\n\n- `ChatbotEnhanced.sendError.test.tsx`: the notice reads \"images\" for the default list and for a mixed list; under Chinese it reads \"图片\" and holds no `image/*`.\n- `AskHome.attachments-39239.test.tsx`: the app's question box shows the same words. This file also loads four modules at the top, because `check:test-source-alias` asks that of any edited test file that reaches them.\n- With `composerAttachments.tsx` put back to `main` and the new tests kept, 4 tests fail. The source was then restored and `git diff HEAD` was empty.\n\n## Screenshots\n\nLight theme, showcase app, a PDF attached to the chat. The AI service was stubbed in the browser (one agent, no answers), because the showcase runs without a model. Files are in the project folder `/mnt/project-files/card-43653/shots/`, named `composer-LANGUAGE-WIDTH-before.png` and `-after.png`, for en and zh-CN at 1280 and 390. The 1280 shots show the chat panel beside a list; the 390 shots show the app's AI page.\n\nQuality check on the shots: the notice keeps its place and size at both widths, before and after, and nothing else moves.\n\n## Acceptance notes\n\n- The My Work question box was not photographed. It uses the same hook and its own tests pass.\n- `userAttachments.tsx` has a separate sentence for a file that cannot be read. It prints a fixed list of format names with no pattern, so it is not changed.\n- `@object-ui/plugin-chatbot` does not depend on `@object-ui/fields`, so it reads the existing language key itself. No new dependency, export or key.\n\n## Verification\n\nFirst read `useAttachmentRefusalNotice` in `ui/packages/plugin-chatbot/src/chat/composerAttachments.tsx`.\n\nTwo-minute check: open a chat, attach a PDF, and read the yellow notice. The list starts with \"images\".\n\n<details><summary>Local runs</summary>\n\n- `ui` vitest: 4 files that cover the notice and its three places, 100 passed; the two edited files again on head `a6002a08`, 27 passed. `check:i18n-keys` exit 0. The rest is left to CI.\n- `type-check` of `@object-ui/plugin-chatbot` and `@object-ui/app-shell`: exit 0. eslint on the changed files: 0 errors.\n- `dispatch-gates --commands`: 40 derived, 34 run, 33 exit 0. `check-empty-changeset --correction-only` exits 1 because this pull request corrects no existing changeset; the plain form exits 0. The gates that read the diff or the edited files were run again on head; the others ran before the branch moved onto the newest `main`.\n- NOT MEASURED locally, left to CI because they are too long for this container: `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`, `check-comment-mask-corpus`, `check-adr-0087-registration --self-test`, `pnpm --dir ui exec vitest run scripts/`.\n\n</details>\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; eslint passes on the changed files, the full run is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The four-line maintainer summary is in Chinese, as the fleet asks.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (The full runs are left to CI.)\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmRGiNVTbrtkrVvc9VZ)_\n"
+}

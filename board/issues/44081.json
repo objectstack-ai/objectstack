@@ -1,0 +1,32 @@
+{
+  "number": 44081,
+  "kind": "issue",
+  "title": "Group edition 1-2a — the \"which company\" function, and interactive creates stamp the owning company",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "enhancement",
+    "pm:blocked",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T13:02:20Z",
+  "updated_at": "2026-12-23T13:45:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44081",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CXp1JBWRwQnBGSE17R\n\nBody refreshed 2026-12-23T13:44Z: the rule changes ruled in comment 7994842944 on objectstack-ai/objectstack#43915.\n\nFiling gate: ③ (a task the maintainer ordered: Bill (os-bill), project thread, 2026-12-23T12:43Z, 「同意，开始立专题卡」, after the design and the staged row list had been put to him) · Source: topic #43915\nGrade (proposed): area:data · Feature → priority:p1 (the topic card's grade; every row of stages 0 to 2 is needed for the release, so none is graded below it)\nIf-never-done: customer-visible — no record knows its company, and nothing else in the topic can be built\nTopic: objectstack-ai/objectstack#43915 · row 1-2a\nRuling-ref: objectstack-ai/objectstack#43915 comment 7993197452 (the ruling record: D1 to D9, the ten rules, the rows)\n\nBlocked-by: #44071\nBlocked-by: #44073\n\nNot dispatchable yet: the topic card reserves one confirmation of the ruling record for the maintainer who ordered the topic. It is recorded on #43789; until then this card stays blocked.\n\n## 维护者速读\n\n- **做什么**：写归属：一个「认公司」函数（往上最近的公司，找不到就留空，不自动归集团）；界面和接口新建记录时写上归属公司；明细跟主记录，但集团客户下面的明细先跟来源单据的公司，再跟新建人的公司。\n- **业务例子**：张三新建的商机归华东。共用客户「甲集团」下面，张三建的报价归华东，小陈建的归华南。总部共享服务的会计给华南的订单开发票，发票归华南。张三以后调走，这些记录仍归华东。\n- **做完的判据**：上面的例子有测试；找不到公司的记录归属为空，出现在「没有归属」清单里；应用自己声明同名列时在构建时被拒绝。\n\n## What\n\n- One function answers \"which company\": the nearest unit of kind company at or above a unit, else none (rule 1 as rewritten in comment 7994842944 on the topic card). It never answers \"the group\". There is a precedent for the walk in `packages/core/src/caller-identity.ts`.\n- A create through the interface or the API writes `owning_business_unit_id` beside the owner stamp. The mark does not change when the owner changes.\n- A detail takes its master's mark. Under a group-marked master it takes, in this order: the company of the document it comes from; then the company of the person creating it; else empty (rule 2 as rewritten). Never the group by default.\n- The document a record comes from is declared on the object: which lookup names it (the order on an invoice, the quote on an order). This is a new key; it lands here with this reader (ADR-0049).\n- The group mark is written only when a group person chooses it (row 1-5) or an import row names it (row 1-2b).\n- An app that declares a column of the same name is refused at build.\n\n## Acceptance\n\n- 张三 (primary department under 华东) creates an opportunity: marked 华东. Its quotes and contracts: 华东.\n- Under the group customer 甲集团, a quote created by 张三 is marked 华东 and one created by 小陈 is marked 华南.\n- A head-office person creates an invoice from an order of 华南 under 甲集团: the invoice is marked 华南. Measured by the topic's seat without this order: it took head office's company and 华南 could not open it.\n- A person with no company above creates a record and chooses nothing: the mark is empty.\n- Changing the owner of a record does not change its mark.\n\n## Where\n\nRead at `main` 4e40f7a294: `packages/plugins/plugin-security/src/owner-anchor-stamp.ts` (the owner stamp), `packages/core/src/caller-identity.ts`, `packages/spec/src/data/injected-system-columns.ts`.\n\n## Re-check\n\n`git grep -n \"owning_business_unit_id\" origin/main -- packages/plugins/plugin-security/src/owner-anchor-stamp.ts` finds nothing: the owner stamp does not write the mark.\n\n## Rules of the topic\n\nThe ten rules are in the ruling record named above, and row 0-1 writes them into the ADRs. The four lines under 「每个子卡都要遵守」 on the topic card apply: a new door uses the one company judgment and is listed in the door test; a key lands with its first reader (ADR-0049); HotCRM must run on the open edition, which records the company and does not isolate; a narrowing ships as `minor` with a BREAKING note.\n\n## Notes\n\n- Refusing an app's own column of that name narrows what a build accepts.\n- The source-document key is a new protocol key: a widening.\n\nSize: M (a rough estimate, not a commitment).\nBusiness reason: the topic's — a group customer exists today, and one organization with several companies is the only group usage left (objectstack-ai/objectstack#43915).\nReader: the lane that holds topic #43915; first act: the Re-check on current `main`, once the block above is lifted.\nDedupe: searched (REST search, is:issue, open and closed, 2026-12-23): `owning_business_unit_id` in title, 3 hits (#33435, #5677, #5767, all closed, the ADR-0117 D1 column itself); `\"owning company\"` in title, 1 (#43789, the decision card); `\"seller company\"`, 1 (#43915, the parent); `\"company profile\"` in title, 0; `\"unique\" \"business unit\"` in title, 0; `\"primary department\" OR \"primary unit\"` in title, 2 (#38515, #14172, closed, other questions). None is this row. The parent's own searches (`集团`, `subsidiary`, `owning_business_unit`, `\"company boundary\"`) found 0.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n"
+}

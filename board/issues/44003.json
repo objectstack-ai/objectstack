@@ -1,0 +1,35 @@
+{
+  "number": 44003,
+  "kind": "issue",
+  "title": "Search results on a phone: a long description can push a result's type badge off the screen",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T12:04:43Z",
+  "updated_at": "2026-12-23T13:56:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44003",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ① product defect read from the code, not yet seen in a browser · named landing: `SearchResultsPage.tsx` in the console (the grid of results) · Source: fleet (thread of #43883)\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui · Type: Bug\nIf-never-done: customer-visible — a search result with a long description can push its type badge off the screen on a phone.\nRelated: #43883, where the same grid was measured in a browser\n\n## What happens\nThe results stand in a grid with no column limit, so the column grows to the longest description. On the Applications page of Setup the same grid makes a 390 px card 601 px wide. The search page has no buttons there, so only the badge is at risk.\n\n## Done when\nAt 390 px a result with a long description shows its badge, and a test pins the column limit.\n\nDedupe: #43883 covers Setup, Applications only."
+}

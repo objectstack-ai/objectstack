@@ -15,18 +15,20 @@
     "bug",
     "domain:server",
     "finding",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-jerry-ai"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T00:02:56Z",
-  "updated_at": "2026-12-23T03:19:12Z",
+  "updated_at": "2026-12-23T12:31:04Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43561",
   "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FLwJ6DXqsuG4p1TNM\n\nFiling gate: ① product defect (output is lost) · Source: fleet · measured by the developer of PR #43470, which fixes the same loss for a command that throws\nSuggested-grade: priority:p3 · Area: area:build · Domain: domain:server · Type: Bug\nIf-never-done: customer-visible — a developer or a CI job that pipes a long `os lint` report gets only its beginning, and nothing says that the rest is missing.\nWho benefits: anyone who reads `os` output through a pipe: a CI log, `| tee`, `| less`, an AI tool that runs the CLI.\nReader: the seat that takes `area:build`; first step: `packages/cli/bin/run.js` after PR #43470, then `packages/cli/src/commands/lint.ts`.\nDedupe: searched `process.exit pipe truncated output cli`, `oclif flush timed out` (is:issue, open and closed). Nearest: #43298, which PR #43470 closes; it covers only an exit that oclif makes.\n\n## What happens\n1. `reach:` `os lint` in text mode, on a config with 900 broken objects, exit 1, piped to a reader that starts late: 7,302 of 797,536 bytes arrive, with PR #43470 in place. The command calls `process.exit()` itself, so the entry point cannot hold the exit. 13 command files under `packages/cli/src/commands` call it.\n2. `reach:` a command that succeeds, with a long report and a slow reader. `bin/run.js` calls oclif's `flush()`, which allows 10 seconds in total and not since the last progress. Measured with a made-up report of 3,000,000 bytes: 1,880,900 arrived, and the command exited 1 with a \"timed out\" stack.\n\n## Done when\n- A command that ends in `process.exit()` delivers its whole output to a pipe, and keeps its exit code.\n- A successful command whose reader is slow but still reading delivers everything and exits 0. A reader that takes nothing for 10 seconds is still given up on.\n- One test for each, against the published entry.\n\nNot covered here: `bin/run-dev.js` has the same defect and is not published."

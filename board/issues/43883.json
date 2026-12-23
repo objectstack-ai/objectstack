@@ -1,0 +1,35 @@
+{
+  "number": 43883,
+  "kind": "issue",
+  "title": "Setup, Applications on a phone: the actions of an app cannot be reached",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T08:58:34Z",
+  "updated_at": "2026-12-23T13:12:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43883",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ① reproduced on main in a browser · named landing: `ui/apps/console/src/pages/system/AppManagementPage.tsx` · Source: fleet (report 7986262701 on #43777, PR #43880)\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui · Type: Bug\nIf-never-done: customer-visible — on a phone an administrator cannot open, edit, disable or delete an app from Setup.\nRelated: #43777\n\n## What happens\nIn Setup, Applications, at 390 px wide, an app's card is 601 px wide inside boxes that hide what runs over. Open, Edit, Disable, Set default and Delete are outside the visible part and cannot be scrolled to.\n\n## Expected\nEvery action of an app can be reached at 390 px. The page at 1280 px looks as today.\n\n## Done when\nA test or a Playwright reading at 390 px finds every action inside the visible width, with screenshots at 390 and 1280.\n\nDedupe: #43777 covers which app an action applies to, not the layout."
+}

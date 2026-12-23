@@ -1,0 +1,32 @@
+{
+  "number": 44063,
+  "kind": "issue",
+  "title": "The history and compare of a dashboard, app or book that two packages hold answer 409 although the package is named",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T12:49:47Z",
+  "updated_at": "2026-12-23T13:28:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44063",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufziLYkVwCzpZRqea9LM\n\nFiling gate: ① (named landing: `packages/rest/src/rest-server.ts` `fetchCurrentMetaDocument`; reach: HTTP `GET /api/v1/meta/:type/:name/history` and `/diff`, the doors behind Studio's History page) · Source: fleet (os-dev of #43742)\nGrade (proposed): area:package · Bug · a person who opens the history of an item that two packages hold gets a refusal and no way past it → priority:p3\nRelated: #43742, #43568\nIf-never-done: customer-visible — the History page of such an item opens to an error, and the caller already did what the error asks\n\n## Problem\n\nTwo packages hold a `dashboard`, `app` or `book` of one name. `GET /meta/TYPE/NAME/history?package=ID` and `/diff?package=ID` answer 409, which says that the name is ambiguous and to name the package. The package was named.\n\nThese doors read the item's current document first, and `fetchCurrentMetaDocument` asks for it by type and name alone. `package` is not passed on to that read, so it cannot choose between the two. The read of the versions, which does take the package, is never reached.\n\nFound on 2026-12-23 while building #43742, at `main` 8c59b43fa. A page, a flow and a view are fine. The other types were not measured.\n\n## Expected\n\nThe history and the compare of an item answer for the package that is named. With no package named and two holders, they go on answering 409.\n\n## Re-check\n\nTwo packages that each hold a dashboard of one name, each with two versions: `history?package=A` lists A's two versions only, `diff?package=A` compares A's, the same for B, and neither call without `package` picks one by itself. The same for an app and a book. In Studio, the History page of each of them opens.\n\n**Dedupe words:** eventDoorRefusal, fetchCurrentMetaDocument, history package 409, dashboard history two packages\n\nSize: S.\nReader: the seat that takes area:package cards."
+}

@@ -1,0 +1,36 @@
+{
+  "number": 43862,
+  "kind": "pull_request",
+  "title": "fix(app-shell): Ask AI draws the sparkles icon, so it no longer looks like the comments button",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T08:17:07Z",
+  "updated_at": "2026-12-23T09:58:38Z",
+  "closed_at": "2026-12-23T09:58:36Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T09:58:36Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43862",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9Vp8KwkL9aST8WxVQGcTxQM)_\n\nFixes #43759\n\nClause-②: no\nMetadata-protocol: none\nImplemented-by: `claude/project-thread-aux8ya`\n\n## 维护者速读\n- 用户能看到什么变化：右上角「问 AI」改用星光图标，「评论」仍是对话气泡，两个不再像。电脑上评论、帮助、问 AI 三个按钮都是 28 像素高，手机点击区仍是 44 像素。\n- 为什么做：两个气泡挨在一起分不清，窗口窄、文字收起后更分不清。\n- 出错会怎样：只改图标和按钮大小，不动数据和功能，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nEvery control that opens the assistant now draws one icon, `AssistantIcon`, declared once in `layout/assistantIcon.ts` as lucide's `Sparkles`. The console already uses that icon for AI. The comments button keeps its bubble.\n\n- The readers the card names: the top bar button, the record pane (`ObjectDataPage`), the record drawer (`recordDrawerStack`) and the workbench's ask box (`WorkbenchAskSlot`).\n- From 768 px up, help and Ask AI go from 32 to 28 px, the height comments already had. Phone targets stay 44 px.\n- Words, order, pressed state, the waiting-for-approval dot and the shortcut do not change. The dot sits 2 px nearer the corner on the smaller button, so it covers no more of the icon than before.\n\n**Beyond the card**, because the same two controls exist on a page in no app:\n\n- Home's own Ask AI button (`HomePage.tsx`) drew `MessageSquareText`, a third bubble. It now draws the same icon.\n- The help button on Home's bar (`AppHeader.tsx`) is 28 px too, so that group is even there as well.\n\nNo new package export, text or request.\n\n**Read first:** `assistantIcon.ts`, then the class line in `AssistantTopBarButton.tsx`.\n\n## Tests\n\n- `assistantIcon-43759.test.tsx` (new): the assistant and the comments button draw different icons, with words, folded, and on a phone. Comments, help and Ask AI carry the same 28 px height in an app page, with the words folded, and on a page in no app. The phone target stays 44 px.\n- The existing tests of the record pane, the record drawer, Home and the workbench now also check for the sparkles icon.\n\n<details><summary>Local runs</summary>\n\n- The test files for the changed modules: 74 files, 741 tests, all pass on 95b8cd4f. 9fdf1e38 then changed the dot's position and three side-effect imports in the `HomePage.askAiEntry-37858` test. The three files that cover the top bar button ran again on it: 41 tests, all pass. CI on 9fdf1e38: every check passes.\n- The head is b982f33f: only `main` merged into 9fdf1e38, with no file in common. The six files for the top bar button, its approval dot, the group and the icons ran again on it: 65 tests, all pass.\n- Reverse check, each mutation restored afterwards: with the old icon back, 3 of 41 fail; with the old 32 px size back, 6 of 41 fail.\n- Type check of `@object-ui/app-shell`: sources and tests pass; the sources ran again on 9fdf1e38. ESLint on the changed files: 0 errors.\n- The gates derived for this diff, 23 commands: 19 exit 0. `check:test-source-alias` failed, was fixed by the three imports above, and passes. `check-empty-changeset --correction-only` exits 1, which only says that this is not a correction PR. Two did not finish in the 280 s I gave them and are left to CI: `check:changeset-gate-self-tests` and `check-adr-0087-registration --self-test`.\n\n</details>\n\n## Screenshots\n\nThe showcase app on a real server, light and dark. \"Before\" is the console of `main` at 7501e72a. The showcase has no AI service, so the browser answered one request, `GET /api/v1/ai/agents`, with a single `ask` agent; without an agent the button is hidden. The shots are from 95b8cd4f, before the dot moved; no dot shows in them. Files are in `/mnt/project-files/card-43759/shots/`: `compare-light.png`, `compare-dark.png`, `compare-phone.png`.\n\n| | Before | After |\n|:--|:--|:--|\n| List page, 1440 px: comments / help / Ask AI height | 28 / 32 / 32 | 28 / 28 / 28 |\n| Record page (Account), 1440 and 820 px | 28 / 32 / 32 | 28 / 28 / 28 |\n| List page, 820 px, words folded: Ask AI icon beside the comments bubble | round chat bubble | sparkles, 28 × 28 px |\n| Phone, 375 px: Ask AI target | 44 × 44, chat bubble | 44 × 44, sparkles |\n\nThe three buttons share one centre line in every reading. Light and dark read the same.\n\n## Acceptance notes\n\n- At 900 px the list page's words folded before and now stay, because help is 4 px narrower. The fold rule is unchanged: at 820 and 768 px the words fold.\n- On a phone's list and record pages the bar shows comments and no Ask AI, before and after.\n- The Showcase app's own icon is a sparkles icon too, so on its phone home both show. That is the example app's choice of icon.\n- Not changed: `Bot` marks of an AI employee (#43015) and icons inside a conversation, as the card says.\n- The 48 px top bar is #43758, a separate PR after this one.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmPAaEVAo7ARGzEdQNb\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPAaEVAo7ARGzEdQNb -->\n"
+}

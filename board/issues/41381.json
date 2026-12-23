@@ -2,8 +2,8 @@
   "number": 41381,
   "kind": "issue",
   "title": "An app page can send a viewer it is not for to another page",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,22 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
+    "lean-close",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-15T04:31:44Z",
-  "updated_at": "2026-12-15T05:17:36Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T11:14:00Z",
+  "closed_at": "2026-12-23T11:14:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41381",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nSource: cloud#5746 (topic objectstack-ai/cloud#5744), PR objectstack-ai/cloud#5769 merged as b640e282, which ships a fallback for this gap.\n\n**What happens today.** An `app` page has no redirect. The spec refuses a page-level `visibleWhen` (\"page-level conditional rendering does not exist\", `packages/spec/src/ui/page.zod.ts`), and no page node runs an action when it is drawn. A page meant for managers can only hide its blocks.\n\n**Where it bites.** cloud#5746: 常规, 邀请, 计费 and 危险操作 are for an organization's owner or admin. A plain member who opens one by its address (the sidebar and every in-app entry hide the four) should land on 成员. Instead the page draws one card, \"这一页由组织的所有者和管理员管理\", with a 「查看成员」 button (`managersOnlyPanel`, `organization-settings-shell.ts`).\n\n**Ask.** A declared page-level redirect for viewers who fail a CEL predicate, for example `redirectWhen: { when: <cel>, to: <route> }`, judged before the page's blocks draw, with no flash of the page.\n\n**Acceptance.** A page with `redirectWhen` sends a viewer whose predicate holds to `to` (one history entry, no paint of the page). Every other viewer draws the page unchanged. Same rule on desktop and on the phone drawer."

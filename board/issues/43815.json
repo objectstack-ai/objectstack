@@ -1,0 +1,38 @@
+{
+  "number": 43815,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol)!: a per-item publish naming no package never makes a disabled package's draft live",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T07:12:23Z",
+  "updated_at": "2026-12-23T13:22:35Z",
+  "closed_at": "2026-12-23T13:21:27Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T13:21:27Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43815",
+  "body": "Fixes #43328\n\n## What changes\n\nA per-item publish that names no package no longer makes a draft live in a disabled package. It answers `409 RESOURCE_CONFLICT`, promotes nothing and names no package, as the draft save and discard have done since #43307. \"D\" is the disabled package.\n\n| Arrangement, publish naming no package | before | now |\n|---|---|---|\n| D holds the only draft, no published row; types not read by package | promoted D's draft | `409`, \"name the package\" (`?package=`) |\n| same, with D's own published row | promoted D's draft | `409`, \"name the package\" |\n| `app`, `page`, `action`: an enabled package ships the name in code, D holds the only draft | promoted D's draft | `409`, \"name the package\" |\n| `dashboard`, `report`, `email_template`: an enabled package holds the name with no stored row, D holds the only draft | promoted D's draft | `409`, \"name the package\" |\n| the environment's own published row beside D's own, D holds a draft; every type | promoted D's draft | `409`, \"name the package\" |\n| `form`: a declared override in the shipper's disabled customization package | promoted it | `409`, \"name the package\" |\n| cell h: a draft of no package beside D's own published row; types not read by package | moved that draft into D | `409`, \"**enable the package** first\" |\n| the same draft beside D's own published row, and an enabled package holds the name too; types read by package (`dashboard`, `report`, `email_template`, `app`, `page`) | moved that draft into D | `409`, \"**save it as a draft of the package it is for**, then publish naming that package\" |\n| the row above with D's own draft stored too | promoted D's draft | `409`, \"name the package\" |\n\nCell h has a different remedy on purpose: a publish with `?package=` does not reach a draft of no package (`404 NO_DRAFT`, pinned), so only the enable works.\n\nWhere an enabled package holds the name too, the enable is no remedy: it leaves two holders, and the same publish is then refused `409` (pinned). The message there gives a way that publishes (pinned on `dashboard`, `app`, `page`). Where a read-only package ships a `dashboard`, `report` or `email_template`, the publish is refused `403 NOT_OVERRIDABLE` earlier, before and after this PR.\n\n- `protocol-history-and-publish.ts`: `disabledPublishAddressRefusal`, asked after `packagelessHolderRefusal` where that one answers nothing. It reuses the judgment of `disabledDraftAddressRefusal` and states the publish's own sentence. `protocol-save.ts` is unchanged.\n- An item a managed package ships that takes no runtime edit (`position`, `form`) keeps its `403` (`ITEM_LOCKED` or `NOT_OVERRIDABLE`), because naming the package is no remedy there. A declared override of it, which the store admits, is refused `409`.\n\nUnchanged: `package` items, a publish that names its package, a publish with no draft (`404 NO_DRAFT`), and drafts of enabled packages.\n\n## Why\n\nThe reads withhold a disabled package's draft, so publishing it made a change live that nobody could see, and the next enable served it.\n\n## Verification\n\n- `disabled-package-draft-write-doors.test.ts` runs the real engine and `SchemaRegistry` over an in-memory store. The new cases were red before the fix for every cell in the table above except the override; that one turns red when its own check is removed. Controls cover an enabled package, a publish naming the package (`app`, `position`, `doc`; the fixture's `view` and `action` fail that publish's own content checks), and no draft.\n- After the review, on the current head: the disabled-package suites in `objectql` (131 passed), the publish, draft and history files in `metadata-protocol` (519 passed), both type checks and eslint. The full-suite counts below are from the first head `f85d05cf`; the later commit changes one refusal text, comments, the changeset and tests.\n- Full `@objectstack/metadata-protocol` suite (25,060 passed, 72 skipped) and full `@objectstack/objectql` suite (15,765 passed), none failed. `meta-disabled-package-doors.test.ts` in `rest`: 110 passed.\n- `tsc --noEmit` in both packages and eslint on the touched files pass.\n- Derived gate list: all passed except the ones named here. Not completed locally and left to CI: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests` (over the 90 s limit I set), `check-plugin-teardown-shape --self-test` (needs a full clone), `check:lean-entry-closure` (needs an `objectql` build), and `check:dual-build-cjs-loads`, `check:query-options-erasure`, `check:type-check-debt` (not run). `check-empty-changeset` asks for the correction line below.\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: follow-up #43432\n\nChangeset-correction: .changeset/42826-disabled-package-draft-write-doors.md — its last paragraph said the per-item publish still makes a disabled package's draft live (#43328); this PR makes that false, so those two sentences are removed. Nothing else in the note changes.\n\n**BREAKING** narrowing of the per-item publish naming no package (changeset carries `adr-0087: not-required (no-migration-prescription)`). No switch restores the old behaviour; the remedy is naming the package or enabling it.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (eslint run on the touched files; CI runs the whole.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DjnV5ZT4ZqALfJcFb5\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Lft5DjnV5ZT4ZqALfJcFb5)_\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U -->\n\n"
+}

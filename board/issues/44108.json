@@ -1,0 +1,32 @@
+{
+  "number": 44108,
+  "kind": "issue",
+  "title": "lint: `os lint --item` drops a rule when any part of it reads another collection, so few rules give a verdict",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:devx",
+    "enhancement",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T13:15:49Z",
+  "updated_at": "2026-12-23T13:21:42Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44108",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ① a gap in a shipped command, named landing `packages/cli/src/lint/item-lint.ts` (`judgeItemAlone`) · Source: #35695, which was folded into the sweep #39767 and is too large for one.\nIf-never-done: customer-visible — a developer or an AI client that checks one item before saving it reads \"not judged\" for most rules, and finds the fault only at the build.\nType: Feature · area:build · domain:devx · Grade: p3 · size M\nReader: the seat that takes area:build cards.\n\n## What happens\n\n`os lint --item FILE --type TYPE` judges one item without the rest of the app. It reports a rule only when that rule read nothing but the item's own collection. The reading is taken per entry of `authoringRulesFor('lint')`: one read of any other key puts the whole entry into `notJudged`, also when the read came from a part that has no bearing on this item. #35695 measured what is left: object 10 of 38 entries, view 1 of 18, flow 4 of 13, dashboard 1 of 10, app 0 of 11. That count is from 2026-11-19 and needs a fresh reading.\n\nThe code is the same on `main` at 0be2e2d83e, 2026-12-23.\n\n## Done when\n\n- The reading is taken per pass or member of an entry, and a part that read only the item's collection gives its verdict.\n- A part that needs the rest of the app still says \"not judged\". ⛔ No finding is made up from an item alone.\n- The pull request states the table above before and after.\n\nIt is p3: nothing that the command says is wrong, and the build judges every rule."
+}

@@ -1,0 +1,33 @@
+{
+  "number": 44020,
+  "kind": "issue",
+  "title": "The mention and reply notice shows a comment's formatting marks as typed",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:server",
+    "finding",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T12:15:27Z",
+  "updated_at": "2026-12-23T13:25:34Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44020",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmRs1djSg59eH4MHV8Z\n\nFiling gate: ① product defect with a named place and a reproduction · Source: fleet (the #43734 card thread, PR #43989; measured live on the CRM example on main's server code)\nSuggested-grade: priority:p2 · area:ux · Type: Bug. It is the same fault #43734 fixes on the record page, seen in the bell and the inbox.\n\nIf-never-done: customer-visible. Everyone who is mentioned in a formatted comment, or who gets a reply to one, reads the raw markdown marks in the notice.\n\n## What happens\nSend a comment with a bold phrase, a mention, and a list line that mentions Grace Hopper. Sign in as Grace. The bell and the opened inbox detail print the asterisks and the dash raw, and `sys_inbox_message.body_md` stores them raw. Screenshot: project folder `card-43734/shots/notice-desktop-unchanged.png`.\n\n## Where\n- `packages/plugins/plugin-audit/src/audit-writers.ts`, `writeCommentMentions` and `writeCommentReplyNotices`: `bodyPreview` is the stored body cut to 240 characters. The same text goes into the e-mail payload. That was read in the code; the e-mail was not run.\n\n## Direction\nMake the preview plain words at that one place, before the cut. `markdownToPlainText` in `@objectstack/spec/data` strips the marks, but it also drops a tag the user typed, so check that case.\n\n## Done when\n- The bell, the inbox detail and the e-mail show a formatted comment as plain words, without marks. A tag the user typed stays as text.\n- A test sends a comment with bold, a list and a mention, and reads the notice body.\n\nSerial: the file is held by #42850's claim, so this waits for that card.\nDedupe words: mention notice, body_md, bodyPreview, audit-writers, asterisks.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRs1djSg59eH4MHV8Z -->\n"
+}

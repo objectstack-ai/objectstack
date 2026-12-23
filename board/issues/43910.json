@@ -1,0 +1,37 @@
+{
+  "number": 43910,
+  "kind": "pull_request",
+  "title": "fix(spec, rest, metadata-protocol, client): a stale bulk row no longer overwrites a newer edit",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T09:40:47Z",
+  "updated_at": "2026-12-23T12:40:16Z",
+  "closed_at": "2026-12-23T12:40:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T12:40:13Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43910",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #43693\n\nClause-②: yes (widening) — a key both routes used to strip is now judged, so a stale or malformed token is refused\nMetadata-protocol: added\nSkills-docs: follow-up #43914\n\n## 维护者速读\n\n用户能看到什么变化：通过接口批量修改或批量删除记录时，带上读取时的版本号，别人已经改过的那几条会被拒绝并告知当前版本，不再被悄悄覆盖或删除；不带版本号的批量操作和以前一样。\n为什么做：单条修改早就有这层保护，批量接口收到版本号却直接忽略，还回答成功，另一个人的改动就丢了。\n出错会怎样：原来随手带了过期或空白版本号的对接程序，会开始收到冲突或格式错误的提示；去掉版本号即可恢复原样，改动可以直接撤回。\n要你做什么：无\n\n## What changes\n\nA row of `POST /data/:object/batch` (update, upsert, delete) and of `POST /data/:object/updateMany` may carry `expectedVersion`. Before, both routes stripped the key, wrote the row and answered 200.\n\n- **Per row.** Each row is written at the version it names, through the single-record door's own check (`versionPrecondition` and `settleLostVersion`, now wrapped once as `writeAtVersion`). A stale row is not written and fails with `CONCURRENT_UPDATE`, `httpStatus` 409 and `details.currentVersion`. The other rows follow `atomic` and `continueOnError` as for any failed row.\n- **Inside a transaction.** On MySQL, a transaction that had already read the record kept seeing the old version, so the check's second read agreed with the caller and the write went through without the condition. That second read is now taken under a row lock (`movedUnderLock`). The atomic batch needs this, and it also fixes `updateData` / `deleteData` called inside a transaction.\n- **Upsert.** Compared when the row matches a record; a row that matches none is created as before.\n- **Malformed tokens.** Empty, blank or JSON `null` is refused 400 before any row runs, as `POST /api/v1/batch` does.\n- The `updateMany` types of `@objectstack/client` take the key; both API pages describe it.\n\n**Read first:** `packages/metadata-protocol/src/protocol-record-reads.ts` (`settleLostVersion`, `movedUnderLock`; the riskiest hunk, since the single-record door uses it too), then `packages/metadata-protocol/src/protocol-batch-data.ts`.\n\n**Two-minute check:** `pnpm --filter @objectstack/rest exec vitest run --maxWorkers=2 src/per-object-batch-expected-version.test.ts` prints 31 passed (build the package's dependencies first).\n\n## Tests\n\n- `packages/rest/src/per-object-batch-expected-version.test.ts` (new, 31 tests): the real routes on SQLite. Stale and current versions on every operation; stop, continue and atomic; upsert by id and by `matchFields`; malformed tokens; create.\n- `packages/runtime/src/data-bulk-expected-version-atomic.integration.test.ts` (new): eight parallel requests holding one version give one winner, and an edit landing after the transaction's first read is kept. 23 passed with live PostgreSQL 16 and MySQL 8.0. CI runs the SQLite cell unless the two `OS_TEST_*_URL` variables are set.\n- `packages/spec/src/api/batch.test.ts`: the key reaches the door on both request schemas; a non-string is refused.\n\n<details><summary>Ablations (mutated on disk, rebuilt, restored, rebuilt)</summary>\n\n- Without the locked re-read: 8 red, the three atomic snapshot cells on SQLite and all five atomic cells on MySQL. PostgreSQL stays green, as its default isolation re-reads current data.\n- Without reading the row's token: 21 red in the runtime file (all but the two old-timestamp cells) and 12 red in the route file.\n- Restored: 23 and 30 passed.\n\n</details>\n\n<details><summary>Existing suites that touch these paths</summary>\n\nmetadata-protocol 23 files, rest 28 files, runtime, plugin-approvals, plugin-security, client and `packages/spec/src/api`: all passed. In objectql, one test of `protocol-batch-object-registration.test.ts` hit its 5 s limit while other suites ran beside it; the file passes alone (40 passed).\n\n</details>\n\n## Acceptance notes\n\n- A `create` row's token is ignored, as before, an empty one included. A value that is not a string (`null`, a number) is refused 400 by the schema on every operation, `create` too; such a create used to be written.\n- A token is judged when its row is reached, so a second row on one record with the same token conflicts with the first. In a delete batch, deleting a child whose parent rolls it up can likewise make the parent's token stale.\n- Where the caller cannot read `updated_at`, or the object has none, the row keeps the single-record door's answer.\n- `/deleteMany` takes bare ids and has no place for a token; `If-Match` on the bulk routes is still not read.\n- A client that already sent a stale token here was answered 200 and now gets a 409 on that row. One that sent an empty, blank or `null` token was answered 200 and now gets a 400 for the request, as `POST /api/v1/batch` answers it. The changeset says both.\n- When the locked re-read finds the conflict, the row carries no `details.currentVersion`: that read runs without the caller's field permissions, so its value is not handed out.\n\n## Verification\n\n- Typecheck of spec, rest, metadata-protocol, runtime and client, and the test-layer typecheck where the package has one: exit 0.\n- Derived gates (129 commands): passed, some of them re-run alone after hitting a time limit under load.\n- NOT MEASURED: `check-plugin-teardown-shape --self-test`, reason: this clone cannot reach its pinned commit.\n- NOT MEASURED: `check:dual-build-cjs-loads`, reason: it needs every package built.\n- `check-empty-changeset --correction-only` answers 1 by design here: this diff adds a changeset and corrects none.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01MonzHC3RaTTsoUcYw6i9WJ)_\n\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN -->"
+}

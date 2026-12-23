@@ -1,0 +1,37 @@
+{
+  "number": 43886,
+  "kind": "pull_request",
+  "title": "fix(plugin-form): in a right-to-left language, a wizard form's progress line and arrows follow the page's direction",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T09:02:13Z",
+  "updated_at": "2026-12-23T10:22:14Z",
+  "closed_at": "2026-12-23T10:22:11Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T10:22:11Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43886",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9A2fD3gzQjdRB3u7J42fDEf)_\n\nFixes #43838\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用阿拉伯语界面填分步表单的人，步骤之间的进度线现在连对了方向，不再冲到卡片边上；“下一步”的箭头朝左、“上一步”的箭头朝右，和阅读方向一致。手机和电脑都一样。其他语言的界面没有变化。\n- 为什么做：线和箭头指反了，看不出走到哪一步、按钮往哪边走。\n- 出错会怎样：只影响从右往左的语言里这几处的位置；不动数据，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nIn `WizardForm.tsx`, class strings only:\n\n- The space after each step, the line between two steps and the step's label named fixed sides (`pr`, `left`, `right`, `ml`). They now name the start and the end (`pe`, `start`, `end`, `ms`).\n- The arrows in Back and Next carry `rtl:rotate-180`, as the calendar's arrows do.\n- The space beside those arrows, beside the busy icon and beside the step counter names the start or the end too.\n\nLeft to right these classes give the same sizes and places.\n\n## Why\n\nThe console sets `dir=\"rtl\"` on the page for Arabic. The steps then run from right to left, but the line kept its left and right: it began on the outer side of a step, ran to the edge of the card and stopped short of the next step. The arrow in Next pointed back, the arrow in Back pointed on. The card named the phone; the desktop showed the same, and also had the label touching its circle.\n\n## Tests\n\n- `e2e/form-controls-phone-touch.spec.ts`, Chromium: 22 passed, 2 of them new, at 390 and 1280 px. They draw the step indicator and the row of buttons left to right and right to left, and expect every circle, line, label, button and arrow at the mirrored place, with only the arrows turned around. Left to right each line must start outside its own circle and reach the next one.\n- On the old classes both new tests fail. One part put back at a time they fail too: the step's space, the line, the arrows, the label (at 1280 px only, a phone hides it), the counter, the space beside an arrow.\n- Vitest, the wizard and `ObjectForm` files of `packages/plugin-form`: 37 files, 244 passed, 1 skipped. `type-check` of `@object-ui/plugin-form` and of the e2e specs: exit 0. ESLint on the changed files: 0 errors. These ran before the branch moved up 11 commits of `main`, none of which touches these files; the spec and the gates ran again after it.\n\n## Screenshots\n\nThe real components from this branch's source, stubbed data source, light theme, on the first, middle and last step. Files are in the seat's project folder `objectstack-seat-os-steve/card-43838/`, each as `before-` and `after-`:\n\n- Arabic, phone 390x844: `ar-first-`, `ar-middle-`, `ar-last-phone-390-light.png`.\n- Arabic, desktop 1280x800: `ar-first-`, `ar-middle-`, `ar-last-desktop-1280-light.png`.\n- English, the same six. Each pair was byte for byte the same when taken, so nothing moved left to right.\n\nInterface check: the fields stay in the form's card; the buttons stay under the step they act on; no badge is added; no text size, colour, title or card is added; the desktop has no new empty space. All six lines pass.\n\n## Acceptance notes\n\n- `Clause-②: no`: class strings only. No export, prop, text key or schema changes.\n- Seen, not changed: from `sm` up the line runs behind the step's name in every language, so the name of a finished step looks struck through. It is the same before and after. Reported for a card of its own.\n- Not measured here, left to CI: the self-test of `check-adr-0087-registration.mjs`, `check-comment-mask-corpus.mjs`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt` and the `ui` `scripts/` suite.\n\n## Verification\n\n`pnpm --dir ui exec playwright test form-controls-phone-touch --project=chromium`: expect 22 passed. Or set the console to Arabic, open the showcase's New Task (Wizard) and go to the second step: the line joins step 1 to step 2, and the arrow in Next points left.\n\n<details><summary>Local gates</summary>\n\nDerived by `dispatch-gates.mjs --commands` (39 commands), run at `457bd670`: 32 exit 0, 6 left to CI as listed above. `check-empty-changeset.mjs --correction-only` does not apply: no existing changeset is changed.\n\n</details>\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran. ESLint ran on the changed files; the full run is CI's.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The four-line maintainer summary is Chinese by rule.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (Apart from the full lint and test runs, which are CI's.)\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmPADQKrn7Mk3iurx7t)_\n"
+}

@@ -2,8 +2,8 @@
   "number": 43590,
   "kind": "issue",
   "title": "After \"Customize\", a read-only package's page opens in an editor that cannot edit its content",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:build",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T00:16:38Z",
-  "updated_at": "2026-12-23T07:36:25Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T08:50:44Z",
+  "closed_at": "2026-12-23T08:49:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43590",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `ui/packages/app-shell/src/views/studio-design/StudioBundleItemEditor.tsx` (its page preview gets no selection and no patch handler); reach: Studio, measured by hand) · Source: fleet\nGrade (proposed): area:build · Bug → priority:p2\nIf-never-done: daily-path-broken — a customized page's content cannot be edited\n\n_Measured in the browser on 2026-12-22, local build of `main` 95d9711108, Chinese interface, a package made for the test. A landing that states a mechanism was read in the code (`origin/main` 0302694258); one that does not is where the claimer starts reading._\n\n## What happens\n\n- Studio, a page of a read-only package, Customize. Title, template and similar settings can be changed.\n- The canvas is a still preview: no block can be selected, added, moved or changed. A page made from source shows its source twice and squeezes the preview to a strip.\n- Customize on a view of the same package works fully.\n\n## Expected\n\nA customized page is edited with the page designer's canvas, as an own page is.\n\n## Fix direction\n\nGive the bundle editor's preview the same selection and patch wiring as `ResourceEditPage.tsx`.\n\n## Re-check\n\nCustomize a page of a read-only package, change a block, publish: the app shows it, and Restore brings the original back.\n\nSize: M.\nBusiness reason: changing a purchased app's home page is the reason to press Customize.\nReader: the seat that takes area:build cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `StudioBundleItemEditor page customize canvas read only`: 2 hits, first five titles read, none covers this. The full Studio walk-through was also searched as a set on 2026-12-22.\n\n**Dedupe words:** customize page read-only package no canvas, StudioBundleItemEditor selection onPatch"

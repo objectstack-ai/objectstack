@@ -2,8 +2,8 @@
   "number": 43605,
   "kind": "issue",
   "title": "Action dialogs: a refusal is shown twice, in the dialog and in a toast, and on a phone the toast covers Confirm",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -15,18 +15,21 @@
     "bug",
     "domain:ui",
     "finding",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T00:29:04Z",
-  "updated_at": "2026-12-23T03:18:40Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T12:34:41Z",
+  "closed_at": "2026-12-23T12:30:47Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43605",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt\n\nFiling gate: ① product defect · Source: fleet · L1 read of PR #43552 (comment 7973306705, card #43446) and its developer\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui · Type: Bug\nIf-never-done: customer-visible — on a phone, a person whose input is refused cannot press Confirm again until the message goes away by itself, and at every width they read the same sentence twice.\nWho benefits: everyone who fills in an action's dialog and is refused, first an administrator who creates a user.\nReader: the zone that takes `area:ux` for actions (ost-UX), after #42907, which works in the same dialog; first step: where a refused action with an open dialog raises its toast, `ui/packages/app-shell/src/hooks/useConsoleActionRuntime.tsx` and `views/ActionParamDialog.tsx`.\nDedupe: searched `action dialog refusal shown twice toast panel`, `toast covers confirm button phone dialog` and `action param dialog error toast duplicate` (is:issue, open and closed). Nearest: #42907, where the date picker covers the same button.\n\n## What happens\n`reach:` run in the console on the head of PR #43552, showcase app, server in production mode. Setup, Users, Create User; type the development seed password; confirm.\n1. The dialog stays open and shows the refusal in its panel. A toast shows the same sentence at the same time.\n2. At 390 px the toast lies over the dialog's Confirm button until it closes.\n\nSet Password shows the sentence twice as well. The change in #43552 only words the sentence; both points are the same on main.\n\n## Done when\n- A refusal that the open dialog shows is not repeated in a toast. A refusal with no dialog on screen still has its toast.\n- At 390 px nothing covers the dialog's buttons after a refusal.\n- A screen reader still announces the refusal once.\n- A test for the dialog case and for the case without a dialog."

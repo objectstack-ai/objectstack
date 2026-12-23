@@ -1,0 +1,37 @@
+{
+  "number": 43752,
+  "kind": "issue",
+  "title": "With two apps of one name, an app without a package can show a page or dashboard of the other one",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "lean-close",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T05:34:45Z",
+  "updated_at": "2026-12-23T11:13:12Z",
+  "closed_at": "2026-12-23T11:13:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43752",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ② review follow-up with a named location: `useBundledItem` in `ui/packages/app-shell` · Source: fleet (L1 7980849407 on PR #43717 for #43614)\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui · Type: Bug\nIf-never-done: customer-visible — a person in one of two apps of the same name can be shown a page or a dashboard of the other app.\nRelated: #43614, #43362\n\n## What happens (read in the code; the matching rule was run on a list, not in a browser)\n- The app bundle is asked for by the app's name alone, and `useBundledItem` compares the package only when the open app has one. An app without a package that shares its name with a packaged app can be given a page or dashboard from the other app's bundle.\n- Rare, same cause: a package holds two apps, the first is switched off or hidden, and the second shares its name with another package's app. The sidebar and the two landing readers drop the first app before they match, and can then answer the wrong app.\n\n## Expected\nThe bundle and each reader name an app by the app and its package, as the menus do after PR #43717. An app without a package matches only items without one.\n\n## Done when\nTests hold both cases, and an app whose name nobody shares behaves as before.\n\nDedupe: #43614 covers the menus and the current app; no card names `useBundledItem`."
+}

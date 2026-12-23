@@ -1,0 +1,36 @@
+{
+  "number": 43877,
+  "kind": "pull_request",
+  "title": "docs(skills): objectstack-ui teaches the menu entry that opens the record its data source names",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T08:47:08Z",
+  "updated_at": "2026-12-23T10:01:58Z",
+  "closed_at": "2026-12-23T10:00:47Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T10:00:47Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43877",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9JjBhFdEtVaiK2UD9yXANzo)_\n\nFixes #43545\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:用智能体搭应用菜单的人,要放一项「我们的公司」这类直接打开某一条记录的菜单时,智能体会写出新的写法:点击不重载整个页面,打开后这一项会高亮。以前技能里没有这种写法,只能写成跳转链接,每点一次都整页重载,也从不高亮。\n- 为什么做:平台已经支持这种菜单项,发布给客户的技能文字没有跟上。\n- 出错会怎样:只改一段技能说明,不动运行代码;写错了,智能体会照错的写法写菜单,撤回这一次改动即可。\n- 要你做什么:契约评审通过后,批准这段受管的技能文字。\n\n## What changes\n\n`skills/objectstack-ui/rules/navigation.md`. PR #43538 (card #41604) let an `object` navigation entry open the record its own `dataSource` names. The skill now teaches it, as one paragraph and one entry in the type-checked example app:\n\n> **A record only the server can name** (its id differs per organization): an `object` item with `recordId: '{data}'` and its own `dataSource`, whose `path` selects the id itself (`{data.id}` is no template). Never a `url` item over a path that redirects there: each click reloads the console and the item is never marked. The item is hidden until the read answers an id (while pending, refused, failed or empty); it never opens the list instead.\n\n```ts\n{ id: 'nav_our_company', type: 'object', objectName: 'account', recordId: '{data}', label: 'Our Company', icon: 'building-2',\n  dataSource: { provider: 'api', read: { url: '/api/v1/data/account?is_own_company=true&top=1' }, path: 'records.0.id' } },\n```\n\n### Each new sentence against main\n\n| Sentence | Source |\n|:--|:--|\n| `recordId: '{data}'` reads the entry's own `dataSource`; `path` selects the id; `{data.id}` is not a template | `ObjectNavItemSchema` docblock and the `recordId` describe in `packages/spec/src/ui/app.zod.ts`; `content/docs/ui/apps.mdx`, \"Open a record the server names\" |\n| A `url` entry over a redirecting path reloads the console and is never marked | the same docs section; measured in PR #43538 (one document loaded per click before, none after) |\n| Hidden while pending, refused, failed or without an id; never the list | the same describe and docs section; pinned in `resolveHref.test.ts` and `navEntryDataSource-13029.test.tsx` |\n\nThe example writes no `face`: a navigation entry's API binding refuses that key since #43233.\n\n### What pays for the new lines\n\nThe file sits on its 2556-token ceiling, which does not move. For review, each cut:\n\n- Example app: the entries `nav_opportunity` (the same form as `nav_lead`) and `nav_report` left, with two comments that named what the next line shows. `reportName?` stays in \"Keys by type\", and the entry without it keeps its comment.\n- Decision rule: \"data mode is a functional superset; a missing page costs polish\" left, a reason. \"No page and no view\" stays.\n- The `Rule:` quote no longer repeats \"prefer URL `filters` over authoring a view for one-off slices\": the `filters` slice bullet above it says \"Don't author a view for it\".\n- Interface page: the third quoted example of a persona split left; two stay.\n- Record Presentation: the bold \"Write the data …; let the platform lay it out\" left. It restated the sentence before it (\"you do **not** author its surface, overlay width or column count\").\n- Sections: \"An enumerated section copies membership the object owns and goes stale on the next field\" left, a reason. The condition for enumerating and the comment it needs stay.\n\n## Skill size\n\n| Reading | Before | After |\n|:--|--:|--:|\n| `skills/objectstack-ui/rules/navigation.md`, lines | 194 | 194 |\n| `skills/objectstack-ui/rules/navigation.md`, bytes | 10223 | 10222 |\n| `skills/objectstack-ui/rules/navigation.md`, tokens (ceiling 2556) | 2556 | 2556 |\n| Ratcheted authored bundle, tokens | 186934 | 186934 |\n\nNo `SKILL.md` changes, so the sum over all of them does not move. `scripts/check-skills-token-ratchet.mjs` is not in the diff.\n\n## Tests\n\nText only: no code and no unit test changes.\n\n<details><summary>Gate readings, head e5ce21faf7</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands` derives 51 commands: 44 exit 0, one exit 1 that is a workflow condition and not a gate (below), 6 left to CI.\n- `pnpm --filter @objectstack/spec run check:skill-examples`: exit 0, \"367 prose examples type-check across 3 surface(s)\". The new entry sits in a checked block.\n- `node scripts/check-skills-token-ratchet.mjs`: exit 0, \"63 authored bundle file(s) within their ceilings\".\n- `check:skill-links`, `check:skill-identifier-liveness`, `check:doc-formula-expressions`, `check:doc-authoring`, `ui/scripts/check-skill-eval-tokens.mjs`: exit 0 each.\n- `node scripts/pm/overlap-check.mjs`: \"VERDICT clean exit 0\".\n- `check-empty-changeset.mjs --base origin/main --correction-only`: exit 1, \"This PR changes no changeset from the merge base either, so route 0 does not apply\". The workflow reads it as a condition; the full run exits 0.\n- NOT MEASURED: `check:changeset-gate-self-tests` and `check-adr-0087-registration.mjs --self-test`, reason: they do not finish inside this container's time limit.\n- NOT MEASURED: `check:dts-closure`, `check:dual-build-cjs-loads`, `check:lean-entry-closure`, `check:sourcemap-no-sources-content`, reason: they need a whole-repository build, which a text-only change does not owe.\n\n</details>\n\n## Live check\n\nNOT MEASURED: `skill-evals` on `objectstack-ui`, reason: `claude auth status` in this container answers `loggedIn: false`, so no round can start; the eval seat measures it. No eval case asks for an entry of this form yet.\n\n## Acceptance notes\n\n- `evals/**` is outside the claimed surface and is unchanged.\n- `{data}` on an entry with no `dataSource` still parses (#43544). The paragraph says \"its own `dataSource`\", which is true whichever way that card goes.\n\n## Verification\n\nRead first, by risk: the new paragraph; then the three cuts under \"Three Run Modes\".\n\nTwo-minute check: `node scripts/check-skills-token-ratchet.mjs` ends with \"63 authored bundle file(s) within their ceilings\" and shows the file at `(+0)`.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRRaveEwW5ceFAmjEx -->\n"
+}

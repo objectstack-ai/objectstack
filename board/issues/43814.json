@@ -1,0 +1,33 @@
+{
+  "number": 43814,
+  "kind": "issue",
+  "title": "Installing the organization customization package accepts a grant on a missing object when the target's own set of that name already holds it: keep or refuse",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T07:12:01Z",
+  "updated_at": "2026-12-23T13:05:08Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43814",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhvQBNvV9BvNJQHi2P\n\nFiling gate: ① (named landing: `unknownGrantObjectSaveRefusal`, `packages/metadata-protocol/src/protocol-save-door-refusals.ts`, or the install's check, `packages/cloud-connection/src/marketplace-install-local-organization-check.ts`; reach: `POST /api/v1/marketplace/install-local` with an export of `com.objectstack.organization-customization`) · Source: lane (contract review 7982819526 on PR #43740, finding S1 and boundary flag)\nGrade (proposed): area:package · a question on one narrow case, today's behaviour is the save door's own → priority:p3\nRelated: #42515\nIf-never-done: customer-visible — a re-install accepts a grant on an object that is gone, where a first install lists it as missing\n\n## What happens\n\nThe ruling on #42515 (record 7968260606) accepts a grant on an object the target does not have when a permission set the platform ships there grants on that object too. Any other such grant is refused and listed.\n\nThe install asks the save door, and the save door has an older rule: a grant that the published set of the same name in the target's package already holds is not judged again. So this sequence is accepted, with no platform set behind it:\n\n1. The target's organization customization package holds set `A`, which grants on an object of an App.\n2. The App is uninstalled. The set keeps the grant.\n3. An export holding set `A` with a grant on that object is installed. It is accepted, with the access the file gives.\n\nRead in the rule and in its pin at the save door (`protocol.unknown-grant-object-refusal.test.ts`), not run through the install. The analysis on #42515 did not name this rule, so the case was not in view at the ruling.\n\n## Expected\n\nOne answer, written where ADR-0146 (merge question 19, note of 2026-12-23) says it is not decided.\n\n- **Proposed: keep it.** The install answers as a save in the interface does, and a grant on an object that does not exist opens nothing while the object is absent. Open point to weigh: if the App returns, the access the file gave is in force.\n- Otherwise: the install's check judges such grants too, and lists them.\n\nWith either answer, measure the sequence above through the install, and correct two comments that say every other grant on a missing object is refused: the header of `marketplace-install-local-organization-check.ts` and the header of its test.\n\nSize: S.\nBusiness reason: an administrator who moves permission sets between environments gets the same answer for the same missing object, or knows why not.\nReader: the seat that claims the next card on the organization customization package.\nDedupe: searched (REST search, is:issue, open) `organization customization missing object grant`, `heldGrantObjects`, `unknown object grant re-install permission set`; only #42515 is near, and PR #43740 closes it.\n\n**Dedupe words:** organization customization install, held grant, missing object, re-install permission set, unknownGrantObjectSaveRefusal"
+}

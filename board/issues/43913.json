@@ -1,0 +1,37 @@
+{
+  "number": 43913,
+  "kind": "pull_request",
+  "title": "fix(i18n): Chinese messages space a Latin name by the name itself",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T09:43:06Z",
+  "updated_at": "2026-12-23T11:09:02Z",
+  "closed_at": "2026-12-23T11:09:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T11:09:00Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43913",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9P9JwyKWxyzEWiRVXxgXEzz)_\nPart of #43666\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：中文界面里，名字两边该不该有空格，现在由名字自己决定。中文名字紧挨着写，「将把王工从该组织中移除」；英文名字两边有空格，「您正在以 Ada Lin 的身份操作」。组织、应用市场和开发者页面里另外 25 句的多余空格也去掉了。繁体中文同步。\n- 为什么做：上一个 PR（#43857）去掉了中文名字旁边的空格，但英文名字也跟着贴在一起了，例如「由管理员Dev Admin发起」。\n- 出错会怎样：只影响中文提示里的空格，不影响任何操作和数据；可以直接撤回。其他语言不变。\n- 要你做什么：无\n\n## What changes\n\n**The space comes from the name.** In a Chinese pack, a placeholder written directly beside a Chinese character takes a name. Each side of the name is judged by the character at that edge: a Latin letter or a digit gets a space, a Chinese character does not. This replaces `CJK_LATIN_SPACED_KEYS`, a list of five form titles with one placeholder each. A new message gets the rule by itself, for every placeholder it has.\n\n| Name | `appManagement.toast.appEnabled` in zh-CN |\n| --- | --- |\n| a Chinese name | 客户管理已启用 |\n| a Latin name | HotCRM 已启用 |\n| begins in Latin, ends in Chinese | CRM客户已启用 |\n| begins with digits | 2026预算已启用 |\n| ends with digits | 预算2026 已启用 |\n\n**Where it adds nothing:**\n\n- where the pack already has a space or a quotation mark at the placeholder. Codes, email addresses, file names and API names are written that way, so they are as before;\n- for a value without any letter, such as a count;\n- for a time already in words, 「5分钟前打开」 (`time`, `when`, `duration`);\n- where an English text answers for a missing Chinese one, and in every other language.\n\n**Three places fill a sentence outside `t()`**: the actor line of a record's history, the dialog for a record someone else changed, and the metadata viewer's chips. They now call `interpolateNames(template, values)`, a new export of `@object-ui/i18n`, so they read the same as `t()`.\n\n**The packs under `namespaces/`.** `organization`, `marketplace` and `developer` were read one by one with the rule of #43857: 25 messages lose the space. The space stays around email addresses, URLs, versions, counts, object and field API names, header names, run ids and package ids. `timesheet` and `calendar-subscription` have no such message. `studio` is left out: it fills `{name}` with its own code, not with `t()`.\n\nStill open on the card, for a last PR after #43691 and #43716: public forms, connector connections, linked accounts and the import block.\n\n## Tests\n\n- New cases in `i18n.test.ts`: the table above in `zh`, `zh-Hans` and `zh-Hant`, two names in one message, the cases that get no space, the English fallback, and `interpolateNames`.\n- 38 test files change. Those that pinned a text have the new one; those that built the expected text from the pack now build it with `interpolateNames`.\n- 409 test files run at the first commit: every file edited there, all of `packages/i18n`, and the console and app-shell tests that name these pages. 3 pinned an old text; they are edited in the second commit and pass (84 tests).\n- Before the rebase onto `main`, the 725 other UI test files that read a Chinese text were run with the new rule. 11 failed because they pinned the old spacing; all 11 are edited and pass.\n- `check-empty-changeset --correction-only` exits 1, because this PR corrects no earlier changeset; the plain form exits 0.\n- NOT MEASURED: `check-adr-0087-registration --self-test`, reason: cut at the 560 s limit on a busy machine. The check itself exits 0.\n- NOT MEASURED: the type check of `ui/`, reason: it needs declaration builds of the whole closure; left to CI.\n\n## Screenshots\n\n1280 px, light theme, Simplified Chinese, on the showcase app. In the project folder `/mnt/project-files/card-43666/shots/`:\n\n- `mem-wang-before.png`, `mem-wang-after.png`: removing a member with a Chinese name, 「将把 王工 从该组织中移除」 and 「将把王工从该组织中移除」.\n- `imp2-before.png`, `imp2-after.png`: signed in as a user with a Latin name, 「您正在以Ada Lin的身份操作」 and 「您正在以 Ada Lin 的身份操作」.\n- `mem-ada-before.png`, `mem-ada-after.png`: the control, a Latin name in the first dialog, the same before and after.\n\n## Acceptance notes\n\n- A sentence whose placeholder is filled with a React element is filled with a stand-in first, so the rule cannot see the name. Those sentences keep the spaces the pack writes; none of them was changed here or in #43857.\n- `CJK_LATIN_SPACED_KEYS` and `spaceLatinValueFromCjk` were never exported from the package.\n\n## Verification\n\nRead first: `fillHoles` and the post-processor after it in `ui/packages/i18n/src/i18n.ts`. The rest is pack text and tests.\n\nTwo-minute check: from `ui/`, run `pnpm exec vitest run packages/i18n/src/__tests__/i18n.test.ts packages/i18n/src/__tests__/zh-hant-generated.test.ts`. Expect both files to pass.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmRFArtia4zsMHsKbQE)_\n"
+}

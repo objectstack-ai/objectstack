@@ -1,0 +1,37 @@
+{
+  "number": 43946,
+  "kind": "pull_request",
+  "title": "feat(ui): a list column of the related record is requested through its lookup",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T10:46:53Z",
+  "updated_at": "2026-12-23T12:22:03Z",
+  "closed_at": "2026-12-23T12:22:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T12:22:01Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43946",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9TfxFoYEa6er8ojgthB1ifC)_\nPart of #43828\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：暂时没有。这是「列表能显示关联记录的字段」的第一步，只改控制台向服务器要什么数据；作者现在还写不出这种列，检查工具仍然拒绝。\n- 为什么做：以前列表里只要有一个这样的列，服务器就拒绝整个请求，整张列表报错。先让请求正确，下一步才能放行这种写法。\n- 出错会怎样：没有这种列的列表发出的请求和以前逐字相同；出问题可以直接撤回，不影响数据。\n- 要你做什么：无\n\n## What changes\n\nA column named `<lookup>.<field>` (`customer.industry`) went into `$select` as written. The data door refuses a dotted select, so the whole list failed.\n\n- **One reader**, `ui/packages/core/src/utils/related-column.ts`: `parseRelatedColumn` says whether a column names one field of the record a single-valued `lookup` or `master_detail` points at; `columnRequestField(s)` say what a request asks for because of a column. A related column asks for its lookup, once; an own column keeps its name and its place.\n- **Every place that turns columns into a request goes through it**: list view, the grid's own load and its groups, kanban and gallery cards, related lists, the dashboard table, both exports, and every caller of `buildExpandFields`.\n- **What a related column would send by itself is held back**: no server sort from its header, no footer calculation.\n- **Read access is asked of the lookup.** A reader who may not read the lookup gets neither the lookup's data nor, in a list view or a related list, the column.\n- On a related list, a related column through the list's own parent key is dropped with that key: it could only repeat a value of the record the page is about.\n- A dotted column that starts at a field nothing can follow (a list of records, a person, a structured value, two hops) is left out of the request instead of failing the other columns.\n\n**Exports.** The export door serves no field of a related record; that is #43831. Until then an export carries the lookup in place of the related column, so the file does not fail. No list that passed validation holds such a column yet: `os validate` refuses it, and so does the dev server at start.\n\nNo server change was needed. Read first: `related-column.ts`, then the roster at the end of the census test.\n\n## Tests\n\n- New `relatedColumnRequests.census-43828.test.tsx` (43 cases). It mounts each of 10 surfaces over a recording data source, with the related column alone and beside its lookup, and finds no dotted name anywhere in what they send. A scan of `ui/packages/*/src` and `ui/apps/*/src` holds a roster of every line that writes a projection, an expansion or an export's fields: a new one is red until it goes through the reader or says why no column reaches it. On the base commit 28 of the 43 fail.\n- **Same request for a list without a related column.** The expected projections in that test were recorded on the base commit `97684d74`. Beyond the test, the complete recorded requests of the 10 surfaces, for two column lists each, were compared between the base and this branch: identical.\n- New `related-column.test.ts`, over both shapes a definition's fields come in; one case added to `expand-fields.test.ts`.\n- All tests of `core`, `plugin-grid`, `plugin-dashboard` (10,411), `plugin-list` and `plugin-detail` (6,617) pass. One pin failed on the way, the one that keeps `expand-fields.ts` on `columnIdentity`; the file was changed to satisfy it, and `core/src/utils` ran again after it (2,233 with the census).\n- Head `06f11217` merges main (#43909). One conflict, the `@object-ui/core` import line of `ListView.tsx`: main's line was kept and this branch's two names added; nothing else is in that commit. All tests of `plugin-list`, the census and `core/src/utils` ran on it: 4,633 pass.\n- Type checks of the five packages, sources and tests, pass; eslint reports no error on the changed files.\n\n<details><summary>Gates run locally</summary>\n\n36 derived commands and `ui`'s `check:new-line-citations` were run on the diff before the last merge of main. All exit 0 but two:\n\n- `check-empty-changeset --correction-only` answers that it does not apply: it is for a pull request that corrects an existing changeset.\n- `check:type-check-debt` did not finish within its time here. NOT MEASURED, left to CI, as are `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, the ADR-0087 self-test and `vitest run scripts/` under `ui/`.\n\n</details>\n\n## Acceptance notes\n\n- Checked in the running showcase app on Projects, with the browser rewriting the served view's columns, because the dev server refuses to start on such a view. The list opens with `account.industry` alone, beside `account`, and grouped by status. Each request reads `populate=account&select=id,name,…,account,…` and answers 200. The same dotted name in `select` still answers 400.\n- The cells of a related column read a dash for now. The related record is in hand; drawing it is #43830. No screenshot is owed for a state no list can reach, but three are in the project folder, `/mnt/project-files/card-43828/shots/`.\n- `sort`, `grouping`, `searchableFields` and `rowColor` take field names from their own keys, not from columns. A related path there is refused by the lint rule, which is the second pull request of this card with the release note about `engines`. The skill line is the third.\n\n## Verification\n\nRun the census test. Then delete one `columnRequestFields(` call, or add a line `$select: columns` to any surface, and expect it to go red.\n\n---\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRkFq7mTnWobHM31wL\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRkFq7mTnWobHM31wL -->\n"
+}

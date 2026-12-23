@@ -1,0 +1,36 @@
+{
+  "number": 43750,
+  "kind": "issue",
+  "title": "A page chart bound to an object and grouped by a person field shows stored user ids instead of names",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T05:33:56Z",
+  "updated_at": "2026-12-23T11:22:30Z",
+  "closed_at": "2026-12-23T11:09:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43750",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmNrBweuEfmChrD5xQs\n\nFiling gate: ① product defect, reproduced · Source: fleet · read in the code by L1-f in the review of PR #43715 (card #43621), drawn on a screen by that card's thread, not fixed there\n\n## What a person sees\n\nA chart placed on a page and bound to an object (`object-chart` with `objectName` and `aggregate`), grouped by a person field, names each bar by the user's stored id.\n\nMeasured on a real app-crm server, at 2903e99f, the head of PR #43715. Two leads were assigned to the user \"Dev Admin\". One page holds two charts that count `crm_lead`:\n\n| grouped by | field type | bar label | read of the names |\n|---|---|---|---|\n| `assigned_to` | `user` | `6kkRsOjBtRE…` | none was sent |\n| `account` | `lookup` | Globex Ltd, Initech | one GET on `crm_account`, HTTP 200 |\n\nThe served definition of `assigned_to` has `type: user` and `reference: sys_user`, so the chart knows where the names are.\n\n## Where\n\n`resolveGroupByLabels` in `ui/packages/plugin-charts/src/ObjectChart.tsx`. Its branch that reads the related records tests for `lookup` and `master_detail` only. A `user` field falls to the last branch, which treats the id as a word and passes it through `humanizeLabel`. By the code, an id with `_` or `-` in it would also be changed there; the id in this run had neither.\n\nA `tree` field misses the branch in the same way. That is read from the code and was not drawn.\n\n## Fix idea\n\nTest with core's `isExpandableFieldType` (`lookup`, `master_detail`, `tree`, `user`), as the grouped list in `plugin-grid` does. The rest of the branch then works as it is.\n\nreach: public door, the console. Drawn in a browser on app-crm; the page with the two charts was added locally for the run.\nBusiness reason: \"leads by sales rep\" is a usual chart, and its reader cannot tell which bar is which person.\nIf-never-done: customer-visible — a chart on a page shows user ids where people expect names.\nSuggested grade: priority:p2, as #43621; area:ux, Bug, size XS. Fits zone ost-UX4.\nReader: zone ost-UX4 dispatches it after PR #43715 lands, which changes the same function.\nDedupe: searched chart grouped by user field, object-chart user field id, resolveGroupByLabels user, chart person field stored id, open and closed. The matches are #43621 and #43461, both about lookups.\n"
+}

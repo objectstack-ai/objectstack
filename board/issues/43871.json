@@ -1,0 +1,38 @@
+{
+  "number": 43871,
+  "kind": "pull_request",
+  "title": "feat(spec): declare from which message on the assistant sees a conversation",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:ai",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T08:42:12Z",
+  "updated_at": "2026-12-23T11:08:03Z",
+  "closed_at": "2026-12-23T11:08:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T11:07:59Z",
+  "comments": 9,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43871",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DCbCYxpR8jaeJASQjDQW5vL)_\n\nPart of #43669\n\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: none — no skill page describes the conversation routes or the data parts of the chat stream\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感。这一步只定下格式：长对话里，助手从哪一条消息开始能直接看到。\n- 为什么做：长对话超过约三十轮后，助手看不到开头，界面上却没有任何提示。服务端和界面要先约定同一份格式。\n- 出错会怎样：还没有服务端发送它，也没有界面读取它，能直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nOne closed shape in `@objectstack/spec/ai`: `ConversationWindowSchema`, with one required, non-empty string, `firstMessageId`. It is the id of the first message the assistant sees directly.\n\nIt is declared in two places:\n\n- **The chat stream:** the data part `data-conversation-window` (`CONVERSATION_WINDOW_PART_TYPE`), sent once by a turn that cut history, after the stream's `start` and before any model output. The id is the one the client gave the message; a turn whose first seen message came without one sends no part.\n- **`GET /api/v1/ai/conversations/:id`:** the optional field `AiConversationSchema.conversationWindow`. The id is the stored row's, compared as a string. It is absent when nothing was cut, never null.\n\n**Which window counts.** One window per conversation, decided by the newest turn that ran. A newer window replaces the earlier one. A turn that ran and cut nothing removes it, in the stream and on the read alike. A request that ran nothing (a replay by its `turnId`, a resume held by a stop) changes nothing. When a stream has no part, its turn end tells the reader which it was: not `stopped` means the turn ran, so the mark goes; `stopped` means nothing ran, so the mark stays. With no turn end the stream does not say, so the mark stays until the reader next reads the conversation.\n\n`AiConversationSchema` is also the row of the list and the answer of the create, update and add-message routes. The field is declared for the read by id only, and its description says the other routes leave it out and that a missing key there says nothing about the window. The schema does not enforce that.\n\nNo server sends the part or the field yet, and the console does not draw the line yet. The text says so.\n\n### Not here\n\n- The separator in the console, the tool name `search_conversation` and its label in the language packs are the second pull request. This one leaves the card open.\n- The stored message's `id` stays undeclared. The message schema passes it through today with any type. Declaring it as an optional string would refuse a value the schema accepts now.\n\n## Why\n\nIn a chat of more than about 30 turns the assistant no longer sees the beginning, and neither the stream nor the conversation read says so. The card asks for the shape first, so that the server and the console can each build on it.\n\n## Verification\n\nRun locally on this branch:\n\n- `vitest run --project local src/ai src/api src/type-alias-convention.pin.test.ts`: 100 files, 2944 tests passed.\n- `pnpm --filter @objectstack/spec typecheck`: passed.\n- `pnpm --filter @objectstack/spec check:generated`: every artifact current after `--fix`. `check:llms-txt` passed; that file is hand-kept, so its row and two counts were edited by hand.\n- `check-changeset-no-major`, `check-empty-changeset` and `check-adr-0087-registration` against the merge base: passed.\n- `dispatch-gates --commands` derives 119 commands. What could not run here is left to CI and listed in the report on the card.\n\n**Read first:** `packages/spec/src/ai/conversation-window.zod.ts`, then the new field in `packages/spec/src/api/protocol.zod.ts`.\n\n**Two-minute check:** `pnpm --filter @objectstack/spec exec vitest run --project local src/ai/conversation-window.test.ts` shows 8 passed.\n\n## Acceptance notes\n\n- `ConversationWindow` has no `Parsed` twin. Its two shapes are the same, so ADR-0122 asks for a pin instead.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cxBkCoaTRthzDr8jzs\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxBkCoaTRthzDr8jzs -->\n"
+}

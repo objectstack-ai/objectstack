@@ -1,0 +1,35 @@
+{
+  "number": 43732,
+  "kind": "issue",
+  "title": "A list page has two dead buttons: \"Add record\", and Edit in the record drawer",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T04:53:13Z",
+  "updated_at": "2026-12-23T12:06:33Z",
+  "closed_at": "2026-12-23T11:53:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43732",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `ui/packages/app-shell/src/views/InterfaceListPage.tsx` (passes `addRecord: cfg.addRecord` to the list and gives `<ListView>` no `onAddRecord`; its record drawer gets `onEdit={() => {}}`) and `ui/packages/plugin-list/src/ListView.tsx` (the button calls `props.onAddRecord?.()`); reach: measured by hand in the running console) · Source: fleet (found in a front-end walk-through; the maintainer ordered in the seat's direct chat on 2026-12-22 that the findings worth reporting be filed after a second reading: 「看哪些值得报的都报」)\nGrade (proposed): area:ux · Bug → priority:p2\nIf-never-done: customer-visible: two drawn buttons that do nothing\nRelated: #43565 and #43642 (other defects of the same page type).\n\n_Measured in the browser on 2026-12-22, local build of `main` 69ac64eb76, Chinese interface. The code was read on `origin/main` 4a648c1271._\n\n## What happens\n\n- A page of type List with \"Add record\" switched on in its settings. The button is drawn in the toolbar.\n- A click opens nothing, changes nothing and logs nothing. Measured three times.\n- Click a row: the record opens in a drawer with an Edit button. A click on Edit does nothing either. Measured twice.\n- On the object's own list view the add button opens the create form, and Edit works on the record page.\n\n## Expected\n\n\"Add record\" opens the create form of the page's object, and Edit in the drawer opens the record for editing. A reader without the right does not see the button.\n\n## Fix direction\n\nGive the page the create and edit entries that the object list uses, behind the same permissions. In `ListView`, draw no toolbar button when the host passes no handler, so that this cannot come back elsewhere.\n\n## Re-check\n\nAs an administrator, add a record from the page and edit one from the drawer: both show in the page. As a reader with no create right there is no button.\n\nSize: S.\nBusiness reason: a list page is what an author builds for daily work, and its users can neither add nor edit there.\nReader: the seat that takes area:ux cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `list page addRecord button no handler`: 3 hits, first five titles read, none covers this.\n\n**Dedupe words:** interface list page add record dead button, onAddRecord missing InterfaceListPage"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 43827,
+  "kind": "pull_request",
+  "title": "fix(studio): show the whole Fields column in a permission set's Objects table",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T07:27:26Z",
+  "updated_at": "2026-12-23T08:32:47Z",
+  "closed_at": "2026-12-23T08:32:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T08:32:45Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43827",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9K6XCfaNFXmZ3g3ow3n7yg3)_\nFixes #43387\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在 1280 到 1440 宽的窗口里打开权限集，「对象权限」表最右边的「字段」列（全部可见、2 个字段受限）能完整看到，不再被切掉；为此各列靠得更近一些。Studio 和系统设置用的是同一张表，两边都这样；1920 宽的窗口和以前一样。\n- 为什么做：这一列说明哪些字段受限，被切掉时管理员看不出还有限制。\n- 出错会怎样：只影响这张表的间距和换行，不影响权限本身；可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\n- **The Objects table** (`ObjectPermissionsTab` in `PermissionSetEditorTabs.tsx`) follows the width of its own box, not the window's. Where the box has less than 1280 px, the inner cells keep 6 px of padding a side in place of 16, and headings may wrap between words. The outer edges keep 16 px. Where the box is wider, nothing changes.\n- **The Fields summary** may wrap between words, never inside a Chinese word, and its arrow keeps its size.\n- The field list that opens under a row is a table inside this one. The rule does not reach it.\n\n**Setup changes too.** The card says that only Studio is cut off. On main `4911ffe5` both pages give the table the same width (1134 px in a 1440 px window), and in English Setup cut \"2 fields restricted\" by 25 px there. Studio's table is wider because it offers every record scope, so its two select columns are wider. The two pages draw one component, so one rule fixes both, and Setup's columns also stand closer at 1440.\n\nRead first: `NARROW_OBJECTS_TABLE` in `PermissionSetEditorTabs.tsx`.\n\n## Tests\n\nRead at `4bc1c079`.\n\n- New `ui/e2e/studio-access-set-objects-width-43387.spec.ts` draws the real table with the real theme in a browser, in the widths the page has at 1280, 1440 and 1920 px windows, in English, Chinese and Arabic (right to left). It asserts that no summary passes the edge of the box, that the table is not wider than the box, and that a summary takes two lines at most. A control asserts the full padding in a wide box and an untouched field list in a narrow one. 10 passed.\n- With the narrow rule removed, 7 of the 10 fail: every case at 1280 and 1440, and the control. Restored, `git diff HEAD` is empty.\n- App-shell tests under `views/setup/permission-sets` and `views/studio-design/access`: 16 files, 273 passed. The rest of the package's suite is left to CI.\n- `@object-ui/app-shell` type-check passes for sources and tests; eslint passes on both changed code files.\n\n<details><summary>Gates run locally</summary>\n\n34 of the 39 derived commands were run and exit 0, among them the changeset, ADR-0087 registration, undeclared dependency imports, test source alias and type-check coverage gates, and `vitest run scripts/` under `ui/` (5263 passed, 2 skipped).\n\n- NOT MEASURED, not started: `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`. Each takes over 400 s here, so they are left to CI.\n- NOT RUN: `check-empty-changeset --correction-only`. It is for a pull request that corrects an existing changeset, and this one does not.\n\n</details>\n\n## Screenshots\n\nShowcase app, light theme, a permission set with two objects. Files are in the project folder `/mnt/project-files/card-43387/shots/`:\n\n| Page at 1440 by 900 | Language | Before | After |\n|---|---|---|---|\n| Studio | English | `before-studio-en-1440.png` | `after-studio-en-1440.png` |\n| Studio | Chinese | `before-studio-zh-CN-1440.png` | `after-studio-zh-CN-1440.png` |\n| Setup | English | `before-setup-en-1440.png` | `after-setup-en-1440.png` |\n| Setup | Chinese | `before-setup-zh-CN-1440.png` | `after-setup-zh-CN-1440.png` |\n| Studio, page turned right to left | English | not taken | `after-studio-rtl-1440.png` |\n| Studio, a field list open | English | not taken | `after-studio-open-1440.png` |\n\nPhone, 390 by 844, Setup, the app's own set `showcase_contributor`, table scrolled to the Fields column:\n\n| Language | After |\n|---|---|\n| English | `after-setup-en-390.png` |\n| Chinese | `after-setup-zh-CN-390.png` |\n\nOn a phone the table still scrolls sideways (899 px of table in a 356 px box in English, 776 in Chinese). \"All visible\" stays on one line. \"3 fields restricted\" takes two lines, \"3 fields\" and \"restricted\"; in Chinese the number stands alone on the first line. That is meant: the narrow rule has one threshold, and a shorter table is less to scroll.\n\nHow far \"2 fields restricted\" passed the edge, read from the running pages:\n\n| Page | Window | Before | After |\n|---|---|---|---|\n| Studio, English | 1280 / 1440 / 1920 | 223 / 63 / 0 px | 0 / 0 / 0 px |\n| Setup, English | 1280 / 1440 / 1920 | 185 / 25 / 0 px | 0 / 0 / 0 px |\n| Studio, Chinese | 1280 / 1440 / 1920 | 20 / 0 / 0 px | 0 / 0 / 0 px |\n| Setup, Chinese | 1280 / 1440 / 1920 | 0 / 0 / 0 px | 0 / 0 / 0 px |\n\n## Acceptance notes\n\n- Studio's right side panel does not open on a permission set: that page puts nothing in it, so there was no panel to check beside the table.\n- Below about 930 px of box in English, the table still scrolls sideways, as before.\n- The showcase app did not switch to Arabic, so the live right-to-left check is the English page turned right to left. The Arabic case is in the browser test.\n\n## Verification\n\nIn a 1440 px window with the console in English, open Studio, a package, Permission Set, and a set that restricts fields on an object. Expect the whole text \"2 fields restricted\" in the last column, without scrolling sideways.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmPvL12zfdZxYdvyt8A)_\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPvL12zfdZxYdvyt8A -->\n"
+}

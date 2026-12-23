@@ -1,0 +1,36 @@
+{
+  "number": 43972,
+  "kind": "pull_request",
+  "title": "chore(pm): landing K hold moves from 15 to 40, with a file-overlap leg from 15",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T11:23:51Z",
+  "updated_at": "2026-12-23T12:49:45Z",
+  "closed_at": "2026-12-23T12:49:43Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T12:49:43Z",
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43972",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"zhuangjianguo\"} -->\n_Requested by **Jerry** · [project thread](https://claude.ai/code/project/chan_01TDs6FKQBEu7hXLqvQLaLep?thread=cmsg_01TDs6FKQBEu7hXLqvQLaLepGXcwEYDMLeZmwbt8Fwn8Mn)_\n\nFixes #43959\n\nIt also builds the ruling on #43842, the same rule and the same two files, which triage blocked on #43959 (comment 7990486472 there). #43842 is closed by its own seat or by triage when this lands; this branch holds no claim on it.\n\n## What changes\n\nThe landing rule \"K ≥ 15 ⇒ merge `main` first and wait for a green re-run\" becomes:\n\n| K (first-parent commits on `main` since PRBASE) | Before | After |\n|---|---|---|\n| under 15 | enqueue | enqueue |\n| 15 to 39 | merge `main`, run CI again | enqueue, unless GitHub reads the merge as not clean or `main` touched a file of the PR since PRBASE |\n| 40 and more | merge `main`, run CI again | merge `main`, run CI again |\n\nThe locale leg and the shared-budget leg are unchanged and still decide at any K.\n\n- `scripts/pm/landing-k.mjs`: `K_HOLD` 15 → 40, new `K_OVERLAP = 15`, the overlap leg (reads `mergeable` and `git diff --name-only --no-renames PRBASE..origin/main` against the PR file list; unread ⇒ exit 3), its line in the text and JSON output, and a new self-test battery (10 cases; 70 in all).\n- `.claude/skills/pm-dispatch/references/landing-operations.md`: three of the six lines of the K passage, reworded. The file stays at its byte ceiling (11133); no `CEILINGS` row moves.\n\nThe exact new text:\n\n> - 挂 auto-merge/入队前读 `landing-k.mjs --pr N`:K(PRBASE 至 origin/main 首父提交数)与腿。\n> - K ≥ 40 ⇒ 先 merge main 等重跑绿,`behind` 例外;K ≥ 15 遇冲突或 PRBASE 后 main 碰本 PR 文件同;任何 K 同:标签 PR 遇 main 落新语种包;\n> - 或共享预算 PR 遇 main 碰同本输入/账本;两本 输入:账本\n\n## Why\n\n`main` took 372 first-parent commits on 2026-12-22, 15.5 an hour. Fifteen commits are under an hour, less than one CI round plus a review, so a green re-run is over the hold again when it ends (five readings on #43842).\n\nTwo orders stand behind the number and the leg:\n\n- #43842 was ruled at 2026-12-23T10:20Z (comment 7988814972): allow with evidence between 15 and 40, the old rule from 40.\n- On #43959 the maintainer chose 「把 15 调高到 40」 on the project thread's decision card at 2026-12-23T11:18Z, after the measurement in comment 7990316353 showed that a package-level relevance test never says \"skip\" in this repository (every package depends on `packages/spec`, which 14% of commits touch).\n\nThis PR builds the narrower of the two, the #43842 ruling, which also satisfies the choice on #43959.\n\nMeasured on the last 600 first-parent commits of `main`, each read as one PR against the K commits before it: `main` touched a file of the PR in 15% of cases at K = 15, 24% at K = 30 and 28% at K = 39. So the leg lets 72% to 85% of PRs in the band enter without another round.\n\n## One reading the approver should check\n\nThe #43842 ruling says \"the shared-budget inputs did not change\". Read as \"`main` moved no budget input at all\", that holds in 32% of cases at K = 15 and 3% at K = 39, because `ui/**/locales/en.ts` moves all day, and the band would do almost nothing. This PR keeps the rule's existing shared-budget leg instead: merge first when the PR and `main` touch the same book. A PR that touches no book cannot break a budget through one.\n\n## What gets worse\n\nThe merge queue runs neither Test Core nor Test UI (#43502 trial). A PR that breaks a test through a file it does not touch, against a commit that landed up to 39 commits earlier, is now found by the push run on `main`, not before landing. `push` runs of `ci.yml` on `main` for 2026-12-20 to 12-22: 362 runs, 7 red in Test Core or Test UI; how many were stale-base combinations was not read. The ruling on #43842 asks for a review when the #43502 trial ends.\n\n## Verification\n\n- `node scripts/pm/landing-k.mjs --self-test`: 70 cases across 9 batteries pass.\n- `pnpm check:pm-skill-ratchet`, `check:pm-governed-prose`, `check:pm-skill-id-lint`, `check:pm-expected-skips`, `check:skill-identifier-liveness`, `check:skill-links`, `check:pm-record-recognisers`: pass locally.\n- Live read at `main` 8890abbb: PR #43874 at K = 66 says merge main first; one open PR at K = 32 with a clean merge and no shared file says OK and prints the leg.\n\nClause-②: no\nMetadata-protocol: none\nRule-change: yes\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01TsNV8EdebwWy1vFNtKp8Wq)_\n\n<!-- signed: repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8EdebwWy1vFNtKp8Wq -->\n"
+}

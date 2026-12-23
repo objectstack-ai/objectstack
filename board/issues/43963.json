@@ -1,0 +1,32 @@
+{
+  "number": 43963,
+  "kind": "issue",
+  "title": "A webhook record added in Setup with no trigger is saved as active and never sends anything",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T11:14:07Z",
+  "updated_at": "2026-12-23T12:20:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43963",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZHwM8nDNuBQVgsF1B\n\nFiling gate: ① a measured defect · Source: fleet (seen while measuring #43823, which covers the metadata save only)\nIf-never-done: customer-visible — an administrator who adds a webhook in Setup and leaves Triggers empty gets an active webhook that never sends anything, and only the server log says so.\nTriage: lands in `packages/plugins/plugin-webhooks`; rationale: the same rule as #43588 and #43823 at the third door, so `area:workflow`; p3, because the field is on the form and its help says what it does · size S\n\n\nA webhook can be made as metadata (Studio, the metadata API) or as a `sys_webhook` record (Setup, the data API). #43588 closed the Studio form and #43823 is for the metadata save. The record door is still open.\n\n**Measured** on main bf6ae590: a `sys_webhook` record with no `triggers` is created over `/data` without a word. In `sys-webhook.object.ts` the field `triggers` is `required: false` and `active` defaults to true. The auto-enqueuer then logs that the webhook \"will NEVER fire (rule webhook/without-triggers)\" and drops it.\n\n**Wanted.** An active webhook record with no trigger is refused on the form and over the data API, with the reason on the Triggers field. An inactive one may be saved without triggers.\n\n**Take care of**\n- A record stored before the change can still be read, switched off, repaired and deleted. #43823 settles the same question for the metadata door; follow its answer.\n- `triggers` may be stored in the older comma-separated or JSON text form; those count as having triggers.\n- The records the platform itself writes from declared webhooks go through the same object; a boot must not start to fail.\n- It narrows what is accepted, so the pull request declares it.\n\n**Acceptance.** In Setup, saving an active webhook with no trigger shows the reason on that field and stores nothing; with a trigger, or switched off, it saves. The same over `/data`."
+}

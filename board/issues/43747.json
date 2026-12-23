@@ -1,0 +1,36 @@
+{
+  "number": 43747,
+  "kind": "pull_request",
+  "title": "feat(fleet-write): an always-on service receives and records the relay's requests (step 1, writes nothing)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T05:27:13Z",
+  "updated_at": "2026-12-23T07:37:28Z",
+  "closed_at": "2026-12-23T07:37:26Z",
+  "closed_by": {
+    "login": "hotlong",
+    "id": 50353452,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T07:37:25Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43747",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DW6yk2431jPXGYy6vNmSAoz)_\n\nRefs #43325\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感：车队多了一个常驻小服务的代码，它只接收并记录写入请求，不替任何人写；现有写入通道照旧。\n- 属于“让写入不再等测试机”这项工作的第一步：先跑几天，核对新服务有没有漏收、重复或迟到，再决定要不要让它接管写入。\n- 出错时最坏是少记或记错几条记录，不影响任何写入；关掉 App 的 webhook 或回退这一个提交即可撤回。\n- 审核通过后，请你合并这个 PR；合并不会部署，部署另开一个 PR。\n\n## What changes\n\nA new directory, `scripts/pm/fleet-write-service/`: a Cloudflare Worker that receives the fleet App's `repository_dispatch` webhook, checks GitHub's signature, and records the request. This is step 1 of the card, record only. It holds no App key and no GitHub token, and it makes no call to GitHub. `fleet-write.yml`, `execute.mjs` and the dispatch path are untouched. Nothing runs until somebody deploys it.\n\n- **Same rules, one source.** The bundle holds the relay's own `validate.mjs`, `ops.mjs` and `dead-letter.mjs`, unedited, and calls `validatePayload` and then `judgeRelayAge`, as the relay's validate step does.\n- **A lagging deploy is visible.** The bundle carries its commit and one digest over every repository file in it. `GET /version` shows both, every record names the commit, and `build.mjs --check-live URL` exits 1 when the live digest is not this checkout's.\n- **The sender** is `sender.login` of the signed delivery, never a payload key.\n- **No payload text is kept or logged.** Each value is held to a closed shape or dropped. The validator's reasons are counted and not stored, because they quote the value they refuse. The service logs nothing.\n- **A lost record is visible.** The insert is awaited, and a failed one answers 503, so GitHub lists that delivery as failed. A redelivery raises a count and adds no row.\n- **The comparison can be run again.** `compare.mjs` counts runs against deliveries per request id: missed, doubled, extra, late, a different sender, a different verdict (the relay wrote what the service did not accept). Under 72 hours, or without an hour of 600 runs, it says NOT ENOUGH and exits 4.\n- **Deploy page:** `README.md` in the directory. It says that GitHub itself keeps each delivery's payload for 3 days on the App's page.\n\n## Tests\n\nHead `accaf431`.\n\n- `node scripts/pm/fleet-write-service/self-test.mjs --self-test`: 52 cases pass across 8 batteries. A sample delivery signed with a test secret goes through the real handler, the real validator and the real `schema.sql` on in-memory SQLite. One battery plants a sentence in every payload value and finds it in no column, answer or log line.\n- The runtime and `wrangler` readings below were taken at `62f18e08`; the later commit changes only the comparison, its test and the deploy page.\n- The built Worker, run in Cloudflare's local runtime (miniflare 4, workerd 1.20260730.1, local D1) with signed samples: 202, a redelivery 202 with one row and `receipts` 2, a refused payload recorded as `refused`, a wrong secret 401. Not part of CI: the tool is not a dependency here.\n- `wrangler deploy --dry-run` 4.177.0 accepts the configuration: 5,121 KiB, 1,545 KiB compressed.\n- `compare.mjs` read 281 real relay runs live. It has no real records to compare yet.\n\n<details><summary>Derived checks: dispatch-gates.mjs --commands, 27 families</summary>\n\n- 26 exit 0. All 27 ran at `31878717`. `check:entry-guard` was red there, because the ignored bundle sat under `scripts/`. The bundle moved to `node_modules/.cache`, and at this head `check:entry-guard`, `check:nul-bytes`, eslint on the directory and the self-test pass. The other 24 were not run again after the two later changes inside this directory; CI runs them.\n- NOT MEASURED: `node scripts/check-self-test-workflow-commands.mjs`, exit 1. Its child `check-adr-0087-registration.mjs --self-test` hit ETIMEDOUT on this box, the same reading as #43186 records. CI owns it.\n</details>\n\n## Acceptance notes\n\n- **The self-test is not wired into CI yet.** That needs a line in `package.json`, which is outside this claim and held by the claim on #43279, or in `lint.yml`, which is Tier H. The deploy workflow's PR will carry it. Until then a change to the relay's files could break this service without a red check.\n- **Step 0 is answered: GitHub does deliver a seat's dispatch to the App.** An organization owner opened the App's webhook on 2026-12-23. Its list of recent deliveries shows 41 `repository_dispatch.fleet-write` entries from 05:36:45Z to 05:40:26Z, and each matches a relay run by creation time (within 5 s, none left over). Those runs were started by nine seat accounts. Not read: the `sender` field of a delivery itself.\n- The App's webhook also receives other events (`check_suite`, and dispatches of other kinds). The service answers them 204 and records nothing.\n- **Not measured on Cloudflare itself:** CPU time per request (the free plan allows 10 ms) and start-up with a 5 MB bundle. The size comes from `ops.mjs` importing `check-governed-merges.mjs`.\n- `child_process` and `perf_hooks` do not exist in that runtime, so the build replaces them with stubs. Nothing the service calls reaches the first.\n- Two kept fields go beyond the order's list: the delivery id, to tell a redelivery from a doubled request, and the source commit, to see a lag.\n- \"Event time\" is the payload's `dispatched_at`, the seat's clock: the webhook carries no time of its own. The comparison measures lateness from the run's `created_at`, GitHub's clock.\n- `wrangler.jsonc` holds a placeholder for the database id, which exists only after the first deploy step.\n\n## Verification\n\nRead first, by risk:\n\n1. `scripts/pm/fleet-write-service/record.mjs`: what may be kept, and the signature check.\n2. `scripts/pm/fleet-write-service/receive.mjs`: the order of the checks, and that nothing is logged.\n3. `scripts/pm/fleet-write-service/compare.mjs`: `compare`, the definitions step 2 will be decided on.\n\nTwo-minute check: `node scripts/pm/fleet-write-service/self-test.mjs --self-test`. Expect `52 cases pass across 8 batteries`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4czDXBLzpvmvdcsK3gs\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czDXBLzpvmvdcsK3gs -->\n"
+}

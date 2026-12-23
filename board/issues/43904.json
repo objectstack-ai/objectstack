@@ -1,0 +1,39 @@
+{
+  "number": 43904,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol)!: a delete that names no package never removes a disabled package's item",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T09:32:17Z",
+  "updated_at": "2026-12-23T11:50:14Z",
+  "closed_at": "2026-12-23T11:50:12Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T11:50:12Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43904",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB1iGZL42559FWomXrK65dPo)_\n\nFixes #43341\n\nClause-②: yes (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no published skill describes the delete of a disabled package's item; the API page and the schema description carry the rule.\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员删除一个条目却没有说明属于哪个软件包时，如果这个条目属于已停用的软件包，现在会被拒绝，并提示先启用该软件包；以前会直接删掉，还回答\"成功\"。\n- 为什么做：软件包停用后，它的条目在界面上已经看不见，删除的人不知道自己删了什么；以前删掉后再启用软件包，条目也找不回来。\n- 出错会怎样：依赖旧行为的脚本会收到拒绝，不会丢数据；要删的话，先启用软件包，或在请求里写明是哪个软件包。这个改动可以直接撤回。\n- 要你做什么：这是收紧现有行为，合并前请批准。\n\n## What changes\n\nA delete that names no package (`DELETE /api/v1/meta/:type/:name` without `?package=`) never removes a disabled package's item. It is refused `409 RESOURCE_CONFLICT` and nothing is removed, for every type that can be written at runtime.\n\n| State of the stored rows | Types | Before | Now |\n|---|---|---|---|\n| Package's row, then a row bound to no package stored last | all | `200`, package's row removed | `409`, both stay |\n| Row bound to no package, then the package's row stored last | `dashboard`, `report`, `page`, `book`, `flow`, `app`, `hook` | `409` | `409` |\n| the same | every other type | `200`, package's row removed | `409`, both stay |\n| Package's row alone | `view`, `action`, `doc`, `position`, `translation`, `form`, `object`, `object_extension`, `seed`, `datasource`, `external_catalog`, `capability`, `picklist_extension` | `200`, the row removed | `409`, it stays |\n| the same | every other type | `409` | `409`, same text |\n\n- The refusal is a new small module, `protocol-disabled-package-row-removal.ts`. `deleteMetaItem` asks it last, of the one row it is about to remove, so a delete refused before keeps its answer.\n- With a row bound to no package beside it, the answer is the existing one (`disabledHoldersCustomizationRefusal`): enable the package first.\n- With the package's row alone that sentence would be false, because naming the package does reach the row. A second sentence says to enable the package, or to name it.\n- `packagelessHolderRefusal` is not changed.\n\nNot changed: `?package=`, the delete of a row bound to no package, of an enabled package's row, and of a row whose package is not installed; the draft discard; the uninstall.\n\n## Why\n\nA disabled package holds no name (ADR-0150 D3), so no read shows its item. The delete removed it all the same, and the next enable served the package without it. For seven types the answer also depended on which row was stored last.\n\n## Who can act on the refusal\n\nEnabling a package and deleting an item ask for the same capability (`manage_metadata`). A caller who may not enable the package, for example under a multi-organization wall or for a package holding a knowledge source, can name it with `?package=`: that removes its row, and a delete naming no package then removes the row beside it. A package whose record is gone is not a disabled package, so its leftover row is removed as before.\n\n## Tests\n\n- `meta-delete-disabled-stored-row-43341.integration.test.ts` (18 cases, real engine and SQLite): every runtime-writable type, both states, both store orders, with and without an environment, in the disabling process and after a restart; served again after the enable; the customization pair; the controls.\n- `meta-delete-disabled-stored-row-43341.http.pin.test.ts` (2 cases, real server): `skill` through save, delete and rollback, and `view` alone.\n- Reverse check on base `54502a32`: with the refusal neutralised and the package rebuilt, 13 of the 20 fail; restored, 20 of 20 pass. The before table read again on that base is identical to the one read on `c7a61a21` (456 readings).\n\n<details><summary>Suites and gates</summary>\n\nOn `2cbb13823` (`main` at `85491b80d` merged in, no conflict), the whole suites: metadata-protocol 25,067 passed, rest 10,337, runtime 17,181. `typecheck` of metadata-protocol and runtime exit 0; ESLint on the changed files exit 0; the generated artifacts of `packages/spec` are up to date.\n\nThe derived gates, self-tests left to CI: 100 of 101 exit 0. The remaining one, `check-empty-changeset --correction-only`, exits 1 because this pull request corrects no changeset (\"route 0 does not apply\").\n\nOn the earlier base `54502a32`, same change: objectql delete and disable suites 909 passed.\n\nNOT MEASURED: `check:type-check-debt`, reason: over the time limit here, left to CI. PostgreSQL and MySQL, reason: no server here.\n\n</details>\n\n## Acceptance notes\n\n- **Refuse, not redirect.** With a row bound to no package beside the disabled package's row, the delete could remove that row instead. The ruling chose the refusal, and this is the refusal.\n- On a kernel with no environment, the raw repair path still removes a stored row of a type that is only ever written in code (`field`, `job` and similar), a disabled package's too. No door can store such a row. Not changed here.\n- The new check comes after the one that refuses the delete of a position or permission set people still hold. Such an item of a disabled package answers that first.\n- The tests live in `packages/runtime`: `metadata-protocol` cannot import the engine.\n\n## Verification\n\nFirst read `protocol-disabled-package-row-removal.ts`, then the one block in `protocol-diff-delete-load.ts`. The risk is a delete that should still be served; the CONTROL cases pin those.\n\n`pnpm --filter @objectstack/runtime exec vitest run src/meta-delete-disabled-stored-row-43341` answers 20 passed.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; ESLint passes on the changed files, `pnpm lint` as a whole is CI's run.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer's Chinese summary.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzf4RJNY3FszGBKdJSZ\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzf4RJNY3FszGBKdJSZ -->\n"
+}

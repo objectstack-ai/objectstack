@@ -1,0 +1,33 @@
+{
+  "number": 44023,
+  "kind": "issue",
+  "title": "Validation rules read today() as the UTC day, not the day in the user's business time zone",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:server",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T12:17:06Z",
+  "updated_at": "2026-12-23T13:25:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44023",
+  "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FLwJ6DXqsuG4p1TNM\n\nFiling gate: ① product defect, measured on the real engine · Source: fleet (os-dev report on PR #43983, card #43925)\nType: Bug · Area: area:build · Suggested-grade: priority:p2\nIf-never-done: customer-visible — for some hours of every day a user away from UTC is refused a date that is their own today, or saves one that is their yesterday.\nreach: engine insert of `crm_opportunity` (rule: `record.close_date < today()`) with the caller's time zone in the request context.\nDedupe: `evaluateValidationRules timezone`, `validation rule today() UTC timezone`, `ruleScope timezone` (is:issue, open and closed): only #43925, whose example shows it.\nReader: the seat that takes it; first act: `ruleScope` in `packages/objectql/src/validation/rule-validator.ts`.\n\n## 维护者速读\n- 是什么：校验规则里的「今天」一律按世界标准时间算，不看用户所在时区。\n- 影响：北京用户早上八点前，昨天的日期会被当成今天放行；美国用户傍晚以后，填当天日期会被拒。\n- 要你做什么：无。\n\n## Measured\n| Moment (UTC) | Caller's zone | Date sent | Should be | Is |\n|---|---|---|---|---|\n| 11 March 2026, 04:00 | America/Los_Angeles | 2026-03-10, their today | saved | refused |\n| 10 March 2026, 18:00 | Asia/Shanghai | 2026-03-10, their yesterday | refused | saved |\n\nA formula field on the same row uses the business zone, so one record says \"-1 days\" while the rule reads \"today\". The formula engine alone also follows the zone it is given.\n\n## Cause\n`ruleScope` builds the evaluation context without a time zone, and `evaluateValidationRules` is not passed one. The engine then falls back to UTC. The contract is ADR-0053 item 6 (what day it is, is computed in the reference time zone) and `content/docs/data-modeling/formulas.mdx`.\n\nThe same helper serves `readonlyWhen` and the conditional rule. Those were read in the code, not measured.\n\n## Done when\n- Both rows above behave as \"should be\", through insert, update by id and a multi-row update.\n- `readonlyWhen` and a conditional rule read the same day, or a comment here says why not.\n- With no zone in the context the day stays the UTC day."
+}

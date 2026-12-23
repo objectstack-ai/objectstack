@@ -2,8 +2,8 @@
   "number": 43808,
   "kind": "issue",
   "title": "os migrate plan lists the grant and connection guards as built on MySQL and MariaDB versions that cannot build them",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,22 @@
     "area:data",
     "bug",
     "domain:server",
-    "pm:queue",
+    "lean-close",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T07:07:44Z",
-  "updated_at": "2026-12-23T07:35:39Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T11:46:07Z",
+  "closed_at": "2026-12-23T11:46:07Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43808",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① the plan promises an index the server cannot build, measured with a stubbed server version · Source: fleet (found while building #43198)\nType: Bug · area:data · Grade: p3 — nothing is left unprotected (apply keeps the stricter older key) and the server versions are old; only the plan text is wrong\nIf-never-done: customer-visible — the plan lists two indexes as built on apply, and apply does not build them\nreach: `os migrate plan` and `os migrate apply` on MySQL before 8.0.13 or MariaDB before 10.3, when there is other work to apply\nDedupe: issues search for the grant guard name with \"MariaDB\" found #32460 and #32164, both closed; neither covers server versions.\nBlocked-by: none (#43198 merged)\n\n## 维护者速读\n- 是什么：在较旧的 MySQL（8.0.13 前）和 MariaDB（10.3 前）上，迁移计划把两条防重复索引列为“会建”，实际执行时建不了。\n- 为什么：这两条索引的版本限制没有登记，计划不知道服务器建不了。\n- 影响谁：在旧版本数据库上按计划审批迁移的管理员；重复数据仍被旧的更严格的键拦住，只是计划写错了。\n- 要你做什么：无。\n\n## What happens\n\n| Server version (stubbed) | `sys_user_permission_set` and `sys_connector_connection`, tables created by the same apply | `sys_setting`, for comparison |\n| :--- | :--- | :--- |\n| 10.2.44-MariaDB | `build` | `unsupported` |\n| 8.0.12 | `build` | `unsupported` |\n| 8.0.46 | `build` (right) | `build` (right) |\n\nMeasured by calling `collectSchemaSyncIndexes` with a test double. No such server was run.\n\nBy reading, not run:\n- On a table that already exists, the missing guard is listed as `build` too, whenever the plan has other work.\n- `apply` then reports the guard as unsupported and keeps, or builds, the older and stricter key instead. So duplicates stay refused; what is wrong is the plan. The older key also refuses a second package's grant or connection of one name, which the module names as a declared limit.\n- Alone, these two are not work, so a plan with nothing else to do does not list them and `apply` does not ask again on every run.\n\nTiDB, by reading: also listed as `build`. What it does with the statement was not tested.\n\n## Cause\n\n`packages/cli/src/utils/schema-sync-indexes.ts`: the entries `ensureUserPermissionSetPackagelessIndex` and `ensureConnectorConnectionPackagelessIndex` in `SCHEMA_SYNC_INDEX_OWNERS` have no `obstacle`. The other three have one (#43078, #43198).\n\n## Done when\n\n- On MySQL before 8.0.13 and MariaDB before 10.3 the plan says these two cannot be built, with the server's version.\n- The line says that the older key is kept or built. The present `unsupported` text (\"lets rows with an empty key column repeat\") is not true for these two.\n- Each case has a test, for a new table and for a standing one."

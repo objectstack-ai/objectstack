@@ -1,0 +1,32 @@
+{
+  "number": 44074,
+  "kind": "issue",
+  "title": "A refused install of an app's customization package still changes the customizations that were live before it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T12:58:58Z",
+  "updated_at": "2026-12-23T13:30:28Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44074",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw\n\nFiling gate: ① product defect, measured on a booted server · Source: fleet (os-dev report 7972377219 on #42515, then measured by zone osw-package-c) · `reach:` `POST /api/v1/marketplace/install-local` with the export of an app's customization package (`APP.custom`) into an environment that already has one\nGrade (proposed): area:package · Bug · a refused install leaves some items of the file live · the answer lists them, and each item's history keeps the older version → priority:p3\nRelated: #42515 (the same rule for the organization's package, done), #42730\nIf-never-done: wrong-data — an administrator's live customization is replaced by an install that was refused\n\n## Problem\n\nThe install writes the items of the file one by one and publishes each. At the first one the environment refuses, it stops. When this install created the package, everything is undone. When the package was there before, what was written stays live.\n\nMeasured on the showcase app, `main` 340ad9c0b. The environment's own package had a dashboard named \"Edited here\". The file carries that dashboard as \"V3\", and a report on a dataset that does not exist:\n\n| Environment | Answer | Dashboard served after it |\n|---|---|---|\n| no customization package yet | `422 INVALID_METADATA`, \"nothing of the package remains\" | the app's own |\n| the package exists, with \"Edited here\" | `422 INVALID_METADATA`, \"the 1 item(s) written before this one stay published\" | **\"V3\"** |\n\nSo an install that answers \"was not installed\" has replaced a live customization. The answer is honest about it (`details.written`, `details.notWritten`), and it names one problem per try.\n\nThe other way round, with the bad item first in the load order (an extension of an object that does not exist), nothing is written and \"Edited here\" stays.\n\nWhere: `installCustomizationPair`, step 4, `packages/cloud-connection/src/marketplace-install-local-plugin.ts`.\n\n## Expected\n\nAs for the organization's package since #42515: every item is asked of the save door before the first is written, one answer lists all that is refused, and nothing is written then. `judgeMetaItemSave` and `marketplace-install-local-organization-check.ts` exist for that.\n\nOne thing is harder here. An item of this package may need another item of the same file: a dashboard that reads a field its own extension adds. Asked alone, before the extension is written, it would be refused wrongly. Measure that first. If a check before the writes cannot see the file's own items, the other way is to put back what was there when a write is refused.\n\nA failure in the middle of the writes, for example of the database, is not covered by a check. Say what the answer is then.\n\nSize: M.\nBusiness reason: an install that was refused has changed nothing.\nDedupe: REST search, is:issue, open and closed: `customization package install partly written`, `install-local pair written notWritten`, `customization pair install whole or not at all`, first titles read. Only #42515 is near."
+}

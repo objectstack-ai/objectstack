@@ -1,0 +1,35 @@
+{
+  "number": 43799,
+  "kind": "pull_request",
+  "title": "feat(types)!: the group tenancy posture is no longer supported",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "security",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T06:57:23Z",
+  "updated_at": "2026-12-23T13:55:55Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43799",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs23hKjUp74BpFLzngUaoghZ)_\n\nGHSA-fx35-376g-9xr6\n\nClause-②: yes (narrowing)\nMetadata-protocol: none\nSkills-docs: skills/objectstack-data/references/data-hooks.md, skills/objectstack-data/rules/datasources.md and skills/objectstack-data/rules/security.md, in this PR\n\n## 维护者速读\n- 用户能看到什么变化：部署时把 `OS_TENANCY_POSTURE` 设成 `group`（每家公司一个组织、数据合在一起看）的，升级后服务拒绝启动，并提示改成 `isolated`。没有设置、或设成 `single` / `isolated` / `multi` 的部署不受影响。\n- 为什么做：维护者 2026-12-23 决定停用这个模式；几家公司合在一起管理，用一个组织加业务单元来做。\n- 出错会怎样：已经在用这个模式的部署升级后启动不了，改一个环境变量即可启动；数据不动，每个人改为一次在一家公司里工作，要看另一家就切换组织。如果一家公司的记录引用了另一家公司的记录，原值还在，但打不开对方的记录，也不能再新建这样的引用；各公司共用的资料（例如供应商）可以改成共享对象来保留引用，但改了以后所有公司都能看到这类资料的全部记录；不能共用的保留不了，这样的部署要在升级之前规划好，把几家公司改成一个组织加业务单元。不要改成 `single`，它不区分组织。撤回本次改动即可恢复原行为。\n- 要你做什么：批准并合并\n\n## What changes\n\nThe `group` tenancy posture is no longer supported. A deployment runs `single` or `isolated`.\n\n- **The refusal** (`packages/types/src/env.ts`): `resolveTenancyPosture()` throws on `OS_TENANCY_POSTURE=group`, naming the variable, the value to set and what changes for people. Every host reads its posture through this function, so the answer is the same under `os serve`, in a composed kernel, in a bare engine, and with `OS_ALLOW_DEGRADED_TENANCY=1`.\n- **What the operator reads** (`os serve`, `os doctor`): the fix list for `group` offers `isolated` only. `single`, or an unset variable, would draw no line between the organizations the deployment holds, so neither is offered and the text says so.\n- **The runtime** (`@objectstack/organizations`): `supportedPostures` is `['isolated']`.\n- **Messages that recommended the posture** (plugin-auth, plugin-security, plugin-approvals, lint) no longer do.\n- **ADR-0105**: a dated D1 amendment records the decision, where a deployment goes, and which decisions it suspends.\n- **Docs**: the tenancy page, environment variables, flows, jobs, approvals and the upgrade page, with a section on moving a `group` deployment. The upgrade guide lists the change (`group-tenancy-posture-refused`).\n\nThis branch carried another change before (#43200, not merged). Its commits are taken out by a commit of their own, so the diff against `main` holds this change only.\n\n## Reaching the data of such a deployment\n\nSet `OS_TENANCY_POSTURE=isolated` and start the server. No migration runs, and memberships stay. A person works in one organization at a time and reaches another one's records by switching to it. Time-triggered flows and jobs must name their organization, an API key must carry one, and an approver from another organization is refused. A record that points at a record of another organization keeps the stored value, but its target cannot be opened from there and a new or changed link is refused. The integrity audit reports it as a dangling reference.\n\nLinks to records that every organization shares can be kept: the app declares the object `tenancy: { enabled: false }`, which opens every record of it to every organization, and `os migrate apply --allow-destructive` then drops its organization column. A link to a record that must stay closed to the other organizations cannot be kept under `isolated`; such a deployment needs its companies in one organization with business units, planned before the upgrade, because no command moves records from one organization to another. The tenancy page, the changeset and the upgrade guide say so.\n\nThis was measured on SQLite, with a lookup field on an app's own object, two organizations and one database across restarts. Other databases and master-detail fields were not run.\n\nAn app's installation-wide unique constraints are listed by `os doctor` and `os migrate plan` under `isolated`, and the next install of such a package stops until they are confirmed.\n\n## Tests\n\n- `packages/types/src/env.test.ts`: the refusal in three spellings, with `OS_ALLOW_DEGRADED_TENANCY=1` and beside the legacy boolean; every other value resolves as before.\n- `packages/verify/src/harness.posture-only.test.ts`: a host that is not `os serve` refuses to boot, with and without the runtime mounted, and with `OS_ALLOW_DEGRADED_TENANCY=1`.\n- `serve-tenancy-posture-gate.test.ts`, `doctor-tenancy-posture-report.test.ts`: both commands offer `isolated` and never `single`.\n- `dev-plugin-tenancy-failfast.test.ts`, `registry-tenancy-posture.test.ts`: the dev plugin and a bare engine refuse too.\n- Existing cases that switched the posture on by environment: the `group` arm is dropped where an `isolated` twin stands beside it, and a fixture that only needed a wall now runs under `isolated`.\n\n## Acceptance notes\n\n- The `TENANCY_POSTURES` vocabulary and the `group` branches of the engine stay in the code, unreachable from a deployment's configuration. #44088 removes them, with the approvers' `organization` key and the reference pages that name the posture.\n- Reference pages that say \"under `group` or `isolated`\" in passing are unchanged; they stay correct for `isolated`.\n- The hosted and enterprise repository follows in cloud#6193, together with the version bump that brings this change.\n- Platform checklist legs that need a `group` boot cannot be run any more; `RUNNER.md` says how to record them.\n\n## Verification\n\n`pnpm --filter @objectstack/types exec vitest run src/env.test.ts` should print every case passed.\n\nLocal, on this branch: every test file this change edits, the 12 dogfood files among them, and the spec migration suites, all passed; typecheck of the 19 touched packages exits 0. The hint of the organization-axis lint rule no longer describes reading across organizations; its two cases are updated with it. The derived gates ran and exit 0, except these, left to CI: the self-tests of `check-adr-0087-registration` and the changeset gates, `check-self-test-workflow-commands` and `check:pm-dispatch-gates` (too slow here), and `check:skill-examples`, `check:dual-build-cjs-loads` and `check:type-check-debt` (they need every package built).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcULQpxhgf5awMnyXHR\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcULQpxhgf5awMnyXHR -->\n"
+}

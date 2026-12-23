@@ -1,0 +1,34 @@
+{
+  "number": 43822,
+  "kind": "pull_request",
+  "title": "fix(fields): in a record form, a pick replaces what an earlier pick filled in, also after a clear",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T07:25:09Z",
+  "updated_at": "2026-12-23T08:49:21Z",
+  "closed_at": "2026-12-23T08:49:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T08:49:18Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43822",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9QB5Fv1LcouZ8YmvqodqEmn)_\nFixes #43687\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在记录表单里选了产品、清空、再选另一个，价格和描述会换成新产品的；以前停在第一个产品的价格，没有提示。中间选过一个外币产品、价格没有填入时也一样。\n- 为什么做：保存下去的是新产品配旧价格，数据是错的。\n- 出错会怎样：手动输入的值和已保存的值都不会被替换。有一处变化：复制出来的记录如果价格正好等于产品价格，换产品时价格会保留（以前会被换掉），需要手动改价。撤回代码即可还原。\n- 要你做什么：无\n\n## What changes\n\nIn a record form, a lookup with `lookupAutofill` fills other fields from the picked record. The next pick may replace a value only while an earlier pick filled it in. The form found \"the earlier pick\" by the id the lookup held at that moment, and compared the field with that one record. That failed in two ways, and in both the first product's price read as typed and stayed:\n\n- **Pick, clear, pick another.** After the clear the lookup holds nothing, so there was no earlier pick to compare with.\n- **Pick, pick one that writes no price, pick a third.** The amount is in another currency, or the record does not carry the field. The comparison was then with the middle record, not with the one that had filled the price.\n\n`LookupField` now remembers what its picks filled into which field (`pickFillsRef`, with `fillsAfterPick` from #43685), as each line of the line grid does. The memory counts while the lookup still holds the last pick or is empty. What a create form's opening value filled in is remembered the same way.\n\n**The case to judge: a form that opens with both a product and a price keeps that price on the next pick**, also when it equals the product's own. A duplicated record or a prefilled link is such a form. The opening fill has never written over a value the form opened with, so no pick filled this one, and the described rule keeps it. Before, an equal value was taken for a fill and replaced; a different one already stayed. A test holds it and the changeset says it. `overwrite: true` replaces it, as before.\n\n`Clause-②` is `no`: no key, type, export or accepted value changes. `Metadata-protocol` is `none`: the form now does what the description of `lookupAutofill` already says.\n\n**Two-minute check.** On a form whose product lookup fills a price: pick a product, clear the field, pick another. The price is the second product's.\n\n## Tests\n\n`ObjectForm.pickAfterClear-43687.test.tsx` (new, 10 cases) goes through `ObjectForm` and the real lookup, and the first case reads what the form saves:\n\n- pick, clear, pick another; a value typed before or after the clear stays while the other field follows;\n- a form opened on a product, then cleared and picked again; a form opened with a product and its own price;\n- a saved record keeps its stored values;\n- three picks where the middle one is withheld, or lacks the field, with the note checked at each step; a price typed before or after the middle pick stays.\n\nOn main (b9259687), before the case about the opened price was added, 6 of the 9 cases failed and the 3 controls passed. With the change: this file with the existing autofill file, 43 passed; the lookup tests of `packages/fields` with these and the standalone-form and grid pick tests, 33 files, 288 passed (before that last case).\n\nType-check of `@object-ui/fields` and `@object-ui/plugin-form` exit 0; eslint on the changed files, 0 errors.\n\n<details><summary>Gates</summary>\n\n`dispatch-gates --commands` derives 40 commands: 31 exited 0, and `check-empty-changeset --correction-only` answers that it does not apply. NOT MEASURED in the container, left to CI: the self-test of `check-adr-0087-registration`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`, the `ui/scripts` tests, and the `release-rehearsal-clone` and `snapshot-next` self-tests.\n\n</details>\n\n## Screenshots\n\nThe real record form in Chromium, light theme, over an in-page data source. State: a new order line, after picking Standing desk (640, \"Oak top, 160 cm\"), clearing the product, and picking Office chair.\n\n| | Product | Unit price | Description |\n|---|---|---|---|\n| Before | Office chair | **640** | **\"Oak top, 160 cm\"** |\n| After | Office chair | 280 | \"Mesh back, black\" |\n\nFiles are in the project folder `card-43687/shots/`: `picked-cleared-picked-another`, at 960×420 (`desktop`) and 390×640 (`phone`), each with `before` and `after`. No block, size, colour or spacing changes; only the values in the fields do.\n\n## Acceptance notes\n\n- The memory lives in the lookup widget, as the earlier one did, so it ends when the widget is unmounted.\n\n## Verification\n\n`pnpm --dir ui exec vitest run packages/plugin-form/src/ObjectForm.pickAfterClear-43687.test.tsx packages/plugin-form/src/ObjectForm.lookupAutofill-28245.test.tsx`\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic (not touched).\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint on the changed files: 0 errors.\n- [x] 4. One issue, one branch off main, one pull request.\n- [x] 5. A changeset is included, and both declaration lines are filled in here and in it.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmR1S7evAEqtNBYZkbf)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmR1S7evAEqtNBYZkbf -->"
+}

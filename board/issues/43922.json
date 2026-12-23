@@ -1,0 +1,36 @@
+{
+  "number": 43922,
+  "kind": "pull_request",
+  "title": "fix(studio): unticking Modify All or View All in the permission matrix takes back what the tick changed",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T09:54:48Z",
+  "updated_at": "2026-12-23T11:08:02Z",
+  "closed_at": "2026-12-23T11:08:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T11:08:00Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43922",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #43643\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在 Studio 的权限矩阵里误勾「修改全部」或「查看全部」再取消，这一行会回到勾选前的样子，也不再提示要保存；以前「编辑」会留在勾上的状态，读取和写入范围会变成「未设置」。\n- 为什么做：改正一次手误，保存后反而多给了权限、丢了记录范围，而且没有任何提示。系统设置里的同类问题已先修好，这是剩下的一半。\n- 出错会怎样：只影响编辑权限集时的勾选联动，保存前都能看到，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nIn the matrix, a tick of Modify All turns on Edit and Read and drops both record scopes; a tick of View All turns on Read and drops the read scope. The row now remembers what the tick changed, and unticking the box puts it back.\n\n- `superUserBitUndo.ts` (new) holds the memory in a `WeakMap` beside the row, never on it, so no save body carries it. `updateObjectPerm` and `updateObjectScope` hand it from edit to edit.\n- The unsaved mark compares the JSON of the draft, so the keys also go back in their first order.\n- A box ticked in between stays on, with the Read it needs.\n- With both boxes ticked, what the other box still covers waits until that one is unticked.\n- A bulk button (All, CRUD, R, None) sets the row anew and drops the memory. So does a load from the server: a stored View All or Modify All unticks alone, as before.\n- On the page that autosaves a package's draft, the memory outlives the autosave, so an untick after it still puts the row back.\n\nThis is the second half of the card. The first, Setup's permission set editor, landed in #43690. Its memory sits on the row under a symbol key. Here that key would travel in the body handed to the client, so this one is kept beside the row.\n\n## Tests\n\nRead at `26e86427`.\n\n- New block in `PermissionMatrixEditor.recordScope-26187.test.tsx`, 15 cases: nine round trips that end with no unsaved change, a scope the other box still covers, a grant in between, a bulk click in between, a stored Modify All, a row drawing the `'*'` entry, and the package door after an autosave. The file passes 32 of 32.\n- The permission files of `metadata-admin` and the `StudioPermission*` files: 70 files, 569 tests passed. `type-check` of `@object-ui/app-shell` passed. eslint: 0 errors. These ran before two warm-up imports were added to the test file; the file itself was run again after.\n- Reverse check: with the editor put back to `main`, 12 of the 32 fail. The bulk, stored and `'*'` cases hold either way.\n- **Running app** (showcase on SQLite, Console dev server), Studio, a set with Create, Read and \"own\" for both scopes on one object, Modify All ticked and unticked:\n\n| | Edit | Read scope | Write scope | Save button |\n|:--|:--|:--|:--|:--|\n| Start | off | own | own | none |\n| Unticked, before this change | on | not set | not set | shown |\n| Unticked, after this change | off | own | own | none |\n\n- NOT MEASURED in the running app: View All alone and the Setup rendering of the matrix, reason: covered by the cases above only.\n\nLocal gates that ran and passed: `check-adr-0087-registration`, `check-changeset-no-major`, `check-empty-changeset`, `check-closing-keyword-parity`, `check-sdui-manifest`, `check:nul-bytes`, `check:adr-anchors`, `check:closed-ceremony-text`, `check:gitlink-declared`, `check:watch-hint-literal`, `check:skill-identifier-liveness`, `check:published-files`, `check:type-check-coverage`, `check:undeclared-dep-imports`, `check:test-source-alias`, `check:cross-package-test-inputs`, `check:engine-double-contract`, and in `ui/` `check-vi-mock-inherit` and `ui-style-ratchet`.\n\n- NOT MEASURED: the rest of the derived list, reason: left to CI.\n\n## Screenshots\n\nLight theme, Chinese, from the running app above. Files are in the seat's project folder, `card-43643/`, handed to the reviewer.\n\n- `studio-after-1440-1-start.png`, `studio-after-1440-2-ticked.png`, `studio-after-1440-3-unticked.png`: 1440 px, the three states with this change.\n- `studio-before-1440-3-unticked.png`: 1440 px, the same untick on `main`.\n- `studio-after-390-1-start.png`, `studio-after-390-2-ticked.png`, `studio-after-390-3-unticked.png`: 390 px, the same three states. Studio itself says there that it is built for a desktop screen.\n\nQuality line: no block, text, colour or layout changes, only which boxes and scopes are set.\n① The rows are in the matrix table. ② The boxes sit under the row they act on. ③ A table, two rows. ④ The set's kind and package are badges. ⑤ The width is filled; the space below is a short list's. ⑥ One page title; no type size or colour is touched.\n\n## Acceptance notes\n\n- A row that draws the `'*'` entry gets an entry of its own on the first click, as every checkbox there does. After the untick its values equal what it drew, but the entry stays, so the page shows an unsaved change.\n\n## Verification\n\nRead first: `superUserBitUndo.ts`, then `updateObjectPerm` in `PermissionMatrixEditor.tsx`. The riskiest part is the order there: the untick restores first, and the existing \"no read left clears Edit and Delete\" rule runs after it.\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/PermissionMatrixEditor.recordScope-26187.test.tsx` passes. By hand: Studio, a permission set, an object with \"own\" scopes; open More permissions, tick and untick Modify All. The row equals the start and Save goes away.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHBoY9frTXmwEWA627s\n"
+}

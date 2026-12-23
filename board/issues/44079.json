@@ -1,0 +1,32 @@
+{
+  "number": 44079,
+  "kind": "issue",
+  "title": "A package cannot save its own flow, page or action under a name that the stack's own top level uses, although the namespaces differ",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T13:01:10Z",
+  "updated_at": "2026-12-23T13:30:27Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44079",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw\n\nFiling gate: ① product defect, measured · Source: fleet (L1 of PR #43861, record 7986126726, then measured by zone osw-package-c) · `reach:` Studio's save of a new item in a writable package, on a server that runs a stack made of several packages with items of its own beside them\nGrade (proposed): area:package · Bug · an administrator gets a wrong refusal; another name works → priority:p3\nRelated: #43608 (the same missing namespace at the install, done), #34402\nIf-never-done: customer-visible — an administrator is told that a new item of theirs would change another package's item, and has to rename it\n\n## Problem\n\nA stack that carries `packages[]` can also hold items of its own at the top level. The stack's own id has no package record, so its namespace is not found there. Two packages whose namespaces differ may each hold an item of one name; beside a stack's own item that is refused.\n\nMeasured on a real kernel, `main` 340ad9c0b (with PR #43861 in it): a writable package of namespace `other` saves its own item under a name held in namespace `suite`.\n\n| Type | The name is held by the stack's own top level | Control: by a package of the same namespace |\n|---|---|---|\n| `skill`, `agent`, `flow`, `action`, `page`, `webhook`, `mapping`, `dataset` | `403 NOT_OVERRIDABLE`, \"provided by a managed package and is sealed\" | saved; each package's item is read back |\n| `email_template` | saved | saved |\n\nSo the seal takes the new item for an override of the stack's item. The same reading decides whether a stored row of such a name is served, so a row that was there before the stack got its item may be declined after an upgrade. That half was read, not measured.\n\nWhere: `overridesShippedItem` in `packages/metadata-protocol/src/protocol-own-package-item.ts`, whose `namespaceOf` reads the package record alone. PR #43861 records the namespace of such an owner in the registry (`recordResidualOwnerNamespace`, `packages/objectql/src/registry-bare-names.ts`) for the check at the install.\n\n## Expected\n\nThe seal reads the namespace the stack declares, from the place PR #43861 records it, so the two doors give one answer. A package of the stack's own namespace, or with none, is refused as today.\n\nMeasure the stored row too, and look for other readers that ask only the package record for a holder's namespace.\n\nSize: S.\nBusiness reason: one rule for a shared name, whoever holds it.\nDedupe: REST search, is:issue, open and closed: `stack own item sealed other package same name namespace`, `residual owner namespace NOT_OVERRIDABLE`, `recordResidualOwnerNamespace`, first titles read. None on this."
+}

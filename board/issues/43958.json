@@ -1,0 +1,32 @@
+{
+  "number": 43958,
+  "kind": "issue",
+  "title": "service-automation: every boot sends one database read per scheduled run of the last 30 days, so a hosted environment with hourly flows wakes up many seconds later",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T11:03:16Z",
+  "updated_at": "2026-12-23T11:38:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43958",
+  "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP\n\nIf-never-done: customer-visible — the first visitor to an idle hosted environment with scheduled flows waits about 14 s longer for one boot pass that writes nothing.\nCategory: ① product defect (performance), area cloud. Found by the cloud#6187 build-trace reading on staging (cloud PR #6207). Dedupe: searched open issues for \"sys_flow_dispatch\" and \"rekey\": none; objectstack#43844 (PR #43933) does not move this pass.\n\n## What happens\nAt `kernel:bootstrapped`, `rekeyFlowDispatchesByPackage` (`packages/services/service-automation/src/flow-dispatch-key-package-backfill.ts`) walks `sys_flow_dispatch` over the 30-day retention. For every bare-shape key whose flow one package holds it asks `exists(scopedKey)`, one read at a time, also when the copy is already there.\n\nIt was written as an upgrade step, but it does not run out of rows. `ScheduleTrigger.claimDispatch` (`packages/triggers/trigger-schedule/src/schedule-trigger.ts`) still claims the bare key beside the scoped one for every window, so older nodes see the claim. Each scheduled run therefore adds one read to every boot of the next 30 days. An hourly flow that always fires adds up to 720.\n\n## Readings\nStaging, os-4e4qa4 (HotCRM, three hourly flows and several daily ones), cloud 57a53cf0, pin 85491b80, build of 2026-12-23 10:49Z, from the build trace of cloud#6207:\n\n| | time | database requests | time in requests |\n|---|---|---|---|\n| whole `bootstrap` step | 28.9 s | 1344 | 22.7 s |\n| the handler that runs this re-key (`bootstrapped:com.objectstack.service-automation`) | 14.0 s | 821 | 13.1 s |\n| next largest part | 2.7 s | 36 | 1.7 s |\n\nCounted on the function itself, main 340ad9c0, copies already present, nothing written: 0 / 100 / 400 / 800 windows make 1 / 101 / 402 / 804 reads.\n\n**Not shown:** the trace names the handler, not the table. The same handler also settles flow credentials and fills three package columns. The re-key is the only loop found there that repeats on every boot, and 821 fits this app's schedules, but the rows of `sys_flow_dispatch` on staging were not counted.\n\n## Suggested direction\nAsk for a page's scoped keys in one read (`id` in the page's list) and insert only the missing ones: 800 windows then take about 4 reads instead of 804. Keep the bare claim; it protects a rolling upgrade.\n\n## Acceptance\n- A test counts the reads of a second run over several hundred present copies: bounded by pages, not by rows.\n- Missing copies are still written with `dispatched_at`, `outcome` and `settled_at`; an insert lost to a concurrent claim still counts as present.\n- The ledger is still held until the run has finished."
+}

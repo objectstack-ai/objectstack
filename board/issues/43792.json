@@ -1,0 +1,34 @@
+{
+  "number": 43792,
+  "kind": "issue",
+  "title": "Package export silently leaves out translations, seed data and email templates",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T06:41:37Z",
+  "updated_at": "2026-12-23T11:42:25Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43792",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ③ maintainer-directed. Ruling-ref: the maintainer, 2026-12-22, in the seat's direct chat, verbatim: 「立这 3 张卡」, on the seat's proposal of three cards after a second reading and a live comparison.\nGrade (proposed): area:package · Bug → priority:p2\nIf-never-done: wrong-data: an app moved to another environment by export loses its translations, starting data and email texts, and nobody is told.\nRelated: #42653 (an exported customization package cannot be installed elsewhere), #42515 (what that export does with some permission sets). Both are about other content.\n\n_Measured on 2026-12-22 on a local build of `main` 69ac64eb76. The code was read on `origin/main` 9ff8a754ff._\n\n## What happens\n\nAn app built in the running server held 2 email template items, 1 seed and 1 translation, each saved into the package and each listed by `GET /api/v1/meta/<type>?package=<id>`.\n\n`GET /api/v1/packages/<id>/export` answers 200 with the objects, views, pages, flows, permissions and the rest. It has no email template, no seed and no translation, and nothing in the answer says so. A renamed copy installed from that file has 0 email templates.\n\n`os package export` writes the same answer to disk, and its own header says \"Loud, never partial\".\n\n## Cause (read in the code)\n\n`packages/runtime/src/domains/packages.ts`, `assemblePackageManifest`: it walks the keys of `PLURAL_TO_SINGULAR`, removes `datasources` and `emailTemplates` on purpose because the import path does not register them, and that map has no spelling for a seed or a translation.\n\n## Expected\n\nThe export carries everything that belongs to the package. What it cannot carry is named in the answer and in the command's output, with the reason.\n\n## Fix direction\n\n- Carry seeds under the key the install door already reads (`data`: a scenario package with 619 rows there installed whole), and translations under the key a built package uses.\n- Email templates: make the install path register them, then export them. Check the comment's claim on current `main` first, since a built package does carry `emailTemplates`.\n- Datasources may stay out, since they hold connection details. Name them as left out.\n- ⛔ Business records, users and position assignments are not part of a package. The command says so in one line.\n- A test over the list of metadata types that a package may hold: each is either exported or named as left out. A type added later cannot be lost in silence.\n\n## Re-check\n\nAn app with a translation, a seed and an email template in two languages: export it, install the file in a second environment, and find all of them there. The seed's rows load once. An app with a datasource: the export names it as left out.\n\nSize: M.\nBusiness reason: export is how an app moves from a test environment to a live one, and how an app built by AI or in Studio is kept as an example.\nReader: the seat that takes area:package cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `package export email templates seed data left out`: 72 hits, first titles read; `package export omits translations`: 88 hits, first titles read; `assemblePackageManifest emailTemplates datasources excluded`: 0 hits. None covers this.\n\n**Dedupe words:** package export drops translations, exported app loses seed, emailTemplates excluded from export, assemblePackageManifest PLURAL_TO_SINGULAR"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 43682,
+  "kind": "issue",
+  "title": "Teach the data skill that picking a record keeps text a person typed in a line",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "documentation",
+    "domain:skills",
+    "finding",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T03:07:57Z",
+  "updated_at": "2026-12-23T12:46:57Z",
+  "closed_at": "2026-12-23T12:40:14Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43682",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ② review follow-up with a named location · Source: fleet · `Skills-docs: follow-up owed` line of card #43252 (p2)\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:skills\nIf-never-done: customer-visible — an AI agent that follows the skill tells people that a pick fills every same-named cell, while the grid keeps what a person typed.\nWho benefits: people and AI agents who build line-item tables.\nReader: the seat that takes `area:ux`; first step: `skills/objectstack-data/rules/relationships.md`, the \"Catalog auto-fill\" bullet, after the PR of #43252 has merged.\nDedupe: the only card on this rule is #43252 itself, which leaves the skill to a follow-up.\nBlocked-by: #43252\n\n## What\nThe \"Catalog auto-fill\" bullet says that picking a record fills the cells whose names match. After #43252 a pick fills only empty cells, cells that an earlier pick filled, and untouched defaults. Text that a person typed stays.\n\n## Done when\n- The bullet states that rule, inside the file's size ceiling.\n- It goes up as its own governed PR."
+}

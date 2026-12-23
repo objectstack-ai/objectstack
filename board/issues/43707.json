@@ -1,0 +1,36 @@
+{
+  "number": 43707,
+  "kind": "issue",
+  "title": "Advanced filter on a phone: a single custom date and time is cut off",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T03:50:07Z",
+  "updated_at": "2026-12-23T13:24:04Z",
+  "closed_at": "2026-12-23T13:22:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43707",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ① named landing: `ui/packages/components/src/custom/filter-builder.tsx` · Source: fleet (os-dev report 7978023207 on #43559, PR #43694)\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui · Type: Bug\nIf-never-done: customer-visible — on a phone, a person who filters by one custom date and time cannot read the value they set.\nRelated: #43559\n\n## What happens\nIn the advanced filter at 390 px wide, a condition such as \"After\" with a custom date and time draws one box that has 39 px of room for 146 px of text. PR #43694 gives a range its own full line; a single value keeps the old cell.\n\n## Expected\nThe whole date and time can be read and edited at 390 px, as a range can after PR #43694.\n\n## Done when\nA test holds the width rule for a single date-time value, with screenshots at 390 and 1280.\n\nDedupe: #43559 covers the two boxes of a range only."
+}

@@ -1,0 +1,36 @@
+{
+  "number": 43903,
+  "kind": "pull_request",
+  "title": "test(plugin-audit): seal a split hour with fewer rows, so the slow sealer cases stay far from the 5 s limit",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T09:31:57Z",
+  "updated_at": "2026-12-23T10:32:15Z",
+  "closed_at": "2026-12-23T10:32:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T10:32:13Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43903",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DS6dzD9miXYias3Urxtvzwh)_\n\nFixes #43781\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感。只改一个测试文件，审计封存功能本身没动。\n- 为什么做：审计封存的一个测试在繁忙的机器上会超过五秒上限，让无关的改动变红、多跑一轮。\n- 出错会怎样：最坏是这个测试漏掉一类错误；逐条破坏后它仍会变红，可直接撤回。\n- 要你做什么：无\n\n## What changes\n\nOnly `packages/plugins/plugin-audit/src/audit-seal/audit-seal-sealer.test.ts`. No time limit is raised, no case is removed.\n\n- **\"resumes a chain that fell behind by itself …\"**: the hour holds 150 rows with 255-character ids, not 1,200 rows. It still needs two checkpoints (129 and 21), because the id list of 129 such rows fills the store's 65,535-byte column.\n- **\"seals a busy hour in full …\"** (the 2,000-row case above it, 1.4 s under load): the hour holds 1,129 rows. The first 129 have the long ids, so the parts are 129, 978 and 22. It keeps three parts, and the middle one is still cut by the leaf hashes.\n\n**Where the time went.** At 1,200 rows the sealing passes take 0.70 s of 0.77 s and the two `verify` calls 0.07 s; creating the rows takes 1 ms. About 90% of it is inside the in-memory store double, which scans every row on each read: each pass counts 168 hours, one scan an hour.\n\n**Growth.** One cost grows faster than the rows: the double's read by id list (0.10 s at 1,200 rows, 1.23 s at 4,800), because it compares every row with up to 500 ids, once per batch of 500. The sealer's own share is linear, 36 ms to 112 ms for the same step, and it sends one read per 500 rows. So this is the test store's cost, not the product's.\n\n## Tests\n\nMilliseconds of the case on a 4-core container. \"Loaded\" is one busy loop per core and two other vitest runs in a loop.\n\n| Case | Rows | Before, alone (best of 3) | After, alone (best of 3) | Before, loaded (3 runs) | After, loaded (3 runs) |\n|:--|:--|--:|--:|--:|--:|\n| resumes a chain that fell behind | 1,213 → 163 | 916 | 96 | 1,695 / 2,454 / 1,398 | 263 / 216 / 268 |\n| seals a busy hour in full | 2,003 → 1,132 | 610 | 266 | 1,464 / 1,375 / 1,424 | 951 / 672 / 1,251 |\n\nThis load is about twice as slow as the idle container; the two CI hits (5.6 s and 6.0 s) were about six times as slow. At six times, the first case would take about 0.6 s and the second about 1.6 s.\n\nEach guarded behaviour was broken once in `sealer.ts`, with the version on `main` and the new version side by side:\n\n| Broken in the sealer | \"resumes\" case, old / new | \"busy hour\" case, old / new |\n|:--|:--|:--|\n| No split by bytes | red / red | red / red |\n| A second log line in the same pass | red / red | not its subject |\n| The log line again on the next pass | red / red | not its subject |\n| Last part not marked final | red / red | red / red |\n| The hour behind skipped, later hours sealed first | red / red | not its subject |\n| Chain link missing | red / red | red / red |\n| Next pass takes a finished hour up again | red / red | green / green |\n| Leaf hash limit one row too high | red / **green** | red / red |\n| Leaf hash count of the next part one byte low, or not restarted | red / **green** | red / red |\n| Id list not counted, or its count not restarted | green / **red** | green / **red** |\n\n<details><summary>Commands</summary>\n\n- `pnpm --filter @objectstack/plugin-audit test`: 132 files, 2,222 tests passed.\n- `pnpm --filter @objectstack/plugin-audit typecheck` and eslint on the file: exit 0.\n- `dispatch-gates.mjs --commands`: 57 families, 53 exit 0. NOT MEASURED: `check:i18n` and `check:dual-build-cjs-loads`, reason: no full workspace build here; `check:query-options-erasure` and `check:type-check-debt`, reason: did not end inside 420 s. CI runs them.\n\n</details>\n\n## Acceptance notes\n\n- In the \"resumes\" case the hour is now cut by the id list, not by the leaf hashes. The leaf hash limit stays pinned by \"seals a busy hour in full\" and \"seals late rows within the same limit\", both red above when it is wrong.\n- Not changed: \"seals late rows within the same limit\" (1,000 rows, at most 1.0 s loaded) and \"cuts no part for bytes …\" (2,000 rows, at most 0.7 s). The three \"uncounted re-walk\" cases reach 3.3 s loaded, but state their own 30 s limit.\n\n## Verification\n\nRead first: the two changed cases in the test file; the risk is the \"busy hour\" one, whose first 129 ids are long and the rest short.\n\nIn `packages/plugins/plugin-audit`: `pnpm exec vitest run src/audit-seal/audit-seal-sealer.test.ts`. Expect 70 passed, with the two cases at about 0.1 s and 0.3 s on an idle machine.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cw9WExYqxQwREcUeCC)_\n"
+}

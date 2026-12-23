@@ -1,0 +1,33 @@
+{
+  "number": 44055,
+  "kind": "issue",
+  "title": "UI skill: tell authors to use metric or kpi, not gauge, solid-gauge or bullet, until those are drawn",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "documentation",
+    "domain:skills",
+    "finding",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T12:42:22Z",
+  "updated_at": "2026-12-23T13:27:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44055",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPnRFi5oVTJMNYfks1\n\nFiling gate: ① documentation defect, named landing: `skills/objectstack-ui/rules/dashboards.md`, the \"Single value\" row · Source: fleet (PR #44050 names it as a follow-up; L1 review 7992944242)\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:skills · Type: Task · size XS\nIf-never-done: customer-visible — an AI agent asked for a gauge writes one, and the dashboard shows a plain number.\nRelated: #43810 (PR #44050), #44015 (the same skill; one pull request can carry both)\n\nBlocked-by: #43810\n\n## What happens\nWith PR #44050 the dashboard card picker no longer offers Gauge, Solid gauge and Bullet, because each draws only a number. The skill's rule row lists the three beside `metric` and `kpi` for a single value, and adds that all of them render the number today.\n\n## Expected\nThe row recommends `metric` or `kpi`, and says that the other three are accepted for stored dashboards but are not drawn as dials yet, so an author does not choose them.\n\n`references/react-blocks.md` lists every value the schema accepts. The schema does not change, so that list stays correct; it is made from the source and is not edited by hand.\n\n## Done when\n- The row says so. The skill's size limit is checked.\n- `skills/**` is in the diff, so the pull request is governed and needs a person's approval.\n\nDedupe: the search made for #43810 (`gauge bullet chart picker single number`) found no card on the skill."
+}

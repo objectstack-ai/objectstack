@@ -1,0 +1,33 @@
+{
+  "number": 43997,
+  "kind": "pull_request",
+  "title": "feat(ui): say a save was not submitted while the environment is starting",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T11:57:30Z",
+  "updated_at": "2026-12-23T13:55:41Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43997",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9H3RwCGrr85YZoKYmp4xkh6)_\n\nFixes #43218\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：环境还在唤醒时点保存，表单不关、内容都在，并出现黄色提示：「环境正在唤醒，这次保存没有提交。你填写的内容都还在，请稍后再点「保存」。」\n- 为什么做：以前只显示一句红色的英文报错，用户不知道记录到底写进去没有。\n- 出错会怎样：最坏是提示不出现，仍显示原来的报错；不会自动重发，不会重复写入。可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nThe server answers a save it did not execute because it is still starting with `503`, `retryable: true` and `retryAfterSeconds` (#43216). Every form and inline editor now reads that answer in one place and says the save was not submitted.\n\n| Case | After this change |\n|---|---|\n| The declared answer | The values stay, the save button is on again, a warning is drawn inline. Nothing is sent again by itself. |\n| No answer (dropped connection, timeout) | As before: the server may have written it. |\n| A plain `503`, any other refusal | As before. |\n| A batch whose earlier operations stayed written | As before: part of it was submitted. |\n| The write landed and the read after it met the answer | As before: that says nothing about the save. |\n\nSurfaces: record forms (dialog, drawer, page, tabs, wizard, master-detail) through the form renderer's one banner, console form pages, a record page's edit mode, a field edited in place, a line items panel, a list cell, and the fill-in dialog for required fields.\n\n**The widening:** `@object-ui/react` exports `isNotExecutedAnswer(error)` and `notExecutedSaveMessage(error, t, { button })`. `InlineEditSaveBar` takes an optional `onNotExecuted`, for its `field` face, whose host draws the reason itself.\n\n**The wording:** the card's sentence, with the button's own label in it. Most forms label it \"Create\" or \"Update\", so a fixed \"Save\" would point at a button that is not there. A surface with no such button (a list cell, a field edited in place) says \"Try again in a moment\" instead.\n\n**Read first:** `ui/packages/react/src/utils/notExecutedAnswer.ts`, then the `catch` in `form.tsx`.\n\n## Tests\n\nNew tests cover:\n\n- The reader: true for the declared answer only; false for a plain 503, a zero or non-number wait, a 429, a 400, a rejected fetch, a timeout, and a batch with committed operations.\n- The form: the notice, the value kept, the button on again, one request, no toast; saving again sends the same values and clears the notice; a plain 503, a 400 and a rejected fetch show no notice; a later failure is drawn as a failure again.\n- The save bar, the field edited in place, the record page's edit mode, the line items panel, the list cell, the fill-in dialog, and the form page with both body shapes (flat and wrapped).\n\n## Screenshots\n\nReal console on the showcase app. The answer was stubbed at the browser with the body the server sends. The files are in the project folder `card-43218/shots/`.\n\n| File | Width | Theme | State |\n|---|---|---|---|\n| `before-form-1280.png`, `before-form-390.png` | 1280, 390 | light | Before: a red \"The environment is starting.\" |\n| `after-form-1280.png`, `after-form-390.png` | 1280, 390 | light | The edit form after a refused save |\n| `after-form-1280-dark.png` | 1280 | dark | The same |\n| `after-edit-1280.png` | 1280 | light | The record page's edit mode, with its line table |\n| `after-cell-1280.png` | 1280 | light | A list cell |\n| `after-field-390.png` | 390 | light | A field edited in place on a phone |\n\nUI quality lines, judged on these: ① the notice sits inside the form, the bar or the cell's popover; ② it is beside the save it is about; ③ and ④ do not apply; ⑤ the layout does not change; ⑥ the warning tone and the existing text sizes, no new color or size.\n\n## Acceptance notes\n\n- The two new text keys are in all 11 locale packs, added in the `form` block with no existing line changed. The accounts holding those files agreed: os-yushun (comment 7989436986), os-jerry-ai (comment 7989409489) and os-bill. Whichever pull request lands second merges `main` and keeps every key.\n- The full-size panel for a long text edited in place shows the new sentence in its existing error color.\n- `EmbeddableForm` keeps its own English texts and is not changed. It has no translator.\n- The waiting line of the connection banner and the retry of reads belong to #43217.\n- Not checked: a really sleeping staging environment, which this container cannot reach.\n\n## Verification\n\n- The first CI run found two mistakes, both fixed: the changeset's level is now `patch`, and the README example is a complete module (`check:doc-snippets` passes here).\n- Real app: the save sent one request, and none followed in the next 4 seconds. The button was on, the typed value was there. Pressing it again with the server answering saved the record and closed the form.\n- Type checks of the eight touched packages pass, tests included. ESLint on the changed files: 0 errors.\n- Test runs, all passing: the whole of plugin-detail, plugin-form, react, i18n, components and fields (1,915 files, 22,288 tests), the console's form page (48 files, 449 tests) and the app-shell record page (110 files, 990 tests). They ran with the packs commit applied.\n- Gates derived from the diff: 75, run here with the packs commit applied. 74 pass. `check-empty-changeset --correction-only` exits 1, its \"this is not a correction-only change\" answer. `vitest run scripts/` in `ui` ran out of memory in one piece and passes in two parts (176 files, 5,270 tests).\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmQykAYAd6gBQLKtrXK)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmQykAYAd6gBQLKtrXK -->\n"
+}

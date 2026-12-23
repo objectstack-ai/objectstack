@@ -1,0 +1,37 @@
+{
+  "number": 43787,
+  "kind": "pull_request",
+  "title": "fix(objectql): the refusal of a text key says how to declare a table keyed by text",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T06:32:41Z",
+  "updated_at": "2026-12-23T08:51:38Z",
+  "closed_at": "2026-12-23T08:51:36Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T08:51:36Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43787",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nFixes #43013\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: none — no key, value or schema an author writes changes; `external-datasources.mdx` already says to declare such a key as text\n\n## 维护者速读\n\n- 用户会看到什么变化：接入一张编号是文本的外部表、又没有声明编号字段时，像 `12e45678` 这样的编号会被拒绝。以前的提示只叫人\"改发数字\"，照做也没用；现在多一句\"把编号字段声明成文本\"，照做就能用。\n- 为什么改：原来的提示把人引到走不通的路上。\n- 出问题会怎样：只改一句提示文字，哪些请求被拒绝、错误码都不变。\n- 需要你做什么：不需要做决定，按常规审查即可。\n\n## What changes\n\nWith #43238 this completes the card. That pull request refuses an id the database would round.\n\n- `exact-key-comparand.ts`: when the refused key is a text, the message also says to declare the object's `id` with `type: 'text'`. It is one sentence for both answers, the filter's `INVALID_FILTER` and the write's `VALIDATION_FAILED`. A refused JavaScript number keeps its message, because its digits are already lost and no declaration brings them back.\n- `data-bigint-key.test.ts`: the data routes are now also driven over an integer key that is declared as text, on a `bigint` and on an `integer` column.\n\n## Why\n\nAn external object that declares no `id` is judged as keyed by a number. `\"12e45678\"` reads as a number no key can hold, so it is refused. If the remote table is keyed by text, the key was right, and \"send the key as a string of its digits\" cannot be followed. Declared as text, the same key works at every route (measured on SQLite, PostgreSQL 16 and MySQL 8.0).\n\n## Verification\n\n- `exact-key-comparand.test.ts`: 37 passed. The new test covers a filter, a filter on a relation, a create and an update, and that a refused number does not get the sentence.\n- `data-bigint-key.test.ts` on SQLite, live MySQL 8.0 and live PostgreSQL 16: 63 passed, none skipped, at `a6c7477b9`. New there, for a key declared as text:\n  - `\"9007199254740993.0\"`, `\"9007199254740992.5\"`, `\"1.0\"` and `\"1e0\"` are refused by GET, PATCH, DELETE, the list, the query route, create, `updateMany`, `deleteMany` and each `batch` operation, and no stored row changes;\n  - plain digits read, change and delete their own row;\n  - an id past an `integer` key reaches no row and never answers a 500.\n- No CI job sets the live database URLs for `packages/rest`, so CI runs its SQLite cell. The driver half runs live in CI in `driver-sql`.\n- `tsc --noEmit` in `objectql` and `rest`, and `eslint` on the changed files: clean.\n\nThe locally run gates are listed in the `os-dev-report` comment on #43013.\n\n## Acceptance notes\n\nThe other cases noted on #43013, measured on main before this change:\n\n- `POST /batch` with `\"1.0\"` over an integer key answered 500 on PostgreSQL. It has been a refused record since #43238, and is now pinned here.\n- An id past a PostgreSQL `integer` or `smallint` key already answers 400.\n- `\"id\": 12` on a text key is stored as `12.0` on SQLite: that is #43179.\n- A remote Turso datasource compiles its filters itself, so #43238 does not reach it, and such an id still reaches the neighbouring row there. It gets a card of its own.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (No schema touched.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (Run on the changed files.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The four-line summary for the maintainer is in Chinese.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (The full build and lint are left to CI.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH8ehkAW11YNPFLxfo2\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH8ehkAW11YNPFLxfo2 -->\n"
+}

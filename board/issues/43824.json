@@ -1,0 +1,37 @@
+{
+  "number": 43824,
+  "kind": "issue",
+  "title": "Accepting an invitation: a password refused for its length is explained in English when the page's length rule is out of date",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:server",
+    "finding",
+    "lean-close",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T07:25:34Z",
+  "updated_at": "2026-12-23T11:17:25Z",
+  "closed_at": "2026-12-23T11:17:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43824",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt\n\nFiling gate: ② seen while reviewing another card · Source: fleet · L1 on PR #43716 (7983689971), card #42983\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:server · Type: Bug · size XS\nIf-never-done: customer-visible but rare — an invited person whose page still holds an older length rule reads \"Password too short\" in English, in every language.\nWho benefits: people who accept an invitation and set a password in one step.\nReader: the zone that takes `area:ux` for sign-in (ost-UX3), after PR #43716 has merged; first step: `packages/plugins/plugin-auth/src/invitation-mailbox-proof.ts`, the two length checks near line 679.\nDedupe: #42983 covers the password policy's own refusals. Searched `PASSWORD_POLICY_VIOLATION invitation` (is:issue, open): no other card.\n\n## What happens\n`reach:` read in the code, not reproduced. The one-step invitation door answers a too short or too long password with the code `PASSWORD_POLICY_VIOLATION`, the server's English sentence and no cause. `AcceptInvitationPage.tsx` handles `PASSWORD_TOO_SHORT` and `PASSWORD_TOO_LONG` in the reader's language and marks its own rule as stale on them, but this door sends neither. The page checks the length itself first, so the answer is seen only when the rule changed after the page read it.\n\n## Done when\n- The door's two length refusals reach the page in a form it already explains in the reader's language, and the page then drops its stale rule, as it does for the other password doors.\n- A test drives the door with a password outside the rule and checks the code or cause, and a page test checks the sentence in one language besides English.\n- No new English text is needed."
+}

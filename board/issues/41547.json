@@ -2,8 +2,8 @@
   "number": 41547,
   "kind": "issue",
   "title": "Last-admin rule: judge future standing even when nobody stands now, and pin the remaining sweep-only refusals",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,22 @@
   "labels": [
     "area:ux",
     "finding",
-    "pm:queue",
+    "lean-close",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-15T23:17:50Z",
-  "updated_at": "2026-12-16T05:14:11Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T11:12:34Z",
+  "closed_at": "2026-12-23T11:12:34Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41547",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nSource: L2 review of PR #41545 (card #41522), record 7753062133, nits N1 and N2. Not probed.\n\n## Rule\n- The last-admin rule's future-instant judgement must also run when no admin stands at the moment of the write.\n- Every door whose refusal comes only from the future-instant sweep needs a pin.\n- The Default Organization anchor must hold when an organization is deleted.\n- The particulars are held by the seat and go to the claiming zone by thread message.\n\nFamily: #41508, #41522. Blocked-by: #41545\n\nSuggested: p2, area:ux (access line of epic #41276), narrowing, small."

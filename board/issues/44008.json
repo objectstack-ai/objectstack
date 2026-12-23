@@ -1,0 +1,32 @@
+{
+  "number": 44008,
+  "kind": "issue",
+  "title": "A restore refused for a tree loop answers with the edit text, and restored rows skip the loop check",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T12:09:29Z",
+  "updated_at": "2026-12-23T12:25:08Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44008",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① follow-up named by the contract review of PR #43960 (record 7991620178, S1) · Source: fleet\nType: Bug · area:data · Grade: p2 — the message and docs are wrong on a refusal the PR adds, and the restore path stores rows without the new check\nIf-never-done: customer-visible — a restore refused for a parent loop says it is an edit refusal, and the restore docs say every restore refusal is a 409 raised before any write\nreach: `POST /api/v1/data/:object/:id/restore` (recycle bin) on an object with a `tree` field\nDedupe: none open; follow-up of #43730.\nBlocked-by: #43730\n\n## 维护者速读\n- 是什么：回收站恢复一条记录时，如果会形成上下级循环会被拒绝，但提示文字是“编辑”的，文档也没写这种拒绝。另外恢复时直接写回的行没有经过循环检查。\n- 为什么：#43960 在编辑入口加了循环检查，恢复入口只借用了它。\n- 影响谁：用树形字段、又从回收站恢复记录的管理员。\n- 要你做什么：无。\n\n## Ask\n\n1. At the restore door, a refusal for a parent loop says it is a restore refusal and names the loop.\n2. `packages/objectql/src/recycle-bin/restore.ts`'s header and the restore section of `content/docs/protocol/kernel/http-protocol.mdx` describe this refusal beside the 409s.\n3. The rows the restore writes back are judged for a parent loop too, not only the re-links. Today only the re-links pass the check.\n\n## Done when\n\n- Each of the three is pinned by a test."
+}

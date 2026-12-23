@@ -1,0 +1,39 @@
+{
+  "number": 43837,
+  "kind": "pull_request",
+  "title": "fix(automation)!: a run whose called run or batch item ended with no result is given none",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T07:37:36Z",
+  "updated_at": "2026-12-23T10:58:54Z",
+  "closed_at": "2026-12-23T10:58:52Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T10:58:52Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43837",
+  "body": "Part of GHSA-mjqq-8874-8hxp\n\n<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg6ag5uYzxsrY4zk837RYK7z)_\n\nNo card: a security fix the seat ordered\nPart of GHSA-mjqq-8874-8hxp.\n\nClause-②: no (narrowing)\nMetadata-protocol: semantic\nSkills-docs: updated here\n\n## 维护者速读\n\n- 用户能看到什么变化：被调用的流程或批量里的某一项没有结果就结束时，等它的那条流程按「没有结果」的走法继续；继续它的请求里带的值不会被采用，输出变量回到流程声明的默认值，前一次调用的结果也不算数。\n- 为什么做：没有结果就是没有结果，继续流程的人不能代替它给一个。\n- 出错会怎样：流程作者没给输出变量声明默认值、后面的条件又要读它时，这条流程会以失败结束；靠前面步骤赋值来代替结果的流程，也要改成声明默认值。\n- 要你做什么：合并前确认破坏性声明：恢复请求里的 `inputs`、`output`、`branchLabel` 在这两种情况下不再被采用；子流程步骤的输出变量要声明默认值。\n\n## What changes\n\n- **A `map` step whose item run was cancelled goes on by the engine's own signal.** The item's slot holds the cancelled marker and the next item starts. The `variables`, `output` and `branchLabel` of the resume are not taken.\n- **A run paused at a `subflow` step whose called run ended with no result goes on along the way the flow has for no result.** The same three are not taken, and the step's output variable goes back to the `defaultValue` the flow declares for it, whatever it held: the result of an earlier call, also of the same step in a cycle, or a value an earlier step set. With no `defaultValue` it has no value, as at the start of a run. It is the same for a called run that was cancelled, one that failed, and one whose history row is no longer kept.\n  - With no `defaultValue` declared, a condition that reads the variable ends the run as failed. So a flow declares a default that no real result equals, and compares with it. The flow guide and the changeset show how.\n  - What the resume sends is checked first, as before: an undeclared form key, a missing required form field, a branch the step does not have or a reserved name is refused, and the run stays paused. So a run whose call first paused at a form still needs that form's required fields; they are not taken.\n- Who resumes the run is kept: the identity the next steps run as does not change.\n\nBoth are in `run-resume.ts` and share `whoResumes`; `clearCallResult` puts the output variable back. No type, schema or stored field changes.\n\n## Tests\n\n- `map-cancelled-item-resume.test.ts`: 3 new. The batch asks for every item with its own list: only variables sent, only output sent, and both, resumed by the run that called it.\n- `called-flow-waits.test.ts`: 7 new. A value, a branch and a form of the called run, each for a cancelled, a failed and a no longer recorded called run; the result of an earlier call, with a declared default and without one; the same step again in a cycle after a value another step set; and what a resume may not send.\n- With the change removed, 8 of the 10 go red; the other two pin what already holds: `output` is not taken past a cancelled item, and what a resume may not send.\n- That the next steps keep their identity is pinned by existing tests: `restored-approval-continuation.test.ts`, \"a recall the submitter's agent makes: the batch parent's next segment runs on the agent's ceiling\" and the ones after it.\n\n<details><summary>Local readings</summary>\n\n- At 7b7ace86a, on `main` 89d1f39cc: `@objectstack/service-automation` 5157 passed; `@objectstack/plugin-approvals` 3481 passed, 9 skipped. Typecheck of both: exit 0.\n- Gates: changeset, ADR-0087, doc-authoring, tenant census, system-context census, resume-authority exit 0.\n\n</details>\n\n## Verification\n\n- Read first: `whoResumes` with its two callers, and `clearCallResult`, in `packages/services/service-automation/src/run-resume.ts`.\n- Two-minute check: `pnpm --filter @objectstack/service-automation exec vitest run --maxWorkers=2 src/map-cancelled-item-resume.test.ts src/called-flow-waits.test.ts`. Expected: 48 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CYAV6h3zwaE2ZNoanH\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CYAV6h3zwaE2ZNoanH -->\n"
+}

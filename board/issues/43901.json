@@ -1,0 +1,37 @@
+{
+  "number": 43901,
+  "kind": "pull_request",
+  "title": "fix(runtime,lint): cloning a permission set by a malformed name answers 400, and the seed key explanation offers no fix that is refused again",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T09:29:36Z",
+  "updated_at": "2026-12-23T12:22:04Z",
+  "closed_at": "2026-12-23T12:22:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T12:22:02Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43901",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB1iGZL42559FWomXrK65dPo)_\n\nPart of #39769\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员复制权限集时，如果接口路径里的权限集名字编码写坏了，以前答「服务器错误」，现在答「请求有误」；应用开发者查「种子数据主键重复」这条规则的说明时，不再被建议把两个应用包的保密字段改成相同的值。\n- 属于每周的应用包小修合集：以前的错误让人去查服务器而不是改请求，旧说明会让开发者白改一次。\n- 只改这一种坏请求的答复和一句说明；没有登录、没有权限的人照旧被拒，正常复制不受影响，可直接撤回。\n- 要你做：无。\n\n## What changes\n\n- **`POST /security/permission-sets/:name/clone`** (`packages/runtime/src/domains/permission-set-clone.ts`): the name decodes through `decodePathSegment`, the helper #43507 added for the other doors. A name that is not valid percent-encoding answers `400 VALIDATION_ERROR`: \"The permission set name in the path is not a valid URL-encoded segment.\" The decode stays where it was, after the two authority checks and before the query and the body are read.\n- **`os explain seed-record-key-repeated`** (`packages/lint/src/rule-explanations/record-writes.ts`): the fix for two datasets that clash was \"give it the same value in both\", with no exception. The text now says that the same value does not settle a masked column (`secret`, `password`) that two packages both set, and names the two fixes that do: one package stops setting the column, or makes its dataset `ignore`.\n\n## Why\n\n- The request is wrong, not the server. A `500` sends the caller to the logs and invites a retry that can never succeed.\n- The load refuses a masked column two packages both set without comparing the values (`clashingColumns` in `packages/metadata-protocol/src/seed-repeated-key.ts`), so the old advice led to a second refusal. #43344 corrected the load's refusal and #43417 the lint hint. This is the same correction in the explanation.\n\n| `POST /security/permission-sets/%zz/clone` | Before | Now |\n|---|---|---|\n| `createHonoApp` catch-all, administrator | 500 `INTERNAL_ERROR`, \"URI malformed\" | 400 `VALIDATION_ERROR` |\n| standalone server, administrator | 404, no set has that name | not changed |\n| either host, a member without `manage_metadata` | 403 `PERMISSION_DENIED` | not changed |\n| either host, not signed in | 401 `UNAUTHENTICATED` | not changed |\n\nMeasured over HTTP on one real kernel. The catch-all is a server that does what the `createHonoApp` catch-all does, because this package cannot import `@objectstack/hono`.\n\n## Tests\n\nNew file `packages/runtime/src/domains/malformed-path-segment-r5-39769.http.test.ts`, on the pattern of round 4, 6 tests:\n\n- three malformed names, each with a valid and with an invalid body: 400, the code and the segment named;\n- on the standalone server the same names answer 404, as before;\n- on both hosts, a member gets 403 and a caller who is not signed in gets 401, for malformed and valid names;\n- on both hosts, the valid name and its encoded form (`pins%5Fseller`) are cloned, with the grants of the source.\n\nThe explanation has no pin or snapshot, and none is added: nothing reads its wording.\n\n## Verification\n\nAt 9f517ba3, on `main` 85491b80:\n\n- `@objectstack/runtime`, the whole `local` project: 753 files, 17167 pass, 40 skipped.\n- `@objectstack/lint`, the whole package: 294 files, 11746 pass.\n- `typecheck`: `@objectstack/lint` and `@objectstack/runtime` exit 0.\n- eslint on the changed files exits 0.\n- Reverse check, the old `permission-set-clone.ts` under the new tests: 1 failed, 5 passed of 6. Restored, 6 pass.\n\n<details><summary>Local gates: 76 derived, 67 exit 0, 1 exit 1 by design, 8 not measured</summary>\n\n`check-empty-changeset.mjs --correction-only` exits 1 by design: this pull request corrects no changeset.\n\nNot measured, over the local limit of 240 s: `check-adr-0087-registration.mjs --self-test`, `check-comment-mask-corpus.mjs`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:slot-lookup`. Not started: `check:type-check-debt`.\n\nNot measured, own prerequisite not met here: `check-plugin-teardown-shape.mjs --self-test`, `check:dual-build-cjs-loads` (only part of the packages is built).\n\n</details>\n\nRead first: the one changed line in `handlePermissionSetCloneWrite`.\nTwo-minute check: `pnpm --filter @objectstack/runtime exec vitest run --project local src/domains/malformed-path-segment-r5-39769.http.test.ts`; 6 tests pass.\n\n## Acceptance notes\n\n- No unguarded decode of a path segment is left in `packages/runtime/src`; the other path decodes there already handle a malformed segment. Two bare decodes remain in `artifact-reference.ts`: they read the user and password of a configured artifact address, not a request path.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic (not touched).\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint passes on the changed files (the whole-repository `pnpm lint` is left to CI).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, apart from the maintainer's summary.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done, within the limits stated above.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzf4RJNY3FszGBKdJSZ\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzf4RJNY3FszGBKdJSZ -->"
+}

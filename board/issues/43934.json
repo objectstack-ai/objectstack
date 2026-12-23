@@ -1,0 +1,35 @@
+{
+  "number": 43934,
+  "kind": "issue",
+  "title": "Test flake on main: ObjectView.saveAsKeepsList-43728 reads once whether the save button is gone",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T10:13:48Z",
+  "updated_at": "2026-12-23T12:07:13Z",
+  "closed_at": "2026-12-23T11:53:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43934",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ③ 「每个测试失败都应该派  p1 任务吧？」 (the maintainer, on test failures that a change does not cause itself) · Source: fleet\nGrade: priority:p2 · Area: area:ux · Domain: domain:ui · Type: Task · size XS\n\nIf-never-done: nothing — kept: maintainer-directed — 「每个测试失败都应该派  p1 任务吧？」\n\n## What happened\n\nPush run 51302168184 on `main` (commit 342db2ca5, 2026-12-23) failed in one job, `Test UI (11/16)`, with one test out of 5672:\n\n`ui/packages/app-shell/src/views/ObjectView.saveAsKeepsList-43728.test.tsx` › \"Save as my view\" keeps every change the bar names › filters: a default chip cleared\n\n> AssertionError: expected <button …> to be null, line 296\n\nThe commit is PR #43839, on the form for a new datasource, so it did not cause this. The same file passed in the push runs of c813b5ff1 and 97684d743 before it. The run went to a second attempt by itself.\n\n## Cause, read in the source\n\nLine 294 waits until the new view is on screen. Line 296 then asks once, without waiting, that the button `list-draft-save` is gone. On a slow machine the button leaves a moment later. All 22 cases of the file use this line.\n\n## Done when\n\n- The check on line 296 waits, for example inside the `waitFor` above it.\n- If the button really stays for a moment on the page, the pull request says so and says whether a person can see it.\n\n## Why p2 and not p1\n\n`Test UI` does not run in the merge queue since #43535, so this test cannot throw a pull request out. It can turn a push run on `main` red and cost a second attempt.\n\n## Triage\n\n2026-12-23T10:14Z · First touch R2042, by the seat that files it. State: `pm:queue`."
+}

@@ -1,0 +1,31 @@
+{
+  "number": 44121,
+  "kind": "pull_request",
+  "title": "docs(adr): ADR-0053 D-D1 item 16 — a context with no zone takes its organization's",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T13:45:30Z",
+  "updated_at": "2026-12-23T13:47:08Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44121",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nPart of #42999. Text only, one item of one ADR. It lands with or after #43902, never before: until #43902 is on `main`, the old sentence is the true one.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 改了什么:ADR-0053 D-D1 第 16 条的最后一句。原文说\"上下文没有时区的工作(匿名请求、流程)按 UTC\"。现在改成:上下文没写时区、但带有用户或系统身份的工作(例如流程),用所属组织的时区;没有组织时用部署默认时区;匿名请求仍按 UTC。原句划掉保留,后面注明修订。\n- 为什么改:#43902 的代码让流程和请求读同一天,原句的\"流程\"那一半不再成立。依据是卡上的裁决「服务端统一按组织时区」(评论 7957674183)。\n- 风险与回滚:只改文字,不改变任何行为。回滚即 revert。\n- 先看:第 16 条里\"没有组织时用部署默认时区,而不是 UTC\"这一句。#43683 的验收原写\"没有组织的流程留在 UTC\",这里与它不同,与 #43902 的代码一致。\n- 需要你做的:这是受管文本(Tier H),契约审核通过后请 os-zhuang 批准。合并顺序在 #43902 之后或同时。\n\n## What changes\n\n`docs/adr/0053-date-and-datetime-semantics.md`, D-D1 item 16, last sentence only. The old sentence stays, struck, with a dated marker. The new text says:\n\n- On a host with a settings service, the engine gives a context that carries no zone but names a user or the system, as a flow's does, its organization's zone, by the cascade item 14 names.\n- Where the context names no organization, the zone is the deployment's default, not UTC. Under `single` with exactly one organization, that organization's setting is read (ADR-0131 D9).\n- An anonymous request stays on UTC.\n- Only the engine completes a context. An analytics seam reads the zone a query names, or the one its context came with.\n\nNo changeset: `docs/adr/**` does not publish.\n\n## Why\n\nAn accepted ADR binds until it is amended. #43902 makes the flow half of the sentence false, so the text changes in a governed pull request of its own.\n\n## Acceptance notes\n\n- #43683 expected a flow with no organization to stay on UTC. This text gives it the deployment's default, as #43902 does. With no deployment default set, that is still UTC.\n- Other text in this ADR that #43902 makes stale, outside this claim and not edited. carrier: #42999\n  - The \"decided, not landed\" wording: the status line, the D-D1 opening paragraph, the head of the 2026-12-23 note, \"What exists today\", the end of item 13 and the D-D2 matrix note.\n  - The Phase 2 table's flow row, which still plans a `timezone` on `AutomationContext`.\n  - Item 20, \"One query, two zones\": an aggregate that names no zone, under a context the engine completed, is now bounded in the organization's zone. The item says it is bucketed in UTC.\n- Item 17's \"Today `zonedDateStartToUtcMs` is the wall-clock rule at midnight\" is stale on `main` already, since #43228 merged. carrier: #42999\n\n## Verification\n\n- Each claim was read in the code at #43902's head `236c0d3d` and at `main` `0be2e2d8`. If #43902's head moves, the last clause (only the engine completes a context) is the one to read again.\n- The 20 gate commands `dispatch-gates --commands` derives for this diff all exit 0 at `3e1829db`. The rest are CI's.\n- NOT MEASURED: no test, server or database was run for this text.\n- The text was written at the tier `dispatch-gates --tier` mandates for `docs/adr/**`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHCCAgncBMWfsHuuBVB\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHCCAgncBMWfsHuuBVB -->\n"
+}

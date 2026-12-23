@@ -1,0 +1,37 @@
+{
+  "number": 43722,
+  "kind": "pull_request",
+  "title": "feat(ui): a row-table row action runs an action an object declares",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T04:46:08Z",
+  "updated_at": "2026-12-23T08:59:08Z",
+  "closed_at": "2026-12-23T08:59:06Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T08:59:06Z",
+  "comments": 9,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43722",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9EyjxY6CpLCHf4ePt1JaPK6)_\nFixes #41401\n\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: none — `skills/objectstack-ui/rules/pages.md` teaches no `rowActions` key; the new type is taught in `content/docs/ui/pages.mdx`, `content/docs/frontend/data-source.mdx` and the app-shell README, all updated here\n\n## 维护者速读\n\n- 用户能看到什么变化：页面上的行表格，每一行的「⋮」菜单里可以直接用对象自己定义好的操作，例如「复制邀请链接」，点了以后弹出的确认、结果窗口和提示都和在对象列表里一样。\n- 为什么做：以前页面只能自己另写一个接口调用，丢掉了原来操作的确认、结果窗口和权限限制，成员页因此没法直接复制邀请链接。\n- 出错会怎样：只影响用了这个新写法的页面；没有权限的人看不到这个菜单项；可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nA `row-table` row action takes a third type:\n\n```json\n{ \"name\": \"copy_link\", \"type\": \"object_action\", \"object\": \"sys_invitation\", \"action\": \"copy_invitation_link\", \"recordId\": \"id\" }\n```\n\n- **What runs**: the action the object declares, dispatched as a related list dispatches it. Confirmation, inputs, result dialog, success message, `variant` and permissions come from the declaration, so the keys of a `url` or `api` action are refused on this type.\n- **Who is offered it**: a caller who holds the action's `requiredPermissions`, on a row the page's `visible` admits and that holds an id at `recordId`. An action an administrator switched off is not offered.\n- **At the click**: the one record is read, and the action's own `visible` and `disabled` are judged on it. A no is said in a toast and nothing runs. Judging them earlier would cost a request per row.\n- **A wrong action name**: `os validate`, `os build` and `os lint` refuse it (`action-name-undefined`).\n\nTwo readings to check:\n\n1. **The page save door warns, and does not refuse.** A package publish, copy or import can write a page while the standalone action it names still waits in the same batch. A refusal there would roll back a correct package.\n2. **At render a missing action draws no entry, not an error panel.** The server leaves an action out of a served object when the action reads a field the caller may not see, so a missing action is no proof of a mistake.\n\nOn a record page the host's runtime re-reads the page's bound elements after an `api` action only. The block asks for the re-read itself when the host did not, through one new export, `useElementApiReread()` in `@object-ui/react`.\n\nExported types: `RowTableRowAction` is now a union of `RowTableRequestRowAction` (the shape it had) and `RowTableObjectRowAction`.\n\nRead first: `ui/packages/app-shell/src/console/blocks/rowTableObjectAction.ts`, then `packages/lint/src/validate-row-table-action-refs.ts`.\n\n## Tests\n\n- `rowTableObjectAction-41401.test.tsx`: through the console's real action runtime. What a row offers, the run with its dialog, confirmation, inputs and toast, the server's refusal, and the refusals before a run.\n- `validate-row-table-action-refs.test.ts`: the refusal, the silence cases, and the save door's warning.\n- `product-block-arms-12197.test.ts`, `pageObjectNames.arms-12980.test.ts`: the shape, and the page reading the named object.\n\nEach guard removed in turn, then restored:\n\n| Removed | Result |\n|---|---|\n| capability and switched-off gate | 2 failed, 20 passed |\n| the action's own `visible` at the click | 1 failed, 21 passed |\n| the block's own re-read | 1 failed, 21 passed |\n| the check that keeps it to one re-read | 1 failed, 21 passed |\n| the page's read of the named object | 1 failed, 6 passed |\n| the lint resolution | 5 failed, 4 passed |\n\n## Acceptance notes\n\n- `os validate` does not judge an action of an object the stack does not define, `sys_*` objects included: it knows their names, not their actions. The page save door does see them and warns. Reported as a finding for its own card.\n- A screen flow that pauses on a record page refreshes that page when it completes, but not its `row-table`: that refresh lives in `RecordDetailView.tsx`, which this PR does not touch.\n\n## Screenshots\n\nReal browser, the real `row-table`, the console's own action runtime, dialogs and toaster; the server's answers and the rows are stubbed. Files are in the project folder `objectstack-seat-os-steve/card-41401/`:\n\n| File | What it shows |\n|---|---|\n| `menu-1280.png`, `menu-390.png` | the row menu offering the declared action |\n| `dialog-1280.png`, `dialog-390.png` | the action's own result dialog after the run |\n| `refused-1280.png`, `refused-390.png` | the toast when the action does not apply to the record |\n\nLight theme, 1280 and 390 wide, English. Quality lines, judged on the six pictures:\n\n1. Content sits in the table, and in one card per row on a phone: pass.\n2. The action is in its own row's menu: pass.\n3. The list is a table, and cards on a phone: pass.\n4. Status is a badge: pass.\n5. No large empty area at desktop width comes from this change. The pictures hold the block alone, on an otherwise empty test page: pass for the block.\n6. No new text size or colour. The menu, dialog and toast are the console's existing ones: pass.\n\n## Verification\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/app-shell/src/console/blocks/__tests__/rowTableObjectAction-41401.test.tsx`, expect 22 to pass.\n\nCI passed in full at 59ae62b6 (65 checks, none failed). The head ba138464 adds text only: the README and the rule table say what the check judges, and the changeset names the two arms of the union.\n\nLocal, at 59ae62b6 on main 4dd48ec4: the `console/blocks`, page-scope, re-read and `types` tests (729 passed); the lint rule, suite and runtime-gate tests (775 passed); type-check of `@object-ui/app-shell` (source and tests), `@object-ui/types`, `@object-ui/react` and `@objectstack/lint` exit 0. Of the 105 gates derived for this diff, 104 ran and 103 exit 0. `check-empty-changeset --correction-only` exits 1, which only says that this PR corrects no existing changeset. `check:dual-build-cjs-loads` needs a whole-repo build and was left to CI. The guard removals in the table above were run on an earlier base with the same code.\n\nLocal, at ba138464: the 29 changeset and docs gates, exit 0 except the same `--correction-only` answer.\n\n3bc87450 (this head without the rule table row) merged locally with main 461037ba, not pushed: no conflict, the same tests passed (729 and 780).\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmRhcaPt6zw87FttjZN)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRhcaPt6zw87FttjZN -->\n"
+}

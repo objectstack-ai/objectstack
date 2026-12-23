@@ -2,8 +2,8 @@
   "number": 43602,
   "kind": "issue",
   "title": "Console: an object's record opens another page from the app bundle than from the page list when the navigation names a record page",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:package",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T00:24:50Z",
-  "updated_at": "2026-12-23T07:37:22Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T13:04:28Z",
+  "closed_at": "2026-12-23T12:22:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43602",
   "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzf4RJNY3FszGBKdJSZ\n\nFiling gate: ① (named landing: `packages/rest/src/meta-app-bundle-routes.ts`; reach: the bundle's order reproduced on the real engine, the console's pick read in the code) · Source: fleet (found by the build and the review of PR #43459, card #43302)\nGrade: area:package · Bug · Impeded (a record opens with another layout than the author ordered; nothing is lost) · apps whose navigation names a record page → priority:p3\nIf-never-done: customer-visible — the same record can open with one page or with another, depending on how the app was loaded\n\n## Problem\nThe console draws a record with the first page of the object that declares no `print`, when none is the default. `GET /meta/app/:appId/bundle` puts the pages that the navigation names first. So when the navigation names a record page of an object, that page comes before the others and the record opens it.\n\nReproduced: the page list of one object is `document` (print), `detail`, `summary`, and the navigation names `summary`. From the page list the record opens `detail`. From the bundle it opens `summary`. One package is enough.\n\nPR #43459 puts the record pages in list order, but only in a bundle that holds a page name several packages share, so that no bundle served today changes.\n\n## Expected\nA record opens the same page from the bundle and from the page list.\n\n## Where the fix goes\n`inPageListOrder` in `meta-app-bundle-routes.ts` (new in PR #43459), applied to every bundle. The bytes of existing bundles change, so their validators do too.\n\n## Done when\n- For an object whose record page the navigation names, the page picked from the bundle equals the page picked from the whole list.\n- A page that only the navigation names stays in the bundle.\n- The changeset says that such a record opens its first page in list order from now on, and names `defaultRecordPage` or `apps` as the way to choose another, if they hold.\n\nBusiness reason: a record that opens with a different layout from one visit to the next reads as a fault of the app.\nReader: the seat that claims the next `area:package` card. PR #43459 lands first.\nRelated: #43302, PR #43459, #43107.\nDedupe: REST search, is:issue, open and closed, for `app bundle navigation record page order`, `app-bundle page order print record route`: near hits #43302 and #43107 (shared names only).\n\n**Dedupe words:** app bundle navigation names record page order first page without print usePageAssignment inPageListOrder"

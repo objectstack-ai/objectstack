@@ -1,0 +1,37 @@
+{
+  "number": 43884,
+  "kind": "pull_request",
+  "title": "fix(service-analytics): on PostgreSQL, a report filtered by a rating with a decimal answers instead of a 500",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T09:00:20Z",
+  "updated_at": "2026-12-23T11:09:02Z",
+  "closed_at": "2026-12-23T11:09:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T11:09:00Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43884",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nFixes #43343\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户会看到什么变化：在 PostgreSQL 上，报表或数据集用小数筛选评分（例如\"评分大于 3.5\"），以前报 500，现在返回正确的数字。权限规则里写了这种条件时也一样。\n- 为什么改：SQLite 和 MySQL 一直正常，只有 PostgreSQL 会把 3.5 当成整数去读，然后拒绝整条查询。列表页的同一问题上次已经修好，这次补上报表。\n- 出问题会怎样：只影响 PostgreSQL 上\"小数比评分\"这一种条件，它以前全部报错。这种条件用不上索引，大表会慢一些。撤回这个 PR 就恢复原样，没有数据或表结构改动。\n- 需要你做什么：无。\n\n## What changes\n\nOn PostgreSQL, when a field declared `rating` is compared with a value that has a fraction, this package's SQL casts both sides: `CAST(\"stars\" AS numeric) > CAST($1 AS numeric)`.\n\n- `integer-column-comparison-sql.ts` (new): the rule. Read this first.\n- `native-sql-strategy.ts` and `read-scope-sql.ts` call it at the two places each where a compared value is bound. That covers report filters and access rules.\n- `objectql-strategy.ts`: the statement printed by `/analytics/sql` calls it too, so the printed statement runs.\n\nA comparison with a whole number, any other field type, and every other database keep the statement they had.\n\n## Why\n\nPostgreSQL gives a bound parameter the type of the column it meets, reads `'3.5'` as an integer and refuses the statement (`22P02`). That left as `500 DATABASE_ERROR`. #43005 fixed this in the driver's filters. Reports compile their own SQL and never pass through that code.\n\n**How the column is chosen.** #43005 reads the PostgreSQL catalog, because an external table may keep any number field in an integer column. The native strategy declines external tables, so only `rating` is left here, and its declared type is enough.\n\n**Why the column is cast too.** A `rating` column that an earlier release created is a `real`. With only the value cast, PostgreSQL compares it as a double, and `3.3` stops matching the 3.3 it stores.\n\n## Verification\n\n`native-sql-rating-fraction-43343.test.ts`, 118 tests on SQLite, live MySQL 8.0 and live PostgreSQL 16, with the same expected counts for all three:\n\n- 18 comparisons, each in a dataset filter, a measure filter, a runtime filter, a filter through a lookup and a cube query, and each in an access rule on the object and on a joined one;\n- `$not`, `$or`, `$and`;\n- the printed engine statement, run as printed;\n- only a decimal on a rating is cast, and only on PostgreSQL;\n- on PostgreSQL, a `real` rating column still finds 3.3.\n\n**Ablation.** With the rule off, 34 tests fail, all on PostgreSQL. With only the value cast, the `real` column test fails.\n\nThe whole `service-analytics` suite with both live databases at +08:00 and the process at America/New_York: 7150 passed, 34 skipped, 0 failed. After that run only two lines of the new test changed, for the type check, and the new test file was run again. `tsc --noEmit` and `eslint` on the changed files are clean.\n\n**Two-minute check.** On PostgreSQL, filter a report by a rating greater than 3.5. It shows the number of records rated 4 and 5, where it showed an error.\n\nThe new test calls `analytics.query` once, so it is registered in the client package's call-site census, in `scripts/cross-package-test-inputs.mjs` and in `turbo.json`. Those three edits are the second commit and change no product code.\n\nGates run locally, and the ones left to CI, are in the `os-dev-report` comment on #43343.\n\n## Acceptance notes\n\n- The cast comparison cannot use an index on the column. Counting 1M rows took about 30 ms, against 11 ms for the indexed whole-number filter. It was an error before.\n- `1e12 + 0.5` on a rating answered 400 and now answers rows, as on SQLite and MySQL. A whole `1e12` still answers 400.\n- PostgreSQL turns a `real` into a `numeric` at 6 significant digits, so a rating above that size in such an old column would be compared rounded.\n- A field changed from `rating` to `number` whose column is still an integer keeps the 500 in reports. This is from reading the rule, not from a run.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (No schema touched.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (Run on the changed files.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The four-line summary for the maintainer is in Chinese.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (The full build and lint are left to CI.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHBme3NkAf3zLFfLFMk\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHBme3NkAf3zLFfLFMk -->\n\n"
+}

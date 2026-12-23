@@ -1,0 +1,36 @@
+{
+  "number": 43839,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the New datasource form asks which package owns the datasource",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T07:42:02Z",
+  "updated_at": "2026-12-23T09:50:10Z",
+  "closed_at": "2026-12-23T09:50:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T09:50:08Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43839",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg5aWgvctKfbDAPTP15NZSeN)_\n\nFixes #43582\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 新建数据源时，表单里多了一项必填的「所属软件包」，填好后点一次就能建成，不再先弹出一段英文报错。\n- 原来第一次点创建必定失败，管理员看到的是写给程序员的英文说明，之后才让选软件包。\n- 如果出问题，影响只在新建数据源这个对话框，已有的数据源不受影响，撤回这次改动即可恢复。\n- 不需要您做额外操作，审阅后合并即可。\n\n## What changes\n\n- The New datasource form has a required **Owning package** field. It lists the packages the administrator can change, and **Create datasource** stays disabled until one is chosen.\n- The field is filled in when Datasources is opened from a package in Studio, and when only one package is on offer. Studio's Datasources tile and its redirect now carry the package to the Setup page, which they used to drop.\n- **New package…** beside the field creates a package and comes back to the form with everything typed so far. With no package to choose, the field says so and offers the same button.\n- If the package list cannot be read, the form still creates, and the server's refusal becomes a question in the console's language. The server's English sentence is no longer shown.\n- One sentence in the external datasources guide describes the field.\n\n## Why\n\nA datasource is saved into a package (ADR-0070 D1, D3). The form did not ask for one, so the first create was always answered 422 `WRITABLE_PACKAGE_REQUIRED`.\n\n## Tests\n\n- In a browser on the showcase app, in Chinese. Before, at 29b1187550: from a package and from Setup, the first create was refused with 422. After: opened from a package, one press, 201 with that package. Opened from Setup, pick a package, one press, 201. New package from inside the form, then create, 201 with the typed values kept.\n- Two states were produced by stubbing the package list read in the browser: no package to choose, and the list unreadable.\n- `vitest` over the affected app-shell tests and all of `packages/i18n/src`: 193 files, 3139 passed, 13 skipped.\n- `vitest` over `ui/scripts/`: 175 files, 5263 passed, 2 skipped.\n- `PackageFormDialog.newAppStep-36748.test.tsx` lists every place that opens the create-package dialog. This form is the fourth, so the list has one more line; the first CI run was red on it. 22 tests pass.\n- `turbo run type-check` for `@object-ui/app-shell` and `@object-ui/i18n`: pass. `eslint` on the changed files: 0 errors.\n\n## Screenshots\n\nChromium, light theme, Chinese. Files are in the project folder `/mnt/project-files/card-43582/shots/`.\n\n| File | Width | State |\n|---|---|---|\n| `before-studio.png` | 1280 | Opened from a package in Studio, before |\n| `before-dialog.png` | 1280 | The form with no package field, before |\n| `before-refused.png` | 1280 | The refusal after the first create, before |\n| `after-from-package.png` | 1280 | Opened from a package: already filled in |\n| `after-from-package-created.png` | 1280 | One press later: the datasource is listed |\n| `after-from-setup-empty.png` | 1280 | Opened from Setup: nothing chosen, Create disabled |\n| `after-from-setup-options.png` | 1280 | The packages on offer |\n| `after-from-setup-created.png` | 1280 | One press after choosing |\n| `after-new-package.png`, `after-new-package-chosen.png` | 1280 | New package from the form, then back in the form |\n| `after-none.png` | 1280 | No package to choose |\n| `after-fallback.png` | 1280 | Package list unreadable: the question in Chinese |\n| `after-phone.png`, `after-phone-none.png` | 390 | The field on a phone, with and without packages |\n\nQuality lines: ① the field sits inside the dialog's form; ② New package is beside the select it fills, and under it on a phone; ③ no list was added; ④ no status text was added; ⑤ the dialog leaves no large blank area; ⑥ the field uses the form's existing label, hint and control styles, and no page title was added.\n\n## Acceptance notes\n\n- The datasource page stays in Setup (ADR-0146 D1); only the link to it now carries the package.\n- The field reads the full package list (`fetchPackages`). #43718 moves other pages to the slim `/api/v1/packages/summary` and keeps this read, so the field works with or without it.\n- The widening: this change adds five text keys to `@object-ui/i18n`: `engine.datasource.package`, `engine.datasource.packageHint`, `engine.datasource.packageNone`, `engine.datasource.packagePick` and `engine.datasource.packageRefused`. No existing key or text changes.\n- Right after a create the list shows, then a skeleton appears briefly before it settles. I did not check whether `main` does the same.\n\n## Verification\n\nRead first: `DatasourcePackageField.tsx`, `DatasourceResourcePage.tsx`, `metadataAreaHost.ts`.\n\nTwo-minute check: in Studio open a package, choose Datasources, press New datasource. The owning package is filled in. Type a name, press Create once, and the datasource is listed with no error.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; `eslint` ran on the changed files only, the full lint is CI's.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The maintainer summary is in Chinese by fleet rule.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CXfUarQnku5CLnTPFG\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CXfUarQnku5CLnTPFG -->\n"
+}

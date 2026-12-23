@@ -1,0 +1,36 @@
+{
+  "number": 43892,
+  "kind": "pull_request",
+  "title": "docs(auth): the texts on why an account is banned name the ban_cause codes",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T09:12:55Z",
+  "updated_at": "2026-12-23T11:08:02Z",
+  "closed_at": "2026-12-23T11:07:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T11:07:59Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43892",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DCbCYxpR8jaeJASQjDQW5vL)_\n\nFixes #43398\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员查账号为什么被停用时，文档说的和页面上看到的一致：平台停用写的是“封禁起因”，按界面语言显示；“封禁原因”只放人写的话。\n- 为什么做：平台早已不再存英文理由，但文档和测试清单还照旧写，照着核对会对不上。\n- 出错会怎样：只是说明文字不准，程序没有改动，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nThe platform records why it bans an account as a code in `sys_user.ban_cause`. `ban_reason` holds only the words a person typed, or nothing. Four texts still described the old English reasons, or said that the reason decides who may resume an AI service account.\n\n| File | Before | After |\n|---|---|---|\n| `content/docs/permissions/authentication.mdx` | quotes two English reasons as what is stored | a short section, \"Why an account is banned\", lists the five codes, their labels and when each is written; the other sentences name the code |\n| `content/docs/ai/agents.mdx`, the AI service account bullets | the suspension's reason decides who may resume it | `ban_cause` decides: one with a cause may be resumed by an administrator of the account's organization, a platform administrator's ban has none and only a platform administrator resumes it; links to the new section |\n| `docs/qa/platform-checklist/areas/identity-auth.json`, `identity-auth.ai-service-account-lifecycle` | four checks look for an English reason | each names the code, its `_CAUSE` constant and an empty `ban_reason`; revision 6 with a history entry |\n| `packages/plugins/plugin-auth/src/auth-route-ledger.ts`, the `suspend` and `resume` notes | suspend writes an English sentence; resume goes by \"that reason\" | suspend writes and answers the code; resume recognises the four codes of its family |\n\nStill true, and kept: an account banned before the code existed keeps its English sentence, and the platform still reads it. A ban with exactly the reason `Deactivated via SCIM` is still treated as the identity provider's, whoever wrote it.\n\nFirst file to read: `authentication.mdx`, the new section.\n\n## Why\n\nAn administrator or tester who compared a stopped account with the page found a code and an empty reason where the page promised an English sentence.\n\n## Verification\n\n- The texts were written from the code: `user-ban-write.ts`, `service-account-lifecycle.ts`, `service-account-owner-leaves.ts`, `service-account-disabled-owner-sweep.ts`, `admin-ban-endpoints.ts`, `auth-manager.ts`, and the field's option labels in `sys-user.object.ts`.\n- `node scripts/check-platform-checklist.mjs`: OK, 477 items, every symbol anchor held.\n- The route ledger's own test (`auth-route-ledger.conformance.test.ts`) and the three `@objectstack/client` tests that read the ledger pass.\n- Of the 90 repository gates derived for this diff, 85 passed locally on `db0ec88c`. Two were stopped by a time limit and three needed a full build. CI runs them.\n- On `8289fc58`, which adds only the `agents.mdx` change, the 37 gates that read that page or were picked for it: 36 pass, the anchor check for docs links among them. `check:skill-examples` was not measured: a prerequisite is not built. The other gates were not run again.\n- `git grep` for the old sentences and their constants over `content/docs`, `skills` and `docs/qa` finds only the `Deactivated via SCIM` sentence kept above.\n\nTwo-minute check: open the docs page at `#why-an-account-is-banned` and compare its table with the options of `ban_cause` in `packages/platform-objects/src/identity/sys-user.object.ts`.\n\n## Acceptance notes\n\n- **No changeset; this takes the `skip-changeset` label.** No published package ships these texts. The two pages and the checklist are in no package. The ledger file sits in `@objectstack/plugin-auth`, but only tests import it: a fresh bundle holds 0 copies of the suspend note, while `service_account_suspended` is found in both formats.\n- **No live run.** Nobody drove the checklist item or looked at the user record in a browser for this change; the history entry says so.\n- A search of `content/docs` for the same claim (\"reason decides\", \"reason of its own\") finds no other page that makes it.\n- ADR-0151 D6 names `banned` and `ban_reason` as the suspended state. An ADR records the decision as it was made, so it stays.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; the full `pnpm lint` is left to CI.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. Nothing here publishes, so there is no changeset; both declaration lines are filled in above.\n- [x] 6. `packages/spec` touched: not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done, except the full `pnpm lint`, which is left to CI.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cxBkCoaTRthzDr8jzs\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxBkCoaTRthzDr8jzs -->"
+}

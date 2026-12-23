@@ -1,0 +1,37 @@
+{
+  "number": 43825,
+  "kind": "pull_request",
+  "title": "fix(runtime): the boot refusal of a pull job with no organization names the installed plugin it comes from",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T07:26:15Z",
+  "updated_at": "2026-12-23T09:00:17Z",
+  "closed_at": "2026-12-23T09:00:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T09:00:15Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43825",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgErTUSueEgPsEYQy9LsGCzC)_\n\nFixes #42945\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到的变化:多组织环境里,用命令行装的插件如果带有没写所属组织的拉取任务,下次启动会被拒绝。以前的报错只让运维去改任务,而任务在别人的插件里,他改不了。现在报错会写明是哪个已安装的插件,以及怎么办:换一个写了组织的版本,或用 `os plugin uninstall`、`os plugin disable` 让服务先启动。\n- 这是「外部数据单向同步」的收尾修正,规则(ADR-0153 D8)不变。\n- 只改报错文字,不影响能正常启动的环境。\n- 无。\n\n## What changes\n\nThe boot refusal of a pull job with no `organization` names the installed plugin the job comes from, by the id `os plugin uninstall` and `os plugin disable` take. That id can differ from the one the plugin's bundle declares, and the sentence only carried the latter: with the two different, following it answered \"No installation of … is recorded\". An app the host composes itself keeps its sentence.\n\n**Why `os plugin install` does not judge the rule**, the card's first way. It can know the tenancy posture, but not the jobs: a built artifact's manifest has no key for them, and they exist only inside its entry module. Reading them would run the plugin's code, and the install imports nothing of it.\n\n- `installed-plugin-identity.ts` (new, internal): the boot-time loader notes the installed id on each plugin it imports.\n- `AppPlugin` reads it when the boot is refused and rewrites the sentence (`refusalOfInstalledPlugin`). The error's class, `reason` and fields are unchanged.\n- `content/docs/automation/jobs.mdx` follows.\n\n## Tests\n\n`packages/runtime`, `pull-job-organization.test.ts` and `installed-plugin-loader.test.ts`: 85 passed. Typecheck, tests included: clean.\n\n| Guard off | Failed tests |\n|---|---|\n| `AppPlugin` reads the installed id | 1 |\n| the loader notes it | 2 |\n\n**A real run** (`os plugin build`, `install`, then `os serve` on SQLite under `group`): the boot is refused and names the installed id, not the bundle's. After the `os plugin uninstall` the sentence gives, that refusal is gone. The lab then stopped at the next requirement of a walled deployment, a declared membership policy, which has nothing to do with the plugin.\n\n## Verification\n\n`dispatch-gates.mjs --commands` derives 106 commands, all run on this change before its last rebase onto main. After the rebase the 85 tests, the typecheck, `check-empty-changeset` and `check-adr-0087-registration` were run again: clean. Of the 106, 99 exit 0. `check-empty-changeset --correction-only` exits 1, its answer for a pull request that corrects no existing changeset. The other six are not verdicts: `check:skill-examples`, `check:dts-closure` and `check:dual-build-cjs-loads` need packages this checkout did not build, `check-plugin-teardown-shape --self-test` needs the full history, and two self-tests (`check-adr-0087-registration`, `check:changeset-gate-self-tests`) hit a local 400 s limit. This pull request's checks cover them.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZ2nH3mY2SgWerVda6\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CZ2nH3mY2SgWerVda6 -->"
+}

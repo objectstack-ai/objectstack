@@ -1,0 +1,34 @@
+{
+  "number": 44030,
+  "kind": "issue",
+  "title": "A page block that names a column or filter field its object lacks passes `os validate` and the save, and app users see an error",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:spec",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T12:23:10Z",
+  "updated_at": "2026-12-23T13:26:09Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44030",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cwitgLAG3ZRiFKB7za\n\nFiling gate: ① product defect, measured on the CLI, the save door and the running app · Source: fleet (os-dev report on PR #43994, the half that #43646 says to split off)\nType: Bug · area:build · Grade: p2\nIf-never-done: customer-visible — a page written in code or by an AI with one wrong column name goes live, and its users see a developer's error where the table was.\nreach: `os validate` and the metadata save door both accept it; the app then shows the error.\nSeam: spec:ComponentPropsMap['object-grid'].columns and filter → renderer:ObjectGrid\nDedupe: `object-grid columns page-field-unknown`, `COMPONENT_FIELD_SPECS object-grid`, open and closed: #43646 is the Studio half (it clears the fields when an author changes the object); nothing covers the check.\nReader: the seat that takes area:build cards, server and lint side.\n\n## 维护者速读\n- 是什么：页面里的表格写了一个对象上没有的列名，检查命令和保存都放行，上线后用户看到一大段英文报错。\n- 影响：手写或 AI 写的页面最容易中招，写的人没有任何提示。\n- 要你做什么：无。\n\n## What happens\nMeasured at d087a5a4. A page with one block: `object-grid` on an object that has the one field `name`, with `columns: ['name','title']`, and in a second run a `filter` on `title`.\n- `objectstack validate`: exit 0, \"Validation passed\", nothing about the columns or the filter.\n- The save door (`PUT /api/v1/meta/page/NAME`): 200.\n- The app: \"Unknown field 'title' on object …\" for the column, \"Query parameter 'filter' filters on …, which is not a field\" for the filter.\n- Control: a `sort` on the same missing field is refused by both doors (`page-field-unknown`, 422).\n- Also accepted by the save door: `object-kanban` (`groupBy`, `titleField`, `cardFields`; one lane without a category), `object-form` (the fields are not drawn), `element:repeater` (dashes), `element:number` (an analytics error).\n\n## Expected\nThe check names the block, the property and the missing field, with the nearest field name, at `os validate` and at the save. A reference that breaks the read is refused, as `sort` is; one the renderer only skips is a warning.\n\n## Fix direction\n`COMPONENT_FIELD_SPECS` in `packages/lint/src/validate-page-field-bindings.ts` has no row for the `object-*` blocks. Read which properties hold fields from the blocks' declared properties. A refusal of what is accepted today is a narrowing and needs that review.\n\n## Re-check\nValidate and save the page above: both name the wrong column. Correct it: both pass and the table is drawn.\n\nSize: M."
+}

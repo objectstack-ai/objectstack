@@ -1,0 +1,37 @@
+{
+  "number": 43841,
+  "kind": "issue",
+  "title": "plugin-audit, service-messaging: every kernel boot probes 17 tables one at a time, seconds after the engine's batched schema sync covered the same 17, so a hosted environment's cold start makes 51 extra database round trips",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud",
+    "bug",
+    "domain:server",
+    "priority:p2"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T07:42:56Z",
+  "updated_at": "2026-12-23T11:22:56Z",
+  "closed_at": "2026-12-23T09:35:35Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43841",
+  "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP\n\nIf-never-done: customer-visible — the first visitor to an idle hosted environment waits for every one of these round trips (cloud#6187: 30 to 72 s on staging).\nCategory: ① product defect (performance), area cloud. Found by the cloud#6187 reading; raw readings in the cloud seat's project evidence (cloud-6187). Dedupe: searched open issues for \"provisionSystemTables\", \"boot round trips\", \"syncObjectSchema loop\": none.\n\n## What happens\n`AuditPlugin.provisionSystemTables` (7 objects) and `MessagingServicePlugin.provisionSystemTables` (10 objects) call `syncObjectSchema` in a loop at `kernel:ready`. On driver-turso in remote mode each call is three sequential statements (two `sqlite_master` reads and one `PRAGMA table_info`). `ObjectQLPlugin.syncRegisteredSchemas` has already synced all 17 tables through `syncSchemasBatch` in the same boot.\n\n## Readings (pin 18fc22d4, 2026-12-23, cloud's scripts/dev-local/bootstrap-curve.mjs --hosted --plan free --objects 10, rebuild of an existing environment, median of 3)\n\n| delay added per round trip | as shipped | both loops stubbed out |\n|---|---|---|\n| none / total round trips | 271 | 220 |\n| 20 ms | 5.4 s | 4.3 s |\n| 100 ms | 24.9 s | 19.6 s |\n\nThe 51 statements run one after another, so the saving is 51 x the database latency, about a fifth of the build. Pin 5f34098f does the same; this is not a recent regression.\n\n## Who sees it\nThe first visitor to an idle hosted environment waits for this build (cloud#6187: 30 to 72 s on staging).\n\n## Suggested direction\nProvision only what the boot sync did not cover, or send the list through one `syncSchemasBatch` call. Keep what the loops exist for: a table registered after the boot sync, the failure line at `error`, the datasource placement report (#4887), and `skipSchemaSync` (#22984).\n\n## Acceptance\nA remote-mode test counts the statements of a second boot: no per-table probe for a table the boot sync covered. A first boot on an empty database still creates all 17 tables."
+}

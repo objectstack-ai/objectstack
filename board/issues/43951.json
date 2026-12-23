@@ -1,0 +1,36 @@
+{
+  "number": 43951,
+  "kind": "pull_request",
+  "title": "fix(studio): the bind-account dialog says when two agents of one name share the account",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T10:53:15Z",
+  "updated_at": "2026-12-23T12:26:55Z",
+  "closed_at": "2026-12-23T12:26:52Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T12:26:52Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43951",
+  "body": "Fixes #43845\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：两个应用包里有同名的 AI 员工时，管理员在「后台运行」点「绑定账号」，弹窗里、按钮上方会直接写明两边共用这个账号，绑定后两边都会变。以前弹窗把页面上的这条提示盖住了，弹窗里不说。\n- 为什么做：选账号的那一刻最需要这条提示，手机上几乎看不到，读屏软件也读不到。\n- 出错会怎样：最多是弹窗里多显示或少显示一句提示，不影响绑定本身，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n- The bind dialog draws the shared-name notice after \"Binding grants the account no permission\" and before a refusal and the buttons, in the words and look the tab already uses. The panel passes the name down (`sharedName`); the dialog reads nothing itself. The markup is one small component, `AgentNameSharedNotice`, used by both.\n- A screen reader hears it when the dialog opens: the dialog's `aria-describedby` now names its own description and the notice. Radix sets only the first by default.\n- The dialog is a column no taller than the window, and the account list gives up height (never under two rows) when space is short. The notice makes the dialog taller. With 12 accounts at 390 x 667 in English the first version put Bind 29 px below the window; it is now on screen at 390 x 844 and 390 x 667.\n- Not shared, not yet read, or unreadable: no notice, and the dialog keeps its size and place wherever it already fitted the window. On a window it did not fit, the list is now shorter.\n\nNo text was added or changed. The English notice says \"on this tab\". In the dialog that still reads right, because the tab stays visible behind it and \"a change here\" is the bind. The Chinese names 「后台运行」, so it does not depend on where it stands.\n\n## Tests\n\n- `AgentBackgroundPanel.test.tsx` and `AgentBatchPanel.test.tsx`: 120 passed; 6 new cases, in the existing file.\n- Type-check of `@object-ui/app-shell` (source and tests): exit 0. eslint on the changed files: 0 errors, and 7 warnings of kinds the files already had.\n\nSeven ablations, each red against the 93 cases of the panel file:\n\n| Taken out | Red |\n|---|---|\n| dialog draws no notice | 3: en, zh-CN, refused bind |\n| notice not in the dialog's description | 3: en, zh-CN, refused bind |\n| panel does not pass the name | 3: en, zh-CN, refused bind |\n| name always passed as shared | 3: one holder, unread, unreadable |\n| unread counts as shared | 1: unread |\n| notice goes once a refusal shows | 1: refused bind |\n| dialog's own description id dropped | 6: all new cases |\n\nThe height rule has no unit test, because jsdom has no layout. It was measured in the browser.\n\n## Screenshots\n\nLight theme, device scale 2, from the console's dev server against a local server with two throwaway packages that each hold `ticket_summarizer`, one agent only one of them holds, and three AI service accounts registered through the product's own route. Stubbed in the browser, because the open edition has no AI service: the `ai` entry and route of the discovery answer, and the `/api/v1/ai/*` routes, background included.\n\nFiles in `/mnt/project-files/seat-39410-12-22/43845/`, each as `-en-1440`, `-en-390`, `-zh-CN-1440`, `-zh-CN-390`:\n\n| State | File |\n|---|---|\n| Shared name | `43845-shared-*.png` |\n| Name one package holds: no notice | `43845-not-shared-*.png` |\n| Shared name, bind refused | `43845-refused-shared-*.png` |\n| Shared name, 12 accounts, 390 wide | `43845-long-list-shared-en-390.png` |\n\nJudged on the six quality lines: 1 bordered block inside the dialog, pass. 2 right above the buttons it is about, pass. 3 the account list is unchanged, pass. 4 no status text added, pass. 5 no blank area added, pass. 6 `text-xs` and the info tone, pass.\n\n## Acceptance notes\n\n- Not run: a real AI service, and a real screen reader. The accessible description was read from the DOM.\n- At 390 x 667 in English with a refusal shown, the list is at its two-row floor and the dialog scrolls a little to reach Cancel; Bind is on screen.\n\n## Verification\n\nRead first: the `sharedName` lines and the `DialogContent` class in `AgentBackgroundBindDialog.tsx`.\n\nTwo minutes, from `ui/`:\n\n```bash\npnpm exec vitest run --maxWorkers=2 packages/app-shell/src/views/metadata-admin/previews/AgentBackgroundPanel.test.tsx\n```\n\nExpect 93 passed.\n\n<details><summary>Repository gates run locally</summary>\n\nAt `c313ab8c3c`, `dispatch-gates --commands` derives 39: 33 exit 0. `check-empty-changeset --correction-only` exits 1, its answer for a pull request that corrects no existing changeset.\n\nNOT MEASURED, left to CI (known to pass 5 minutes on this box, not started): `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`, and the whole `ui` `scripts/` suite.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4czANAqvLAFrAuh2RDg\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg -->\n"
+}

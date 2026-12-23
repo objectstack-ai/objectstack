@@ -1,0 +1,32 @@
+{
+  "number": 43970,
+  "kind": "issue",
+  "title": "Lint: refuse a list sort by a field of a related record, which the server already answers with 400",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:spec",
+    "finding",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T11:22:12Z",
+  "updated_at": "2026-12-23T12:21:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43970",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ② follow-up of a maintainer-directed card, Ask 3 of #43828 · named landing: `packages/lint/src/validate-list-view-field-refs.ts` and a conversion entry in `packages/spec` (ADR-0087) · Source: fleet (thread of PR #43946)\nSuggested-grade: priority:p3 · Area: area:ux · Type: Task\nIf-never-done: customer-visible — a list whose saved sort names a field of a related record passes the check and then fails to load for everyone who opens it.\nReader: the seat that takes area:ux; a person approves it, because it refuses metadata that passes today (narrowing).\nBlocked-by: #43828\n\n## What\n#43828 lets a list column be `<lookup>.<field>`. Its Ask 3 says a related path in `sort` is refused by name. Today the server answers 400 INVALID_SORT on every load of such a list, while lint says nothing. PR 2 of #43828 makes lint warn. This card turns the warning into a refusal.\n\n`rowColor.field` is the same question: the grid colours no row, and PR 2 warns.\n\n## Done when\n- Lint refuses a related path in a list's `sort`, and says what to write instead.\n- The conversion entry tells an app that has one what happens on upgrade.\n- The decision on `rowColor.field` (warning or refusal) is written down.\n\nDedupe: #43828 is the parent; no other card on a list's sort by a related field in lint."
+}

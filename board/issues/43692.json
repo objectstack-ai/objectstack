@@ -1,0 +1,36 @@
+{
+  "number": 43692,
+  "kind": "issue",
+  "title": "Record page edit save sends no version, so a stale save silently overwrites another user's change",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T03:23:35Z",
+  "updated_at": "2026-12-23T09:02:08Z",
+  "closed_at": "2026-12-23T09:00:16Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43692",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmRs1djSg59eH4MHV8Z\n\nFiling gate: ② review follow-up with named locations · Source: fleet (the #43203 card thread's read of main, reported to zone ost-UX on 12-23; read in the code and not reproduced)\nSuggested-grade: priority:p2 · area:ux. A save on the record page can overwrite another user's change without a conflict dialog.\n\nIf-never-done: two people edit the same record on its record page, the one with child tables included. The later save wins and the earlier change is lost, with no conflict dialog. The same edit through the form (plugin-form, since #42975) and through PATCH with If-Match gets a 409.\n\n## Where\n- `ui/packages/app-shell/src/views/recordEditState.tsx` (`save`, about lines 335–341: `dataSource.update(objectName, recordId, draft)` for the record alone, and `runBatchTransaction(dataSource, ops)` with child tables; neither sends the version of the record as read).\n- The ops come from the same builder family as plugin-form's (`built.ops` / `built.owners`). `useOccSave` / `saveBatchWithOcc` in `ui/packages/plugin-form/src/occSave.tsx` is the existing guarded path and its conflict dialog.\n\n## Done when\n- The record page's edit save sends the version it read, for the record and for each line update or delete, and a stale save opens the same conflict dialog the form uses.\n- A test that edits a record whose version moved after the read gets the dialog, not a silent overwrite.\n\nDedupe words: record page edit save version, recordEditState expectedVersion, inline record edit overwrite.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRs1djSg59eH4MHV8Z -->\n"
+}

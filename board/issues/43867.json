@@ -1,0 +1,36 @@
+{
+  "number": 43867,
+  "kind": "pull_request",
+  "title": "fix(app-shell): a link to the list already open applies its filter",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T08:33:45Z",
+  "updated_at": "2026-12-23T09:23:32Z",
+  "closed_at": "2026-12-23T09:23:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T09:23:30Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43867",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9T5KV3WkYgf4ZFUsV1iXsiB)_\n\nFixes #43421\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在控制台列表旁问助手后点“在列表中打开全部”，列表会立刻换成链接给出的记录和筛选标签，和新标签页打开同一链接看到的一样；返回键回到点链接之前的列表。\n- 为什么做：助手回答里的列表链接对正打开着的同一列表完全无效，只改了地址栏，这是用户最常提问的位置。\n- 出错会怎样：最坏是列表在用户自己输入搜索或改筛选时被意外重新加载；本次测试专门钉住了这一点，且改动只在前端，回退即可撤销。\n- 要你做什么：无\n\n## Summary\n\n`useObjectViewListUrlState` took its seed from the address once per list identity (object + view + reset generation). A navigation that kept the object and view kept the identity, so a link to the list already open (the assistant's \"Open all N in the list\") changed the address and nothing else.\n\nNow an **arrival** reseeds the list: when the address carries a `uf_*` key this page did not put there since the list was last seeded, the identity takes one more generation (`@N` suffix), the list remounts, and it seeds from the address exactly as a freshly opened link does: the whole state, the whole-filter refusal (#31869) and its notice. An address with no `uf_*` state is the whole state there too (the view's own), so Back to an entry the list mirrored restores that list.\n\n\"Not this page's\" is a set (`OwnListParamsRef.written`), not only the last write: every own write (search, filter panel, sort, grouping, chips, the seed's write-back, Discard's and save-as's strip) records its key, because the router can hand the page a location a newer write already replaced. The set is cleared at every seed. Setting the existing `ownListParamsRef.current` records into the set, so the chip writer in `useObjectViewUrlFilters` needed no change and `ObjectView.tsx` is untouched.\n\nA link naming another view of the same object already switched view (the identity changes); pinned as a control.\n\n## Tests\n\n<details><summary>New pins, the 11860 suite, type-check (head 9c5f52af7f)</summary>\n\n- `ui/packages/app-shell/src/views/ObjectView.listUrlReseed-43421.test.tsx` (new, 4 cases): two in-page links with two filters, each reaching the query, the chip and the address, then Back twice to each earlier list; a refused link filter on arrival (notice once, `uf__filter` stripped, view's own filter); another view of the same object; CONTROL: the list's own search typing after a link never reloads it (the chip node stays connected, the search box keeps its value, every write is REPLACE). `Tests 4 passed (4)`.\n- `ObjectView.listUrlState-11860.test.tsx`, unchanged: `Tests 42 passed (42)`.\n- `pnpm --filter @object-ui/app-shell type-check` (both tsc projects, tests included): exit 0.\n- Reverse check: with `objectViewListUrlState.ts` put back to origin/main, 3 of the 4 new cases go red (`expected 'null' to contain '\"priority\",\"=\",\"urgent\"'`, etc.); the other-view case stays green on main, as a control should.\n- Ablation of the negative: with own writes no longer recorded into the set, the CONTROL case goes red (the list remounts on the first keystroke and the search box is gone).\n</details>\n\n<details><summary>Derived gates</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 39 families; all 39 ran, `--ran` reconciles 39/39. All exit 0 except `check-empty-changeset --correction-only` (exit 1, \"route 0 does not apply\": that mode is only the skip-changeset correction route in `pr-automation.yml`, not applicable to a PR that adds a changeset). `pnpm --dir ui exec vitest run scripts/`: 175 files passed.\n</details>\n\n## Screenshots\n\nThe list after the second in-page link (status = running), in a throwaway console preview that renders the real `ObjectView`:\n\n- 1280: `list-after-second-link-1280.png`, the chip \"status: equals running\" and 8 records.\n- 390: `list-after-second-link-390.png`, the phone toolbar shows the filter as the badge \"1\" (the phone layout has no chip row) and the same 8 records.\n\n## Acceptance notes\n\n- An own earlier write and a link that happens to carry the exact same `uf_*` key, within one seed, read as the page's own: that link does not remount the list. A narrow edge that the set accepts in exchange for not misreading the router's in-transit locations.\n- Forward after Back, and Back after the list's own edits on a link entry, follow the same rule (the entry's `uf_*` key is not in the set after a reseed) but are not pinned separately.\n- `@object-ui/app-shell` is private but takes changesets (the console ships it); the changeset is `patch`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRs1djSg59eH4MHV8Z\n"
+}

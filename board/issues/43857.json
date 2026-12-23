@@ -1,0 +1,36 @@
+{
+  "number": 43857,
+  "kind": "pull_request",
+  "title": "fix(i18n): no stray space around a name in the Chinese messages",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T08:07:00Z",
+  "updated_at": "2026-12-23T09:00:17Z",
+  "closed_at": "2026-12-23T09:00:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T09:00:15Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43857",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9P9JwyKWxyzEWiRVXxgXEzz)_\nPart of #43666\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：中文界面里，名称两边多余的空格没有了。例如「您正在以 王工 的身份操作」变成「您正在以王工的身份操作」，「删除 2 条 分类 记录？」变成「删除 2 条分类记录？」。一共 126 句，繁体中文同步。\n- 为什么做：这些提示每天都会看到，名称前后多出的空格显得粗糙。数字、时间、币种、邮箱、文件名和代码旁边的空格是正常写法，保留不动。\n- 出错会怎样：只影响提示的文字，不影响任何操作和数据；可以直接撤回。英文名字旁边现在也没有空格，例如「由管理员Dev Admin发起」。\n- 要你做什么：无\n\n## What changes\n\nA Chinese message that names a thing put a space between the name and the Chinese words around it. Each placeholder in `zh-Hans.ts` was decided from the code that fills it:\n\n- **The space goes** where the value is a label or a person's, app's or workspace's name in the reader's language: 126 messages.\n- **The space stays** where the value is a number, a time, a currency code, a version, an email or web address, a file name, an id or an API name.\n- **The space stays** where it separates a type word from the name that follows it, such as 「原名 X」, 「提交人 X」, 「AI 员工 X」, 「字段 X」 and 「删除软件包 X」. Without it the two would read as one word.\n\n`zh-Hant.ts` is generated from `zh-Hans.ts`. No other language changes.\n\nThe 19 keys the card lists:\n\n| Reading | Keys |\n| --- | --- |\n| Name, space removed (15) | `overNone`, `moved`, `mentionsWithheld`, `passwordTitle`, `mfaTitle`, `failed` (`workbench.startWizard`), `restoreSuccess`, `movedToRecycleBin`, `noRange`, `appEnabled`, `appDisabled`, `setDefaultDone`, `appDeleted`, `nothingToDelete`, `removeBody` |\n| A time, space kept (1) | `connectedAt` |\n| A name, left for a last small PR (3) | `switchedOn`, `switchedOff`, `switchedOnEarlierVersion` |\n\nThe last three are in the public forms block, which PR #43716 moves to another file. The connector connections, linked accounts and import blocks are moved by #43716 and #43691 too, so their messages follow in the same last PR. That is why this PR is \"Part of\" the card.\n\n12 test files pinned an old text and now expect the new one.\n\n## Tests\n\nAt the first head, on `main` at `4911ffe5`:\n\n- All of `packages/i18n` and every UI test file that reads one of the old spacings, 180 files: 162 passed on the first run. 17 failed to load because the local build of `@objectstack/spec` was older than `main`, and 1 pinned an old text and is now edited. After a rebuild those 18 files pass (323 tests).\n- 43 checks run: the derived gate list, `check:i18n-keys` and the `ui/scripts` tests that read the language packs. 41 exit 0. `check:test-source-alias` asked for one module-top import in an edited test file, and exits 0 with it. `check-empty-changeset --correction-only` exits 1 because this PR corrects no earlier changeset; the plain form exits 0.\n- At head `251e12a0`, `origin/main` merged: the 12 edited test files and the test that keeps the two packs equal, 13 files, all pass.\n- The change to `zh-Hans.ts` and `zh-Hant.ts` was compared with all spaces taken out: the two sides are equal.\n- NOT MEASURED: `check:type-check-debt`, reason: its whole-repo build runs past the 10-minute local limit.\n- NOT MEASURED: the rest of `ui/scripts/` and the type check, reason: only string values and one side-effect import changed; left to CI.\n\n## Screenshots\n\n1280 px, light theme, Simplified Chinese, on the showcase app. In the project folder `/mnt/project-files/card-43666/shots/`:\n\n- `imp-before.png`, `imp-after.png`: the banner while signed in as another user, 「您正在以 王工 的身份操作」 and 「您正在以王工的身份操作」.\n- `dlg-before.png`, `dlg-after.png`: deleting two records in a list, 「删除 2 条 分类 记录？」 and 「删除 2 条分类记录？」.\n\n## Acceptance notes\n\n- A name in Latin letters has no space either: 「由管理员Dev Admin发起」. The pack cannot know which name it will meet. `CJK_LATIN_SPACED_KEYS` in `packages/i18n/src/i18n.ts` puts that space back by the value, for five form titles today; it takes one placeholder a key. Extending it to these messages would be a card of its own.\n- Noted, not changed: `packagedAutomation.actionToggleLabel` and `setupAssignments.setsHolderPackage` have the same spacing, but no code that fills them was found. The namespace packs (`namespaces/*/zh*.ts`) were not read; the card names only the locale file.\n\n## Verification\n\nRead first: `ui/packages/i18n/src/locales/zh-Hans.ts`, where every changed line differs only by spaces. The risk is low: text only.\n\nTwo-minute check: from `ui/`, run `pnpm exec vitest run packages/i18n/src/__tests__/zh-hant-generated.test.ts packages/plugin-kanban/src/__tests__/dndAnnouncements-12716.test.tsx`. Expect both files to pass.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmRFArtia4zsMHsKbQE)_\n"
+}

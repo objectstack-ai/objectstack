@@ -2,8 +2,8 @@
   "number": 43573,
   "kind": "issue",
   "title": "A menu group cannot be made in the UI: the Group type never saves and \"Move to group\" has no way to create one",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:build",
     "bug",
     "domain:ui",
-    "pm:queue",
     "priority:p1"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-jerry-ai"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T00:09:46Z",
-  "updated_at": "2026-12-23T00:29:14Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T12:29:14Z",
+  "closed_at": "2026-12-23T12:04:21Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43573",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `ui/packages/app-shell/src/views/metadata-admin/inspectors/AppNavInspector.tsx#switchType` (writes `type: 'group'` without `children`) and `ui/packages/app-shell/src/layout/DesignModeMenu.tsx`; reach: Studio, measured by hand) · Source: fleet\nGrade (proposed): area:build · Bug → priority:p2\nIf-never-done: daily-path-broken — menu groups cannot be built in the UI\n\n_Measured in the browser on 2026-12-22, local build of `main` 95d9711108, Chinese interface, a package made for the test. A landing that states a mechanism was read in the code (`origin/main` 0302694258); one that does not is where the claimer starts reading._\n\n## What happens\n\n- App designer: set a navigation item's type to Group. It reports `children: invalid type, expected array` at once, the app cannot be saved, and there is no control to add a child.\n- Design mode in the app: \"Move to group\" is disabled while the app has no group, looks the same as the enabled entries, and offers no \"New group\".\n- So an app that starts without a group can never get one from the UI.\n\n## Expected\n\nChoosing Group gives an empty, savable group, and items can be moved into it.\n\n## Fix direction\n\nWrite `children: []` with the type. Add \"New group…\" to the submenu. The submenu entry is a small addition to an existing menu; if its shape is unclear, a mockup is owed.\n\n## Re-check\n\nIn an app without groups, create one from each place, move an item in, save, and see it in the menu.\n\nSize: M.\nBusiness reason: any app with more than a handful of entries needs groups.\nReader: the seat that takes area:build cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `app navigation group children expected array designer`: 16 hits, first five titles read, none covers this. The full Studio walk-through was also searched as a set on 2026-12-22.\n\n**Dedupe words:** nav item type group children array, move to group no group, create menu group"

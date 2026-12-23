@@ -1,0 +1,34 @@
+{
+  "number": 43917,
+  "kind": "issue",
+  "title": "After a restart, an environment's old action runs in place of the installed app's action of the same name on the same object",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T09:49:48Z",
+  "updated_at": "2026-12-23T11:22:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43917",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgNWzzMmEA7H9vufBb\n\nFiling gate: ① (named landing: the boot order of the authored actions and the rehydrate of installed packages, `packages/cloud-connection/src/marketplace-install-local-plugin.ts` and `packages/objectql/src/plugin.ts`; reach: `POST /api/v1/actions/OBJECT/NAME`) · Source: fleet (zone osw-package-b, measurement for #43761)\nGrade (proposed): area:package · Bug · a button changes what it does at a restart · rare → priority:p3\nRelated: #43761, #43608\nIf-never-done: customer-visible — a button of an installed app runs an old version from the environment after the server restarts\n\n## What happens\n\nThe environment has a stored action. Then an app is installed on the running server that ships an action of the same name on the same object (or both on no object). Measured in process on `main` 6d5da653c, kernel with an `environmentId`:\n\n| Moment | Which action runs |\n|---|---|\n| right after the install | the app's |\n| after a restart | the environment's old one |\n| after the stored metadata is read again (`metadata:reloaded`) | the app's |\n\nThe app's own action is not one a stored row may replace, so the app's is the right answer throughout. A kernel without an environment gives the old one until the first list read after a restart.\n\nThe same after a disable: with both on one object, the disabled app's action still runs until a restart. The same holds for an app's action on no object beside an environment's action on some object.\n\nOnly stored actions from before a package became required to save one are affected (`422 WRITABLE_PACKAGE_REQUIRED` today).\n\n## Cause, from reading the code\n\nAt boot the environment's actions are bound before the installed packages come back, and nothing binds them again afterwards. Beside it, `isArtifactShippedAction` in `packages/objectql/src/plugin.ts` counts an app's action on no object as the owner of every object.\n\n## Expected\n\nA restart gives what the install gave: on the same object the app's action runs; an environment's action on another object stays its own (ADR-0150 D4). A disabled app's action does not run.\n\nSize: M. `packages/objectql/src/plugin.ts` is held by #43608.\nBusiness reason: a restart does not change what a button does.\nReader: the seat that claims the next card on installs and stored metadata.\nDedupe: searched (REST search, is:issue, open and closed) `resyncAuthoredActions`, `authored action after restart installed package`; #21321 (closed) is a lost body after an install, #43761 the case on different objects.\n\n**Dedupe words:** resyncAuthoredActions rehydrate, restart authored action body, kernel:ready install-local action, disabled package action runs, isArtifactShippedAction object-less"
+}

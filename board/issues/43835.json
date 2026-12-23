@@ -1,0 +1,31 @@
+{
+  "number": 43835,
+  "kind": "issue",
+  "title": "列表带出关联字段 6/6：列表提速，关联记录只取要显示的字段",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T07:33:51Z",
+  "updated_at": "2026-12-23T08:26:19Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43835",
+  "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-23): 「第 2 项列表带出关联字段 同意」, then, after a feasibility study, an independent review and a risk assessment, 「立这 6 张卡」\nReader: an objectstack lane with `domain:ui`; the first step is in `packages/metadata-protocol`.\nBlocked-by: #43830\nDedupe: titles searched, closed included: 关联字段, related field column, lookup column list, dotted column, nested projection expand, narrow expand → no card for a related field as a list column. Near: #20802 (closed: the related filter, served), #14282, #7532 and #7589 (closed: dotted names refused at the doors), #42686 and #43151 (open: expand cost of a record page's related lists).\nGrading: area:ux · Feature · priority:p2 (the grade is the director's; the maintainer named none)\n\n## 维护者速读\n现在列表只要显示「客户」，就会把整条客户记录取回来。改成只取名称和要显示的字段后，数据量少约九成，实测快约 15%。名称、头像、币种符号和分组标题都不能变。\n\n## Reading (2026-12-23)\n- Hosted, 34 deals with customer and owner expanded, the same POST door, 20 interleaved runs each: whole records median 707 ms (p25–p75 635–905), 81.8 KB; named fields only 598 ms (524–772), 6.9 KB. The ranges overlap, so the gain in time is modest and the gain in size is certain.\n- `POST /data/:object/query` serves `expand: { rel: { object, fields } }` today. The list's GET cannot carry it.\n- An undeclared name among `fields` is dropped in silence; a dotted one leaves the bare id. The engine's tolerance is ruled and stays (#7589).\n- Sub-reads merge only when target and projection are the same (`expansionReadKey`, #42686). Different `fields` for owner, created by and updated by would make three reads out of one.\n- What reads the expanded record on a list: the name (`displayField`, `nameField`, every token of `titleFormat`, then the fallback names; `ui/packages/core/src/utils/record-title.ts`), the user cell (`name`, `username`, `image`), a parent's currency code (`ui/packages/i18n/src/currency.ts`), and a group header keyed by a lookup. Conditions on buttons do not: they see ids (`predicate-record.ts`).\n\n## Ask\n1. **The door first, as its own PR:** an undeclared or dotted name in a nested `fields` answers 400 `INVALID_FIELD` naming `expand.<rel>.fields`. A declared field the caller may not read is left out, as on a direct read, with no different error. A target that is withheld is not judged.\n2. **The list and the grid** ask for the fields named above plus the related columns shown. The set is worked out in one place in core, per target object, and is the same for every lookup to that target.\n3. Until a target's definition has loaded, or when its name cannot be worked out, the whole record is asked for, as today.\n4. Kanban, map, calendar, gantt, gallery, timeline and tree keep the whole record.\n\n## Acceptance (lane-run, readings in the PR body)\n- Before and after on a list with a `titleFormat` target, a user column, a parent-currency amount and a lookup group: screenshots show the same names, avatars, symbols and headers.\n- A list with owner, created by and updated by makes one read of the user object, counted.\n- Hosted, before and after, at least 20 interleaved runs: median, p25, p75 and size.\n- Nested field errors: one case each for undeclared, dotted, unreadable and withheld.\n\n## Order\n#42686 and #43151 change the same expansion code. Take this card after them, or agree the order on those cards.\n\n## 总监席自己加的（不是维护者原话）\n- 「先改后端报错，再改列表」的顺序和只改表格列表，是独立评审提出、总监席采纳的。"
+}

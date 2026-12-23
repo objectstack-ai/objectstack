@@ -2,8 +2,8 @@
   "number": 41401,
   "kind": "issue",
   "title": "A row-table row action can run a declared object action, with its result dialog",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,22 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
+    "domain:ui",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-15T06:12:57Z",
-  "updated_at": "2026-12-15T07:24:37Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T09:11:48Z",
+  "closed_at": "2026-12-23T08:59:07Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41401",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nSource: cloud#5750 (topic objectstack-ai/cloud#5744), PR objectstack-ai/cloud#5775, which ships a fallback for this gap at the pinned console (b9bcc375).\n\n\n**What happens today.** A `row-table` row action is `type: 'url'` or `type: 'api'` only. It takes the row's paths as `values` and an optional `confirmText`, and nothing else. It cannot run an object's declared action (a `script` action, a flow action), and it cannot show the action's result in a dialog.\n\n**Where it bites.** cloud#5750 「组织设置 → 邀请」. The mockup has one table with every invitation, and the row menu offers 重发, 复制邀请链接 and 撤销 on pending rows and 再次邀请 on the others. 复制邀请链接 is `sys_invitation`'s `script` action, and it answers with a dialog that holds the bearer link. So it can't be put on a row of a reading-backed table. The page shows two lists instead. The pending rows stay on the object list (`record:related_list`), where the framework's 重新发送邀请 / 复制邀请链接 / 取消邀请 run. The history is a `row-table` underneath it.\n\n**Ask.** A `row-table` row action that names an object and one of its declared actions, for example `{ type: 'object_action', object: 'sys_invitation', action: 'copy_invitation_link', recordId: 'id' }`. It runs with the same permission checks, confirmation, result dialog and success message as on the object's own list.\n\n**Acceptance.**\n- A `row-table` over a reading shows a declared object action on rows whose `visible` holds.\n- Running the action behaves as it does from the object list: the same refusal for a caller without the permission, the same result dialog, the same toast.\n- An action name the object does not declare is refused at validation, not at click."

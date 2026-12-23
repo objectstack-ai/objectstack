@@ -1,0 +1,36 @@
+{
+  "number": 43856,
+  "kind": "issue",
+  "title": "list toolbar: a filter chip on a field that holds several values (people, lookups) always fails with 400, and the list stops loading",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T08:03:17Z",
+  "updated_at": "2026-12-23T11:07:50Z",
+  "closed_at": "2026-12-23T11:00:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43856",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmQHpa1bipQRSS2q35K\n\nA quick filter on a list's toolbar, on a field that holds several people or several lookups, never works: the server refuses the read and the list shows an error in place of the records.\n\n**Found** while checking every chip kind for #43728, in a browser on main `073f7190`, showcase app, object Field Zoo, a list whose toolbar filters are `f_users` (Users, multiple) and `f_lookups` (Lookup, multiple).\n\n**Steps**\n\n1. Open a list with a toolbar filter on a field with `multiple: true`.\n2. Pick one person or one record on the chip.\n\n**What happens**: the list read answers `400 INVALID_FILTER`:\n\n> it aims \"=\", a scalar comparison or text operator, at a multi-value or JSON field, which it cannot test for one member. Use \"$contains\" for membership\n\n**Expected**: the list shows the records that hold the picked person or record, as the filter panel does with \"contains\".\n\n**Where**: `dropdownConditions` in `ui/packages/plugin-list/src/UserFilters.tsx` writes `[field, 'in', values]` for every choice chip and does not look at whether the field holds several values. The server's own hint is the fix: one `contains` for each picked value, joined with \"or\".\n\n**Sibling**: #35559 (closed) fixed the same mistake in the filter panel. The toolbar chips were not part of it. #43728's fix folds a chip into a saved view as it is, so the fold in `listToolbarFilterFold.ts` should be checked with the new shape (it accepts \"or\" groups).\n\n**If never done**: a chip that the author of a list may add gives every reader an error when they use it. There is a way round: the filter panel's \"contains\"."
+}

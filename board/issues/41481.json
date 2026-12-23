@@ -2,8 +2,8 @@
   "number": 41481,
   "kind": "issue",
   "title": "A meter / segmented bar block for used / limit split into named parts",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,22 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
+    "lean-close",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-15T11:46:48Z",
-  "updated_at": "2026-12-15T12:20:57Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T11:16:08Z",
+  "closed_at": "2026-12-23T11:16:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41481",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nSource: cloud#5749 (T3 of topic objectstack-ai/cloud#5744), PR objectstack-ai/cloud#5777 merged as f19c2e60, which ships the fallback named below.\n\n\n**What.** A product block that draws a used / limit bar split into named, colored parts, with a hole for each value (like `tile-grid`'s numbers).\n\n**Why.** The mockup's seat line has a segmented bar (成员 · 待接受邀请 · AI 服务账号 · 公司身份源用户). cloud#5776 draws the parts as a line of text."

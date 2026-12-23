@@ -1,0 +1,32 @@
+{
+  "number": 44088,
+  "kind": "issue",
+  "title": "Remove what is left of the unsupported `group` tenancy posture: its engine branches, the approvers' `organization` key and the reference pages that name it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "chore",
+    "domain:spec",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T13:06:43Z",
+  "updated_at": "2026-12-23T13:30:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44088",
+  "body": "security@sunhaolin · sunhaolin · session_017xRBcULQpxhgf5awMnyXHR\n\nFiling gate: ① (named landing: the files under \"Where\"; reach: the Organization column of an approval node's approvers in Studio, and three reference pages) · Source: fleet (contract review of #43799, nit 4)\nGrade (proposed): area:access · Chore · code that no supported configuration reaches → priority:p3\nRelated: #43799, objectstack-ai/cloud#6193\nIf-never-done: Studio keeps offering an approver's Organization, which every supported deployment refuses, and three reference pages keep describing a mode nobody can turn on\n\n## Problem\n\n#43799 ends support for the `group` tenancy posture: a deployment runs `single` or `isolated`. The vocabulary, the branches of the engine that serve `group`, and one authorable key that exists for it stay in the code. No supported configuration reaches them.\n\n## Expected\n\nThe code, the key and the pages that exist only for `group` are gone. What `single` and `isolated` do does not change.\n\n## Where\n\n- **Vocabulary**: `TENANCY_POSTURES` and the header of `packages/spec/src/security/tenancy-posture.ts`. The refusal in `packages/types/src/env.ts` stays: a deployment that still sets the value must keep reading what to set instead.\n- **Branches**: `packages/objectql/src/engine-driver-options.ts`, `packages/core/src/security/tenant-layer0-verdict.ts`, and the callers in `packages/plugins/plugin-security/src/`, with the tests that reach them by injecting the posture.\n- **The approvers' `organization` key**: `packages/spec/src/automation/approval.zod.ts` and `packages/plugins/plugin-approvals/src/approver-org-scope.ts`. It is authorable, so it is retired by the property-retirement route (ADR-0087), with an entry in the upgrade guide.\n- **Reference pages**: `content/docs/references/automation/schedule-organization.mdx` (from `packages/spec/src/automation/schedule-organization.zod.ts`), `content/docs/references/automation/approval.mdx`, and `supportedPostures` in `content/docs/references/security/misc.mdx`.\n\nA host may still hand a posture over in its own code, and the hosted and enterprise repository has code and tests that name `group` (cloud#6193). Check both before the vocabulary goes.\n\n## Re-check\n\n`git grep -n \"'group'\"` over `packages/spec/src/security`, `packages/spec/src/automation`, `packages/objectql/src`, `packages/core/src/security`, `packages/plugins/plugin-security/src` and `packages/plugins/plugin-approvals/src` names no tenancy posture. `OS_TENANCY_POSTURE=group` is still refused at boot with the same text. The `single` and `isolated` suites pass unchanged.\n\n**Dedupe words:** remove group tenancy posture code, approver organization key retirement\n\nBlocked-by: #43799\n\nSize: M.\nReader: the seat that takes area:access cards.\n"
+}

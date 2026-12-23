@@ -1,0 +1,37 @@
+{
+  "number": 43816,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): record an edit of a published item as an update",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T07:13:49Z",
+  "updated_at": "2026-12-23T09:22:46Z",
+  "closed_at": "2026-12-23T09:22:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T09:22:44Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43816",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #43648\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：条目发布后再修改，历史里记为“更新”，不再记为“创建”；应用自带的条目第一次被修改，也记为“更新”。\n- 为什么做：上一个 PR（#43708）只改了页面怎么显示；这一个让服务器存下的记录本身就是对的，直接读接口的人也能看到正确的结果。\n- 出错会怎样：只影响新写入的历史记录里“操作”这一栏，条目内容和已有记录都不改，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n`SysMetadataRepository.put` named the operation by whether the row it writes exists. Publishing removes the draft row, so every edit after a publish was stored as `create`. It now names it by whether the item exists:\n\n- **A draft with no draft row yet** is `update` when the item has a published row: the same package's, else the package-less one that package is served. That lookup already ran for the draft's change record (`draft_changes`). It is now one helper, `activeRowUnderDraft`, read once for both uses.\n- **The first edit of an item an app ships in code** is `update`. The save is known by its body declaring `overrides` (the customization package's row, which is how the save doors take such an edit) or by intent `override-artifact`. That intent is stated per name, so for an email template it counts only for a language the app ships.\n- **`create` stays** for a new item, one made again after a deletion, a new language of a template, and a published save over an item that exists only as a draft.\n\nThe registry type on the exported `SysMetadataEngine` gains one optional member, `getArtifactItem?`, which is the widening declared above. A host without it needs no change.\n\n`publish`, `revert` and `delete` are unchanged, and so is the write address (`resolveWriteHead`). Stored entries are not rewritten; the History tab already shows those correctly since #43708.\n\n## Tests\n\n- New: `packages/objectql/src/sys-metadata-repository-stored-operation-43648.test.ts`, 10 cases on the real engine, registry and protocol over an in-memory store. Reverse check, with the source file put back to the base: 8 of the 10 fail; the two that hold are the `create` controls.\n- Three older assertions stated the old value for a draft of a published item and now state `update`: two in `sys-metadata-repository.contract.test.ts`, one fixture check in `packages/rest/src/meta-diff-default-range-labels.test.ts`. Nothing else in those files changed.\n- Test files that touch history, drafts, publish or overlays, run by file in 12 packages (metadata-protocol, objectql, rest, runtime, metadata, cli, client, platform-objects, plugin-security, plugin-audit, service-automation, dogfood): all passed. The full suites were left to CI.\n- `typecheck` of metadata-protocol and objectql passed.\n- **Running app** (showcase on SQLite), read from the history API:\n\n| Steps | Before | After |\n|:--|:--|:--|\n| Email template: create, publish, edit, publish, edit | `create, publish, create, publish, create` | `create, publish, update, publish, update` |\n| Shipped dashboard: edit, publish, edit, publish in the customization package | not run | `update, publish, update, publish` |\n\nLocal gates: the derived list ran. All passed except:\n\n- `check-empty-changeset --correction-only` exits 1 because this diff corrects no earlier changeset; the plain run passes.\n- `check:query-options-erasure`, `check:changeset-gate-self-tests` and `check-adr-0087-registration --self-test` take 7 to 9 minutes here. They passed at `300b2c2d`; the one commit after it only changes the changeset.\n\nNo screen changes in this pull request, so there are no screenshots.\n\n## Acceptance notes\n\n- A live metadata event carries the same operation, so the first published save of a shipped item is now announced as `changed`, not `added`. The two readers in the repository were checked in source: the metadata watch service reports it as an update, and the engine's object handler treats both alike.\n- `detect-stamp-only-rows` reads `create` as its starting point. For a new draft of a published item that carries only the registry's stamp, it can now answer `undetermined` where it answered `stamped-since-create`.\n- The branch starts at `0bee510e` and was not merged with `main` before opening.\n\n## Verification\n\nRead first: the `baseOp` lines in `put`, then `editsShippedItem`, in `packages/metadata-protocol/src/sys-metadata-repository.ts`.\n\nTwo-minute check: in Studio, create an email template, publish it, edit it and save. `GET /api/v1/meta/email_template/<name>/history?package=<package>` answers `create, publish, update`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHBZ6V7qL7xp8rn7mas\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHBZ6V7qL7xp8rn7mas -->\n"
+}

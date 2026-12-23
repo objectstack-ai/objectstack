@@ -1,0 +1,32 @@
+{
+  "number": 43855,
+  "kind": "issue",
+  "title": "The draft save, discard and publish naming no package act on a disabled holder's customization pair that the reads withhold",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T08:01:59Z",
+  "updated_at": "2026-12-23T08:29:29Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43855",
+  "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ② QA finding with a named location · Source: contract review 7984639232 on PR #43815 (#43328), its S3 · Parent: objectstack-ai/cloud#5023\nDedupe: searched open issues for `customization pair disabled holder`: none. #43550 pins the READ side of the same pair (non-`object` types); #43184 is active rows beside one enabled holder.\nIf-never-done: wrong-data — for a type not read by package, a draft in the `.custom` pair of a disabled holder is hidden from the reads but a bare publish can still make it live, the same harm #42826 and #43328 closed for the holder's own draft.\n\n## Reach\nreach: by code reading at PR #43815 head `f85d05cf` (not measured).\n- `registry.isPackageDisabled` is true only for a package disabled explicitly, so the pair of a disabled holder is not \"disabled\" to `disabledDraftAddressRefusal` (`protocol-save.ts`), which the save, discard and publish all ask.\n- `packagelessHolderRefusal` carries the pair arm, but answers only for types read by package.\n- `withheldByDisable` (`protocol-meta-item-face.ts`, its `isHoldersPairRow` / `disabledOnlyHolderOf` arm) withholds that pair's lone draft when every registry holder of the name is disabled (see #43550's probes on `view`, `doc`, `job`).\n\n## What\nMeasure first on the real registry (`packages/objectql/src/disabled-package-draft-write-doors.test.ts` fixture): a draft in the pair of a disabled holder, every holder disabled, type not read by package (`view`, `doc`, `job`); the bare save, discard and publish. If they act while the reads withhold, refuse them as the holder's own draft is refused (`409`, no package named). A refusal of a write that succeeds today is `Clause-②: no (narrowing)`.\n\n## Done when\nThe three write doors and the reads agree in that cell, pinned beside an enabled-holder control; or the measurement shows they already agree, and the card closes with the reading."
+}

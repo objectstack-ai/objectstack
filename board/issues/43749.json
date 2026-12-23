@@ -1,0 +1,36 @@
+{
+  "number": 43749,
+  "kind": "issue",
+  "title": "A list grouped by a lookup shows stored ids for every group once there are more than about 600 groups: the name read is refused (431)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T05:33:53Z",
+  "updated_at": "2026-12-23T08:54:12Z",
+  "closed_at": "2026-12-23T08:38:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43749",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmNrBweuEfmChrD5xQs\n\nFiling gate: ① product defect, reproduced · Source: fleet · found by the card thread of #43621 (PR #43715), measured at the ask of zone ost-UX4, not fixed there\n\n## What a person sees\n\nA list view grouped by a lookup names its groups by their stored record ids as soon as the list has more than about 600 groups. With few groups the same view shows names.\n\nMeasured on a real app-crm server, `crm_activity` grouped by `account`, at 2903e99f. That is the head of PR #43715, which does not touch the file below; the file is the same on main at 461037ba0.\n\n| groups | name read | group headers |\n|---|---|---|\n| 3 | one GET, HTTP 200 | Acme Corp, Globex Ltd, Initech |\n| 703 | one GET with all 703 ids, address of 17,667 characters, **HTTP 431** | `__C5SRx_c7sEk8wD`, `_4EGdG-aO1TfOVBk`, `_begJhkwX-Vs-odq`, … |\n\nThe rows, the counts and the paging (page 1 of 15) are right in both. Nothing on the page says that the names failed; only the browser console does: `[ObjectGrid] Failed to resolve group labels for 'account' (crm_account): Error: Request Header Fields Too Large`.\n\nThe limit is the length of the address. In the measurement for #43621, a read of this shape sent straight to the server was answered for 600 ids of 16 characters and refused for 700. The exact number for a list was not searched for.\n\nNo limit on groups prevents this: the header query (`POST /api/v1/data/crm_activity/query`) answered all 703 groups with `hasMore: false`.\n\n## Where\n\n`useServerGrouping` in `ui/packages/plugin-grid/src/useServerGrouping.ts`. It sends `$filter: { id: { $in: ids } }` with the id of every group in one `find`, and its `catch` keeps the ids. One read serves all the groups, so all of them lose their names together; page 1 was looked at in the browser. That page showed 50 groups; the read asked for the names of all 703.\n\n## Fix idea\n\nRead the names in chunks, as PR #43715 does for `object-chart` (200 ids a read, and a chunk that fails leaves only its own groups unnamed). Reading only the groups on the current page is the other way, if nothing sorts or searches by the names of the rest.\n\nreach: public door, the console. Drawn in a browser; the grouped view and 700 accounts with one activity each were added locally for the run.\nBusiness reason: a customer who groups activities, orders or tickets by customer passes 600 customers in normal use, and then cannot tell whose group is whose.\nIf-never-done: customer-visible — a grouped list shows record ids where people expect names.\nSuggested grade: priority:p2, as #43621; area:ux, Bug, size S. Fits zone ost-UX4.\nReader: zone ost-UX4.\nDedupe: searched group labels 431, Request Header Fields Too Large, useServerGrouping, grouped list lookup ids, group labels grid lookup, open and closed. #43621 is the same limit in the chart. #35053 (closed) fixed which title a group shows, not the size of the read.\n"
+}

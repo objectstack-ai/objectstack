@@ -1,0 +1,32 @@
+{
+  "number": 43981,
+  "kind": "issue",
+  "title": "Three console texts still say 「环境」 or mix 账户 and 账号 where the customer reads 「系统」",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T11:37:03Z",
+  "updated_at": "2026-12-23T12:23:39Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43981",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `ui/packages/i18n/src/locales/zh-Hans.ts` and `ui/packages/i18n/src/namespaces/marketplace/zh-Hans.ts`; reach: walked by hand in the running console) · Source: the walk of the 32 scenarios of objectstack-ai/cloud#5533, asked for by the maintainer in the seat's direct chat on 2026-12-23: 「开始走查」\nGrade (proposed): area:ux · Bug → priority:p3\nIf-never-done: customer-visible wording: 「环境」 was taken off customer screens on 2026-12-07 and still stands on two pages that every administrator opens\nRelated: objectstack-ai/cloud#5534 (closed: the rename on the cloud side); objectstack-ai/cloud#5533\n\n_Measured on 2026-12-23 on a local cloud stack (`run-stack.sh --prod-like`): objectstack-ai/cloud 57a53cf0b4 with its pinned framework 85491b80d8, Chinese interface, accounts made for the walk. The code was read at the same commits._\n\n## What happens\n\n- 设置 → 用户, the line above the list: 「此环境由云端托管，请直接在本页添加成员。…」 (`inviteLine`, `inviteLineNoAdd`).\n- 应用市场, the line under the title: 「…点击应用查看详情并安装到你的某个环境中。」 Each organization has exactly one system.\n- 注册 page: the title and the button say 「创建账户」, the line between them says 「创建账号，开始搭建。」\n\n## Expected\n\nThe first two say 「系统」 (「此系统由云端托管…」, 「…安装到你的系统」). The sign-up page uses one word throughout. The other languages are read for the same three texts and corrected where they carry the same noun.\n\n## Direction\n\nText only, in the two files named above and their sister locales. 「环境」 stays where developers and operators read it.\n\n## Re-check\n\n`git grep -nE \"此环境由云端托管|安装到你的某个环境|创建账号，开始搭建\" origin/main -- ui` still finds them.\n\nSize: S.\nBusiness reason: the maintainer's ruling of 2026-12-07: a customer reads 「系统」 and 「组织设置」, never 「环境」.\nReader: the seat that takes area:ux cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `marketplace subtitle environment wording 环境`: 4 hits, first titles read, none covers this.\n\n**Dedupe words:** 环境 wording, 此环境由云端托管, marketplace subtitle, 创建账户 创建账号"
+}

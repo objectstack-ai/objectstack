@@ -1,0 +1,36 @@
+{
+  "number": 43944,
+  "kind": "pull_request",
+  "title": "fix(studio): the page designer no longer offers two unbuilt blocks, and the app draws nothing for them",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T10:44:17Z",
+  "updated_at": "2026-12-23T11:55:09Z",
+  "closed_at": "2026-12-23T11:55:07Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T11:55:07Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43944",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"zhuangjianguo\"} -->\n_Requested by **Jerry** · [project thread](https://claude.ai/code/project/chan_01TDs6FKQBEu7hXLqvQLaLep?thread=cmsg_01TDs6FKQBEu7hXLqvQLaLep5aBZ78RxwTp1rqPc8mj4Aw)_\n\nFixes #43737\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:页面设计器的\"添加区块\"里不再有\"面包屑\"和\"AI 建议\"这两个还没做好的区块;已经放了它们的页面,应用用户那里不再出现带英文技术名的虚线框,那个位置什么都不显示。\n- 为什么做:设计器给了什么,作者就会发布什么,结果用户看到的是半成品。\n- 出错会怎样:其他还没做好的类型在应用里也不再显示虚线框,而是空白;作者在设计画布上仍能看到标记并删除它。可直接撤回。\n- 要你做什么:无\n\n## What changes\n\n- **Palette** (`previews/block-types.ts`): `nav:breadcrumb` and `ai:suggestion` leave the add-block picker and move to `PALETTE_EXCLUSIONS` with their reason. The \"AI\" heading had no other block, so the picker drops it.\n- **Placeholder** (`renderers/placeholders.tsx`): the \"Component Placeholder\" box is drawn only where `usePreviewMode()` is true. That is the existing design-surface signal: the page designer's canvas already provides it, and forms and the quick-actions bar already read it. In the running app the placeholder returns nothing.\n- **Not touched:** the spec. Both types stay in the page schema and both stay registered, so a stored page is valid and never shows the red \"Unknown component type\" panel.\n\n### Every type the same placeholder serves\n\nRead from the console's own registry after its plugins and placeholders load. For each of these the app now draws nothing, and a design surface draws the box:\n\n| Family | Types |\n|:---|:---|\n| Page blocks | `nav:breadcrumb`, `ai:suggestion`, `ai:input`, `ai:feedback` |\n| Views | `view:kanban`, `view:map`, `view:gantt`, `view:gallery`, `view:wizard`, `view:tabbed`, `view:drawer`, `view:modal`, `view:split` |\n| Fields | `field:duration`, `field:tree`, `field:video`, `field:audio`, `field:progress`, `field:json` |\n| Widgets | `widget:metric`, `widget:bar`, `widget:line`, `widget:pie`, `widget:funnel`, `widget:radar`, `widget:scatter`, `widget:heatmap`, `widget:pivot`, `widget:table`, `widget:text`, `widget:image` |\n\n`nav:menu` and `global:search` have real renderers in `@object-ui/app-shell`; only a host without that package gets the placeholder for them. An object's `tree`, `video`, `audio`, `progress` and `json` fields map to other form widgets, so object forms do not reach the entries above.\n\n## Tests\n\n- Palette, stored-page validity, designer marker, selection and app side: `canvas-display-meta.test.tsx`. The app side on every arm of the placeholder: `palette-placeholder-blocks.test.tsx`. On `main` the palette case and all app-side cases fail; the designer and validity cases pass there, as they should.\n- Changed because of the new behaviour: the DOM leak sweep now renders the placeholders on a design surface, and the picker's i18n case no longer expects the \"AI\" heading.\n\n<details><summary>Readings</summary>\n\n- On `main` source: 10 failed, 20 passed, across the two files.\n- With the change: 38 files, 809 tests passed (designer previews, page block renders, DOM leak sweep, placeholder registration, registry parity). After the last test-only commit the two files were run again: 15 and 15 passed.\n- `tsc` on `@object-ui/components` and `@object-ui/app-shell`, test programs included: exit 0. ESLint on the changed files: 0 errors.\n- Derived gates ran on the first commit; the gates that read the last, test-only commit ran again at ca2b99f58a.\n\n</details>\n\nNOT MEASURED: a real browser, and so no screenshots. `pnpm --dir ui exec vitest run scripts/` and `check:type-check-debt`, reason: whole-tree runs, left to CI. `check:query-options-erasure`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests` and `check-adr-0087-registration --self-test`, reason: did not finish in the time given on a shared box.\n\n## Acceptance notes\n\n- **Label in the designer:** a block's name on the canvas never came from the palette table. It is the block's own label, title or id, else its type, so it is unchanged. The type badge of the two is now the neutral grey one, as for every type the palette does not offer.\n- **A page stored as a flat `children` list** has no block canvas. There the designer lists the block by its type in the outline strip above the preview, and the preview below draws what the app draws.\n- The picker's translation rows for the two names (`navBreadcrumb`, `aiSuggestion`) have no reader now. They stay for the day the blocks are built.\n- A comment in `packages/spec/src/ui/page-header-breadcrumb-retirement.test.ts` still says the palette offers `nav:breadcrumb`. The assertion under it holds; the comment is outside this change.\n\n## Verification\n\nRead first: `PlaceholderRenderer` in `ui/packages/components/src/renderers/placeholders.tsx`, then the two new entries of `PALETTE_EXCLUSIONS` in `block-types.ts`.\n\nAfter building the packages, run `pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/previews/__tests__/canvas-display-meta.test.tsx packages/components/src/__tests__/palette-placeholder-blocks.test.tsx` and expect 30 passing tests.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01TsNV8FLwJ6DXqsuG4p1TNM)_\n"
+}

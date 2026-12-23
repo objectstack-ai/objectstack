@@ -14,19 +14,21 @@
     "area:build",
     "domain:ui",
     "finding",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2",
     "tooling"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-23T02:40:40Z",
-  "updated_at": "2026-12-23T06:10:06Z",
+  "updated_at": "2026-12-23T13:57:27Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43673",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg\n\nFiling gate: ② finding, measured · Source: fleet (dev of #43188, PR #43660, report 7976311438)\nSuggested-grade: priority:p2 · Area: area:build · Domain: domain:ui · Type: Task\nIf-never-done: main red — on a slow runner the first case of any of these files can fail, as `FormPage.submit` and `RecordStageMenu-35891` did in the merge queue on 2026-12-22.\n\n## 维护者速读\n- 是什么：还有 46 个界面测试文件，第一次加载一个大模块的时间算在 1 秒的等待里，机器慢时会误红。\n- 影响：误伤无关的 PR。产品没有问题。\n- 要你做什么：无。\n\n## Measured\nWith a 1.5 s delay on the `specApiSchemas` modules, each of these 46 files goes red. Without it all 46 are green (471 cases). None of them has gone red in CI for this reason yet, as far as is known.\n\nThis is not a census: 180 further test files that name an adapter or a loader were not run. Every app-shell file that constructs a real `MetadataClient` was.\n\n- `ui/packages/plugin-detail/src/renderers/__tests__/`: record-path.stageChange-28199\n- `ui/packages/app-shell/src/` (45): layout/__tests__/ImpersonationBanner; views/DashboardView.inPageEdit-36372; views/ObjectView.{sharedViewDesignMode-39377, userListState-12418, viewWriteRefusal-11583}; views/ReportNewPage.joinsAppMenu-39530; views/ReportView.{authoredEditBuffer-35008, shippedReportSave-36716}; views/ViewConfigPanel.pinnedDraftSave-36137; views/metadata-admin/EmbeddedItemEditor.{draftSave-12027, layersRead-11799}; views/metadata-admin/PermissionMatrixEditor.fieldEnvelope; views/metadata-admin/ResourceEditPage.{docEditor-10188, layersUnsaved-11799, serverRefusalGate}; views/setup/positions/SetupPositionsPage; views/studio-design/AutomationsPillar.newSimilar-28567; views/studio-design/DataPillar.{actionDeepLink-34724, actionRefusal-26736, aiDraftDiscard-36511, authorRefusal-11785, choiceWithoutOptions-11253, copilotDraftMarks-12725, destructiveChange-34931, draftOnlyNoLayers-12508, draftSavedNamed-28984, formDraftPreview-12515, groupRailHeader-39350, heldIncomplete-11786, layoutSaveCancel-36511, panelGate, readOnlyRailReason-12303, saveCancel-36511, showMeFocus-26730, summaryHeld-27461}; views/studio-design/MetadataListCreateDialog.newObjectJoinsAppMenu-36748; views/studio-design/ObjectHooksPanel.saveCancel-36511; views/studio-design/PackageOwdOverviewPanel.{layersUnsaved-11799, picklistServedOptions-11692}; views/studio-design/StudioDesignSurface.{cancelledLoad-11331, expectedMisses-11799, heldDataLeave-26705, lateRegistration-11939, saveBar-36511}; views/studio-design/StudioMetadataArea.flowCopyArrival-40005\n\n## Wanted\nOne shared preload for the package (its test setup), if it does not slow the files that never read the graph; else the one-line import or read that PRs #43479 and #43660 use. ⛔ No longer waits, no retries, no skips.\n\n## Done when\nWith the 1.5 s delay on the module's load both packages are green, and without it nothing changes. A new file does not have to know about this.\n\nDedupe: `specApiSchemas app-shell first load`, `layered specApiSchemas waitFor` (is:issue, open and closed), read 2026-12-23: #43188 (the plugin-designer and FormPage files) only."

@@ -2,8 +2,8 @@
   "number": 43598,
   "kind": "issue",
   "title": "Duplicating a package that has a public form ends in a red English partial failure, though the copy exists",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:package",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T00:20:43Z",
-  "updated_at": "2026-12-23T01:56:12Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T08:17:30Z",
+  "closed_at": "2026-12-23T08:04:16Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43598",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `packages/metadata-protocol/src` `duplicatePackage` and the duplicate dialog of `ui/packages/app-shell` (the public form address is unique in the deployment, so the copied form is refused); reach: Studio, measured by hand) · Source: fleet\nGrade (proposed): area:package · Bug → priority:p2\nIf-never-done: annoyance — a success reads as a failure\n\n_Measured in the browser on 2026-12-22, local build of `main` 95d9711108, Chinese interface, a package made for the test. A landing that states a mechanism was read in the code (`origin/main` 0302694258); one that does not is where the claimer starts reading._\n\n## What happens\n\n- Duplicate a package with one public form. The dialog stays open with a long English \"Partial duplicate\" error. 24 of 25 items were copied.\n- There is no link to the copy and no way on. Pressing again fails on the name.\n- The copy then shows the original's name in the package switcher, so the two cannot be told apart.\n\n## Expected\n\nThe copy is made with the form unpublished (or at a new address). The result says so in plain words and opens the copy, which shows its own name.\n\n## Fix direction\n\nGive the copied form a new address or leave it unpublished, and report it as a note. Show the package's name in the switcher.\n\n## Re-check\n\nDuplicate a package with a public form: success, one note about the form, and a button that opens the copy.\n\nSize: M.\nBusiness reason: copying an app to change it safely is the normal first move, and it reads as failed.\nReader: the seat that takes area:package cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `duplicate package public form partial duplicate`: 229 hits, first five titles read, none covers this. The full Studio walk-through was also searched as a set on 2026-12-22.\n\n**Dedupe words:** Partial duplicate public form slug, duplicatePackage form address, copy keeps app label"

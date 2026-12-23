@@ -1,0 +1,37 @@
+{
+  "number": 43842,
+  "kind": "issue",
+  "title": "Landing: the K limit of 15 no longer converges when main moves 16 to 20 commits in one CI round",
+  "state": "closed",
+  "state_reason": "duplicate",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "finding",
+    "lean-close",
+    "priority:p1",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T07:46:43Z",
+  "updated_at": "2026-12-23T11:38:47Z",
+  "closed_at": "2026-12-23T11:38:47Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43842",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ① measured · named landing: `.claude/skills/pm-dispatch/references/landing-operations.md` (the K line) and `K_HOLD` in `scripts/pm/landing-k.mjs` · Source: fleet (zone ost-UX2, landing its own PRs)\nSuggested-grade: priority:p2 · Area: area:fleet · Type: Task. It loosens a landing gate, so it needs the maintainer's ruling and a governed PR.\nIf-never-done: blocks landings — an accepted, fully green PR can miss the merge queue round after round, and each round costs a full CI run.\nReader: the seat that owns the pm-dispatch skill.\n\n## What happens\nThe rule says: with K of 15 or more, merge `main` first and wait for a green re-run. A CI round takes about 30 to 35 minutes at present. The merge queue lands in batches, so `main` can move more than 15 commits within that time. The re-run ends green, K is over the limit again, and the PR starts another round.\n\n| PR | Fully green head | K when it was green |\n|:--|:--|:--|\n| #43694 | `631b5d1c` | 27 |\n| #43782 | `71451546` | 16 |\n| #43782 | `c8cec72a` | 18 |\n| #43722 | `ba138464` | 20 |\n| #43722 | `595c8ecf` | 18 |\n\nAll five readings are from 2026-12-23, between 05:07Z and 07:40Z. Every re-merge was without conflict and left the PR's own diff unchanged. The time between the start and the end of CI is not under the lander's control, so waiting for a better moment does not help.\n\n## Proposed exception, to be ruled\nWith K of 15 or more, a green head may be queued without another round when all of these are read and recorded:\n\n1. GitHub reads the merge as clean.\n2. No commit on `main` since the CI base touches a file of the PR.\n3. None of the inputs and ledgers that the rule names for shared budgets moved since the CI base, and the locale leg does not apply.\n4. The lander's comment gives K and the three readings.\n\nThe merge queue builds the PR on the real `main` before it lands, so a break that this check misses costs a queue round.\n\n## What counts against it\n- Since #43535 the queue skips Test Core and Test UI. A PR that breaks a test through a file it does not touch would then be found on `main`, not in the queue. The K limit is what bounds that risk today.\n- An alternative that keeps the limit: raise it to a number that fits today's rate, or let the tool ask for a re-run of the affected tests only.\n\n## Done when\n- The maintainer has ruled on the exception or an alternative.\n- The skill line and `landing-k.mjs` say the same thing, with self-test cases for each leg."
+}

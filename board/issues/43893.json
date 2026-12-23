@@ -1,0 +1,36 @@
+{
+  "number": 43893,
+  "kind": "pull_request",
+  "title": "fix(app-shell): offer only removals the administrator can make when deleting a held permission set or position",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T09:14:25Z",
+  "updated_at": "2026-12-23T10:22:15Z",
+  "closed_at": "2026-12-23T10:22:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T10:22:12Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43893",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9NMVWuX2xauy3KfkfqPa3fz)_\n\nFixes #43763\nFixes #43764\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 环境里有多个组织时，删除权限集或岗位，如果还有分配在管理员管不到的其他组织，确认框会直接说有几条、该由谁移除，不再给「移除并删除」按钮。\n- 替管理员解决：以前点了这个按钮，可能先移除了本组织的人，最后还是删不掉。\n- 权限集列表和「调整应用自带权限集」的保存、恢复确认框，也写明人数只算本组织。只有一个组织的环境和以前完全一样。\n- 无\n\n## What changes\n\n**The delete dialog of a permission set and of a position (#43763).** This dialog came with #43089, another seat's pull request; this one changes it. After the server refuses a delete because assignments remain, the dialog offered \"Remove N and delete\" for every assignment the person could read. A platform operator reads every organization's assignments, but their deletes do not reach every organization. Now:\n\n- **All assignments can be removed:** as today, \"Remove N and delete\".\n- **One or more are in an organization the person cannot write to:** no removal is offered and nothing is removed. After the server's reason the dialog says \"1 of its assignments is in another organization, and only an administrator of that organization can remove it. Until then it cannot be deleted.\"\n\n**How the page knows.** It compares each assignment's organization with the ones the person's writes reach, from the served tenancy posture: the active organization under `isolated`, every organization the person belongs to under `group`. It does not try a delete to find out. With one organization, or while the posture is not known, it claims nothing and the dialog works as today, with the server answering each removal.\n\n**Nothing new about another organization is shown.** The count covers only assignments the person already reads. It names no organization.\n\n**People counts (#43764).** With several organizations, these say that people are counted in this organization only: the permission set list (one line above the table, so a phone shows it too), and the save and restore-all dialogs of an adjusted app set, including their count of external members. They use the same source as #43738, `useOneOrganization`.\n\nEnglish and Chinese, the two languages these copy files carry.\n\n## Why\n\nBoth were found while doing #43413 and are in the acceptance notes of #43738. With one assignment here and one elsewhere, the old button removed the first, was refused on the second and kept the set: a person lost access for nothing.\n\n## Screenshots\n\nShowcase on a live local server, light theme, 1280 and 390 px wide, in the project folder `/mnt/project-files/card-43763/shots/`:\n\n| | One organization | Two organizations |\n|:--|:--|:--|\n| Refused delete | `one-org-refused-{en,zh-CN}-{1280,390}.png` | `two-orgs-refused-{en,zh-CN}-{1280,390}.png` |\n| Permission set list | `one-org-list-{en,zh-CN}-{1280,390}.png` | `two-orgs-list-{en,zh-CN}-{1280,390}.png` |\n| Restore all | `one-org-restore-{en,zh-CN}-{1280,390}.png` | `two-orgs-restore-{en,zh-CN}-{1280,390}.png` |\n| Save an adjustment | not taken; text read live | `two-orgs-save-{en,zh-CN}-{1280,390}.png` |\n\nIn the two-organization refused shots the set has one assignment here and one in the other organization.\n\n## Tests\n\n- `vitest run` over all of `views/setup`: 56 files, 1093 tests pass. App-shell source and test programs type-check: exit 0. eslint on the two folders: 0 errors. These ran on 454e9980, before main was merged in; the merged head is CI's.\n- New in `HeldDeleteDialog.test.tsx`: all removable, none removable, some of each (nothing is removed), `group`, posture not known, one organization, and a first page that is not the whole answer.\n- New in `permissionSetOrgScope.test.tsx`: the list and both dialogs, with several organizations and with one, in English and Chinese.\n- Live, `isolated`, one assignment here and one elsewhere: the dialog sends no delete for any assignment, for a set and for a position. The other organization's own administrator can remove theirs (200), as the sentence says.\n- Live, `group`: assignments in two organizations the person belongs to are removed and the set is deleted. One in an organization they left: the sentence, and nothing removed.\n\n## Acceptance notes\n\n- A person who cannot read another organization's assignments still gets the dialog of #43089. The page does not hint at rows they cannot read, so after they remove their own it says how many went and that the set was kept, with the server's reason.\n- The server's reason inside the dialog is English in the Chinese interface, as before. The new sentence after it is in the reader's language.\n\n## Verification\n\n- Read first: `useWritableOrganizations` in `organizationScope.ts`, then `countOutside` and `readHeld` in `HeldDeleteDialog.tsx`.\n- Two minutes: in an environment with two organizations, assign one permission set of your own to a person in each. As the platform operator open it, More, Delete, confirm. Expect the sentence above and no removal button.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (no formatter ran; eslint on the two folders has 0 errors; the full run is CI's)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request. (two cards of one screen, claimed together)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (full suites are left to CI)\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmRYZNHtZ9pUVBycq4p)_\n"
+}

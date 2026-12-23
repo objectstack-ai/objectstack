@@ -13,21 +13,19 @@
   "labels": [
     "area:build",
     "domain:devx",
-    "pm:dispatched",
+    "pm:on-hold",
     "priority:p2",
     "tooling"
   ],
-  "assignees": [
-    "os-jerry-ai"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-22T21:56:33Z",
-  "updated_at": "2026-12-23T05:03:32Z",
+  "updated_at": "2026-12-23T12:32:42Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43499",
   "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nIf-never-done: nothing — kept: maintainer-directed — 「用fable 分析后立卡」\n\nFiling gate: ③ a direct order of the maintainer, 2026-12-22 · Source: maintainer\n\n## 维护者速读\n- 是什么：PR 阶段，把这个 PR 新增或改动的测试文件，在机器吃紧的条件下连跑 5 次。\n- 为什么：上周的误红里，最多有 45 次来自 7 天内新写或刚改过的测试。在 PR 上先发现，就不会到了队列才误踢别人。\n- 先只报告：第一周只写结果，不拦 PR，看数据再定。\n- 要你做什么：这要改工作流文件，合并时需要你批准。\n\n## What the week showed\nThe data is every red `CI` run of the merge queue from 2026-12-15 to 2026-12-22: 1562 groups, 178 red, about 106 red jobs that were no fault of the pull request. The counts below are read from those logs and from the fixes that followed; no test was run for this analysis.\n\n- At most 45 false reds came from test files that were created or edited in the seven days before their first red.\n- That is an upper bound. How many of them five runs would have shown is not known: `RecordDetailView.lookupDependsOn-7190` failed 2 of 25 runs without load.\n\n## Wanted\n- On `pull_request` only: take the test files that the diff adds or edits, and run each five times with the processor limited, so that it is as slow as a busy runner. The list is the diff's own test files, not everything the change affects.\n- `ui/scripts/select-affected-tests.mjs` already reads the diff for `ui/`; look there first.\n- Report-only: a summary with the file, how many of the five failed, the first error, and the slowest time against its limit. ⛔ It never reds the pull request in this card (`AGENTS.md`: a new gate soaks for a week).\n- A limit on the cost: say in the pull request how many machine minutes a normal pull request adds, and skip nothing silently when the limit cuts the list.\n\n## Done when\n- A test made flaky on purpose is reported, and a steady one is not.\n- After a week, a comment here gives: files run, files reported, how many of the reported ones were real flakes, the machine minutes, and a recommendation to keep, to gate or to remove.\n\nSize M. Tier H (`.github/workflows/**`). Related: #43323, the second run in the queue.\n\n## Triage\nFiled and first touched by triage, 2026-12-22: `area:build` · `domain:devx` · Task · p2.\n"

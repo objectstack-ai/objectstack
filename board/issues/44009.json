@@ -1,0 +1,35 @@
+{
+  "number": 44009,
+  "kind": "issue",
+  "title": "console: a question sent from the Home page's ask box and refused for the AI limit is lost; the drawer's composer does not get it back",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T12:10:36Z",
+  "updated_at": "2026-12-23T12:25:32Z",
+  "closed_at": "2026-12-23T12:12:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44009",
+  "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP\n\nIf-never-done: customer-visible — a person who types a question on the Home page while their AI allowance is used up gets the refusal and loses what they typed, and must write it again after topping up or upgrading.\nCategory: bug, area ux. Found during the cloud#4853 re-check (objectstack-ai/cloud comment 7991933229), on a local hosted stack, cloud pin `85491b80`. Dedupe: searched open issues for \"home composer refused\", \"prompt lost 429\" and 「首页 输入 额度」: none.\n\n## What happens\nWhen a question typed in the AI drawer's own composer is refused with the limit answer (HTTP 429), the text is put back in the composer, so the person can send it again. When the same question is sent from the Home page's ask box, which opens the drawer and sends it there, the refusal shows but the composer stays empty, and the question is gone.\n\nScreenshots: in the cloud#4853 evidence (project files, not on GitHub).\n\n## Done when\n- A question sent from the Home box and refused for the limit is back in the drawer's composer, as one typed in the drawer is.\n- A test covers the Home-box path with a refused send."
+}

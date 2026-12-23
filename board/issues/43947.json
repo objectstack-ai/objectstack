@@ -1,0 +1,32 @@
+{
+  "number": 43947,
+  "kind": "issue",
+  "title": "A duplicated package's record-triggered and scheduled flows call out and send mail at once, with no word about it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T10:48:46Z",
+  "updated_at": "2026-12-23T12:06:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43947",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufziLYkVwCzpZRqea9LM\n\nFiling gate: ① (named landing: `packages/metadata-protocol/src/protocol-package-commits.ts` `duplicatePackage`; reach: HTTP `POST /api/v1/packages/:id/duplicate`, the door behind Studio's \"Duplicate as a new package\", measured) · Source: fleet (os-dev of #43631, a reading the seat asked for)\nGrade (proposed): area:package · Bug · a person who copies an app to change it safely → priority:p2\nIf-never-done: customer-visible — another company's system, or a customer's inbox, gets what a test copy does as if it were real\nRelated: #43631, #43598\n\n_Measured on 2026-12-23, `main` 8c59b43fa plus the change of #43631, on a real boot over HTTP: one package was duplicated and one record was created in the copy._\n\n## Problem\n\n#43631 stops a copied outbound webhook from sending. A copied package can still act on the outside by itself, through its flows, from its first record or its first scheduled minute. Neither the answer nor the Duplicate dialog says so.\n\n| Item in the copy | Does it act at once? | How it is known |\n|:---|:---|:---|\n| Record-triggered flow with an `http` step | Yes. It ran on the first record and enqueued a call to the original's URL. | measured |\n| Record-triggered flow that sends mail | Yes. The run completed. No mail transport was set in the test, so no mail was seen leaving. | the run measured, the sending read |\n| Scheduled flow with an `http` step | Yes, where scheduled work is switched on (`OS_AUTOMATION_SCHEDULED_WORK_ENABLED`, off by default). The copy got its own job and ran on schedule beside the original's. | measured |\n| Knowledge source | Its index is built at once, which sends the texts of the copy's records to the embedding provider. | read (`knowledge-source-loader.ts`) |\n| MCP connector | It opens a connection to its server when it is set up. A connector of another kind does nothing until a flow calls it. | read (`mcp-connector.ts`) |\n\nA flow whose `status` is `draft` runs too. That is the documented meaning: the lint rule `flow-draft-status-ambiguous` says that draft flows do fire. Only `obsolete` and `invalid` disarm a flow.\n\nNot affected: an inbound hook flow with an inline secret (the copy is refused and listed in `failed[]`), object hooks (they write records only), jobs (a package made in the environment cannot hold one), and reports (they have no schedule).\n\n## The choice left open\n\nThis is a product choice, for the maintainer. An app whose automations are all off is a bigger surprise to its author than a silent webhook.\n\n- **(a)** Such flows arrive switched off, and the dialog names them.\n- **(b)** They arrive as they are. The dialog names those that call or send mail outside, with one button that switches them off. _(proposed)_\n- **(c)** As (b), without the button.\n\nUnder (b) and (c), a record created before the person reads the dialog, or a schedule that is due in that moment, can still send.\n\n## Fix direction\n\nThe answer has an optional `notes[]` with a stable `code` per kind (#43598, #43631), and the dialog draws it. A flow authored in the environment is switched off by `status: 'obsolete'`. Which flows count as reaching outside is judged on their steps: `http`, a mail or notification step, a connector call, and a flow they call that does one of these. The first cut may leave the knowledge source and the MCP connector out, if it says so.\n\n## Re-check\n\nDuplicate a package that has a record-triggered flow with an `http` step, a scheduled one, and one that only writes records. What happens to the first two is what the ruling says, the dialog names them in the reader's language, and the third is not named.\n\nSize: M.\nBusiness reason: copying an app before changing it is the safe first move, and it should stay safe for the people and systems the app talks to.\nReader: the seat that takes area:package cards.\nDedupe: searched (REST search, is:issue, open and closed) `duplicate package flow outside`: 767 hits, first eight titles read; `copied flow scheduled duplicate package`: 90 hits, first eight titles read; `flow status draft runs trigger`: 939 hits, first eight titles read. None covers this.\n\n**Dedupe words:** duplicated package flow runs at once, copied flow http mail schedule, duplicatePackage flow switched off"
+}

@@ -1,0 +1,34 @@
+{
+  "number": 43869,
+  "kind": "issue",
+  "title": "A menu entry that filters on a multi-value field opens a list the server refuses",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T08:37:33Z",
+  "updated_at": "2026-12-23T12:21:25Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43869",
+  "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FAsZRwqo5Ma1szcTE\n\nFiling gate: ① product defect, measured in the browser · Source: fleet (os-dev report on PR #43843, card #43576)\nType: Bug · area:build · Grade: p2\nIf-never-done: customer-visible — a menu entry built from a multi-select field opens a page that says the view's query was refused, for every user of the app.\nreach: App Studio, an app menu entry whose URL filter names a field that holds several values (`multiselect`, `checkboxes`, `multiple: true`). Pre-existing on main; PR #43843 offers the options of such a field in that editor, so it becomes easier to reach.\nDedupe: `menu filters multiselect refused` and `filter[field] multi-value equality list URL filter`, open and closed: #35992 and #35559 (closed) are the dashboard filter bar, the condition editors and the filter builder; none covers the menu entry.\nReader: the seat that takes area:build `domain:ui` cards, after PR #43843.\n\n## 维护者速读\n- 是什么：菜单项按多选字段筛选（例如标签 = 紧急）时，点开后页面提示查询被拒绝，看不到任何记录。\n- 影响：搭建者能配出来，但所有用户点这个菜单都打不开。\n- 要你做什么：无。\n\n## What happens\nThe entry's `filters` map is written into the address as `filter[tags2]=urgent` (`ui/packages/layout/src/NavigationRenderer.tsx`). `ui/packages/app-shell/src/views/drillUrlFilters.ts` reads that form as equality, and the server refuses equality on a field that holds several values.\n\n## Expected\nThe list shows the records whose value includes the option. The address form for it already exists: `filter[field][contains]=value`.\n\n## Fix direction\nRead the field's definition where it is known and use the membership form for a multi-value field, as the dashboard filter bar does since #35992 (`jsonColumnFilterOperators`). Do not make the server accept equality on such a field. Which side decides (the menu link or the list page that reads the address) is the claimer's to measure: menu links already saved must work too.\n\n## Re-check\nIn an app with a multiselect field, add a menu entry with a URL filter on it, save, open the entry: the matching records are listed. An entry on a single-select field is unchanged.\n\nSize: S."
+}

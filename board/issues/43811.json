@@ -14,18 +14,20 @@
     "area:package",
     "bug",
     "domain:ui",
-    "pm:blocked",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-wangyibo"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T07:08:43Z",
-  "updated_at": "2026-12-23T07:19:40Z",
+  "updated_at": "2026-12-23T13:14:36Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43811",
   "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufziLYkVwCzpZRqea9LM\n\nFiling gate: ① (named landing: the hosted arms of the two marketplace pages in `ui/packages/app-shell/src/console/marketplace/`; reach: an administrator who installs an app into a hosted environment from the console) · Source: fleet (the cloud seat's step-0 reading on objectstack-ai/cloud#6190)\nGrade (proposed): Bug · an administrator of a hosted environment · the ruled list of open addresses is not shown → priority:p2\nLane (proposed): repo:objectstack@os-wangyibo, zone osw-package\nRelated: #43415, objectstack-ai/cloud#6190, PR #43723\nIf-never-done: customer-visible — an administrator learns from outside that an installed app answers calls from anyone\n\n## Problem\n\nThe maintainer ruled on #43415 (comment 7975065574) that an installed app's endpoint which needs no sign-in is served, and that every surface that shows an install result to a person lists those addresses. PR #43723 does this for a self-hosted server. objectstack-ai/cloud#6190 puts the same `openAddresses` list on the control plane's install answer and on its installation record.\n\nThe console would still not show it for a hosted install. Read in the code at PR #43723, not measured:\n\n- `MarketplacePage.tsx`: the hosted arm (`installPackage`, then the wait for the served install) reads no `openAddresses`.\n- `MarketplacePackagePage.tsx`: the note is drawn from the self-hosted result and the self-hosted listing only.\n- `marketplaceApi.ts`: `getCloudInstallationInfo` and its result type carry no `openAddresses`.\n\n## Acceptance\n\n- The hosted arm of both pages draws the existing `OpenAddressesNote` from the control plane's install answer.\n- The installed app's page draws it from the installation read, for as long as the app is installed there.\n- A list that could not be read says so. An answer without the key draws nothing.\n- When the environment has not taken the new version up yet, the page does not claim that the app opens nothing. The cloud card decides how its answer says \"not read yet\"; this card shows it.\n\n## Order\n\nWaits for PR #43723. The shape comes from that pull request and from objectstack-ai/cloud#6190, and the two hosted halves are due in the same pin round.\n\nBlocked-by: #43415\n\n**Dedupe words:** hosted arm openAddresses, getCloudInstallationInfo, OpenAddressesNote hosted install"

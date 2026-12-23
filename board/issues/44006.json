@@ -1,0 +1,32 @@
+{
+  "number": 44006,
+  "kind": "issue",
+  "title": "An import dry run in update mode says ok for a related record that does not exist",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T12:08:56Z",
+  "updated_at": "2026-12-23T12:25:05Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44006",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① a product defect, measured · Source: fleet (found while building #43730)\nType: Bug · area:data · Grade: p2 — the preview promises a row the real run refuses\nIf-never-done: customer-visible — an administrator checks an import with a dry run, sees no error, and the real run then refuses the rows\nreach: `POST /api/v1/data/:object/import` with `dryRun: true` and `writeMode: 'update'` (the import wizard's check step)\nDedupe: searched \"import dry run update reference_not_found\", \"previewReferences insert only\", \"dry run ok missing lookup\"; none open.\nBlocked-by: #43730\n\n## 维护者速读\n- 是什么：导入预检在“更新”模式下，不检查关联记录是否存在，预检说没问题，正式导入却报错。\n- 为什么：预检只对新建的行检查关联。\n- 影响谁：用导入更新数据、先做预检的管理员。\n- 要你做什么：无。\n\n## What happens\nMeasured on main d769a667 (real ObjectQL, SQLite, the REST import handler).\n- Object `area` with a `tree` field `parent`. Import `[{ name: 'A', parent: 'nope' }]` with `writeMode: 'update'`, matched by name.\n- Dry run: `ok: 1, errors: 0`, action `updated`.\n- Real run of a row with an unknown parent: `ok: 0, errors: 1`, `reference_not_found` on `parent`.\n\nRead in source, not run: the same holds for every reference field (`lookup`, `master_detail`, `user`), because the skip is not by type.\n\n## Cause\n`packages/objectql/src/engine-validate.ts`: `previewReferences = mode === 'insert' && mayWrite`, so the reference check runs only for rows that would be created.\n\n## Expected\nThe dry run gives the real run's verdict on an updated row too. A value the stored row already holds stays accepted, as the write accepts it.\n\n## Fix direction\nRun `assertReferencesResolve` in update mode as well, behind the same write-gate probe, handing it the stored row the preview has already read.\n\n## Overlap\nSame file as part B of #43730 (PR #43960). It starts after that PR merges."
+}

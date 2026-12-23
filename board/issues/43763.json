@@ -1,0 +1,36 @@
+{
+  "number": 43763,
+  "kind": "issue",
+  "title": "Deleting a permission set held in another organization offers \"Remove 1 and delete\", which is always refused",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T05:51:01Z",
+  "updated_at": "2026-12-23T10:26:40Z",
+  "closed_at": "2026-12-23T10:22:14Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43763",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt\n\nFiling gate: ① product defect (an offered action that cannot succeed) · Source: fleet · the developer of #43413, PR #43738\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui · Type: Bug · size S\nIf-never-done: customer-visible — a platform operator who wants to delete a permission set that somebody in another organization holds is offered \"Remove 1 and delete\", presses it, and only then reads that nothing could be removed.\nWho benefits: platform operators of an environment with several organizations.\nReader: the zone that takes `area:ux` for Setup and access (ost-UX3), after PR #43738 has merged; first step: `ui/packages/app-shell/src/views/setup/positions/HeldDeleteDialog.tsx`, from #43089, which positions and permission sets share.\nDedupe: #43413 covers the words before the delete only. Searched the dialog's wording and \"assignment another organization 403\" (is:issue, open): no other card.\n\n## What happens\n`reach:` seen live on the showcase with two organizations. The set is held by one person in the other organization. The confirmed delete answers 409 and the set stays, as #43089 intends. The dialog then lists that assignment and offers \"Remove 1 and delete\". Pressing it answers 403, removes nothing and keeps the set: the operator can read another organization's assignments but not remove them.\n\n## Done when\n- The dialog offers to remove only assignments that the person may remove. If any other remains, it says in the reader's language how many are in other organizations and who can remove them, and offers no \"remove and delete\".\n- When every assignment can be removed, the dialog works as it does today.\n- Nothing is shown about another organization that the person cannot already read.\n- The same dialog on a position follows the same rule, if a position can meet this case.\n- A test covers: all removable, none removable, and some of each. In the mixed case nothing is removed before the person is told that the delete will not go through.\n"
+}

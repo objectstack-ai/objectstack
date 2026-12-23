@@ -1,0 +1,32 @@
+{
+  "number": 44021,
+  "kind": "pull_request",
+  "title": "fix(app-shell): a menu item's named view and record landings can be chosen",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T12:15:37Z",
+  "updated_at": "2026-12-23T12:49:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44021",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D5w8NE3v39Z7DnXEE8PMQM4)_\n\nFixes #43575\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n在应用搭建里设置菜单项时，「落点」选「具名视图」或「记录深链」现在会留住，并显示要填的那一栏；以前一选就弹回「默认视图」，菜单没法直接打开某个保存好的视图。\n每个想让菜单打开某个视图或某条记录的搭建者都会碰到，这次修掉它。\n选了但没填就保存，菜单项仍按默认视图打开，下方「运行期落点」会照实显示；出问题可以直接撤回。\n无\n\n## What changes\n\nThe landing of a menu item is read back from the keys the item carries. \"Named view\" and \"Record deep-link\" have no key until their field is filled, so the choice read back as the default and the field never showed.\n\n- The inspector now holds the chosen landing until its field has a value. Nothing is written for it before that.\n- The held choice belongs to one entry on one object. It ends when another menu item is selected, when the item's type or object changes, when the field gets a value, and when an undo or an outside edit writes another landing. Moving the item up or down with the inspector's own buttons keeps it.\n- Emptying the record ID to type another one keeps the field on screen, and removes the key instead of writing an empty text.\n- \"Open mode\" is disabled until there is a record ID, because it means nothing without one.\n- Default and URL filter write what they wrote before.\n\n**A landing chosen and left empty.** The item saves with the default landing. On an item that already had the default landing there is nothing to save, so Save stays disabled. On an item that had a filter, a view or a record, choosing the new landing clears the old one, as before, and Save is enabled. The inspector shows this: the field is visibly empty, and the \"Resolved link\" box right under it shows the object's own address. After leaving the item and coming back, the Landing reads \"Default view\". No existing sentence says this, so no hint was added.\n\nFirst file to read: `ui/packages/app-shell/src/views/metadata-admin/inspectors/AppNavInspector.tsx` (the `heldMode` state and its end condition).\n\n## Tests\n\n- New `AppNavInspector.heldLanding-43575.test.tsx`, 13 cases: both landings show their field, write nothing while held and pass the editor's live check, then save the value; eight cases on when the choice ends or stays; Default and the filtered slice as control.\n- Before the fix, with the old inspector file restored: 6 of the 13 fail. After: all pass.\n- At `50805dbb`: the nav inspector, nav target and nav canvas tests, 15 files, 167 passed; the app-shell test type check exits 0.\n- In a running showcase app, Chinese interface: chose \"具名视图\", picked the view \"待处理报修\", saved (`viewName` in the saved body), opened the app and clicked the menu item. The view opened with its 3 open tickets, on desktop and phone. \"记录深链\": field shown, typed, emptied and still shown.\n\n## Screenshots\n\nLight theme, Chinese interface, folder `/mnt/project-files/seat-39410-12-22/em-build3/43575/`:\n\n- `before-view-1440.png`, `before-view-390.png`: right after choosing Named view, before the fix; the Landing is back at the default.\n- `after-view-1440.png`, `after-view-390.png`: the same step after the fix; the View field shows.\n- `before-record-1440.png`, `before-record-390.png`: right after choosing Record deep-link, before.\n- `after-record-1440.png`, `after-record-390.png`: the same step after; the Record ID field shows.\n- `after-view-picked-1440.png`: a view picked, not saved yet.\n- `after-app-1440.png`, `after-app-390.png`: the app opened on the saved view from the menu item.\n\nJudged against the UI quality lines: ① fields sit in the inspector panel, ② the new field is right under the choice it belongs to, ③ ④ no list or badge drawn here, ⑤ no empty area added, ⑥ no new text size or colour. The narrow inspector at 390 is how the designer already looks on a phone; its own banner says it is made for desktop.\n\n## Acceptance notes\n\n- #43940 edits the same file: it rewrites `switchType` and adds a Group field. `overlap-check --pr=43940` is clean. Moving an item with that Group field ends a held landing, because the item's place changes.\n- Not touched: the `#` shown for a record id of `{data}` (#43557) and groups (#43573).\n- NOT MEASURED locally, left to CI, reason: over the time budget here: `check:type-check-debt`, `check:query-options-erasure`, `check:changeset-gate-self-tests`, the comment-mask corpus, the ADR-0087 self-test, and the `ui/scripts` suite.\n\n## Verification\n\nTwo-minute check: open an app in the app designer, select an object menu item, set Landing to \"Named view\". Expect a View field; pick a view, save, open the app and click the item. Expect that view.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cwitgLAG3ZRiFKB7za)_\n"
+}

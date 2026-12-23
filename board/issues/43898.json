@@ -1,0 +1,36 @@
+{
+  "number": 43898,
+  "kind": "pull_request",
+  "title": "fix(ui): the tree view draws records that are each other's parent, and the parent picker leaves out the record itself",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T09:19:41Z",
+  "updated_at": "2026-12-23T10:22:14Z",
+  "closed_at": "2026-12-23T10:22:11Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T10:22:11Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43898",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nRefs #43730\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：两条记录互为上级时，树视图以前把它们和它们下面的记录都藏起来，底部的条数却照算；现在每条记录都画出来，可以点开改正。编辑一条记录时，「上级」选择框里不再列出这条记录自己。\n- 为什么做：选错一次上级，记录就从树里消失，用户找不到入口去改回来。\n- 出错会怎样：只影响界面怎么画、选择框列什么，不改任何数据；可以直接撤回。\n- 要你做什么：无。服务端现在仍然接受会形成循环的保存，拒绝它是这张卡的第二部分，另开一个 PR。\n\n## What changes\n\nThis is part A of the card, the interface. The card stays open for part B, the refusal on the server.\n\n- **The tree view draws every record it counts.** `buildForest` in `ObjectTree.tsx` started from the records with no parent in the list. In a loop every record has one, so nothing of the loop was drawn, nor anything below it. Now `findLoopRoots` finds each loop, and its first record in list order stands at the top level. The other records keep their parent, and each record is drawn once.\n- **The picker of a `tree` field leaves out the record being edited.** On an edit form, `stampRecordFormFields` adds the filter entry `id` `ne` *this record* to the field's `lookupFilters`. A plain lookup to the same object is unchanged: a record may point at itself there.\n- **That entry draws no control.** The full record picker makes a filter box of every `lookupFilters` column, so it would have shown an \"Id\" box. `pickerFilterColumns.ts` now drops a column whose entries all only leave one record out. The entry still applies to the list.\n\nRead first: `findLoopRoots` in `ObjectTree.tsx`, then `withoutEditedRecord` in `recordFormStamp.ts`.\n\n## Why\n\nOne wrong pick of a parent made records vanish from the view that is meant to show them, with no way back from there. Loops already stored stay stored after the server refuses new ones, so the view has to draw them in any case.\n\n## Tests\n\nRead at `57ff3ed0`.\n\n- New `ObjectTree.parentLoop-43730.test.tsx` (7), `treePickerOwnRecord-43730.test.tsx` (6), and 3 cases in `RecordPickerDialog.filterControl-43097.test.tsx`.\n- With the old `ObjectTree.tsx` and `fieldWriteGate.ts` put back, 7 of the first 13 fail. The other 6 are controls, such as a plain tree, a plain lookup and a create form.\n- All of `plugin-tree`, the `RecordPicker*` files of `fields` and the new picker file: 41 files, 295 passed.\n- `plugin-form`: 48 files that touch lookups, stamps, sections and permissions, 699 passed. **NOT MEASURED:** its whole suite (273 files) did not finish in 580 s here and is left to CI.\n- Type-check of `plugin-tree`, `plugin-form` and `fields` passes for sources and tests. eslint on the changed files: 0 errors.\n\n<details><summary>Gates run locally</summary>\n\n39 commands derived, 34 run and exit 0, among them `vitest run scripts/` under `ui/`. Also run, exit 0: `check-vi-mock-inherit`, `check:changeset-fixed`.\n\n- NOT MEASURED, not started, slow here and left to CI: `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`.\n- NOT RUN: `check-empty-changeset --correction-only`. It is for a pull request that corrects an existing changeset.\n\n</details>\n\n## Screenshots\n\nShowcase app in Chinese, light theme, 9 business units, with \"Sales\" and \"Enterprise Sales\" set as each other's parent. The showcase's own `parent` field is a lookup, so for these shots it was made a `tree` field locally. That edit is not in this pull request. The images go to the reviewer beside this pull request.\n\n| Page | Width | Before | After |\n|---|---|---|---|\n| Tree view, loop stored | 1440 | `before-tree-1440.png` | `after-tree-1440.png` |\n| Tree view, loop stored | 390 | `before-tree-390.png` | `after-tree-390.png` |\n| Edit form of \"Sales\", parent picker open | 1440 | `before-picker-1440.png` | `after-picker-1440.png` |\n| Edit form of \"Sales\", parent picker open | 390 | `before-picker-390.png` | `after-picker-390.png` |\n\n- Tree: before, \"Acme Corporation\" and its two children, under a footer of 9 records. After, \"Enterprise Sales\" with \"Sales\" below it stands above them.\n- Picker: before, 9 candidates with \"Sales\" among them. After, 8 without it.\n- UI quality lines: ① to ⑥ hold. The change adds rows to an existing table and takes one from an existing list. It draws no new control, text, size or color.\n\n## Acceptance notes\n\n- The server still accepts a save that makes a record its own ancestor. Part B refuses it.\n- The picker still lists the records below the edited one, so a loop over two or more records can still be picked until part B.\n- Editing a `tree` field directly in a grid or on a record page still lists the record itself.\n- The tree does not mark a loop. The first record of it looks like any other top-level record.\n\n## Verification\n\nMake two records of an object with a `tree` field each other's parent, then open its tree view. Expect both records, one under the other, and as many records in the tree as the footer counts. Open one of them for editing and open the parent picker. Expect every other record, but not that one.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (Not touched.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran. eslint ran on the changed files only; the whole `pnpm lint` is left to CI.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request. (This card takes two, one after the other.)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, apart from the maintainer's summary.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01MonzHB7bpJkPxu6evVhiZW)_\n"
+}

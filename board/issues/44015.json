@@ -1,0 +1,33 @@
+{
+  "number": 44015,
+  "kind": "issue",
+  "title": "Docs and the UI skill still say a page's create form keeps its values after a save, and name the old default of resetOnSuccess",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "finding",
+    "lean-close"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T12:11:48Z",
+  "updated_at": "2026-12-23T12:47:55Z",
+  "closed_at": "2026-12-23T12:47:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44015",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPnRFi5oVTJMNYfks1\n\nFiling gate: ① documentation defect, named landing: the `resetOnSuccess` description · Source: fleet (L1 review 7991976105 of PR #43995; the pull request's `Skills-docs: follow-up owed` points here)\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:skills · Type: Task · size XS\nIf-never-done: customer-visible — an author, or an AI agent that writes pages, learns the wrong default and adds a key that is no longer needed.\nRelated: #43805 (PR #43995)\n\nBlocked-by: #43805\n\n## What happens\nFrom PR #43995 on, a create form that sits in a page and declares neither `submitBehavior` nor `resetOnSuccess` is empty again after a save, and shows a line with a link to the new record. The description of `resetOnSuccess` still reads \"Clear the form after a successful submit instead of keeping the saved values\", which says that keeping them is the default everywhere.\n\n## Where (read at `origin/main` on 2026-12-23)\n- Sources: `ui/packages/plugin-form/src/index.tsx` (the input's description), `packages/spec/src/ui/react-blocks.ts`\n- Made from them: `sdui.manifest.json`, `content/docs/ui/components/plugins.mdx`, `skills/objectstack-ui/references/react-blocks.md`\n\n## Expected\nThe description names the default for each place: a create form in a page clears and shows the link; dialogs, drawers and edit forms behave as before; `resetOnSuccess: false` keeps the values.\n\n## Done when\n- The two sources say so, and the generated files are regenerated, not edited by hand.\n- The page on forms in the docs is read once for the same statement.\n- `skills/**` is in the diff, so the pull request is governed and needs a person's approval.\n\nDedupe: searched issues, open and closed, for `resetOnSuccess default docs`: none carries this."
+}

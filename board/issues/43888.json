@@ -1,0 +1,37 @@
+{
+  "number": 43888,
+  "kind": "pull_request",
+  "title": "fix(driver-sql): an object that stops being external uses its own table at once",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T09:06:24Z",
+  "updated_at": "2026-12-23T10:33:07Z",
+  "closed_at": "2026-12-23T10:33:05Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T10:33:05Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43888",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nFixes #43780\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n管理员把一个外部对象改成普通对象后，以前在服务重启前读写仍落在旧的远程表上，删除还会真的删掉远程表里的记录；现在保存后马上改用对象自己的表。\n替把旧数据库的表搬进平台的客户解决切换当天录入的记录去错地方的问题。\n如果数据源只允许外部表，保存仍会成功并提示存储没有建成，之后的读写会报错；以前已经写进旧表的记录不会自动搬回来，改动可以直接撤回。\n无\n\n## What changes\n\nRegistering a managed object never touched what an earlier external registration recorded for it, so the driver went on resolving the object to the old remote table.\n\n- The clearing that #43727 added inside `registerExternalObject` moves into one function, `releaseExternalBinding`. Both the external and the managed registration now call it.\n- It covers the remote table, schema and column map, the lookup from a table back to its object, and the catalog readings kept for SQL Server and Oracle.\n- The managed registration runs before the check that refuses DDL, so this also holds on a datasource with `schemaMode: 'external'`.\n\n## Why\n\nAn object turned into a managed one kept using the old table, with no error, until the server restarted. Besides the reads and inserts the issue names, a delete by a remote row's id removed that row from the remote table (measured on SQLite and PostgreSQL 16).\n\n**The save is not refused under `schemaMode: 'external'`.** The issue leaves this open. The save already answers with the warning `object-storage-sync-refused`, which says that reads and writes fail. That was not true before this change, and now it is.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/driver-sql exec vitest run external-reregistration`. Without `OS_TEST_POSTGRES_URL` the live PostgreSQL cell is skipped; with it, expect 17 passed.\n\nRead first: `releaseExternalBinding` in `sql-driver-schema-sync.ts`, then its one new call in `registerManagedObjectMetadata` (`sql-driver-rotation.ts`). `sql-driver.ts` only gains host getters.\n\n<details><summary>Tests</summary>\n\n- With the new call taken out, all 9 new driver tests and both new `saveMetaItem` tests fail. With it, all pass (driver tests on SQLite and PostgreSQL 16).\n- The whole `@objectstack/driver-turso` package: 2708 passed, 36 skipped.\n- The whole `@objectstack/driver-sql` package on SQLite and PostgreSQL 16: 6632 passed, 212 skipped, 1 file failed. That file, `sql-driver-37095-pgvector-extension.test.ts`, needs the pgvector extension, which this machine does not have. This run was taken before the new tests were written and before the last merge of `main`; the runtime code of the fix is the same.\n- `typecheck` passes in `driver-sql` and `runtime`; `eslint --no-inline-config` passes on the changed files.\n\n</details>\n\n<details><summary>Gates</summary>\n\n`dispatch-gates.mjs --commands` derives 80 commands for this diff: 72 exited 0 and none reported a violation. `check-empty-changeset --correction-only` exits 1 because it only asks whether the diff corrects an existing changeset, and this one adds one. The other 7 gave no reading here and are left to CI. The quick gates ran before a last one-word type cast in the new runtime test; `typecheck`, `eslint` and that test ran after it.\n\n- NOT MEASURED, stopped by a 420-second limit: `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:slot-lookup`, `check:type-check-debt`.\n- NOT MEASURED, prerequisite missing (shallow clone, or packages not built here): `check-plugin-teardown-shape --self-test`, `check:dual-build-cjs-loads`.\n\n</details>\n\n## Acceptance notes\n\n- **An object with no `remoteName` stays on the same table.** Its own table has the same name as the remote one, so the save changes nothing there, and neither does a restart.\n- **Remote Turso, when creating the table fails:** that face registers an object only after its DDL, so the object stays on the old table. When the DDL succeeds it is already correct on `main`. The fix belongs in `turso-driver.ts`, which #43821 is editing, so it is left for a follow-up card.\n- **SQL Server, Oracle and MySQL were not run on a server.** For SQL Server and MySQL the compiled statement is checked; the clearing of the catalog readings is checked on the maps.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (Run on the changed source files only; the whole-repo run is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The maintainer summary is Chinese, as the fleet's PR convention asks.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHBEMcXMqDnAb5JFYY4\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHBEMcXMqDnAb5JFYY4 -->\n"
+}

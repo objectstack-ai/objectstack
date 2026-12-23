@@ -1,0 +1,37 @@
+{
+  "number": 43864,
+  "kind": "pull_request",
+  "title": "feat(cloud-connection): a host that serves several environments names, per request, where the saved Branding is read from",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "sunhaolin",
+    "id": 6194896,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T08:26:57Z",
+  "updated_at": "2026-12-23T09:41:09Z",
+  "closed_at": "2026-12-23T09:41:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T09:41:07Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43864",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs2TEBHB3JsJmX4sQbabgvLr)_\n\nFixes #43846\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：这次合并后用户无感；云端接上之后，托管系统的管理员在「设置 → 品牌」里保存的名称、标志和主题色，会真正显示在加载画面、登录页和链接预览上。\n- 为什么做：一台托管服务器同时服务很多系统，品牌设置却只从服务器自己那里读，每个系统保存的品牌都不生效。\n- 出错会怎样：读不到某个系统的设置时，页面照常打开，显示默认品牌，不会显示别家的；可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n`GET /api/v1/runtime/config` reads the saved Branding from two services: `settings`, and `settings.branding-logo-door` for an uploaded logo. Both came from the context the plugin was started with. `RuntimeConfigPlugin` now takes one optional option that names them per request:\n\n```ts\nresolveBrandingServices?: (c) => { settings?, logoDoor? } | undefined  // or a promise of it\n```\n\n- **Not given:** both come from the mounting kernel, as before.\n- **Given:** it is asked once per request, before either service is used, so the settings and the logo door belong to the same environment. The mounting kernel's own settings are never read. `undefined`, no `settings`, or a throw means nothing is saved for this request, and the deployment's branding is served.\n- **Unchanged after that:** the namespace must be listed (so an environment's own organization wall still withholds it), only declared keys are asked for, manifest defaults are not served, and the order stays: saved value, `resolveDefaultLogoUrl` (logo only), plugin option, environment variable.\n- **Log:** under the option, a throw and a failed settings read are each reported once per process. The existing report is re-armed by a good read, which on a host with many environments would log over and over from an anonymous route. Without the option that report is unchanged.\n\n`@objectstack/service-settings` exports `brandingLogoDoorOptions` from its root, so a host can mount `registerBrandingLogoDoor` for an environment whose kernel has no HTTP server of its own. The door is one fixed path and never looks at the hostname, so each mount needs a server, or a routed app, that only that environment's hostname reaches; the comment, the README and the changeset say so. Its context parameter narrows to `getService`, with an optional `logger`; every existing caller still fits.\n\nRead first: `packages/cloud-connection/src/runtime-config-branding-services.ts`, then `readSavedBranding` in `runtime-config-plugin.ts`. The risk is there: the route is anonymous, so an answer must never carry another environment's values.\n\nTwo-minute check: `pnpm --filter @objectstack/cloud-connection exec vitest run src/runtime-config-branding-settings.test.ts`, expected 39 passed.\n\n## Tests\n\nContainer run, base `85491b80`. The whole-package numbers are from `206ca5a7`; `eb5a6c16` changes text and one guarded read after it, and there the two edited test files (39 and 32 tests), both type checks and ESLint were run again, all passed.\n\n- 12 new cases in `runtime-config-branding-settings.test.ts`; the 27 existing ones are unchanged and pass. They cover two environments asked at the same time, an uploaded logo through the same environment's door, a refused stored logo, no answer, an answer without settings, a throw, an answer that throws when it is read, repeated failed reads between good ones, a walled environment, and the order of sources.\n- 1 new case in `branding-logo-door.test.ts`: two mounts over two real settings services, through the package root, each serve their own logo.\n- Reverse checks, each reverted: keeping the services on the plugin instead of the request fails 2 cases; falling back to the mounting kernel fails 7; re-arming the report fails 3; reading the answer outside the `try` fails 1.\n- Whole packages: cloud-connection 116 files, 1809 tests; service-settings 93 files, 1787 tests; all passed. Type check of both: exit 0. ESLint on the changed source files: exit 0.\n\n## Acceptance notes\n\n- `content/docs/deployment/environment-variables.mdx` is not edited. Its order of sources stays true: the option only says where the setting is read.\n- #42401 (open) wants one store round less in the same read; this PR does not change the number of reads.\n- No screenshots: a host that does not pass the option shows no change, and no host passes it yet.\n\n## Verification\n\n76 derived gates at `eb5a6c16`:\n\n- 71 exit 0. `check:slot-lookup` passed on a second run with more time, after a stop at 240 s. The `check-plugin-teardown-shape` self-test needed a commit the shallow clone lacked and passed after fetching it.\n- `check-empty-changeset --correction-only`: exit 1 with \"This PR changes no changeset\", which is this PR's case; the full `check-empty-changeset` is green.\n- NOT MEASURED: `check:dual-build-cjs-loads` and `check:published-readme-exports`, reason: they need every package built. `check:changeset-gate-self-tests` and `check:query-options-erasure`, reason: not run again, they stopped at 420 s on the first head. CI runs them.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\n<!-- signed: repo:objectstack@sunhaolin · sunhaolin · session_017xRBcW4aNiMJZB1PvMrXuz -->\n"
+}

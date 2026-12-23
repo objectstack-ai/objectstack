@@ -1,0 +1,37 @@
+{
+  "number": 43876,
+  "kind": "issue",
+  "title": "Removing a member from an organization revokes their API keys there, so adding them back does not revive old keys",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T08:46:19Z",
+  "updated_at": "2026-12-23T13:19:38Z",
+  "closed_at": "2026-12-23T12:26:54Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43876",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbZW2anvQhc5Unw2en\n\nFiling gate: ② a behaviour change the maintainer chose · Source: fleet\nRuled: removing a member revokes that person's API keys of the organization. Ruling-ref: Bill (os-bill) on the decision card, 2026-12-23T08:43Z: 「移出时就吊销密钥」, to the question 「把移出组织的人重新加回来时,旧密钥要不要自动恢复?」. Beside it the card said: 「加回后要重新发密钥;岗位和权限集仍会恢复。与目录同步停用账号的现有做法一致,我立卡开发。」\nreach: every deployment where a member is removed from an organization, or leaves it, and joins again later\nGrade: area:data · Bug · p2 · size M · an old key works again with nobody having decided it\nIf-never-done: customer-visible — a person who comes back months later has old keys that read data again at once, also a key forgotten in a script\nBusiness reason: an administrator who removes someone expects that person's keys to be finished.\nReader: the data zone.\nDedupe: searched issues, open and closed, on 2026-12-23: `removed member api key`, `member re-added API key`, `revoke api keys membership`. #42849 (closed) asked the question and documented today's behaviour; #32115 (closed) settled the same for a SCIM deactivation.\n\n## 维护者速读\n- 是什么：把人移出组织，或本人退出时，吊销他在这个组织里的密钥；以后加回来，旧密钥不再恢复，要重新发。\n- 为什么：现在旧密钥会不声不响地重新可用。\n- 不变的：岗位、权限集、按名字共享的记录，加回后照旧恢复；他在别的组织的密钥不受影响。\n- 要你做什么：无，方向已定。\n\n## What happens today\n\nMeasured in #42849 on 19.0.0 and written down in `content/docs/permissions/authentication.mdx`, \"Removing a member, and adding them back\": while the person is out, the key is refused with 401 but the row keeps `revoked: false`. When the membership exists again, the same key works.\n\n## Where to start\n\n- `packages/plugins/plugin-auth/src/membership-ended-session.ts` already hears the end of a membership through the engine hooks on `sys_member`, and mints the reason `organization_membership_ended`.\n- `scim-deactivation-key-revocation.ts` is the pattern for the write, and `api-key-restore-guard.ts` already knows that reason as one that nobody restores from a user context.\n- A key belongs to one organization through `active_organization_id`. The deployment without organizations needs a stated answer.\n\n## Done when\n\n- After `remove-member`, `leave` and the other ways a membership row ends that the engine hooks see, every key of that person for that organization is `revoked: true` with the reason `organization_membership_ended`. Keys for other organizations are untouched.\n- After the person is a member again, the old key still answers 401 and a new key works. Positions and permission sets apply again as today.\n- A revocation that cannot be written does not fail the removal, and is reported at `error`.\n- The per-request check of the membership stays as it is.\n- Stated in the PR: what happens to keys of people who were removed before the upgrade.\n- `authentication.mdx` and the offboarding row of `administrator-guide.mdx` say the new behaviour."
+}

@@ -1,0 +1,35 @@
+{
+  "number": 43908,
+  "kind": "pull_request",
+  "title": "docs(qa): correct the last two checklist clauses the 19.1.0 wave found stale",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T09:37:26Z",
+  "updated_at": "2026-12-23T12:04:22Z",
+  "closed_at": "2026-12-23T12:04:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T12:04:20Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43908",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"zhuangjianguo\"} -->\n_Requested by **Jerry** · [project thread](https://claude.ai/code/project/chan_01TDs6FKQBEu7hXLqvQLaLep?thread=cmsg_01TDs6FKQBEu7hXLqvQLaLep1bPPt6iNRUjTHZjUesLDQ3)_\n\nFixes #42853\nBranch claim: comment 7990397308 on the card.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感，只改内部测试清单里两个条目的文字。\n- 为什么做：这两条按旧说法会把正常的产品行为判为失败，改完后发版测试不再误报。\n- 出错会怎样：下一轮测试可能误判这两个条目，可直接撤回本次改动。\n- 要你做什么：无。\n\n## What changes\n\nThe last two clauses of the card, left open by #43232. Checklist text only; the product does not change. Each item gets one revision and one history row.\n\n| Item | Old claim | New claim | Evidence |\n|---|---|---|---|\n| integration-system.mapping-pull-sync-lossless, title and acceptance[2] | a refused row is counted and named, and the run row gives its reason | a refused row is counted, never silently dropped: status `degraded`, `refused_count` 1, and `read_count` includes it. No reason per row is asked | ADR-0153 D7; `sys-sync-run.object.ts`. The row has only counts for refused rows; `failure_reason` and `failure` belong to a failed pull |\n| ai.mcp-answer-labels-units-source acceptance[3] | the source line shows object, filter and figures by label | the line names the object and the figures by label, in the caller's language, and carries the filter as the query that ran | `object-query-source.ts`, `composeObjectQuerySource` |\n\nIn the second item three neighbours follow from the clause:\n\n- `steps[3]` and `steps[5]` now record the source block of an aggregate for both callers. Before, only a record query was read, and that aggregates nothing.\n- `negative[2]` said any field the caller cannot see is a FAIL in the line. The code never shows such a field's label, but a name the caller sent comes back as sent. The rule now says that.\n- The verify notes that a long filter is shortened in the line (280 characters) and kept whole in `source.filter`.\n\nWho chose: the first item follows the accepted ADR. For the second, keeping the raw filter was chosen by the project's coordinator on the seat's recommendation. It is not a maintainer ruling, and the history row says so.\n\n## Tests\n\n- `pnpm check:platform-checklist` at `d82f9a763`: exit 0, \"OK, 16 areas, 477 items (461 active, 7 planned)\".\n- `dispatch-gates --commands` derives 16 commands: 15 exit 0 at `d82f9a763`. NOT MEASURED: `check:doc-formula-expressions`, reason: it needs a build, and the shared build lock was held by another run through two waits of nine minutes. CI runs it.\n- No test is added: no behaviour changes.\n\n## Screenshots\n\nNone: no screen changes, and no browser was used.\n\n## Acceptance notes\n\n- No live run was made. Both rows say \"Not re-run\" and are read from source at `00d973eda`.\n- #43115 edits another item of `integration-system.json`; `overlap-check` finds no conflict with it or with main.\n\n## Verification\n\nRead first: `docs/qa/platform-checklist/areas/ai.json`, acceptance[3] and negative[2] of the item. If the negative rule is worded wrongly, a real disclosure could be passed.\n\nTwo minutes: run `pnpm check:platform-checklist`. Expect exit 0 and \"OK, 16 areas, 477 items\".\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01TsNV8FAsZRwqo5Ma1szcTE\n\n<!-- signed: repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FAsZRwqo5Ma1szcTE -->"
+}

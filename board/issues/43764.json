@@ -1,0 +1,36 @@
+{
+  "number": 43764,
+  "kind": "issue",
+  "title": "Adjusted app permission sets: the save and restore dialogs and the list's People column count one organization without saying so",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T05:51:04Z",
+  "updated_at": "2026-12-23T10:26:46Z",
+  "closed_at": "2026-12-23T10:22:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43764",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt\n\nFiling gate: ② the rest of a class that another card closes in part · Source: fleet · the developer of #43413, PR #43738\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui · Type: Bug · size XS\nIf-never-done: customer-visible — with several organizations, an administrator who saves or restores an adjusted app set reads how many people it touches, and the number leaves out everyone in the other organizations.\nWho benefits: administrators of an environment with several organizations.\nReader: the zone that takes `area:ux` for Setup and access (ost-UX3), after PR #43738 has merged; first step: `permission-sets/organizationScope.ts` from that PR, then `ui/packages/app-shell/src/views/setup/permission-sets/permissionSetAdjustmentUi.tsx` and the People column of the permission set list.\nDedupe: PR #43738 covers the delete dialog, the usage numbers and the save bar of a permission set's own page. Searched \"restore all dialog organization count\" (is:issue, open): no other card.\n\n## What happens\n`reach:` read in the code only, not seen running. The save dialog and the restore-all dialog of an adjusted app set, and the People column of the list, count the active organization's people without saying so. A permission set belongs to the whole environment, so the change reaches people the number does not count.\n\n## Done when\n- With several organizations, the three places say that people are counted in this organization only, in English and Chinese, from the same source PR #43738 uses. With one organization they read as they do today. Tests pin both.\n"
+}

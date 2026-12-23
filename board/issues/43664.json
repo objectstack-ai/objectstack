@@ -1,0 +1,35 @@
+{
+  "number": 43664,
+  "kind": "pull_request",
+  "title": "fix(service-automation,app-shell): a stored flow sends its own package's email template beside a copy of the package",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "os-wangyibo",
+    "id": 318092878,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T02:24:26Z",
+  "updated_at": "2026-12-23T08:27:36Z",
+  "closed_at": "2026-12-23T08:27:34Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T08:27:34Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43664",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB8Te2BFrbxHZh4aDdjQbXXs)_\n\nFixes #43595\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员在 Studio 复制一个应用后，原应用和副本的流程各自照常发出自己的邮件，邮件模板页的预览也不再报错；之前两边都发不出去。\n- 为什么做：复制应用只是想试一试，不该让正在用的邮件停掉。\n- 出错会怎样：最坏是邮件用错模板或发不出，能直接撤回本改动。\n- 要你做什么：无\n\n## What changes\n\n- **Sending.** A flow stored in a Studio package now records its package beside the template its `notify` step names, but only where the name is refused without it (two packages hold it), or where it means the same template with it. Every other name records nothing and resolves as before. It is the rule a stored flow's `subflow` call already follows. The templates in the copy keep their names (ADR-0150 D3).\n- **Notifications already waiting.** Because the package is also recorded while only one package holds the name, a notification sent before the copy is made and delivered after it still uses the original's template. A row queued by the code before this change carries no package, so its delivery stays refused while two packages hold the name.\n- **Previewing.** Studio's template preview sends the package it is open on to `POST /email/render`, in the `package` key the door already accepts.\n- **A pending draft in the preview.** Naming the package would have refused the preview of an unpublished template whose name only another package publishes, so the render door now reads the caller package's own pending draft in that case. A send never does.\n\nRisk to read first: `deferredNameCallerPackage` in `packages/services/service-automation/src/engine-flow-slots.ts`, then `readBundle` in `packages/plugins/plugin-email/src/template-loader.ts`.\n\n## Why\n\nDuplicating a package renames its flows and keeps its email template names. The send of a stored flow went out as a caller with no package, so once two packages held the name it was refused with `409`, \"held by 2 packages in this environment and the caller names no package\". `flowCallerPackage` and `armedFlowPackage` answer exactly what they did: connector, function and approval reads do not move.\n\n## Verification\n\nNew `stored-flow-own-email-template.dogfood.test.ts`, on the booted showcase: two packages stored through the protocol, the second made by `duplicatePackage`, each flow run and its delivery read back.\n\n- Before the change (same test, `service-automation` reverted): red. The original flow's delivery row holds the `409` text above.\n- After: 4 of 4 pass. The original delivers \"Original\", the copy \"Copied\". A stored flow naming a template only another package holds still sends it and records no package. The render door is still refused with no `package`.\n- `notify-node.test.ts`: ten new cases for the rule, six of them controls (another package's template, an environment template, a disabled package, a flow of no package, an environment override, the literal payload).\n- Suites: `service-automation` 5049 passed, `plugin-email` 1125 passed, app-shell `metadata-admin/previews` and the Studio item editor 2190 passed. Type checks and lint of the touched packages pass.\n\nTwo-minute check: `pnpm --filter @objectstack/dogfood exec vitest run test/stored-flow-own-email-template.dogfood.test.ts`, expect 4 passed.\n\n## Acceptance notes\n\n- The walk through a running Studio in a browser was not repeated.\n- One narrow change beyond refused sends: if a package's own template is removed or its package is disabled between the send and the delivery, while another package holds the name, the delivery is refused instead of sending the other package's text.\n- A pending draft whose name another package publishes is listed with that other package's id (`_packageId`) by the draft-overlaid list. The preview therefore shows it without a publish verdict. Noted, not changed here.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; lint of the touched files passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+}

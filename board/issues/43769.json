@@ -1,0 +1,32 @@
+{
+  "number": 43769,
+  "kind": "issue",
+  "title": "spec, ui: the batch routes take `?package=`, and the batch section works for an agent two packages hold",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:ui",
+    "enhancement",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T05:53:18Z",
+  "updated_at": "2026-12-23T07:58:46Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43769",
+  "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP\n\n\nCategory: ② consumer half of a contract change (cloud#6146), Part of #42990, area ai. Found by the cloud#6146 card thread. Dedupe: searched open issues for \"package batch agent\" and \"check_unavailable two packages\": none.\nIf-never-done: customer-visible. When two packages hold one agent name, the console keeps the batch start button off for that agent, so an administrator cannot run either one over existing records.\n\n## What the server does (cloud#6146)\n\nThe five routes under `/api/v1/ai/agents/:agentName/batches` take an optional `?package=`, the same closed query set as `POST …/run` (`AiAgentRunQuerySchema`): any other key, or an empty value, is 400 VALIDATION_ERROR.\n\n- Given: the preview, the start and the list mean the agent that package holds; an unknown package, or one that holds no agent of the name, is 404 RESOURCE_NOT_FOUND. The list, the read and the stop answer the batches started for that package's agent only.\n- Absent: as today. A name two packages hold is refused on the preview, the start and the list. That refusal is 503 SERVICE_UNAVAILABLE here, not the run routes' 409.\n- The batch answer carries `packageId`, absent when the agent is bound to no package.\n- `batch_running` stays one batch per agent name: a batch of the other package's agent refuses a start too, and that batch is not in this package's list.\n\n## To do\n\n1. `packages/spec/src/api/ai-agent-batch.zod.ts`: declare the query schema of the five routes (`package`, sharing the parameter of the run routes); add the optional `packageId` to `AiAgentBatchSchema`; replace the \"By name alone\" paragraph, which says the routes take no `?package=`.\n2. Console: send the agent's package on all five calls, and turn the start button back on for an agent whose name two packages hold. When a start is refused `batch_running` and the package's list shows no running batch, say that the other package's agent of the same name is running one.\n\n## Acceptance\n\n- [ ] Schema tests: the query takes `package` and refuses an empty one and an unknown key; a batch parses with and without `packageId`.\n- [ ] With two packages holding one agent name, the start button is on and the request carries the package.\n- [ ] The console half is checked against a cloud build that has cloud#6146."
+}

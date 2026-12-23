@@ -1,0 +1,37 @@
+{
+  "number": 43929,
+  "kind": "pull_request",
+  "title": "ci: a push run stopped before Test Core answered is no diff base, and a cancelled re-run of a red push files the card",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "ci/cd",
+    "pm:awaiting-merge",
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T10:05:15Z",
+  "updated_at": "2026-12-23T13:20:39Z",
+  "closed_at": "2026-12-23T13:20:37Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-23T13:20:37Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43929",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DDgzeErbYSeX8F5uu4cgch6)_\n\nPart of #43748\n\nFollow-up to #43778, which landed the change that card asked for. The card stays open for its one-day reading and the note on #43502.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:用户无感;车队内部,有人手动取消主干上的检查时,没测完的改动会由下一次补测,没人看的红也会有红卡。\n- 为什么做:今天有一次运行被手动取消后仍记成「失败」,按现在的规则会被当成测过了,涉及的 3 个改动要等 4 小时一次的全量检查才补测。\n- 出错会怎样:读不到结果时按「没测过」处理,最多多测一次,不会少测;可以直接撤回。\n- 要你做什么:这是受管的流程文件,需要你审批后才能合入。\n\n## What changes\n\n**1. A push run that never answered is no diff base** (`scheduled-full-run.mjs`). The base was the nearest ancestor whose push run concluded `success` or `failure`. Run 51247813245 (2026-12-23) shows that is not enough: four `Test Core` shards were cancelled, the run has no `Test Core` job at all, and it still concluded `failure`. The next push would have diffed from it, so the packages of #43637, #43134 and #43607 on those shards would have waited for the 4-hourly full run, and no card is filed for such a run.\n\nNow the jobs of the run the rule picks are read first. It counts only when `Test Core` and `Test UI` each concluded `success` or `failure`, and no shard of either was cancelled or left without a conclusion: on a push the shard gate can print a green `Test Core` over a matrix that was cancelled before any shard attested. Otherwise it is passed over and the next one is asked, up to 10. A failed read gives no base, and no base means run everything, as before. The red card reads its range through the same function.\n\n**2. A cancelled re-run of a red push files the card** (`main-push-red.mjs`, and the `if:` of its job in `scheduled-full-run-card.yml`). A red push is re-run once. When that re-run was cancelled, nothing read the red. The card is now filed from the newest attempt that was not cancelled, and only when that one ended red; its row says that the re-run was cancelled. A cancelled first attempt, which is what a replaced push looks like, still files nothing, and neither does a run whose every attempt was cancelled.\n\nCost: two more API reads per push run in the usual case, because `filter` and `queue-verdict` each run the resolver.\n\n## Tests\n\n- `scheduled-full-run --self-test`: two new cases (a stopped run, a skipped or cancelled suite, a green suite over a cancelled shard, a red suite that does count; and a bounded walk over untested runs), and a refused jobs read answers no base.\n- `main-push-red --self-test`: 19 cases, 4 new, among them two cancelled re-runs in a row and a run whose every attempt was cancelled.\n- Run read-only against the live board on 2026-12-23: for the push after run 51247813245 the resolver now names a base four commits back. The code on `main` picks the stopped run itself.\n- The derived check families that need no build ran at the head of this pull request; CI is the record for the rest.\n\n## Acceptance notes\n\n- Both cases need a person to cancel a run by hand. Neither held #43778 back.\n- The branch held this card's own version of #43778. It was brought back to `main` with a merge commit whose tree is `main`, so the diff is only this change.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d1kJsSVhuSmyDnriq3\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1kJsSVhuSmyDnriq3 -->\n"
+}

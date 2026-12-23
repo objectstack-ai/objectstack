@@ -1,0 +1,37 @@
+{
+  "number": 43933,
+  "kind": "pull_request",
+  "title": "perf(boot): run the boot reports after the boot, and read the default organization once",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T10:10:00Z",
+  "updated_at": "2026-12-23T11:50:14Z",
+  "closed_at": "2026-12-23T11:50:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T11:50:11Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43933",
+  "body": "Fixes #43844\n\n## What changes\n\nA kernel rebuild no longer waits for boot work that only reads stored rows and reports.\n\n- **One after-boot queue in `@objectstack/core`** (`runAfterBoot(ctx, name, task)`, `afterBootSettled(ctx)`). It opens at `kernel:listening`, runs tasks one after another without the boot awaiting them, and logs a failed task by name at `warn` before running the next. `kernel:shutdown` drops the waiting tasks and gives the running one up to 2 s. The first task of a kernel already past its boot runs at once. A `bootPhaseHooks: false` kernel runs none, because that option is documented to withhold the audits a boot runs.\n- **Moved onto it:** the packaged permission-set overlay, catalog reference, access upgrade and upgrade impact reports (plugin-security); the shadowed queue, shadowed assignment rule and inert share grant reports (plugin-sharing); the SSO provider domain report (plugin-auth); the declared connector audit at boot (service-automation).\n- **The default organization is read once per boot** by the security and settings plugins, from `kernel:ready` to `kernel:listening` only. An answer that names no organization is not kept, a failed read is not kept, and any write to `sys_organization` through the engine drops what is kept, a multi-row write with no predicate included. It also comes off at `kernel:shutdown`, so a boot that fails half way leaves nothing behind.\n- **A ceiling test**, `boot-rebuild-round-trips.dogfood.test.ts`: the second boot over one database on the remote transport may wait for at most 135 round trips: 133 measured in each of 9 runs under load, plus a margin of 2 for work the boot starts without waiting for it. The failure lists the statements, most frequent first.\n\nEverything that can refuse the boot, grant or withdraw access, end a session, write a column or bind a hook a request reads stays where it was: 67 of the 92 round trips this issue lists.\n\n**Behaviour change:** the moved reports are logged shortly after the boot instead of during it. Their content is the same. A command that boots and exits at once may end before they are written; the next boot runs them again.\n\n## Why\n\nA hosted environment that went idle is rebuilt while its next visitor waits, and each of these round trips crosses the network.\n\nHosted composition, 10 objects, 20 ms per round trip, median of 3 rounds (`bootstrap-curve --hosted --plan free --objects 10 --rtt 20 --repeat 3 --steps` in the cloud repository). Both columns are builds of `main` at 8c59b43f, which already holds the fix for #43841; only the second has this change:\n\n| | before | after |\n|:--|--:|--:|\n| round trips in the whole build | 221 | 200 |\n| round trips in the `bootstrap` step | 215 | 187 |\n| `bootstrap` step | 4462 ms | 3767 ms |\n\n**This is about 10% of the round trips. It does not explain or fix the 60 s cold start seen on staging.** The whole build falls by less than the `bootstrap` step because some reports start while the build is finishing (read from the step split, not traced one by one).\n\n## Verification\n\n- New: `after-boot.test.ts` on a real kernel (order across plugins, not awaited, failure logged and next one runs, late hand-over, shutdown), `default-organization-boot-memo.test.ts`, `settings-organization-once-per-boot.test.ts` (real kernel and engine, reads counted at the driver), and the ceiling test.\n- The ceiling test was shown to fail: with the reports put back into `kernel:bootstrapped`, the same boot waited for 199 round trips against a ceiling of 184. That was before #43841 merged; the ceiling is 135 with it.\n- Five existing test files fired the old phase or read the log as soon as the boot returned. They now also let the after-boot queue settle; their assertions on the reports are unchanged, except that the catalog reference test now asserts the boot does not wait for the report.\n- Full suites, 0 failures: core 4475 passed on this head. At c5a86bea, one commit earlier: plugin-security 9758, service-settings 1791, service-automation 5169. Before the merge of `main`: plugin-sharing 2073, plugin-auth 7504. After the last commit, the security report and bootstrap tests (382), the settings once-per-boot test and the boot dogfood tests ran again and pass.\n- `tsc --noEmit` for core, plugin-security and service-settings, and ESLint on the files of the last commit, pass on this head. The other packages were checked before the merge of `main`.\n- 92 repository checks from `dispatch-gates --commands`, before the merge of `main`: 90 pass. `check:type-check-debt` ran out of memory in this container and is left to CI. `check-empty-changeset --correction-only` does not apply, because this change adds a changeset.\n\nFor the reviewer:\n\n- The \"When it runs\" paragraph in `upgrade-impact-report.ts` still says `kernel:bootstrapped`. That file is claimed by another open card, so this change leaves it alone.\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes (run on the changed files).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (Lint and tests ran on the changed files and packages, not on the whole repository.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DmwHi2YYLWMC69Nfqq\n\n<!-- signed: repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP -->"
+}
