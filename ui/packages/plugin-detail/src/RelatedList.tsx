@@ -2139,6 +2139,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     }
     return Array.from(projection);
   }, [compact, objectSchema, objectName, api, perms, redactedFields, compactChipField, compactNameField]);
+  /** The field that names a row of this list: the compact card's stand-in, else the child's own name field, unless redacted. */
+  const childNameField = compactNameField ?? resolveNameField(objectSchema);
+  const rowNameField = childNameField && !redactedFields.has(childNameField) ? childNameField : undefined;
   // What goes on the wire: the card's projection, and the reference roots it
   // names, when it has one; the list's own otherwise.
   const wireSelect = compactSelect ?? selectFields;
@@ -2657,6 +2660,11 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // this is. It was the one lookup a seeded or self-read row always left bare
   // (the expansion above leaves it out for that reason), so each card paid a
   // `?$top=1` read of the page's own record after its rows arrived.
+  //
+  // objectstack#43151 — nor a lookup nothing here draws. The rows of the record
+  // page's one request are whole records with only the drawn lookups expanded,
+  // so without this every other lookup on them would cost a read of its own.
+  // Drawn: the roots this list expands, and the field a row is named by.
   React.useEffect(() => {
     if (!dataSource?.find || !objectSchema?.fields || !relatedData.length) return;
     const fields = objectSchema.fields as Record<string, any>;
@@ -2664,6 +2672,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     for (const [fieldName, def] of Object.entries(fields)) {
       if (!isExpandableFieldType(def)) continue;
       if (fieldName === referenceField) continue;
+      if (!expandFields.includes(fieldName) && fieldName !== rowNameField) continue;
       // objectui#6837 half 2 — maintainer 2026-08-31: protocol normalization
       // belongs on the SERVER, the front end just executes the protocol.
       // `reference` is the only target spelling `@objectstack/spec`'s
@@ -2729,8 +2738,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     };
     // Intentionally exclude `lookupLabels` from deps: we add to the cache and
     // would otherwise loop. We dedupe via the `missing` check.
+    // `expandKey` is the content of `expandFields`, as for the fetch above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataSource, objectSchema, relatedData, referenceField]);
+  }, [dataSource, objectSchema, relatedData, referenceField, expandKey, rowNameField]);
 
   // Confirm-delete dialog state. Replaces window.confirm() so the related
   // list matches the rest of the app's Shadcn AlertDialog UX.
@@ -4660,7 +4670,10 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           <div className="border-t border-border px-3 py-2 text-xs text-muted-foreground">{t('detail.noRelatedRecords')}</div>
         ) : (
           rows.map((row: any, index: number) => {
+            // A row named by a lookup its columns leave out holds a bare id there.
+            const resolvedName = rowNameField ? lookupLabels[rowNameField]?.[String(row?.[rowNameField])] : undefined;
             const name =
+              resolvedName ||
               (compactNameField ? recordDisplayValueAt(row, compactNameField) : getRecordDisplayName(objectSchema, row)) ||
               String(row?.id ?? '');
             return (
