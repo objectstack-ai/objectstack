@@ -223,8 +223,8 @@ const zhHant = {
     noPermissionToEdit: '您沒有編輯{{object}}的權限，欄位均為只讀。',
     noPermissionToEditRecord: '您沒有編輯此記錄的權限，欄位均為只讀。',
     submitFailed: '儲存失敗，請重試。',
-    environmentStarting: '環境正在喚醒，這次儲存沒有提交。你填寫的內容都還在，請稍後再點「{{button}}」。',
-    environmentStartingNoButton: '環境正在喚醒，這次儲存沒有提交。你填寫的內容還在，請稍後再試。',
+    environmentStarting: '系統正在喚醒，這次儲存沒有提交。你填寫的內容都還在，請稍後再點「{{button}}」。',
+    environmentStartingNoButton: '系統正在喚醒，這次儲存沒有提交。你填寫的內容還在，請稍後再試。',
     noPermissionToOpenRecord: '您沒有權限檢視這條記錄。',
     recordNotFoundOrHidden: '這條記錄不存在，或者您沒有權限檢視它。',
     openRecordFailed: '無法開啟這條記錄，請重試。',
@@ -2318,7 +2318,8 @@ const zhHant = {
     savedViewsRefused: "伺服器拒絕了此請求，因此該列表為空是因為讀取失敗，而不是因為該物件沒有已儲存的檢視。請重新登入，或聯絡管理員申請訪問權限。",
     savedViewsUnreadable: "該列表為空是因為讀取失敗，而不是因為該物件沒有已儲存的檢視。請重試；如果反覆出現，請反饋此問題。",
     initializing: '正在開啟你的控制台…',
-    wakingEnvironment: '環境正在喚醒，首次開啟可能需要半分鐘…',
+    wakingEnvironment: '系統正在喚醒，首次開啟可能需要半分鐘…',
+    environmentUnreachable: '暫時無法連線到系統',
     skipToContent: '跳到主要內容',
     search: '搜尋…',
     breadcrumb: {
@@ -2970,6 +2971,9 @@ const zhHant = {
         truncated: '並非所有使用者欄位都已統計，此 AI 服務賬號手上可能還有更多記錄。',
         report: '已交接 {{updated}} 條，{{failed}} 條未能移交，仍有 {{remaining}} 條在此 AI 服務賬號手上。',
       },
+    },
+    banDialog: {
+      agentDescription: '封禁此 AI 服務賬號？它的 API 金鑰會立即被拒絕，直到賬號被恢復。這樣封禁後，只有平台管理員才能恢復它，而且其負責人必須是所屬組織中的有效成員。恢復後，原來的金鑰可以繼續使用。',
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {

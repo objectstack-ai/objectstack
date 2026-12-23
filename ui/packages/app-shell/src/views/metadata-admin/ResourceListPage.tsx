@@ -1898,7 +1898,9 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
                 ? tFormat('engine.list.emptyType', locale, { type: typeLabel })
                 : tFormat('engine.list.emptyQuery', locale, { query })}
             </EmptyTitle>
-            {emptyHint !== null && <EmptyDescription data-testid="metadata-list-empty-hint">{emptyHint}</EmptyDescription>}
+            {/* The hint is about a list with nothing in it. A search that matches
+                nothing has items behind it, and its title says so (objectstack#42846). */}
+            {scopedItems.length === 0 && emptyHint !== null && <EmptyDescription data-testid="metadata-list-empty-hint">{emptyHint}</EmptyDescription>}
             {scopedItems.length === 0 && canCreate && (
               <div className="mt-4">
                 <Button onClick={() => void handleCreate()}>

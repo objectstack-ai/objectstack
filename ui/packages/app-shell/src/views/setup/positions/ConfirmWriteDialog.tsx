@@ -187,7 +187,7 @@ export function ConfirmWriteDialog({
           tabIndex={0}
           data-testid="position-confirm-body"
         >
-          <AlertDialogDescription className="text-center sm:text-left">{body}</AlertDialogDescription>
+          <AlertDialogDescription className="text-center sm:text-start">{body}</AlertDialogDescription>
           {changes && (changes.added.length > 0 || changes.removed.length > 0) && (
             <ul className="space-y-0.5 rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="position-save-changes">
               {changes.added.length > 0 && <li data-testid="position-save-added">{c('save.add', { sets: quoted(changes.added) })}</li>}

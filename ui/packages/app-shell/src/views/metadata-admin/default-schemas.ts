@@ -436,7 +436,15 @@ export function registerDefaultMetadataSchemas(): void {
 
   // objectstack#26649 — two locales of one template are two members of one
   // name; the list tells them apart by `locale` and opens each by it.
-  registerMetadataResource({ type: 'email_template', bundleMemberField: 'locale' });
+  //
+  // objectstack#43644 — the spec's create seed fills the two required texts
+  // with stand-in English to validate; a mail with those words is never meant,
+  // so the create form starts them empty and a blank one refuses the save.
+  registerMetadataResource({
+    type: 'email_template',
+    bundleMemberField: 'locale',
+    createSeedPlaceholders: ['subject', 'bodyHtml'],
+  });
 
   // objectstack#29569 (ADR-0146 D10) — an `object_extension` is stored under
   // the name of the object it extends, and its body carries `extend` and no

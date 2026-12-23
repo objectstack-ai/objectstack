@@ -214,8 +214,8 @@ const ja = {
     noPermissionToEdit: "{{object}}を編集する権限がありません。フィールドは読み取り専用です。",
     noPermissionToEditRecord: "このレコードを編集する権限がありません。フィールドは読み取り専用です。",
     submitFailed: "保存できませんでした。もう一度お試しください。",
-    environmentStarting: "環境を起動しているため、この保存は送信されませんでした。入力した内容はすべて残っています。しばらくしてから、もう一度「{{button}}」をクリックしてください。",
-    environmentStartingNoButton: "環境を起動しているため、この保存は送信されませんでした。入力した内容は残っています。しばらくしてから、もう一度お試しください。",
+    environmentStarting: "システムを起動しているため、この保存は送信されませんでした。入力した内容はすべて残っています。しばらくしてから、もう一度「{{button}}」をクリックしてください。",
+    environmentStartingNoButton: "システムを起動しているため、この保存は送信されませんでした。入力した内容は残っています。しばらくしてから、もう一度お試しください。",
     noPermissionToOpenRecord: "このレコードにアクセスする権限がありません。",
     recordNotFoundOrHidden: "このレコードは存在しないか、アクセスする権限がありません。",
     openRecordFailed: "このレコードを開けませんでした。もう一度お試しください。",
@@ -2510,7 +2510,8 @@ const ja = {
       },
     },
     initializing: "コンソールを開いています…",
-    wakingEnvironment: "環境を起動しています。初回は 30 秒ほどかかることがあります…",
+    wakingEnvironment: "システムを起動しています。初回は 30 秒ほどかかることがあります…",
+    environmentUnreachable: "現在、システムに接続できません",
     skipToContent: "コンテンツへスキップ",
     breadcrumb: {
       system: "システム",
@@ -2822,6 +2823,9 @@ const ja = {
         truncated: 'すべてのユーザー項目は数えていません。この AI サービスアカウントの担当レコードはさらにある可能性があります。',
         report: '{{updated}} 件を引き継ぎました。{{failed}} 件は移せませんでした。まだ {{remaining}} 件を担当しています。',
       },
+    },
+    banDialog: {
+      agentDescription: 'この AI サービスアカウントを利用停止にしますか？API キーはただちに拒否され、アカウントが再開されるまで使えません。この操作のあと再開できるのはプラットフォーム管理者だけで、責任者が所属組織の有効なメンバーである必要があります。再開すると、同じキーが再び使えます。',
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {

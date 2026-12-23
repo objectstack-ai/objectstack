@@ -214,8 +214,8 @@ const ko = {
     noPermissionToEdit: "{{object}} 편집 권한이 없습니다. 필드는 읽기 전용입니다.",
     noPermissionToEditRecord: "이 레코드를 편집할 권한이 없습니다. 필드는 읽기 전용입니다.",
     submitFailed: "저장하지 못했습니다. 다시 시도해 주세요.",
-    environmentStarting: "환경을 시작하는 중이어서 이번 저장은 제출되지 않았습니다. 입력한 내용은 모두 그대로 있습니다. 잠시 후 '{{button}}' 버튼을 다시 클릭해 주세요.",
-    environmentStartingNoButton: "환경을 시작하는 중이어서 이번 저장은 제출되지 않았습니다. 입력한 내용은 그대로 있습니다. 잠시 후 다시 시도해 주세요.",
+    environmentStarting: "시스템을 시작하는 중이어서 이번 저장은 제출되지 않았습니다. 입력한 내용은 모두 그대로 있습니다. 잠시 후 '{{button}}' 버튼을 다시 클릭해 주세요.",
+    environmentStartingNoButton: "시스템을 시작하는 중이어서 이번 저장은 제출되지 않았습니다. 입력한 내용은 그대로 있습니다. 잠시 후 다시 시도해 주세요.",
     noPermissionToOpenRecord: "이 레코드에 접근할 권한이 없습니다.",
     recordNotFoundOrHidden: "이 레코드가 존재하지 않거나 접근할 권한이 없습니다.",
     openRecordFailed: "이 레코드를 열지 못했습니다. 다시 시도해 주세요.",
@@ -2508,7 +2508,8 @@ const ko = {
       },
     },
     initializing: "콘솔을 여는 중…",
-    wakingEnvironment: "환경을 깨우는 중입니다. 처음 열 때는 30초 정도 걸릴 수 있습니다…",
+    wakingEnvironment: "시스템을 깨우는 중입니다. 처음 열 때는 30초 정도 걸릴 수 있습니다…",
+    environmentUnreachable: "현재 시스템에 연결할 수 없습니다",
     skipToContent: "본문으로 건너뛰기",
     breadcrumb: {
       system: "시스템",
@@ -2820,6 +2821,9 @@ const ko = {
         truncated: '모든 사용자 필드를 세지는 않았습니다. 이 AI 서비스 계정이 더 맡고 있을 수 있습니다.',
         report: '{{updated}}건 인계, {{failed}}건 이동 실패, 아직 {{remaining}}건을 맡고 있습니다.',
       },
+    },
+    banDialog: {
+      agentDescription: '이 AI 서비스 계정을 차단할까요? API 키가 즉시 거부되며 계정이 재개될 때까지 사용할 수 없습니다. 이렇게 차단하면 플랫폼 관리자만 재개할 수 있고, 책임자가 소속 조직의 활성 구성원이어야 합니다. 재개하면 같은 키가 다시 작동합니다.',
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {

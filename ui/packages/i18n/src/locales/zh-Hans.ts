@@ -223,8 +223,8 @@ const zh = {
     noPermissionToEdit: '您没有编辑{{object}}的权限，字段均为只读。',
     noPermissionToEditRecord: '您没有编辑此记录的权限，字段均为只读。',
     submitFailed: '保存失败，请重试。',
-    environmentStarting: '环境正在唤醒，这次保存没有提交。你填写的内容都还在，请稍后再点「{{button}}」。',
-    environmentStartingNoButton: '环境正在唤醒，这次保存没有提交。你填写的内容还在，请稍后再试。',
+    environmentStarting: '系统正在唤醒，这次保存没有提交。你填写的内容都还在，请稍后再点「{{button}}」。',
+    environmentStartingNoButton: '系统正在唤醒，这次保存没有提交。你填写的内容还在，请稍后再试。',
     noPermissionToOpenRecord: '您没有权限查看这条记录。',
     recordNotFoundOrHidden: '这条记录不存在，或者您没有权限查看它。',
     openRecordFailed: '无法打开这条记录，请重试。',
@@ -2318,7 +2318,8 @@ const zh = {
     savedViewsRefused: "服务器拒绝了此请求，因此该列表为空是因为读取失败，而不是因为该对象没有已保存的视图。请重新登录，或联系管理员申请访问权限。",
     savedViewsUnreadable: "该列表为空是因为读取失败，而不是因为该对象没有已保存的视图。请重试；如果反复出现，请反馈此问题。",
     initializing: '正在打开你的控制台…',
-    wakingEnvironment: '环境正在唤醒，首次打开可能需要半分钟…',
+    wakingEnvironment: '系统正在唤醒，首次打开可能需要半分钟…',
+    environmentUnreachable: '暂时无法连接到系统',
     skipToContent: '跳到主要内容',
     search: '搜索…',
     breadcrumb: {
@@ -2970,6 +2971,9 @@ const zh = {
         truncated: '并非所有用户字段都已统计，此 AI 服务账号手上可能还有更多记录。',
         report: '已交接 {{updated}} 条，{{failed}} 条未能移交，仍有 {{remaining}} 条在此 AI 服务账号手上。',
       },
+    },
+    banDialog: {
+      agentDescription: '封禁此 AI 服务账号？它的 API 密钥会立即被拒绝，直到账号被恢复。这样封禁后，只有平台管理员才能恢复它，而且其负责人必须是所属组织中的有效成员。恢复后，原来的密钥可以继续使用。',
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
