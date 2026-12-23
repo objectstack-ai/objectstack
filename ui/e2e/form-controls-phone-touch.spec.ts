@@ -32,7 +32,8 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * every language the console ships, with the text of the shipped catalogues.
  *
  * objectstack#43838 holds the wizard's step indicator and its two arrows to the
- * page's direction: right to left they are the mirror of left to right.
+ * page's direction: right to left they are the mirror of left to right. objectstack#43887
+ * holds the indicator's lines clear of the steps' names, few or many, short or long.
  *
  * objectstack#43707 and #43709 hold a row of the advanced filter: its date box
  * has room for the longest date and time, and its other controls are 44 px.
@@ -96,7 +97,7 @@ const CLS = {
   wizardBackIcon: grab(WIZARD, /<ChevronLeft className="([^"]+)" \/>\s*\{schema\.prevText/, ['w-4']),
   wizardNextIcon: grab(WIZARD, /\{schema\.nextText [^}]*\}\s*<ChevronRight className="([^"]+)"/, ['w-4']),
   stepList: grab(WIZARD, /<ol className="([^"]+)">\s*\{schema\.sections\.map/, ['flex']),
-  step: grab(WIZARD, /'(relative flex-1)',\s*index !== totalSteps - 1/, ['relative']),
+  step: grab(WIZARD, /'(relative flex-1[^']*)',\s*index !== totalSteps - 1/, ['relative']),
   stepBeforeAnother: grab(WIZARD, /index !== totalSteps - 1 && '([^']+)'/, []),
   stepLine: grab(WIZARD, /className="(absolute [^"]+)"\s*aria-hidden="true"/, ['h-0.5']),
   stepButton: grab(WIZARD, /'(group relative [^']+)'/, ['flex', 'items-center']),
@@ -268,17 +269,36 @@ const AUTHORED: Record<string, Partial<WizardText>> = {
   },
 };
 
+/** The wizard form's step indicator. */
+const stepIndicator = (names: string[]) =>
+  `<ol class="${CLS.stepList}">` +
+  names.map((label, i) => {
+    const more = i < names.length - 1;
+    return `<li class="${CLS.step} ${more ? CLS.stepBeforeAnother : ''}">` +
+      `<button type="button" class="${CLS.stepButton}"><span data-part="circle ${i + 1}" class="${CLS.stepCircle}">${i + 1}</span>` +
+      `<span data-part="label ${i + 1}" class="${CLS.stepLabel}">${label}</span></button>` +
+      `${more ? `<div data-part="line ${i + 1}" class="${CLS.stepLine}"></div>` : ''}</li>`;
+  }).join('') +
+  '</ol>';
+
 /** The step indicator above the wizard's form, and the step bar under it. */
 const STEPS = ['Company', 'Location', 'Labels'];
-const wizardFrame = (last: boolean) =>
-  `<div style="padding:0 16px"><ol class="${CLS.stepList}">` +
-  STEPS.map((label, i) => {
-    const more = i < STEPS.length - 1;
-    return `<li class="${CLS.step} ${more ? CLS.stepBeforeAnother : ''}">${more ? `<div data-part="line ${i + 1}" class="${CLS.stepLine}"></div>` : ''}` +
-      `<button type="button" class="${CLS.stepButton}"><span data-part="circle ${i + 1}" class="${CLS.stepCircle}">${i + 1}</span>` +
-      `<span data-part="label ${i + 1}" class="${CLS.stepLabel}">${label}</span></button></li>`;
-  }).join('') +
-  `</ol></div>${wizardBar(last)}`;
+const wizardFrame = (last: boolean) => `<div style="padding:0 16px">${stepIndicator(STEPS)}</div>${wizardBar(last)}`;
+
+/** Step names an author writes: few and many, short and long, and right to left. */
+const STEP_NAMES: Record<string, { dir: 'ltr' | 'rtl'; names: string[] }> = {
+  'three short': { dir: 'ltr', names: STEPS },
+  'two long German': { dir: 'ltr', names: ['Zahlungsbedingungen und Lieferanschrift', 'Datenschutzeinstellungen prüfen'] },
+  'seven German': {
+    dir: 'ltr',
+    names: ['Unternehmensdaten', 'Ansprechpartner', 'Rechnungsanschrift', 'Zahlungsbedingungen', 'Lieferbedingungen', 'Datenschutzeinstellungen', 'Zusammenfassung prüfen'],
+  },
+  'two Arabic': { dir: 'rtl', names: ['بيانات الشركة وعنوان الفوترة', 'المراجعة والإنشاء'] },
+  'seven Arabic': {
+    dir: 'rtl',
+    names: ['بيانات الشركة', 'جهة الاتصال', 'عنوان الفوترة', 'شروط الدفع', 'شروط التسليم', 'إعدادات الخصوصية', 'المراجعة والإنشاء'],
+  },
+};
 
 /** The longest dates and times the date box writes: 12 hours, 24 hours, and Arabic. */
 const LONGEST_DATES: Record<string, string> = {
@@ -646,6 +666,46 @@ test.describe('form field controls at phone width (objectstack#29072)', () => {
         for (const i of [1, 2]) {
           expect.soft(ltr[`line ${i}`].left, `line ${i} starts inside circle ${i}`).toBeGreaterThanOrEqual(ltr[`circle ${i}`].right);
           expect.soft(ltr[`line ${i}`].right, `line ${i} stops short of circle ${i + 1}`).toBeGreaterThanOrEqual(ltr[`circle ${i + 1}`].left);
+        }
+      }
+    });
+  }
+
+  // The form's own width, from a dialog at 640 px to a page. The names show from 640 px up.
+  for (const [viewport, form] of [[640, 464], [640, 608], [1280, 720], [1280, 1240]]) {
+    test(`from sm up no line of the wizard form's step indicator meets a step's name, form ${form}px wide (objectstack#43887)`, async ({ page }) => {
+      await page.setViewportSize({ width: viewport, height: 812 });
+      for (const [kind, { dir, names }] of Object.entries(STEP_NAMES)) {
+        await page.setContent(`<html dir="${dir}"><style>html,body{margin:0}${css}</style><div id="form" style="width:${form}px">${stepIndicator(names)}</div></html>`, { waitUntil: 'load' });
+        const { frame, parts } = await page.evaluate(() => {
+          const f = document.getElementById('form')!.getBoundingClientRect();
+          const found = Object.fromEntries(Array.from(document.querySelectorAll('[data-part]')).map((el) => {
+            const r = el.getBoundingClientRect();
+            return [el.getAttribute('data-part')!, {
+              left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height,
+              middle: r.top + r.height / 2, inside: r.left >= f.left - 0.5 && r.right <= f.right + 0.5,
+            }];
+          }));
+          return { frame: { left: f.left, right: f.right }, parts: found };
+        });
+        for (const [name, part] of Object.entries(parts)) {
+          expect.soft(part.inside, `${kind}: ${name} leaves the form`).toBe(true);
+          if (name.startsWith('circle')) expect.soft([part.width, part.height], `${kind}: ${name}`).toEqual([32, 32]);
+        }
+        for (let i = 1; i < names.length; i += 1) {
+          const line = parts[`line ${i}`];
+          expect.soft(line.width, `${kind}: line ${i} is too short to see`).toBeGreaterThanOrEqual(16);
+          for (const [name, part] of Object.entries(parts)) {
+            if (name.startsWith('line')) continue;
+            const apart = line.right <= part.left + 0.5 || line.left >= part.right - 0.5 || line.bottom <= part.top || line.top >= part.bottom;
+            expect.soft(apart, `${kind}: line ${i} runs through ${name}`).toBe(true);
+          }
+          const [from, to] = [parts[`circle ${i}`], parts[`circle ${i + 1}`]];
+          expect.soft(Math.abs(line.middle - from.middle), `${kind}: line ${i} is not level with circle ${i}`).toBeLessThanOrEqual(1);
+          // It reaches the next circle, or the end of the row when that step starts the next row.
+          const sameRow = Math.abs(to.middle - from.middle) <= 1;
+          const end = dir === 'ltr' ? (sameRow ? to.left : frame.right) : (sameRow ? to.right : frame.left);
+          expect.soft(dir === 'ltr' ? line.right : line.left, `${kind}: line ${i} stops short of step ${i + 1}`).toBeCloseTo(end, 0);
         }
       }
     });
