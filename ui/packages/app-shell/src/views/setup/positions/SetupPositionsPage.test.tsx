@@ -1581,9 +1581,8 @@ describe('[#42649] 「添加权限」 offers only the record scopes this deploym
     add();
     const copy = positionsCopy(locale);
     const set = fill(copy['single.label'], { position: '销售代表' });
-    expect((await screen.findByTestId('position-single-error')).textContent).toBe(
-      fill(copy['single.scopeNotEnforced'], { ...scopeWordValues(ACCESS_WORD_FALLBACK), set }),
-    );
+    const sentence = fill(copy['single.scopeNotEnforced'], { ...scopeWordValues(ACCESS_WORD_FALLBACK), set });
+    await waitFor(() => expect(screen.getByTestId('position-single-error').textContent).toBe(sentence));
     expect(adjustDoor.sent).toEqual([]);
   });
 
@@ -1594,9 +1593,8 @@ describe('[#42649] 「添加权限」 offers only the record scopes this deploym
     expect([...scopeSelect().options].slice(1).map((o) => o.textContent)).toEqual(['S1', 'S2', 'S3', 'S4', 'S5']);
     refusePublish('hierarchy-scope-capability-required');
     add();
-    const text = (await screen.findByTestId('position-single-error')).textContent ?? '';
-    expect(text).toMatch(/S2.*S3.*S4.*S1.*S5/);
-    expect(text).not.toMatch(/\{|Own|epartment|organization”|本人|本部门|全组织/);
+    await waitFor(() => expect(screen.getByTestId('position-single-error').textContent).toMatch(/S2.*S3.*S4.*S1.*S5/));
+    expect(screen.getByTestId('position-single-error').textContent).not.toMatch(/\{|Own|epartment|organization”|本人|本部门|全组织/);
   });
 
   it('CONTROL — a refusal that names another rule as well keeps the server\'s sentence', async () => {
