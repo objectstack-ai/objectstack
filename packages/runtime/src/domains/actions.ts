@@ -255,10 +255,10 @@ async function handleActionActivationWrite(
     // [ADR-0150 D3/D5, #32689] A name two holders declare on this route's key
     // resolves to no one declaration: the reading carries the refusal naming
     // every candidate, and this door answers it as the execution door does
-    // (`409 RESOURCE_CONFLICT`, the candidates in the envelope) — in both
-    // directions, before the "no declaration" branch below, which would read
-    // the ambiguity as absence. Nothing is written. [#43524] Except to switch ON
-    // a name whose stored row is off, which picks no declaration.
+    // (`409 RESOURCE_CONFLICT`, the candidates in the envelope), and nothing is
+    // written. The "no declaration" branch below must not read that ambiguity
+    // as absence. [#43524] The refusal is answered at step 4: switching ON a
+    // name whose stored row is off needs no one declaration.
     if (!declaration.refusal && !declaration.action) {
         return {
             handled: true,
@@ -480,14 +480,13 @@ const ENVIRONMENT_OWNER = Symbol('environment');
  * the environment. It is read as {@link actionExec.collectActionDeclarations}
  * files the row: the declaration's own package, else, for one written inside an
  * object, the object's. A customization of a package's action is served under
- * that package, so it is never another owner. `'sys_metadata'` is the stamp of
- * a rehydrated environment row, not a package.
+ * that package, so it is never another owner.
  *
- * A declaration with NO package is the environment's only where the
- * environment's store holds its row
- * ({@link actionExec.environmentStoredActionNames}): the listing serves an
- * action host code registered with no package in the same shape. Such an
- * action's owner cannot be told, so it neither counts nor is counted against.
+ * A declaration with NO package (`'sys_metadata'` is a stored row's stamp, not
+ * a package) is the environment's only where the environment's store holds its
+ * row ({@link actionExec.environmentStoredActionNames}): the listing serves an
+ * action that host code registered with no package in the same shape. The owner
+ * of such an action cannot be told, so it neither counts nor is counted against.
  */
 async function otherOwnersObjects(
     deps: DomainHandlerDeps,
@@ -514,20 +513,17 @@ async function otherOwnersObjects(
     }
     if (elsewhere.length === 0) return [];
 
-    const ownerOf = async (action: any, packageId: string | undefined, key: string) => {
+    const ownerOf = async (packageId: string | undefined, key: string) => {
         if (packageId !== undefined && packageId !== 'sys_metadata') return packageId;
-        if (packageId !== undefined || isTenantAuthored(action)) return ENVIRONMENT_OWNER;
         const stored = await actionExec.environmentStoredActionNames(ql, { actionName, objectName: key })?.();
         const held = `${key}:${actionName}`;
         return stored?.actions.has(held) || stored?.embedded.has(held) ? ENVIRONMENT_OWNER : undefined;
     };
-    const switched = await ownerOf(
-        declaration.action, actionExec.actionDeclaringPackage(declaration.action, declaration.obj), own,
-    );
+    const switched = await ownerOf(actionExec.actionDeclaringPackage(declaration.action, declaration.obj), own);
     if (switched === undefined) return [];
     const others: string[] = [];
     for (const d of elsewhere) {
-        const owner = await ownerOf(d.action, d.packageId, d.objectName);
+        const owner = await ownerOf(d.packageId, d.objectName);
         if (owner !== undefined && owner !== switched) others.push(d.objectName);
     }
     return others;
