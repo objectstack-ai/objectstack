@@ -191,7 +191,6 @@
     "kernel/ExecutionContext:oauthScopes",
     "kernel/ExecutionContext:onBehalfOf",
     "kernel/ExecutionContext:org_user_ids",
-    "kernel/ExecutionContext:organization_grants",
     "kernel/ExecutionContext:performedBy",
     "kernel/ExecutionContext:permissionSetAddresses",
     "kernel/ExecutionContext:permissions",

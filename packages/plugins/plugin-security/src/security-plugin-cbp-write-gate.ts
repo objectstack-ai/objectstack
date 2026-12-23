@@ -116,7 +116,6 @@ import {
 } from './errors.js';
 import { isPlatformOwnershipFloorPolicy } from './platform-ownership-policies.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
-import { rowSelectionContextOf } from './security-plugin-organization-grants.js';
 import { resolveModifyAllRecordAccess } from './security-plugin-sharing-verdicts.js';
 
 /**
@@ -417,21 +416,16 @@ export interface CbpWriteGateHost {
   resolveOperationPrincipals: SecurityPlugin['resolveOperationPrincipals'];
   resolveSharingCanEdit: SecurityPlugin['resolveSharingCanEdit'];
   resolveSharingWriteVerdict: SecurityPlugin['resolveSharingWriteVerdict'];
-  contextForReachedRecord: SecurityPlugin['contextForReachedRecord'];
-  contextForRecord: SecurityPlugin['contextForRecord'];
-  resolvePermissionSetsForContext: SecurityPlugin['resolvePermissionSetsForContext'];
 }
 
 /** The body of `SecurityPlugin#checkControlledByParentWrite`; the method's docblock there is its contract. */
 export async function checkControlledByParentWrite(
-  this: Pick<CbpWriteGateHost, 'assertControlledByParentWrite' | 'contextForRecord' | 'declaresControlledByParent' | 'resolveOperationPrincipals'>,
+  this: Pick<CbpWriteGateHost, 'assertControlledByParentWrite' | 'declaresControlledByParent' | 'resolveOperationPrincipals'>,
   object: string,
   recordId: string,
   context?: any,
 ): Promise<ControlledByParentWriteOutcome> {
   if (context?.isSystem) return { outcome: 'allow' };
-  // [ADR-0105 D4] The record is judged by the grants of its own organization.
-  if (context?.userId) context = await this.contextForRecord(object, recordId, 'update', context);
   const { permissionSets, delegatorSets, delegatorContext } = await this.resolveOperationPrincipals(
     'update',
     object,
@@ -916,7 +910,7 @@ async function judgeControlledByParentWrite(
 
 /** The body of `SecurityPlugin#assertControlledByParentChainEditable`; the method's docblock there is its contract. */
 export async function assertControlledByParentChainEditable(
-  this: Pick<CbpWriteGateHost, 'assertMasterRowEditable' | 'contextForReachedRecord' | 'declaresControlledByParent' | 'permissionEvaluator' | 'readRowById' | 'resolveCbpRelation' | 'resolvePermissionSetsForContext'>,
+  this: Pick<CbpWriteGateHost, 'assertMasterRowEditable' | 'declaresControlledByParent' | 'permissionEvaluator' | 'readRowById' | 'resolveCbpRelation'>,
   permissionSets: PermissionSet[],
   object: string,
   rel: CbpRelation,
@@ -973,13 +967,7 @@ export async function assertControlledByParentChainEditable(
       await assertMasterRowReadable.call(this, hopRel, hopMasterId, context, masterEditDenied);
       break;
     }
-    // [ADR-0105 D4] A master is judged by the grants of ITS organization, which
-    // need not be the detail's.
-    const masterContext = await this.contextForReachedRecord(hopRel.master, hopMasterId, 'update', context);
-    const masterSets = masterContext === context
-      ? permissionSets
-      : await this.resolvePermissionSetsForContext(masterContext);
-    await this.assertMasterRowEditable(masterSets, hopRel, hopMasterId, masterContext, opCtx, denyMasterEdit);
+    await this.assertMasterRowEditable(permissionSets, hopRel, hopMasterId, context, opCtx, denyMasterEdit);
 
     // Does this master govern its own rows? Then the chain ends here — this
     // is the single-level case (#5386), unchanged.
@@ -1031,7 +1019,7 @@ export async function assertControlledByParentChainEditable(
     // this walk's `master_chain` refusal, named for the caller's object; a
     // REQUIRED master left empty is refused below exactly as before.
     if (nextMasterId == null && nextRel.optional) {
-      if (nullMasterRowWritable(this.permissionEvaluator, masterSets, masterObject, nextRel, masterRow, masterContext)) break;
+      if (nullMasterRowWritable(this.permissionEvaluator, permissionSets, masterObject, nextRel, masterRow, context)) break;
       throw masterEditDenied(
         'master_chain',
         `master '${masterObject}' record '${String(hopMasterId)}' names no master of its own ('${nextRel.fk}' is ` +
@@ -1118,10 +1106,7 @@ export async function controlledByParentPredicateWriteMasters(
     // The request's envelope minus the operation-private keys, as the read
     // narrowing asks it: on a delegated write that is the agent's context with
     // the delegation link on it, so the rows are the ones both may read.
-    context: {
-      ...withoutOperationPrivateKeys((opCtx.context ?? {}) as Record<string, unknown>),
-      ...rowSelectionContextOf((opCtx.context ?? {}) as Record<string, unknown>),
-    } as any,
+    context: withoutOperationPrivateKeys((opCtx.context ?? {}) as Record<string, unknown>),
   });
   const rows: unknown[] = Array.isArray(readable) ? readable : [];
   if (rows.length > PREDICATE_WRITE_READABLE_ID_CAP) {

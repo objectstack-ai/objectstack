@@ -259,7 +259,6 @@ function grantsCacheKey(userId: string, opts: ResolveUserAuthzGrantsOptions): st
     opts.tenantId ?? null,
     opts.seedEmail ?? null,
     Array.isArray(opts.seedPermissions) ? opts.seedPermissions : [],
-    opts.otherOrganizations ?? 'held',
   ]);
 }
 

@@ -368,7 +368,6 @@ export {
   type UserAuthzGrants,
   type ResolveUserAuthzGrantsOptions,
   type ResolveLocalizationInput,
-  type OrganizationGrants,
 } from './resolve-authz-context.js';
 
 // [ADR-0131 D3/D5] The ONE definition of the Default Organization (`slug =
@@ -766,23 +765,6 @@ export {
   unknownAudienceBindingSuggestionStatusMessage,
   type AudienceBindingSuggestionStatus,
 } from './audience-binding-suggestion-status.js';
-
-// [ADR-0105 D4] Which organization's grants judge a row when one operation
-// reaches the rows of several.
-export {
-  ORGANIZATION_FACE_KEY,
-  ORGANIZATION_FACES_KEY,
-  anyOrganizationScope,
-  organizationFacesOf,
-  organizationScopeOf,
-  organizationFaceFor,
-  organizationFaceMarkOf,
-  stampedOrganizationFacesOf,
-  callerOfOrganizationFace,
-  type OrganizationFace,
-  type OrganizationScope,
-  type OrganizationFaceMark,
-} from './organization-grants.js';
 
 // #7284 — the `__` operation-private-key convention, the CONSUMER half of the
 // ExecutionContext lifecycle `assemble-execution-context.ts` opens. One owner

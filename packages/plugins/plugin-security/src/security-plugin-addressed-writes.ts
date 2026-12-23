@@ -77,7 +77,6 @@ import {
 } from './security-plugin.js';
 import { withoutOperationPrivateKeys } from '@objectstack/core';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
-import { rowSelectionContextOf } from './security-plugin-organization-grants.js';
 import {
   resolveEngineDeleteDispatch,
   resolveEngineUpdateDispatch,
@@ -161,10 +160,7 @@ export async function readableRowsScopeForPredicateWrite(
       // [#7145] The caller's envelope minus the operation-private keys: the
       // write's own stamps (`__writeScope`, …) are not inputs to a read, and
       // a copy keeps the read's stamps off the write's context.
-      context: {
-      ...withoutOperationPrivateKeys((opCtx.context ?? {}) as Record<string, unknown>),
-      ...rowSelectionContextOf((opCtx.context ?? {}) as Record<string, unknown>),
-    } as any,
+      context: withoutOperationPrivateKeys((opCtx.context ?? {}) as Record<string, unknown>),
     }),
   );
   // [#21829, ruling B] A caller the read door refuses writes none of the

@@ -35,7 +35,6 @@
  * matches nothing.
  */
 
-import { organizationFaceMarkOf } from '@objectstack/core';
 import type { IOwnershipQueueService } from '@objectstack/spec/contracts';
 
 /** The members of the security plugin the kernel queue read uses. */
@@ -47,7 +46,7 @@ export interface KernelQueueStagingHost {
 
 interface StagedQueues {
   readonly userId: string;
-  readonly organizations: string;
+  readonly organizationId: string | null;
   readonly queues: readonly string[];
 }
 
@@ -56,13 +55,8 @@ const KERNEL_QUEUES = Symbol('objectstack.security.kernelQueues');
 /** Per execution context: the one resolution in flight or settled. */
 const PENDING = new WeakMap<object, Promise<void>>();
 
-function organizationsOf(context: any): readonly (string | null)[] {
-  // [ADR-0105 D4] Under one organization's grants the queues are that
-  // organization's too, and a face over several carries the names the user is a
-  // member of in EVERY one of them.
-  const face = organizationFaceMarkOf(context);
-  if (face && face.organizationIds.length > 0) return face.organizationIds;
-  return [context?.tenantId ? String(context.tenantId) : null];
+function organizationOf(context: any): string | null {
+  return context?.tenantId ? String(context.tenantId) : null;
 }
 
 /**
@@ -75,7 +69,7 @@ export function kernelQueuesOf(context: unknown): string[] | undefined {
   if (!staged) return undefined;
   const userId = (context as { userId?: unknown }).userId;
   if (userId == null || staged.userId !== String(userId)) return undefined;
-  if (staged.organizations !== JSON.stringify(organizationsOf(context))) return undefined;
+  if (staged.organizationId !== organizationOf(context)) return undefined;
   return [...staged.queues];
 }
 
@@ -95,11 +89,10 @@ async function resolveOnto(host: KernelQueueStagingHost, context: any): Promise<
   const service = host.ownershipQueueMembership();
   if (!service) return;
   const userId = String(context.userId);
-  const organizations = organizationsOf(context);
+  const organizationId = organizationOf(context);
   let names: unknown;
   try {
-    const each = await Promise.all(organizations.map((organizationId) => service.queuesOf(userId, organizationId)));
-    names = each.every(Array.isArray) ? each[0].filter((name) => each.every((own) => own.includes(name))) : undefined;
+    names = await service.queuesOf(userId, organizationId);
   } catch (e) {
     host.logger?.warn?.(
       '[security/ADR-0142] queue membership could not be resolved — policies reading current_user.queues ' +
@@ -111,7 +104,7 @@ async function resolveOnto(host: KernelQueueStagingHost, context: any): Promise<
   if (!Array.isArray(names)) return;
   const staged: StagedQueues = {
     userId,
-    organizations: JSON.stringify(organizations),
+    organizationId,
     queues: Object.freeze(names.filter((n): n is string => typeof n === 'string')),
   };
   try {

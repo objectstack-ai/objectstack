@@ -366,7 +366,6 @@ function memoKey(userId: string, opts: ResolveUserAuthzGrantsOptions): string {
     opts.tenantId ?? null,
     opts.seedEmail ?? null,
     Array.isArray(opts.seedPermissions) ? opts.seedPermissions : [],
-    opts.otherOrganizations ?? 'held',
   ]);
 }
 
