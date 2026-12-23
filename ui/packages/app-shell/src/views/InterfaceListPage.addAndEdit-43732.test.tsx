@@ -58,6 +58,13 @@ import { ActionProvider, AdapterCtx, MetadataCtx, SchemaRendererProvider } from 
 import '@object-ui/components';
 import '@object-ui/plugin-grid';
 import '@object-ui/plugin-detail';
+// The two pages reach these through an `import()` inside a function body: the
+// first load is paid here, at collection, never inside a case
+// (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { InterfaceListPage } from './InterfaceListPage';
 import { ObjectDataPage } from './ObjectDataPage';
 
