@@ -1761,15 +1761,8 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
           </div>
         )}
 
-        {/* objectui#7611 — the environment scope says WHY a caller cannot
-            define here, in the posture's own terms (#22621 → A): under
-            `single` the platform administrator defines and an organization
-            administrator reads; under a wall the operator defines in Studio
-            and tenants assign. objectui#12183 — and under a wall a tenant
-            holding the capability is told the same thing, since the capability
-            does not admit it there. */}
         {/* objectstack#43585 — over a list with rows; an empty one says it in its empty state. */}
-        {extensionDoor && !loading && filtered.length > 0 && (
+        {extensionDoor && !loading && scopedItems.length > 0 && (
           <div
             role="note"
             data-testid="metadata-list-extension-hint"
@@ -1778,6 +1771,14 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
             {extensionDoor}
           </div>
         )}
+
+        {/* objectui#7611 — the environment scope says WHY a caller cannot
+            define here, in the posture's own terms (#22621 → A): under
+            `single` the platform administrator defines and an organization
+            administrator reads; under a wall the operator defines in Studio
+            and tenants assign. objectui#12183 — and under a wall a tenant
+            holding the capability is told the same thing, since the capability
+            does not admit it there. */}
         {authoredObject && (
           <div
             data-testid="catalog-declared-only-hint"

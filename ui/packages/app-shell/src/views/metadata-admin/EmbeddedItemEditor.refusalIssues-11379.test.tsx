@@ -19,6 +19,11 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// First loads of the source's dynamic imports, paid at collection (`check:test-source-alias`).
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MetadataClient, type MetadataError } from '@object-ui/data-objectstack';
