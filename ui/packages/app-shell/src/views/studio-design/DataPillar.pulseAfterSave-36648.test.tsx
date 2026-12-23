@@ -118,6 +118,10 @@ vi.mock('./useMetadataRefreshNonce', async () => {
 });
 
 // The source reaches a dynamic import of it: its first load is paid at collection (`check:test-source-alias`).
+// The source loads these lazily; pay that load during collection (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import '@objectstack/lint';
 import '@object-ui/plugin-detail';
 import * as React from 'react';
