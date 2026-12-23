@@ -29,7 +29,9 @@
  * with, else as 0. By `'1abc'` it answers row 1, and by `'abc'`, an empty text
  * or a space row 0, which an UPDATE or a DELETE then changes. SQLite matches no row by one, and PostgreSQL refuses it itself.
  *
- * A column whose type was not read refuses nothing, as before.
+ * A column whose type was not read refuses nothing, as before. A host with a
+ * catalog of its own ({@link KeyColumnHost.keyCatalog}) is stricter: there a
+ * read that fails is thrown.
  *
  * ## Where it is asked
  *
@@ -161,7 +163,11 @@ export interface KeyCatalog {
 /** What a catalog read needs from the driver. */
 export interface KeyColumnHost {
   getBuilder: SqlDriver['getBuilder'];
-  /** Reads the catalog in place of the knex client. */
+  /**
+   * Reads the catalog in place of the knex client. A read that fails is thrown
+   * to the door, before its statement: this one may go over a network, where it
+   * can fail and the statement after it still run.
+   */
   readonly keyCatalog?: KeyCatalog;
   /** Whether this driver created the object's table, where the builder cannot tell. Such a table is never judged. */
   ownsTableOf?(object: string): boolean;
@@ -228,7 +234,7 @@ function sqliteKind(type: string): KeyColumn | undefined {
   return /^\s*(?:decimal|numeric)\s*\(\s*\d+\s*(?:,\s*0\s*)?\)\s*$/i.test(type) ? SQLITE_INTEGER : SQLITE_FRACTION;
 }
 
-/** The number columns of `object`, read once per table and knex client; `undefined` for a managed object, and when the catalog did not answer. */
+/** The number columns of `object`, read once per table and knex client; `undefined` for a managed object, and when no reading was made. */
 async function keyColumnsOf(host: KeyColumnHost, object: string, options?: DriverOptions): Promise<KeyColumns | undefined> {
   // No options: the root client is the cache's key, as the compile site reads it.
   const builder = host.getBuilder(object) as Knex.QueryBuilder;
@@ -272,8 +278,12 @@ async function tableColumns(
     }
     byTable.set(key, columns);
     return columns;
-  } catch {
-    return undefined;
+  } catch (err) {
+    // A concurrent request may have read the table meanwhile. Its reading stands:
+    // answering none would take it from that request before its filter compiles.
+    const reading = byTable.get(key);
+    if (reading === undefined && host.keyCatalog !== undefined) throw err;
+    return reading;
   }
 }
 

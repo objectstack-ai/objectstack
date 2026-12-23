@@ -163,6 +163,30 @@ describe('[#43784] a key text SQLite would round, on the remote face', () => {
     expect(await rowsOf('numbers')).toHaveLength(KEYS.length);
   });
 
+  it('ends the call when the column types cannot be read, and is judged again on the next one', async () => {
+    const { driver, client } = await remote();
+    const run = client.execute.bind(client);
+    const execute = vi.spyOn(client, 'execute').mockImplementation(((statement: never) =>
+      JSON.stringify(statement).includes('pragma_table_info') ? Promise.reject(new Error('stream closed')) : run(statement)) as never);
+    const id = `${ODD}.0`;
+    for (const call of [
+      () => driver.delete('ext_numbers', id, BYPASS),
+      () => driver.update('ext_numbers', id, { title: 'new' }, BYPASS),
+      () => driver.deleteMany('ext_numbers', { where: { id } }, BYPASS),
+      () => driver.find('ext_numbers', { where: { id } }),
+    ]) {
+      const refusal = await call().then(() => undefined, (err: Error) => err);
+      expect(refusal).toMatchObject({ code: 'DATABASE_ERROR', status: 500 });
+      expect(refusal!.message).not.toContain('stream closed');
+    }
+    // The catalog alone was asked. A key in plain digits needs no reading.
+    expect(execute.mock.calls.filter((call) => !JSON.stringify(call).includes('pragma_table_info'))).toEqual([]);
+    expect(await driver.findOne('ext_numbers', { where: { id: ODD } })).toMatchObject({ id: ODD });
+    execute.mockRestore();
+    await expect(driver.delete('ext_numbers', id, BYPASS)).rejects.toMatchObject(refusedWrite);
+    expect((await rowsOf('numbers')).filter((row) => row.title === 'old')).toHaveLength(KEYS.length);
+  });
+
   it('is refused on a lookup over an integer column, and compared on a field that holds no key', async () => {
     const { driver } = await remote();
     await expect(driver.find('ext_children', { where: { parent: '1.0' } })).rejects.toMatchObject(refusedFilter);

@@ -2442,14 +2442,26 @@ export class TursoDriver extends SqlDriver {
     };
   }
 
-  /** [#43784] Refuse ids of an external object its key column would round, before any statement ({@link assertExactKeys}). */
-  private assertRemoteKeys(object: string, ids: readonly unknown[]): Promise<void> {
-    return assertExactKeys(this.remoteKeyTextHost(), object, ids);
+  /**
+   * [#43784] Refuse ids of an external object its key column would round, before
+   * any statement ({@link assertExactKeys}). A catalog read that fails ends the
+   * call as a database fault: the statement after it could reach another row.
+   */
+  private async assertRemoteKeys(object: string, ids: readonly unknown[]): Promise<void> {
+    try {
+      await assertExactKeys(this.remoteKeyTextHost(), object, ids);
+    } catch (error) {
+      throw this.backendStatementFault(object, error);
+    }
   }
 
-  /** [#43784] Read the key column types the filter's compile will ask for ({@link primeKeyColumnTypes}). */
-  private primeRemoteKeys(object: string, where: unknown): Promise<void> {
-    return primeKeyColumnTypes(this.remoteKeyTextHost(), object, where);
+  /** [#43784] Read the key column types the filter's compile will ask for ({@link primeKeyColumnTypes}). One that fails ends the call, as above. */
+  private async primeRemoteKeys(object: string, where: unknown): Promise<void> {
+    try {
+      await primeKeyColumnTypes(this.remoteKeyTextHost(), object, where);
+    } catch (error) {
+      throw this.backendStatementFault(object, error);
+    }
   }
 
   /**
