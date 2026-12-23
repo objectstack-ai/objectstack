@@ -149,8 +149,7 @@ describe('one widget-type registry, derived from the spec (objectstack#26745)', 
     await addMenuTypes();
     const picker = screen.getByRole('dialog');
     fireEvent.change(within(picker).getByRole('textbox'), { target: { value: 'gauge' } });
-    await flush();
-    expect(picker.querySelectorAll('button code')).toHaveLength(0);
+    await waitFor(() => expect(picker.querySelectorAll('button code')).toHaveLength(0));
   });
 
   it('the Type select offers the same types, named from the same registry', async () => {
@@ -171,8 +170,7 @@ describe('one widget-type registry, derived from the spec (objectstack#26745)', 
       await typeSelectOptions(stored, onPatch);
       expect(onPatch).not.toHaveBeenCalled();
       fireEvent.keyDown(screen.getByRole('option', { name: selectName('kpi') }), { key: 'Enter' });
-      await flush();
-      expect(onPatch).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(onPatch).toHaveBeenCalledTimes(1));
       expect(onPatch.mock.calls[0][0]).toMatchObject({ widgets: [{ id: 'w1', type: 'kpi', title: 'Revenue' }] });
     });
 
@@ -180,12 +178,15 @@ describe('one widget-type registry, derived from the spec (objectstack#26745)', 
       const onPatch = vi.fn();
       await typeSelectOptions(stored, onPatch);
       fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
-      await flush();
+      await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
       const title = screen.getByDisplayValue('Revenue');
       fireEvent.change(title, { target: { value: 'Income' } });
       fireEvent.blur(title);
-      await flush();
-      expect(onPatch.mock.lastCall![0]).toMatchObject({ widgets: [{ id: 'w1', type: stored, title: 'Income' }] });
+      await waitFor(() =>
+        expect(onPatch).toHaveBeenLastCalledWith(
+          expect.objectContaining({ widgets: [expect.objectContaining({ id: 'w1', type: stored, title: 'Income' })] }),
+        ),
+      );
     });
   });
 
