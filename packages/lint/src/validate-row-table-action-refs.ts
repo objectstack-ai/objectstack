@@ -18,8 +18,20 @@
  * Resolution is `record:related_list`'s: the actions written on the object,
  * then every `stack.actions` entry bound to it by `objectName`. An action
  * another object or no object declares is a miss here even though the stack
- * defines it. An object this stack does not define is skipped: its actions
- * live in another package, and `os validate` cannot see them.
+ * defines it.
+ *
+ * ## An object this stack does not define
+ *
+ * - A platform object of this repository (`sys_invitation`) is judged against
+ *   the actions it declares ({@link platformObjectActions}) and those the stack
+ *   binds to it by `objectName`. A miss is a `warning`: an installed package
+ *   this run cannot see may bind one too.
+ * - Any other object, one the cloud runtime provides included, has its actions
+ *   where this run cannot read them. One `info` line says the name was not
+ *   checked. It fails no run, `--strict` included.
+ * - An object a sibling in `packages[]` defines is judged in the run over the
+ *   whole artifact, which holds that sibling's objects, so the run over one
+ *   package says nothing about it.
  *
  * ## Why this is not one more walk of `validateActionNameRefs`
  *
@@ -36,19 +48,32 @@
  * writes a page while the standalone action it names may still be waiting in
  * the same batch, on no served object. Refusing there would roll a correct
  * package back. So a page write reports the miss on its answer and saves.
+ *
+ * The door reads served objects alone. It says nothing about an object its
+ * snapshot does not hold: the served object is the better answer than a list
+ * written at build time, and the snapshot of a package's write leaves an
+ * object out for reasons of its own (`packageScope`), so "not checked" would
+ * tell the author about the snapshot and not about the page.
  */
 
-import { recordsOf, suggestName } from './object-graph.js';
+import { packagesOf, recordsOf, suggestName } from './object-graph.js';
 import { walkPageComponents } from './page-walk.js';
+import { platformObjectActions } from './platform-object-actions.js';
 import {
   ACTION_NAME_UNDEFINED,
   actionOwners,
   atMostThree,
   indexObjectActions,
   type ActionNameRefFinding,
+  type ActionNameRefSeverity,
 } from './validate-action-name-refs.js';
 
 type AnyRec = Record<string, unknown>;
+
+/** `info` is this walk's alone: the line that says a name was not checked. */
+export interface RowTableActionRefFinding extends Omit<ActionNameRefFinding, 'severity'> {
+  severity: ActionNameRefSeverity | 'info';
+}
 
 export interface RowTableActionRefOptions {
   /** The type of the per-write snapshot being judged; absent on a whole stack. */
@@ -60,14 +85,61 @@ function strName(v: unknown): string | undefined {
 }
 
 /**
+ * The finding for an action named on an object this stack does not define, or
+ * `undefined` when there is nothing to say (the header lists the cases).
+ */
+function judgeUndefinedObject(
+  stack: AnyRec,
+  object: string,
+  action: string,
+): Pick<RowTableActionRefFinding, 'severity' | 'message' | 'hint'> | undefined {
+  // A per-package run carries its siblings in `packages[]`.
+  const siblings = packagesOf(stack).map((entry) => entry.manifest as AnyRec | undefined);
+  if (siblings.some((body) => recordsOf(body?.objects).some((o) => o.name === object))) return undefined;
+
+  const bound = [stack, ...siblings]
+    .flatMap((body) => recordsOf(body?.actions))
+    .filter((a) => a.objectName === object)
+    .map((a) => strName(a.name))
+    .filter((name): name is string => name !== undefined);
+  if (bound.includes(action)) return undefined;
+
+  const declared = platformObjectActions(object);
+  if (!declared) {
+    return {
+      severity: 'info',
+      message:
+        `Row action runs action "${action}" of object "${object}", which this stack does not define, ` +
+        'so the action name was not checked.',
+      hint:
+        `Check "${action}" against the actions of "${object}" in the package that defines it; ` +
+        'no row offers an action the object does not have',
+    };
+  }
+  if (declared.includes(action)) return undefined;
+
+  const owners = actionOwners(stack, action);
+  return {
+    severity: 'warning',
+    message:
+      `Row action runs action "${action}", not an action of platform object "${object}"` +
+      `${owners.length > 0 ? ` (defined only ${atMostThree(owners, ' and ')})` : ''}, so no row offers it.` +
+      suggestName(action, [...new Set([...declared, ...bound])].sort()),
+    hint:
+      `Name one of "${object}"'s own actions, or define "${action}" in \`stack.actions\` with ` +
+      `\`objectName: '${object}'\`; ignore this if another installed package binds it to "${object}"`,
+  };
+}
+
+/**
  * Validate every object action a `row-table` row action names. Returns
  * findings (empty = clean).
  */
 export function validateRowTableActionRefs(
   stack: AnyRec,
   options?: RowTableActionRefOptions,
-): ActionNameRefFinding[] {
-  const findings: ActionNameRefFinding[] = [];
+): RowTableActionRefFinding[] {
+  const findings: RowTableActionRefFinding[] = [];
   if (!stack || typeof stack !== 'object') return findings;
 
   const atDoor = options?.runtimeWriteType !== undefined;
@@ -95,7 +167,17 @@ export function validateRowTableActionRefs(
 
         objectActions ??= indexObjectActions(stack);
         const declared = objectActions.get(object);
-        if (!declared || declared.has(action)) continue;
+        const at = {
+          rule: ACTION_NAME_UNDEFINED,
+          where: `page "${pageName}" · component "row-table"`,
+          path: `${path}.properties.rowActions[${ri}].action`,
+        };
+        if (!declared) {
+          const verdict = atDoor ? undefined : judgeUndefinedObject(stack, object, action);
+          if (verdict) findings.push({ ...at, ...verdict });
+          continue;
+        }
+        if (declared.has(action)) continue;
 
         // A snapshot holds only part of the deployment, so where else the
         // name is defined is said for a whole stack alone.
@@ -106,10 +188,8 @@ export function validateRowTableActionRefs(
             ? ` (defined only ${atMostThree(owners, ' and ')})`
             : ' (defined nowhere in this stack)';
         findings.push({
+          ...at,
           severity: atDoor ? 'warning' : 'error',
-          rule: ACTION_NAME_UNDEFINED,
-          where: `page "${pageName}" · component "row-table"`,
-          path: `${path}.properties.rowActions[${ri}].action`,
           message:
             `Row action runs action "${action}", not an action of object "${object}"${elsewhere}, ` +
             'so no row offers it.' +

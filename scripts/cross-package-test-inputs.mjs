@@ -1034,6 +1034,16 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       'packages/metadata-protocol/src/**',
       'packages/objectql/src/validation/**',
       'packages/services/service-automation/src/**',
+      //   src/platform-object-actions.test.ts (#43746) reads the actions every
+      //     platform object declares and holds this package's list equal to
+      //     them, so an action added to an object, or to a module that builds
+      //     one for it, must re-run this package's suite.
+      'packages/cloud-connection/src/**/*.object.ts',
+      'packages/metadata-core/src/**/*.object.ts',
+      'packages/platform-objects/src/**/*.object.ts',
+      'packages/platform-objects/src/identity/*-action.ts',
+      'packages/plugins/*/src/**/*.object.ts',
+      'packages/services/*/src/**/*.object.ts',
       'examples/app-showcase/src/data/objects/contact.object.ts',
       'examples/app-showcase/src/system/translations/index.ts',
       'examples/app-showcase/src/ui/views/contact.view.ts',
@@ -1092,6 +1102,14 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       // file))` with `file` a variable: the roster gets the DIRECTORY, which a
       // file-position read cannot put on it, and never one of the files.
       'packages/cli/src/commands/**': ['packages/lint/src/authoring-rule-wiring.test.ts'],
+      // A directory walk and an import followed from its text: neither names a
+      // file the roster could hold.
+      'packages/cloud-connection/src/**/*.object.ts': ['packages/lint/src/platform-object-actions.test.ts'],
+      'packages/metadata-core/src/**/*.object.ts': ['packages/lint/src/platform-object-actions.test.ts'],
+      'packages/platform-objects/src/**/*.object.ts': ['packages/lint/src/platform-object-actions.test.ts'],
+      'packages/platform-objects/src/identity/*-action.ts': ['packages/lint/src/platform-object-actions.test.ts'],
+      'packages/plugins/*/src/**/*.object.ts': ['packages/lint/src/platform-object-actions.test.ts'],
+      'packages/services/*/src/**/*.object.ts': ['packages/lint/src/platform-object-actions.test.ts'],
     },
   },
   '@objectstack/cloud-connection': {
