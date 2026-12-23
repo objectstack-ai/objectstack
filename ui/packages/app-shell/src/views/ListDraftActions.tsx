@@ -44,6 +44,7 @@ import {
 import { useObjectTranslation } from '@object-ui/i18n';
 import { ConditionDiscardButton, type ListViewProps } from '@object-ui/plugin-list';
 import { ChevronDown, CopyPlus, RotateCcw, Save } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 /**
  * One part of a list that can differ from its view: `ListView`'s vocabulary,
@@ -210,4 +211,63 @@ export function ListDraftActions({
       )}
     </span>
   );
+}
+
+/** The control the new toolbar gives focus to: its Filter, else its first button that is drawn. */
+function focusToolbarOf(place: Element | null) {
+  const row = place?.closest('[data-slot="list-condition-row"], [role="toolbar"]');
+  const list = row?.parentElement;
+  const candidates = [
+    ...(row?.querySelectorAll<HTMLElement>('[data-filter-add-stop]') ?? []),
+    ...(row?.querySelectorAll<HTMLElement>('button') ?? []),
+    // Neither sort nor filter offered: the row above, where the view's name is.
+    ...(list?.querySelectorAll<HTMLElement>('button') ?? []),
+  ];
+  for (const control of candidates) {
+    control.focus();
+    // One that is not drawn at this width refuses focus.
+    if (document.activeElement === control) return;
+  }
+}
+
+/** Nothing on the page has keyboard focus, so the next Tab would start at the top. */
+const focusIsNowhere = () => !document.activeElement || document.activeElement === document.body;
+
+function ToolbarFocusReturn({ onDone }: { onDone: () => void }) {
+  const place = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (focusIsNowhere()) focusToolbarOf(place.current);
+    onDone();
+  }, [onDone]);
+  return <span ref={place} hidden />;
+}
+
+/**
+ * objectstack#44064 — keeps keyboard focus with the list when it is reset.
+ * A reset builds the whole list anew, the pressed control with it, and the
+ * browser then puts focus on the page. `handleResetView` resets, and
+ * `toolbarFocus`, drawn where {@link ListDraftActions} stood, moves focus to
+ * the new toolbar once that is on the page.
+ *
+ * Only focus the reset took is given back: with none before it, or with focus
+ * somewhere else by then (a dialog, an input), nothing moves. The wait ends at
+ * the reader's next key or press, so a toolbar drawn much later takes nothing.
+ */
+export function useToolbarFocusAfterReset(resetList: () => void): { handleResetView: () => void; toolbarFocus: ReactNode } {
+  const [waiting, setWaiting] = useState(false);
+  const done = useCallback(() => setWaiting(false), []);
+  useEffect(() => {
+    if (!waiting) return undefined;
+    window.addEventListener('keydown', done, true);
+    window.addEventListener('pointerdown', done, true);
+    return () => {
+      window.removeEventListener('keydown', done, true);
+      window.removeEventListener('pointerdown', done, true);
+    };
+  }, [waiting, done]);
+  const handleResetView = useCallback(() => {
+    setWaiting(!focusIsNowhere());
+    resetList();
+  }, [resetList]);
+  return { handleResetView, toolbarFocus: waiting ? <ToolbarFocusReturn onDone={done} /> : null };
 }

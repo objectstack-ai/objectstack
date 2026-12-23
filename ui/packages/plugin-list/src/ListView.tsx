@@ -43,6 +43,7 @@ import { lowerMultiValueMembership, multiValueFieldNames } from './multiValueMem
 import { UserFilters, countedFilterFields, defaultUserFilterConditions, type UserFiltersHandle } from './UserFilters';
 import { useUserFilterCounts } from './userFilterCounts';
 import { ConditionChipRow, SortPanel } from './conditions/ListConditionControls';
+import { useFocusAfterRemoval } from './conditions/useFocusAfterRemoval';
 import {
   TOOLBAR_ROW,
   TOOLBAR_ROW_LEADING_PHONE,
@@ -3859,6 +3860,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     onRefresh: handlePullRefresh,
     enabled: !!dataSource && !!schema.objectName,
   });
+  // objectstack#44064 — the empty list's clear buttons go with what they clear: focus goes to the toolbar.
+  const leaveForToolbar = useFocusAfterRemoval(pullRef);
 
   const storageKey = React.useMemo(() => {
     return schema.id 
@@ -9161,7 +9164,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             // objectstack#27520 row 7 — the search persists across
             // navigation, so a user can come back to a list their own search
             // emptied: the empty state offers the way out.
-            onClearSearch={searchTerm && searchTerm.trim() ? () => handleSearchChange('') : undefined}
+            onClearSearch={searchTerm && searchTerm.trim() ? () => {
+              leaveForToolbar(0, document.activeElement);
+              handleSearchChange('');
+            } : undefined}
             // objectstack#28908 — a filter the reader applied (the panel's
             // finished conditions, the user-filter chips, the queue toggle) is
             // part of the empty query: the one clear action removes it, the
@@ -9170,7 +9176,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               userFilterChipsClearable ||
               appliedQueueSittingConditions.length > 0 ||
               (Array.isArray(appliedFilters?.conditions) && appliedFilterGroup(appliedFilters).conditions.length > 0)
-                ? handleClearReaderQuery
+                ? () => {
+                    leaveForToolbar(0, document.activeElement);
+                    handleClearReaderQuery();
+                  }
                 : undefined
             }
             t={t}

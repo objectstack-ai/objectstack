@@ -166,6 +166,7 @@ export function PhoneListToolbar({
             : t('listConditions.chips.filter')}
           data-testid="phone-filter-chip"
           data-count={filterCount}
+          {...FILTER_ADD_STOP}
         >
           <ListFilter className="h-4 w-4" aria-hidden="true" />
           {filterCount > 0 && <CountBadge count={filterCount} testId="phone-filter-chip-count" />}
