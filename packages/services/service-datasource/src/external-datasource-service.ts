@@ -363,6 +363,46 @@ function dottedTableNameError(
   );
 }
 
+/** The remote table a binding names, spelled the way an import names one: `Sales.Customers`, `customers`. */
+function boundTableName(external: ObjectLike['external'], objectName: string): string {
+  const remoteName = external?.remoteName ?? objectName;
+  return external?.remoteSchema ? `${external.remoteSchema}.${remoteName}` : remoteName;
+}
+
+/**
+ * [#44000] The refusal for an import whose object name is held by an object
+ * that does not read the imported table. Saving it would point that object, and
+ * every view, flow and permission on it, at other data behind a success answer.
+ */
+function objectNameTakenError(
+  held: ObjectLike,
+  imported: { name: string; datasource: string; external: ObjectLike['external'] },
+): Error {
+  const heldDatasource = held.datasource ?? 'default';
+  const federated = held.external !== undefined || heldDatasource !== 'default';
+  const heldTable = federated ? boundTableName(held.external, held.name) : undefined;
+  const importedTable = boundTableName(imported.external, imported.name);
+  const err = new Error(
+    `Object '${imported.name}' already exists and ` +
+      (heldTable === undefined
+        ? 'is not an external object.'
+        : `reads remote table '${heldTable}' on datasource '${heldDatasource}'.`) +
+      ` Import '${importedTable}' under another object name (\`name\`).`,
+  ) as Error & { code?: string; status?: number };
+  err.code = 'EXTERNAL_IMPORT_ERROR';
+  err.status = 400;
+  return withRefusalDetails(
+    err,
+    'object_name_taken',
+    `An import never changes which data an existing object reads. To change that on purpose, save the ` +
+      `object's definition with PUT /api/v1/meta/object/${imported.name}.`,
+    {
+      object: imported.name,
+      ...(heldTable === undefined ? {} : { boundTo: { datasource: heldDatasource, table: heldTable } }),
+    },
+  );
+}
+
 /**
  * The schemas a listed remote table may belong to, from the two filters
  * `listRemoteTables` answers to: the caller's `?schema=` and the datasource's
@@ -862,6 +902,51 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
   }
 
   /**
+   * [#44000] The one listed table a binding certainly reads, else `undefined`.
+   * Unlike {@link findBoundTable}, a table of the same name in another schema
+   * never answers, so two bindings that resolve to one entry here read one
+   * table. `undefined` where nothing listed matches, where a binding without a
+   * schema fits tables of several, and where `remoteName` and `remoteSchema`
+   * both state one (`remoteSchema` then names a database, which is not listed).
+   */
+  private certainTable(
+    schema: IntrospectedSchema,
+    external: ObjectLike['external'],
+    objectName: string,
+  ): IntrospectedTable | undefined {
+    const asked = parseQualified(external?.remoteName ?? objectName);
+    if (asked.schema && external?.remoteSchema) return undefined;
+    const tables = this.tablesNamed(
+      schema,
+      { name: asked.name, schemas: [asked.schema ?? external?.remoteSchema] },
+      schemaOfTable,
+    );
+    return tables.length === 1 ? tables[0] : undefined;
+  }
+
+  /**
+   * [#44000] Refuse an import whose object name an existing object holds,
+   * unless that object already reads the imported table: the save replaces the
+   * definition under the name, so it would rebind the object without a word.
+   * Importing the same table again is how an object takes up new columns, and
+   * stays an import, however either binding spells the schema.
+   */
+  private async assertImportKeepsBinding(
+    schema: IntrospectedSchema,
+    datasource: string,
+    name: string,
+    external: ObjectLike['external'],
+  ): Promise<void> {
+    const held = await this.config.getObject(name);
+    if (!held) return;
+    if ((held.datasource ?? 'default') === datasource) {
+      const table = this.certainTable(schema, held.external, held.name);
+      if (table && table === this.certainTable(schema, external, name)) return;
+    }
+    throw objectNameTakenError(held, { name, datasource, external });
+  }
+
+  /**
    * [#42915] The table a draft or an import names, when its own name contains a
    * dot: the listing gives that name whole, so it is matched whole, with or
    * without its schema. A caller that names another schema means another table.
@@ -1050,7 +1135,7 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     opts: GenerateDraftOpts = {},
   ): Promise<ObjectDraft> {
     await this.assertFederationSource(datasource, 'introspect');
-    return this.draftObject(datasource, remoteName, opts, 'introspect');
+    return this.draftObject(await this.config.introspect(datasource), datasource, remoteName, opts, 'introspect');
   }
 
   /**
@@ -1060,6 +1145,7 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
    * under its own code.
    */
   private async draftObject(
+    schema: IntrospectedSchema,
     datasource: string,
     remoteName: string,
     opts: GenerateDraftOpts,
@@ -1073,7 +1159,6 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
      */
     landingNamespace?: { namespace: string | undefined },
   ): Promise<ObjectDraft> {
-    const schema = await this.config.introspect(datasource);
     const dotted = this.findDottedTable(schema, remoteName, opts.remoteSchema);
     if (dotted) throw dottedTableNameError(datasource, dotted, door);
     const asked = parseQualified(remoteName);
@@ -1350,12 +1435,13 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     }
 
     // Reuse the draft pipeline (type mapping, review notes, external binding).
-    const draft = await this.draftObject(datasource, remoteName, opts, 'import', opts.name, landingNamespace);
+    const schema = await this.config.introspect(datasource);
+    const draft = await this.draftObject(schema, datasource, remoteName, opts, 'import', opts.name, landingNamespace);
 
     // Apply the runtime-persona overrides on top of the draft definition.
     const name = opts.name ?? draft.name;
     const external = {
-      ...(draft.definition.external as Record<string, unknown>),
+      ...(draft.definition.external as NonNullable<ObjectLike['external']>),
       ...(opts.writable ? { writable: true } : {}),
     };
     const definition: Record<string, unknown> = {
@@ -1365,6 +1451,8 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
       ...(name === draft.name ? {} : { label: labelForOverride(name, landingNamespace.namespace) }),
       external,
     };
+
+    await this.assertImportKeepsBinding(schema, datasource, name, external);
 
     await landing.prepare?.();
     await this.config.persistObject(name, definition, landing.packageId);
