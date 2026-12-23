@@ -845,7 +845,7 @@ describe('the Publish history tab: the package’s publishes and one revert (obj
     expect(within(dialog).getByRole('heading')).toHaveTextContent(
       tFormat('engine.studio.packageMenu.revertTitle', 'en-US', { name: 'Sales' }),
     );
-    expect(dialog).toHaveTextContent(t('engine.studio.packageMenu.revertDescription', 'en-US'));
+    expect(dialog).toHaveTextContent(tFormat('engine.studio.packageMenu.revertDescription', 'en-US', { count: 2 }));
     fireEvent.click(within(dialog).getByTestId('studio-overview-revert-cancel'));
     await waitFor(() => expect(screen.queryByTestId('studio-overview-revert-dialog')).toBeNull());
     expect(doorsBut('commits')).toEqual([]);
@@ -881,6 +881,61 @@ describe('the Publish history tab: the package’s publishes and one revert (obj
     renderPage(`/studio/${OWN}/overview?tab=history`, { pendingCount: null });
     expect(revertButton()).not.toHaveAttribute('aria-disabled');
     expect(screen.queryByTestId('studio-overview-revert-reason')).toBeNull();
+  });
+});
+
+// objectstack#43589 — the revert drops the unpublished drafts and touches
+// nothing live. The words are the contract here: what each text promises is
+// pinned literally, in both languages.
+describe('the revert and the publish history promise only what they do (objectstack#43589)', () => {
+  const NUMBERS = {
+    'en-US': [
+      [3, '3 unpublished changes will be discarded'],
+      [1, '1 unpublished change will be discarded'],
+      [null, 'All unpublished changes will be discarded'],
+    ],
+    'zh-CN': [
+      [3, '3 项未发布的改动会被丢弃'],
+      [1, '1 项未发布的改动会被丢弃'],
+      [null, '所有未发布的改动都会被丢弃'],
+    ],
+  } as const;
+  const WORDS = {
+    'en-US': {
+      stays: 'What is already live stays as it is, including changes saved live since the last publish.',
+      note: 'Changes saved live are not listed.',
+      done: 'Unpublished changes discarded.',
+      nothing: 'There are no unpublished changes.',
+    },
+    'zh-CN': {
+      stays: '已生效的内容保持不变，包括上次发布之后保存并立即生效的改动。',
+      note: '保存后立即生效的改动不列在这里。',
+      done: '已丢弃未发布的改动。',
+      nothing: '没有未发布的改动。',
+    },
+  } as const;
+  const LOCALES = ['en-US', 'zh-CN'] as const;
+
+  it.each(LOCALES.flatMap((locale) => NUMBERS[locale].map(([count, says]) => [locale, count, says] as const)))(
+    '%s: with %s pending the dialog says “%s”, and that what is live stays',
+    async (locale, pendingCount, says) => {
+      renderPage(`/studio/${OWN}/overview?tab=history`, { locale, pendingCount });
+      fireEvent.click(revertButton(locale));
+      const dialog = await screen.findByTestId('studio-overview-revert-dialog');
+      expect(dialog).toHaveTextContent(says);
+      expect(dialog).toHaveTextContent(WORDS[locale].stays);
+      fireEvent.click(within(dialog).getByTestId('studio-overview-revert-confirm'));
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith(WORDS[locale].done));
+    },
+  );
+
+  it.each(LOCALES)('%s: the history’s note leaves out what was saved live, and the greyed revert speaks of unpublished changes', (locale) => {
+    renderPage(`/studio/${OWN}/overview?tab=history`, { locale, pendingCount: 0 });
+    expect(screen.getByTestId('studio-overview-history-note')).toHaveTextContent(WORDS[locale].note);
+    expect(screen.getByTestId('studio-overview-revert-reason')).toHaveTextContent(WORDS[locale].nothing);
+    cleanup();
+    renderPage(`/studio/${INSTALLED}/overview?tab=history`, { locale, writable: false, pairId: PAIR });
+    expect(screen.getByTestId('studio-overview-history-note')).toHaveTextContent(WORDS[locale].note);
   });
 });
 
