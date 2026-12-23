@@ -26,7 +26,7 @@ import {
   Button, Input, Label,
   Select, SelectTrigger, SelectContent, SelectItem, SelectValue,
 } from '@object-ui/components';
-import { AlertCircle, AlertTriangle, Plus, X, Code2, ListFilter } from 'lucide-react';
+import { AlertCircle, Plus, X, Code2, ListFilter } from 'lucide-react';
 import {
   BOOLEAN_VALUE_TYPES,
   expandEmptyOperator,
