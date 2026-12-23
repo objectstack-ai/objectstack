@@ -1050,9 +1050,14 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // 0 refusals / 75 real object declarations (authored config-file metadata,
     // so a lower bound — see RUNTIME_OBJECT_ADVISORY_VOLUME's note); the six
     // advisory-tier object rules deliberately do NOT ride.
+    //
+    // [#43823] And the WEBHOOK write door: an active webhook with no
+    // `triggers` saves, looks armed and never fires. A switched-off one is
+    // judged by the commands only: at the door it is a finished edit, while a
+    // declared one can still be switched on in Setup with nobody editing it.
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['object'],
-    run: (stack) => validateFunctionalCompleteness(stack),
+    runtimeTypes: ['object', 'webhook'],
+    run: (stack, ctx) => validateFunctionalCompleteness(stack, { activeWebhooksOnly: ctx?.runtimeWriteType === 'webhook' }),
   },
   // [#7521, via cloud#1225] A managed object advertising a generic write verb
   // in `enable.apiMethods` that its own resolved affordances refuse. Every key
