@@ -395,7 +395,7 @@ describe('query_dataset', () => {
       measures: [{ name: 'revenue', label: '营收', description: '已赢单金额合计' }],
       dimensions: [{ name: 'stage', label: 'Stage' }],
       runtimeFilter: { region: 'emea' },
-      scope: 'visible_to_you',
+      scope: 'all_records',
     });
     expect(out.rows).toEqual([{ stage: 'won', revenue: 100 }]);
     expect(out).toMatchObject({ rowCount: 1, truncated: false, object: 'crm_opp' });

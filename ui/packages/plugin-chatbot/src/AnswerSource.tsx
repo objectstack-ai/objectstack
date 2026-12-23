@@ -483,7 +483,7 @@ function AnswerSourceDateRanges({ dateRanges }: { dateRanges: readonly DateWindo
   const tt = useSafeTranslate();
   // `last_7_days` falls back to "Last 7 days", the `en` pack's own words.
   const presetWord = (preset: string): string => {
-    const words = preset.replaceAll('_', ' ');
+    const words = preset.replace(/_/g, ' ');
     return tt(`dashboard.filters.range.${preset}`, words.charAt(0).toUpperCase() + words.slice(1));
   };
   const bound = (value: string): string => {
