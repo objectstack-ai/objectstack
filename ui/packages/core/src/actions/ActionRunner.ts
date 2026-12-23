@@ -1605,11 +1605,20 @@ function rowCarries(rowRecord: Record<string, unknown>, field: string): boolean 
  * `ActionRunner.conditionGate.test.ts`.
  */
 
+/** The action types that run on the server, past the data source. */
+const SERVER_ACTION_TYPES: ReadonlySet<string> = new Set(['script', 'api', 'flow']);
+
 /**
- * The action types that run nothing on the server: they open an address, a
- * page or a form, and a form saves through the data source.
+ * Does dispatching this action run something on the server that the data source
+ * does not see? A type a host registered under a name of its own does not: the
+ * console's `crud_success`, `delete` and `navigate_edit` follow or make a write
+ * of the data source, which says itself which record it was (objectstack#43826).
  */
-const CLIENT_ONLY_ACTION_TYPES: ReadonlySet<string> = new Set(['url', 'navigation', 'modal', 'form']);
+function runsPastDataSource(action: ActionDef, actionType: string): boolean {
+  return isUpdateOperationAction(action)
+    || SERVER_ACTION_TYPES.has(actionType)
+    || !!(action.api || action.endpoint);
+}
 
 export class ActionRunner {
   private handlers = new Map<string, ActionRunnerHandler>();
@@ -2069,7 +2078,7 @@ export class ActionRunner {
     try {
       return await this.dispatchByType(action, actionType);
     } finally {
-      if (!CLIENT_ONLY_ACTION_TYPES.has(actionType)) announceActionWrite();
+      if (runsPastDataSource(action, actionType)) announceActionWrite();
     }
   }
 

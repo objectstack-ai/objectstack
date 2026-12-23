@@ -273,18 +273,16 @@ describe('through the adapter', () => {
     const ds = new ObjectStackAdapter({ baseUrl: BASE, fetch, autoReconnect: false });
     await ds.connect();
     const read = () => ds.find(CONTACT, { $top: 50 });
-    const settle = () => new Promise((r) => setTimeout(r, 0));
     const before = [read(), read()];
-    await settle();
-    expect(asked).toHaveLength(1);
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
     await ds.update(CONTACT, 'c1', { name: 'Anna' });
     const after = read();
-    await settle();
-    expect(asked).toHaveLength(2);
+    await vi.waitFor(() => expect(asked).toHaveLength(2));
     asked[0]({ success: true, data: { records: [{ id: 'c1', name: 'Ann' }], total: 1 } });
     asked[1]({ success: true, data: { records: [{ id: 'c1', name: 'Anna' }], total: 1 } });
     expect((await before[1]).data).toEqual([{ id: 'c1', name: 'Ann' }]);
     expect((await after).data).toEqual([{ id: 'c1', name: 'Anna' }]);
+    expect(asked).toHaveLength(2);
   });
 
   it.each([

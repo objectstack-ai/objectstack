@@ -13,7 +13,7 @@
  * it does not start as a bare number and turn into money a moment later.
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import type { DataSource, ObjectGridSchema } from '@object-ui/types';
 import { registerAllFields } from '@object-ui/fields';
@@ -58,6 +58,6 @@ describe('the footer of a grid whose host knows the fields', () => {
       </ActionProvider>,
     );
 
-    expect(await screen.findByTestId('data-table-summary-budget')).toHaveTextContent('$350.00');
+    await waitFor(() => expect(screen.getByTestId('data-table-summary-budget')).toHaveTextContent('$350.00'));
   });
 });

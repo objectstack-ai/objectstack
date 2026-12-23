@@ -65,6 +65,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+// Loaded during collection, not on a case's clock.
+import '@objectstack/formula/eval-permissions';
 import { subscribeActionWrites } from '@object-ui/core';
 import { I18nProvider, subscribeDataChanges, type DataChange } from '@object-ui/react';
 

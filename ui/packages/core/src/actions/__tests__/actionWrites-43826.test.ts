@@ -38,6 +38,20 @@ describe('an action that ran on the server', () => {
     expect(heard).toHaveBeenCalledTimes(2);
   });
 
+  it('a typeless one that names an endpoint, and a declared field write, are heard of', async () => {
+    const runner = new ActionRunner({});
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })));
+    await runner.execute({ name: 'legacy', endpoint: '/close' } as never);
+    await run('script', async () => ({ success: true }), { operation: 'update', patch: { done: true } });
+    vi.unstubAllGlobals();
+    expect(heard).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['crud_success', 'delete', 'navigate_edit'])('CONTROL: %s, a name the console registered: the data source tells of its own write', async (type) => {
+    await run(type, async () => ({ success: true }));
+    expect(heard).not.toHaveBeenCalled();
+  });
+
   it.each(['url', 'navigation', 'modal', 'form'])('CONTROL: a %s action runs nothing there', async (type) => {
     await run(type, async () => ({ success: true }));
     expect(heard).not.toHaveBeenCalled();
