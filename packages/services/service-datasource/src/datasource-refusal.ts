@@ -182,6 +182,8 @@ export type ExternalDatasourceRefusalReason =
   | 'table_name_dotted'
   /** [#43039] The name fits tables of more than one schema, and no schema was stated. */
   | 'table_name_ambiguous'
+  /** [#44000] An object of the import's name exists and does not read the imported table. */
+  | 'object_name_taken'
   /** The draft door's body names no `table`. */
   | 'table_required';
 

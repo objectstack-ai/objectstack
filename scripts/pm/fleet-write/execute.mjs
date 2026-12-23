@@ -2006,13 +2006,17 @@ export function summaryText({ payload, sender, role, rows, stoppedAt = null, not
 // ⛔ Nothing here throws on an HTTP status; a refusal is an observation.
 // ---------------------------------------------------------------------------
 
+/** The throttle this file calls: `write-pace.mjs`'s own, on its log file. A caller that paces a whole fleet (`fleet-write-service/pace.mjs`) hands its own in `deps.pace.pacer`. */
+const FILE_PACER = Object.freeze({ announceBatch, noteResponse, paceWrite, releaseWriteLease });
+
 async function rest(api, path, { method = 'GET', body = null, read = false } = {}, deps = {}) {
   const fetchImpl = deps.fetch ?? globalThis.fetch;
   const token = deps.token ?? '';
   const paceDeps = deps.pace ?? {};
+  const pacer = paceDeps.pacer ?? FILE_PACER;
   // `read`: a GraphQL QUERY (the merge-queue read) is a POST that writes nothing — unpaced, like every GET.
   const paced = !read && isWriteMethod(method);
-  if (paced) await paceWrite({ token, kind: `fleet-write ${method}` }, paceDeps);
+  if (paced) await pacer.paceWrite({ token, kind: `fleet-write ${method}` }, paceDeps);
   let res;
   try {
     res = await fetchImpl(`${api}${path}`, {
@@ -2026,7 +2030,7 @@ async function rest(api, path, { method = 'GET', body = null, read = false } = {
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
   } catch (e) {
-    if (paced) releaseWriteLease(paceDeps.file);
+    if (paced) pacer.releaseWriteLease(paceDeps.file);
     return { status: 0, json: null, detail: scrub(e?.message ?? 'fetch threw', [token]), call: `${method} ${path}` };
   }
   const rateRemaining = res.headers.get('x-ratelimit-remaining');
@@ -2039,7 +2043,7 @@ async function rest(api, path, { method = 'GET', body = null, read = false } = {
     }
   }
   if (paced) {
-    noteResponse(
+    pacer.noteResponse(
       { token, status: res.status, headers: res.headers, body: json, verdict: classifyHttp({ status: res.status, rateRemaining: rateRemaining === null ? null : Number(rateRemaining) }) },
       paceDeps,
     );
@@ -2161,7 +2165,7 @@ export async function executeFleetWrite({ payload: raw, sender, token, api = DEF
   if (pacing.batched) {
     const pace = t.pace ?? {};
     try {
-      announceBatch({ token, count: pacing.batchWrites, kind: BATCH_KIND }, pace);
+      (pace.pacer ?? FILE_PACER).announceBatch({ token, count: pacing.batchWrites, kind: BATCH_KIND }, pace);
     } catch (e) {
       // Unpaced is the state the throttle exists to prevent: refused before the first write, as `paceWrite` refuses an unrecordable one.
       log(scrub(unrecordableText(pace.file ?? paceFilePath(pace.env ?? process.env, pace.home), e), [token]));

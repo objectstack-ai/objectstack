@@ -6,8 +6,9 @@
 //
 //   node scripts/ci/main-push-red.mjs --self-test
 //
-// WHY. Since #43502 the merge queue skips both suites, so a push run on `main`
-// is the first run that tests a merge. A push run blocks nothing and notifies
+// WHY. Since #43502 the merge queue runs one package of `Test Core` and nothing
+// of `Test UI`, so for the rest a push run on `main` is the first run that tests
+// a merge. A push run blocks nothing and notifies
 // nobody, so without this reader the queue change would leave a broken `main`
 // unwatched. The two changes belong together.
 //
@@ -195,7 +196,7 @@ export function renderPushRedBody({ existingBody = '', runId, row, readAt }) {
     '',
     `_Swept ${readAt}._`,
     '',
-    '`Test Core` or `Test UI` is red on a push to `main`, and red again after its failed jobs were run a second time (a row that was not re-run says so). The merge queue does not run these two suites (#43502), so the push run is the first one that tests a merge.',
+    '`Test Core` or `Test UI` is red on a push to `main`, and red again after its failed jobs were run a second time (a row that was not re-run says so). The merge queue runs only the `@objectstack/runtime` tests of these two suites (#43502), so for the rest the push run is the first one that tests a merge.',
     '',
     '- Start from the OLDEST row: its pull requests are the likely cause, and the later rows usually inherit the break.',
     '- Fix or revert within 2 hours. That is the limit the one-week trial of #43502 is judged by.',
