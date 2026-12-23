@@ -269,6 +269,8 @@ describe('on a phone the left slot goes back to the app\'s home (objectstack#358
     expect(back).toHaveAttribute('href', '/apps/cloud_control');
     expect(back.className.split(/\s+/)).toContain('size-11');
     expect(back.parentElement!.firstElementChild).toBe(back);
+    // The arrow points the way the page came from in a right-to-left page too (objectstack#43900).
+    expect(back.querySelector('svg')).toHaveClass('rtl:rotate-180');
     expect(screen.getByTestId('app-switcher-stub')).toHaveAttribute('data-phone-name', 'off');
   });
 

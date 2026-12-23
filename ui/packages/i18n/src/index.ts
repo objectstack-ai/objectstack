@@ -188,6 +188,7 @@ export {
 export { useDisplayLocale } from './useDisplayLocale.js';
 export {
   formatDisplayNumber,
+  keepCurrencySymbolOrder,
   shouldGroupDisplayNumber,
   type DisplayNumberFormatOptions,
 } from './utils/index.js';

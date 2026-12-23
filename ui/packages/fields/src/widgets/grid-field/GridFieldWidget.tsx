@@ -312,7 +312,7 @@ function CellAdornment({
   return (
     <div className="relative">
       {adornment && (
-        <span ref={inset.ref} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{adornment}</span>
+        <span ref={inset.ref} dir="auto" className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{adornment}</span>
       )}
       {children(inset.insetClass)}
     </div>

@@ -33,6 +33,7 @@
 
 export {
   formatDisplayNumber,
+  keepCurrencySymbolOrder,
   shouldGroupDisplayNumber,
   type DisplayNumberFormatOptions,
 } from '@object-ui/core';

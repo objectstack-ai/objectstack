@@ -1422,7 +1422,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
       label={maximized ? t('detail.restoreSize') : t('detail.maximize')}
       onClick={toggleMaximized}
       data-testid="modal-form-maximize"
-      className={cn('absolute top-2.5 hidden sm:inline-flex', showCloseButton ? 'right-9' : 'right-3')}
+      className={cn('absolute top-2.5 hidden sm:inline-flex', showCloseButton ? 'end-9' : 'end-3')}
     >
       {maximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
     </RecordTopBarButton>
@@ -1430,7 +1430,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
   // The header keeps its title clear of the switch and the X from `sm` up.
   // Its bottom rule is each arm's: the flat arm hands it to the section nav
   // strip when one is drawn.
-  const headerClass = 'shrink-0 px-4 pt-4 sm:px-5 sm:pr-20 pb-3';
+  const headerClass = 'shrink-0 px-4 pt-4 sm:px-5 sm:pe-20 pb-3';
 
   // The title (objectstack-ai/objectstack#35980): 16px, after the object's
   // own icon when it declares one, in both arms.

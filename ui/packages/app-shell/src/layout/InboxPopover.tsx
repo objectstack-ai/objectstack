@@ -617,8 +617,8 @@ export function InboxPopover({
         data-testid="inbox-panel"
         className={PANEL_CLASS}
       >
-        {/* pr-12 keeps "Mark all read" clear of the panel's close button. */}
-        <div className="flex items-center justify-between gap-2 pl-3 pr-12 pt-3 pb-1 max-sm:pr-14">
+        {/* pe-12 keeps "Mark all read" clear of the panel's close button. */}
+        <div className="flex items-center justify-between gap-2 ps-3 pe-12 pt-3 pb-1 max-sm:pe-14">
           <SheetTitle className="text-sm font-medium">
             {t('sidebar.inbox', { defaultValue: 'Inbox' })}
           </SheetTitle>
