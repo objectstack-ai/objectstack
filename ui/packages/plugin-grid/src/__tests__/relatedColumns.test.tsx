@@ -351,6 +351,11 @@ describe('the rows after a save', () => {
     awaitRelatedRecords(saved, ['account']);
     const { container, rerender } = render(<RelatedColumnCell face={face} row={saved} />);
     expect(container.textContent).toBe('');
+    // A second save before that read, of another field, still waits.
+    const again = { ...saved, name: 'Shelves' };
+    awaitRelatedRecords(again, [], saved);
+    rerender(<RelatedColumnCell face={face} row={again} />);
+    expect(container.textContent).toBe('');
     rerender(<RelatedColumnCell face={face} row={{ ...saved }} />);
     expect(container.textContent).toBe('No access');
   });
