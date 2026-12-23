@@ -100,6 +100,10 @@ export function isRefusalSignal(err: unknown): err is FlowRefusalSignal {
 export interface RefusalI18nService {
     t(key: string, locale: string, params?: Record<string, unknown>): string;
     getLocales?(): string[];
+    /** [#43800] Read with {@link getPackageSourceLocale}: the requested locale's own bundle. */
+    getTranslations?(locale: string): Record<string, unknown>;
+    /** [#43800] Whether the package that owns the flow declared its language. */
+    getPackageSourceLocale?(packageId: string): string | undefined;
 }
 
 /**

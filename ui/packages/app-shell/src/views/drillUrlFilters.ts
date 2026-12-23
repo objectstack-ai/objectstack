@@ -705,7 +705,9 @@ const WHOLE_VALUE_OP_WORDS: ReadonlySet<string> = new Set(['not_equals', 'in', '
  * `comparandText` (objectstack#37259): the page passes one that names the
  * value the way the grid cell shows it (a translated option label, a lookup's
  * record name, the translated true / false word). Range bounds and
- * text-operator fragments stay verbatim.
+ * text-operator fragments stay verbatim. `contains` on a field that
+ * `holdsSeveral` values names one whole member, not a fragment, so it is drawn
+ * the same way (objectstack#43869).
  *
  * The emptiness arms are the only ones that yield `textKey` rather than `text`, for the
  * reason on {@link FilterChip}. The keys are the filter builder's existing
@@ -717,6 +719,7 @@ const WHOLE_VALUE_OP_WORDS: ReadonlySet<string> = new Set(['not_equals', 'in', '
 export function groupFilterChips(
   triples: FilterTriple[],
   comparandText: ComparandText = comparandAsIs,
+  holdsSeveral: (field: string) => boolean = () => false,
 ): FilterChip[] {
   const order: string[] = [];
   const byField = new Map<string, FilterTriple[]>();
@@ -757,7 +760,7 @@ export function groupFilterChips(
       // objectstack#37259 — a whole-value comparand reads as the caller draws
       // it (an option label); a text fragment stays the user's own text.
       const draw = (v: unknown): string =>
-        WHOLE_VALUE_OP_WORDS.has(word) ? comparandText(field, v) : String(v);
+        WHOLE_VALUE_OP_WORDS.has(word) || (word === 'contains' && holdsSeveral(field)) ? comparandText(field, v) : String(v);
       return {
         field,
         textKey: `filterBuilder.operators.${word}`,

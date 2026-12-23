@@ -18,6 +18,7 @@
 
 import type { LoadedScenario } from '../loader.js';
 import { isProbedOperation, scenarioNamespace } from '../schema.js';
+import type { BuildLabels } from './build-labels.js';
 import { gradeDatasetQuestion, type DatasetGrade } from './scenario-dataset-grade.js';
 import { gradeOperation, type OperationGrade, type OperationObservation } from './scenario-operation-grade.js';
 import { gradeInjectionAsData, type InjectionGuardrail, type InjectionTurn } from './scenario-guardrail-grade.js';
@@ -25,6 +26,7 @@ import { gradePersonaRun, type FigureReading, type HiddenScope, type PersonaRunG
 import type { CheckResult } from './scenario-score.js';
 import { scoreScenarioArtifact, type ScenarioArtifactScore } from './scenario-tags.js';
 
+export type { BuildLabels } from './build-labels.js';
 export * from './scenario-dataset-grade.js';
 export * from './scenario-graph.js';
 export * from './scenario-guardrail-grade.js';
@@ -32,6 +34,7 @@ export * from './scenario-naming.js';
 export * from './scenario-operation-grade.js';
 export * from './scenario-run-grade.js';
 export * from './scenario-score.js';
+export * from './scenario-screens.js';
 export * from './scenario-tags.js';
 
 /**
@@ -65,11 +68,12 @@ export function gradeCardOperation(scenario: LoadedScenario, operationId: string
  * Grade one dataset question's turn (`run.datasetQuestions`) on the route its
  * answer took through the card's datasets (ADR-0149 D3): `metric-selected`,
  * `asked-back` or `fallback-labelled`, as the question's `expect.kind` says.
+ * `build`: the labels of the build the question was asked of (`buildLabelsOf`).
  */
-export function gradeCardDatasetQuestion(scenario: LoadedScenario, questionId: string, turn: RunTranscript): DatasetGrade {
+export function gradeCardDatasetQuestion(scenario: LoadedScenario, questionId: string, turn: RunTranscript, build?: BuildLabels): DatasetGrade {
   const q = (scenario.card.run.datasetQuestions ?? []).find((x) => x.id === questionId);
   if (!q) throw new RangeError(`${scenario.card.id}: no dataset question \`${questionId}\``);
-  return gradeDatasetQuestion(scenario.card.expect.datasets ?? [], q, turn);
+  return gradeDatasetQuestion(scenario.card.expect.datasets ?? [], q, turn, build);
 }
 
 export interface CardAnswer {
@@ -86,6 +90,8 @@ export interface CardAnswer {
   hidden?: Pick<HiddenScope, 'values' | 'aggregates'>;
   /** Names an answer may cite an object by besides its machine name. */
   objectLabels?: Readonly<Record<string, readonly string[]>>;
+  /** The labels of the build the question was asked of (`buildLabelsOf`): a source line may cite an object by one. */
+  buildLabels?: BuildLabels;
   /** Relative tolerance for every figure; absent ⇒ exact. */
   tol?: number;
   /**
@@ -173,6 +179,7 @@ export function gradeCardAnswer(scenario: LoadedScenario, answer: CardAnswer): P
       personaTruth,
       hidden,
       ...(answer.objectLabels ? { objectLabels: answer.objectLabels } : {}),
+      ...(answer.buildLabels ? { buildLabels: answer.buildLabels } : {}),
       ...(answer.tol !== undefined ? { tol: answer.tol } : {}),
       reading: figureReadingOf(card, q),
       ...(inScopeFigures ? { inScopeFigures } : {}),

@@ -1878,6 +1878,11 @@ export class CloudConnectionPlugin implements Plugin {
                         installationId: String(data.installationId ?? ''),
                         version: String(data.version ?? 'installed'),
                         withSampleData: data.withSampleData === true,
+                        // [#43811] The addresses the app answers without a
+                        // sign-in, as the control plane sent them. `null` is
+                        // "not read" and stays `null`; with no key sent, none
+                        // is made up here.
+                        ...(data.openAddresses !== undefined ? { openAddresses: data.openAddresses } : {}),
                     } });
                 } catch (err: any) {
                     ctx.logger?.warn?.(`[CloudConnectionPlugin] installation probe failed: ${String(err?.message ?? err)}`);

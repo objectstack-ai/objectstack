@@ -14,10 +14,13 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+// A hosted environment's console by default: the cloud is another origin, so the read is the same-origin probe.
+// Empty is the control plane's own console.
+const HOSTED = 'https://cloud.objectos.ai';
+const cloudBase = vi.hoisted(() => ({ url: '' }));
 vi.mock('../../../runtime-config', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  // A hosted environment's console: the cloud is another origin, so the read is the same-origin probe.
-  getCloudBase: () => 'https://cloud.objectos.ai',
+  getCloudBase: () => cloudBase.url,
 }));
 
 /**
@@ -52,7 +55,7 @@ function stubProbe(data: unknown) {
 const COPY_ANSWER = { installed: true, installMode: 'unmanaged', copy: { packageId: 'com.example.starter-copy', version: '1.2.0' } };
 const MANAGED_ANSWER = { installed: true, installationId: 'inst_1', version: '1.3.0', withSampleData: true };
 
-beforeEach(() => { requested = []; });
+beforeEach(() => { requested = []; cloudBase.url = HOSTED; });
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('getCloudInstallationInfo — the copy answer (objectstack#39881)', () => {
@@ -103,5 +106,50 @@ describe('CONTROLS — the managed answer and nothing installed read as before',
     stubProbe({ installed: false });
     expect(await getCloudInstallationInfo('pkg_rec_1', 'env_1', 'com.example.starter')).toBeNull();
     expect(await getCloudInstallationInfo('pkg_rec_1', 'env_1')).toBeNull();
+  });
+});
+
+/** objectstack#43811 — `openAddresses` reaches the page as the control plane answered it, on both reads and on the install. */
+describe('openAddresses crosses the reader (objectstack#43811)', () => {
+  const INTAKE = { kind: 'endpoint', method: 'POST', path: '/api/v1/apps/starter/intake', name: 'starter_intake', packageId: 'com.example.starter' };
+
+  it.each([
+    ['a list', { openAddresses: [INTAKE] }],
+    ['null, which is not the same as no key', { openAddresses: null }],
+    ['no key', {}],
+  ])('the hosted environment\'s read: %s', async (_name, carried) => {
+    const getCloudInstallationInfo = await reader();
+    stubProbe({ ...MANAGED_ANSWER, ...carried });
+    expect(await getCloudInstallationInfo('pkg_rec_1', 'env_1')).toStrictEqual({
+      installationId: 'inst_1', version: '1.3.0', withSampleData: true, ...carried,
+    });
+  });
+
+  it.each([
+    ['a list', { openAddresses: [INTAKE] }],
+    ['null', { openAddresses: null }],
+    ['no key', {}],
+  ])('the control plane\'s own read: %s', async (_name, carried) => {
+    cloudBase.url = '';
+    const getCloudInstallationInfo = await reader();
+    stubProbe({ ...MANAGED_ANSWER, ...carried });
+    expect(await getCloudInstallationInfo('pkg_rec_1', 'env_1')).toStrictEqual({
+      installationId: 'inst_1', version: '1.3.0', withSampleData: true, ...carried,
+    });
+    expect(requested[0]!.pathname).toBe('/api/v1/cloud/environments/env_1/installations/pkg_rec_1');
+  });
+
+  it.each([
+    ['the hosted environment\'s door', HOSTED, '/api/v1/cloud-connection/install'],
+    ['the control plane\'s own door', '', '/api/v1/actions/sys_package/install_package'],
+  ])('CONTROL: the install answer is not narrowed on %s', async (_name, url, path) => {
+    cloudBase.url = url;
+    vi.resetModules();
+    const { installPackage } = await import('../marketplaceApi');
+    for (const openAddresses of [[{ ...INTAKE, new: true }], null]) {
+      stubProbe({ installation: { id: 'inst_1' }, openAddresses });
+      expect((await installPackage({ packageId: 'pkg_rec_1', environmentId: 'env_1' })).openAddresses).toStrictEqual(openAddresses);
+      expect(requested[0]!.pathname).toBe(path);
+    }
   });
 });

@@ -32,6 +32,11 @@
  *     faithful build never fails for not guessing a name; an iterate prompt
  *     states its change's own rows the same way ({@link changeContract}).
  *
+ *   - the screens a person uses ({@link screenRules}): what the screen checks
+ *     (`score/scenario-screens.ts`) and the exporter's browser checks judge
+ *     (`export/screen-checks.ts`), and with `--lang zh` the language of every
+ *     text a user reads. In every authoring prompt.
+ *
  * The card handed in here is already namespace-relative (`namespace.ts`): its
  * item names carry the card's prefix (`democrm_`), so the contract states them
  * as the build must write them.
@@ -67,9 +72,9 @@ export const PROMPT_LENGTHS = ['short', 'detailed'] as const;
 export type PromptLength = (typeof PROMPT_LENGTHS)[number];
 
 /**
- * The prompt choice of a run (`--lang`, `--prompt`). Absent fields keep
- * today's rendering byte for byte: every card text in English when the card
- * has it, else in Chinese, and the build turn given `prompt.detailed`.
+ * The prompt choice of a run (`--lang`, `--prompt`). With both fields absent,
+ * every card text is rendered in English when the card has it, else in
+ * Chinese, and the build turn is given `prompt.detailed`.
  *
  *   lang    every card-authored text a prompt renders — the build prompt
  *           (`prompt.short` or `prompt.detailed`), the iterate change
@@ -79,7 +84,8 @@ export type PromptLength = (typeof PROMPT_LENGTHS)[number];
  *           language. The runner's own text around it (the preamble, the
  *           data contract, the naming rule, the answer instructions) stays in
  *           English, and so do the card's plain strings it quotes (a
- *           persona's role, an action's summary).
+ *           persona's role, an action's summary). `zh` also asks an authoring
+ *           turn for an app whose users read Chinese ({@link screenRules}).
  *   prompt  the card prompt the build turn is given; the iterate turn is
  *           always given `iterate.change`, whatever this says.
  */
@@ -175,12 +181,15 @@ const quoted = (words: readonly string[]): string => words.map((w) => JSON.strin
  * One line per declared dataset, then one per member: every name, label,
  * synonym and description the Build half checks, word for word. A member's
  * synonyms are what a person asks with, so an agent answering a question
- * later matches them exactly as written here (ADR-0149 D1, D3).
+ * later matches them exactly as written here (ADR-0149 D1, D3). For an app
+ * whose users read Chinese the label, the one of them shown on a screen, is
+ * asked for in Chinese.
  */
-export function datasetLines(datasets: NonNullable<ScenarioExpect['datasets']>): string[] {
+export function datasetLines(datasets: NonNullable<ScenarioExpect['datasets']>, choice?: PromptChoice): string[] {
   const out = [
-    '- Datasets (analytics datasets: a base object, its measures and dimensions), each declared with exactly the names, labels, ' +
-      'synonyms and descriptions shown. A member\'s synonyms are the words people ask with and its description says what the number means: ' +
+    '- Datasets (analytics datasets: a base object, its measures and dimensions), each declared with exactly the ' +
+      (choice?.lang === 'zh' ? 'names, synonyms and descriptions shown, and with the label shown written in Chinese' : 'names, labels, synonyms and descriptions shown') +
+      '. A member\'s synonyms are the words people ask with and its description says what the number means: ' +
       'write both as given, word for word.',
   ];
   for (const d of datasets) {
@@ -214,7 +223,7 @@ export function datasetLines(datasets: NonNullable<ScenarioExpect['datasets']>):
  * build declares (every other one, when rows are listed) to two options, as
  * that tag's check does.
  */
-export function structureLines(rows: StructureRows, card: Card): string[] {
+export function structureLines(rows: StructureRows, card: Card, choice?: PromptChoice): string[] {
   const out: string[] = [];
   const relation = (l: NonNullable<StructureRows['lookups']>[number]) => `${code(`${l.object}.${l.field}`)} → ${code(l.to)}`;
   const lookups = rows.lookups?.filter((l) => l.masterDetail !== true) ?? [];
@@ -246,19 +255,19 @@ export function structureLines(rows: StructureRows, card: Card): string[] {
   if (rows.appNavTargets?.length) {
     out.push(`- The app's navigation has an entry for each of: ${rows.appNavTargets.map(code).join(', ')}.`);
   }
-  if (rows.datasets?.length) out.push(...datasetLines(rows.datasets));
+  if (rows.datasets?.length) out.push(...datasetLines(rows.datasets, choice));
   return out;
 }
 
 /** What an iterate prompt states of its change: the new objects and the structure rows the change adds, by the names the re-scored Build half checks. */
-export function changeContract(card: Card): string {
+export function changeContract(card: Card, choice?: PromptChoice): string {
   const delta = card.iterate.expectDelta;
   const lines: string[] = [];
   if (delta.objects?.length) {
     const min = card.expect.minFieldsPerObject;
     lines.push(`- New objects, named exactly: ${delta.objects.map(code).join(', ')}${min ? `, each with at least ${min} fields` : ''}.`);
   }
-  lines.push(...structureLines(delta, card));
+  lines.push(...structureLines(delta, card, choice));
   return ['The change is checked for these, by the exact names shown:', ...lines].join('\n');
 }
 
@@ -326,6 +335,33 @@ export function namingRule(card: Card): string {
     'skills, agents and the rest) belongs to this package and needs no prefix, but where this prompt names an item, use ' +
     'that exact name. Fields are not items and keep their plain names.'
   );
+}
+
+/**
+ * What the app's screens must be for the people who use it, in every
+ * authoring prompt: the screen checks read the build for the actions, the
+ * menu and the language (`score/scenario-screens.ts`), and the gallery
+ * exporter opens the app for the rest (`export/screen-checks.ts`). With
+ * `--lang zh` it asks for Chinese; without it no language is asked for, and
+ * none is judged. `phase`: an iterate asks it of what the change touches.
+ */
+export function screenRules(choice: PromptChoice | undefined, phase: 'build' | 'iterate' = 'build'): string {
+  const lines = [
+    'Screens: people use this app in a browser, and its screens are checked too:',
+    '- An action a person is offered (it declares a location, or a menu entry, page or view names it) never asks for JSON: no parameter of type `json`, `composite`, `record` or `repeater`. ' +
+      'An action that needs a structure, such as a list of lines, is for an AI agent alone: declare it with `locations: []`. A person enters those lines on the form.',
+    '- Every entry of the app’s menu opens something this app declares, and shows it: never an error, never an empty screen.',
+    '- A person can fill in and save the create form of the app’s main object (the first object in the menu) and of the first object that has detail lines, its lines entered as rows on that same form.',
+    '- Each figure a dashboard shows equals the same figure computed from the rows loaded, and at least one is a metric over all of them, neither following the dashboard’s date range (`filterBindings: { dateRange: false }`) nor read off a field computed from today’s date.',
+  ];
+  if (choice?.lang === 'zh') {
+    lines.push(
+      `- Language: the people who use this app read Chinese. Write every text they see${phase === 'iterate' ? ' that you add or change' : ''} in Simplified Chinese: the labels of the app, its objects, fields, options, views, sections, actions and their parameters, menu entries, pages, dashboards and widgets, reports, datasets, permission sets and docs, and every description, help text, placeholder and message. ` +
+        'Write it as the item’s own text, or as its `zh-CN` translation. Codes and units (SKU, USD, kg) stay as they are. ' +
+        'Machine names, option values, and a dataset’s synonyms and descriptions stay exactly as this prompt shows them.',
+    );
+  }
+  return lines.join('\n');
 }
 
 function personaLine(card: Card, p: Persona): string {
@@ -441,7 +477,7 @@ export const SEED_POSTURE =
   'so a validation rule must not refuse it by comparing it with such a total.';
 
 /** The runner's contract, appended to every build prompt. */
-export function dataContract(card: Card): string {
+export function dataContract(card: Card, choice?: PromptChoice): string {
   const lines: string[] = [];
   lines.push('## What the app will be loaded with and used by');
   lines.push('');
@@ -458,12 +494,14 @@ export function dataContract(card: Card): string {
   lines.push('```json');
   lines.push(JSON.stringify(card.run.seed, null, 1));
   lines.push('```');
-  const structure = structureLines(card.expect, card);
+  const structure = structureLines(card.expect, card, choice);
   if (structure.length) {
     lines.push('');
     lines.push('Structure: besides the objects and fields above, the build is checked for these, by the exact names shown:');
     lines.push(...structure);
   }
+  lines.push('');
+  lines.push(screenRules(choice));
   lines.push('');
   lines.push(
     'People: declare one permission set per person below, named exactly as shown, granting what that role needs ' +
@@ -482,7 +520,7 @@ export function dataContract(card: Card): string {
   }
   if (card.run.agentActions?.length) {
     lines.push('');
-    lines.push('Business actions an AI agent may call (expose each to AI; ask before acting where marked, and only there: an unmarked action runs at once, with no confirmation gate):');
+    lines.push('Business actions an AI agent may call (expose each to AI; ask before acting where marked, and only there: an unmarked action runs at once, with no confirmation gate; one that takes a list of lines or any other structure is for the agent alone, `locations: []`):');
     for (const a of card.run.agentActions) lines.push(`- \`${a.name}\` on \`${a.object}\`: ${a.summary}${a.confirm ? ` (${CONFIRM_FIRST_LOCK})` : ''}`);
   }
   return lines.join('\n');
@@ -512,7 +550,7 @@ function buildPreamble(card: Card): string {
 /** The build prompt: the card's `prompt.detailed`, or the prompt {@link PromptChoice.prompt} names, in the chosen language. */
 export function buildPrompt(card: Card, choice?: PromptChoice): string {
   const length = choice?.prompt ?? 'detailed';
-  return [buildPreamble(card), '', '## The app', '', text(card.prompt[length], choice, `prompt.${length}`), '', dataContract(card)].join('\n');
+  return [buildPreamble(card), '', '## The app', '', text(card.prompt[length], choice, `prompt.${length}`), '', dataContract(card, choice)].join('\n');
 }
 
 /** What a door build is told about where it builds (`doorMode` in `orchestrate.ts`). */
@@ -536,7 +574,7 @@ export function doorBuildPrompt(card: Card, target: DoorTarget, choice?: PromptC
     'read the publish verdict each save answers, and fix every finding it reports until each draft would publish. ' +
     'When you finish, a person publishes that package’s drafts in Studio: nothing you save is live before then. ' +
     'Work without asking questions.';
-  return [preamble, '', '## The app', '', text(card.prompt[length], choice, `prompt.${length}`), '', dataContract(card)].join('\n');
+  return [preamble, '', '## The app', '', text(card.prompt[length], choice, `prompt.${length}`), '', dataContract(card, choice)].join('\n');
 }
 
 export function iteratePrompt(card: Card, choice?: PromptChoice): string {
@@ -548,7 +586,9 @@ export function iteratePrompt(card: Card, choice?: PromptChoice): string {
     '',
     `Change: ${text(card.iterate.change, choice, 'iterate.change')}`,
     '',
-    changeContract(card),
+    changeContract(card, choice),
+    '',
+    screenRules(choice, 'iterate'),
   ].join('\n');
 }
 
@@ -575,7 +615,9 @@ export function templateIteratePrompt(card: Card, server: TemplateServer, choice
     '',
     `Change: ${text(card.iterate.change, choice, 'iterate.change')}`,
     '',
-    changeContract(card),
+    changeContract(card, choice),
+    '',
+    screenRules(choice, 'iterate'),
   ].join('\n');
 }
 

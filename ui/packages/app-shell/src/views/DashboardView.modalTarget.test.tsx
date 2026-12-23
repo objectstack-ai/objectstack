@@ -40,8 +40,13 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, act } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, act } from '@testing-library/react';
 import { MetadataCtx } from '@object-ui/react';
+// The first load of these modules is paid here, during collection, and not inside a case's clock.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 // Captured props of the (stubbed) DashboardRenderer — `modalHandler` is the
 // handler the view really installs on the dashboard's ActionRunner, which is
@@ -117,8 +122,8 @@ function settle<T>(p: Promise<T>): Promise<T | typeof HUNG> {
  * `getItem` spy every metadata lookup goes through.
  */
 async function mountDashboard(items: Record<string, any[]>) {
-  const getItem = vi.fn(async (type: string, name: string) =>
-    (items[type] ?? []).find((i) => i.name === name) ?? null);
+  const getItem = vi.fn(async (type: string, name: string, options?: { packageId?: string }) =>
+    (items[type] ?? []).find((i) => i.name === name && (!options?.packageId || i._packageId === options.packageId)) ?? null);
   meta.value = {
     apps: [],
     objects: items.object ?? [],
@@ -142,7 +147,7 @@ async function mountDashboard(items: Record<string, any[]>) {
   );
 
   await waitFor(() => expect(cap.props).not.toBeNull());
-  return { modalHandler: cap.props.modalHandler as (s: any) => Promise<any>, getItem };
+  return { modalHandler: cap.props.modalHandler as (s: any, context?: any, action?: any) => Promise<any>, getItem };
 }
 
 beforeEach(() => {
@@ -234,5 +239,41 @@ describe('DashboardView — a header modal target names a page, only (objectui#4
       expect.arrayContaining(['export_dashboard_pdf', 'forecast_dashboard']),
     );
     expect(typeof cap.props.modalHandler).toBe('function');
+  });
+});
+
+describe('DashboardView — a header modal action opens the page of the dashboard\'s package (objectstack#43695)', () => {
+  const SALES = 'com.acme.sales';
+  const STORE = 'com.acme.store';
+  const document = (packageId: string) => ({ name: 'document', type: 'utility', label: `document of ${packageId}`, _packageId: packageId });
+
+  /** The dialog the action opens on the dashboard of `packageId`, and the page reads it took. */
+  async function opened(packageId: string | undefined, pages: any[]) {
+    const { modalHandler, getItem } = await mountDashboard({
+      dashboard: [{ ...SALES_DASHBOARD, ...(packageId ? { _packageId: packageId } : {}) }],
+      page: pages,
+    });
+    // As the renderer's runner calls it: a header action's def names no package.
+    await act(async () => {
+      void modalHandler('document', {}, { name: 'document', type: 'modal', target: 'document' });
+    });
+    const title = (await screen.findByRole('dialog')).querySelector('h2')?.textContent;
+    cleanup();
+    return { title, pageReads: getItem.mock.calls.filter(([type]) => type === 'page') };
+  }
+
+  it.each([
+    ['the first package\'s page answers the name', [document(SALES), document(STORE)]],
+    ['the second package\'s page answers the name', [document(STORE), document(SALES)]],
+  ])('%s', async (_case, pages) => {
+    expect((await opened(SALES, pages)).title).toBe(`document of ${SALES}`);
+    expect((await opened(STORE, pages)).title).toBe(`document of ${STORE}`);
+  });
+
+  it('asks nothing more where one package ships the page, or the dashboard has none', async () => {
+    const own = await opened(SALES, [document(SALES)]);
+    expect(own).toEqual({ title: `document of ${SALES}`, pageReads: [['page', 'document']] });
+    const environment = await opened(undefined, [document(STORE), document(SALES)]);
+    expect(environment).toEqual({ title: `document of ${STORE}`, pageReads: [['page', 'document']] });
   });
 });

@@ -598,7 +598,7 @@ notices:
 
 ### Showing a server read before submit: `preflight`
 
-> **Live.** The console's param dialog sends the read once every `${param.NAME}` hole in `read.url` has a value, draws the answer at `path` above the params (each `fields` row as the result dialog draws it), and applies each `seed` only from the answer to the current URL. A seeded param is drawn read-only and submitted as shown. A refused, unbound or failed read leaves the seeds empty.
+> **Live.** The console's param dialog sends the read once every `${param.NAME}` hole in `read.url` has a value, draws the answer at `path` above the params (each `fields` row as the result dialog draws it), and applies each `seed` only from the answer to the current URL. A seeded param is drawn read-only and submitted as shown; one that is not `required` is drawn only while the answer gives it a value. A refused, unbound or failed read leaves the seeds empty. When the endpoint refuses the read with an `error.userMessage`, the dialog shows that sentence.
 
 Some actions need the user to see what the server says before they confirm: an upgrade that lists the schema changes it will make, and that wants a confirmation token from the same answer submitted with the action. `preflight` declares that read. The param dialog sends one `GET`, shows the answer above the params, and can fill params from it.
 

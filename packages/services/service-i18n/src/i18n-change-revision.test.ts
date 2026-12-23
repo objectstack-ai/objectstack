@@ -35,12 +35,14 @@ type Shared = Pick<
   | 'getLocales'
   | 'getDefaultLocale'
   | 'getSourceLocale'
+  | 'getPackageSourceLocale'
   | 'loadTranslations'
   | 'replacePackageTranslations'
   | 'replaceAuthoredTranslations'
   | 'setSupportedLocales'
   | 'setDefaultLocale'
   | 'setSourceLocale'
+  | 'setPackageSourceLocale'
   | 'revision'
 >;
 
@@ -81,6 +83,7 @@ const sharedReads = {
   getLocales: (e: Shared) => e.getLocales(),
   getDefaultLocale: (e: Shared) => e.getDefaultLocale(),
   getSourceLocale: (e: Shared) => e.getSourceLocale(),
+  getPackageSourceLocale: (e: Shared) => ['pkg_a', 'pkg_b'].map((id) => e.getPackageSourceLocale(id)),
 };
 
 /** The write calls both engines share, each changing an answer on the seeded engine. */
@@ -92,6 +95,7 @@ const sharedWrites = {
   setSupportedLocales: (e: Shared) => e.setSupportedLocales(['en', 'de', 'fr']),
   setDefaultLocale: (e: Shared) => e.setDefaultLocale('de'),
   setSourceLocale: (e: Shared) => e.setSourceLocale('de'),
+  setPackageSourceLocale: (e: Shared) => e.setPackageSourceLocale('pkg_a', 'de'),
 };
 
 const fileBattery: Battery<FileI18nAdapter, FileI18nAdapterMethodName> = {

@@ -19,6 +19,7 @@ import {
 import { lintDataModel, runAuthoringRules } from '@objectstack/lint';
 import { resolveJsxGateManifest } from '../utils/sdui-manifest.js';
 import { collectAndLintDocs } from '../utils/collect-docs.js';
+import { findUnloadedMetadataFiles } from '../utils/unloaded-metadata-files.js';
 import { scoreMetadata } from '../lint/score.js';
 import { checkHookBodyLowering } from '../lint/hook-body-lowering.js';
 import { lowerCallables } from '../utils/lower-callables.js';
@@ -1210,6 +1211,10 @@ export default class Lint extends Command {
       for (const d of docsResult.issues) {
         issues.push({ severity: d.severity, rule: d.rule, message: d.message, path: d.path });
       }
+
+      // ── Metadata files no import of the config reaches ── the same call
+      // `os validate` and `os build` make.
+      issues.push(...findUnloadedMetadataFiles(absolutePath, loaded.loadedFiles));
 
       // ── Translation coverage ──
       // No locale is forced here: `computeI18nCoverage` falls back to the
