@@ -150,11 +150,6 @@ interface DatasetDimensionRead {
   field?: unknown;
 }
 
-function fieldOfDimension(dimensions: readonly DatasetDimensionRead[], name: string): string {
-  const field = dimensions.find((d) => d.name === name)?.field;
-  return typeof field === 'string' && field ? field : name;
-}
-
 /**
  * The dataset dimension the window applies to: `dateRange.dimension` as
  * declared, or — omitted — the dataset's one `type: 'date'` dimension, read
@@ -219,26 +214,26 @@ export function useReportDateDimension(
   if ('failed' in read) {
     return {
       status: 'error',
-      message: declared
-        ? t('report.dateRange.fieldUnreadable', {
-          defaultValue: 'The period could not be applied: the “{{dataset}}” dataset could not be read ({{reason}}). Set both dates, or try again.',
-          dataset,
-          reason: read.failed,
-        })
-        : t('report.dateRange.datasetUnreadable', {
+      // A declared dimension was read for its field alone, so the sentence below
+      // (it "names no dimension") would be false: the read's own reason is
+      // drawn, as a refused dataset query's is.
+      message: declared ? `${dataset}: ${read.failed}` : t('report.dateRange.datasetUnreadable', {
         defaultValue: 'This report’s date range names no dimension, and the “{{dataset}}” dataset could not be read to find its date dimension ({{reason}}).',
         dataset,
         reason: read.failed,
       }),
     };
   }
-  // A declared dimension the dataset does not have goes on under its own name:
-  // the server refuses it by name, as it refuses the two-ended window's.
-  if (declared) return { status: 'ready', dimension: declared, field: fieldOfDimension(read.dimensions, declared) };
   const dateDimensions = read.dimensions.filter((d) => d.type === 'date').map((d) => d.name);
-  if (dateDimensions.length === 1) {
-    const [dimension] = dateDimensions;
-    return { status: 'ready', dimension, field: fieldOfDimension(read.dimensions, dimension) };
+  const dimension = declared ?? (dateDimensions.length === 1 ? dateDimensions[0] : undefined);
+  if (dimension) {
+    const field = read.dimensions.find((d) => d.name === dimension)?.field;
+    if (typeof field === 'string' && field) return { status: 'ready', dimension, field };
+    // Without the field a one-ended period cannot be applied, and the report is
+    // never drawn unfiltered under it.
+    return needsField
+      ? { status: 'error', message: `Dataset "${dataset}" declares no field for the date dimension "${dimension}".` }
+      : { status: 'ready', dimension };
   }
   return {
     status: 'error',

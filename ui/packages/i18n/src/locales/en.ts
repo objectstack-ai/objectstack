@@ -2231,7 +2231,6 @@ const en = {
       to: 'To',
       comparePrevious: 'Compare with previous period',
       datasetUnreadable: 'This report’s date range names no dimension, and the “{{dataset}}” dataset could not be read to find its date dimension ({{reason}}).',
-      fieldUnreadable: 'The period could not be applied: the “{{dataset}}” dataset could not be read ({{reason}}). Set both dates, or try again.',
       noSingleDateDimension: 'This report’s date range names no dimension, and the “{{dataset}}” dataset declares {{total}} date dimensions ({{found}}) where it needs exactly one. Name the date dimension in the report’s dateRange.dimension.',
     },
     aggregate: {

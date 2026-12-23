@@ -53,7 +53,7 @@ function makeSource() {
 }
 
 /** An `apiFetch` serving one dataset definition; records every URL. */
-function makeApiFetch(dimensions: Array<{ name: string; type?: string }>) {
+function makeApiFetch(dimensions: Array<{ name: string; type?: string; field?: string }>) {
   const urls: string[] = [];
   const apiFetch = vi.fn(async (input: unknown) => {
     const url = String(input);
@@ -127,7 +127,9 @@ describe('DatasetReportRenderer reads dateRange (objectstack-ai/objectstack#2587
 
   it('a custom pick posts [start, end] once both ends are named', async () => {
     const src = makeSource();
-    renderReport({ ...BASE, dateRange: { dimension: 'close_date', defaultRange: 'last_7_days' } }, src);
+    // Between the two picks one end is set, and that reads the definition.
+    const { apiFetch } = makeApiFetch([{ name: 'close_date', type: 'date', field: 'close_date' }]);
+    renderReport({ ...BASE, dateRange: { dimension: 'close_date', defaultRange: 'last_7_days' } }, src, apiFetch);
     await waitFor(() => expect(src.selections).toHaveLength(1));
 
     fireEvent.pointerDown(trigger(), { button: 0 });
@@ -363,7 +365,7 @@ describe('a date axis over the report period is the same with chart.showEmptyGro
  */
 describe('a custom period naming one end filters by that end (objectstack#44212)', () => {
   /** The dimension reads a field of another name: the filter must name the FIELD. */
-  const DIMENSIONS = [
+  const DIMENSIONS: Array<{ name: string; type?: string; field?: string }> = [
     { name: 'stage', type: 'string', field: 'stage' },
     { name: 'close_date', type: 'date', field: 'closed_on' },
   ];
@@ -391,10 +393,10 @@ describe('a custom period naming one end filters by that end (objectstack#44212)
     };
   }
 
-  function renderPeriod(report: Record<string, unknown>, opts: { failRead?: boolean; onDrill?: (args: any) => void } = {}) {
+  function renderPeriod(report: Record<string, unknown>, opts: { failRead?: boolean; dimensions?: typeof DIMENSIONS; onDrill?: (args: any) => void } = {}) {
     ComponentRegistry.register('chart', () => null);
     const src = makeDrillSource();
-    const served = makeApiFetch(DIMENSIONS as any);
+    const served = makeApiFetch(opts.dimensions ?? DIMENSIONS);
     const apiFetch = opts.failRead
       ? vi.fn(async () => new Response('{}', { status: 503 }))
       : served.apiFetch;
@@ -490,6 +492,35 @@ describe('a custom period naming one end filters by that end (objectstack#44212)
     setEnd('From', '2026-03-01');
     await waitFor(() => expect(src.selections).toHaveLength(6));
     expect(screen.getByRole('switch')).toBeEnabled();
+  });
+
+  // `created_at` is both a dimension here and another field of the object. The
+  // server reads a `runtimeFilter` key as the object field first, so the
+  // dimension's name would filter the wrong column.
+  it('a dimension named like another field filters the field it reads', async () => {
+    const onDrill = vi.fn();
+    const { src } = renderPeriod(
+      { dateRange: { dimension: 'created_at', defaultRange: 'custom' } },
+      { onDrill, dimensions: [{ name: 'stage', type: 'string', field: 'stage' }, { name: 'created_at', type: 'date', field: 'posted_on' }] },
+    );
+    await waitFor(() => expect(src.selections).toHaveLength(1));
+    setEnd('To', '2026-03-15');
+    await waitFor(() => expect(src.selections).toHaveLength(2));
+    expect(src.selections[1].runtimeFilter).toEqual({ posted_on: { $lte: '2026-03-15' } });
+    fireEvent.click(await screen.findByText('Won'));
+    expect(JSON.stringify(onDrill.mock.calls[0][0].objectFilter)).not.toContain('created_at');
+  });
+
+  it.each([
+    ['no such dimension', [{ name: 'stage', type: 'string', field: 'stage' }]],
+    ['a dimension with no field', [{ name: 'close_date', type: 'date' }]],
+  ])('%s in the definition: the error is drawn, never an unfiltered table', async (_name, dimensions) => {
+    const { src } = renderPeriod({ dateRange: DECLARED }, { dimensions });
+    await waitFor(() => expect(src.selections).toHaveLength(1));
+    setEnd('To', '2026-03-15');
+    expect(await screen.findByRole('alert')).toHaveTextContent('close_date');
+    expect(screen.queryByText('Won')).toBeNull();
+    expect(src.selections).toHaveLength(1);
   });
 
   it('a dataset definition that cannot be read says the period is not applied, and draws no numbers', async () => {
