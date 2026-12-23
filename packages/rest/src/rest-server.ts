@@ -305,9 +305,8 @@ export type RestProtocol = DataProtocol & MetadataProtocol & {
      * `assertRecordVersion`), equally optional: the cross-object batch asks it
      * for each operation that carries `expectedVersion`, before the first one
      * runs; a protocol without it refuses such a batch `501` rather than write
-     * it unguarded. Being a read, it is not atomic with the batch's writes as
-     * the single-record doors' check is: concurrent batches holding one
-     * version are not serialised.
+     * it unguarded. It takes no lock itself: the batch locks the rows before it
+     * asks ([#43202], `batch-version-lock.ts`).
      */
     assertRecordVersion?(request: { object: string; id: string; expectedVersion?: string; context?: unknown }): Promise<void>;
 };
