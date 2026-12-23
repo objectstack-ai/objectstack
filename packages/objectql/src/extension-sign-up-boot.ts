@@ -8,17 +8,19 @@
  * `os validate`, `os build` and the install door refuse such an extension. A
  * boot can still meet one: a package built or installed before the refusal, a
  * package registered by code, two packages that break sign-ups only together.
- * The server always starts, and people can always sign up:
+ * The server always starts, without what would stop every sign-up:
  *
  *  - A field whose column is NOT in the database yet is not loaded, and neither
  *    is what reads it (its rules, indexes and placements). No data exists.
  *  - A field whose column IS in the database keeps its data and its pages. Only
  *    the setting that stops the sign-in library is ignored.
- *  - A rule or an index that stops it is ignored; the fields it reads stay.
+ *  - A rule or an index that stops it for every new row is ignored; the fields
+ *    it reads stay.
  *  - One of the object's own fields declared again is served as declared, as
- *    before, unless that stops sign-ups. Then only its display properties are.
+ *    before, unless that stops every sign-up. Then only its display properties
+ *    are. A narrower limit may stop only some, so it is kept, with a warning.
  *
- * Each is logged at `error` on every boot until the package is fixed, naming
+ * What is ignored is logged at `error` on every boot until the package is fixed, naming
  * the package, the object, the setting and the fix.
  *
  * ## Two judges
@@ -29,7 +31,13 @@
  * preview, which stores nothing, on the object with every package merged in. If
  * the preview refuses it, the extensions' defaults, demands and rules are put
  * back one at a time over the object without them, and the one that brings the
- * refusal in is ignored. So a rule is found by what it does, never by its text.
+ * refusal in is found by what it does.
+ *
+ * That row is one sample person, and a rule may be there to decide who may sign
+ * up: only the company's addresses, only one sign-in method. So a rule is
+ * ignored only when all it reads is the same on every new row: fields that
+ * extensions add, with a fixed default or none. One that reads a column of the
+ * object, the person signed in or the time is kept, with a warning.
  *
  * ## When
  *
@@ -38,13 +46,15 @@
  *    never reaches a database that does not have it.
  *  - {@link ExtensionSignUpBoot.judgeLate}, in the same tick as a registration
  *    after `start()` (a ledger rehydrate, a reload). Such a package passed the
- *    install door or ran before, so its fields are kept.
+ *    install door or ran before, so its fields are kept. Nothing is tried then:
+ *    people are signing up. What was found by trying stays ignored for each
+ *    extension that did not change.
  *  - {@link ExtensionSignUpBoot.settle} at `kernel:bootstrapped`, once every
  *    plugin has started. A `beforeInsert` hook registered in code is visible
  *    only now. It may fill the field, so what was taken for a missing value is
  *    put back and logged as a warning. The findings are logged here.
  *
- * Every pass starts from the extension as its package wrote it, so a verdict is
+ * Every settle starts from the extension as its package wrote it, so a verdict is
  * never built on an earlier one. A boot with nothing to report reads no column.
  */
 
@@ -53,7 +63,10 @@ import {
   SIGN_UP_ROWS,
   type ExtensionSignUpFinding,
 } from '@objectstack/metadata-protocol';
-import { BASE_FIELD_DISPLAY_WHITELIST } from '@objectstack/spec/data';
+import { parseCelToAst } from '@objectstack/formula';
+import {
+  BASE_FIELD_DISPLAY_WHITELIST, isCurrentUserDefaultToken, isExpressionEnvelopeDefault, isNowDefaultToken,
+} from '@objectstack/spec/data';
 import { StorageNameMapping } from '@objectstack/spec/system';
 import { hookMatchesObject, hookNamesObject, type HookEntry } from './engine-top-level.js';
 import type { ObjectQL } from './engine.js';
@@ -75,6 +88,9 @@ type Drop =
   | { kind: 'setting'; field: string; setting: FieldSetting }
   | { kind: 'index'; at: number }
   | { kind: 'rule'; at: number };
+
+/** The end of a warning about what may refuse only some people. */
+const KEPT = 'It may refuse only some rows, so the server keeps it. If nobody can sign up, change it.';
 
 const keyOf = (drop: Drop): string => JSON.stringify(drop);
 
@@ -106,6 +122,8 @@ interface Entry {
   settled: string;
   refusals: Refusal[];
   warnings: Finding[];
+  /** What trying the row found at the last settle: kept while the extension does not change. */
+  tried: Refusal[];
   /** The object's own fields declared again, which are ignored only if trying shows that they stop sign-ups. */
   redeclared: Map<string, Finding>;
   /** Fields not loaded: their column was absent when the entry was first judged. */
@@ -132,6 +150,79 @@ const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 /** Whether `body` names `field` anywhere, as a whole word. */
 const reads = (body: unknown, field: string): boolean =>
   new RegExp(`(?<![A-Za-z0-9_])${field.replace(/[^A-Za-z0-9_]/g, '\\$&')}(?![A-Za-z0-9_])`).test(JSON.stringify(body) ?? '');
+
+/**
+ * The functions whose answer depends on their arguments alone. Any other call,
+ * `now()` for one, may answer differently for the next person.
+ */
+const PURE_CALLS: ReadonlySet<string> = new Set([
+  'has', 'size', 'string', 'int', 'double', 'bool', 'timestamp', 'duration', 'date', 'datetime', 'isoDate', 'isoDatetime',
+  'daysBetween', 'addDays', 'addMonths', 'abs', 'round', 'floor', 'ceil', 'min', 'max', 'upper', 'lower', 'trim', 'contains',
+  'startsWith', 'endsWith', 'matches', 'joinNonEmpty', 'isBlank', 'isEmpty', 'coalesce', 'len',
+]);
+
+/** What a CEL condition or default reads: fields of `record`, and anything else that is not the same for every new row. */
+interface ExpressionReads {
+  fields: Set<string>;
+  others: Set<string>;
+}
+
+function readsOfExpression(expression: unknown): ExpressionReads {
+  const out: ExpressionReads = { fields: new Set(), others: new Set() };
+  const source = typeof expression === 'string' ? expression : isRecord(expression) ? expression.source : undefined;
+  const dialect = isRecord(expression) ? expression.dialect ?? 'cel' : 'cel';
+  const ast = typeof source === 'string' && dialect === 'cel' ? parseCelToAst(source) : null;
+  if (ast === null) {
+    out.others.add('an expression that cannot be read');
+    return out;
+  }
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) { node.forEach(walk); return; }
+    if (!isRecord(node) || typeof node.op !== 'string') return;
+    const { op, args } = node as { op: string; args: unknown };
+    if (op === 'id') {
+      // `previous` is null on every new row. A bare `record` hands over every column.
+      if (args !== 'previous') out.others.add(args === 'record' ? 'the whole record' : `'${String(args)}'`);
+      return;
+    }
+    if ((op === '.' || op === '.?' || op === '[]' || op === '[?]') && Array.isArray(args)) {
+      const [from, key] = args as [unknown, unknown];
+      const name = isRecord(key) && key.op === 'value' ? key.args : key;
+      if (isRecord(from) && from.op === 'id' && from.args === 'record' && typeof name === 'string') out.fields.add(name);
+      else { walk(from); walk(key); }
+      return;
+    }
+    if (op === 'call' && Array.isArray(args) && !PURE_CALLS.has(String(args[0]))) out.others.add(`\`${String(args[0])}()\``);
+    walk(args);
+  };
+  walk(ast);
+  return out;
+}
+
+/** What a validation rule reads, its nested rules included. */
+function readsOfRule(rule: unknown): ExpressionReads {
+  if (!isRecord(rule)) return { fields: new Set(), others: new Set() };
+  switch (rule.type) {
+    case 'script':
+    case 'cross_field':
+      return readsOfExpression(rule.condition);
+    case 'state_machine':
+    case 'format':
+    case 'json_schema':
+      return { fields: new Set([String(rule.field)]), others: new Set() };
+    case 'conditional': {
+      const parts = [readsOfExpression(rule.when), readsOfRule(rule.then), readsOfRule(rule.otherwise)];
+      return { fields: new Set(parts.flatMap((p) => [...p.fields])), others: new Set(parts.flatMap((p) => [...p.others])) };
+    }
+    default:
+      return { fields: new Set(), others: new Set([`a rule of type '${String(rule.type)}'`]) };
+  }
+}
+
+/** The refusals that hold for every value of the kind a column carries, or for no value at all: not for one sample. */
+const WHOLE_KIND: ReadonlySet<string> = new Set([
+  'required', 'invalid_type', 'invalid_number', 'invalid_boolean', 'invalid_date', 'invalid_time',
+]);
 
 const without = (body: Body, ...keys: string[]): Body =>
   Object.fromEntries(Object.entries(body).filter(([k]) => !keys.includes(k)));
@@ -169,13 +260,17 @@ export class ExtensionSignUpBoot {
   /**
    * Judge every extension by its settings, then by trying the sign-in library's
    * own row, and serve what is left. Answers the packages whose served
-   * extension changed since the last settle. Runs only before the socket opens: while it tries, the
-   * object is briefly served without its extensions' rules.
+   * extension changed since the last settle. The caller runs it only before the
+   * socket opens: while it tries, the object is briefly served without its
+   * extensions' rules.
    */
   async settle(options: { beforeSchemaSync: boolean }): Promise<Array<{ object: string; packageId: string | undefined }>> {
     const byObject = this.collect();
     for (const [object, entries] of byObject) {
-      for (const entry of entries) this.judge(entry);
+      for (const entry of entries) {
+        entry.tried = [];
+        this.judge(entry);
+      }
       await this.decideLoading(object, entries, options.beforeSchemaSync);
       for (const entry of entries) this.serve(entry);
       await this.tryRow(object, entries, options.beforeSchemaSync);
@@ -193,11 +288,15 @@ export class ExtensionSignUpBoot {
   /**
    * Judge what registered after `start()` by its settings alone, in the same
    * tick, before its schema sync. Every field is kept. What only trying finds is
-   * found by the {@link settle} at the end of the boot, or by the next boot.
+   * found by the {@link settle} at the end of the boot, or by the next boot; what
+   * it found before stays ignored.
    */
   judgeLate(): void {
     for (const [object, entries] of this.collect()) {
-      for (const entry of entries) this.judge(entry);
+      for (const entry of entries) {
+        this.judge(entry);
+        for (const found of entry.tried) this.refuse(entry, found, found.drops);
+      }
       this.dropReaders(object, entries);
       for (const entry of entries) this.serve(entry);
     }
@@ -231,7 +330,11 @@ export class ExtensionSignUpBoot {
     return `${e.object}\u0000${e.packageId ?? ''}`;
   }
 
-  /** The extensions of every object the sign-in library manages. A contribution registered anew is a new entry. */
+  /**
+   * The extensions of every object the sign-in library manages. A contribution
+   * registered anew is a new entry; one with the same content (a reload, a
+   * reinstall of the same version) keeps what trying found.
+   */
   private collect(): Map<string, Entry[]> {
     const out = new Map<string, Entry[]>();
     const seen = new Set<string>();
@@ -244,10 +347,12 @@ export class ExtensionSignUpBoot {
         seen.add(key);
         let entry = this.entries.get(key);
         if (!entry || entry.served !== c.definition) {
+          const unchanged = entry !== undefined && JSON.stringify(entry.original) === JSON.stringify(c.definition);
           entry = {
             object, packageId: c.packageId, priority: c.priority,
             original: c.definition as unknown as Body, served: c.definition,
-            drops: new Map(), settled: '', refusals: [], warnings: [], redeclared: new Map(), notLoaded: new Set(), synced: false,
+            drops: new Map(), settled: '', refusals: [], warnings: [],
+            tried: unchanged ? entry!.tried : [], redeclared: new Map(), notLoaded: new Set(), synced: false,
           };
           this.entries.set(key, entry);
         }
@@ -279,34 +384,54 @@ export class ExtensionSignUpBoot {
         ownerOf: () => ({ packageId: this.ql.registry.getObjectOwner(entry.object)?.packageId, definition: owner }),
         checkValues: validateInsertValues,
       });
-      entry.warnings = verdict.warnings;
+      entry.warnings = [...verdict.warnings];
       const found = verdict.refusals
         .filter((finding) => {
-          if (finding.rule !== 'redeclared-owner-field' || this.demandsMore(entry, finding.field!)) return true;
-          // The other doors refuse it as it is. A running app may live with it, so here only trying decides.
-          entry.redeclared.set(finding.field!, finding);
+          if (finding.rule !== 'redeclared-owner-field') return true;
+          // The other doors refuse it as it is. A running app may live with it, so here what it does decides.
+          const stops = this.redeclarationStops(entry, finding.field!);
+          if (stops === true) return true;
+          if (stops === 'may') entry.warnings.push({ ...finding, message: `${finding.message} ${KEPT}` });
+          else entry.redeclared.set(finding.field!, finding);
           return false;
         })
         .map((finding) => ({ finding, drop: this.dropFor(entry, finding) }))
         .filter(({ drop }) => !entry.drops.has(keyOf(drop)));
       if (found.length === 0) return;
-      for (const { finding, drop } of found) {
-        entry.drops.set(keyOf(drop), drop);
-        // One line per field: a second setting refused once the first is ignored joins its line.
-        const known = finding.field === undefined ? undefined : entry.refusals.find((r) => r.field === finding.field);
-        if (known) known.drops.push(drop);
-        else entry.refusals.push({ message: finding.message, rule: finding.rule, field: finding.field, drops: [drop] });
-      }
+      for (const { finding, drop } of found) this.refuse(entry, finding, [drop]);
     }
   }
 
-  /** Whether declaring the object's own `field` again changes a setting that the row preview cannot answer for every table. */
-  private demandsMore(entry: Entry, field: string): boolean {
+  /** Leave `drops` out for `finding`. One line per field: a second setting refused once the first is ignored joins its line. */
+  private refuse(entry: Entry, { message, rule, field }: Finding, drops: readonly Drop[]): void {
+    const fresh = drops.filter((drop) => !entry.drops.has(keyOf(drop)));
+    if (fresh.length === 0) return;
+    for (const drop of fresh) entry.drops.set(keyOf(drop), drop);
+    const known = field === undefined ? undefined : entry.refusals.find((r) => r.field === field);
+    if (known) known.drops.push(...fresh);
+    else entry.refusals.push({ message, rule, field, drops: [...fresh] });
+  }
+
+  /**
+   * Whether declaring the object's own `field` again asks for a value the
+   * sign-in library leaves out, or makes a value that every new row shares
+   * unique: the settings the row preview does not see. `'may'` where the
+   * library's row is not recorded, so nobody can say. `undefined`: trying decides.
+   */
+  private redeclarationStops(entry: Entry, field: string): true | 'may' | undefined {
     const again = new Map(fieldEntries(entry.original)).get(field)!;
     const own = new Map(fieldEntries(this.ownerOf(entry.object))).get(field)!;
     const notNull = (body: Body): boolean => isRecord(body.storage) && body.storage.notNull === true;
-    return (again.required === true && own.required !== true) || (Boolean(again.unique) && !own.unique)
-      || (notNull(again) && !notNull(own)) || (again.requiredWhen !== undefined && own.requiredWhen === undefined);
+    const row = SIGN_UP_ROWS[entry.object];
+    const written = row?.[field];
+    const { defaultValue } = again;
+    const fixed = defaultValue !== undefined && defaultValue !== null && this.defaultReads(entry.object, field, again).length === 0;
+    if (again.unique && !own.unique && (written ? written.constant : fixed)) return true;
+    const demands = (again.required === true && own.required !== true) || (notNull(again) && !notNull(own))
+      || (!row && again.requiredWhen !== undefined && own.requiredWhen === undefined);
+    const filled = written !== undefined || (defaultValue !== undefined && defaultValue !== null && !isCurrentUserDefaultToken(defaultValue));
+    if (!demands || filled) return undefined;
+    return row ? true : 'may';
   }
 
   /** What to leave out for one finding of the shared judge. */
@@ -425,20 +550,20 @@ export class ExtensionSignUpBoot {
   // ── Trying ───────────────────────────────────────────────────────────
 
   /** What the write preview refuses of the row the sign-in library writes, on the object as it is served now. */
-  private async refusedOf(object: string, row: Body): Promise<Map<string, string>> {
+  private async refusedOf(object: string, row: Body): Promise<Map<string, { code: string; message: string }>> {
     try {
       const { results } = await this.ql.validate(object, row, { mode: 'insert', context: { isSystem: true } });
-      return new Map((results[0]?.errors ?? []).map((e) => [JSON.stringify([e.field, e.code, e.message]), e.message]));
+      return new Map((results[0]?.errors ?? []).map((e) => [JSON.stringify([e.field, e.code, e.message]), { code: e.code, message: e.message }]));
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      return new Map([[message, message]]);
+      return new Map([[message, { code: '', message }]]);
     }
   }
 
   /**
    * Try the sign-in library's own row, and ignore each setting or rule that
-   * makes the server refuse it. What the object refuses with none of its
-   * extensions' settings is not an extension's doing, and is not reported here.
+   * makes the server refuse every such row. What the object refuses with none of
+   * its extensions' settings is not an extension's doing, and is not reported here.
    */
   private async tryRow(object: string, entries: readonly Entry[], beforeSchemaSync: boolean): Promise<void> {
     const written = SIGN_UP_ROWS[object];
@@ -458,37 +583,111 @@ export class ExtensionSignUpBoot {
     for (const entry of entries) this.serve(entry);
     const base = await this.refusedOf(object, row);
 
-    const hooked: Array<{ entry: Entry; drop: Drop }> = [];
+    const kept: Array<{ entry: Entry; drop: Drop }> = [];
     for (const { entry, drop } of candidates) {
       entry.drops.delete(keyOf(drop));
       this.serve(entry);
-      const why = [...(await this.refusedOf(object, row))].find(([key]) => !base.has(key))?.[1];
-      if (why === undefined) continue;
+      const refused = [...(await this.refusedOf(object, row))].find(([key]) => !base.has(key))?.[1];
+      if (refused === undefined) continue;
+      const { code, message: why } = refused;
       entry.drops.set(keyOf(drop), drop);
       this.serve(entry);
       const finding = this.triedFinding(entry, drop, why);
+      const reads = this.variesWith(entries, entry, drop, code);
+      if (reads.length > 0) {
+        // It refuses this person, and may let the next one in: a restriction that works is never switched off.
+        kept.push({ entry, drop });
+        entry.warnings.push(this.keptFinding(entry, drop, why, reads));
+        continue;
+      }
       if (!(drop.kind === 'setting' && drop.setting === 'redeclaration') && this.beforeInsertHooksOf(entry).some((h) => judgesHook(h, object))) {
         // The preview runs no hook, and this package's own may fill what is missing.
-        hooked.push({ entry, drop });
+        kept.push({ entry, drop });
         if (!entry.warnings.some((w) => w.field !== undefined && w.field === finding.field)) entry.warnings.push(finding);
         continue;
       }
-      const same = finding.field === undefined ? undefined : entry.refusals.find((r) => r.field === finding.field);
-      if (same) same.drops.push(drop);
-      else entry.refusals.push({ message: finding.message, rule: finding.rule, field: finding.field, drops: [drop] });
+      entry.drops.delete(keyOf(drop));
+      this.refuse(entry, finding, [drop]);
+      entry.tried.push({ ...finding, drops: [drop] });
     }
-    for (const { entry, drop } of hooked) entry.drops.delete(keyOf(drop));
+    for (const { entry, drop } of kept) entry.drops.delete(keyOf(drop));
     await this.decideLoading(object, entries, beforeSchemaSync);
     for (const entry of entries) this.serve(entry);
   }
 
   private candidates(entries: readonly Entry[], settingsOf: (body: Body) => FieldSetting[]): Array<{ entry: Entry; drop: Drop }> {
-    return entries.flatMap((entry) => fieldEntries(entry.original).flatMap(([field, body]) =>
+    const owned = new Set(entries.flatMap((entry) => fieldEntries(this.ownerOf(entry.object)).map(([name]) => name)));
+    return entries.flatMap((entry) => fieldEntries(entry.original).filter(([field]) => !owned.has(field)).flatMap(([field, body]) =>
       settingsOf(body).map((setting) => ({ entry, drop: { kind: 'setting', field, setting } as Drop }))));
   }
 
+  /**
+   * What makes a tried refusal hold for this row and perhaps not for the next
+   * one, in words. Empty: every new row is refused.
+   */
+  private variesWith(entries: readonly Entry[], entry: Entry, drop: Drop, code: string): string[] {
+    const { object } = entry;
+    if (drop.kind === 'rule') {
+      const { fields, others } = readsOfRule(listOf(entry.original.validations)[drop.at]);
+      return [...[...fields].filter((name) => !this.sameOnEveryRow(object, name, entries)).map((name) => `'${name}'`), ...others];
+    }
+    if (drop.kind !== 'setting') return [];
+    if (drop.setting === 'default') return this.sameOnEveryRow(object, drop.field, entries) ? [] : [`'${drop.field}'`];
+    if (drop.setting !== 'redeclaration') return [];
+    if (WHOLE_KIND.has(code)) return [];
+    const again = new Map(fieldEntries(entry.original)).get(drop.field)!;
+    const written = SIGN_UP_ROWS[object]?.[drop.field] !== undefined;
+    return written || this.defaultReads(object, drop.field, again, entries).length > 0 ? [`'${drop.field}'`] : [];
+  }
+
+  /** Whether `field` has the same value on every row the sign-in library creates. */
+  private sameOnEveryRow(object: string, field: string, entries: readonly Entry[], seen: ReadonlySet<string> = new Set()): boolean {
+    // The library may write any column of the object, on one way in or another.
+    if (fieldEntries(this.ownerOf(object)).some(([name]) => name === field)) return false;
+    const body = [...entries].reverse().map((entry) => new Map(fieldEntries(entry.original)).get(field)).find((b) => b !== undefined);
+    // Not a field at all, so every read of it answers the same; or a column the platform adds and fills.
+    if (body === undefined) return !fieldEntries(this.ql.registry.getObject(object)).some(([name]) => name === field);
+    return this.defaultReads(object, field, body, entries, seen).length === 0;
+  }
+
+  /** What the value of a field nobody writes varies with. Empty: it is the same on every new row. */
+  private defaultReads(object: string, field: string, body: Body, entries: readonly Entry[] = [], seen: ReadonlySet<string> = new Set()): string[] {
+    const itself = [`'${field}'`];
+    if (seen.has(field) || ['autonumber', 'summary', 'formula'].includes(String(body.type))) return itself;
+    const { defaultValue } = body;
+    if (isCurrentUserDefaultToken(defaultValue) || isNowDefaultToken(defaultValue)) return itself;
+    if (!isExpressionEnvelopeDefault(defaultValue)) return [];
+    const { fields, others } = readsOfExpression(defaultValue);
+    const visited = new Set([...seen, field]);
+    return others.size > 0 || [...fields].some((name) => !this.sameOnEveryRow(object, name, entries, visited)) ? itself : [];
+  }
+
+  /** What is said about a setting or rule that refuses the tried row and is kept. */
+  private keptFinding(entry: Entry, drop: Drop, why: string, reads: readonly string[]): Finding {
+    const tried = `The server refuses the row tried for a new '${entry.object}' (${why.replace(/\.$/, '')}).`;
+    if (drop.kind === 'setting' && drop.setting === 'redeclaration') {
+      const finding = entry.redeclared.get(drop.field)!;
+      return { ...finding, message: `${finding.message} ${tried} ${KEPT}` };
+    }
+    const { rule, field } = this.triedFinding(entry, drop, why);
+    const what = drop.kind === 'rule' ? `validation rule ${this.ruleName(entry, drop.at)}` : `field '${field}'`;
+    return {
+      rule, field,
+      message: `Extension ${what} ${this.on(entry)} may stop people from signing up. ${tried} It depends on ${reads.join(', ')}. ${KEPT}`,
+    };
+  }
+
+  private on(entry: Entry): string {
+    return `on object '${entry.object}'${entry.packageId === undefined ? '' : ` (package '${entry.packageId}')`}`;
+  }
+
+  private ruleName(entry: Entry, at: number): string {
+    const body = listOf(entry.original.validations)[at];
+    return isRecord(body) && typeof body.name === 'string' ? `'${body.name}'` : 'without a name';
+  }
+
   private triedFinding(entry: Entry, drop: Drop, why: string): Finding {
-    const on = `on object '${entry.object}'${entry.packageId === undefined ? '' : ` (package '${entry.packageId}')`}`;
+    const on = this.on(entry);
     const stops = `The server refuses the '${entry.object}' row the sign-in library writes (${why.replace(/\.$/, '')}), so no such row could be created.`;
     if (drop.kind === 'setting' && drop.setting === 'redeclaration') return entry.redeclared.get(drop.field)!;
     if (drop.kind === 'setting') {
@@ -499,8 +698,7 @@ export class ExtensionSignUpBoot {
           + `change it, or give the field a default that every rule accepts. ${stops}`,
       };
     }
-    const body = listOf(entry.original.validations)[drop.kind === 'rule' ? drop.at : -1];
-    const name = isRecord(body) && typeof body.name === 'string' ? `'${body.name}'` : 'without a name';
+    const name = this.ruleName(entry, drop.kind === 'rule' ? drop.at : -1);
     return {
       rule: 'validation', field: undefined,
       message: `Extension validation rule ${name} ${on} refuses every new row: change it so that a new row passes. ${stops}`,

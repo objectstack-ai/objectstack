@@ -111,9 +111,9 @@ describe('a database without the field: it is not loaded (#42788)', () => {
 describe('a setting that is not a new field: only it is ignored (#42788)', () => {
   it.each<[string, Extension[], string]>([
     ['a unique index over the platform\'s own column', [{ extend: 'sys_user', ...index(['role']) }], "'role'"],
-    ['the platform\'s name, declared again shorter',
-      [{ extend: 'sys_user', fields: { name: { type: 'text', label: 'Full name', required: true, maxLength: 3 } } }], "'name'"],
-    ['a rule that refuses every new person', [{ extend: 'sys_user', ...rule('record.email_verified == false') }], "'acme_rule'"],
+    ['the platform\'s name, declared again as a number',
+      [{ extend: 'sys_user', fields: { name: { type: 'number', label: 'Full name', required: true } } }], "'name'"],
+    ['a rule that refuses every new person', user({}, rule('isBlank(record.acme_code)')), "'acme_rule'"],
     ['a rule that cannot be evaluated', [{ extend: 'sys_user', ...rule('record.no_such_field > 3') }], "'acme_rule'"],
   ])('%s', async (_what, extensions, named) => {
     await on({ packages: { [APP]: extensions } }, async (server) => {
@@ -144,7 +144,7 @@ describe('a setting that is not a new field: only it is ignored (#42788)', () =>
   }, 60_000);
 
   it.each(['sys_account', 'sys_session', 'sys_member'])('a rule that refuses every new row of %s', async (object) => {
-    await on({ packages: { [APP]: [{ extend: object, ...rule('record.user_id != null') }] } }, async (server) => {
+    await on({ packages: { [APP]: [{ extend: object, ...rule('previous == null') }] } }, async (server) => {
       const lines = about(server.errors);
       expect(lines).toHaveLength(1);
       expect(lines[0]).toContain(`'${object}'`);
@@ -162,6 +162,71 @@ describe('a setting that is not a new field: only it is ignored (#42788)', () =>
       const lines = about(server.errors);
       expect(lines).toHaveLength(1);
       expect(lines[0]).toContain("'com.acme.second'");
+      await everyWayIn(server);
+    });
+  }, 60_000);
+});
+
+describe('a rule or a limit that refuses only some people: it is kept, with a warning (#42788)', () => {
+  const kept = (server: SignUpServer, named: string): void => {
+    expect(about(server.errors)).toEqual([]);
+    const lines = about(server.warnings);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(named);
+    expect(lines[0]).toContain('so the server keeps it');
+  };
+
+  it('only one company\'s addresses may sign up', async () => {
+    const packages = { [APP]: [{ extend: 'sys_user', ...rule("record.email != 'owner@example.com' && !record.email.startsWith('acme')") }] };
+    await on({ packages }, async (server) => {
+      kept(server, "'acme_rule'");
+      expect(await server.signUp('owner')).toBe(200);
+      expect(await server.signUp('stranger')).not.toBe(200);
+      expect(await server.signUp('acme-ann')).toBe(200);
+      expect((await server.ql.find('sys_user', { ...SYSTEM })).map((u: any) => u.email).sort())
+        .toEqual(['acme-ann@example.com', 'owner@example.com']);
+    });
+  }, 60_000);
+
+  it('only some devices may start a session', async () => {
+    const packages = { [APP]: [{ extend: 'sys_session', ...rule("record.user_agent == 'agent'") }] };
+    await on({ packages }, async (server) => {
+      kept(server, "'acme_rule'");
+      expect((server.ql.registry.getObject('sys_session') as any).validations.map((v: any) => v.name)).toContain('acme_rule');
+      await everyWayIn(server);
+    });
+  }, 60_000);
+
+  it('the platform\'s name, declared again shorter', async () => {
+    const packages = { [APP]: [{ extend: 'sys_user', fields: { name: { type: 'text', label: 'Full name', required: true, maxLength: 6 } } }] };
+    await on({ packages }, async (server) => {
+      kept(server, "'name'");
+      expect(field(server, 'sys_user', 'name').maxLength).toBe(6);
+      expect(await server.signUp('owner')).toBe(200);
+      expect(await server.signUp('longer-name')).not.toBe(200);
+    });
+  }, 60_000);
+});
+
+describe('a running server where another package is installed, or the same one is loaded again (#42788)', () => {
+  it('does not bring back what it ignores', async () => {
+    const extensions = [
+      { extend: 'sys_user', fields: { name: { type: 'number', label: 'Full name', required: true } }, ...rule('previous == null') },
+    ];
+    await on({ packages: { [APP]: extensions } }, async (server) => {
+      const ignored = (): void => {
+        const object = server.ql.registry.getObject('sys_user') as any;
+        expect((object.validations ?? []).map((v: any) => v.name)).not.toContain('acme_rule');
+        expect(object.fields.name.type).toBe('text');
+      };
+      ignored();
+      expect(about(server.errors)).toHaveLength(2);
+      await server.install({ 'com.acme.other': [{ extend: 'sys_user', fields: { acme_team: { type: 'text', label: 'Team' } } }] });
+      ignored();
+      expect(field(server, 'sys_user', 'acme_team')).toBeDefined();
+      await server.install({ [APP]: structuredClone(extensions) });
+      ignored();
+      expect(about(server.errors)).toHaveLength(2);
       await everyWayIn(server);
     });
   }, 60_000);
@@ -279,7 +344,7 @@ describe('a package registered after start (#42788)', () => {
   }, 60_000);
 
   it('its rule that refuses every new person is ignored too', async () => {
-    await on({ late: { [APP]: [{ extend: 'sys_user', ...rule('record.email_verified == false') }] } }, async (server) => {
+    await on({ late: { [APP]: [{ extend: 'sys_user', ...rule('previous == null') }] } }, async (server) => {
       expect(about(server.errors)).toHaveLength(1);
       await everyWayIn(server);
     });

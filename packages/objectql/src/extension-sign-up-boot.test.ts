@@ -145,8 +145,8 @@ describe('ExtensionSignUpBoot (#42788)', () => {
         { name: 'acme_email_ix', fields: ['email'], unique: true },
       ],
       validations: [
-        { type: 'script', name: 'acme_ok', message: 'no', condition: { dialect: 'cel', source: "record.name == ''" } },
-        { type: 'script', name: 'acme_all', message: 'no', condition: { dialect: 'cel', source: "record.name != ''" } },
+        { type: 'script', name: 'acme_ok', message: 'no', condition: { dialect: 'cel', source: 'false' } },
+        { type: 'script', name: 'acme_all', message: 'no', condition: { dialect: 'cel', source: 'true' } },
       ],
     });
     await judge.settle({ beforeSchemaSync: false });
@@ -154,20 +154,118 @@ describe('ExtensionSignUpBoot (#42788)', () => {
     expect(served().validations.map((v: any) => v.name)).toEqual(['acme_ok']);
   });
 
-  it('serves the object\'s own field declared again, unless that stops sign-ups', async () => {
-    const again = (over: Record<string, unknown>) => boot({ fields: { name: { type: 'text', label: 'Full name', required: true, ...over } } });
-    const longer = again({ maxLength: 500 });
-    await longer.judge.settle({ beforeSchemaSync: false });
-    longer.judge.report();
-    expect(longer.served().fields.name.maxLength).toBe(500);
-    expect(longer.errors).toEqual([]);
-    for (const over of [{ maxLength: 3 }, { unique: true }, { storage: { notNull: true } }]) {
-      const { judge, served, errors } = again(over);
-      await judge.settle({ beforeSchemaSync: false });
-      judge.report();
-      expect(served().fields.name).toEqual({ type: 'text', label: 'Full name', required: true });
+  describe('one of the object\'s own fields, declared again', () => {
+    const judged = async (field: string, over: Record<string, unknown>) => {
+      const setup = boot({ fields: { [field]: { type: 'text', label: 'Again', ...over } } });
+      await setup.judge.settle({ beforeSchemaSync: false });
+      setup.judge.report();
+      return { ...setup, field: setup.served().fields[field] };
+    };
+
+    it.each<[string, string, Record<string, unknown>]>([
+      ['a longer name', 'name', { required: true, maxLength: 500 }],
+      ['unique, on a column that differs for each person', 'name', { required: true, unique: true }],
+      ['NOT NULL, on a column the library writes', 'name', { required: true, storage: { notNull: true } }],
+    ])('is served as declared, and nothing is said: %s', async (_what, field, over) => {
+      const { errors, warnings, field: served } = await judged(field, over);
+      expect(served).toMatchObject(over);
+      expect([...errors, ...warnings]).toEqual([]);
+    });
+
+    it.each<[string, string, Record<string, unknown>]>([
+      ['a shorter name', 'name', { required: true, maxLength: 3 }],
+      ['a narrower choice', 'role', { type: 'select', options: [{ label: 'Admin', value: 'admin' }] }],
+    ])('is kept with a warning where it may stop only some: %s', async (_what, field, over) => {
+      const { errors, warnings, field: served } = await judged(field, over);
+      expect(served).toMatchObject(over);
+      expect(errors).toEqual([]);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain('so the server keeps it');
+    });
+
+    it.each<[string, string, Record<string, unknown>]>([
+      ['as a number', 'name', { type: 'number', required: true }],
+      ['unique, on a column every new person shares', 'role', { unique: true }],
+      ['required, on a column the library leaves empty', 'banned', { type: 'text', required: true }],
+      ['a default its own limit refuses', 'banned', { type: 'text', defaultValue: 'long', maxLength: 3 }],
+    ])('keeps only its display properties where it stops everyone: %s', async (_what, field, over) => {
+      const { errors, field: served } = await judged(field, over);
+      expect(served).toEqual({ ...(SYS_USER.fields as any)[field], label: 'Again' });
       expect(errors).toHaveLength(1);
-    }
+    });
+  });
+
+  describe('a validation rule that refuses the row tried', () => {
+    const judged = async (condition: string, fields: Record<string, unknown> = {}, rule: Record<string, unknown> = {}) => {
+      const setup = boot({
+        fields, validations: [{ type: 'script', name: 'acme_rule', message: 'No', condition: { dialect: 'cel', source: condition }, ...rule }],
+      });
+      await setup.judge.settle({ beforeSchemaSync: false });
+      setup.judge.report();
+      return { ...setup, names: (setup.served().validations ?? []).map((v: any) => v.name) };
+    };
+    const field = (over: Record<string, unknown> = {}) => ({ acme_code: { type: 'text', label: 'Code', ...over } });
+
+    it.each<[string, string, Record<string, unknown>?, Record<string, unknown>?]>([
+      ['the company\'s addresses only', "!record.email.endsWith('@acme.com')"],
+      ['by index', "record['email'] != 'boss@acme.com'"],
+      ['by optional read', "record.?email.orValue('') != 'boss@acme.com'"],
+      ['only people an administrator creates', 'current_user.id == null'],
+      ['a column another way in may write', 'record.banned == false'],
+      ['the time', "now() > timestamp('2020-01-01T00:00:00Z')"],
+      ['the whole record', 'size(record) > 0'],
+      ['a field computed from the address', "record.acme_code != 'x'", field({ defaultValue: { dialect: 'cel', source: 'record.email' } })],
+      ['a field that starts with the time', 'record.acme_code != null', field({ type: 'datetime', defaultValue: 'NOW()' })],
+      ['a format of the address', '', undefined, { type: 'format', field: 'email', regex: '@acme[.]com$', condition: undefined }],
+      ['one branch of a condition', '', undefined, {
+        type: 'conditional', condition: undefined, when: { dialect: 'cel', source: 'true' },
+        then: { type: 'format', name: 'acme_inner', message: 'No', field: 'email', regex: '@acme[.]com$' },
+      }],
+    ])('is kept, with a warning, where it may let others in: %s', async (_what, condition, fields, rule) => {
+      const { names, errors, warnings } = await judged(condition, fields, rule);
+      expect(names).toEqual(['acme_rule']);
+      expect(errors).toEqual([]);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain("'acme_rule'");
+      expect(warnings[0]).toContain('so the server keeps it');
+    });
+
+    it.each<[string, string, Record<string, unknown>?, Record<string, unknown>?]>([
+      ['always', 'true'],
+      ['on every new row', 'previous == null'],
+      ['an added field with no default', 'isBlank(record.acme_code)', field()],
+      ['an added field with a fixed default', "record.acme_code == 'x'", field({ defaultValue: 'x' })],
+      ['an added field computed from another', "record.acme_code == 'ab'",
+        { acme_base: { type: 'text', label: 'Base', defaultValue: 'a' }, ...field({ defaultValue: { dialect: 'cel', source: "record.acme_base + 'b'" } }) }],
+      ['a field that does not exist', 'record.no_such_field > 3'],
+      ['a format of a fixed default', '', field({ defaultValue: 'x' }), { type: 'format', field: 'acme_code', regex: '^y$', condition: undefined }],
+    ])('is ignored where it refuses everyone: %s', async (_what, condition, fields, rule) => {
+      const { names, errors } = await judged(condition, fields, rule);
+      expect(names).toEqual([]);
+      expect(errors).toHaveLength(1);
+    });
+  });
+
+  it('keeps ignoring what trying found when another package arrives or the same one is registered again', async () => {
+    const written = { validations: [{ type: 'script', name: 'acme_all', message: 'No', condition: { dialect: 'cel', source: 'true' } }] };
+    const { judge, served, errors, extend } = boot(structuredClone(written));
+    const rules = (): string[] => (served().validations ?? []).map((v: any) => v.name);
+    await judge.settle({ beforeSchemaSync: false });
+    judge.report();
+    expect(rules()).toEqual([]);
+    extend(code(), 'com.acme.other');
+    judge.judgeLate();
+    expect(rules()).toEqual([]);
+    extend(structuredClone(written));
+    judge.judgeLate();
+    judge.judgeLate();
+    judge.report();
+    expect(rules()).toEqual([]);
+    expect(errors).toHaveLength(1);
+    // A new version is a new extension: what trying found of the old one says nothing about it.
+    extend({ validations: [{ ...written.validations[0], name: 'acme_new' }] });
+    judge.judgeLate();
+    expect(rules()).toEqual(['acme_new']);
   });
 
   it('blames no extension for a row the object refuses by itself', async () => {
@@ -192,7 +290,7 @@ describe('ExtensionSignUpBoot (#42788)', () => {
       kept: await said(code({ required: true, storage: { notNull: true } }), { columns: ['id', 'acme_code'] }),
       unique: await said(code({ unique: true, defaultValue: 'x' })),
       index: await said({ indexes: [{ name: 'acme_ix', fields: ['role'], unique: true }] }),
-      owner: await said({ fields: { name: { type: 'text', label: 'Name', required: true, maxLength: 3 } } }),
+      owner: await said({ fields: { name: { type: 'number', label: 'Name', required: true } } }),
       rule: await said({ validations: [{ type: 'script', name: 'acme_all', message: 'No', condition: { dialect: 'cel', source: 'true' } }] }),
     };
     for (const line of Object.values(all)) {

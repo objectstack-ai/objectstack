@@ -89,6 +89,8 @@ export interface SignUpServer {
   auth(path: string, body: unknown, headers?: Record<string, string>): Promise<Response>;
   signUp(who: string): Promise<number>;
   signIn(who: string): Promise<Response>;
+  /** Registers these packages on the running server, as an install or a reload does. */
+  install(packages: Record<string, readonly Extension[]>): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -98,7 +100,7 @@ export async function startServer(options: ServerOptions = {}): Promise<SignUpSe
   });
   const errors: string[] = [];
   const warnings: string[] = [];
-  const register = (ctx: any, packages: Record<string, readonly Extension[]> = {}): void => {
+  const register = (ctx: { getService(name: string): any }, packages: Record<string, readonly Extension[]> = {}): void => {
     for (const [id, objectExtensions] of Object.entries(packages)) {
       ctx.getService('manifest').register({
         id, namespace: id.split('.').at(-1), version: '1.0.0', type: 'plugin', name: id, objectExtensions, hooks: options.hooks,
@@ -162,6 +164,10 @@ export async function startServer(options: ServerOptions = {}): Promise<SignUpSe
       return (await auth('sign-up/email', { email, password: PASSWORD, name: who, invitationId })).status;
     },
     signIn: (who) => auth('sign-in/email', { email: `${who}@example.com`, password: PASSWORD }),
+    async install(packages) {
+      register(kernel, packages);
+      await ql.syncSchemas();
+    },
     async stop() {
       await kernel.shutdown();
       await driver.getKnex().destroy();

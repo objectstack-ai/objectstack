@@ -549,19 +549,24 @@ registers when the server starts is on no declaration, so these doors cannot see
 the field a default too.
 
 A server can still start with such a package, for example one that was installed before this
-check existed. The server always starts and people can sign up, and it logs an error on every
-start, naming the package, the setting and the fix, until the package is fixed:
+check existed. The server always starts, without the settings that would stop every sign-up, and it
+logs an error for each on every start, naming the package, the setting and the fix, until the
+package is fixed:
 
 | What the server finds | What it does |
 |:---|:---|
 | The field has no column in the database yet | The field is not loaded, and neither are the rules, indexes and placements that read it |
-| The field has a column | The field, its data and its pages stay. Only the setting is ignored: `required`, `requiredWhen`, `storage.notNull` or the default. A `unique` field with a fixed default loses the default |
-| A validation rule that refuses every new row, or a unique index over the object's own fields | Only the rule or the index is ignored |
-| One of the object's own fields declared again | Served as declared, unless that stops sign-ups. Then only its display properties apply |
+| The field has a column | The field, its data and its pages stay. Only the setting is ignored: `required`, `requiredWhen`, `storage.notNull` or the default. A `unique` field with a fixed default loses the default, or loses `unique` if it is also `storage.notNull` |
+| A unique index over the object's own fields, or a validation rule that refuses every new row | Only the index or the rule is ignored |
+| A validation rule that refuses the row the server tries, and reads something that differs between new rows: one of the object's own fields, the signed-in user or the time | The rule is kept, with a warning, because it may be there to decide who can sign up. If nobody can, change the rule |
+| One of the object's own fields declared again | Served as declared, unless that stops every sign-up. Then only its display properties apply. A narrower limit, such as a shorter `maxLength`, may stop only some people, so it is kept, with a warning |
 
 Two things an earlier version may have left in the database are yours to clear, and the error
-names both: a `NOT NULL` column (`os migrate plan`, then `os migrate apply`) and a unique index
-over the object's own fields (drop it by hand). A `beforeInsert` hook your code registers is
+names both: a `NOT NULL` column (`os migrate plan`, then `os migrate apply`), and a unique index
+over the object's own fields or on a field that is `unique` and `storage.notNull` (drop it by hand; on PostgreSQL it is a constraint, so `ALTER TABLE … DROP CONSTRAINT`).
+
+Validation rules are tried when the server starts. A package installed while it runs is judged by its
+settings at once, and its rules at the next start. A `beforeInsert` hook your code registers is
 visible to a running server, so there the field is served as written, with a warning.
 
 ---
