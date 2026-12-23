@@ -96,6 +96,7 @@ import es from '@object-ui/i18n/locales/es';
 import ptBr from '@object-ui/i18n/locales/pt-BR';
 import ru from '@object-ui/i18n/locales/ru';
 import ar from '@object-ui/i18n/locales/ar';
+import { loadSettingsPagesCatalogue } from '@object-ui/i18n/namespaces/settings-pages';
 import { LinkedAccountsPage } from '../../console/linked-accounts/LinkedAccountsPage';
 import { ConnectorConnectionsPage } from '../../views/setup/ConnectorConnectionsPage';
 import { PublicFormsSetupPage } from '../../views/setup/PublicFormsSetupPage';
@@ -104,6 +105,13 @@ const PACKS: Record<string, Record<string, unknown>> = {
   en, 'zh-Hans': zhHans, 'zh-Hant': zhHant, ja, ko, de, fr, es, 'pt-BR': ptBr, ru, ar,
 };
 for (const code of BUILT_IN_LANGUAGE_CODES) registerBuiltInLocale(code, PACKS[code]);
+
+/** The last sentences the cases below wait for, whichever language they are in. */
+interface Texts {
+  linkedAccounts: { noneOffered: string };
+  connectorConnections: { emptyTitle: string };
+  publicFormsSetup: { notAllowed: string };
+}
 
 const RAW_KEY = /\b(?:linkedAccounts|connectorConnections|publicFormsSetup)\.[A-Za-z]/;
 
@@ -140,20 +148,20 @@ function renderRecording(Page: ComponentType, language: string) {
   };
 }
 
-const settle = () => act(async () => {
-  await new Promise((resolve) => setTimeout(resolve, 30));
-});
-
 describe('the settings-pages namespace is waited for', () => {
-  // Each page takes a language of its own, so its catalogue is still to come.
+  // Each page takes a language of its own, so its catalogue is still to come. The last column is the
+  // sentence the page draws once its own reads have answered: nothing changes after it.
   it.each([
-    ['LinkedAccountsPage', 'zh-CN', 'zh-Hans', 'linkedAccounts', LinkedAccountsPage],
-    ['ConnectorConnectionsPage', 'de', 'de', 'connectorConnections', ConnectorConnectionsPage],
-    ['PublicFormsSetupPage', 'ja', 'ja', 'publicFormsSetup', PublicFormsSetupPage],
-  ] as const)('%s on a slow load (%s): the skeleton, then its own language, never English or a raw key', async (_name, language, tag, group, Page) => {
+    ['LinkedAccountsPage', 'zh-CN', 'zh-Hans', 'linkedAccounts', LinkedAccountsPage, (texts: Texts) => texts.linkedAccounts.noneOffered],
+    ['ConnectorConnectionsPage', 'de', 'de', 'connectorConnections', ConnectorConnectionsPage, (texts: Texts) => texts.connectorConnections.emptyTitle],
+    ['PublicFormsSetupPage', 'ja', 'ja', 'publicFormsSetup', PublicFormsSetupPage, (texts: Texts) => texts.publicFormsSetup.notAllowed],
+  ] as const)('%s on a slow load (%s): the skeleton, then its own language, never English or a raw key', async (_name, language, tag, group, Page, lastSentence) => {
     const view = renderRecording(Page, language);
-    await settle();
-    // Still loading, and nothing to read yet.
+    // The English catalogue is in and the page's own is not: the moment a page
+    // that did not wait would show English.
+    await act(async () => {
+      await loadSettingsPagesCatalogue('en');
+    });
     expect(screen.getByTestId('settings-pages-namespace-loading')).toBeInTheDocument();
     expect(view.container.textContent).toBe('');
 
@@ -163,7 +171,7 @@ describe('the settings-pages namespace is waited for', () => {
     const title = builtInLocales[tag][group].title;
     expect((await screen.findAllByText(title)).length).toBeGreaterThan(0);
     expect(screen.queryByTestId('settings-pages-namespace-loading')).toBeNull();
-    await settle();
+    await screen.findByText(lastSentence(builtInLocales[tag]));
 
     const shown = view.shown();
     expect(shown).toContain(title);
