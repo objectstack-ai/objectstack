@@ -14,8 +14,8 @@
  *   - `previous.status == 'x'` → rejected, `Unknown variable: previous`;
  *   - `status == 'x'`          → rejected, `Unknown variable: status`;
  *   - `has(record.status)`     → `false`, so the hook silently never runs;
- *   - `record.options.limit == 5`, `has(record.options.limit)`,
- *     `record.ast.object == 'x'` → evaluate against the request.
+ *   - `record.ast.object == 'x'`, and any other member of the request the
+ *     read set → evaluates against the request.
  *
  * Since #4775 (option B) a condition that cannot evaluate fails loud, so a
  * record-field read rejects the read it gates — at run time, while
@@ -23,12 +23,13 @@
  * `previous.` spellings. This pass moves that refusal to authoring: a hook
  * whose events include a read event, and whose condition reads `previous`
  * (any read) or a member of `record` other than the request's own `ast` and
- * `options`, is refused, naming the hook, the read event and each read. The
- * request reads ({@link REQUEST_MEMBERS}) are left to the walk's existing
- * field-existence check, which on a hook whose every event is a read event
- * passes them on any target ({@link readEventRecordSchema}). One rule at every door: the `hook` write at the
- * publish gate runs the hook `condition` walk this sits beside, and
- * `os build` / `os validate` / `os lint` run the same registry entry.
+ * `options`, is refused, naming the hook, the read event and each read. On a
+ * hook whose every event is a read event the walk's field-existence check
+ * passes the request reads ({@link REQUEST_MEMBERS}) on any target
+ * ({@link readEventRecordSchema}); whether each needs a guard is judged here,
+ * below. One rule at every door: the `hook` write at the publish gate runs the
+ * hook `condition` walk this sits beside, and `os build` / `os validate` /
+ * `os lint` run the same registry entry.
  *
  * A bare name is refused by the record-scoped walk's bare-reference check,
  * whose prescription — the `record.` spelling — is wrong on a read event for
@@ -146,9 +147,10 @@ function remedyFor(readEvents: readonly string[], writeEvents: readonly string[]
  * event. For a field name the `record.<name>` rewrite the generic message
  * prescribes faults there too, so this one names the read event and the fix
  * that holds on it. For a member of the request ({@link REQUEST_MEMBERS}) the
- * `record.<name>` rewrite is the working fix, and this one prescribes it. It
- * opens as the generic one does, so a reader keyed on that clause still finds
- * it.
+ * `record.<name>` rewrite is the working fix, behind a `has(...)` where a read
+ * may lack the member ({@link alwaysOnRequest}), and this one prescribes it.
+ * It opens as the generic one does, so a reader keyed on that clause still
+ * finds it.
  */
 export function readEventBareReferenceMessage(name: string, rawEvents: unknown): string {
   const { readEvents, writeEvents } = eventsOf(rawEvents);
@@ -156,10 +158,13 @@ export function readEventBareReferenceMessage(name: string, rawEvents: unknown):
     `bare reference \`${name}\` — the hook runs on ${ticked(readEvents, ' and ')}, a read event: a bare name is ` +
     `an unknown variable, so the condition faults with \`Unknown variable: ${name}\``;
   if (REQUEST_MEMBERS.has(name)) {
+    const guard = alwaysOnRequest([name]) ? '' : `has(record.${name}) && `;
     return (
       `${opening}. There \`record\` is the read's request, so write \`record.${name}\`, which reads the ` +
       `request's \`${name}\` on ${ticked(readEvents, ' and ')}` +
-      (writeEvents.length > 0 ? ` and the row's \`${name}\` field on ${ticked(writeEvents, ', ')}.` : '.')
+      (writeEvents.length > 0 ? ` and the row's \`${name}\` field on ${ticked(writeEvents, ', ')}` : '') +
+      (guard ? `, and test for it first, since a read may be made without it: \`${guard}…\`` : '') +
+      `. An optional member read from it needs its own test: \`${guard}has(record.${name}.<member>) && …\`.`
     );
   }
   return (

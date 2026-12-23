@@ -198,6 +198,21 @@ describe('[#33529] one coherent finding per read on a read-event hook', () => {
     });
   }
 
+  // [#43494] What the bare-reference finding prescribes is fed back: the pass must not refuse it.
+  for (const [bare, member] of [['options.limit == 5', 'limit'], ['ast.limit == 5', 'limit'], ['size(options.fields) > 1', 'fields']] as const) {
+    for (const object of ['crm_task', '*']) {
+      it(`the form prescribed for \`${bare}\` on ${JSON.stringify(object)} publishes clean`, () => {
+        const name = bare.includes('options') ? 'options' : 'ast';
+        const [{ message }] = allFindings(hookWith(['beforeFind'], bare, object));
+        const forms = [...message.matchAll(/`([^`]*) && …`/g)].map((m) => m[1]!.replace('<member>', member));
+        expect(forms.length).toBeGreaterThan(0);
+        const rewritten = bare.replace(name, `record.${name}`);
+        expect(allFindings(hookWith(['beforeFind'], `${forms.at(-1)} && ${rewritten}`, object))).toEqual([]);
+        for (const form of forms) expect(allFindings(hookWith(['beforeFind'], form, object))).toEqual([]);
+      });
+    }
+  }
+
   it('a nullable column read on read events alone earns the read-event finding only, no null guard', () => {
     const amount = { ...task, fields: { ...task.fields, amount: { type: 'number', label: 'Amount' } } };
     for (const object of ['crm_task', ['crm_task']]) {
