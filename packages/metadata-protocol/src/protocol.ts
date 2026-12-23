@@ -10517,12 +10517,10 @@ export class ObjectStackProtocolImplementation implements
      * whole identifier, never inside a longer one (`x_iojn_customer` stays).
      *
      * A form's public address belongs to one form of the deployment, so a copied
-     * form carries no `sharing.publicLink`, whether the source form is switched
-     * on or off; it is in `copied[]`, and `notes[]` names it. A copied webhook
-     * names the original's receiver, so it is stored with `isActive: false`;
-     * it is in `copied[]`, and `notes[]` names it unless the source already
-     * said so. When the source holds exactly one app and the caller names the
-     * copy, that app takes the name (`package-duplicate-notes.ts`).
+     * form carries no `sharing.publicLink`; a copied webhook names the original's
+     * receiver, so it is stored with `isActive: false`. Both are in `copied[]`,
+     * and `notes[]` names each one changed (`package-duplicate-notes.ts`). When the
+     * source holds one app and the caller names the copy, that app takes the name.
      */
     async duplicatePackage(request: {
         sourcePackageId: string;
