@@ -15,7 +15,7 @@ import type { DriverQuery } from '@objectstack/spec/contracts';
 import type { DriverOptions } from '@objectstack/spec/data';
 import { SqlDriver } from './sql-driver.js';
 import {
-  DIALECT_CELLS, MSSQL_FEDERATION_CELL, ORACLE_CELL, declareDialectCell,
+  DIALECT_CELLS, EXPECT_MSSQL_FEDERATION, LIVE_CELL_TIMEOUT_MS, MSSQL_FEDERATION_CELL, ORACLE_CELL, declareDialectCell,
   type DialectCell, type FederationDialectCell,
 } from './live-dialect-matrix.testkit.js';
 import { OPTION_ORDER_DIRECTIVE } from './sql-driver-option-order.js';
@@ -148,8 +148,15 @@ function declareCell(cell: DialectCell | FederationDialectCell | typeof MSSQL_FE
   }
 }
 
-for (const cell of [...DIALECT_CELLS, MSSQL_FEDERATION_CELL, ORACLE_CELL]) {
-  declareDialectCell(cell as DialectCell, 'option order (#43735)', declareCell);
+for (const cell of DIALECT_CELLS) declareDialectCell(cell, 'option order (#43735)', declareCell);
+declareDialectCell(ORACLE_CELL, 'option order (#43735)', declareCell);
+// SQL Server answers to its own expectation flag: the job that provisions PostgreSQL and MySQL does not provision it.
+if (MSSQL_FEDERATION_CELL.available) {
+  describe('[#43735] on a live SQL Server', { timeout: LIVE_CELL_TIMEOUT_MS }, () => declareCell(MSSQL_FEDERATION_CELL));
+} else {
+  it.skipIf(!EXPECT_MSSQL_FEDERATION)(`[#43735] option order: set ${MSSQL_FEDERATION_CELL.env} to run the SQL Server cell`, () => {
+    expect.fail(`OS_EXPECT_MSSQL_FEDERATION=1 but ${MSSQL_FEDERATION_CELL.env} is unset`);
+  });
 }
 
 describe('[#43735] an option key beside an instant key', () => {
