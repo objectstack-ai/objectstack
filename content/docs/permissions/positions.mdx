@@ -93,10 +93,13 @@ read post by post, and what the posts bring adds up:
   (`sys_business_unit_member`).
 - **`own_and_reports` follows the manager chain** (`sys_user.manager_id`),
   whatever the unit. It stands beside the unit depth another post brings.
-- **A write depth counts only in a post that grants a write on the object**: a
-  position whose own sets let its holder edit or delete there, for example, or
-  hold Modify All. A position that only reads adds nothing to what its holder
-  may change, whatever `writeScope` its sets declare.
+- **A post's write depth counts when the person may write there by that post, by
+  a direct grant or by the `everyone` baseline**: one of those permission sets
+  lets them edit or delete records of the object, for example, or holds Modify
+  All. The write grant of another position, or of a membership position, does
+  not count for it. The depth stays the post's: a permission set granted
+  directly to one user, with the edit grant and no depth, makes the
+  `writeScope` of their position count in that position's unit only.
 - **`org` depth, View All and Modify All cover the whole organization** and
   ignore the unit. Permission bits combine across every post, as they always
   have.

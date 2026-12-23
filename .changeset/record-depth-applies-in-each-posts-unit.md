@@ -11,25 +11,25 @@ feat(security)!: a record depth is read post by post, and a unit depth applies i
 Clause-②: yes (narrowing)
 Metadata-protocol: none
 
-<!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes: every permission set and assignment parses and is stored as before. What narrows is which declared depths count, and whether a deployment gives a post its unit or its write grant is its own decision, which no metadata migration can take; `os migrate record-depth` lists the people it concerns -->
+<!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes: every permission set and assignment parses and is stored as before. What narrows is which declared depths count, and whether a deployment gives a post its unit or a write grant is its own decision, which no metadata migration can take; `os migrate record-depth` lists the people it concerns -->
 
-**BREAKING** accept-set narrowing of what a `writeScope` reaches: it counts in a post whose own permission sets grant a write on the object, and in no other.
+**BREAKING** accept-set narrowing of what a `writeScope` reaches: it counts where the post's own permission sets, a direct grant or the `everyone` baseline grant a write on the object, and nowhere else.
 
 **The rule.** A post is one position held in one business unit, or held without one: an assignment (`sys_user_position`) with its `business_unit_id`. A person's direct permission set grants, the `everyone` baseline and each organization membership role are posts without a unit; a permission set no assignment or grant explains counts as one too.
 
 - Each post brings the widest `readScope` / `writeScope` its own permission sets declare on the object. What the posts bring adds up.
 - A `unit` / `unit_and_below` depth applies in the post's unit, and for a post without a unit in every unit the person belongs to. It reaches the people of the unit: someone who belongs to two units brings the records they own to both managers.
 - `own_and_reports` follows the manager chain and stands beside the unit depth of another post.
-- A write depth counts only in a post whose own sets grant a write on the object. A post whose sets grant none adds nothing to what its holder may change.
+- A post's write depth counts when the post's sets, together with the person's direct grants and the `everyone` baseline, grant a write on the object. Another position's post and a membership role do not add their write grant. The depth stays the post's: an edit grant given directly to one user makes the depth of their position count in that position's unit, and a depth of the direct grant itself is one held without a unit.
 - What does not change: `org` depth, View All and Modify All stay organization-wide and ignore the unit, and permission bits combine across every post.
 
-**Who changes.** People with posts in more than one unit, or one post with a unit beside one without; people whose `own_and_reports` depth sits beside another post's unit depth; people who hold a write depth in one post and the write grant in another.
+**Who changes.** People with posts in more than one unit, or one post with a unit beside one without; people whose `own_and_reports` depth sits beside another post's unit depth; people who hold a write depth in one post and the write grant only in another position or a membership role.
 
 **Before upgrading**, run `os migrate record-depth`: it lists everyone whose reach changes, what they gain and lose, and what to do about it. One person holds a position once in an organization, so the ways to give a position's depth where it is needed are: set the unit on the assignment, anchor it at a common parent unit, or use a second position.
 
 **Unaffected**: a deployment where no assignment names a unit and nobody holds the sets that name one object through more than one post, counting the direct grants, the `everyone` baseline and a membership role as posts. Nothing changes there.
 
-The hierarchy depths are resolved by the `hierarchy-scope-resolver` service. The platform hands it the legs of a depth in the same single call. With a resolver that does not apply them, the units and the manager chain are read as before, and the server log says once per boot, naming what to install, that the registered one does not declare that it does; that a write depth counts only beside a write grant holds with every resolver.
+The hierarchy depths are resolved by the `hierarchy-scope-resolver` service. The platform hands it the legs of a depth in the same single call. With a resolver that does not apply them, the units and the manager chain are read as before, and the server log says once per boot, naming what to install, that the registered one does not declare that it does; which write depths count holds with every resolver.
 
 Published surface, all optional or additive:
 

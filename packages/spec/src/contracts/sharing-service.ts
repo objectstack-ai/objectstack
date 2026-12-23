@@ -855,8 +855,10 @@ export type HierarchyDepthLeg =
  * (read or write): the widest scope their posts bring, and, when that scope is
  * `unit` or `unit_and_below`, the legs that make it up.
  *
- * A post's write depth counts only when the post's own permission sets grant a
- * write on the object. A person whose posts bring none reaches their own
+ * A post's write depth counts when the post's permission sets, together with
+ * the ones granted to the person directly and the `everyone` baseline, grant a
+ * write on the object. Another position's post and a membership role do not add
+ * their write grant. A person whose posts bring none reaches their own
  * records: `{ scope: 'own' }`.
  *
  * `legs` is canonical, so two equal depths are deeply equal: `own_and_reports`

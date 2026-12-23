@@ -14,8 +14,10 @@
  *
  *  1. A post's depth is the widest its own permission sets declare. The sets of
  *     one post combine; the sets of two posts do not.
- *  2. A post's write depth counts only when the post's own sets grant a write
- *     on the object ({@link postGrantsWrite}).
+ *  2. A post's write depth counts when its sets, together with the direct
+ *     grants and the `everyone` baseline, grant a write on the object
+ *     ({@link postGrantsWrite}). Another position's post and a membership role
+ *     do not add their write grant. The depth itself stays the post's own.
  *  3. The depths of the posts add up. A `unit` / `unit_and_below` depth applies
  *     in the post's unit, and in the person's own units for a post without one.
  *     `own_and_reports` follows the manager chain and is a leg of its own, so
@@ -30,7 +32,8 @@
  * Every place that hands plugin-sharing a depth (the CRUD middleware's step
  * 2.6 stamps, the read filter, the write gates, share management, the
  * explainer) takes it from {@link resolveRecordDepth}, and the pre-upgrade
- * report from {@link recordDepthOver}, so none of them restates the rule.
+ * report from {@link recordDepthOver} and {@link depthByPost}, the answer
+ * before the posts are added up, so none of them restates the rule.
  */
 
 import {
@@ -38,6 +41,7 @@ import {
   permissionSetAddressKey,
   resolveUserAuthzGrants,
 } from '@objectstack/core';
+import { EVERYONE_POSITION } from '@objectstack/spec';
 import type { HierarchyDepthLeg, RecordDepth } from '@objectstack/spec/contracts';
 import type { PermissionSetAddress } from '@objectstack/spec/kernel';
 import type { PermissionSet, ObjectAccessScope } from '@objectstack/spec/security';
@@ -74,34 +78,60 @@ const isUnitDepth = (scope: unknown): scope is UnitDepth => scope === 'unit' || 
  */
 export const DEPTH_READING_WRITES = ['update', 'delete', 'transfer', 'purge'] as const;
 
+/** The sets of these posts add their write grant at every post: the direct grants, and what everybody holds. */
+const standsAtEveryPost = ({ position }: HeldPost): boolean => position === null || position === EVERYONE_POSITION;
+
 /**
- * Does a post, by its own permission sets, grant a write on `object`? Modify All
- * grants each of {@link DEPTH_READING_WRITES}, and one of them is enough: the
- * write depth is one value for every write. The read an edit or a delete also
- * needs may come from another post.
+ * Does a post grant a write on `object`, by its own `sets` together with the
+ * `standing` ones ({@link standsAtEveryPost})? Modify All grants each of
+ * {@link DEPTH_READING_WRITES}, and one of them is enough: the write depth is
+ * one value for every write. The read an edit or a delete also needs may come
+ * from another post.
  */
-function postGrantsWrite(evaluator: DepthEvaluator, object: string, sets: PermissionSet[], opts: { isPrivate?: boolean }): boolean {
-  return DEPTH_READING_WRITES.some((operation) => evaluator.statesWriteGrant(operation, object, sets, opts));
+function postGrantsWrite(evaluator: DepthEvaluator, object: string, sets: PermissionSet[], standing: PermissionSet[], opts: { isPrivate?: boolean }): boolean {
+  return DEPTH_READING_WRITES.some((operation) => evaluator.statesWriteGrant(operation, object, [...sets, ...standing], opts));
 }
 
-/** The depth one post brings, from the sets it holds. */
-function postDepth(evaluator: DepthEvaluator, opClass: 'read' | 'write', object: string, sets: PermissionSet[], opts: { isPrivate?: boolean }): ObjectAccessScope {
-  if (opClass === 'write' && !postGrantsWrite(evaluator, object, sets, opts)) return 'own';
-  return evaluator.getDeclaredScope(opClass, object, sets, opts) ?? 'own';
+/** What one post brings on an object: where it is held, the sets held through it, and the depth they bring there. */
+export interface PostDepth extends Readonly<HeldPost> {
+  readonly sets: PermissionSet[];
+  /** `own` for a write depth that does not count (module doc, 2). */
+  readonly depth: ObjectAccessScope;
 }
 
-/** The holdings by post: each post's unit, and the sets held through it. */
-function setsByPost(holdings: readonly PermissionSetHolding[]): Array<{ unit: string | null; sets: PermissionSet[] }> {
-  const posts = new Map<string, { unit: string | null; sets: PermissionSet[] }>();
+/** The holdings by post: where each is held, and the sets held through it. */
+function setsByPost(holdings: readonly PermissionSetHolding[]): Array<Omit<PostDepth, 'depth'>> {
+  const posts = new Map<string, Omit<PostDepth, 'depth'>>();
   for (const { set, posts: held } of holdings) {
     for (const { position, unit } of held) {
       const key = JSON.stringify([position, unit]);
       const post = posts.get(key);
       if (post) post.sets.push(set);
-      else posts.set(key, { unit, sets: [set] });
+      else posts.set(key, { position, unit, sets: [set] });
     }
   }
   return [...posts.values()];
+}
+
+/**
+ * The depth each post of `holdings` brings on `object`, post by post (module
+ * doc, 1 and 2). Pass everything the person holds: whether a post's write depth
+ * counts is read from the direct grants and the `everyone` baseline too.
+ */
+export function depthByPost(
+  evaluator: DepthEvaluator,
+  opClass: 'read' | 'write',
+  object: string,
+  holdings: readonly PermissionSetHolding[],
+  opts: { isPrivate?: boolean } = {},
+): PostDepth[] {
+  const posts = setsByPost(holdings);
+  const standing = posts.filter(standsAtEveryPost).flatMap((post) => post.sets);
+  return posts.map((post) => ({
+    ...post,
+    depth: opClass === 'write' && !postGrantsWrite(evaluator, object, post.sets, standing, opts)
+      ? 'own' : evaluator.getDeclaredScope(opClass, object, post.sets, opts) ?? 'own',
+  }));
 }
 
 /**
@@ -129,8 +159,8 @@ function legsOf(reports: boolean, held: ReadonlyMap<string | null, UnitDepth>): 
 }
 
 /**
- * The record depth a list of holdings gives on `object` (module doc). Legs
- * exist only when the widest scope is a unit depth: `org` covers every part,
+ * The record depth a list of holdings gives on `object`: what its posts bring
+ * ({@link depthByPost}), added up (module doc, 3). Legs exist only when the widest scope is a unit depth: `org` covers every part,
  * and `own_and_reports` alone has none.
  *
  * An object no set declares a depth on is answered by the evaluator: `own`, or
@@ -151,8 +181,7 @@ export function recordDepthOver(
   }
   let reports = false;
   const held = new Map<string | null, UnitDepth>();
-  for (const { unit, sets } of setsByPost(holdings)) {
-    const depth = postDepth(evaluator, opClass, object, sets, opts);
+  for (const { unit, depth } of depthByPost(evaluator, opClass, object, holdings, opts)) {
     if (depth === 'org') return { scope: 'org' };
     if (depth === 'own_and_reports') reports = true;
     if (isUnitDepth(depth) && held.get(unit) !== 'unit_and_below') held.set(unit, depth);
@@ -235,10 +264,13 @@ function readHeldAddresses(host: RecordDepthHost, context: any): Promise<readonl
  * The posts come from the context's own addresses
  * (`ExecutionContext.permissionSetAddresses`), so a request that resolved its
  * caller reads nothing here. A context that carries set names and no posts has
- * them read once, and only when the posts can move the answer: every sharing
- * out of the sets over posts lies between all of them in one post and each in
- * its own, so where those two agree on a scope without legs, that is it. If the
- * read fails the principal reaches their own records.
+ * them read once, and only when the posts can move the answer. Every sharing
+ * out of the sets over posts lies between two: all of them in one post, where
+ * any write grant counts for any depth, and each in a position's post of its
+ * own, where a depth counts by its own set's grant alone (a direct or
+ * `everyone` holding only adds to that). Where those two agree on a scope
+ * without legs, that is it. If the read fails the principal reaches their own
+ * records.
  *
  * A context acting on behalf of a person answers the scope alone: its own depth
  * is a ceiling, held at no post, and the person's depth is resolved from the

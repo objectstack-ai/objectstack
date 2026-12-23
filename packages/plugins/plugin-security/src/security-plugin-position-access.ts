@@ -25,7 +25,8 @@
  *    through the spec's `objectPermissionGrants`;
  *  - the record depth: the widest scope the sets bring post by post
  *    (`recordDepthOver`, the rule a holder's request is stamped by), with the
- *    `everyone` anchor's sets and the member baseline posts of their own, and
+ *    `everyone` anchor's sets and the member baseline posts of their own, whose
+ *    write grant counts beside the position's write depth, and
  *    no opinion where no set declares one. A holder's own request reads
  *    silence as `own`, the floor the object's own default record visibility
  *    widens from. So `null` here reads "the
@@ -187,16 +188,13 @@ export async function resolvePositionSetsInForce(
   return out;
 }
 
-/** The post each origin of a set is, for the record depth: the position's own, the anchor's, and the baseline applied by name. */
-const postOfVia: Readonly<Record<PositionObjectAccessSetVia, HeldPost>> = {
-  position: { position: 'position', unit: null },
-  everyone: { position: EVERYONE_POSITION, unit: null },
-  baseline: { position: null, unit: null },
-};
+/** The post each origin of a set is, for the record depth: `position`'s own, the anchor's, and the baseline applied by name. */
+const postOf = (via: PositionObjectAccessSetVia, position: string): HeldPost =>
+  ({ position: via === 'position' ? position : via === 'everyone' ? EVERYONE_POSITION : null, unit: null });
 
 /** `sets` as one post brings them. */
 const heldThroughOnePost = (sets: readonly PermissionSet[]): PermissionSetHolding[] =>
-  sets.map((set) => ({ set, posts: [postOfVia.position] }));
+  sets.map((set) => ({ set, posts: [{ position: null, unit: null }] }));
 
 /** Whether `position` is an audience anchor, which no toggle widens. */
 function isAudienceAnchor(position: string): boolean {
@@ -446,7 +444,7 @@ export async function describePositionObjectAccess(
     ? { includesEveryone: false, sets: [] as PositionAccessSetResolved[] }
     : await resolvePositionPrincipalSets.call(this, name, options?.includeEveryone === true, context);
   const permissionSets: PositionObjectAccessSet[] = sets.map(({ set, via }) => ({ name: set.name, via }));
-  const objects = await describeObjectAccessOfSets.call(this, sets.map((s) => s.set), sets.map(({ set, via }) => ({ set, posts: [postOfVia[via]] })));
+  const objects = await describeObjectAccessOfSets.call(this, sets.map((s) => s.set), sets.map(({ set, via }) => ({ set, posts: [postOf(via, name)] })));
   const capabilities = describeCapabilitiesOfSets.call(this, sets.map((s) => s.set));
   return { position: name, includesEveryone, permissionSets, objects, capabilities };
 }

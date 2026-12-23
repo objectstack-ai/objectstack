@@ -4,7 +4,8 @@
  * [ADR-0057 D1 · ADR-0090 Addendum] A record depth is read post by post: a unit
  * depth applies in the unit the post is anchored to, or in the person's own
  * units for a post without one; `own_and_reports` stands beside another post's
- * unit depth; a write depth counts in a post that grants a write. Every door
+ * unit depth; a write depth counts where its own post, a direct grant or the
+ * `everyone` baseline grants a write. Every door
  * that turns a depth into rows answers by that one rule: the engine's reads and
  * by-id writes, the read filter other services compose, the parent check of a
  * detail write, a record's writability answer, share management, the
@@ -20,7 +21,9 @@
  * Lee leads without a unit and views the west unit; Lee's own unit is home too.
  * Gil leads the east subtree and heads the people below him, Rita. Kim leads
  * the east subtree and holds, in the west unit, a post that states an
- * organization-wide write depth and grants no write.
+ * organization-wide write depth and grants no write. Dot holds, in the west
+ * unit, a post that states a unit write depth and grants no write, and the
+ * edit grant directly.
  */
 
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
@@ -45,11 +48,11 @@ const PEOPLE: Record<string, string[]> = { bu_east: ['eve'], bu_east_1: ['ed'], 
 const SUBTREE: Record<string, string[]> = {
   bu_top: ['bu_top', 'bu_east', 'bu_east_1', 'bu_west'], bu_east: ['bu_east', 'bu_east_1'], bu_east_1: ['bu_east_1'], bu_west: ['bu_west'], bu_home: ['bu_home'],
 };
-const OWN_UNITS: Record<string, string[]> = { pat: ['bu_home'], lee: ['bu_home'] };
+const OWN_UNITS: Record<string, string[]> = { pat: ['bu_home'], lee: ['bu_home'], dot: ['bu_home'] };
 /** Everyone below each person on the manager chain. */
 const REPORTS: Record<string, string[]> = { gil: ['rita'] };
-const HOLDERS = ['pat', 'lee', 'gil', 'kim', 'max', 'ros', 'cam'];
-const OWNERS = ['ed', 'eve', 'gil', 'hana', 'kim', 'lee', 'nora', 'pat', 'rita', 'wes'];
+const HOLDERS = ['pat', 'lee', 'gil', 'kim', 'dot', 'max', 'ros', 'cam'];
+const OWNERS = ['dot', 'ed', 'eve', 'gil', 'hana', 'kim', 'lee', 'nora', 'pat', 'rita', 'wes'];
 
 /** The person, and everyone each leg answers. */
 function ownersOver(userId: string, legs: readonly HierarchyDepthLeg[]): string[] {
@@ -92,6 +95,7 @@ const SETS = [
   { name: 'qa_rd_view', objects: { [ACCOUNT]: { ...crud, readScope: 'unit', writeScope: 'own' }, [CONTACT]: crud } },
   { name: 'qa_rd_head', objects: { [ACCOUNT]: { ...crud, readScope: 'own_and_reports', writeScope: 'own_and_reports' }, [CONTACT]: crud } },
   { name: 'qa_rd_claim', objects: { [ACCOUNT]: { allowRead: true, readScope: 'unit', writeScope: 'org' }, [CONTACT]: crud } },
+  { name: 'qa_rd_review', objects: { [ACCOUNT]: { allowRead: true, readScope: 'unit_and_below', writeScope: 'unit_and_below' }, [CONTACT]: crud } },
   { name: 'qa_rd_manage', objects: { [ACCOUNT]: { ...crud, readScope: 'unit', writeScope: 'unit' } } },
   { name: 'qa_rd_edit', objects: { [ACCOUNT]: { ...crud, allowDelete: false, readScope: 'unit', writeScope: 'unit' } } },
   { name: 'qa_rd_agent', objects: { [ACCOUNT]: crud, [CONTACT]: crud } },
@@ -101,6 +105,7 @@ const POSITIONS = [
   { name: 'qa_rd_viewer', label: 'Viewer', permissionSets: ['qa_rd_view'] },
   { name: 'qa_rd_head', label: 'Head', permissionSets: ['qa_rd_head'] },
   { name: 'qa_rd_claimant', label: 'Claimant', permissionSets: ['qa_rd_claim'] },
+  { name: 'qa_rd_reviewer', label: 'Reviewer', permissionSets: ['qa_rd_review'] },
   { name: 'qa_rd_manager', label: 'Manager', permissionSets: ['qa_rd_manage'] },
   { name: 'qa_rd_editor', label: 'Editor', permissionSets: ['qa_rd_edit'] },
   { name: 'qa_rd_lead_two', label: 'Lead, second unit', permissionSets: ['qa_rd_lead'] },
@@ -154,10 +159,12 @@ beforeAll(async () => {
     post('lee', 'qa_rd_lead', null), post('lee', 'qa_rd_viewer', 'bu_west'),
     post('gil', 'qa_rd_lead', 'bu_east'), post('gil', 'qa_rd_head', 'bu_west'),
     post('kim', 'qa_rd_lead', 'bu_east'), post('kim', 'qa_rd_claimant', 'bu_west'),
+    post('dot', 'qa_rd_reviewer', 'bu_west'),
     post('max', 'qa_rd_manager', 'bu_east'), post('max', 'qa_rd_editor', 'bu_west'),
     post('ros', 'qa_rd_lead', null), post('ros', 'qa_rd_viewer', 'bu_west'),
     post('cam', 'qa_rd_lead', 'bu_east_1'), post('cam', 'qa_rd_viewer', 'bu_west'),
   ]);
+  await insert('sys_user_permission_set', [{ id: 'g_dot', user_id: 'dot', permission_set: 'qa_rd_agent', organization_id: ORG }]);
   await insert(ACCOUNT, OWNERS.map((owner) => ({ id: `a_${owner}`, name: owner, owner_id: owner })));
 
   const services: Record<string, unknown> = {
@@ -222,6 +229,7 @@ const EXPECTED: Record<string, { reads: string[]; writes: string[]; readLegs: st
     reads: ['ed', 'eve', 'gil', 'rita'], writes: ['ed', 'eve', 'gil', 'rita'], readLegs: ["'own_and_reports' down the manager chain", EAST_SUBTREE],
     writeLegs: [{ scope: 'own_and_reports' }, { scope: 'unit_and_below', units: ['bu_east'] }],
   },
+  dot: { reads: ['dot', 'wes'], writes: ['dot', 'wes'], readLegs: ["'unit_and_below' in Unit bu_west"], writeLegs: [{ scope: 'unit_and_below', units: ['bu_west'] }] },
   kim: { reads: ['ed', 'eve', 'kim', 'wes'], writes: ['ed', 'eve', 'kim'], readLegs: [WEST, EAST_SUBTREE], writeLegs: [{ scope: 'unit_and_below', units: ['bu_east'] }] },
 };
 

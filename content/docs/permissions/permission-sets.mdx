@@ -141,8 +141,9 @@ subqueries, no recursion) and composes with the object's
 top. When a user's position assignments carry a
 [BU anchor](/docs/permissions/positions#assignments--and-the-business-unit-anchor),
 the anchor decides *which* unit `unit*` means. A user with several positions
-gets each one's depth in its own unit, and a `writeScope` counts only in a
-position that also grants a write on the object
+gets each one's depth in its own unit, and a position's `writeScope` counts only
+where the position itself, a direct grant or the `everyone` baseline also grants
+a write on the object
 ([how they add up](/docs/permissions/positions#record-depth-with-several-positions)).
 
 > **Open-core boundary (ADR-0016).** `own` and `org` are open-source. The

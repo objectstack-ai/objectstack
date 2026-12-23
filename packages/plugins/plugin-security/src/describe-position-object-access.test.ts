@@ -37,9 +37,9 @@ function set(
 
 const SETS: PermissionSet[] = [
   // The member baseline: reads notes only.
-  set('member_default', { note: { allowRead: true } }),
-  // Bound to everyone: reads accounts, own records.
-  set('everyone_reader', { account: { allowRead: true, readScope: 'own' }, memo: { allowRead: true, allowEdit: true } }),
+  set('member_default', { note: { allowRead: true }, memo: { allowRead: true, writeScope: 'unit' } }),
+  // Bound to everyone: reads accounts, own records, and states a write depth there with no write; edits memos.
+  set('everyone_reader', { account: { allowRead: true, readScope: 'own', writeScope: 'org' }, memo: { allowRead: true, allowEdit: true } }),
   // Reads and states a write depth, grants no write.
   set('memo_claim', { memo: { allowRead: true, readScope: 'unit', writeScope: 'org' } }),
   set('memo_edit', { memo: { allowRead: true, allowEdit: true } }),
@@ -222,10 +222,14 @@ describe('[#41279] describePositionObjectAccess — what one position grants, pe
     expect(entry(rep, 'note')).toMatchObject({ writeScope: null });
   });
 
-  it('a write depth counts beside a write the position itself grants (`record-depth.ts`), not one the everyone anchor grants', async () => {
+  it('a write depth counts beside a write the position itself or the everyone anchor grants (`record-depth.ts`)', async () => {
     const { svc } = await boot();
     const claimant = await svc.describePositionObjectAccess!('memo_claimant', { includeEveryone: true }, ADMIN);
-    expect(entry(claimant, 'memo')).toMatchObject({ allowEdit: true, readScope: 'unit', writeScope: 'own' });
+    expect(entry(claimant, 'memo')).toMatchObject({ allowEdit: true, readScope: 'unit', writeScope: 'org' });
+    // The anchor's own write grant stands beside the member baseline's depth.
+    expect(entry(await svc.describePositionObjectAccess!('everyone', {}, ADMIN), 'memo')).toMatchObject({ allowEdit: true, writeScope: 'unit' });
+    // The position's write grant does not stand beside the anchor's depth.
+    expect(entry(await svc.describePositionObjectAccess!('sales_rep', { includeEveryone: true }, ADMIN), 'account')).toMatchObject({ allowEdit: true, writeScope: 'own' });
     const owner = await svc.describePositionObjectAccess!('memo_owner', {}, ADMIN);
     expect(entry(owner, 'memo')).toMatchObject({ allowEdit: true, readScope: 'unit', writeScope: 'org' });
   });
