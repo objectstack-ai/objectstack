@@ -14,24 +14,24 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 125 |
+| Write call sites | 126 |
 | Object name statically decidable | 74 |
-| Object name chosen at run time | 51 |
+| Object name chosen at run time | 52 |
 | Object name spelled inline | 50 |
 | Object name spelled through a `const` | 24 |
 | Object name is an `object: string` parameter | 4 |
-| Object name is some other run-time expression | 47 |
+| Object name is some other run-time expression | 48 |
 | Against a tenancy-enabled object | 72 |
 | Against an object declaring tenancy off | 2 |
-| Threading a tenant context | 79 |
+| Threading a tenant context | 80 |
 | Provably carrying none (options read, no context key) | 17 |
 | …and decidably tenancy-enabled | 3 |
 | Options argument unreadable | 29 |
 | …and decidably tenancy-enabled | 16 |
 | Threading a decidably elevated (`isSystem`) context | 54 |
 | Threading a decidably non-elevated context | 0 |
-| Threading a context of undecidable elevation | 54 |
-| Receiver carried a readable engine type | 93 |
+| Threading a context of undecidable elevation | 55 |
+| Receiver carried a readable engine type | 94 |
 | Receiver erased, placed by the object NAME | 29 |
 | Receiver erased, placed by an `object: string` PARAMETER | 2 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 1 |
@@ -97,6 +97,7 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/plugins/plugin-auth/src/mcp-client-last-use.ts` | `update` | `sys_oauth_consent` | enabled | elevated | 1 |
 | `packages/plugins/plugin-auth/src/member-role-canonical.ts` | `update` | `MEMBER_OBJECT` | undecidable | elevated | 1 |
 | `packages/plugins/plugin-auth/src/membership-backfill-ledger.ts` | `insert` | `DATA_MIGRATION_FLAG_OBJECT` | undecidable | elevated | 1 |
+| `packages/plugins/plugin-auth/src/membership-ended-session.ts` | `update` | `SystemObjectName.API_KEY` | undecidable | context, elevation undecidable | 1 |
 | `packages/plugins/plugin-auth/src/membership-ended-session.ts` | `update` | `SystemObjectName.SESSION` | undecidable | elevated | 2 |
 | `packages/plugins/plugin-auth/src/oauth-grant-engine-store.ts` | `delete` | `mapping.object` | undecidable | PROVABLY NONE | 2 |
 | `packages/plugins/plugin-auth/src/objectql-adapter.ts` | `delete` | `m` | undecidable | options unreadable | 1 |

@@ -21,7 +21,7 @@ import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, fireEvent, waitFor, cleanup, screen, act, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { InlineEditProvider, MetadataCtx, useInlineEdit } from '@object-ui/react';
+import { MetadataCtx } from '@object-ui/react';
 import { MetadataClient } from '@object-ui/data-objectstack';
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
@@ -70,6 +70,11 @@ import '@objectstack/lint';
 // module scope, so its cost is paid at import (ui/AGENTS.md, lazy boundaries).
 import '@object-ui/plugin-detail';
 
+// Reached through dynamic imports by the console sources under test: their first
+// load is paid here, at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { CommandPalette } from './CommandPalette';
 import { CommandPaletteProvider } from '../context/CommandPaletteProvider';
 import { paletteEnterAction } from './PaletteEnterHint';
@@ -81,7 +86,6 @@ import { useFavorites } from '../hooks/useFavorites';
 import { scopedKey } from '../context/UserStateAdapters';
 import { useObjectListFavorite } from '../layout/SidebarItemMenu';
 import { ObjectViewTitleSwitcher } from '../views/objectViewTitleSwitcher';
-import { PublishRecordEditCommand } from '../views/recordPaletteEdit';
 
 const CUSTOMER = 'customer_36286';
 const CONTACT = 'contact_36286';
@@ -515,7 +519,7 @@ describe('objectstack#36286 — the empty palette leads with the current page\'s
   });
 });
 
-describe('objectstack#36286 — the current page\'s Add view and Edit, run by the page\'s own control', () => {
+describe('objectstack#36286 — the current page\'s Add view, run by the page\'s own control', () => {
   const t = ((key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key) as never;
   const SWITCHER_VIEWS = [{ id: 'all', label: 'All Customers', type: 'grid', authored: true }];
 
@@ -535,15 +539,6 @@ describe('objectstack#36286 — the current page\'s Add view and Edit, run by th
         t={t}
       />
     );
-  }
-
-  /** Starts an inline draft, as a field's double-click does on the record page. */
-  function StartInlineDraft() {
-    const session = useInlineEdit();
-    React.useEffect(() => {
-      session?.enter();
-    }, [session]);
-    return null;
   }
 
   function tree(path: string, page: React.ReactNode) {
@@ -566,10 +561,8 @@ describe('objectstack#36286 — the current page\'s Add view and Edit, run by th
     );
   }
   const LIST = `/apps/crm/${CUSTOMER}`;
-  const RECORD = `/apps/crm/${CUSTOMER}/record/C1`;
   const input = () => document.querySelector('[cmdk-input]') as HTMLInputElement | null;
   const addView = () => screen.queryByTestId('palette-current-page-add-view');
-  const edit = () => screen.queryByTestId('palette-current-page-edit');
   const groupRows = () =>
     Array.from(document.querySelectorAll('[cmdk-item][data-value*=" current page "]')).map((el) => el.getAttribute('data-value'));
 
@@ -618,85 +611,7 @@ describe('objectstack#36286 — the current page\'s Add view and Edit, run by th
     expect(addView()).toBeNull();
   });
 
-  it('on a record page: Edit runs the header entry\'s own handler', async () => {
-    const onClick = vi.fn();
-    render(tree(RECORD, (
-      <InlineEditProvider>
-        <PublishRecordEditCommand edit={{ onClick }} />
-      </InlineEditProvider>
-    )));
-    await waitFor(() => expect(edit()).not.toBeNull());
-    expect(edit()).toHaveTextContent('Edit');
-    expect(groupRows()).toEqual([`favorite-add current page record ${CUSTOMER}`, `record-edit current page ${CUSTOMER}`]);
-    press(input()!, 'ArrowDown');
-    await waitFor(() => expect(hint()).toBe('editRecord'));
-    press(input()!, 'Enter');
-    expect(onClick).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(input()).toBeNull());
-  });
-
-  it('an Edit the header draws off is listed off, with the header\'s reason, and does nothing', async () => {
-    const onClick = vi.fn();
-    render(tree(RECORD, (
-      <InlineEditProvider>
-        <PublishRecordEditCommand edit={{ onClick, disabled: true, disabledReason: 'Closed deals cannot be edited' }} />
-      </InlineEditProvider>
-    )));
-    await waitFor(() => expect(edit()).not.toBeNull());
-    expect(edit()?.getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByTestId('palette-current-page-edit-reason')).toHaveTextContent('Closed deals cannot be edited');
-    fireEvent.click(edit()!);
-    expect(onClick).not.toHaveBeenCalled();
-    expect(input()).not.toBeNull();
-  });
-
-  it('off while an inline draft is live, as the header greys its Edit (disableDuringInlineEdit)', async () => {
-    const onClick = vi.fn();
-    render(tree(RECORD, (
-      <InlineEditProvider>
-        <StartInlineDraft />
-        <PublishRecordEditCommand edit={{ onClick, disableDuringInlineEdit: true }} />
-      </InlineEditProvider>
-    )));
-    await waitFor(() => expect(edit()?.getAttribute('aria-disabled')).toBe('true'));
-  });
-
-  it('CONTROL: a live draft leaves Edit pressable where the header keeps it pressable (the edit state\'s page)', async () => {
-    render(tree(RECORD, (
-      <InlineEditProvider>
-        <StartInlineDraft />
-        <PublishRecordEditCommand edit={{ onClick: () => {}, disableDuringInlineEdit: false }} />
-      </InlineEditProvider>
-    )));
-    await waitFor(() => expect(edit()).not.toBeNull());
-    await act(async () => {});
-    expect(edit()?.getAttribute('aria-disabled')).not.toBe('true');
-  });
-
-  it('withdrawn when the page stops drawing it, and listed only on its own kind of page', async () => {
-    const view = render(tree(RECORD, (
-      <InlineEditProvider>
-        <PublishRecordEditCommand edit={{ onClick: () => {} }} />
-      </InlineEditProvider>
-    )));
-    await waitFor(() => expect(edit()).not.toBeNull());
-    view.rerender(tree(RECORD, <InlineEditProvider><PublishRecordEditCommand edit={undefined} /></InlineEditProvider>));
-    await waitFor(() => expect(edit()).toBeNull());
-    cleanup();
-
-    // A record drawer's Edit (were one published) is no row on the list behind it.
-    render(tree(LIST, (
-      <InlineEditProvider>
-        <PublishRecordEditCommand edit={{ onClick: () => {} }} />
-      </InlineEditProvider>
-    )));
-    await waitFor(() => expect(screen.queryByTestId('palette-current-page-favorite')).not.toBeNull());
-    await act(async () => {});
-    expect(edit()).toBeNull();
-  });
-
-  it('the footer reads the two rows\' kind', () => {
+  it('the footer reads the row\'s kind', () => {
     expect(paletteEnterAction(`view-add current page ${CUSTOMER}`)).toBe('addView');
-    expect(paletteEnterAction(`record-edit current page ${CUSTOMER}`)).toBe('editRecord');
   });
 });

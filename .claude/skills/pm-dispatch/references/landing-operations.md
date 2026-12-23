@@ -36,10 +36,10 @@
 - 谁入队谁看护;退回(自因红、FAIL/前两级、维护者要改)⇒同笔撤挂摘 `pm:awaiting-merge`,一轮内修;复审过再挂、入队,其间不补四件;flake/缺批准被踢不摘。
 - 授权账号早先入队在案即批准(任一 head,其后该号要求修改即失效),踢出/变基同法。
 - PR 侧红(非队列)同在本窗口处置:转 ready 后才红 ⇒ 推修前先退 draft(即撤挂),修后复审再落;义务与三步只住 `readings-ci.md`「红检查先读日志」。
-- 挂 auto-merge/入队前读 K(PRBASE 至 origin/main 首父提交数)与任何 K 两腿,读 `landing-k.mjs --pr N`。
+- 挂 auto-merge/入队前读 `landing-k.mjs --pr N`:K(PRBASE 至 origin/main 首父提交数)与腿。
 - PRBASE = 末次绿 PR 跑 Test Core 所印 `Affected-set diff base`,⛔ 不取该跑起始时刻;draft 的现 head 无绿跑 ⇒ 取 GitHub 测试合并的首父。
-- K ≥ 15 ⇒ 先 merge main 等重跑绿,`behind` 例外;任何 K 同:标签 PR 的 PRBASE 后 main 落新语种包;
-- 或共享预算 PR 遇 PRBASE 后 main 碰同本输入或账本;封闭两本,输入:账本:
+- K ≥ 40 ⇒ 先 merge main 等重跑绿,`behind` 例外;K ≥ 15 遇冲突或 PRBASE 后 main 碰本 PR 文件同;任何 K 同:标签 PR 遇 main 落新语种包;
+- 或共享预算 PR 遇 main 碰同本输入/账本;两本 输入:账本
 - `skills/**`:`scripts/check-skills-token-ratchet.mjs`;`ui/**/locales/en.ts`:`ui/scripts/check-eager-closure-budget.mjs`
 - 标签即 `check-generated-translation-bundles`、`check-no-new-untranslated-declared-labels` 所计显示标签。
 
