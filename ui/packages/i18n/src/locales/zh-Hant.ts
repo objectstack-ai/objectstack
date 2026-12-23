@@ -3178,7 +3178,8 @@ const zhHant = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: '此環境由雲端託管，請在雲端組織中邀請成員。「未授權」的使用者只有基礎權限，請為其分配權限集或職位。',
+        inviteLine: '此環境由雲端託管，請直接在本頁新增成員。「未授權」的使用者只有基礎權限，請為其分配權限集或職位。',
+        inviteLineNoAdd: '此環境由雲端託管，成員由平台管理員在本頁新增。「未授權」的使用者只有基礎權限，請為其分配權限集或職位。',
         unauthorized: '未授權',
         unauthorizedHint: '除每位已登入成員都有的基礎權限外，未持有任何權限集。請為其分配權限集或職位。',
         // objectstack#41302 — the roster state the hosting cloud reports for a row.

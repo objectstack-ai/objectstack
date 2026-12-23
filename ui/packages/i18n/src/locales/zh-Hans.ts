@@ -3178,7 +3178,8 @@ const zh = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: '此环境由云端托管，请在云端组织中邀请成员。「未授权」的用户只有基础权限，请为其分配权限集或岗位。',
+        inviteLine: '此环境由云端托管，请直接在本页添加成员。「未授权」的用户只有基础权限，请为其分配权限集或岗位。',
+        inviteLineNoAdd: '此环境由云端托管，成员由平台管理员在本页添加。「未授权」的用户只有基础权限，请为其分配权限集或岗位。',
         unauthorized: '未授权',
         unauthorizedHint: '除每位已登录成员都有的基础权限外，未持有任何权限集。请为其分配权限集或岗位。',
         // objectstack#41302 — the roster state the hosting cloud reports for a row.
