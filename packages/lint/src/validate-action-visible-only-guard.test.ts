@@ -46,6 +46,13 @@ describe('action-visible-only-guard', () => {
     expect(findings.map((f) => f.path)).toEqual(['objects[0].actions[0].disabled']);
   });
 
+  it('points at the action itself when both conditions read record fields', () => {
+    const action = markPaid({ disabled: 'record.amount == 0' });
+    const [finding, ...rest] = validateActionVisibleOnlyGuard({ objects: [invoice({ actions: [action] })] });
+    expect(rest).toEqual([]);
+    expect(finding.path).toBe('objects[0].actions[0]');
+  });
+
   it('is silent when a state_machine validation covers the field', () => {
     const validations = [{ name: 'status_flow', type: 'state_machine', field: 'status', transitions: { paid: [] } }];
     expect(validateActionVisibleOnlyGuard({ objects: [invoice({ validations })] })).toEqual([]);

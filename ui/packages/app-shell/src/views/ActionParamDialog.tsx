@@ -104,6 +104,10 @@
  *   that seeds nothing asks nothing of the user, and an empty read-only row
  *   reads as something missing (objectstack#44049). What is submitted does
  *   not change.
+ * - A param's `visible` reads the answer as `preflight`: what `path` selected,
+ *   null until the current URL answers and when the read fails. A param a hole
+ *   of the URL reads is judged without it, so the answer can never clear the
+ *   URL it answers (objectstack#44049).
  * - A refused read draws the refusal's producer-marked `userMessage` when the
  *   answer carries one, in place of the panel's own sentence and the
  *   technical reason (objectstack#44049).
@@ -728,6 +732,32 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
   // which is shown whole (objectstack#40210).
   const [refusalMarked, setRefusalMarked] = useState(false);
 
+  // ── The declared preflight read (objectstack#31808; see the header) ──────
+  const preflightCompanion = state.companion?.kind === 'preflight' ? state.companion : undefined;
+  const hostChrome = state.companion?.kind === 'user-assigned-work'
+    ? state.companion
+    : preflightCompanion?.hostChrome;
+  const declaredPreflight = preflightCompanion?.judged.ok ? preflightCompanion.judged.preflight : undefined;
+  const seedNames = useMemo(
+    () => new Set((declaredPreflight?.seed ?? []).map((entry) => entry.param)),
+    [declaredPreflight],
+  );
+  const template = declaredPreflight?.read.url;
+  const holeParams = useMemo(() => preflightHoleParams(template), [template]);
+  const waitingOn = holeParams.filter((name) => isMissingValue(values[name]));
+  const interpolateRead = preflightCompanion?.interpolateRead;
+  const filledUrl = useMemo(() => {
+    if (!valuesSeeded || !template || waitingOn.length > 0 || !interpolateRead) return null;
+    return interpolateRead(template, values);
+    // `waitingOn` is derived from `values` and `holeParams`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [valuesSeeded, template, interpolateRead, values, holeParams]);
+  const readUrl = filledUrl !== null && isSameOriginApiTarget(filledUrl) ? filledUrl : null;
+  // The answer to the CURRENT URL, or none. Seeds come from it alone, so a
+  // change of URL clears them the moment it happens, and what is submitted is
+  // what the panel shows.
+  const currentAnswer = answer && answer.url === readUrl ? answer : null;
+
   // A param may carry a `visible` predicate (CEL) gating it on the same scope as
   // action visibility (features / user / app / data) — e.g. `create_user`'s
   // phoneNumber param is `features.phoneNumber == true`, so the form never offers
@@ -735,11 +765,21 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
   // evaluated is shown AND reported once, naming this action and the param
   // (objectui#4640) — `state.title` is the action's own label, so the console
   // line points at the dialog the user is looking at.
+  //
+  // An action that declares a preflight binds its answer as `preflight` for the
+  // params' predicates: null until the current URL answers, and when it fails.
+  // A param a hole of that URL reads is judged WITHOUT it (objectstack#44049):
+  // hiding it would clear the URL and the answer with it, which would show it
+  // again and send the read again, without end. A predicate that asks anyway
+  // faults like any other unknown name: the param stays, and the console says so.
   const scope = usePredicateScope();
-  const visibleParams = useMemo(
-    () => filterVisibleParams(state.params, scope, state.title),
-    [state.params, scope, state.title],
-  );
+  const preflightData = currentAnswer?.ok ? currentAnswer.data : null;
+  const visibleParams = useMemo(() => {
+    if (!preflightCompanion) return filterVisibleParams(state.params, scope, state.title);
+    const answerScope = { ...scope, preflight: preflightData };
+    return state.params.filter((p) =>
+      filterVisibleParams([p], holeParams.includes(p.name) ? scope : answerScope, state.title).length > 0);
+  }, [state.params, scope, state.title, preflightCompanion, preflightData, holeParams]);
 
   /**
    * Params whose FIELD-BACKED declaration could not be resolved against object
@@ -839,16 +879,6 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
     setValuesSeeded(state.open);
   }, [state.open, state.params, visibleParams]);
 
-  // ── The declared preflight read (objectstack#31808; see the header) ──────
-  const preflightCompanion = state.companion?.kind === 'preflight' ? state.companion : undefined;
-  const hostChrome = state.companion?.kind === 'user-assigned-work'
-    ? state.companion
-    : preflightCompanion?.hostChrome;
-  const declaredPreflight = preflightCompanion?.judged.ok ? preflightCompanion.judged.preflight : undefined;
-  const seedNames = useMemo(
-    () => new Set((declaredPreflight?.seed ?? []).map((entry) => entry.param)),
-    [declaredPreflight],
-  );
   // A seeded param is the answer's to fill: carried as a `carryOver` value is,
   // so it is submitted verbatim and never format-checked as typed input.
   // Placement params (unit + positions) narrowed to the caller's delegable
@@ -860,17 +890,6 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
       : placedParams.map((p) => (seedNames.has(p.name) ? { ...p, carryOver: true } : p))),
     [placedParams, seedNames],
   );
-  const template = declaredPreflight?.read.url;
-  const holeParams = useMemo(() => preflightHoleParams(template), [template]);
-  const waitingOn = holeParams.filter((name) => isMissingValue(values[name]));
-  const interpolateRead = preflightCompanion?.interpolateRead;
-  const filledUrl = useMemo(() => {
-    if (!valuesSeeded || !template || waitingOn.length > 0 || !interpolateRead) return null;
-    return interpolateRead(template, values);
-    // `waitingOn` is derived from `values` and `holeParams`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [valuesSeeded, template, interpolateRead, values, holeParams]);
-  const readUrl = filledUrl !== null && isSameOriginApiTarget(filledUrl) ? filledUrl : null;
   const doFetch: ApiFetch = useContext(SchemaRendererContext)?.apiFetch ?? fetch;
 
   useEffect(() => {
@@ -920,14 +939,15 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readUrl, declaredPreflight]);
 
-  // The answer to the CURRENT URL, or none. Seeds come from it alone, so a
-  // change of URL clears them the moment it happens, and what is submitted is
-  // what the panel shows.
-  const currentAnswer = answer && answer.url === readUrl ? answer : null;
-  const formValues = useMemo(
-    () => (currentAnswer?.ok && seedNames.size > 0 ? { ...values, ...currentAnswer.seeded } : values),
-    [values, currentAnswer, seedNames],
-  );
+  // A param its `visible` hides is not submitted, so its seed is left out too.
+  const formValues = useMemo(() => {
+    if (!currentAnswer?.ok || seedNames.size === 0) return values;
+    const next = { ...values };
+    for (const { name } of visibleParams) {
+      if (seedNames.has(name)) next[name] = currentAnswer.seeded[name];
+    }
+    return next;
+  }, [values, currentAnswer, seedNames, visibleParams]);
 
   const preflightView: PreflightView | null = (() => {
     if (!preflightCompanion) return null;

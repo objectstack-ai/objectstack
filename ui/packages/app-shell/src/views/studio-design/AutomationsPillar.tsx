@@ -91,6 +91,7 @@ import {
   type ServerDiagnostics,
 } from '../metadata-admin/draftVerdict.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
+import { withAdvisoriesHeldPerItem } from '../../providers/saveAdvisoryToast.js';
 import { publishSavedItem, publishedPinOfLayers, useStudioSaveEntry, type StudioSaveResult } from './studioSaveBar.js';
 import {
   flowHeldEdit,
@@ -1245,7 +1246,8 @@ export function AutomationsPillar({
               role="switch"
               aria-checked={flowEnabled}
               onClick={() => {
-                if (!saving) void toggleEnabled();
+                // objectstack#43060 — a finding on the switch's draft waits for its publish.
+                if (!saving) void withAdvisoriesHeldPerItem(toggleEnabled);
               }}
               disabled={inert}
               aria-disabled={busy || undefined}

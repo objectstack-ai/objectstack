@@ -860,7 +860,7 @@ function Placeholder({ depth }: { depth: number }) {
   const { t } = useObjectTranslation();
   return (
     <li className="list-none" style={indent(depth)} data-testid="design-menu-placeholder">
-      <div className="mx-0.5 flex h-8 items-center rounded-md border border-dashed border-sidebar-border px-2 text-sm text-sidebar-foreground/60">
+      <div className="mx-0.5 flex h-8 items-center rounded-md border border-dashed border-sidebar-border px-2 text-sm text-sidebar-foreground/60 md:h-7">
         {t('designMode.menu.placeholder', { defaultValue: 'Choose a menu item…' })}
       </div>
     </li>
