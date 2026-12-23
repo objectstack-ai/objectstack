@@ -723,7 +723,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
                     </span>
                   )}
                   {!open.model.public && (
-                    <span className="block text-[11px] leading-4 text-muted-foreground" data-testid="public-form-address-optional">
+                    <span className="block text-2xs leading-4 text-muted-foreground" data-testid="public-form-address-optional">
                       {t('engine.studio.publicForms.addressOptional', locale)}
                     </span>
                   )}
