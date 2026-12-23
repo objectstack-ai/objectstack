@@ -252,7 +252,7 @@ describe('a page whose first load met a system that never started (objectstack#4
     server.answer = up;
     await original.list('dashboard');
     server.answer = () => starting(60);
-    await original.listTypes().catch(() => {});
+    await act(async () => void (await original.listTypes().catch(() => {})));
     await pulse();
     expect(last()).toBe(original);
   });
