@@ -20,9 +20,11 @@
 // package-less STORED row beside exactly one enabled holder: it is that
 // holder's unserved leftover, not the environment's entry. In both hydration
 // orders every read naming no package (the plain read on the three
-// transports, `/layers` and `/published` on both, the registry's read and the
-// metadata facade's) answers the holder's doc under the holder's envelope, and
-// the row stays at rest. ⛔ The stamp-less registration (no stored row) and
+// transports, `/layers` and `/published` on both, and the registry's read)
+// answers the holder's doc under the holder's envelope, and the row stays at
+// rest. The metadata facade's read is not asserted in this file: it never sees
+// the row, nor any registry verb this rig calls, so no cell here could move
+// it. `meta-facade-read-real-doors-40488.test.ts` pins it. ⛔ The stamp-less registration (no stored row) and
 // every entry beside two or more holders keep the environment's envelope.
 //
 // [#40387, ruling 7520215027 (A)] …and the same holds when the holder set
@@ -74,7 +76,6 @@ import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { RestServer } from '@objectstack/rest';
 import { resolveThrownHttpError } from '@objectstack/types';
-import type { IMetadataService } from '@objectstack/spec/contracts';
 import { HttpDispatcher } from '../http-dispatcher.js';
 import { AppPlugin } from '../app-plugin.js';
 import { loadArtifactBundle } from '../load-artifact-bundle.js';
@@ -313,11 +314,9 @@ describe.each([
                             .toEqual([answer.door, labelOf(holder), holder, 'package', 'environment doc']);
                     }
                 }
-                // The registry's own read and the facade read agree with the doors.
+                // The registry's own read agrees with the doors.
                 const direct: any = booted!.engine.registry.getItem('doc', NAME);
                 expect([direct?.label, direct?._packageId], 'registry.getItem').toEqual([labelOf(holder), holder]);
-                const facade = await booted!.kernel.getService<IMetadataService>('metadata').get('doc', NAME) as { label?: unknown; _packageId?: unknown } | undefined;
-                expect([facade?.label, facade?._packageId], 'metadata facade get').toEqual([labelOf(holder), holder]);
                 // The row is declined by the judgment the sealed sibling types'
                 // rows are declined by, the reads' own predicate.
                 const protocol = booted!.kernel.getService<any>('protocol');
@@ -770,9 +769,9 @@ describe('[#40387] a package-less stored doc row is taken down when a late insta
         expect([before?.label, before?._provenance, before?._packageId]).toEqual(['environment doc', 'org', undefined]);
         booted.engine.registerApp(alphaBody());
         await expectHolderServed(booted, 'after the install');
-        // The metadata facade is not asserted here: it does not see a body
-        // registered after the boot through the engine (it answers no doc of
-        // the name, row or none), which is no part of this card.
+        // [#40488] The metadata facade is not asserted here: no install door
+        // writes a doc to it, so it answers nothing for a late-installed
+        // package's doc, on a running server as in this rig.
     }, 120_000);
 
     it('late install refused by a later member of its artifact, then installed again: the put-back entry is still taken down', async () => {
@@ -813,8 +812,6 @@ describe('[#40387] a package-less stored doc row is taken down when a late insta
             booted.engine.registry.enablePackage(ALPHA);
         }
         await expectHolderServed(booted, 'after the enable');
-        const facade = await booted.kernel.getService<IMetadataService>('metadata').get('doc', NAME) as { label?: unknown; _packageId?: unknown } | undefined;
-        expect([facade?.label, facade?._packageId], 'metadata facade get').toEqual([labelOf(ALPHA), ALPHA]);
     }, 120_000);
 
     it('uninstall of one of two holders: the environment\'s entry becomes the remaining holder\'s leftover and is taken down inside the uninstall', async () => {

@@ -367,6 +367,8 @@ function listSubjectOps(
  *  - `user.isPlatformAdmin` is the platform-admin signal, carried on both the
  *    signed-in and the anonymous branch (anonymous: `false`). It replaces an
  *    `isAdmin` member no producer ever set.
+ *  - `user.organizationId` is the id of the organization the session is active
+ *    in, `null` on both branches when there is none (objectstack#42330).
  *  - ⛔ No `user.role`. The bag does carry it, but it is better-auth's legacy
  *    `sys_user.role` scalar: ObjectStack never writes it (ADR-0068 D2), it
  *    reads `user` for a signed-in platform admin too, and offering it beside
@@ -383,6 +385,7 @@ export const CONTEXT_SUBJECTS: ReadonlyArray<{ value: string; label?: string }> 
   { value: 'user.id', label: 'user.id' },
   { value: 'user.email', label: 'user.email' },
   { value: 'user.isPlatformAdmin', label: 'user.isPlatformAdmin' },
+  { value: 'user.organizationId', label: 'user.organizationId' },
 ];
 
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim();

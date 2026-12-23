@@ -339,6 +339,35 @@ describe('[ADR-0168 D2] the check lists the access adjustments the upgrade meets
     expect(result.findingSet).toBe(accessUpgradeDedupKey(result.findings));
   });
 
+  it('[#42711] a zh-CN reader gets each finding and adjustment in Chinese, under the token an English reader gets', async () => {
+    const check = await boot({
+      installed: v1, pair, ledger: [{ type: 'capability', name: 'x', active: true }, { type: 'permission', name: V1.set, active: false }],
+    });
+    const renamed = { ...v2, permissions: v2.permissions.map((p) => (p.name === V1.set ? { ...p, name: 'u2_seller' } : p)) };
+    const ask2 = (locale?: string) => check.check({ packageId: VENDOR, manifest: renamed, ...(locale ? { locale } : {}) });
+    const [en, zh, enUS, unknown] = [await ask2(), await ask2('zh-CN'), await ask2('en-US'), await ask2('sw')];
+    if (en.outcome !== 'findings' || zh.outcome !== 'findings') throw new Error('expected findings');
+    expect(zh.findingSet).toBe(en.findingSet);
+    expect(en.findingSet).toBe(accessUpgradeDedupKey(en.findings));
+    // English, and a language with no pack, are the answer with no locale, byte for byte.
+    expect(enUS).toEqual(en);
+    expect(unknown).toEqual(en);
+    expect(en.findings.reEnablements[0]).not.toHaveProperty('describe');
+
+    expect(zh.findings.reEnablements[0].describe).toMatch(new RegExp(`^权限集「${V1.set}」：你已停用它，而软件包 ${VENDOR} 不再提供这个名称`));
+    const wider = zh.adjustments!.find((f) => f.class === 'in_force_wider_than_app')!;
+    expect(wider.describe).toBe('对象「Deal」，默认可见范围：应用的值是「仅负责人」；你的设置「所有人可查看」仍在生效，比应用的值更宽。请在系统设置中查看：采用应用的值，或保持你的设置。');
+    expect(wider.acknowledgement).toEqual({
+      required: true, key: 'messages.securityAccessUpgradeAdjustmentAcknowledgeRequired',
+      describe: '与已安装的版本相比，本次升级改变了它，因此升级需要你的确认。',
+    });
+    expect(zh.findings.adjustments).toContainEqual(wider);
+    // Only the words differ: every other member of the listing is the English answer's.
+    const bare = (list: typeof zh.adjustments) => list!.map(({ describe: _d, acknowledgement, ...f }) => ({ ...f, required: acknowledgement?.required }));
+    expect(bare(zh.adjustments)).toEqual(bare(en.adjustments));
+    for (const f of zh.adjustments!) expect(f.describe).toMatch(/[\u4e00-\u9fff]/);
+  });
+
   it('an unchanged fail-open adjustment is listed and never asked: the answer is clean', async () => {
     // Version 1 already shared the deal private: the customer's public_read was wider then too.
     const check = await boot({ installed: shared(vendorBody('1.0.0', V1), 'private'), pair });

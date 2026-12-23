@@ -126,10 +126,10 @@ describe('[#33181] the session admission refusal', () => {
     expect(engine.updates).toEqual([]);
   });
 
-  it('lifts a ban whose expiry has passed and admits the session', async () => {
+  it('lifts a ban whose expiry has passed, with its cause, and admits the session', async () => {
     const engine = rowEngine({ id: 'u', banned: 1, ban_expires: new Date(Date.now() - 1000).toISOString() });
     await expect(refuseInactiveUserSession(engine, { userId: 'u' }, admitAll)).resolves.toBeUndefined();
-    expect(engine.updates).toEqual([{ id: 'u', banned: false, ban_reason: null, ban_expires: null, updated_at: expect.any(Date) }]);
+    expect(engine.updates).toEqual([{ id: 'u', banned: false, ban_reason: null, ban_cause: null, ban_expires: null, updated_at: expect.any(Date) }]);
   });
 
   it('a ban whose expiry has not passed still refuses', async () => {

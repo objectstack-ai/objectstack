@@ -113,6 +113,7 @@ import '@objectstack/formula/eval-permissions';
 import '@objectstack/formula/formula-return';
 import '@objectstack/metadata-core';
 import { AppContent } from '../AppContent';
+import type { AppRouteHandle } from '../appRouteMetadataReads';
 import { MetadataProvider } from '../../providers/MetadataProvider';
 import { useActionModal } from '../../hooks/useActionModal';
 
@@ -216,7 +217,7 @@ function NavProbe() {
   return null;
 }
 
-function boot(url: string) {
+function boot(url: string, hostRoutes?: React.ReactNode) {
   render(
     <AuthProvider authUrl="/api/auth" client={authClient()}>
       <MetadataProvider adapter={makeAdapter()}>
@@ -224,7 +225,7 @@ function boot(url: string) {
           <NavProbe />
           <ActionModalHost />
           <Routes>
-            <Route path="/apps/:appName/*" element={<AppContent />} />
+            <Route path="/apps/:appName/*" element={<AppContent extraRoutes={hostRoutes} extraRoutesNoApp={hostRoutes} />} />
           </Routes>
         </MemoryRouter>
       </MetadataProvider>
@@ -232,6 +233,8 @@ function boot(url: string) {
   );
 }
 
+/** The whole-list reads of the four lazy types, the ones a route may wait for. */
+const wholeListCalls = () => server.calls.filter((c) => ['object', 'dashboard', 'report', 'page'].includes(c)).sort();
 const objectCalls = () => server.calls.filter((c) => c === 'object' || c.startsWith('object?') || c.startsWith('object/'));
 const splashUp = () => document.querySelector('[data-boot-splash]') !== null;
 
@@ -390,5 +393,58 @@ describe("objectstack#41809 — an object's create, edit and data routes read th
   it('CONTROL: the record form overlay (?form=) still reads the whole registry', async () => {
     boot('/apps/crm/crm_account?form=new');
     await waitFor(() => expect(objectCalls()).toContain('object'));
+  });
+});
+
+describe('a host route reads the metadata lists it declares on itself (objectstack#42692)', () => {
+  const settings = (
+    <>
+      <Route
+        path="system/settings/:namespace"
+        handle={{ metadataReads: [] } satisfies AppRouteHandle}
+        element={<div data-testid="settings-page" />}
+      />
+      <Route path="system/undeclared" element={<div data-testid="undeclared-page" />} />
+    </>
+  );
+
+  it('a route that declares none asks for no whole list, on a direct load', async () => {
+    boot('/apps/crm/system/settings/company', settings);
+    await waitFor(() => expect(screen.getByTestId('settings-page')).toBeInTheDocument());
+    // The shell still asks its own name, and hides the entry it gates.
+    await waitFor(() => expect(screen.getByTestId('cloud-only-entry')).toHaveTextContent('false'));
+
+    expect(wholeListCalls()).toEqual([]);
+    expect(objectCalls()).toEqual(['object?names=cloud_only']);
+  });
+
+  it('nor when the reader comes from a list, whose own objects it keeps', async () => {
+    boot('/apps/crm/crm_account', settings);
+    await waitFor(() => expect(screen.getByTestId('object-view')).toHaveTextContent('sys_user'));
+    act(() => nav.current!('/apps/crm/system/settings/company'));
+    await waitFor(() => expect(screen.getByTestId('settings-page')).toBeInTheDocument());
+    expect(wholeListCalls()).toEqual([]);
+
+    act(() => nav.current!('/apps/crm/crm_account'));
+    await waitFor(() => expect(screen.getByTestId('object-view')).toHaveTextContent('crm_account,sys_user'));
+    expect(wholeListCalls()).toEqual([]);
+  });
+
+  it('nor in an environment with no app at all', async () => {
+    server.apps = [];
+    boot('/apps/setup/system/settings/company', settings);
+    await waitFor(() => expect(screen.getByTestId('settings-page')).toBeInTheDocument());
+    expect(wholeListCalls()).toEqual([]);
+  });
+
+  it('CONTROL: a host route that declares nothing asks for all four', async () => {
+    boot('/apps/crm/system/undeclared', settings);
+    await waitFor(() => expect(screen.getByTestId('undeclared-page')).toBeInTheDocument());
+    expect(wholeListCalls()).toEqual(['dashboard', 'object', 'page', 'report']);
+  });
+
+  it('CONTROL: a record form over a declared route reads the whole registry', async () => {
+    boot('/apps/crm/system/settings/company?form=new', settings);
+    await waitFor(() => expect(wholeListCalls()).toEqual(['object']));
   });
 });

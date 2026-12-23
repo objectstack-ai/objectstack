@@ -27,7 +27,7 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { I18nProvider } from '@object-ui/i18n';
+import { I18nProvider, LocalizationProvider } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { MePermissionsProvider, type MePermissionsResponse } from '@object-ui/permissions';
 
@@ -156,16 +156,20 @@ const MANAGER = grants({
 /** A plain member: reads and deletes, may restore its own deletes, manages no bin. */
 const MEMBER = grants({ crm_lead: { allowRead: true, allowDelete: true, allowRestoreOwnDeleted: true } });
 
-function renderPage(language: keyof typeof PACKS, permissions: MePermissionsResponse, search = '') {
-  return render(
+function pageElement(language: keyof typeof PACKS, permissions: MePermissionsResponse, search = '') {
+  return (
     <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }} persistLanguage={false}>
       <MePermissionsProvider initialPermissions={permissions}>
         <MemoryRouter initialEntries={[`/apps/setup/component/data/recycle-bin${search}`]}>
           <RecycleBinPage />
         </MemoryRouter>
       </MePermissionsProvider>
-    </I18nProvider>,
+    </I18nProvider>
   );
+}
+
+function renderPage(language: keyof typeof PACKS, permissions: MePermissionsResponse, search = '') {
+  return render(pageElement(language, permissions, search));
 }
 
 beforeEach(() => {
@@ -438,5 +442,33 @@ describe('Setup → Recycle bin: the overview across objects (objectstack#39474)
     fireEvent.click(screen.getByRole('button', { name: pack.recycleBin.page.loadMore }));
     await waitFor(() => expect(screen.getAllByTestId('recycle-bin-overview-entry')).toHaveLength(61));
     expect(overview).toHaveBeenLastCalledWith({ limit: 50, offset: 50 });
+  });
+});
+
+// The browser is in UTC, the zone the suite runs in; the workspace is in Shanghai.
+describe('Setup → Recycle bin: times in the workspace zone (objectstack#43098)', () => {
+  it('when an entry was deleted, and the day it is purged, which the zone can move; none is a dash, one that is not a time is as it came', async () => {
+    bin = [
+      entry(1, { deletedAt: '2026-12-01T21:04:05.000Z', purgeAfter: '2026-12-31T21:04:05.000Z' }),
+      entry(2, { deletedAt: null, purgeAfter: null }),
+      entry(3, { deletedAt: 'some day', purgeAfter: 'a later day' }),
+    ];
+    const page = (timezone: string | undefined) => (
+      <LocalizationProvider value={{ locale: 'en-US', timezone }}>{pageElement('en', MANAGER, '?object=crm_lead')}</LocalizationProvider>
+    );
+    const view = render(page(undefined));
+    await screen.findAllByTestId('recycle-bin-entry');
+    /** The "Deleted" and the "Kept until" cells of each row. */
+    const times = () =>
+      screen.getAllByTestId('recycle-bin-entry').map((tr) =>
+        [...tr.querySelectorAll('td.whitespace-nowrap')].slice(0, 2).map((td) => (td.textContent ?? '').replace(/\s+/g, ' ')),
+      );
+    expect(times()[0]).toEqual(['Dec 1, 2026 9:04 pm', 'Dec 31, 2026']);
+    view.rerender(page('Asia/Shanghai'));
+    expect(times()).toEqual([
+      ['Dec 2, 2026 5:04 am', 'Jan 1, 2027'],
+      ['—', '—'],
+      ['some day', 'a later day'],
+    ]);
   });
 });

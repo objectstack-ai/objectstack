@@ -647,6 +647,11 @@ export const ShowcaseTranslationBundle = {
           // Bound to the shared `showcase_lead_source` list: its option labels
           // translate once, under `picklists` below, never per field.
           lead_source: { label: '线索来源' },
+          // The fields `AccountExtension` adds: an extension field's text lives
+          // under the object it extends, beside the object's own fields.
+          loyalty_tier: { label: '忠诚度等级', options: { bronze: '铜牌', silver: '银牌', gold: '金牌', platinum: '白金' } },
+          linkedin_url: { label: 'LinkedIn 网址' },
+          csat_score: { label: '客户满意度评分' },
         },
         // The zh-CN mirror of the `en` `_validations` block — see the note
         // there. Vocabulary is the one this bundle already established:

@@ -23,9 +23,10 @@
  *    organization whose account is active): left as it is;
  *  - **it runs and its owner is not accountable** (gone, no membership that
  *    holds now in the account's organization, or disabled by an administrator
- *    or the directory): suspended, with the reason the owner's state names,
- *    judged by the one function the timed-ban re-judgement judges an owner
- *    with (`ownerSuspensionReason`, `service-account-timed-ban-heal.ts`), the
+ *    or the directory): suspended, with the cause the owner's state names
+ *    (`sys_user.ban_cause`, no reason), judged by the one function the
+ *    timed-ban re-judgement judges an owner with (`ownerSuspensionReason`,
+ *    `service-account-timed-ban-heal.ts`), the
  *    resume door's two checks in the same order. Each suspended account is
  *    named in one `warn` line; an administrator names a new owner
  *    (`set-owner`) and resumes it through the existing resume door.
@@ -66,6 +67,7 @@ import {
 } from './membership-backfill-ledger.js';
 import { activeMemberships } from './service-account-doors.js';
 import { AGENT_PRINCIPAL_KIND, isAgentAccountRow } from './service-account-identity.js';
+import type { OwnerSuspensionCause } from './service-account-owner-leaves.js';
 import { ownerSuspensionReason, type TimedBanHealEngine } from './service-account-timed-ban-heal.js';
 
 /** Ledger row id of the one-time sweep. */
@@ -80,8 +82,8 @@ const DEFAULT_PAGE_SIZE = 500;
 export interface DisabledOwnerSweepSummary {
   /** AI service accounts read. */
   scanned: number;
-  /** A running account whose owner is not accountable: suspended, with the reason its owner's state names. */
-  suspended: { accountId: string; reason: string }[];
+  /** A running account whose owner is not accountable: suspended, with the cause its owner's state names. */
+  suspended: { accountId: string; cause: OwnerSuspensionCause }[];
   /** A running account whose owner is accountable: left as it is. */
   leftRunning: number;
   /** A running account with no membership that holds now: left as it is. */
@@ -152,13 +154,17 @@ export async function sweepServiceAccountsOfDisabledOwners(
           summary.retired.push(accountId);
           continue;
         }
-        const reason = await ownerSuspensionReason(engine, idOf(account.accountable_user_id), organizationId, nowMs);
-        if (reason === undefined) {
+        const cause = await ownerSuspensionReason(engine, idOf(account.accountable_user_id), organizationId, nowMs);
+        if (cause === undefined) {
           summary.leftRunning += 1;
           continue;
         }
-        await engine.update(USER_OBJECT, { id: accountId, banned: true, ban_reason: reason, ban_expires: null }, { context });
-        summary.suspended.push({ accountId, reason });
+        await engine.update(
+          USER_OBJECT,
+          { id: accountId, banned: true, ban_reason: null, ban_cause: cause, ban_expires: null },
+          { context },
+        );
+        summary.suspended.push({ accountId, cause });
       } catch (e) {
         summary.failed.push({ accountId, error: errorText(e) });
       }
@@ -236,7 +242,7 @@ export async function runOneTimeDisabledOwnerSweep(
 }
 
 /**
- * One `warn` line naming every account the sweep suspended, with its reason:
+ * One `warn` line naming every account the sweep suspended, with its cause:
  * an integration that used one stops at this boot, and its operator needs the
  * list and the way back.
  */

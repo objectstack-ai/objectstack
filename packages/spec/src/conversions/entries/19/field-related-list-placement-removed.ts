@@ -62,7 +62,7 @@ import { type Dict, isDict } from '../shared.js';
  * and the added group names the list, so the second pass would delete
  * rather than add. Retired from the load path: a live author is refused at
  * the parse with the prescription, while stored rows, built artifacts and
- * `os migrate meta --from 18` replay the edits.
+ * `os migrate meta --from 19.0` replay the edits.
  */
 
 const RELATIONSHIP_TYPES: ReadonlySet<unknown> = new Set(['lookup', 'master_detail']);

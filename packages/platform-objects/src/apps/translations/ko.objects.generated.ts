@@ -44,6 +44,17 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       ban_reason: {
         label: "차단 사유"
       },
+      ban_cause: {
+        label: "차단 원인",
+        help: "플랫폼이 이 사용자를 비활성화한 이유입니다(플랫폼이 비활성화한 경우에 기록). AI 서비스 계정 정지됨: 계정이 정지되었으며, 정지할 때 입력한 설명(있는 경우)은 차단 사유에 기록됩니다. 책임자가 조직을 떠남, 책임자가 디렉터리에 의해 비활성화됨, 책임자가 관리자에 의해 차단됨: 책임자 때문에 계정이 정지되었습니다. 디렉터리에 의해 비활성화됨: 조직의 디렉터리(SCIM)가 사용자를 비활성화하거나 삭제했습니다. 관리자가 차단한 경우에는 비어 있으며, 이유는 차단 사유에 있습니다.",
+        options: {
+          service_account_suspended: "AI 서비스 계정 정지됨",
+          owner_left: "책임자가 조직을 떠남",
+          owner_deactivated: "책임자가 디렉터리에 의해 비활성화됨",
+          owner_banned: "책임자가 관리자에 의해 차단됨",
+          scim_deactivated: "디렉터리에 의해 비활성화됨"
+        }
+      },
       ban_expires: {
         label: "차단 만료",
         help: "설정하면 이 시각에 차단이 자동으로 해제됩니다."
@@ -719,7 +730,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "제목",
-        help: "레코드 제목: 고정 레이블(식별자와 토큰 열은 내부용이며 제목으로 쓰이지 않음)"
+        help: "레코드 제목: 인증이 만료되는 시각(식별자와 토큰 열은 내부용이며 제목으로 쓰이지 않음)"
       },
       created_at: {
         label: "생성 시각"
@@ -2712,9 +2723,13 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "그룹 클레임 편집",
         params: {
           groupsClaim: {
-            label: "그룹 클레임",
-            helpText: "사용자의 그룹을 담는 OIDC 클레임 또는 SAML 속성입니다. 로그인할 때마다 해당 그룹에 매핑된 권한 집합이 부여됩니다. 비워 두면 제거되며, 이 공급자는 더 이상 그룹을 매핑하지 않습니다.",
+            label: "새 그룹 클레임",
+            helpText: "사용자의 그룹을 담는 OIDC 클레임 또는 SAML 속성입니다. 로그인할 때마다 해당 그룹에 매핑된 권한 집합이 부여됩니다. 비워 두면 저장된 값을 유지합니다.",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "그룹 클레임 제거",
+            helpText: "이 공급자는 더 이상 그룹을 매핑하지 않으며, 각 사용자가 다음에 로그인할 때 이 공급자가 그룹에 따라 부여한 권한 집합이 제거됩니다. 이 옵션을 켤 때는 \"새 그룹 클레임\"을 비워 두세요."
           }
         },
         resultDialog: {
@@ -2723,6 +2738,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "완료",
           fields: {
             groupsClaim: "그룹 클레임"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "저장된 그룹 클레임"
           }
         }
       },

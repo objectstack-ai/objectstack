@@ -36,6 +36,8 @@ import type {
 } from './engine-extension-contracts.js';
 import type { RefusalI18nService } from './engine-signals.js';
 import { AdvancingRuns, bindAdvancingRuns } from './advancing-run-registry.js';
+import type { AutomationEngineOptions } from './engine-run-log.js';
+import { resolveMaxRecordChangeChainDepth } from './record-change-chain.js';
 
 /** The logger and the late-set readers of one `AutomationEngine`. */
 export class EngineCollaborators {
@@ -78,13 +80,18 @@ export class EngineCollaborators {
      */
     readonly advancingRuns: AdvancingRuns;
 
+    /** The longest record-change chain a run may be part of; see {@link AutomationEngineOptions.maxRecordChangeChainDepth}. */
+    readonly maxRecordChangeChainDepth: number;
+
     /**
      * @param logger the engine's logger, fixed for the engine's lifetime.
      * @param engine the engine these are for: [#40798] bound to its advancing
      *   marks, so the host can share them (`shareAdvancingRuns`) without a
      *   public member on the engine.
+     * @param options the engine's construction options; `maxRecordChangeChainDepth` is read.
      */
-    constructor(readonly logger: Logger, engine?: object) {
+    constructor(readonly logger: Logger, engine?: object, options?: Pick<AutomationEngineOptions, 'maxRecordChangeChainDepth'>) {
+        this.maxRecordChangeChainDepth = resolveMaxRecordChangeChainDepth(options?.maxRecordChangeChainDepth);
         this.advancingRuns = new AdvancingRuns(logger);
         if (engine) bindAdvancingRuns(engine, this.advancingRuns);
     }

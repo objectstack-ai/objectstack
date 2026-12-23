@@ -323,10 +323,10 @@ const DECLARED: Exemption[] = [
     file: 'packages/plugin-gantt/src/tzShift.ts',
     expression: "new Intl.DateTimeFormat('en-US', {",
     count: 1,
-    verdict: 'deliberate fallback',
+    verdict: 'not applicable',
     reason:
-      "`tzOffsetMs`'s machine-read PARSER: `formatToParts` is read back through `Number()`, so the tag must " +
-      'guarantee Latin digits and the 24-hour cycle the arithmetic assumes; nothing is shown to a reader.',
+      "`zoneName`'s lookup of a zone's canonical name (objectstack#43017): only `resolvedOptions().timeZone` is " +
+      'read, which no locale changes; nothing is formatted and nothing is shown to a reader.',
   },
   {
     file: 'packages/app-shell/src/views/setup/positions/members/membersModel.ts',
@@ -343,7 +343,7 @@ const DECLARED: Exemption[] = [
     count: 1,
     verdict: 'deliberate fallback',
     reason:
-      "the Members tab's wall-clock PARSER (objectstack#41278), as `tzShift.ts`'s: `formatToParts` is read back " +
+      "the Members tab's wall-clock PARSER (objectstack#41278): `formatToParts` is read back " +
       'through `Number()` to store an end day as the next 00:00 in the organization zone, so the tag must ' +
       'guarantee Latin digits and the 24-hour cycle the arithmetic assumes; nothing is shown to a reader.',
   },
@@ -353,7 +353,7 @@ const DECLARED: Exemption[] = [
     count: 1,
     verdict: 'deliberate fallback',
     reason:
-      "`wallClockIn`'s PARSER of clock parts for the next-run cron walk (objectstack#42609), as `tzShift.ts`'s: " +
+      "`wallClockIn`'s PARSER of clock parts for the next-run cron walk (objectstack#42609): " +
       '`formatToParts` is read back as numbers to find the wall clock of the zone the job runs in; nothing is ' +
       'shown to a reader. The run times themselves are drawn in the display locale.',
   },

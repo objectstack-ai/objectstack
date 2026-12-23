@@ -13,8 +13,8 @@
  * A real shim reads the two zones' offsets through `Intl` and the process
  * zone, which the normal run pins to UTC; the zone pin
  * `ObjectGantt.zonedDstDay-10866` drives real zones in a forked child. These
- * cases hand the inverses a STEP shim instead, built on the shape a real shim
- * takes for an `America/Los_Angeles` viewer of an `America/New_York` chart on
+ * cases hand the inverses a STEP shim instead, the shape a real shim had until
+ * it read the wall clock itself (objectstack#43017), for an `America/Los_Angeles` viewer of an `America/New_York` chart on
  * March 8th, 2026: the offset is +3 h, +4 h from 07:00Z (New York changes) and
  * +3 h again from 10:00Z (Los Angeles changes). So every branch is reached in
  * any zone, with exact numbers.
@@ -28,16 +28,14 @@ const at = (hour: number, minute = 0) => new Date(Date.UTC(2026, 2, 8, hour, min
 
 /**
  * A shim whose offset is `before` until `from`, `during` until `until`, then
- * `before` again. Its `delta` is non-zero, as every real shim's is but the
- * identity's.
+ * `before` again.
  */
 function stepShim(before: number, during: number, from: Date, until: Date) {
   const offset = (d: Date) => (d >= from && d < until ? during : before);
   return {
-    delta: during,
+    identity: false,
     to: (d: Date) => new Date(d.getTime() + offset(d)),
     from: (d: Date) => new Date(d.getTime() - offset(d)),
-    now: () => new Date(),
   };
 }
 
@@ -88,11 +86,15 @@ describe('invertFrom (objectui#10866)', () => {
     expect(shift.from(at(7, 30))).toEqual(at(3, 30));
     expect(invertFrom(shift, at(3, 30))).toEqual(at(7, 30));
   });
+
+  it('for an end, takes the earlier of the two (objectstack#43017)', () => {
+    expect(invertFrom(LA_VIEWER_NY_CHART, at(3, 30), 'end')).toEqual(at(6, 30));
+  });
 });
 
 describe('the identity shim (objectui#10866)', () => {
   it('hands the date back unchanged both ways', () => {
-    const identity = { delta: 0, to: (d: Date) => d, from: (d: Date) => d };
+    const identity = { identity: true, to: (d: Date) => d, from: (d: Date) => d };
     const d = at(8);
     expect(invertTo(identity, d)).toBe(d);
     expect(invertFrom(identity, d)).toBe(d);

@@ -35,6 +35,7 @@ import { formatNumber, useObjectTranslation } from '@object-ui/i18n';
 import { useAgents } from '@object-ui/plugin-chatbot/core';
 import { aiUsageCopyFor, creditTone, formatCredits, formatGrantDate, hasCreditSplit, toneFor } from './aiUsageReading.js';
 import { AiUsageBreakdownDialog } from './AiUsageBreakdownDialog.js';
+import { useReportAiServed } from '../hooks/aiServedSignal.js';
 import { useAiUsage } from '../hooks/useAiUsage.js';
 import { cloudConsoleUrl } from '../console/marketplace/marketplaceApi.js';
 import { getUpgradeUrl } from '../runtime-config.js';
@@ -131,7 +132,9 @@ interface ChatDockMenuProps {
 function ChatDockMenu({ apiBase, actions, onShare, fill }: ChatDockMenuProps) {
   const { t, language } = useObjectTranslation();
   // Same gate as the indicator: no usage read until the catalog lists an agent.
-  const { agents } = useAgents({ apiBase });
+  const { agents, settled } = useAgents({ apiBase });
+  // Studio reads the catalog only here, so its pages learn of a stopped AI too.
+  useReportAiServed(agents.length > 0 || settled ? agents.length > 0 : undefined);
   const { usage } = useAiUsage({ apiBase, enabled: agents.length > 0 });
   const pool = usage?.pool;
   const fraction = pool && !pool.unmetered && pool.fraction !== null ? pool.fraction : null;

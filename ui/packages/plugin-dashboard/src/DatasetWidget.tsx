@@ -98,6 +98,7 @@ import { AlertTriangle, ShieldAlert, ArrowUpIcon, ArrowDownIcon, MinusIcon, Chev
 // objectui#7063 — the default empty state is stated ONCE for the dashboard
 // surface (see that component's header for why it is dashboard-local).
 import { WidgetEmptyState } from './WidgetEmptyState';
+import { useDatasetLabel } from './useDatasetLabel';
 import { useFilterScope } from '@object-ui/react';
 import { resolveFilterPlaceholders, computeMetricDelta, formatMetricDeltaPercent, deltaToneClass } from './utils';
 import { metricAccentTextClass } from './colorVariants';
@@ -1082,6 +1083,13 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
   // `signature` is the query an `ok` answer was read for, and `refreshing` marks
   // a re-read of that same query in flight (objectui#10815, see the effect).
   const [state, setState] = useState<{ status: 'idle' | 'loading' | 'ok' | 'error'; rows: Row[]; fields?: DatasetResultField[]; object?: string; dimensionFields?: Record<string, string>; drillRawRows?: Array<Record<string, unknown>>; drillRanges?: Array<Record<string, DatasetDrillRange>>; totals?: DatasetResultTotals[]; drillScopes?: unknown; error?: string; forbidden?: boolean; signature?: string; refreshing?: boolean }>({ status: 'idle', rows: [] });
+  // The dataset's display label, which the empty state names it by. Read only
+  // once an answer came back empty: no other branch draws it.
+  const datasetLabel = useDatasetLabel(
+    dataSource as Parameters<typeof useDatasetLabel>[0],
+    state.status === 'ok' && state.rows.length === 0 && !isMetric ? datasetName || undefined : undefined,
+    packageId,
+  );
   // Drill-through (ADR-0021 D2): the clicked bucket's record-list filter + title.
   // A bucket on a relationship-path dimension opens the drawer on a `notice`
   // while each hop's schema is read, and keeps one when the path cannot be
@@ -1456,16 +1464,14 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
   // objectui#7063: this used to be a one-line `dashboard.noRows` fragment in a
   // dashed box — 'No rows' / `暂无数据行` — with no role, no explanation and no
   // mention of WHAT was empty, which is why a legitimately young tile read as
-  // "the dashboard failed to load" beside eleven populated ones. `datasetName`
-  // is `widget.dataset` and is non-empty on every path that reaches here (a
-  // widget with no dataset never mounts this component), but it is passed
-  // defensively so a blank binding degrades to the un-sourced copy rather than
-  // printing an empty label.
+  // "the dashboard failed to load" beside eleven populated ones. It names the
+  // dataset by its label, never by `widget.dataset`, which is an internal name;
+  // with no label in hand it draws the un-sourced copy.
   if (state.rows.length === 0 && !isMetric) {
     return (
       <WidgetEmptyState
         className="rounded border border-dashed bg-muted/20"
-        source={datasetName || undefined}
+        source={datasetLabel}
       />
     );
   }

@@ -44,6 +44,17 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       ban_reason: {
         label: "封禁原因"
       },
+      ban_cause: {
+        label: "封禁起因",
+        help: "平台停用该用户的原因（由平台停用时记录）。AI 服务账号已暂停：该账号被暂停，暂停时填写的说明（如有）记在封禁原因中。负责人已离开组织、负责人已被目录停用、负责人已被管理员封禁：该账号因其负责人而被暂停。已被目录停用：组织的目录（SCIM）停用或删除了该用户。由管理员封禁时此项为空，原因见封禁原因。",
+        options: {
+          service_account_suspended: "AI 服务账号已暂停",
+          owner_left: "负责人已离开组织",
+          owner_deactivated: "负责人已被目录停用",
+          owner_banned: "负责人已被管理员封禁",
+          scim_deactivated: "已被目录停用"
+        }
+      },
       ban_expires: {
         label: "封禁到期时间",
         help: "设置后，到达该时间会自动解除封禁。"
@@ -719,7 +730,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "标题",
-        help: "记录标题：正在验证的标识符（读取时计算）"
+        help: "记录标题：验证的过期时间（标识和验证令牌两列为内部字段，从不用作标题）"
       },
       created_at: {
         label: "创建时间"
@@ -2712,9 +2723,13 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "编辑组 claim",
         params: {
           groupsClaim: {
-            label: "组 claim",
-            helpText: "携带用户所属组的 OIDC claim 或 SAML 属性。每次登录都会授予映射到这些组的权限集。留空即移除：该提供方将不再映射任何组。",
+            label: "新的组 claim",
+            helpText: "携带用户所属组的 OIDC claim 或 SAML 属性。每次登录都会授予映射到这些组的权限集。留空则保留已存储的值。",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "移除组 claim",
+            helpText: "该提供方随后不再映射任何组，每个用户下次登录时，会移除该提供方此前依据组授予的权限集。启用此项时，请将“新的组 claim”留空。"
           }
         },
         resultDialog: {
@@ -2723,6 +2738,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "完成",
           fields: {
             groupsClaim: "组 claim"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "已存储的组 claim"
           }
         }
       },

@@ -44,6 +44,17 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       ban_reason: {
         label: "Motif du bannissement"
       },
+      ban_cause: {
+        label: "Cause du bannissement",
+        help: "Pourquoi la plateforme a désactivé cet utilisateur, lorsque c’est elle qui l’a fait. Compte de service IA suspendu : le compte a été suspendu, et le motif du bannissement contient les mots donnés lors de la suspension, le cas échéant. Le responsable a quitté l’organisation, a été désactivé par l’annuaire ou a été banni par un administrateur : le compte a été suspendu à cause de son responsable. Désactivé par l’annuaire : l’annuaire de l’organisation (SCIM) a désactivé ou supprimé l’utilisateur. Vide pour un bannissement prononcé par un administrateur, dont le motif est le motif du bannissement.",
+        options: {
+          service_account_suspended: "Compte de service IA suspendu",
+          owner_left: "Le responsable a quitté l’organisation",
+          owner_deactivated: "Le responsable a été désactivé par l’annuaire",
+          owner_banned: "Le responsable a été banni par un administrateur",
+          scim_deactivated: "Désactivé par l’annuaire"
+        }
+      },
       ban_expires: {
         label: "Fin du bannissement",
         help: "Si renseigné, le bannissement est levé automatiquement à cette date."
@@ -719,7 +730,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Titre",
-        help: "Titre de l’enregistrement : un libellé fixe (les colonnes d’identifiant et de jeton sont internes et ne servent jamais de titre)"
+        help: "Titre de l’enregistrement : le moment où la vérification expire (les colonnes d’identifiant et de jeton sont internes et ne servent jamais de titre)"
       },
       created_at: {
         label: "Créé le"
@@ -2712,9 +2723,13 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Modifier la revendication des groupes",
         params: {
           groupsClaim: {
-            label: "Revendication des groupes",
-            helpText: "La revendication OIDC ou l’attribut SAML qui contient les groupes de l’utilisateur. Chaque connexion accorde les ensembles d’autorisations mappés à ces groupes. Laissez vide pour la supprimer : le fournisseur ne mappe alors aucun groupe.",
+            label: "Nouvelle revendication des groupes",
+            helpText: "La revendication OIDC ou l’attribut SAML qui contient les groupes de l’utilisateur. Chaque connexion accorde les ensembles d’autorisations mappés à ces groupes. Laissez vide pour conserver la valeur enregistrée.",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "Supprimer la revendication des groupes",
+            helpText: "Le fournisseur ne mappe alors plus aucun groupe, et la prochaine connexion de chaque utilisateur retire les ensembles d’autorisations que ce fournisseur lui avait accordés d’après ses groupes. Laissez « Nouvelle revendication des groupes » vide lorsque cette option est activée."
           }
         },
         resultDialog: {
@@ -2723,6 +2738,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "Terminé",
           fields: {
             groupsClaim: "Revendication des groupes"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "Revendication des groupes enregistrée"
           }
         }
       },

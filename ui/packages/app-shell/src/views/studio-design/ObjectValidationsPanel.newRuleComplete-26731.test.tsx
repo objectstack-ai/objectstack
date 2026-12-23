@@ -28,6 +28,12 @@
  * The harness feeds every `onPatch` back into `draft`, as the Data pillar does.
  */
 
+// The panel reaches a dynamic `import()` of each module below: its first load
+// is paid here, at collection, never inside a case's clocked window
+// (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@object-ui/core';
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -117,6 +123,12 @@ describe('a new field rule waits for its field and message (objectstack#26731)',
     expect(screen.getAllByTestId('rule-held-hint')).toHaveLength(1);
 
     fireEvent.change(screen.getByPlaceholderText(MESSAGE_BOX), { target: { value: 'Bad value' } });
+    if (type === 'state_machine') {
+      // It runs on Create, so it waits for the states a record may start in too.
+      expect(onPatch).not.toHaveBeenCalled();
+      expect(screen.getByTestId('rule-unsaved')).toHaveTextContent('Not saved — no starting state');
+      fireEvent.change(screen.getByPlaceholderText('Starting states (comma-separated)'), { target: { value: 'open' } });
+    }
     expect(onPatch).toHaveBeenCalledTimes(1);
     const written = lastValidations(onPatch);
     expect(written).toHaveLength(2);

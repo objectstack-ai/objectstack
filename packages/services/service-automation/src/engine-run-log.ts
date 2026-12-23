@@ -151,6 +151,17 @@ export interface AutomationEngineOptions {
      */
     maxLogSize?: number;
     /**
+     * The longest chain of record-change runs, each started by a write the run
+     * before it made. The run past it is refused before its start condition is
+     * evaluated: it is logged as an `error` and recorded as a failed run in the
+     * flow's run history, both naming the chain's newest flows. The limit counts
+     * the length of a chain, not how many records one run writes.
+     * Defaults to {@link DEFAULT_MAX_RECORD_CHANGE_CHAIN_DEPTH} (16). Must be a
+     * whole number of at least 1: any other value, `0` and `Infinity` included,
+     * fails the engine's construction, and none turns the limit off.
+     */
+    maxRecordChangeChainDepth?: number;
+    /**
      * Level for the per-terminal-run summary line (#4354). Defaults to `'info'`.
      * See {@link RunSummaryLogLevel}.
      */

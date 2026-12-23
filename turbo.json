@@ -34,6 +34,7 @@
         "!coverage/**",
         "!.turbo/**",
         "$TURBO_ROOT$/vitest.preset.mts",
+        "$TURBO_ROOT$/scripts/vitest-workspace-dist-maps.mjs",
         "$TURBO_ROOT$/ui/vitest.config.mts",
         "$TURBO_ROOT$/ui/vitest.setup.*",
         "$TURBO_ROOT$/ui/scripts/vitest-invocation-guard.mjs",

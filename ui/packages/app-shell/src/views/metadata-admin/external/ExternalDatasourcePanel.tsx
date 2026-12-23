@@ -19,6 +19,7 @@
  */
 
 import * as React from 'react';
+import { formatDateTimeStamp } from '@object-ui/core';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { DatabaseZap, RefreshCw, Loader2, Clock } from 'lucide-react';
 import {
@@ -157,11 +158,15 @@ export function ExternalDatasourcePanel({
   );
 }
 
+/**
+ * When the catalog was last read, on the shared timestamp face: the
+ * workspace's zone, as a `datetime` cell (objectstack#42972). A value that is
+ * not a time is shown as it came.
+ */
 function formatSnapshot(iso: string, locale: string): string {
-  const t = new Date(iso).getTime();
-  if (Number.isNaN(t)) return iso;
+  if (Number.isNaN(Date.parse(iso))) return iso;
   try {
-    return new Date(t).toLocaleString(locale);
+    return formatDateTimeStamp(iso, { locale });
   } catch {
     return iso;
   }

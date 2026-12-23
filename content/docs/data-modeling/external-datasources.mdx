@@ -105,8 +105,13 @@ row. Send it back the way it was answered, in the URL, a filter, a bulk write or
 value. A filter that compares `id` or a lookup with a JSON number past 2^53 is refused
 with `400 INVALID_FILTER`: its last digits were lost before it arrived. So is a key written
 with a fraction or an exponent that no JavaScript number holds (`"9007199254740993.0"`),
-unless `id` is declared as text. Declared as text over an integer key, such a spelling goes
-to the database as it is, and SQLite and MySQL can round it to a neighbouring row.
+unless `id` is declared as text.
+
+**A text `id` over an integer key takes digits only.** On SQLite, MySQL and PostgreSQL the
+remote column's own type is read. When it is an integer, a key written with a fraction or an
+exponent (`"1.0"`, `"1e3"`), or past 64 bits, is refused with a `400` and nothing is read or
+written, because the database could round it to a neighbouring row. The same goes for a
+lookup's column. When the remote key is text, `"1.0"` and `"7e22"` are ordinary keys.
 
 `private` keys reads to the row's owner, and only an `owner_id` declared in `fields`,
 or named by an `external.columnMap` entry, counts as one. Without it a member reads
@@ -485,9 +490,10 @@ not. See the full object above.
 
 A write sends only columns the remote has. The platform's own `created_at`, `updated_at`,
 `created_by`, `updated_by` and `owner_id` are stamped on a federated object only where
-`fields` declares them or an `external.columnMap` entry names them. On SQL Server and
-Oracle a row created without an `id` gets one its key column holds: a uuid for a
-`uniqueidentifier` or `RAW(16)` key, and the database's own number for a numeric one.
+`fields` declares them or an `external.columnMap` entry names them. A row created without
+an `id` gets one its key column holds: a uuid for a `uuid`, `uniqueidentifier` or `RAW(16)`
+key, the database's own number for a key it generates (an identity, `serial`,
+`AUTO_INCREMENT` or SQLite `INTEGER PRIMARY KEY`), and the platform's id for a text key.
 
 <Callout type="warn">
 **This gate is federation-only — it does nothing on a managed datasource.**

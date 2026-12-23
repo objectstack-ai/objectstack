@@ -24,8 +24,8 @@
  * ## What "closed" means here, key by key
  *
  *   - the envelope is exactly `request_id`, `repo`, `session`, `actions`,
- *     `dispatched_at` — an unknown top-level key is a refusal, not an ignored
- *     extra;
+ *     `dispatched_at` and an optional `dead_letter_ms` — an unknown top-level
+ *     key is a refusal, not an ignored extra;
  *   - `dispatched_at` is the seat's clock when the dispatch is sent, in
  *     `Date#toISOString`'s spelling — admitted ABSENT until the unstamped
  *     transition's instant, then required; on the RUNNER (`--from-event`) a
@@ -35,6 +35,10 @@
  *     written, so nothing is minted (`dead-letter.mjs` owns the shape, the
  *     numbers and why they are ordered as they are); a `--file` judgement on
  *     the seat never ages a payload;
+ *   - `dead_letter_ms`, when present, is the limit the sender's poller was
+ *     built on, an integer from the legacy 120 s to the relay's cap — refused
+ *     by name outside it, never clamped — and the runner ages the payload by
+ *     it; an envelope without it is aged by the legacy limit, forever;
  *   - `repo` is `objectstack-ai/<name>` — the App is installed on that one
  *     organization, and a target outside it is refused before any read;
  *   - `session` is `session_…` — the attribution the protocol carries INSIDE
@@ -220,7 +224,7 @@ import {
   dependabotListProjection,
 } from './dependabot.mjs';
 import { VERSION_PR_RUNS_TABLE_BATTERY, versionPrRunsTableBattery } from './version-pr-runs.mjs';
-import { DEAD_LETTER_TABLE_BATTERY, EXIT_DEAD_LETTER, deadLetterAnnotation, deadLetterTableBattery, dispatchedAtProblem, judgeRelayAge, missingStampProblem } from './dead-letter.mjs';
+import { DEAD_LETTER_MS_KEY, DEAD_LETTER_TABLE_BATTERY, EXIT_DEAD_LETTER, deadLetterAnnotation, deadLetterTableBattery, declaredLimitProblem, dispatchedAtProblem, judgeRelayAge, missingStampProblem } from './dead-letter.mjs';
 import {
   ALLOWED_MUTATIONS,
   CLIENT_PAYLOAD_MAX_BYTES,
@@ -783,6 +787,8 @@ export function validatePayload(input, { nowMs = Date.now() } = {}) {
       if (problem) errors.push(problem);
       continue;
     }
+    // Optional forever: its absence is the legacy limit, the guarantee every older checkout was built on (`dead-letter.mjs`).
+    if (key === DEAD_LETTER_MS_KEY) continue;
     errors.push(`top-level key ${quote(key)} is required`);
   }
   if (keys.length > CLIENT_PAYLOAD_MAX_TOP_LEVEL) {
@@ -806,6 +812,10 @@ export function validatePayload(input, { nowMs = Date.now() } = {}) {
     const problem = dispatchedAtProblem(dispatchedAt);
     if (problem) errors.push(problem);
   }
+  if (DEAD_LETTER_MS_KEY in input) {
+    const problem = declaredLimitProblem(input[DEAD_LETTER_MS_KEY]);
+    if (problem) errors.push(problem);
+  }
 
   if (!Array.isArray(actions)) errors.push(`actions must be an array, got ${actions === undefined ? 'nothing' : isPlainObject(actions) ? 'an object' : typeof actions}`);
   else if (actions.length === 0) errors.push('actions must carry at least one action');
@@ -825,6 +835,7 @@ export function validatePayload(input, { nowMs = Date.now() } = {}) {
       return out;
     }),
     ...('dispatched_at' in input ? { dispatched_at: dispatchedAt } : {}),
+    ...(DEAD_LETTER_MS_KEY in input ? { [DEAD_LETTER_MS_KEY]: input[DEAD_LETTER_MS_KEY] } : {}),
   };
   const size = bytes(JSON.stringify(payload));
   if (size >= CLIENT_PAYLOAD_MAX_BYTES) {
@@ -947,7 +958,7 @@ export async function main(argv, deps = {}) {
   // The dead-letter, on the runner alone and before any output a later step reads (`dead-letter.mjs`): a run that
   // starts past the relay's limit writes nothing, so a seat that gave up on it may resend.
   if (opts.fromEvent) {
-    const age = judgeRelayAge({ dispatchedAt: p.dispatched_at, nowMs });
+    const age = judgeRelayAge({ dispatchedAt: p.dispatched_at, deadLetterMs: p[DEAD_LETTER_MS_KEY], nowMs });
     if (age.verdict === 'dead-letter' || age.verdict === 'future') {
       err(age.text);
       out(deadLetterAnnotation(age));
@@ -1560,7 +1571,7 @@ export async function selfTest() {
   {
     const v = validatePayload(fixturePayload({ actions: [{ op: 'issue_patch', issue: 3, state: 'closed' }] }));
     t('the normalised action carries op and the judged keys only', v.payload.actions[0], { op: 'issue_patch', issue: 3, state: 'closed' });
-    t('the envelope order is fixed', Object.keys(v.payload), [...PAYLOAD_KEYS]);
+    t('the envelope order is fixed — the optional declared limit last, present only when sent', [Object.keys(v.payload), Object.keys(validatePayload({ ...fixturePayload(), dead_letter_ms: 360_000 }).payload)], [PAYLOAD_KEYS.filter((k) => k !== 'dead_letter_ms'), [...PAYLOAD_KEYS]]);
     const p = fixturePayload({ actions: [{ op: 'labels_add', issue: 1, labels: ['a'] }] });
     const out = validatePayload(p).payload;
     out.actions[0].labels.push('b');

@@ -14,6 +14,21 @@ describe('placeholder-email (#2766 V1.5)', () => {
     expect(PLACEHOLDER_EMAIL_DOMAIN.endsWith('.invalid')).toBe(true);
   });
 
+  // The authority half of a two-sided pin. The Console cannot import this
+  // constant, so it holds three copies of the domain to hide these addresses
+  // by, and its own placeholder-email-drift test (package @object-ui/components)
+  // holds the copies to this same literal. No test compares the two sides: a
+  // change that moves the constant and this literal and leaves the Console
+  // behind is green, so the message below says what else has to move.
+  it('is the domain the Console copies are pinned to', () => {
+    expect(
+      PLACEHOLDER_EMAIL_DOMAIN,
+      'The Console hides placeholder emails by its own copies of this domain. Move the three copies ' +
+        'and EXPECTED_DOMAIN in the placeholder-email-drift test of @object-ui/components in the same ' +
+        'change, or the Console shows the new placeholder addresses to users.',
+    ).toBe('placeholder.invalid');
+  });
+
   it('round-trips through isPlaceholderEmail', () => {
     expect(isPlaceholderEmail(generatePlaceholderEmail())).toBe(true);
   });

@@ -45,6 +45,7 @@ import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
 import { writeValueRefusal } from './sql-driver-value-refusal.js';
 import { assignInsertKey, insertKeySource, insertLearningKeys } from './sql-driver-federated-key.js';
 import { instantColumnsRetyped, orderAtPresentedInstant, presentedInstantColumns } from './sql-driver-instant-order.js';
+import { assertExactKeys, primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
 
 /**
  * [`DriverOptions.lockRows`] Lock the rows a `find()` returns until its
@@ -112,6 +113,7 @@ export interface CrudHost {
   mapSortField: SqlDriver['mapSortField'];
   oracleUuidBinding: SqlDriver['oracleUuidBinding'];
   orderKeysFor: SqlDriver['orderKeysFor'];
+  readonly physicalTableByObject: SqlDriver['physicalTableByObject'];
   primeMssqlGuidColumns: SqlDriver['primeMssqlGuidColumns'];
   primeMssqlPagingKey: SqlDriver['primeMssqlPagingKey'];
   primeOracleRawUuidColumns: SqlDriver['primeOracleRawUuidColumns'];
@@ -174,6 +176,8 @@ export class CrudFacet {
     if (this.isMssql) await this.primeMssqlGuidColumns(object, query.where);
     // [ADR-0155 O2] PostgreSQL: the key type a fixed-read leaf's inner read is cast to.
     await primeFixedReadLeafKeyTypes(this, object, query.where, options);
+    // [#43013] The key columns' types, for a key text the database would round.
+    await primeKeyColumnTypes(this, object, query.where, options);
     // The whole ORDER BY, decided once: the caller's keys plus whatever this
     // driver has to add to make a paged read deterministic. Derived out here
     // rather than inside `buildBase` so the recovery ladder below can ask
@@ -347,7 +351,7 @@ export class CrudFacet {
   }
 
   /** The body of `SqlDriver#create`; the method's docblock there is its contract. */
-  static async create(this: Pick<CrudHost, 'applyWriteColumnMap' | 'auditMissingTenant' | 'collidingAutoNumberReservations' | 'decorateHashShadowDuplicate' | 'fillAutoNumberFields' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'injectTenantOnInsert' | 'insertReturnsStoredRows' | 'isMssql' | 'isOracle' | 'primeOracleRawUuidColumns' | 'readBackInsertedRows' | 'remoteColumn' | 'resyncSequenceToDataMax' | 'rotationWriteTarget' | 'stampInsertTimestamps' | 'valueShapeFields'>, object: string, data: Record<string, any>, options?: DriverOptions): Promise<Record<string, unknown>> {
+  static async create(this: Pick<CrudHost, 'applyWriteColumnMap' | 'auditMissingTenant' | 'collidingAutoNumberReservations' | 'decorateHashShadowDuplicate' | 'fillAutoNumberFields' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'injectTenantOnInsert' | 'insertReturnsStoredRows' | 'isMssql' | 'isOracle' | 'physicalTableByObject' | 'primeOracleRawUuidColumns' | 'readBackInsertedRows' | 'remoteColumn' | 'resyncSequenceToDataMax' | 'rotationWriteTarget' | 'stampInsertTimestamps' | 'valueShapeFields'>, object: string, data: Record<string, any>, options?: DriverOptions): Promise<Record<string, unknown>> {
     // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object);
@@ -361,6 +365,8 @@ export class CrudFacet {
       assignInsertKey(toInsert, await insertKeySource(this, object, options));
     }
 
+    // [#43013] An external table's key text the database would round names another row.
+    await assertExactKeys(this, object, [toInsert.id], options);
     this.auditMissingTenant(object, 'create', options, [toInsert]);
     this.injectTenantOnInsert(object, toInsert, options);
 
@@ -460,10 +466,10 @@ export class CrudFacet {
    * Every row reaches the INSERT carrying the id this driver gave it: the
    * caller's `id`, else its `_id`, else one minted in `create` /
    * `bulkCreate` before the statement is built. The one exception is an
-   * imported Oracle table whose numeric key the database makes: its INSERT
-   * names no id and answers the one made, which is the written id here
-   * (`insertLearningKeys`, #42787). MySQL's insert id is never read: the
-   * managed `id` column is a `varchar(255)` PRIMARY KEY with no
+   * imported table whose numeric key the database makes: its INSERT names no id
+   * and answers the one made, which is the written id here
+   * (`insertLearningKeys`, #42787, #43023). MySQL's insert id is read for such a
+   * table alone: the managed `id` column is a `varchar(255)` PRIMARY KEY with no
    * AUTO_INCREMENT, and MySQL reports `0` for it. The column is resolved through
    * {@link remoteColumn}, so an external object whose `columnMap` renames
    * `id` is read by its physical column, as its INSERT was written.

@@ -128,5 +128,13 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Entregas recientes"
       }
     }
+  },
+  sys_http_delivery: {
+    fields: {
+      webhook_id: {
+        label: "Webhook",
+        help: "El webhook que envió esta entrega. Vacío para una llamada de un flujo y para un webhook declarado en el código, que no tiene un registro propio."
+      }
+    }
   }
 };

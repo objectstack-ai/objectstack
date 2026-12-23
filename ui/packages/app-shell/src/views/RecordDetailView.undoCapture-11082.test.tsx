@@ -118,6 +118,8 @@ import { I18nProvider } from '@object-ui/i18n';
 import { globalUndoManager, type ActionDef } from '@object-ui/core';
 import { MetadataCtx } from '@object-ui/react';
 import { RecordDetailView } from './RecordDetailView';
+// The source's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 const OBJECT_NAME = 'crm_call';
 const RECORD_ID = 'rec-call-1';
@@ -179,12 +181,16 @@ function completeCall(bodyExtra: Record<string, unknown> = { status: 'done' }): 
  * every field the reader may not read already removed), run `action` through
  * the page's own runner, and hand back the success toast's options.
  */
-async function runOnRecordPage(record: Record<string, unknown>, action: ActionDef) {
+async function runOnRecordPage(
+  record: Record<string, unknown>,
+  action: ActionDef,
+  update: (...args: never[]) => Promise<unknown> = vi.fn(async () => ({})),
+) {
   const dataSource = {
     find: vi.fn(async () => ({ data: [] })),
     findOne: vi.fn(async () => ({ ...record })),
     create: vi.fn(async () => ({})),
-    update: vi.fn(async () => ({})),
+    update,
     delete: vi.fn(async () => ({})),
   };
   render(
@@ -287,5 +293,28 @@ describe('RecordDetailView `api` handler — the Undo snapshot never records an 
     await waitFor(() =>
       expect(dataSource.update).toHaveBeenLastCalledWith(OBJECT_NAME, RECORD_ID, { status: 'open' }),
     );
+  });
+});
+
+describe('RecordDetailView — an Undo refused because the record changed since (objectstack#42809)', () => {
+  it('sends the version the action wrote and raises the save-conflict toast', async () => {
+    const update = vi.fn(async (_o: string, _id: string, _d: unknown, opts?: { ifMatch?: string }) => {
+      if (opts?.ifMatch) throw Object.assign(new Error('conflict'), { code: 'CONCURRENT_UPDATE' });
+      return { id: RECORD_ID, status: 'done', updated_at: 'v2' };
+    });
+    const { result, undoButton } = await runOnRecordPage(
+      { id: RECORD_ID, name: 'Intro call', status: 'open', updated_at: 'v1' },
+      completeCall(),
+      update,
+    );
+    expect(result.undo).toMatchObject({ version: 'v2', priorVersion: 'v1' });
+
+    await act(async () => { undoButton!.onClick(); });
+
+    expect(update).toHaveBeenLastCalledWith(OBJECT_NAME, RECORD_ID, { status: 'open' }, { ifMatch: 'v2' });
+    expect(toast.error).toHaveBeenCalledWith('Save conflict', {
+      description: 'This record was changed after that action, so its latest values were kept.',
+    });
+    expect(toast.success).not.toHaveBeenCalledWith('Change undone');
   });
 });

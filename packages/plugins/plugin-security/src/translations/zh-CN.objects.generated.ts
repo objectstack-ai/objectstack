@@ -48,6 +48,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "授权人",
         help: "授予该权限集的用户。"
       },
+      granted_at_account_creation: {
+        label: "创建账号时授予",
+        help: "表示该用户在账号创建时（创建用户或添加 SSO 用户）获得此权限集。这类分配不需要失效时间或原因。由平台填写；其他方式的分配，以及开始记录之前的分配，此项为空。"
+      },
       valid_from: {
         label: "生效时间",
         help: "分配从此时间起生效。留空则立即生效。到时即生效，无需等待任何定时任务。"

@@ -18,6 +18,11 @@
  */
 
 import { describe, it, expect } from 'vitest';
+// Reached through dynamic imports by the builder: their first load is paid here,
+// at collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 
 import { CEL_EXAMPLE_CLAUSES, CONTEXT_SUBJECTS, celRootsMentioned } from './ConditionBuilder';
 import { buildExpressionUser } from '../../../providers/expressionUser';
@@ -31,6 +36,7 @@ const BRANCHES = [
   ['platform admin', buildExpressionUser(ADMIN)],
   ['member', buildExpressionUser(MEMBER)],
   ['anonymous', buildExpressionUser(null)],
+  ['member of an active organization', buildExpressionUser(MEMBER, 'org_a')],
 ] as const;
 
 const USER_SUBJECTS = CONTEXT_SUBJECTS.map((s) => s.value).filter((v) => v.startsWith('user.'));
@@ -83,6 +89,17 @@ describe('every `user.*` subject the dropdown offers is a member of the bag (obj
     expect(evaluate('user.isPlatformAdmin', buildExpressionUser(ADMIN))).toBe(true);
     expect(evaluate('user.isPlatformAdmin', buildExpressionUser(MEMBER))).toBe(false);
     expect(evaluate('user.isPlatformAdmin', buildExpressionUser(null))).toBe(false);
+  });
+});
+
+describe('`user.organizationId` is offered because the bag now carries it (objectstack#42330)', () => {
+  it('a row "user.organizationId is org_a" opens for a session active in that organization only', () => {
+    expect(USER_SUBJECTS).toContain('user.organizationId');
+    const row = "user.organizationId == 'org_a'";
+    expect(evaluate(row, buildExpressionUser(MEMBER, 'org_a'))).toBe(true);
+    expect(evaluate(row, buildExpressionUser(MEMBER, 'org_b'))).toBe(false);
+    expect(evaluate(row, buildExpressionUser(MEMBER, null))).toBe(false);
+    expect(evaluate(row, buildExpressionUser(null))).toBe(false);
   });
 });
 

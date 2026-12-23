@@ -20,9 +20,16 @@ const OWNED_OBJECTS = new Set([
   'sys_webhook',
 ]);
 
+// Fields the extract config lists as `objectExtensions` of another package's
+// object: this package ships the field, so it ships the field's text (ADR-0029
+// D8), and nothing else of that object.
+const EXTENDED_FIELDS: Record<string, string[]> = {
+  sys_http_delivery: ['webhook_id'],
+};
+
 describe('objects translation bundle ownership (ADR-0029 D8)', () => {
   it('the en bundle contains no objects owned by other packages', () => {
-    const strays = Object.keys(enObjects).filter((o) => !OWNED_OBJECTS.has(o));
+    const strays = Object.keys(enObjects).filter((o) => !OWNED_OBJECTS.has(o) && !(o in EXTENDED_FIELDS));
     expect(
       strays,
       `bundle carries objects this package's extract config does not own: ${strays.join(', ')} — ` +
@@ -37,5 +44,13 @@ describe('objects translation bundle ownership (ADR-0029 D8)', () => {
       missing,
       `objects the extract config should emit are missing from the bundle: ${missing.join(', ')} — was an import dropped from scripts/i18n-extract.config.ts?`,
     ).toEqual([]);
+  });
+
+  it('an extended object carries only the fields this package adds to it', () => {
+    for (const [object, fields] of Object.entries(EXTENDED_FIELDS)) {
+      const block = enObjects[object] ?? {};
+      expect(Object.keys(block)).toEqual(['fields']);
+      expect(Object.keys(block.fields ?? {})).toEqual(fields);
+    }
   });
 });

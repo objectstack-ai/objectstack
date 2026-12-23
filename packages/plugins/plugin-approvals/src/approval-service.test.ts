@@ -28,7 +28,7 @@ import { PLATFORM_ADMIN_ADDRESS } from './approver-address.js';
 import { bindApprovalLockHook, bindDelegationWriteGuard, unbindAllHooks } from './lifecycle-hooks.js';
 import { filterApproversWhoCanRead } from './approver-org-scope.js';
 import { celEngine } from '@objectstack/formula';
-import { SchemaRegistry, resolvePackageScopedName, type PackageScopedRefusal, type PackageScopedRegistry } from '@objectstack/objectql';
+import { SchemaRegistry, assertEngineDeleteDispatch, resolvePackageScopedName, type PackageScopedRefusal, type PackageScopedRegistry } from '@objectstack/objectql';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
 import { createMemoryI18n } from '@objectstack/core';
 import { ApprovalsTranslations } from './translations/index.js';
@@ -132,11 +132,18 @@ function makeFakeEngine() {
       return table[i];
     },
     async delete(object: string, options?: any) {
+      // The engine's own reading of the options: by id, or by predicate (#43193).
+      const dispatch = assertEngineDeleteDispatch(options);
       const table = ensure(object);
-      const id = options?.where?.id ?? options?.id;
-      const i = table.findIndex(r => r.id === id);
+      if (dispatch.kind === 'multi') {
+        const kept = table.filter(r => !matches(r, options?.where));
+        const removed = table.length - kept.length;
+        table.splice(0, table.length, ...kept);
+        return removed;
+      }
+      const i = table.findIndex(r => r.id === dispatch.id);
       if (i >= 0) table.splice(i, 1);
-      return { id };
+      return { id: dispatch.id };
     },
     // ── hook surface (for the record-lock hook) ──
     registerHook(event: string, handler: (ctx: any) => any, options?: any) {

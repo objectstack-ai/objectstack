@@ -448,7 +448,12 @@ export const SysSsoProvider = ObjectSchema.create({
     // configuration, the one place it lives. That configuration is `internal`
     // and the vendor answers no mapping, so no field of this record can carry
     // the claim; both actions go through plugin-auth bridges that read the
-    // stored configuration and answer only the claim name. Platform-admin
+    // stored configuration and answer only the claim name. The edit dialog
+    // shows the stored claim through its preflight read. It cannot open with
+    // the claim typed into the field: a param is prefilled from the record
+    // (`defaultFromRow`) or from a literal, and a preflight `seed` is
+    // read-only. So an empty field keeps the stored claim, and removing it is
+    // its own switch, off by default and always posted. Platform-admin
     // standing, as for the register actions (ADR-0068 D4). No `ai` block on the
     // edit: it changes what a sign-in grants, so it stays human-only (ADR-0011
     // bucket H's test, as for "Edit Sign-In Options").
@@ -490,8 +495,16 @@ export const SysSsoProvider = ObjectSchema.create({
       refreshAfter: true,
       params: [
         { name: 'providerId', field: 'provider_id', defaultFromRow: true, required: true },
-        { name: 'groupsClaim', label: 'Groups claim', type: 'text', required: false, placeholder: 'groups', helpText: 'The OIDC claim or SAML attribute that carries the user’s groups. Each sign-in grants the permission sets mapped to those groups. Leave blank to remove it: the provider then maps no groups.' },
+        { name: 'groupsClaim', label: 'New groups claim', type: 'text', required: false, placeholder: 'groups', helpText: 'The OIDC claim or SAML attribute that carries the user’s groups. Each sign-in grants the permission sets mapped to those groups. Leave blank to keep the stored one.' },
+        { name: 'removeGroupsClaim', label: 'Remove the groups claim', type: 'boolean', required: false, defaultValue: false, helpText: 'The provider then maps no groups, and each user’s next sign-in removes the permission sets it granted them from groups. Leave “New groups claim” blank with this on.' },
       ],
+      preflight: {
+        read: { url: '/api/v1/auth/admin/sso/groups-claim?providerId=${ctx.record.provider_id}' },
+        path: 'data',
+        fields: [
+          { path: 'groupsClaim', label: 'Stored groups claim', format: 'text' },
+        ],
+      },
       resultDialog: {
         title: 'Groups claim saved',
         description: 'The groups claim this provider now reads at each sign-in. Empty means it maps no groups.',

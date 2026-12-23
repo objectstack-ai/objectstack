@@ -316,6 +316,6 @@ describe('MasterDetailForm with a header laid out tabbed — the parent operatio
 
     await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1));
     const ops = batchTransaction.mock.calls[0][0];
-    expect(ops[0]).toEqual({ object: 'po', action: 'update', id: 'po1', data: { ref: 'PO-2' } });
+    expect(ops[0]).toEqual({ object: 'po', action: 'update', id: 'po1', data: { ref: 'PO-2' }, expectedVersion: VERSION });
   });
 });

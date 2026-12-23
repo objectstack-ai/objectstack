@@ -421,6 +421,12 @@ function expectationsFor(targetUserId: string): Record<string, RouteExpectation>
       body: { providerId: 'refusal-probe-groups-claim', groupsClaim: 'groups' },
       note: 'admin passes the gate and lands on 404 RESOURCE_NOT_FOUND for the unknown provider; nothing is written',
     },
+    // #42821 — the edit dialog's own read of that claim.
+    'GET /api/v1/auth/admin/sso/groups-claim': {
+      bucket: 'objectstack-gate',
+      query: '?providerId=refusal-probe-groups-claim',
+      note: 'a read: the gate runs before the query is read; the admin lands on 404 RESOURCE_NOT_FOUND for the unknown provider',
+    },
     // #32085 — the SSO Providers edit door and the delete preview: the same
     // gate first, ahead of any body or query read. Neither delegates before
     // reading the stored provider, so the admin lands on the unknown probe.

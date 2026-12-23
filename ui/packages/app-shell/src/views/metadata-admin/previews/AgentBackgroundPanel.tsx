@@ -10,7 +10,10 @@
  *   - **The status strip**: one conclusion, the host's `notRunningReason` in
  *     words (or "running", with the latest run and the last day's count), and
  *     at most one next step. The latest refusal by the chain's cap or the rate
- *     sits under a running strip; a refusal by bound 1 never does (D6).
+ *     sits under a running strip; a refusal by bound 1 never does (D6). With
+ *     no reason and a host that says the bound account cannot do the
+ *     write-back (`writeBackAccess`), the strip is amber and says the runs
+ *     will fail; the warning under the account says why.
  *   - **Whose identity it runs as**: the bound AI service account, its state,
  *     its owner and its permission sets, with Change and a link to assign
  *     permissions; or, unbound, an empty state that points at the strip's Bind
@@ -30,6 +33,10 @@
  * route answered 501 or 404 ROUTE_NOT_FOUND, or the host said so) shows the
  * strip and the trigger only: there is no account to bind and nothing to
  * switch.
+ *
+ * The write-back object and fields are named by their labels in the reader's
+ * language (`write-back-labels.ts`); only the trigger's CEL condition keeps the
+ * API names, as written.
  */
 
 import * as React from 'react';
@@ -64,7 +71,8 @@ import { AGENT_CHAIN_MAX_RUNS } from '@objectstack/spec/contracts';
 import { t as tr, tFormat } from '../i18n.js';
 import { updateAgentBackground, type AgentBackgroundState, type AgentRunsSelection } from './agent-run-api.js';
 import { formatRunStart } from './AgentRunsPanel.js';
-import { quotedFieldList, writeBackFieldNames, type AgentWriteBack } from './agent-write-back-fields.js';
+import type { AgentWriteBack } from './agent-write-back-fields.js';
+import { useWriteBackLabels, writeBackNames, type WriteBackNames } from './write-back-labels.js';
 import {
   AgentBackgroundBindDialog,
   setupUserRecordPath,
@@ -225,9 +233,14 @@ const ACCOUNT_STATE_TONE = {
 /**
  * The host's reading of the bound account's grants against the write-back
  * (`writeBackAccess`): a warning under the account for each value that would
- * fail a run. `ok`, and an answer with no reading, draw nothing.
+ * fail a run. `ok`, and an answer with no reading, draw nothing. With several
+ * write-back fields, `cannot_edit_field` says that some of them are missing the
+ * grant, not which, so its sentence says so too.
  */
-const WRITE_BACK_ACCESS_KEY: Record<string, { canChange: string; readOnly: string }> = {
+const WRITE_BACK_ACCESS_KEY: Record<
+  string,
+  { canChange: string; readOnly: string; several?: { canChange: string; readOnly: string } }
+> = {
   cannot_read_object: {
     canChange: 'engine.agentBackground.account.writeBackAccess.cannotReadObject',
     readOnly: 'engine.agentBackground.account.writeBackAccess.cannotReadObjectReadOnly',
@@ -235,6 +248,10 @@ const WRITE_BACK_ACCESS_KEY: Record<string, { canChange: string; readOnly: strin
   cannot_edit_field: {
     canChange: 'engine.agentBackground.account.writeBackAccess.cannotEditField',
     readOnly: 'engine.agentBackground.account.writeBackAccess.cannotEditFieldReadOnly',
+    several: {
+      canChange: 'engine.agentBackground.account.writeBackAccess.cannotEditFields',
+      readOnly: 'engine.agentBackground.account.writeBackAccess.cannotEditFieldsReadOnly',
+    },
   },
 };
 
@@ -293,6 +310,7 @@ export function AgentBackgroundPanel({
 }: AgentBackgroundPanelProps) {
   const displayLocale = useDisplayLocale();
   const inRouter = useInRouterContext();
+  const labels = useWriteBackLabels(writeBack);
   const [bindOpen, setBindOpen] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [writeError, setWriteError] = React.useState<string | null>(null);
@@ -318,7 +336,10 @@ export function AgentBackgroundPanel({
     return false;
   };
 
-  if (state.status === 'loading') {
+  // The labels are part of the loading: the page never shows an API name and then swaps it for a label.
+  // A page with no status to show does not wait for them.
+  const unreadable = state.status === 'offline' || state.status === 'refused';
+  if (state.status === 'loading' || (labels.loading && !unreadable)) {
     return (
       <div className="flex items-center gap-2 py-3 text-xs text-muted-foreground" data-testid="agent-background-loading">
         <Loader2 className="h-3.5 w-3.5 animate-spin" /> {tr('engine.agentBackground.loading', locale)}
@@ -340,12 +361,14 @@ export function AgentBackgroundPanel({
     state.status === 'not_configured' ? 'not_configured' : data?.notRunningReason;
   const canChange = !!data?.canChange;
   const account = data?.account ?? null;
-  const field = writeBack?.field ?? '';
-  const object = writeBack?.object ?? '';
+  const names = writeBackNames(labels, locale);
   // `ok`, no reading, or a reading this console does not know: nothing to warn about.
   const reading = data?.writeBackAccess;
-  const writeBackWarning =
-    reading && Object.prototype.hasOwnProperty.call(WRITE_BACK_ACCESS_KEY, reading) ? WRITE_BACK_ACCESS_KEY[reading] : undefined;
+  const accessKeys =
+    account && reading && Object.prototype.hasOwnProperty.call(WRITE_BACK_ACCESS_KEY, reading) ? WRITE_BACK_ACCESS_KEY[reading] : undefined;
+  const writeBackWarning = accessKeys && names.several && accessKeys.several ? accessKeys.several : accessKeys;
+  // Nothing stops the runs, and each one will fail: a third state of the strip (#43142).
+  const willFail = !reason && !!writeBackWarning;
 
   const editTrigger = () => revealFormField('trigger');
   // A host that answers `free_plan` may refuse saving the agent too (the cloud free plan does), so the
@@ -423,14 +446,18 @@ export function AgentBackgroundPanel({
           </Button>
         );
       default:
-        return null;
+        return willFail && canChange && account && inRouter ? (
+          <Button asChild size="sm" variant="outline" className="gap-1.5">
+            <Link to={setupUserRecordPath(account.id)} target="_blank" rel="noreferrer" data-testid="agent-background-assign-next">
+              <ExternalLink aria-hidden className="h-4 w-4" /> {tr('engine.agentBackground.account.assign', locale)}
+            </Link>
+          </Button>
+        ) : null;
     }
   })();
 
   const vars = {
     account: account?.name ?? '',
-    field,
-    object,
     who: data?.switch.changedBy?.name || data?.switch.changedBy?.id || tr('engine.agentBackground.someone', locale),
     when: data?.switch.changedAt ? formatRunStart(data.switch.changedAt, displayLocale) : '',
   };
@@ -452,15 +479,20 @@ export function AgentBackgroundPanel({
     />
   ) : (
     <StatusStrip
-      tone="green"
-      icon={CheckCircle2}
-      title={tr('engine.agentBackground.running.title', locale)}
-      body={tFormat(
-        publishedTrigger?.condition ? 'engine.agentBackground.running.bodyCondition' : 'engine.agentBackground.running.body',
-        locale,
-        { ...vars, on: tr(ON_KEY[publishedTrigger?.on ?? 'write'], locale) },
-      )}
-      testId="agent-background-running"
+      tone={willFail ? 'amber' : 'green'}
+      icon={willFail ? AlertTriangle : CheckCircle2}
+      title={tr(willFail ? 'engine.agentBackground.running.willFailTitle' : 'engine.agentBackground.running.title', locale)}
+      body={
+        willFail
+          ? tFormat('engine.agentBackground.running.willFailBody', locale, vars)
+          : tFormat(
+              publishedTrigger?.condition ? 'engine.agentBackground.running.bodyCondition' : 'engine.agentBackground.running.body',
+              locale,
+              { ...vars, object: names.object, fields: names.fields, on: tr(ON_KEY[publishedTrigger?.on ?? 'write'], locale) },
+            )
+      }
+      action={action}
+      testId={willFail ? 'agent-background-will-fail' : 'agent-background-running'}
     >
       {data && (data.lastRun || data.runsLast24Hours != null) && (
         <p className="text-xs text-muted-foreground" data-testid="agent-background-running-meta">
@@ -545,7 +577,7 @@ export function AgentBackgroundPanel({
           <Card
             icon={Bot}
             title={tr('engine.agentBackground.account.title', locale)}
-            description={tFormat('engine.agentBackground.account.description', locale, { field })}
+            description={tFormat('engine.agentBackground.account.description', locale, { fields: names.fields })}
           >
             {account ? (
               <>
@@ -608,8 +640,8 @@ export function AgentBackgroundPanel({
                     </Link>
                   )}
                 </div>
-                {/* Named only when the page knows both names: the sentence never names an empty target. */}
-                {writeBackWarning && object && field && (
+                {/* Drawn for every such reading: the strip points here. A target the page does not know is named by a noun. */}
+                {writeBackWarning && (
                   <div
                     className="flex items-start gap-1.5 border-t border-warning/40 bg-warning-subtle px-4 py-2.5 text-xs leading-relaxed text-warning-subtle-foreground sm:px-5"
                     role="status"
@@ -619,8 +651,8 @@ export function AgentBackgroundPanel({
                     <span>
                       {tFormat(canChange ? writeBackWarning.canChange : writeBackWarning.readOnly, locale, {
                         account: account.name,
-                        object,
-                        field,
+                        object: names.object,
+                        fields: names.fields,
                       })}
                     </span>
                   </div>
@@ -656,7 +688,8 @@ export function AgentBackgroundPanel({
       <TriggerCard
         published={publishedTrigger}
         change={triggerDraftChange(publishedTrigger, draftTrigger)}
-        writeBack={writeBack}
+        hasWriteBack={!!writeBack}
+        names={names}
         onEdit={canEditTrigger ? editTrigger : undefined}
         locale={locale}
       />
@@ -670,8 +703,7 @@ export function AgentBackgroundPanel({
             if (!next) setWriteError(null);
           }}
           agentLabel={agentLabel}
-          object={object}
-          field={field}
+          names={names}
           currentAccountId={account?.id}
           error={writeError}
           listAccounts={listAccounts}
@@ -800,13 +832,16 @@ function SwitchRow({
 function TriggerCard({
   published,
   change,
-  writeBack,
+  hasWriteBack,
+  names,
   onEdit,
   locale,
 }: {
   published?: AgentTriggerDef;
   change: TriggerDraftChange;
-  writeBack?: AgentWriteBack;
+  hasWriteBack: boolean;
+  /** The write-back object and fields as the card names them. */
+  names: WriteBackNames;
   /** Absent: the card offers no edit (the host would refuse the save). */
   onEdit?: () => void;
   locale?: string;
@@ -841,7 +876,7 @@ function TriggerCard({
         <dl data-testid="agent-background-trigger">
           <div className={row}>
             <dt className="text-muted-foreground">{tr('engine.agentBackground.trigger.when', locale)}</dt>
-            <dd>{tFormat('engine.agentBackground.trigger.whenValue', locale, { object: writeBack?.object ?? '', on: tr(ON_KEY[published.on], locale) })}</dd>
+            <dd>{tFormat('engine.agentBackground.trigger.whenValue', locale, { object: names.object, on: tr(ON_KEY[published.on], locale) })}</dd>
           </div>
           <div className={row}>
             <dt className="text-muted-foreground">{tr('engine.agentBackground.trigger.condition', locale)}</dt>
@@ -853,24 +888,20 @@ function TriggerCard({
               )}
             </dd>
           </div>
-          {writeBack && (
+          {hasWriteBack && (
             <div className={row}>
               <dt className="text-muted-foreground">{tr('engine.agentBackground.trigger.writeBack', locale)}</dt>
-              <dd>{tFormat('engine.agentBackground.trigger.writeBackValue', locale, { object: writeBack.object, field: writeBackFieldNames(writeBack).join(', ') })}</dd>
+              <dd>{tFormat('engine.agentBackground.trigger.writeBackValue', locale, { object: names.object, fields: names.fields })}</dd>
             </div>
           )}
           <div className={row}>
             <dt className="text-muted-foreground">{tr('engine.agentBackground.trigger.never', locale)}</dt>
             <dd className="text-xs leading-relaxed text-muted-foreground">
-              {writeBack && writeBackFieldNames(writeBack).length > 1
-                ? tFormat('engine.agentBackground.trigger.neverValueFields', locale, {
-                    fields: quotedFieldList(writeBackFieldNames(writeBack), locale),
-                    count: String(AGENT_CHAIN_MAX_RUNS),
-                  })
-                : tFormat('engine.agentBackground.trigger.neverValue', locale, {
-                    field: writeBack?.field ?? '',
-                    count: String(AGENT_CHAIN_MAX_RUNS),
-                  })}
+              {tFormat(
+                names.several ? 'engine.agentBackground.trigger.neverValueFields' : 'engine.agentBackground.trigger.neverValue',
+                locale,
+                { fields: names.fields, count: String(AGENT_CHAIN_MAX_RUNS) },
+              )}
             </dd>
           </div>
         </dl>

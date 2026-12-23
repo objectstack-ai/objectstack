@@ -65,6 +65,13 @@ export default defineConfig({
         find: /^@objectstack\/types$/,
         replacement: path.resolve(__dirname, '../../types/src/index.ts'),
       },
+      // [#42697] The access reads record `Server-Timing` members through
+      // `@objectstack/observability`, and their suites read them back: the
+      // collector must be the source in this checkout, for the reason above.
+      {
+        find: /^@objectstack\/observability$/,
+        replacement: path.resolve(__dirname, '../../observability/src/index.ts'),
+      },
       // [#11843] `packaged-permission-set-lock-gate.test.ts` drives the REAL
       // `ObjectStackProtocolImplementation` (its `saveMetaItem` seam is the
       // door under test), so the protocol must be read from the producer's

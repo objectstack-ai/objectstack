@@ -339,7 +339,7 @@ export function registerHttpNodes(engine: AutomationEngine, ctx: PluginContext, 
                     return {
                         success: response.ok,
                         output: { response: data, status: response.status },
-                        error: response.ok ? undefined : `HTTP ${response.status}`,
+                        error: response.ok ? undefined : failedStatusText(response.status, url, response.url),
                         // A mutating call the upstream ACCEPTED is one effect. One it
                         // rejected is unknown, not zero: a 500 can arrive after the
                         // write landed, and claiming `0` there would let a run report
@@ -522,6 +522,23 @@ const SAVE_PATH_EVENTS = /^after(Insert|Update|Delete)$/;
 /** Is this run on a record save's path (an after-record-change run, or a child of one)? */
 function onSavePath(context: { event?: unknown } | undefined): boolean {
     return typeof context?.event === 'string' && SAVE_PATH_EVENTS.test(context.event);
+}
+
+/**
+ * The failure text for a response with a failure status. When a redirect took
+ * the request to another origin, it names both origins and what the redirect
+ * left behind (the guard's rule), because the status alone reads as the
+ * service rejecting the node's headers or signature. Only origins are named:
+ * a path or a query can hold a key.
+ */
+function failedStatusText(status: number, requested: string, answered: string | undefined): string {
+    const text = `HTTP ${status}`;
+    if (!answered || !URL.canParse(answered) || !URL.canParse(requested)) return text;
+    const from = new URL(requested).origin;
+    const to = new URL(answered).origin;
+    if (from === to) return text;
+    return `${text} from ${to}, reached by a redirect from ${from}. A redirect to another origin is not sent the `
+        + `node's headers or the signature: set the url to the final address.`;
 }
 
 /** Longest cause text a run-record line carries. */

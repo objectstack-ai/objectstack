@@ -22,9 +22,10 @@
  * - not at all, either, while the checklist stands aside for this
  *   organization, user and capability set on this device (`wasStoodAside`):
  *   hidden here, or every row done, it draws nothing in the sidebar or on
- *   Home, so none of its reads (settings, members, invitations, connected
- *   access, first record) go out until the administrator reopens it from the
- *   account menu's 「Initial setup」 item ({@link useFirstRunChecklistEntry});
+ *   Home, so none of its reads (settings, members, invitations, the served
+ *   `sys_user` object, connected access, first record) go out until the
+ *   administrator reopens it from the account menu's 「Initial setup」 item
+ *   ({@link useFirstRunChecklistEntry});
  * - the invite row's two questions (members, invitations) only when the active
  *   member's role may list invitations (`canListInvitations`): the capability
  *   above is the platform's, held in every organization, while the server
@@ -32,6 +33,15 @@
  *   platform administrator who is a plain member (objectstack#41600). A role
  *   still being read is waited for; a role that may not, or none once
  *   membership has resolved, leaves the row out as a failed read does;
+ * - beside those two, the actions the Users page is served for bringing a
+ *   colleague in (`readColleagueActions`, the served `sys_user` object). The
+ *   row leads to the one that page offers this administrator, judged by the
+ *   action's own rules (`offeredColleagueAction`): the platform's invitation,
+ *   or Add User on an environment the cloud manages (objectstack#43334). With
+ *   none offered, as on a host that brings its own invitation, the row is left
+ *   out, done or not, and out of the progress (objectstack#41755). While that
+ *   read is out the checklist is not handed out, and a read that fails leaves
+ *   the row out as the others do;
  * - each answer is stored with the identity it was read for (organization,
  *   user, capability set), so an answer read for another one is never drawn.
  *
@@ -43,6 +53,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
+  buildExpressionUser,
   canListInvitations,
   connectAssistantPath,
   resolveSetupAppPath,
@@ -67,9 +78,11 @@ import {
   markDismissed,
   markStoodAside,
   notShownRecordKey,
+  offeredColleagueAction,
   organizationBasics,
   readBrowserAnswers,
   readChecklistSettings,
+  readColleagueActions,
   stoodAsideRecordKey,
   wasAnsweredNotShown,
   wasDismissed,
@@ -77,6 +90,7 @@ import {
   type BrowserAnswers,
   type ChecklistCompletion,
   type ChecklistSettingsState,
+  type ColleagueAction,
   type OrganizationBasics,
 } from './firstRunChecklistLogic';
 import {
@@ -106,8 +120,13 @@ export interface ChecklistReadings {
   basics: OrganizationBasics;
   /** `undefined` when this session may not write mail, or its read failed. */
   mail?: { done: boolean };
-  /** `undefined` while unread, or when members or invitations are unreadable or not this role's to list. */
-  colleagues?: boolean;
+  /**
+   * `undefined` while unread; when members, invitations or the served
+   * `sys_user` object are unreadable, or the first two not this role's to
+   * list; and when the Users page offers this administrator no action that
+   * brings a colleague in.
+   */
+  colleagues?: { invited: boolean; action: ColleagueAction };
   /** The built-in AI, as `readChecklistSettings` answers it. */
   ai?: ChecklistSettingsState['ai'];
   /** Connect an AI Assistant: `undefined` unless the page is served and the read answered. */
@@ -130,7 +149,7 @@ export function checklistRows(readings: ChecklistReadings): ChecklistRowState[] 
   const found: Array<{ id: string; done: boolean | undefined }> = [
     { id: 'organization_basics', done: readings.basics.done },
     { id: 'mail', done: readings.mail?.done },
-    { id: 'invite', done: readings.colleagues },
+    { id: 'invite', done: readings.colleagues?.invited },
     { id: 'ai_provider', done: readings.ai?.done },
     { id: 'connect_assistant', done: readings.assistant?.connected },
   ];
@@ -202,8 +221,16 @@ export function useFirstRunChecklistEntry(): FirstRunChecklistEntry | null {
 
 /** Reads the checklist once and hands it to every place it is drawn. */
 export function FirstRunChecklistProvider({ children }: { children: ReactNode }) {
-  const { user, activeOrganization, activeMember, isMembershipResolved, getMembers, listInvitations, getAuthConfig } =
-    useAuth();
+  const {
+    user,
+    session,
+    activeOrganization,
+    activeMember,
+    isMembershipResolved,
+    getMembers,
+    listInvitations,
+    getAuthConfig,
+  } = useAuth();
   const { systemPermissions } = usePermissions();
   const { apps } = useMetadata();
   const dataSource = useAdapter();
@@ -230,12 +257,17 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
   const quiet = recordedAside && (identity === null || reopenedFor !== identity);
 
   const [loaded, setLoaded] = useState<{ identity: string; settings: ChecklistSettingsState } | null>(null);
-  // `colleagues: null` is a read that failed: settled, and the row left out.
-  const [invited, setInvited] = useState<{ identity: string; colleagues: boolean | null } | null>(null);
+  // `read: null` is a read that failed: settled, and the row left out.
+  const [invited, setInvited] = useState<{
+    identity: string;
+    read: { invited: boolean; actions: ColleagueAction[] } | null;
+  } | null>(null);
   const [hiddenKey, setHiddenKey] = useState<string | null>(null);
   // `null` until the auth config answers: drawing the self-hosted rows first
   // and the host's a moment later would move the list under the reader.
   const [profile, setProfile] = useState<FirstRunChecklistProfile | null>(null);
+  // The same answer's flags, which an action's own rules read; set with it.
+  const [features, setFeatures] = useState<Record<string, unknown>>({});
   // `created: null` is a read that failed: settled, and the row left out.
   const [firstRecord, setFirstRecord] = useState<{ key: string; created: boolean | null } | null>(null);
   // The identity whose readings have all answered once (see `settled` below).
@@ -247,7 +279,12 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
     // sign-in already read: this asks no new request.
     Promise.resolve(getAuthConfig?.())
       .then((config) => {
-        if (!cancelled) setProfile(checklistProfileFor(config?.features));
+        if (cancelled) return;
+        // The same flags keep the object they came in: a fresh one on every answer
+        // would render again, and ask again wherever `getAuthConfig` is new per render.
+        const next: Record<string, unknown> = { ...config?.features };
+        setFeatures((held) => (JSON.stringify(held) === JSON.stringify(next) ? held : next));
+        setProfile(checklistProfileFor(config?.features));
       })
       .catch(() => {
         // Unreadable: the checklist is what it is without a host.
@@ -310,25 +347,34 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
   // role the server answers.
   const askColleagues = settings !== null && mayListInvitations === true;
   useEffect(() => {
-    if (!askColleagues || !identity || !orgId) return;
+    if (!askColleagues || !identity || !orgId || !dataSource) return;
     let cancelled = false;
-    Promise.all([getMembers(orgId), listInvitations(orgId)])
-      .then(([members, invitations]) => {
-        if (!cancelled) setInvited({ identity, colleagues: hasInvitedColleagues(members, invitations) });
+    Promise.all([readColleagueActions(dataSource), getMembers(orgId), listInvitations(orgId)])
+      .then(([actions, members, invitations]) => {
+        if (!cancelled) setInvited({ identity, read: { invited: hasInvitedColleagues(members, invitations), actions } });
       })
       .catch(() => {
-        // Members or invitations unreadable: the invite row is left out.
-        if (!cancelled) setInvited({ identity, colleagues: null });
+        // Any of the three unreadable: the invite row is left out.
+        if (!cancelled) setInvited({ identity, read: null });
       });
     return () => {
       cancelled = true;
     };
     // `getMembers` / `listInvitations` are the provider's stable callbacks;
-    // `identity` carries the organization.
+    // `identity` carries the organization. The console mounts this provider
+    // below its adapter gate (`ConsoleShell`), so `dataSource` is there.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [askColleagues, identity]);
   const colleaguesRead = invited && invited.identity === identity ? invited : null;
-  const colleagues = colleaguesRead?.colleagues ?? undefined;
+  // Which of the served actions the Users page draws for this administrator, by
+  // the actions' own rules, against the subject every console predicate reads.
+  const colleagueAction = colleaguesRead?.read
+    ? offeredColleagueAction(colleaguesRead.read.actions, {
+        user: buildExpressionUser(user, session?.activeOrganizationId),
+        systemPermissions: systemPermissions ?? [],
+        features,
+      })
+    : undefined;
   const dismissed = recordKey !== null && (hiddenKey === recordKey || wasDismissed(deviceStorage(), recordKey));
 
   // Connect an AI Assistant: whether this administrator has connected one is
@@ -393,7 +439,9 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
       profile,
       basics: organizationBasics(manifest, values, browser, organizationName),
       ...(settings.mail ? { mail: settings.mail } : {}),
-      ...(colleagues !== undefined ? { colleagues } : {}),
+      ...(colleaguesRead?.read && colleagueAction
+        ? { colleagues: { invited: colleaguesRead.read.invited, action: colleagueAction } }
+        : {}),
       ...(settings.ai ? { ai: settings.ai } : {}),
       ...(assistantPath && assistant.state === 'ready'
         ? { assistant: { path: assistantPath, connected: assistant.connected } }

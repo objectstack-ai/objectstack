@@ -134,7 +134,9 @@ const SIGNED_OUT_KEPT_KEYS: ReadonlySet<string> = new Set([
   // logout (`./signOutRoundTrip`'s `SIGN_OUT_ROUND_TRIP_KEY`, spelled out for
   // the same dependency reason; `signOutRoundTrip-33183.test.tsx` holds the
   // two together by behaviour): written for the round trip that follows this
-  // purge, holds a time and nothing of the user, and is read once on return.
+  // purge, and read once on return. It holds a time, the sign-in page's path
+  // and, only when the caller of `signOut` asked for it, the in-app page to
+  // come back to (`returnTo`, objectstack#42893).
   'objectui:auth:signed-out-via-provider',
 ]);
 

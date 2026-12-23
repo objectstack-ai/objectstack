@@ -36,6 +36,7 @@ import { useAdapter } from '@object-ui/react';
 import { t as tr, tFormat } from '../i18n.js';
 import { NAV_RUN_ACTION_PARAM } from '../../../urlParams.js';
 import { useReloadOnReturn } from './agent-run-api.js';
+import type { WriteBackNames } from './write-back-labels.js';
 
 /** One AI service account the dialog offers. */
 export interface AgentAccountOption {
@@ -158,9 +159,8 @@ export interface AgentBackgroundBindDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   agentLabel: string;
-  /** The write-back object and field, named in the dialog's sentences. */
-  object?: string;
-  field?: string;
+  /** The write-back object and fields as the dialog's sentences name them. */
+  names: WriteBackNames;
   /** The account bound now, preselected. */
   currentAccountId?: string;
   /** Bind the picked account; resolves when the write is answered. */
@@ -178,8 +178,7 @@ export function AgentBackgroundBindDialog({
   open,
   onOpenChange,
   agentLabel,
-  object,
-  field,
+  names,
   currentAccountId,
   onBind,
   error,
@@ -260,7 +259,7 @@ export function AgentBackgroundBindDialog({
         <DialogHeader>
           <DialogTitle>{tr('engine.agentBackground.bind.title', locale)}</DialogTitle>
           <DialogDescription>
-            {tFormat('engine.agentBackground.bind.description', locale, { agent: agentLabel, field: field ?? '' })}
+            {tFormat('engine.agentBackground.bind.description', locale, { agent: agentLabel, fields: names.fields })}
           </DialogDescription>
         </DialogHeader>
 
@@ -344,7 +343,7 @@ export function AgentBackgroundBindDialog({
           <span>{tr('engine.agentBackground.bind.registerHint', locale)}</span>
         </p>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          {tFormat('engine.agentBackground.bind.grantsNothing', locale, { object: object ?? '', field: field ?? '' })}
+          {tFormat('engine.agentBackground.bind.grantsNothing', locale, { object: names.object, fields: names.fields })}
         </p>
 
         {error && (

@@ -17,6 +17,12 @@
  * Within a group, the notices of one adjustment row stand together, and the
  * row's block carries 「保持我的设置」 (ruling 7910347415): one press, after a
  * confirmation, keeps every adjustment of the row and the row leaves the page.
+ *
+ * The page also lists the permission sets apps suggest giving to every member
+ * that nobody has accepted or declined (objectstack#42698), below the fail-open
+ * notices (`SuggestedForEveryone.tsx`). They are read on their own: while one
+ * is waiting the page never says there is nothing to do, and a refused read
+ * says so beside the findings.
  */
 
 import * as React from 'react';
@@ -44,7 +50,9 @@ import { useCanAuthorMetadata } from '../../../hooks/useCanAuthorMetadata.js';
 import { PageHeader } from '../../../layout/PageHeader.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { useSetupPermissionSets } from '../permission-sets/useSetupPermissionSets.js';
+import { everyoneSuggestions } from '../positions/positionsModel.js';
 import { useSetupPositions } from '../positions/useSetupPositions.js';
+import { SuggestedForEveryone, SuggestionsRefused } from './SuggestedForEveryone.js';
 import { useUpgradeNoticesCopy, type UpgradeNoticesC } from './upgradeNoticesCopy.js';
 import {
   asksConfirmation,
@@ -101,10 +109,10 @@ interface Pending {
 const keepKey = (row: AdjustmentRowRef): string => `keep|${rowKey(row)}`;
 
 function UpgradeNotices(): React.ReactElement {
-  const { c, locale } = useUpgradeNoticesCopy();
+  const { c } = useUpgradeNoticesCopy();
   const { read, refresh } = useUpgradeFindings(true);
   const setsData = useSetupPermissionSets();
-  const positionsData = useSetupPositions({ canWrite: false });
+  const positionsData = useSetupPositions({ canWrite: true });
   const { items: objectItems } = useMetadataType('object');
   const client = useMetadataClient();
   const [busy, setBusy] = React.useState<string | null>(null);
@@ -138,7 +146,7 @@ function UpgradeNotices(): React.ReactElement {
       const outcome = await runNoticeAction(f, action, io, confirmed);
       if (outcome.kind === 'confirm') {
         // The set door found a widening the page did not ask about: ask now.
-        askNotice(confirmationOf(f, 'adopt', c, locale, labels));
+        askNotice(confirmationOf(f, 'adopt', c, labels));
         return;
       }
       if (outcome.kind === 'refused') {
@@ -161,7 +169,7 @@ function UpgradeNotices(): React.ReactElement {
   };
 
   const onAction = (f: UpgradeFinding, action: UpgradeNoticeAction) => {
-    if (asksConfirmation(f, action)) askNotice(confirmationOf(f, action, c, locale, labels));
+    if (asksConfirmation(f, action)) askNotice(confirmationOf(f, action, c, labels));
     else void run(f, action, false);
   };
 
@@ -173,7 +181,7 @@ function UpgradeNotices(): React.ReactElement {
         toast.error(c('refused', { reason: (outcome.kind === 'refused' && outcome.message) || c('readBeforeFailed') }));
         return;
       }
-      toast.success(c('done.keep', { subject: rowSubjectText(row, c, locale, labels) }));
+      toast.success(c('done.keep', { subject: rowSubjectText(row, c, labels) }));
       await Promise.all([refresh(), setsData.refresh(), positionsData.refresh()]);
     } finally {
       setBusy(null);
@@ -182,7 +190,7 @@ function UpgradeNotices(): React.ReactElement {
 
   // 「保持我的设置」 always asks first: it keeps every adjustment of the row.
   const onKeep = (row: AdjustmentRowRef, found: UpgradeFindingsAnswer) => {
-    const subject = rowSubjectText(row, c, locale, labels);
+    const subject = rowSubjectText(row, c, labels);
     setPending({
       title: c('confirm.keepTitle', { subject }),
       body: c('confirm.keepBody', {
@@ -193,6 +201,18 @@ function UpgradeNotices(): React.ReactElement {
       run: () => void keep(row),
     });
   };
+
+  const suggestions = positionsData.suggestions;
+  const waiting = suggestions.state === 'read' ? everyoneSuggestions(suggestions.rows).pending : [];
+  const suggested = (
+    <SuggestedForEveryone
+      key="suggestions"
+      waiting={waiting}
+      appName={appName}
+      setLabel={labels.set}
+      positionLabel={labels.position}
+    />
+  );
 
   let body: React.ReactNode;
   if (read.state === 'loading' || read.state === 'off') {
@@ -205,24 +225,34 @@ function UpgradeNotices(): React.ReactElement {
     );
   } else if (read.state === 'failed') {
     body = (
-      <div className="space-y-2" data-testid="upgrade-notices-failed">
-        <p className="text-sm text-destructive">{c('failed', { reason: read.message })}</p>
-        <Button size="sm" variant="outline" onClick={() => void refresh()}>
-          {c('retry')}
-        </Button>
+      <div className="space-y-6">
+        <div className="space-y-2" data-testid="upgrade-notices-failed">
+          <p className="text-sm text-destructive">{c('failed', { reason: read.message })}</p>
+          <Button size="sm" variant="outline" onClick={() => void refresh()}>
+            {c('retry')}
+          </Button>
+        </div>
+        {suggested}
       </div>
     );
   } else {
     const groups = groupNotices(read.answer);
     body = (
       <div className="space-y-6">
-        {groups.length === 0 ? (
+        {groups.length > 0 || waiting.length > 0 ? null : suggestions.state === 'idle' ? (
+          <Skeleton className="h-40 w-full" data-testid="upgrade-notices-loading" aria-label={c('loading')} />
+        ) : (
           <Empty data-testid="upgrade-notices-empty">
             <EmptyTitle>{c('emptyTitle')}</EmptyTitle>
             <EmptyDescription>{c('empty')}</EmptyDescription>
           </Empty>
-        ) : null}
-        {groups.map((group) => {
+        )}
+        {[
+          ...groups.filter((g) => g.kind === 'attention'),
+          'suggestions' as const,
+          ...groups.filter((g) => g.kind === 'app'),
+        ].map((group) => {
+          if (group === 'suggestions') return suggested;
           const attention = group.kind === 'attention';
           const app = group.package ? read.answer.apps.find((a) => a.package === group.package) : undefined;
           return (
@@ -253,7 +283,7 @@ function UpgradeNotices(): React.ReactElement {
                   >
                     <div className="flex flex-col gap-2 border-b bg-muted/40 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
                       <p className="min-w-0 truncate text-xs font-medium text-muted-foreground">
-                        {rowSubjectText(block.row, c, locale, labels)}
+                        {rowSubjectText(block.row, c, labels)}
                       </p>
                       {keepsRow(read.answer, block.row) ? (
                         <Button
@@ -273,7 +303,7 @@ function UpgradeNotices(): React.ReactElement {
                         <NoticeRow
                           key={findingKey(f)}
                           finding={f}
-                          sentence={noticeSentence(f, c, locale, labels)}
+                          sentence={noticeSentence(f, c, labels)}
                           appLabel={attention ? appName(f.package) : undefined}
                           c={c}
                           busy={busy === findingKey(f) || keeping}
@@ -300,7 +330,12 @@ function UpgradeNotices(): React.ReactElement {
   return (
     <div className="flex h-full flex-col overflow-auto" data-testid="upgrade-notices-page">
       <PageHeader title={c('title')} subtitle={c('subtitle')} icon={<BellRing className="h-4 w-4" />} />
-      <div className="space-y-4 p-4 sm:p-6">{body}</div>
+      <div className="space-y-4 p-4 sm:p-6">
+        {suggestions.state === 'refused' && read.state !== 'forbidden' ? (
+          <SuggestionsRefused sentence={suggestions.sentence} onRetry={() => void positionsData.refresh()} />
+        ) : null}
+        {body}
+      </div>
       <Dialog open={pending !== null} onOpenChange={(open) => (!open ? setPending(null) : undefined)}>
         <DialogContent data-testid="upgrade-notices-confirm">
           <DialogHeader>
@@ -333,7 +368,6 @@ export function confirmationOf(
   f: UpgradeFinding,
   action: UpgradeNoticeAction,
   c: UpgradeNoticesC,
-  locale: string,
   labels: NoticeLabels,
 ): NoticeConfirmation {
   if (action === 'moveToNewName' && f.renamedTo) {
@@ -350,9 +384,9 @@ export function confirmationOf(
     action,
     title: c('confirm.adoptTitle'),
     body: c('confirm.adoptBody', {
-      subject: subjectText(f, c, locale, labels),
-      app: valueText(f.appValue, c, locale),
-      mine: valueText(f.value, c, locale),
+      subject: subjectText(f, c, labels),
+      app: valueText(f.appValue, c),
+      mine: valueText(f.value, c),
     }),
   };
 }

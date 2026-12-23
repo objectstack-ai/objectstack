@@ -46,7 +46,7 @@ vi.mock('../useMetadata', () => ({ useMetadataClient: () => ({}) }));
 
 import { InspectorComboField } from './InspectorComboField';
 import { DatasetDefaultInspector, followFieldName } from './DatasetDefaultInspector';
-import { useDatasetSemantics, withSourceFieldLabels, type DatasetCatalogEntry } from '../previews/useDatasetCatalog';
+import { useDatasetSemantics, withSourceFieldLabels, withSourceFieldTypes, type DatasetCatalogEntry } from '../previews/useDatasetCatalog';
 
 afterEach(() => {
   cleanup();
@@ -261,5 +261,37 @@ describe('C. an unlabelled member reads as its source field (objectstack#39413 i
     await user.click(screen.getByRole('combobox', { name: 'Group by' }));
     const listbox = await screen.findByRole('listbox');
     expect(within(listbox).getByText('紧急程度')).toBeInTheDocument();
+  });
+});
+
+/**
+ * objectstack#42096 — a dashboard filter row judges a dimension by the
+ * declared type of the OBJECT FIELD it reads, as the publish rule does, so
+ * the semantics hook carries that type beside the dimension's own.
+ */
+describe('D. a dimension carries the declared type of the field it reads (objectstack#42096)', () => {
+  it('useDatasetSemantics serves each dimension its field\'s declared type', async () => {
+    const { result } = renderHook(() =>
+      useDatasetSemantics('bao_xiu_tongji', { datasets: [DATASET], loading: false, error: null }),
+    );
+    await waitFor(() => expect(result.current.dimensions[0].fieldType).toBe('select'));
+    // The dimension's own analytics type stays as authored beside it.
+    expect(result.current.dimensions.map((d) => [d.name, d.type, d.fieldType])).toEqual([
+      ['jinji_chengdu', 'string', 'select'],
+      ['biaoti', 'string', 'text'],
+      ['legacy', 'string', 'text'],
+    ]);
+  });
+
+  it('withSourceFieldTypes reads a dimension of no field by its name, a dotted path through the catalog, and leaves an unlisted one alone', () => {
+    const out = withSourceFieldTypes<{ name: string; field?: string; fieldType?: string }>(
+      [{ name: 'signed_on' }, { name: 'owner_hired', field: 'owner.hired_on' }, { name: 'gone', field: 'nowhere' }],
+      [
+        { value: 'signed_on', label: 'Signed On', type: 'date', group: 'Account' },
+        { value: 'owner.hired_on', label: 'Hired On', type: 'datetime', group: 'Owner' },
+      ],
+    );
+    expect(out.map((d) => d.fieldType)).toEqual(['date', 'datetime', undefined]);
+    expect('fieldType' in out[2]).toBe(false);
   });
 });
