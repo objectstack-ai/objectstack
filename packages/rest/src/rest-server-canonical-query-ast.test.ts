@@ -260,6 +260,9 @@ const REGISTRAR_QUERY_SLOT_FLOORS: Readonly<Record<RestServerRegistrarFile, numb
     // [#37770] The record lock read's doors: no slot (the readability read is
     // built inside `@objectstack/objectql`'s `getRecordLock` / `getRecordLocks`).
     'record-lock-routes.ts': 0,
+    // [#42690] The loose-item counts read: no slot (it takes no query, and hands
+    // the metadata list chain an empty one).
+    'meta-loose-counts-route.ts': 0,
 };
 
 const CENSUS: CensusEntry[] = [
@@ -474,6 +477,7 @@ describe('[#16638] §1 CONTROLS on the census instrument itself', () => {
         // [#30675] The sum unchanged by the record-currency code backfill (no slot).
         // [#30237] The sum unchanged by the recycle-bin doors (no slot).
         // [#35402] The sum unchanged by the Change Owner doors (no slot).
+        // [#42690] The sum unchanged by the loose-item counts read (no slot).
         expect(Object.keys(REGISTRAR_QUERY_SLOT_FLOORS).sort()).toEqual([...REST_SERVER_REGISTRAR_FILES].sort());
         expect(CENSUS.filter(({ file }) => REGISTRAR_SOURCES.has(file)).map(({ file }) => file))
             .toEqual([...REST_SERVER_REGISTRAR_FILES]);

@@ -164,6 +164,9 @@ function boundView<T extends object>(service: T, slots: FlowSlotEntries, slot: {
             flowName === name ? slots.executeSlot(packageId, name, context) : target.execute(flowName, context),
         getFlow: async (flowName: string) =>
             flowName === name ? (slots.getFlowSlot(packageId, name) ?? null) : target.getFlow(flowName),
+        // The clone door's question of its source: asked of this slot, so a copy
+        // of this flow is judged on this flow's credentials.
+        flowCredentialHoldings: (flowName: string) => target.flowCredentialHoldings(flowName === name ? (key() ?? name) : flowName),
         toggleFlow: (flowName: string, enabled: boolean, caller?: unknown) =>
             flowName === name ? slots.toggleFlowSlot(packageId, name, enabled, caller) : target.toggleFlow(flowName, enabled, caller),
         listRuns: (flowName: string, options?: unknown) => runsOf('listRuns', flowName, options),

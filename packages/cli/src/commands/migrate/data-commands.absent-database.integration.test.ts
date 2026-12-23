@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 450 — spawns the real producer once per single-cause fixture: two seed children and 49 spawns of the source CLI (three #21529 commands and twelve #21552 doors, each in its JSON and human faces on the absent database and in JSON on a booted control, plus the four doors that already exited 0), every one a distinct triple; slowest CI reading 355.51 s (run 41271604267) of the five scheduled CI runs 41199450735, 41217827347, 41237094739, 41255489006, 41271604267, x 1.25, rounded up
+// test-budget: 110 — spawns the real producer once per single-cause fixture: two seed children and 49 spawns of the built CLI (three #21529 commands and twelve #21552 doors, each in its JSON and human faces on the absent database and in JSON on a booted control, plus the four doors that already exited 0), every one a distinct triple; no CI reading of this shape yet: the 274 s median of ten full merge_group runs of 2026-12-22 x the local before/after ratio 158.3 s -> 48.0 s (best of three each) = 83 s, x 1.25, rounded up
 
 /**
  * [#21529] `os migrate resume`, `os migrate recorded-by` and `os migrate
@@ -104,8 +104,14 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');
-/** The source entry, as `test/helpers/serve-process.ts` spawns it; `src/` cannot import that helper. */
-const CLI = resolve(HERE, '../../../bin/run-dev.js');
+/**
+ * `bin/run.js`, the SHIPPED entrypoint: the command compiled in `dist/`. The
+ * source entry answers the same over these fixtures and pays about three times
+ * the CPU per spawn, transpiling every module the command loads.
+ */
+const CLI = resolve(HERE, '../../../bin/run.js');
+/** What one build emits for the command; its absence means "never built". */
+const BUILT_COMMAND = resolve(HERE, '../../../dist/commands/migrate/resume.js');
 
 /** One child's budget: a CLI run is killed at it, and rejects naming its command line. */
 const RUN_BUDGET_MS = 120_000;
@@ -238,14 +244,19 @@ function runCli(argv: string[], dbFile: string): Promise<Run> {
           // The fixed key `serve-process.ts` hands its children, so no boot
           // mints and persists a crypto key into this runner's home directory.
           OS_SECRET_KEY: '0e2e'.repeat(16),
+          // The shipped entry's own posture, whatever the runner exports.
+          NODE_ENV: undefined,
           // [#22579] The deployment the controls model keeps every object in
           // ONE database: their served-shape boots are in-process stacks, which
-          // provision no `telemetry` sibling. The source entry pins
-          // `NODE_ENV=development`, under which the commands' boot mirrors a
-          // development `os serve` — one that keeps lifecycle-classed objects
-          // (`sys_audit_log`, `sys_activity`) in a sibling — so the fixture
-          // declares its own topology, as a deployment with no sibling does.
+          // provision no `telemetry` sibling. A boot that mirrors a development
+          // `os serve` keeps lifecycle-classed objects (`sys_audit_log`,
+          // `sys_activity`) in a sibling, so the fixture declares its own
+          // topology, as a deployment with no sibling does.
           OS_TELEMETRY_DB: '0',
+          // Auth-enabled, as a serving deployment is: with a secret, the door that
+          // plans over the served object set (`unmapped-columns`) composes the
+          // auth family and the security plugin, as `os serve` would.
+          OS_AUTH_SECRET: 'os21529-absent-secret-at-least-32-characters',
         }),
         stdio: ['ignore', 'pipe', 'pipe'],
       },
@@ -282,6 +293,12 @@ const absentHuman = {} as Record<CommandName, Run>;
 const bootedJson = {} as Record<CommandName, Run>;
 
 beforeAll(async () => {
+  if (!existsSync(BUILT_COMMAND)) {
+    throw new Error(
+      `packages/cli is not built: ${BUILT_COMMAND} does not exist. This file spawns bin/run.js with NODE_ENV unset, `
+        + 'which resolves the command from dist/. Run: pnpm exec turbo run build --filter=@objectstack/cli',
+    );
+  }
   dir = mkdtempSync(join(tmpdir(), 'os-21529-'));
   mkdirSync(join(dir, 'dist'), { recursive: true });
   mkdirSync(join(dir, 'data'), { recursive: true });

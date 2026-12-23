@@ -960,7 +960,9 @@ export function findUnguardedNullableHops(
  * engine's own guard spelling (`referenceGuardRepair`). An injected reference
  * cannot be made required, so only the `conditional` repair is offered for
  * one. `outcome`: an advisory rule (`'fail-open'`) is skipped on that write
- * rather than refusing it.
+ * rather than refusing it, so which repair keeps today's behaviour flips with it.
+ * `required` is judged at the field on each write, so it also refuses writes the
+ * rule never sees; the message says so wherever it offers that repair.
  */
 export function nullableHopMessage(
   subject: string,
@@ -977,6 +979,15 @@ export function nullableHopMessage(
   const consequence = outcome === 'fail-open'
     ? 'the rule is skipped on that write: it is advisory, so the write proceeds and its advisory never fires'
     : 'the write is refused before the rule is evaluated ("no single related record")';
+  const keeps = outcome === 'fail-open'
+    ? `The \`conditional\` keeps today's behaviour, where that write proceeds${finding.injected ? '' : '; `required: true` starts refusing it'}.`
+    : `${finding.injected ? '' : `\`required: true\` keeps today's refusal of an empty \`${field}\`; `}` +
+      `${finding.injected ? 'The' : 'the'} \`conditional\` starts accepting that write, with the rule skipped.`;
+  const reach = finding.injected
+    ? ''
+    : ` \`required: true\` is judged at the field, not by this rule, so it also refuses an insert that leaves ` +
+      `\`${field}\` empty, or an update that clears it, where this rule does not run (another event, a branch its ` +
+      `\`when\` does not pick, an inactive rule).`;
   return (
     `${subject} reads ${columns} through \`record.${field}\`, and ${why}. On a write where \`${field}\` is ` +
     `empty there is no related record to read, so ${consequence} — whichever operator reads it, \`==\` included. ` +
@@ -984,6 +995,7 @@ export function nullableHopMessage(
     `\`record.${field} != null && ...\` reads \`${field}\` both as a value and through the relationship, which is ` +
     `refused on every write. To skip the rule while \`${field}\` is empty, make it the \`then\` of a \`conditional\` ` +
     `rule whose \`when\` is \`record.${field} != null\`.` +
-    (finding.injected ? '' : ` To refuse an empty \`${field}\`, make \`${field}\` required (\`required: true\`).`)
+    (finding.injected ? '' : ` To refuse an empty \`${field}\`, make \`${field}\` required (\`required: true\`).`) +
+    ` ${keeps}${reach}`
   );
 }

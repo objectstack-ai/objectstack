@@ -531,9 +531,13 @@ export function App() {
               * renders Members / Invitations / Settings tabs into its
               * Outlet. `requireOrganization={false}` because the layout
               * itself drives org activation from the slug.
+              * `readsLocalization`: the member and invitation dates are in
+              * the organization's time zone (objectstack#43356). The list
+              * above opens before an organization is chosen, so it stays in
+              * the browser's, like the accept page its invitations open.
               */}
             <Route path="/organizations/:slug" element={
-              <ProtectedRoute requireOrganization={false}>
+              <ProtectedRoute requireOrganization={false} readsLocalization>
                 <DefaultOrganizationLayout />
               </ProtectedRoute>
             }>

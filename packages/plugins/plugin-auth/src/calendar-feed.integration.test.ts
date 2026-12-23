@@ -16,13 +16,15 @@
  *    only as its owner there, never this one's records;
  *  - a record the owner cannot see, and a field the owner cannot read, are
  *    not in the feed;
- *  - a view that is no longer a calendar view.
+ *  - a view that is no longer a calendar view, or that the `protocol`
+ *    service does not serve: its package disabled, its audience not the
+ *    owner's, or its read refused or failed.
  *
  * And the door's per-token budget: what spends it, what does not, and what is
  * answered past it.
  */
 
-import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest';
 import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -47,7 +49,7 @@ import {
   registerCalendarFeedRoutes,
   type CalendarFeedRoutesDeps,
 } from './calendar-feed-routes.js';
-import type { CalendarFeedMetadata } from './calendar-feed-source.js';
+import type { CalendarFeedMetadata, CalendarFeedServedRead } from './calendar-feed-source.js';
 import { InProcessCounterStore, type CounterStore } from './rate-limit-storage.js';
 // The SSO discovery egress guard the auth manager loads with a dynamic import,
 // paid here, during collection (check-test-source-alias, "The source reach").
@@ -71,6 +73,14 @@ const APP_SET = PermissionSetSchema.parse({
   fields: {
     [`${EVENT}.secret_title`]: { readable: false, editable: false },
   },
+});
+
+/** Granted to Alice: the one capability a view's audience names that an owner here holds. */
+const AUDIENCE_SET = PermissionSetSchema.parse({
+  name: 'cfi_calendar_audience',
+  label: 'Calendar fixture audience',
+  objects: {},
+  systemPermissions: ['cfi.calendar'],
 });
 
 /** The view the links read: a calendar view of the event object. */
@@ -141,6 +151,8 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
   /** The object arm of the metadata service, replaced where a test fails it. */
   const objectArm = { getObject: async (name: string): Promise<unknown> => ql.getSchema(name) };
   let metadataObjectArm: Partial<CalendarFeedMetadata> = objectArm;
+  /** The `protocol` service; none by default, so the metadata service answers the view. */
+  let servedRead: CalendarFeedServedRead | undefined;
   let clock = NOW;
   const suiteCounters = new InProcessCounterStore();
   const suiteLimiter = createCalendarFeedRateLimiter({ counterStore: async () => suiteCounters });
@@ -150,6 +162,7 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
 
   const deps = (): CalendarFeedRoutesDeps => ({
     getEngine: () => ql as never,
+    getServedRead: () => servedRead,
     getMetadata: () => ({
       get: async (type: string, name: string) => (type === 'view' && name === `${EVENT}.calendar` ? { config: viewConfig } : undefined),
       ...metadataObjectArm,
@@ -217,7 +230,7 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
     await kernel.use(new ObjectQLPlugin());
     await kernel.use(objectsPlugin());
     await kernel.use(new SecurityPlugin({
-      defaultPermissionSets: [...securityDefaultPermissionSets, APP_SET],
+      defaultPermissionSets: [...securityDefaultPermissionSets, APP_SET, AUDIENCE_SET],
       fallbackPermissionSet: APP_SET.name,
     }));
     await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
@@ -435,6 +448,112 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
     } finally {
       viewConfig = CALENDAR_VIEW;
     }
+  });
+
+  describe('[#43337] a package view is the one the `protocol` service serves, never the metadata service\'s copy', () => {
+    const [ONE, TWO] = ['com.cfi.one', 'com.cfi.two'];
+    /** A calendar view item under `name`, filed under `pkg` as an install files it. */
+    const ship = (pkg: string, name: string, body: Record<string, unknown> = {}, item: Record<string, unknown> = {}) =>
+      ql.registry.registerItem('view', {
+        name: `${EVENT}.${name}`, object: EVENT, viewKind: 'list', label: name, config: { ...CALENDAR_VIEW, label: name, ...body }, ...item,
+      } as never, 'name' as never, pkg);
+    const create = async (view: string, owner = ALICE) => {
+      sessionUser = { id: owner, org: ORG };
+      try {
+        return await call('POST', CALENDAR_FEED_CREATE_ROUTE, { body: { object: EVENT, view } });
+      } finally {
+        sessionUser = undefined;
+      }
+    };
+    /** No link serves: the feed's one `404`, and the create door's `400`, storing nothing. */
+    const expectRefused = async (view: string, raw: string) => {
+      const answer = await call('GET', CALENDAR_FEED_READ_ROUTE, { params: { token: raw } });
+      expect([view, answer.status, answer.body?.error?.code]).toEqual([view, 404, 'RESOURCE_NOT_FOUND']);
+      expect(answer.sent).toBeUndefined();
+      const refused = await create(view);
+      expect([view, refused.status, refused.body?.error?.code]).toEqual([view, 400, 'VALIDATION_ERROR']);
+    };
+
+    beforeAll(async () => {
+      await ql.insert('sys_user_permission_set', { user_id: ALICE, permission_set: AUDIENCE_SET.name }, SYS as never);
+      for (const id of [ONE, TWO]) ql.registry.installPackage({ id, name: id, version: '1.0.0' } as never, 'code');
+      ship(ONE, 'shipped');
+      // The metadata service holds a calendar of this name too (see `deps`).
+      ship(ONE, 'calendar', { filter: [{ field: 'status', operator: 'equals', value: 'closed' }] });
+      // Two packages ship the name, the second for another audience.
+      ship(ONE, 'twin');
+      ship(TWO, 'twin', { requiredPermissions: ['cfi.managers'] });
+      ship(ONE, 'held_body', { requiredPermissions: ['cfi.calendar'] });
+      ship(ONE, 'held_item', {}, { requiredPermissions: ['cfi.calendar'] });
+      ship(ONE, 'other_body', { requiredPermissions: ['cfi.calendar', 'cfi.managers'] });
+      ship(ONE, 'other_item', {}, { requiredPermissions: ['cfi.managers'] });
+    });
+    beforeEach(() => { servedRead = kernel.getService<CalendarFeedServedRead>('protocol'); });
+    afterEach(() => { servedRead = undefined; });
+
+    it('a view the metadata service does not hold serves; disabled, the feed is 404 and create 400; enabled, it serves again', async () => {
+      const { raw } = await link(ALICE, ORG, { view_name: 'shipped' });
+      expect((await feed(raw))?.body).toContain('SUMMARY:Standup');
+      ql.registry.disablePackage(ONE);
+      try {
+        await expectRefused('shipped', raw);
+        // …though the metadata service still answers a calendar of the name.
+        await expectRefused('calendar', (await link(ALICE)).raw);
+      } finally {
+        ql.registry.enablePackage(ONE);
+      }
+      expect((await feed(raw))?.body).toContain('SUMMARY:Standup');
+      expect((await create('shipped', BOB)).status).toBe(201);
+    });
+
+    it('the served body is the one read: its filter, not the metadata service\'s copy', async () => {
+      const { raw } = await link(ALICE);
+      expect((await feed(raw))?.body).not.toContain('SUMMARY:Standup');
+      servedRead = undefined;
+      expect((await feed(raw))?.body).toContain('SUMMARY:Standup');
+    });
+
+    it('a name two packages ship: the feed is the holder the plain read serves, judged for that holder\'s audience', async () => {
+      const { raw } = await link(ALICE, ORG, { view_name: 'twin' });
+      const holder = async () => ((await servedRead!.getMetaItem({ type: 'view', name: `${EVENT}.twin` }))?.item as { _packageId?: string })._packageId;
+      expect(await holder()).toBe(ONE);
+      expect((await feed(raw))?.body).toContain('SUMMARY:Standup');
+      ql.registry.disablePackage(ONE);
+      try {
+        expect(await holder()).toBe(TWO);
+        await expectRefused('twin', raw);
+      } finally {
+        ql.registry.enablePackage(ONE);
+      }
+    });
+
+    it.each(['other_body', 'other_item'])('an owner who does not hold the view\'s audience is not served it: %s', async (view) => {
+      await expectRefused(view, (await link(ALICE, ORG, { view_name: view })).raw);
+    });
+
+    it.each(['held_body', 'held_item'])('CONTROL: an owner who holds it is: %s', async (view) => {
+      expect((await feed((await link(ALICE, ORG, { view_name: view })).raw))?.body).toContain('SUMMARY:Standup');
+    });
+
+    it.each([
+      ['fails', { status: 503, code: 'SERVICE_UNAVAILABLE' }],
+      ['refuses an ambiguous name', { status: 409, code: 'RESOURCE_CONFLICT' }],
+    ])('a served read that %s answers no calendar, the metadata service\'s and the object\'s own list view included', async (_what, error) => {
+      const real = servedRead!;
+      const { raw } = await link(ALICE);
+      const asked: string[] = [];
+      servedRead = {
+        getMetaItem: async (ref) => {
+          asked.push(ref.type);
+          if (ref.type === 'view') throw Object.assign(new Error('no view'), error);
+          return { item: { name: EVENT, listViews: { calendar: CALENDAR_VIEW } } };
+        },
+      };
+      await expectRefused('calendar', raw);
+      expect(new Set(asked)).toEqual(new Set(['view']));
+      servedRead = real;
+      expect(await feed(raw)).toBeDefined();
+    });
   });
 
   it('the feed door: 200 text/calendar for a link that serves, the same 404 for every one that does not', async () => {

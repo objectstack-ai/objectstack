@@ -2912,6 +2912,7 @@ const en = {
     savedViewsRefused: 'The server refused this request, so this list is empty because it could not be read — not because this object has no saved views. Sign in again, or ask an administrator for access.',
     savedViewsUnreadable: 'This list is empty because it could not be read, not because this object has no saved views. Try again, and report this if it keeps happening.',
     initializing: 'Opening your console…',
+    wakingEnvironment: 'Waking up your environment — the first open can take about half a minute…',
     skipToContent: 'Skip to content',
     search: 'Search…',
     breadcrumb: {
@@ -3196,6 +3197,10 @@ const en = {
     error: {
       connectionFailed: 'Cannot connect to server',
       checkServer: 'Please check your network connection or that the backend is running.',
+      notAnswering: 'Waited {{seconds}} seconds, and the environment is still not answering.',
+      notAnsweringStatus: 'Waited {{seconds}} seconds, and the environment is still not answering (HTTP {{status}}).',
+      refusedStatus: 'The server refused the request (HTTP {{status}}).',
+      unreadable: 'The server’s answer could not be read.',
     },
     actions: {
       retry: 'Retry',
@@ -3639,6 +3644,17 @@ const en = {
         sms: 'SMS invitation',
         temporary: 'One-time password',
       },
+      notSavedTitle: 'Imported, but part of the row was not saved',
+      notSaved: {
+        fields: 'Fields',
+        positions: 'Positions',
+        manager: 'Manager',
+        notAllowed: 'you may not change it',
+        duplicate: 'the value is already in use',
+        notFound: 'not found',
+        unreadable: 'the cell could not be read',
+      },
+      ignoredTitle: 'Columns the import did not save, and how many rows had a value',
     },
     // objectstack#30205 — the ban dialog's account of a user's open work (app-shell UserAssignedWorkPanel).
     assignedWork: {
@@ -6042,6 +6058,7 @@ const en = {
       dataset: 'Dataset',
       metrics: 'Metrics',
       noAddedFilter: 'No filter added to the dataset definition',
+      nonMetricReading: 'Non-metric reading',
     },
     recordCitations: {
       title: 'Cited from records',

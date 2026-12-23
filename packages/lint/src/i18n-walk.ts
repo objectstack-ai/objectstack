@@ -1365,9 +1365,14 @@ function sectionSourceAsServed(
       .filter((g: any) => g && typeof g === 'object' && typeof g.key === 'string' && !placesRelatedList(g))
       .map((g: any) => g.key as string),
   );
+  // [#42362] A field some group's `fields` list already names stays where the
+  // list puts it: the registry skips its `{ field, group }` placement
+  // (`listedSomewhere` in `registry-extension-placement.ts`).
+  const listed = new Set<unknown>(groupsAtPlacement.flatMap((g: any) => (Array.isArray(g?.fields) ? g.fields : [])));
   for (const ext of exts) {
     const owns = ownsByExt.get(ext)!;
     for (const { field, group } of ext.placedFields) {
+      if (listed.has(field)) continue;
       if (owns.has(field) && fieldGroupKeys.has(group) && fields[field]) fields[field] = { ...fields[field], group };
     }
   }
@@ -1440,6 +1445,29 @@ function walkObjectSections(config: any, out: ExpectedEntry[]): void {
       // chrome, so there is no heading to translate.
       if (section.key === undefined) continue;
       addSection(index, obj.name, section.key, declaredLabels.get(section.key));
+    }
+  }
+  //     [#42361] An extension of an object this stack does not define: the
+  //     groups it places are the stack's own text, as its added fields are
+  //     (#42420), so each one that draws a heading over the extension's own
+  //     fields gets its key. Every other group belongs to the package that
+  //     defines the object. Whether that object declares groups at all is not
+  //     visible from here; an object with none serves no placed group.
+  const definedObjects = new Set(objects.map((obj) => obj?.name));
+  for (const [target, exts] of extensionsByTarget) {
+    if (definedObjects.has(target)) continue;
+    const placed = new Map<string, Record<string, unknown>>();
+    for (const ext of exts) {
+      for (const group of ext.placedGroups) {
+        if (typeof group.key === 'string' && !placed.has(group.key)) placed.set(group.key, group);
+      }
+    }
+    if (placed.size === 0) continue;
+    const served = sectionSourceAsServed({ name: target, fields: {}, fieldGroups: [] }, [...placed.values()], exts);
+    for (const section of deriveFieldGroupLayout(served) ?? []) {
+      if (section.key === undefined || !placed.has(section.key)) continue;
+      const group = served.fieldGroups.find((g: any) => g?.key === section.key);
+      addSection(index, target, section.key, group?.label);
     }
   }
 

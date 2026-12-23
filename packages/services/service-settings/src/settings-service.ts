@@ -20,7 +20,7 @@ import {
   mapMissSentence,
 } from './map-shape.js';
 import type { IPubSub } from '@objectstack/spec/contracts';
-import { assertWriteServed } from './cloud-managed-settings.js';
+import { assertWriteServed, rowsInForce } from './cloud-managed-settings.js';
 import {
   SETTINGS_CHANGE_CLUSTER_CHANNEL,
   type ClusterSettingsChangePayload,
@@ -4388,6 +4388,10 @@ export class SettingsService {
    * read. That is what keeps {@link getMany}'s grouped load at one
    * `sys_setting` read per grouping argument (#10826) with the rung's own read
    * added once, rather than once per group.
+   *
+   * On a cloud-managed process a row of a key the hosting platform manages is
+   * left out of every set ({@link rowsInForce}), so each resolution reads that
+   * key as if nothing were stored. The row itself stays.
    */
   private async loadRowSets(
     namespace: string,
@@ -4399,7 +4403,7 @@ export class SettingsService {
         this.loadGlobalRows(namespace),
         ...userIds.map((userId) => this.loadScopedRows(namespace, userId, reach)),
       ]);
-      return scopedSets.map((scoped) => [...globalRows, ...scoped]);
+      return scopedSets.map((scoped) => rowsInForce(namespace, [...globalRows, ...scoped]));
     }
     // The engine branch above was not taken. When a bind is DECLARED-but-pending
     // that is the pre-bind window, and this read is about to be answered from a
@@ -4415,12 +4419,12 @@ export class SettingsService {
     // reach is applied to the tenant and user rungs exactly as the engine
     // query applies it; a global row belongs to no organization.
     return userIds.map((userId) =>
-      this.memory.filter(
+      rowsInForce(namespace, this.memory.filter(
         (r) =>
           r.namespace === namespace &&
           (userId === null || r.user_id === userId || r.scope === 'tenant' || r.scope === 'global') &&
           (r.scope === 'global' || SettingsService.withinReach(r, reach)),
-      ),
+      )),
     );
   }
 

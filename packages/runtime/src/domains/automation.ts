@@ -1266,9 +1266,10 @@ async function automationRegistryOf(deps: DomainHandlerDeps, context: HttpProtoc
 /**
  * [ADR-0150 D5, child G1] The item a BARE by-name run or read names, for the
  * bare name's `409` (`bareNameAdmission`): the flow of the trigger, toggle, read
- * and run doors, and the connector instance of the connection door. The
- * definition writes (`PUT` / `DELETE /:name`, the clone) are absent: they
- * answer their own `409` with its remedy (`flowWriteRefusal`).
+ * and run doors, the clone door's source, and the connector instance of the
+ * connection door. The definition writes (`PUT` / `DELETE /:name`) are absent:
+ * they answer their own `409` with its remedy (`flowWriteRefusal`). The clone
+ * is not one of them: it reads the flow its path names, and writes a new name.
  */
 function bareByNameItem(parts: readonly string[], method: string): { type: 'flow' | 'connector'; name: string } | undefined {
     if (parts.length === 0) return undefined;
@@ -1284,7 +1285,7 @@ function bareByNameItem(parts: readonly string[], method: string): { type: 'flow
     // A door literal (`actions`, `_status`, …) is its own route or a flow the
     // engine reads by that name, never the by-name 409.
     if (parts.length === 1) return method === 'GET' && !AUTOMATION_DOOR_LITERALS.includes(parts[0]) ? { type: 'flow', name: parts[0] } : undefined;
-    if ((parts[1] === 'trigger' || parts[1] === 'toggle') && method === 'POST') return { type: 'flow', name: parts[0] };
+    if ((parts[1] === 'trigger' || parts[1] === 'toggle' || parts[1] === 'clone') && method === 'POST') return { type: 'flow', name: parts[0] };
     if (parts[1] === 'runs') return { type: 'flow', name: parts[0] };
     return undefined;
 }
@@ -2945,6 +2946,19 @@ async function registerAndSaveFlow(
     return { registered, ...(packageId !== undefined ? { packageId } : {}) };
 }
 
+/**
+ * [ADR-0150 D4] `packageId` when that package's own loader entry holds the flow
+ * `name`, else `undefined`: the per-package form of the protocol's
+ * `packagedArtifactOwner`, over the same registry lookup. A registry without
+ * the lookup answers `packageId`, so the target rule is then asked, not skipped.
+ */
+function shippedSlotOwner(ql: unknown, name: string, packageId: string): string | undefined {
+    const registry = (ql as { registry?: { getArtifactItem?: (type: string, name: string, packageId: string) => unknown } } | null | undefined)?.registry;
+    if (typeof registry?.getArtifactItem !== 'function') return packageId;
+    const artifact = registry.getArtifactItem(FLOW_METADATA_TYPE, name, packageId) as { _packageId?: unknown } | undefined;
+    return artifact?._packageId === packageId ? packageId : undefined;
+}
+
 /** [#28149] The package a clone's copy lands in, or the refusal that stops it. */
 type CloneLanding = { packageId: string } | { refused: HttpDispatcherResult };
 
@@ -2977,6 +2991,12 @@ type CloneLanding = { packageId: string } | { refused: HttpDispatcherResult };
  *    this door does not guess one (its stored binding is not the engine's to
  *    tell, see {@link registerAndSaveFlow}). The caller names the package.
  *
+ * A source name two packages hold is read from ONE holder's slot
+ * (`sourceSlotPackage`, ADR-0150 D4), and is that package's flow: it is
+ * shipped only when that package's own loader entry holds the name, never
+ * because another holder ships it. So a flow a writable package stores beside
+ * a shipped one of its name is judged as a stored flow is above.
+ *
  * A composition whose protocol cannot ensure a pair or save into a package
  * has nowhere to land a copy: `501`, never the package-less write it used to
  * make.
@@ -3004,6 +3024,7 @@ async function resolveCloneTarget(
     context: HttpProtocolContext,
     sourceName: string,
     requested: string | undefined,
+    sourceSlotPackage: string | undefined,
 ): Promise<{ land: () => Promise<CloneLanding> } | { refused: HttpDispatcherResult }> {
     const protocol: Partial<Pick<ObjectStackProtocolImplementation,
         'ensureCustomizationPackage' | 'packagedArtifactOwner' | 'saveMetaItem'>> | undefined =
@@ -3014,7 +3035,9 @@ async function resolveCloneTarget(
         return { refused: catalogNotImplemented(deps, context, 'automation_flow_clone_unsupported') };
     }
     const subject = `flow '${sourceName}'`;
-    const owner = protocol.packagedArtifactOwner({ type: FLOW_METADATA_TYPE, name: sourceName });
+    const owner = sourceSlotPackage === undefined
+        ? protocol.packagedArtifactOwner({ type: FLOW_METADATA_TYPE, name: sourceName })
+        : shippedSlotOwner(await deps.getObjectQL(context), sourceName, sourceSlotPackage);
     const ensure = protocol.ensureCustomizationPackage;
     const judge = async (target: string): Promise<CloneLanding> => {
         const refusal = newSimilarTargetRefusal(await deps.getObjectQL(context), {
@@ -4229,15 +4252,15 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
     // (`404` when nothing there holds the name, else `409` naming every
     // candidate). A bare by-name run or read whose name the resolver refuses
     // (two packages hold it) is answered `409` naming every candidate, the
-    // same answer (D5). The definition writes (`PUT` / `DELETE /:name`, the
-    // clone) are left to their own `409` and its remedy (`flowWriteRefusal`),
-    // unchanged.
+    // same answer (D5). The definition writes (`PUT` / `DELETE /:name`) are
+    // left to their own `409` and its remedy (`flowWriteRefusal`), unchanged.
     //
     // [ADR-0150 D4/D9, #31696] A flow name two packages hold, addressed by the
-    // namespace of one of them: the by-name runs and reads (the doors the bare
-    // `409` covers) are served from that holder's own slot, every step of the
-    // door reading the one flow (`../flow-slot-view.ts`). The definition
-    // writes keep the `409`, as does an engine with no slot entries.
+    // namespace of one of them: the by-name runs and reads, the clone's read
+    // of its source among them (the doors the bare `409` covers), are served
+    // from that holder's own slot, every step of the door reading the one flow
+    // (`../flow-slot-view.ts`). The definition writes keep the `409`, as does
+    // an engine with no slot entries.
     //
     // [ADR-0150 D4, #31696] A BARE run door (`/:name/runs/:runId/…`: the run
     // read, resume, cancel, restore-suspension and the screen read) on such a
@@ -4256,7 +4279,8 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
     // 6884403301). `item` is the address's item, else the bare door's own.
     let connectorPackage: string | undefined;
     // [ADR-0150 D4] The package whose slot a by-name door serves, when it
-    // serves one (`flowSlotView`): the toggle reads back that slot's row.
+    // serves one (`flowSlotView`): the toggle reads back that slot's row, and
+    // the clone judges its target against that package.
     let flowSlotPackage: string | undefined;
     {
         const door = bareByNameItem(parts, m);
@@ -4762,7 +4786,7 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 // `registerAndSaveFlow`), so a copy the engine refuses — an
                 // illegal name among it — installs no pair [#29016] (see
                 // `resolveCloneTarget`).
-                const target = await resolveCloneTarget(deps, context, name, requestedPackage);
+                const target = await resolveCloneTarget(deps, context, name, requestedPackage, flowSlotPackage);
                 if ('refused' in target) return target.refused;
 
                 const clone = cloneFlowDefinition(source, { name: targetName, label: targetLabel });
