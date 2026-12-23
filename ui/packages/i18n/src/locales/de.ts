@@ -214,6 +214,8 @@ const de = {
     noPermissionToEdit: "Sie haben keine Berechtigung, „{{object}}“-Datensätze zu bearbeiten. Die Felder sind schreibgeschützt.",
     noPermissionToEditRecord: "Sie haben keine Berechtigung, diesen Datensatz zu bearbeiten. Die Felder sind schreibgeschützt.",
     submitFailed: "Speichern fehlgeschlagen. Bitte versuchen Sie es erneut.",
+    environmentStarting: "Die Umgebung wird gerade gestartet, daher wurde dieser Speichervorgang nicht übermittelt. Alle Ihre Eingaben sind noch da. Klicken Sie in Kürze erneut auf „{{button}}“.",
+    environmentStartingNoButton: "Die Umgebung wird gerade gestartet, daher wurde dieser Speichervorgang nicht übermittelt. Ihre Eingabe ist noch da. Versuchen Sie es in Kürze erneut.",
     noPermissionToOpenRecord: "Sie haben keinen Zugriff auf diesen Datensatz.",
     recordNotFoundOrHidden: "Dieser Datensatz existiert nicht, oder Sie haben keinen Zugriff darauf.",
     openRecordFailed: "Der Datensatz konnte nicht geöffnet werden. Bitte versuchen Sie es erneut.",
@@ -273,6 +275,11 @@ const de = {
     unsavedChanges: "Sie haben nicht gespeicherte Änderungen. Möchten Sie die Seite wirklich verlassen?",
     stepOf: "Schritt {{current}} von {{total}}",
     createTitle: "{{object}} erstellen",
+    duplicateTitle: "{{object}} duplizieren",
+    duplicateNotice: "Kopiert aus „{{record}}“. Gespeichert wird erst mit „{{button}}“.",
+    duplicateRestarted: "{{field}} steht wieder auf „{{value}}“.",
+    duplicateNotCopied: "Nicht kopiert: {{items}}.",
+    duplicateReadFailed: "Der Datensatz konnte nicht gelesen werden und wurde nicht dupliziert",
     editTitle: "{{object}} bearbeiten",
     viewTitle: "{{object}} anzeigen",
     createTargetOrg: "Wird in {{org}} erstellt",
@@ -897,6 +904,7 @@ const de = {
     loadErrorUnknownFieldMessage: "Die Abfrage dieser Ansicht nennt das Feld „{{field}}“, das es in {{object}} nicht gibt. Das Zurücksetzen der Filter behebt das meist; ist die Ansicht so gespeichert, muss ein Administrator sie korrigieren.",
     loadErrorApiDisabledTitle: "Dieses Objekt ist über die API nicht verfügbar",
     loadErrorApiDisabledMessage: "Diese Seite kann ihre Datensätze nicht laden, weil das Objekt nicht über die API bereitgestellt wird. Das ist eine Einstellung am Objekt selbst und keine Berechtigung – ein Administrator muss den API-Zugriff dafür aktivieren, damit diese Seite funktioniert.",
+    refreshFailed: 'Diese Datensätze konnten nicht aktualisiert werden. Sie sind möglicherweise veraltet.',
     retry: "Erneut versuchen",
     managedBy: {
       system: {
@@ -2802,6 +2810,16 @@ const de = {
       transferRefused: 'Die Übergabe wurde abgelehnt: {{message}}',
       report: 'Übergeben: {{updated}}, nicht verschiebbar: {{failed}}, noch gehalten: {{remaining}}.',
       failure: '{{object}} {{id}}: {{message}}',
+      agent: {
+        title: 'Datensätze dieses KI-Dienstkontos',
+        loading: 'Datensätze dieses KI-Dienstkontos werden gezählt…',
+        countFailed: 'Die Datensätze dieses KI-Dienstkontos konnten nicht gezählt werden: {{message}}',
+        noClient: 'Die Datensätze dieses KI-Dienstkontos können hier nicht gezählt werden.',
+        summary: 'Datensätze, die Sie lesen können: {{total}}. Besitzer: {{owned}}, zugewiesen: {{assigned}}.',
+        none: 'Dieses KI-Dienstkonto hat keine Datensätze, die Sie lesen können.',
+        truncated: 'Nicht alle Benutzerfelder wurden gezählt; dieses KI-Dienstkonto kann weitere halten.',
+        report: 'Übergeben: {{updated}}, nicht verschiebbar: {{failed}}, noch gehalten: {{remaining}}.',
+      },
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
@@ -3162,6 +3180,8 @@ const de = {
         ssoAddressRefused: "Der Anmeldedienst akzeptiert die Adresse des Systems nicht, bei dem Sie sich anmelden. Ein erneuter Versuch hilft nicht. Informieren Sie Ihren Administrator.",
         ssoAddressRefusedTitle: "Das System konnte nicht geöffnet werden",
         ssoAddressRefusedContinue: "Zu meinem Konto",
+        signInStopped: "Diese Anmeldung wurde unterbrochen. Sie sind hier weiterhin mit Ihrem Konto angemeldet. Wenn das erneut passiert, informieren Sie Ihren Administrator.",
+        signInStoppedTitle: "Anmeldung nicht abgeschlossen",
         linkEmailMismatch: "Das Konto wurde nicht verknüpft: Seine E-Mail-Adresse stimmt nicht mit der des Kontos überein, mit dem Sie angemeldet sind. Verknüpfen Sie ein Konto mit derselben E-Mail-Adresse.",
         linkAlreadyLinkedToOtherUser: "Das Konto wurde nicht verknüpft: Es ist bereits mit einem anderen Benutzer dieses Systems verknüpft. Verknüpfen Sie ein anderes Konto, oder melden Sie sich als der Benutzer an, mit dem es verknüpft ist, und heben Sie die Verknüpfung dort zuerst auf.",
         linkUnableToLink: "Das Konto konnte nicht verknüpft werden. Prüfen Sie, ob seine E-Mail-Adresse bei diesem Anmeldedienst bestätigt ist, und versuchen Sie es erneut. Wenn es weiterhin fehlschlägt, wenden Sie sich an Ihren Administrator.",
@@ -4662,6 +4682,7 @@ const de = {
     redirectPending: "Weiterleitung…",
     loading: "Formular wird geladen…",
     requiredFields: "Pflichtfelder: {{fields}}",
+    unavailable: "Dieses Formular existiert nicht oder nimmt keine Antworten mehr entgegen.",
   },
   effectiveAccess: {
     title: 'Wirksame Berechtigungssätze',

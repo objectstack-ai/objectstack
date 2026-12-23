@@ -214,6 +214,8 @@ const ko = {
     noPermissionToEdit: "{{object}} 편집 권한이 없습니다. 필드는 읽기 전용입니다.",
     noPermissionToEditRecord: "이 레코드를 편집할 권한이 없습니다. 필드는 읽기 전용입니다.",
     submitFailed: "저장하지 못했습니다. 다시 시도해 주세요.",
+    environmentStarting: "환경을 시작하는 중이어서 이번 저장은 제출되지 않았습니다. 입력한 내용은 모두 그대로 있습니다. 잠시 후 '{{button}}' 버튼을 다시 클릭해 주세요.",
+    environmentStartingNoButton: "환경을 시작하는 중이어서 이번 저장은 제출되지 않았습니다. 입력한 내용은 그대로 있습니다. 잠시 후 다시 시도해 주세요.",
     noPermissionToOpenRecord: "이 레코드에 접근할 권한이 없습니다.",
     recordNotFoundOrHidden: "이 레코드가 존재하지 않거나 접근할 권한이 없습니다.",
     openRecordFailed: "이 레코드를 열지 못했습니다. 다시 시도해 주세요.",
@@ -273,6 +275,11 @@ const ko = {
     unsavedChanges: "저장하지 않은 변경사항이 있습니다. 페이지를 떠나시겠습니까?",
     stepOf: "{{total}}단계 중 {{current}}단계",
     createTitle: "{{object}} 생성",
+    duplicateTitle: "{{object}} 복제",
+    duplicateNotice: "“{{record}}”의 내용입니다. “{{button}}”을(를) 눌러야 저장됩니다.",
+    duplicateRestarted: "{{field}}: “{{value}}”(으)로 되돌렸습니다.",
+    duplicateNotCopied: "복제되지 않음: {{items}}.",
+    duplicateReadFailed: "레코드를 읽을 수 없어 복제하지 못했습니다",
     editTitle: "{{object}} 편집",
     viewTitle: "{{object}} 보기",
     createTargetOrg: "{{org}}에 생성",
@@ -897,6 +904,7 @@ const ko = {
     loadErrorUnknownFieldMessage: "이 뷰의 쿼리가 필드 '{{field}}'을(를) 지정하지만 {{object}}에는 이 필드가 없습니다. 필터를 지우면 대부분 해결됩니다. 뷰가 이 상태로 저장되어 있다면 관리자가 수정해야 합니다.",
     loadErrorApiDisabledTitle: "이 객체는 API로 제공되지 않습니다",
     loadErrorApiDisabledMessage: "객체가 API에 공개되어 있지 않아 이 페이지는 레코드를 불러올 수 없습니다. 이는 권한이 아니라 객체 자체의 설정입니다. 관리자가 API 액세스를 활성화해야 이 페이지가 동작합니다.",
+    refreshFailed: '이 레코드를 새로 고치지 못했습니다. 최신 정보가 아닐 수 있습니다.',
     retry: "다시 시도",
     managedBy: {
       system: {
@@ -2802,6 +2810,16 @@ const ko = {
       transferRefused: '인계가 거부되었습니다: {{message}}',
       report: '{{updated}}건 인계, {{failed}}건 이동 실패, 아직 {{remaining}}건을 맡고 있습니다.',
       failure: '{{object}} {{id}}: {{message}}',
+      agent: {
+        title: '이 AI 서비스 계정이 맡고 있는 레코드',
+        loading: '이 AI 서비스 계정이 맡고 있는 레코드를 세는 중…',
+        countFailed: '이 AI 서비스 계정이 맡고 있는 레코드를 셀 수 없습니다: {{message}}',
+        noClient: '여기서는 이 AI 서비스 계정이 맡고 있는 레코드를 셀 수 없습니다.',
+        summary: '읽을 수 있는 레코드 중 {{total}}건을 맡고 있습니다: 소유 {{owned}}건, 할당 {{assigned}}건.',
+        none: '이 AI 서비스 계정이 맡고 있는, 읽을 수 있는 레코드가 없습니다.',
+        truncated: '모든 사용자 필드를 세지는 않았습니다. 이 AI 서비스 계정이 더 맡고 있을 수 있습니다.',
+        report: '{{updated}}건 인계, {{failed}}건 이동 실패, 아직 {{remaining}}건을 맡고 있습니다.',
+      },
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
@@ -3162,6 +3180,8 @@ const ko = {
         ssoAddressRefused: "로그인 서비스가 로그인하려는 시스템의 주소를 허용하지 않습니다. 다시 시도해도 해결되지 않습니다. 관리자에게 알려 주세요.",
         ssoAddressRefusedTitle: "시스템을 열 수 없습니다",
         ssoAddressRefusedContinue: "내 계정으로 이동",
+        signInStopped: "이 로그인이 중단되었습니다. 여기에는 계속 본인 계정으로 로그인되어 있습니다. 다시 발생하면 관리자에게 알려 주세요.",
+        signInStoppedTitle: "로그인이 완료되지 않았습니다",
         linkEmailMismatch: "계정이 연결되지 않았습니다. 해당 계정의 이메일 주소가 현재 로그인한 계정의 이메일 주소와 일치하지 않습니다. 같은 이메일 주소를 사용하는 계정을 연결하세요.",
         linkAlreadyLinkedToOtherUser: "계정이 연결되지 않았습니다. 이 시스템의 다른 사용자에게 이미 연결되어 있습니다. 다른 계정을 연결하거나, 해당 계정이 연결된 사용자로 로그인하여 먼저 그곳에서 연결을 해제하세요.",
         linkUnableToLink: "계정을 연결할 수 없습니다. 해당 계정의 이메일 주소가 그 로그인 서비스에서 인증되었는지 확인한 후 다시 시도하세요. 계속 실패하면 관리자에게 문의하세요.",
@@ -4661,6 +4681,7 @@ const ko = {
     redirectPending: "리디렉션 중…",
     loading: "양식 로딩 중…",
     requiredFields: "필수 항목: {{fields}}",
+    unavailable: "이 양식은 존재하지 않거나 더 이상 응답을 받지 않습니다.",
   },
   effectiveAccess: {
     title: '유효한 권한 세트',

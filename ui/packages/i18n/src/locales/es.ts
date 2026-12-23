@@ -221,6 +221,8 @@ const es = {
     noPermissionToEdit: "No tienes permiso para editar registros de {{object}}. Los campos son de solo lectura.",
     noPermissionToEditRecord: "No tienes permiso para editar este registro. Los campos son de solo lectura.",
     submitFailed: "No se pudo guardar. Inténtalo de nuevo.",
+    environmentStarting: "El entorno se está iniciando, por lo que no se envió este guardado. Todo lo que escribiste sigue aquí. Haz clic de nuevo en «{{button}}» en un momento.",
+    environmentStartingNoButton: "El entorno se está iniciando, por lo que no se envió este guardado. Lo que escribiste sigue aquí. Inténtalo de nuevo en un momento.",
     noPermissionToOpenRecord: "No tienes acceso a este registro.",
     recordNotFoundOrHidden: "Este registro no existe o no tienes acceso a él.",
     openRecordFailed: "No se pudo abrir este registro. Inténtalo de nuevo.",
@@ -281,6 +283,11 @@ const es = {
     unsavedChanges: "Tiene cambios sin guardar. ¿Está seguro de que desea salir?",
     stepOf: "Paso {{current}} de {{total}}",
     createTitle: "Crear {{object}}",
+    duplicateTitle: "Duplicar {{object}}",
+    duplicateNotice: "Copiado de «{{record}}». No se guarda nada hasta que pulse «{{button}}».",
+    duplicateRestarted: "{{field}} vuelve a «{{value}}».",
+    duplicateNotCopied: "No se copia: {{items}}.",
+    duplicateReadFailed: "No se pudo leer este registro, por lo que no se duplicó",
     editTitle: "Editar {{object}}",
     viewTitle: "Ver {{object}}",
     createTargetOrg: "Se crea en {{org}}",
@@ -916,6 +923,7 @@ const es = {
     loadErrorUnknownFieldMessage: "La consulta de esta vista nombra el campo «{{field}}», que {{object}} no tiene. Borrar los filtros suele resolverlo; si la vista está guardada así, un administrador debe corregirla.",
     loadErrorApiDisabledTitle: "Este objeto no está disponible a través de la API",
     loadErrorApiDisabledMessage: "Esta página no puede cargar sus registros porque el objeto no está expuesto a través de la API. Es un ajuste del propio objeto, no un permiso: un administrador debe habilitar el acceso por API para que esta página funcione.",
+    refreshFailed: 'No se pudieron actualizar estos registros. Es posible que no estén al día.',
     retry: "Reintentar",
     managedBy: {
       system: {
@@ -2866,6 +2874,16 @@ const es = {
       transferRefused: 'El traspaso fue rechazado: {{message}}',
       report: 'Traspasados: {{updated}}, sin mover: {{failed}}, todavía asignados: {{remaining}}.',
       failure: '{{object}} {{id}}: {{message}}',
+      agent: {
+        title: 'Registros que tiene esta cuenta de servicio de IA',
+        loading: 'Contando los registros que tiene esta cuenta de servicio de IA…',
+        countFailed: 'No se pudieron contar los registros que tiene esta cuenta de servicio de IA: {{message}}',
+        noClient: 'Aquí no se pueden contar los registros que tiene esta cuenta de servicio de IA.',
+        summary: 'Registros que usted puede leer: {{total}}. En propiedad: {{owned}}, asignados: {{assigned}}.',
+        none: 'Esta cuenta de servicio de IA no tiene registros que usted pueda leer.',
+        truncated: 'No se contaron todos los campos de usuario; esta cuenta de servicio de IA puede tener más.',
+        report: 'Traspasados: {{updated}}, sin mover: {{failed}}, todavía asignados: {{remaining}}.',
+      },
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
@@ -3232,6 +3250,8 @@ const es = {
         ssoAddressRefused: "El servicio de inicio de sesión no acepta la dirección del sistema en el que quieres iniciar sesión. Volver a intentarlo no servirá de nada. Avisa a tu administrador.",
         ssoAddressRefusedTitle: "No se pudo abrir el sistema",
         ssoAddressRefusedContinue: "Ir a mi cuenta",
+        signInStopped: "Algo interrumpió este inicio de sesión. Sigues con la sesión iniciada aquí con tu cuenta. Si vuelve a ocurrir, avisa a tu administrador.",
+        signInStoppedTitle: "No se completó el inicio de sesión",
         linkEmailMismatch: "La cuenta no se vinculó: su dirección de correo electrónico no coincide con la de la cuenta con la que iniciaste sesión. Vincula una cuenta que use la misma dirección de correo electrónico.",
         linkAlreadyLinkedToOtherUser: "La cuenta no se vinculó: ya está vinculada a otro usuario de este sistema. Vincula otra cuenta, o inicia sesión como el usuario al que está vinculada y desvincúlala allí primero.",
         linkUnableToLink: "No se pudo vincular la cuenta. Comprueba que su dirección de correo electrónico esté verificada en ese servicio de inicio de sesión y vuelve a intentarlo. Si sigue fallando, contacta con tu administrador.",
@@ -4754,6 +4774,7 @@ const es = {
     redirectPending: "Redirigiendo…",
     loading: "Cargando formulario…",
     requiredFields: "Campos obligatorios: {{fields}}",
+    unavailable: "Este formulario no existe o ya no admite respuestas.",
   },
   effectiveAccess: {
     title: 'Conjuntos de permisos efectivos',

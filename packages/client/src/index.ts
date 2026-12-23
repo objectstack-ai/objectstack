@@ -8920,7 +8920,7 @@ export class ObjectStackClient {
      */
     updateMany: async <T = any>(
       object: string, 
-      records: Array<{ id: string; data: Partial<T> }>,
+      records: Array<{ id: string; data: Partial<T>; expectedVersion?: string }>,
       options?: BatchOptions
     ): Promise<BatchUpdateResponse> => {
         const route = this.getRoute('data');
@@ -9853,7 +9853,7 @@ export class ScopedEnvironmentClient {
     },
     updateMany: async <T = any>(
       object: string,
-      records: Array<{ id: string; data: Partial<T> }>,
+      records: Array<{ id: string; data: Partial<T>; expectedVersion?: string }>,
       options?: BatchOptions,
     ): Promise<BatchUpdateResponse> => {
       const request: UpdateManyRequest = { records, options };

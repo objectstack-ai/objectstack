@@ -507,12 +507,12 @@ export function ChatDockMobileSheet({
       >
         <SheetHeader className="shrink-0 border-b px-4 py-2">
           {/* ui ADR-0057 Amendment A5 — the rail's row: the thread's label,
-              then ＋, the history and 「···」, finger-sized; `pr-8` keeps
-              them clear of SheetContent's built-in close ✕ (absolute right-4),
+              then ＋, the history and 「···」, finger-sized; `pe-8` keeps
+              them clear of SheetContent's built-in close ✕ (absolute end-4),
               the row's last control. */}
-          <div className="flex items-center gap-1 pr-8">
+          <div className="flex items-center gap-1 pe-8">
             <SheetTitle
-              className="min-w-0 flex-1 truncate text-left text-sm font-medium"
+              className="min-w-0 flex-1 truncate text-start text-sm font-medium"
               title={label || undefined}
               data-testid="chat-dock-mobile-title"
             >

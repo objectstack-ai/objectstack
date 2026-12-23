@@ -360,9 +360,8 @@ const FORBIDDEN_PATTERNS: Array<{ rx: RegExp; reason: string; face?: LoweringFac
   // `ObjectRepository` aliases `create(data)` to `insert(data)`, the spec
   // contract `IScopedObjectRepository` declares `insert` and NOT `create`
   // (packages/spec/src/contracts/scoped-context.ts — `create` is listed there
-  // as measured and deliberately excluded), and the VM installs exactly
-  // `insert / update / updateById / delete / updateMany / deleteMany / upsert` as the
-  // `ctx.api.object()` write leaves (`installCtx`,
+  // as measured and deliberately excluded), and the VM installs no `create`
+  // among the `ctx.api.object()` write leaves (`installCtx`,
   // runtime/src/sandbox/quickjs-runner.ts). So a lowered body's `.create()` is
   // `TypeError: not a function` on its FIRST run, and under a hook's default
   // `onError: 'abort'` that aborts the triggering write with a message naming
@@ -391,9 +390,8 @@ const FORBIDDEN_PATTERNS: Array<{ rx: RegExp; reason: string; face?: LoweringFac
   {
     rx: /(?<!\bObject\s*)\.\s*create\s*\(/,
     reason:
-      '`create()` is not reachable from a sandboxed body — the VM\'s `ctx.api.object()` installs '
-      + '`insert` / `update` / `updateById` / `delete` / `updateMany` / `deleteMany` / `upsert` and no '
-      + '`create` leaf, so '
+      '`create()` is not reachable from a sandboxed body — on the VM\'s `ctx.api.object()` a body writes with '
+      + '`insert` / `update` / `updateById` / `delete`, and there is no `create` leaf, so '
       + 'the call is a TypeError at run time (and under a hook\'s default `onError: \'abort\'` that aborts '
       + 'the triggering write). Spell the same payload `.insert({ ... })`, which is the member the sandbox '
       + 'actually has and the only insert verb the spec contract declares; `Object.create()` is unaffected. '

@@ -6608,7 +6608,7 @@ export function selfTest({ tier = 'full' } = {}) {
     'chart-type-routing-value-set': /const SPEC_FAMILIES: string\[\] = enumOptions\(ChartTypeSchema\)[\s\S]*for \(const family of SPEC_FAMILIES\) expect\(routedForm\(family\), family\)\.not\.toBe\('advanced-chart-unknown-type'\)/,
     'field-type-inline-edit-value-set': /const specTypes: string\[\] = enumOptions\(FieldType\)[\s\S]*expect\(undecided\)\.toEqual\(\[\]\)/,
     'notification-surfaces-value-set': /enumOptions\(NotificationTypeSchema\)[\s\S]*expect\(\[\.\.\.spec\]\.sort\(\)\)\.toEqual\(Object\.keys\(NOTIFICATION_PRESENTATIONS\)\.sort\(\)\)/,
-    'chart-type-widget-picker-value-set': /const specTypes: string\[\] = enumOptions\(ChartTypeSchema\)[\s\S]*expect\(\(await addMenuTypes\(\)\)\.sort\(\)\)\.toEqual\(\[\.\.\.specTypes\]\.sort\(\)\)/,
+    'chart-type-widget-picker-value-set': /const specTypes: string\[\] = enumOptions\(ChartTypeSchema\)[\s\S]*const offeredTypes = specTypes\.filter\([\s\S]*expect\(\(await addMenuTypes\(\)\)\.sort\(\)\)\.toEqual\(\[\.\.\.offeredTypes\]\.sort\(\)\)/,
     'notification-hook-value-set': /specNames\.filter\(\(name\) => !implemented\.has\(name\)\)[\s\S]*assertParity\(enumOptions\(NotificationTypeSchema\)[\s\S]*assertParity\(enumOptions\(NotificationPositionSchema\)/,
   'script-body-key-set': /HookBodySchema\.options\.map\(\(shape\) => \[shape\.shape\.language\.value, Object\.keys\(shape\.shape\)\.sort\(\)\]\)[\s\S]*expect\(\[\.\.\.BODY_KEYS_BY_LANGUAGE\.keys\(\)\]\.sort\(\)\)\.toEqual\(\[\.\.\.specKeys\.keys\(\)\]\.sort\(\)\)/,
   'end-message-key-set': /Object\.keys\(\(EndConfigSchema as unknown as \{ shape: Record<string, unknown> \}\)\.shape\)/,

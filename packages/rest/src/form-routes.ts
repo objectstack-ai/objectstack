@@ -53,7 +53,7 @@
  * reach it the way every other class member this body reads is reached:
  * through the host, as `this.translateOptionsFor(…)`, a closure on
  * {@link FormRouteHost} that calls `RestServer.translateOptionsFor` with the
- * same two arguments. The static reads nothing but its arguments, so the
+ * same arguments. The static reads nothing but its arguments, so the
  * receiver is the whole difference, as it was for slice 7's
  * `overlayDocumentationInfo`. Those two receivers are the only tokens of the
  * body that changed.
@@ -566,9 +566,11 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                                     // answers `servedOverrideBaseOf` and this call
                                     // passes no `pairBundle` (the form call below does).
                                     const patchBundles = await patchTranslationBundlesOf(p, 'object', objectSchema?.name);
+                                    const packagedObject = this.packagedObjectBase(p, 'object', objectSchema?.name);
                                     objectSchema = translateMetadataDocument('object', objectSchema, bundle, {
-                                        ...this.translateOptionsFor(i18n, locale),
-                                        packagedBase: this.packagedObjectBase(p, 'object', objectSchema?.name),
+                                        // `obj`: the cut-down schema above carries no owner.
+                                        ...this.translateOptionsFor(i18n, locale, packagedObject, obj),
+                                        packagedBase: packagedObject,
                                         ...(patchBundles !== undefined ? { patchBundles: patchBundles as any } : {}),
                                     });
                                     // [#23497] The section headings. An anonymous
@@ -587,9 +589,10 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                                     // [ADR-0159 D8] A `form` item, translated from `forms.NAME`;
                                     // the `.custom` pair's own strings rank first (ADR-0146 D2).
                                     const pairBundle = await pairTranslationBundleOf(p, 'form', match.formItem);
+                                    const packagedForm = this.packagedObjectBase(p, 'form', match.formItem?.name);
                                     const form = translateMetadataDocument('form', match.formItem, bundle, {
-                                        ...this.translateOptionsFor(i18n, locale),
-                                        packagedBase: this.packagedObjectBase(p, 'form', match.formItem?.name),
+                                        ...this.translateOptionsFor(i18n, locale, packagedForm, match.formItem),
+                                        packagedBase: packagedForm,
                                         ...(pairBundle !== undefined ? { pairBundle: pairBundle as any } : {}),
                                     });
                                     servedForm = formBodyOf(form);
@@ -980,9 +983,10 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                         const bundle = this.buildTranslationBundle(messageI18n);
                         if (!bundle) return labels;
                         const patchBundles = await patchTranslationBundlesOf(p, 'object', target.name);
+                        const packagedObject = this.packagedObjectBase(p, 'object', target.name);
                         const translated: any = translateMetadataDocument('object', { name: target.name, label: target.label, fields }, bundle, {
-                            ...this.translateOptionsFor(messageI18n, visitorLocale),
-                            packagedBase: this.packagedObjectBase(p, 'object', target.name),
+                            ...this.translateOptionsFor(messageI18n, visitorLocale, packagedObject, target),
+                            packagedBase: packagedObject,
                             ...(patchBundles !== undefined ? { patchBundles: patchBundles as any } : {}),
                         });
                         for (const name of Object.keys(fields)) {
