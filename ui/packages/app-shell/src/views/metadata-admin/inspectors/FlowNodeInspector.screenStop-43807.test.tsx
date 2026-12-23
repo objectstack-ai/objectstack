@@ -146,6 +146,15 @@ describe('the inspector draws what the screen does, and never stores a silent tr
     expect('waitForInput' in written(second.onPatch)).toBe(false);
   });
 
+  it('a field-less screen with no text: unset draws unticked with its own help, and a tick writes true', () => {
+    const { onPatch, box } = renderInspector(flow(PERSON_START, {}));
+    expect(box.checked).toBe(false);
+    expect(screen.getByText(/no fields, title or text/)).toBeTruthy();
+    expect(screen.queryByText(CARD_HELP)).toBeNull();
+    fireEvent.click(box);
+    expect(written(onPatch).waitForInput).toBe(true);
+  });
+
   it('a screen with fields keeps the switch it had: unset unticked, tick writes true (#15705), untick writes false', () => {
     const fields = [{ name: 'hours', type: 'number', label: 'Hours' }];
     const first = renderInspector(flow(PERSON_START, { title: 'Hours', fields }));

@@ -920,7 +920,9 @@ export function FlowNodeInspector({
                           ? t('engine.inspector.flowNode.screenStopOwnHelp', locale)
                           : stopReading === 'unattended'
                             ? t('engine.inspector.flowNode.screenStopUnattendedHelp', locale)
-                            : field.help,
+                            : stopReading === 'empty'
+                              ? t('engine.inspector.flowNode.screenStopEmptyHelp', locale)
+                              : field.help,
                     }
                   : field;
         // The Branches editor's Target column (#1942) is virtual: derived from the

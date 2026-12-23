@@ -630,6 +630,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.flowNode.cadenceReadOnly': '此流程按固定间隔或在指定时刻运行，而非按 cron。设计器只编辑 cron 调度，因此这里按存储原样显示此调度，且保持不变。',
   'engine.inspector.flowNode.screenStopOwnHelp': '有输入项的页面本身就会停下来等人填写。勾选后，即使调用方已经给出全部答案也会停下；取消勾选则跳过此页面。',
   'engine.inspector.flowNode.screenStopUnattendedHelp': '此处默认关闭：这个流程不是由人发起的（记录变化、定时或外部调用），只有文字的页面会直接跳过。勾选后，每次运行都会停在这一页，直到有人继续。',
+  'engine.inspector.flowNode.screenStopEmptyHelp': '这个页面没有输入项、标题或文字，会直接跳过。勾选后，运行会停在这一页。',
   'engine.inspector.flowNode.noConfig': '此节点类型无需配置。',
   'engine.inspector.flowNode.nestedIdHint': '容器区域内的节点 ID 在此只读 —— 请在容器的高级 JSON 中重命名。',
   'engine.inspector.flowNode.nestedLocation': '嵌套节点位置',

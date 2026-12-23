@@ -745,6 +745,7 @@ const STUDIO_EN: Record<string, string> = {
   // objectstack#43807 — the screen's "Stop for the user to confirm" help where unset does not stop.
   'engine.inspector.flowNode.screenStopOwnHelp': 'A screen with fields stops by itself so its fields can be filled in. Tick to stop even when the caller already supplied every answer; untick to skip the screen.',
   'engine.inspector.flowNode.screenStopUnattendedHelp': 'Off by default here: this flow starts without a person (a record change, a schedule or a webhook), so a text-only page is skipped. Tick it and every run waits on this page until someone continues it.',
+  'engine.inspector.flowNode.screenStopEmptyHelp': 'This page has no fields, title or text, so it is skipped. Tick it to stop here anyway.',
   'engine.inspector.flowNode.noConfig': 'No configuration needed for this node type.',
   'engine.inspector.flowNode.nestedIdHint': 'A node inside a container region keeps its id here — rename it in the container’s Advanced JSON.',
   // objectui#10748 — the nested-node breadcrumb's accessible name, and the
