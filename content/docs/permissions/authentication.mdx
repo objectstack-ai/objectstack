@@ -1405,10 +1405,12 @@ stays ended.
 
 An API key belongs to one organization, so the person's keys for their other
 organizations keep working throughout. A key that names no organization is
-revoked when the person's last membership ends. If a key could not be revoked,
-the removal still succeeds and the server logs an error that says what to revoke
-by hand. Someone removed before this rule was in force has keys that were never
-revoked, and those work again if the person is added back: revoke them first.
+revoked when the person's last membership ends: until then it stays, and it
+reads this organization's data again if they come back. If a key could not be
+revoked, the removal still succeeds and the server logs an error that says what
+to revoke by hand. Someone removed before this rule was in force has keys that
+were never revoked, and those work again if the person is added back: revoke
+them first.
 
 **When someone has left for good**, removing the member is not enough. A
 platform administrator should also:

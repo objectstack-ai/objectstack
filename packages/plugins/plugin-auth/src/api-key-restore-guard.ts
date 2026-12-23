@@ -41,11 +41,11 @@
  * carries for the sessions that removal ends (`membership-ended-session.ts`).
  * Re-arming such a key hands a non-member's credential back its access, and that
  * is so whoever clicks Restore: the owner is no longer a member, and a platform
- * administrator restoring it reopens the very hole the revocation closed. On a
- * `single` deployment no per-request membership check refuses the key, so the
- * `revoked` flag is the only barrier left. The road back is a new key, minted by
- * a member. The reason is never stamped here: its writers write it in the system
- * context, beside `revoked: true`.
+ * administrator restoring it reopens the very hole the revocation closed. The
+ * per-request membership check refuses the key only while its owner is out, so
+ * once they return the `revoked` flag is the only barrier left. The road back is
+ * a new key, minted by a member. The reason is never stamped here: its writers
+ * write it in the system context, beside `revoked: true`.
  *
  * ## Why no one restores a key the directory's deactivation revoked
  *

@@ -99,7 +99,9 @@
  *     or its memberships;
  *   - a key already revoked is restamped, whatever reason it carried, so that
  *     no earlier revocation somebody could lift brings it back. The retirement
- *     of an AI service account does the same (`service-account-lifecycle.ts`);
+ *     of an AI service account does the same (`service-account-lifecycle.ts`).
+ *     A key the directory deactivated is restamped too: no one could restore it
+ *     before or after, and the reason then names the last event that ended it;
  *   - positions, permission sets and shares are left as they are, and apply
  *     again when the person is a member again.
  *
@@ -394,8 +396,11 @@ function isRevokedValue(value: unknown): boolean {
  * Read AFTER the end of the membership, like the session half: a row moved to
  * another organization counts as a remaining membership.
  *
- * Never throws, so it never fails the removal. A revocation that did not finish
- * is logged once at `error`.
+ * Never throws, so it does not fail a removal that runs outside a transaction,
+ * as `remove-member` and `leave` do. Inside a caller's transaction the database
+ * decides: PostgreSQL aborts it on the first failed write, and the removal is
+ * rolled back with the key writes. A revocation that did not finish is logged
+ * once at `error`.
  */
 export async function revokeApiKeysOfEndedMembership(
   engine: Pick<MembershipEndedSessionEngine, 'find' | 'update'>,
@@ -446,8 +451,9 @@ export async function revokeApiKeysOfEndedMembership(
     const message =
       `[MembershipEndedSession] API key revocation INCOMPLETE: user '${userId}' is no longer a member of `
       + `organization '${endedOrg ?? '(none)'}', and ${outcome.revoked} of their key(s) were revoked, but `
-      + `${outcome.failed} could not be${read ? '' : ', and the rest could not be read'}. The removal succeeded, so `
-      + 'nothing looks wrong, and such a key is refused while they are out, but it works again if they become a '
+      + `${outcome.failed} could not be${read ? '' : ', and the rest could not be read'}. The removal itself reported no `
+      + 'failure (it stands unless its caller\'s transaction is rolled back), so nothing looks wrong, and '
+      + 'such a key is refused while they are out, but it works again if they become a '
       + `member again. Remedy: revoke their remaining keys of that organization (${SystemObjectName.API_KEY} rows of `
       + `user_id '${userId}') in the system context with revoked: true and revoked_reason: `
       + `${MEMBERSHIP_ENDED_REVOKE_REASON}, and check read and write access on ${SystemObjectName.API_KEY}.`;
