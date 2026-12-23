@@ -151,7 +151,15 @@ export const pageForm = defineMetadataForm({
               // widgets (no `type` here).
               fields: [
                 { field: 'field', label: 'Field' },
-                { field: 'order', label: 'Direction' },
+                {
+                  field: 'order',
+                  label: 'Direction',
+                  // Named, or the select lists the raw `asc` / `desc`.
+                  options: [
+                    { value: 'asc', label: 'Ascending' },
+                    { value: 'desc', label: 'Descending' },
+                  ],
+                },
               ],
             },
             { field: 'levels', helpText: 'Hierarchy levels to display (tree-like sources)' },
