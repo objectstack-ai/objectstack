@@ -96,18 +96,6 @@ export async function platformGrantObjects(engine: unknown): Promise<string[]> {
 }
 
 /**
- * Is `error` the save's refusal of a set's grants on `missing` objects, and
- * nothing else? Read off its findings, one per object at `objects.<name>`:
- * its sentence quotes the first few only.
- */
-function refusesMissingObjectsAlone(error: unknown, missing: readonly string[]): boolean {
-    const issues = (error as { issues?: unknown } | null | undefined)?.issues;
-    const paths = new Set(missing.map((object) => `objects.${object}`));
-    return Array.isArray(issues) && issues.length > 0
-        && issues.every((issue) => isRecord(issue) && typeof issue.path === 'string' && paths.has(issue.path));
-}
-
-/**
  * Ask the save door about every item, in the order the install writes them,
  * and write none. `refusalText` is the door's own reading of a refusal's
  * sentence, so an item is told here what its save would be told.
@@ -135,7 +123,7 @@ export async function checkOrganizationCustomizationItems(args: {
             if (resolved.status >= 500) return { outcome: 'failed', error: verdict.error };
             const missing = verdict.missingGrantObjects;
             refused.push({
-                missingObjectsAlone: refusesMissingObjectsAlone(verdict.error, missing),
+                missingObjectsAlone: verdict.missingGrantObjectsAlone,
                 refusal: {
                     type,
                     name,

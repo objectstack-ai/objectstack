@@ -103,7 +103,7 @@ interface MountOptions {
     /** [ADR-0168 D2] The object extensions the pair already holds here. */
     heldExtensions?: Array<Record<string, unknown>>;
     /** [#42515] What the save door's judge answers per item; every item is accepted when absent. */
-    judge?: (request: any) => { error: unknown; missingGrantObjects?: string[] } | undefined;
+    judge?: (request: any) => { error: unknown; missingGrantObjects?: string[]; missingGrantObjectsAlone?: boolean } | undefined;
     /** [#42515] The permission sets the platform ships here, by the objects they grant on. */
     platformSets?: Record<string, string[]>;
 }
@@ -115,7 +115,7 @@ async function mount(dir: string, opts: MountOptions = {}) {
     judge.mockReset();
     judge.mockImplementation(async (_protocol: unknown, request: any) => {
         const refused = opts.judge?.(request);
-        return refused ? { accepted: false, missingGrantObjects: [], ...refused } : { accepted: true };
+        return refused ? { accepted: false, missingGrantObjects: [], missingGrantObjectsAlone: false, ...refused } : { accepted: true };
     });
     const routes = new Map<string, Handler>();
     const rawApp = {
@@ -658,6 +658,7 @@ describe('install-local — the organization customization package is installed 
                 { issues: objects.map((o) => ({ path: `objects.${o}`, message: grantFinding(set, o), code: 'custom' })) },
             ),
             missingGrantObjects: objects,
+            missingGrantObjectsAlone: true,
         });
         const threeSets = () => exportedOrg({
             permissions: [
@@ -734,6 +735,20 @@ describe('install-local — the organization customization package is installed 
                 "permission 'sales_read': Its name is not its address. Also, permission 'sales_read' grants on an object this environment does not have: app_task.");
             // Both problems have their way out: installing the app alone would meet the other one.
             expect(res.payload.error.message).toMatch(/Install the app .* out of the file\. Correct the other named problems in the file/);
+        });
+
+        it('a malformed grant on a missing object is said in the save\'s own words, beside the missing object', async () => {
+            const h = await mount(dir, {
+                judge: (request) => (request.type === 'permission' ? {
+                    error: Object.assign(refusal("permission/sales_read failed spec validation: objects.app_task: Unrecognized key 'allowReed'."), {
+                        issues: [{ path: 'objects.app_task', message: "Unrecognized key 'allowReed'", code: 'unrecognized_keys' }],
+                    }),
+                    missingGrantObjects: ['app_task'],
+                } : undefined),
+            });
+            const { message } = (await h.install(exportedOrg())).payload.error;
+            expect(message).toContain("Unrecognized key 'allowReed'. Also, permission 'sales_read' grants on an object this environment does not have: app_task.");
+            expect(message).toContain('Correct the other named problems in the file');
         });
 
         it('a set refused for its missing objects alone names them once, however many, and offers no other correction', async () => {

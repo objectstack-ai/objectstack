@@ -334,6 +334,8 @@ describe('dogfood: the organization customization package\'s export installs int
       for (const text of [refused.name, ...refused.missingObjects]) expect(message).toContain(text);
     }
     expect(message).toMatch(/Install the app .*, or take the named permission sets, or their grants on those objects, out of the file/);
+    // The missing objects are all the save door refuses in these sets.
+    expect(message).not.toContain('Correct the');
     expect(appAbsentReads).toEqual(everyRead(404));
   });
 

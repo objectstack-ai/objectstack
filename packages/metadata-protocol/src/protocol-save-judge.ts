@@ -56,6 +56,12 @@ export type MetaItemSaveVerdict =
          * other type, and when `error` is not a refusal.
          */
         readonly missingGrantObjects: readonly string[];
+        /**
+         * `error` is the save's refusal of the grants on those objects, and
+         * says nothing else. `false` when the save refused the item for
+         * another reason, a malformed grant on one of those objects included.
+         */
+        readonly missingGrantObjectsAlone: boolean;
     };
 
 /** Thrown by the judge's `put`: the save reached its write, so nothing refused it. */
@@ -78,7 +84,9 @@ async function verdictOf(
     error: unknown,
 ): Promise<MetaItemSaveVerdict> {
     if (error instanceof SaveReachedItsWrite) return { accepted: true };
-    if (!isRefusal(error) || type !== 'permission') return { accepted: false, error, missingGrantObjects: [] };
+    if (!isRefusal(error) || type !== 'permission') {
+        return { accepted: false, error, missingGrantObjects: [], missingGrantObjectsAlone: false };
+    }
     const grants = await host.unknownGrantObjectSaveRefusal(
         type, request.item, request.name, undefined, request.writeFace, undefined,
         request.inheritedGrantObjects, request.packageId,
@@ -89,6 +97,9 @@ async function verdictOf(
         missingGrantObjects: (grants?.issues ?? [])
             .filter((issue) => issue.path.startsWith(GRANT_PATH))
             .map((issue) => issue.path.slice(GRANT_PATH.length)),
+        // The same gate over the same item: the save threw this refusal, or
+        // one of another gate, which may name the same paths.
+        missingGrantObjectsAlone: grants !== undefined && (error as { message?: unknown }).message === grants.message,
     };
 }
 

@@ -172,13 +172,30 @@ describe('judgeMetaItemSave lists every missing object of a refused permission s
     it('all of them, and none that exists or that the save is told is inherited', async () => {
         const { protocol } = makeProtocol();
         const verdict = await judgeMetaItemSave(protocol, permission('sales_read', grants('gone_a', 'crm_lead', 'gone_b', '*', 'sys_shared'), { inheritedGrantObjects: ['sys_shared'] }));
-        expect(verdict).toMatchObject({ accepted: false, missingGrantObjects: ['gone_a', 'gone_b'] });
+        expect(verdict).toMatchObject({ accepted: false, missingGrantObjects: ['gone_a', 'gone_b'], missingGrantObjectsAlone: true });
+    });
+
+    it('says so when they are all the save refuses, however many its sentence leaves out', async () => {
+        const { protocol } = makeProtocol();
+        const objects = ['gone_a', 'gone_b', 'gone_c', 'gone_d', 'gone_e'];
+        const verdict = await judgeMetaItemSave(protocol, permission('sales_read', grants(...objects)));
+        expect(verdict).toMatchObject({ missingGrantObjects: objects, missingGrantObjectsAlone: true });
+        expect((verdict as { error: Error }).error.message).not.toContain('gone_e');
+    });
+
+    it('a malformed grant on a missing object is another problem, though it sits at the same path', async () => {
+        const { protocol } = makeProtocol();
+        const verdict = await judgeMetaItemSave(protocol, permission('sales_read', { objects: { gone_a: { allowRead: true, notAGrantKey: true } } }));
+        expect(verdict).toMatchObject({ accepted: false, missingGrantObjects: ['gone_a'], missingGrantObjectsAlone: false });
+        const { error } = verdict as { error: Error & { issues: Array<{ path: string }> } };
+        expect(error.issues.map((issue) => issue.path)).toEqual(['objects.gone_a']);
+        expect(error.message).toContain('notAGrantKey');
     });
 
     it('also when the save refuses the set for another reason first', async () => {
         const { protocol } = makeProtocol();
         const verdict = await judgeMetaItemSave(protocol, permission('sales_read', { name: 'other', ...grants('gone_a') }));
-        expect(verdict).toMatchObject({ accepted: false, missingGrantObjects: ['gone_a'] });
+        expect(verdict).toMatchObject({ accepted: false, missingGrantObjects: ['gone_a'], missingGrantObjectsAlone: false });
         expect((verdict as { error: Error }).error.message).not.toContain('gone_a');
     });
 
