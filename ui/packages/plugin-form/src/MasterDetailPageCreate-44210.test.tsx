@@ -318,6 +318,73 @@ describe('which rows start the next entry (objectstack#44210)', () => {
   });
 });
 
+describe.each(HEADERS)('a value the cleared form writes by itself, $header header (objectstack#44210)', ({ shape }) => {
+  // `slug` follows the default of `name` again after the clear, which makes the
+  // header differ from the values it opened with; the seeded line is priced.
+  const suggesting = {
+    ...ticket,
+    fields: {
+      name: { type: 'text', label: 'Name', defaultValue: 'New item' },
+      slug: { type: 'text', label: 'Slug', suggestFrom: { field: 'name', transform: 'slugify' } },
+      place: { type: 'text', label: 'Place' },
+    },
+  };
+  const pricedLine = {
+    ...ticketLine,
+    fields: {
+      ...ticketLine.fields,
+      quantity: { type: 'number', label: 'Quantity', defaultValue: 2 },
+      price: { type: 'number', label: 'Price', defaultValue: 5 },
+      amount: { type: 'number', label: 'Amount' },
+    },
+  };
+  const priced = {
+    initialRows: 1,
+    columns: [
+      { name: 'note', label: 'Note', type: 'text' },
+      { name: 'quantity', label: 'Quantity', type: 'number' },
+      { name: 'price', label: 'Price', type: 'number' },
+      { name: 'amount', label: 'Amount', type: 'number', computed: true, expr: 'record.quantity * record.price' },
+    ],
+  };
+
+  it.each([
+    ['a header value', (root: ParentNode) => type(input(root, 'place'), 'Roof'), 1],
+    ['a cell of the seeded line', (root: ParentNode) => type(cell(root, 0), 'Light is out'), 2],
+  ])('is not the next entry, and %s after empty presses saves at the first press', async (_case, enter, writes) => {
+    const ds = source();
+    ds.getObjectSchema.mockImplementation(async (object: string) => (object === 'ticket_line' ? pricedLine : suggesting) as any);
+    const { container } = mount(
+      { ...shape, sections: [{ name: 'one', label: 'One', fields: ['name', 'slug', 'place'] }, { name: 'two', label: 'Two', fields: [] }] },
+      priced, ds,
+    );
+    await ready(container);
+    await waitFor(() => expect(cell(container, 0, 1)?.value).toBe('2'));
+    type(input(container, 'name'), 'Broken door');
+    press(save());
+    // The second press of a double click falls while the save runs.
+    fireEvent.pointerDown(save());
+    await waitFor(() => expect(line()?.textContent).toContain('Created “Broken door”.'));
+    await ready(container);
+    await waitFor(() => expect(input(container, 'slug').value).toBe('new_item'));
+    await waitFor(() => expect(cell(container, 0, 1)?.value).toBe('2'));
+    expect(line()).toBeTruthy();
+
+    await pressAndSettle(container);
+    await pressAndSettle(container);
+    expect(ds.batchTransaction).toHaveBeenCalledTimes(1);
+    expect(line()).toBeTruthy();
+
+    enter(container);
+    await waitFor(() => expect(line()).toBeNull());
+    press(save());
+    await waitFor(() => expect(ds.batchTransaction).toHaveBeenCalledTimes(2));
+    expect(opsOf(ds, 1)).toHaveLength(writes);
+    expect(opsOf(ds, 1)[0].data).toEqual(expect.objectContaining({ name: 'New item', slug: 'new_item' }));
+    await waitFor(() => expect(line()).toBeTruthy());
+  });
+});
+
 it('the master-detail block of a page, with no mode written, follows the same rule (objectstack#44210)', async () => {
   const ds = source();
   const { container } = render(
