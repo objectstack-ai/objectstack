@@ -179,7 +179,7 @@ import { asPackageStateStore, PACKAGE_STATE_STORE_SERVICE, PACKAGE_STATE_UNINSTA
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import { refuseMultiReplicaPackageChange } from '../multi-replica-package-refusal.js';
 import { answerPackageSummaries } from './package-summary-read.js';
-import { declaredPicklistExtensionsOf, PACKAGE_EXPORT_PLAIN_KEYS, readContentBesideCollections } from './package-export-content.js';
+import { declaredPicklistExtensionsOf, PACKAGE_EXPORT_PLAIN_KEYS, readContentBesideCollections } from '../package-export-content.js';
 import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.js';
 import { readDispatchedBody } from '../deferred-request-body.js';
 // [#19328] The install door's DECLARED body contract, asked whole at
@@ -4996,7 +4996,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
  *
  * [#43792] Every metadata type a package may hold is exported or named in
  * the answer's `leftOut` with a reason; the decision per type is
- * `packageExportRouteOf` (`package-export-content.ts`), which also holds the
+ * `packageExportRouteOf` (`../package-export-content.ts`), which also holds the
  * seeds (`data`) and translations (`translations`).
  *
  * @returns the manifest object, or `null` if the package id is unknown

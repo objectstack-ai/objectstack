@@ -2,7 +2,7 @@
 
 /**
  * [#43792] What a package export does with each metadata type a package may
- * hold, and the content `assemblePackageManifest` (`packages.ts`) cannot read
+ * hold, and the content `assemblePackageManifest` (`domains/packages.ts`) cannot read
  * as a plain collection: seeds, translations, and the list of what is left out.
  *
  * The export used to walk `PLURAL_TO_SINGULAR` alone, which has no spelling
@@ -14,7 +14,8 @@
  * under a manifest key, carried inside another type's items, or left out with a
  * reason, and a type none of those rows knows is left out as `not_supported`.
  *
- * Lives beside `packages.ts` because that file is past its size line.
+ * A module of its own because `domains/packages.ts` is past its size line; outside
+ * `domains/` because it answers no request.
  */
 
 import {
@@ -32,7 +33,7 @@ type LeftOutReason = PackageExportLeftOut['reason'];
 /**
  * The manifest keys of the types `PLURAL_TO_SINGULAR` has no pair for, each the
  * key a built package carries and the install door reads: the two extension
- * collections merge into their target (`packages.ts` states why), a `seed`
+ * collections merge into their target (`domains/packages.ts` states why), a `seed`
  * travels as one dataset of `data`, and a `translation` as one bundle of
  * `translations`.
  */
@@ -197,7 +198,8 @@ export interface PackageExportContentBesideCollections {
  * ⛔ An entry carries a type, a count, a reason and names, and no other byte of
  * an item. The names are given only to a caller the `/meta` doors serve items
  * of the type to (`STORED_METADATA_TYPE_READ_CAPABILITIES`): this door admits
- * callers those refuse, and must not list for them what they may not list.
+ * callers those refuse, and must not list for them what they may not list. The
+ * capability alone is asked, so a caller without it gets the count and reason.
  *
  * A paired customization package (`<base>.custom`) carries no `translations`:
  * its install writes each item through the save door and refuses a body with
@@ -213,9 +215,7 @@ export async function readContentBesideCollections(args: {
     readOwnItems: (type: string) => Promise<any[] | undefined>;
 }): Promise<PackageExportContentBesideCollections> {
     const { packageId, manifest, caller, clean, readOwnItems } = args;
-    const withheldTypes = (caller as { isSystem?: unknown } | null | undefined)?.isSystem === true
-        ? []
-        : storedMetadataTypesWithheldFrom(caller);
+    const withheldTypes = storedMetadataTypesWithheldFrom(caller);
     const leftOut: PackageExportLeftOut[] = [];
     const leave = (type: string, reason: LeftOutReason, items: readonly unknown[]) => {
         if (items.length === 0) return;

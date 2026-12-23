@@ -19,19 +19,21 @@
  * The round trip onto a second server is the dogfood file
  * `package-export-whole-43792.dogfood.test.ts`.
  */
+// Pays the dispatcher's own first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 import { describe, expect, it, vi } from 'vitest';
 import { PackageExportManifestSchema } from '@objectstack/spec/api';
 import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
 import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
 import { HttpDispatcher } from '../http-dispatcher.js';
-import { PACKAGE_EXPORT_TYPES, packageExportRouteOf } from './package-export-content.js';
+import { PACKAGE_EXPORT_TYPES, packageExportRouteOf } from '../package-export-content.js';
 
 const APP = 'com.example.crm';
 const PAIR = 'com.example.crm.custom';
 
 const ctx = (executionContext: any): any => ({ request: {}, environmentId: 'platform', executionContext });
-const system = () => ctx({ isSystem: true });
 const holding = (caps: string[]) => ctx({ userId: 'u_1', isSystem: false, systemPermissions: caps });
+const admin = () => holding(['setup.access', 'manage_platform_settings']);
 
 type Items = Record<string, any[]>;
 
@@ -60,7 +62,7 @@ function make(items: Record<string, Items>, manifests: Record<string, any> = {},
     return new HttpDispatcher(kernel);
 }
 
-async function exportOf(dispatcher: HttpDispatcher, id = APP, who = system()): Promise<any> {
+async function exportOf(dispatcher: HttpDispatcher, id = APP, who = admin()): Promise<any> {
     const { response } = await dispatcher.handlePackages(`/${encodeURIComponent(id)}/export`, 'GET', undefined, {}, who) as any;
     expect(response?.status, JSON.stringify(response?.body)).toBe(200);
     const parsed = PackageExportManifestSchema.safeParse(response.body.data);
@@ -216,7 +218,7 @@ describe('[#43792] `leftOut` says what and why, and nothing else', () => {
             const manifest = await exportOf(make(items), APP, holding(caps));
             expect(manifest.leftOut, caps.join()).toEqual([{ type: 'datasource', count: 2, reason: 'connection_details' }]);
         }
-        const manifest = await exportOf(make(items), APP, holding(['setup.access', 'manage_platform_settings']));
+        const manifest = await exportOf(make(items), APP, admin());
         expect(manifest.leftOut[0].names).toEqual(['crm_cold', 'crm_dw']);
     });
 
@@ -224,7 +226,7 @@ describe('[#43792] `leftOut` says what and why, and nothing else', () => {
         const whole = await exportOf(make({ [APP]: { object: [{ name: 'crm_stage', fields: {}, _packageId: APP }] } }));
         expect(whole).not.toHaveProperty('leftOut');
         const dispatcher = make({ [APP]: { ...datasources, seed: [{ name: 's', object: 'crm_stage', records: [], _packageId: APP }] } });
-        const { response } = await dispatcher.handlePackages('/export', 'GET', undefined, {}, system()) as any;
+        const { response } = await dispatcher.handlePackages('/export', 'GET', undefined, {}, admin()) as any;
         expect(response.body.data.packages).toEqual([await exportOf(dispatcher)]);
         expect(response.body.data.packages[0].leftOut).toHaveLength(1);
     });
@@ -233,7 +235,7 @@ describe('[#43792] `leftOut` says what and why, and nothing else', () => {
 describe('[#43792] whole or absent', () => {
     it.each(['seed', 'translation', 'email_template', 'datasource', 'external_catalog'])('a failed read of `%s` refuses the export', async (type) => {
         const { response } = await make({ [APP]: {} }, {}, { failing: type })
-            .handlePackages(`/${APP}/export`, 'GET', undefined, {}, system()) as any;
+            .handlePackages(`/${APP}/export`, 'GET', undefined, {}, admin()) as any;
         expect({ status: response.status, code: response.body.error?.code }).toEqual({ status: 500, code: 'INTERNAL_ERROR' });
         expect(response.body.error.message).toContain(`'${type}'`);
     });
