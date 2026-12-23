@@ -2737,6 +2737,45 @@ function TemporalValueEditor({
 // MultiValueInput — token input for the LIST operators on an optionless field
 // ============================================================================
 
+/**
+ * The box of a value list. Below `sm` (objectstack#42965) each of its lines is
+ * 44 px high: the draft input fills one, and a value fills one with its margins.
+ * So the lines need no padding above, below or between them.
+ */
+const VALUE_LIST_BOX_CLASS =
+  "flex flex-wrap items-center gap-1.5 rounded-md border border-input bg-background p-1.5 max-sm:gap-y-0 max-sm:py-0"
+
+/**
+ * One value. Below `sm` it is drawn 32 px high with a 6 px margin above and
+ * below. The padding it drops is the one at its remove button's end, which is
+ * on the left in a right-to-left page. A value wider than the box shortens its
+ * text, so its remove button stays in the box.
+ */
+const VALUE_LIST_TAG_CLASS =
+  "gap-1 max-sm:my-1.5 max-sm:min-h-8 max-sm:max-w-full max-sm:gap-0 max-sm:py-1 max-sm:pe-0"
+
+/**
+ * A value's remove button, sized the way `TagsField` sizes its own: below `sm`
+ * it is a 44 px wide part of the value, and an invisible `::after` takes the tap
+ * 44 px high. The value's margins hold what the `::after` adds, so it never
+ * reaches another value or the draft input.
+ */
+const VALUE_LIST_REMOVE_CLASS =
+  "ml-0.5 rounded-full text-muted-foreground hover:text-foreground max-sm:relative max-sm:ml-0 max-sm:flex max-sm:w-11 max-sm:shrink-0 max-sm:items-center max-sm:justify-center max-sm:self-stretch max-sm:after:absolute max-sm:after:left-0 max-sm:after:top-1/2 max-sm:after:size-11 max-sm:after:-translate-y-1/2 max-sm:after:content-['']"
+
+/**
+ * The draft input: 44 px high below `sm`, with 16 px text, which keeps iOS
+ * Safari from zooming on focus.
+ *
+ * `min-w-[6ch]`, not the `8ch` its `TagsField` twin uses: that utility is
+ * produced ONLY by `@object-ui/fields`, and its CSS build subtracts the
+ * components sheet from its own — emitting it here would delete it from the
+ * fields bundle, which `build-css.mjs` refuses as over-subtraction
+ * (objectui#4059).
+ */
+const VALUE_LIST_INPUT_CLASS =
+  "h-7 flex-1 border-0 bg-transparent p-0 px-1 shadow-none focus-visible:ring-0 min-w-[6ch] text-sm max-sm:h-11 max-sm:text-base"
+
 interface MultiValueInputProps {
   values: FilterListEntry[]
   /** The `<input type>` the field's own type asks for (`text` / `number` / …). */
@@ -2799,19 +2838,19 @@ function MultiValueInput({ values, inputType, numeric, testId, onChange }: Multi
 
   return (
     <div
-      className="flex flex-wrap items-center gap-1.5 rounded-md border border-input bg-background p-1.5"
+      className={VALUE_LIST_BOX_CLASS}
       data-testid={testId}
     >
       {values.map((v, index) => (
-        <Badge key={`${String(v)}-${index}`} variant="secondary" className="gap-1">
+        <Badge key={`${String(v)}-${index}`} variant="secondary" className={VALUE_LIST_TAG_CLASS}>
           <span className="truncate max-w-[12ch]">{String(v)}</span>
           <button
             type="button"
             onClick={() => removeAt(index)}
-            className="ml-0.5 rounded-full text-muted-foreground hover:text-foreground"
+            className={VALUE_LIST_REMOVE_CLASS}
             aria-label={t('filterBuilder.removeValue', { value: String(v) })}
           >
-            <X className="h-3 w-3" />
+            <X className="h-3 w-3 max-sm:h-4 max-sm:w-4" />
           </button>
         </Badge>
       ))}
@@ -2823,12 +2862,7 @@ function MultiValueInput({ values, inputType, numeric, testId, onChange }: Multi
         onBlur={() => commit(draft)}
         placeholder={values.length === 0 ? t('filterBuilder.addValue') : ""}
         aria-label={t('filterBuilder.addValue')}
-        // `min-w-[6ch]`, not the `8ch` its `TagsField` twin uses: that utility
-        // is produced ONLY by `@object-ui/fields`, and its CSS build subtracts
-        // the components sheet from its own — emitting it here would delete it
-        // from the fields bundle, which `build-css.mjs` refuses as
-        // over-subtraction (objectui#4059).
-        className="h-7 flex-1 border-0 bg-transparent p-0 px-1 shadow-none focus-visible:ring-0 min-w-[6ch] text-sm"
+        className={VALUE_LIST_INPUT_CLASS}
       />
     </div>
   )

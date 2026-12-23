@@ -393,6 +393,7 @@ const de = {
       remove: '{{name}} entfernen',
       exceedsMaxSize: '„{{name}}“ überschreitet die maximale Größe ({{max}} MB)',
       typeNotAccepted: '„{{name}}“ ist kein zulässiger Dateityp ({{accept}})',
+      acceptImages: 'Bilder',
       uploadFailed: 'Hochladen von „{{name}}“ fehlgeschlagen: {{error}}',
       uploadIncomplete: 'Hochladen von „{{name}}“ wurde nicht abgeschlossen: Es wurde keine Datei-ID zurückgegeben, nichts wurde gespeichert',
       restricted: 'Eingeschränkte Datei',
@@ -3035,7 +3036,8 @@ const de = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: "Aus der Cloud verwaltet: Laden Sie Personen in Ihrer Cloud-Organisation ein. Als „Nicht berechtigt“ markierte Benutzer haben nur Basiszugriff; weisen Sie ihnen einen Berechtigungssatz oder eine Position zu.",
+        inviteLine: "Aus der Cloud verwaltet: Fügen Sie Personen hier auf dieser Seite hinzu. Als „Nicht berechtigt“ markierte Benutzer haben nur Basiszugriff; weisen Sie ihnen einen Berechtigungssatz oder eine Position zu.",
+        inviteLineNoAdd: "Aus der Cloud verwaltet: Ein Plattformadministrator fügt auf dieser Seite Personen hinzu. Als „Nicht berechtigt“ markierte Benutzer haben nur Basiszugriff; weisen Sie ihnen einen Berechtigungssatz oder eine Position zu.",
         unauthorized: "Nicht berechtigt",
         unauthorizedHint: "Hat keinen Berechtigungssatz über die Basis hinaus, die jedes angemeldete Mitglied hat. Weisen Sie einen Berechtigungssatz oder eine Position zu.",
         // objectstack#41302 — the roster state the hosting cloud reports for a row.
