@@ -5348,6 +5348,12 @@ const de = {
         noRange: "{{name}} gibt nicht an, welche Plattformversion es unterstützt. Es wurde daher ohne Kompatibilitätsprüfung installiert und funktioniert hier möglicherweise nicht vollständig. Wenn etwas nicht funktioniert, bitten Sie den Herausgeber um eine aktualisierte Version.",
         unparsedRange: "{{name}} gibt die unterstützte Plattformversion in einer Form an, die dieses System nicht lesen kann ({{requiredRange}}). Es wurde daher ohne Kompatibilitätsprüfung installiert und funktioniert hier möglicherweise nicht vollständig. Wenn etwas nicht funktioniert, bitten Sie den Herausgeber um eine aktualisierte Version.",
       },
+      openAddresses: {
+        opens: "Diese App öffnet {{count}} Adresse(n), die jeder ohne Anmeldung aufrufen kann:",
+        opens_one: "Diese App öffnet {{count}} Adresse, die jeder ohne Anmeldung aufrufen kann:",
+        opens_other: "Diese App öffnet {{count}} Adressen, die jeder ohne Anmeldung aufrufen kann:",
+        new: "Neu",
+      },
     },
   },
   approvalsInbox: {

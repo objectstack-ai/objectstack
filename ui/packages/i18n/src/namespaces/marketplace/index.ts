@@ -29,12 +29,12 @@
  * installs with the same app-shell components the marketplace pages use:
  * `MarketplaceRowActions` / `MarketplaceNotLoaded` for a row's Not loaded
  * badge and reason and its Uninstall action, confirmation and result, and
- * `useDependencyMissingText` / `useProtocolCheckSkippedText` for an import's
- * refusal and protocol note. The keys those read are still pack keys, resident
+ * `useDependencyMissingText` / `useProtocolCheckSkippedText` / `OpenAddressesNote`
+ * for an import's refusal and notes. The keys those read are still pack keys, resident
  * wherever that page can open: `marketplace.installedAdditiveNote`,
  * `marketplace.notLoaded.*`, `marketplace.action.{uninstall,uninstalling,details}`,
  * four `marketplace.uninstall.*` leaves, and
- * `marketplace.install.{dependencyMissing,protocolCheckSkipped}.*`. ⛔ A key
+ * `marketplace.install.{dependencyMissing,protocolCheckSkipped,openAddresses}.*`. ⛔ A key
  * that a page outside the marketplace route reads belongs in the pack, not
  * here; a key here is only reachable under {@link useMarketplaceNamespace}.
  * App-shell's `marketplaceNamespaceBoundary` test walks what those files read

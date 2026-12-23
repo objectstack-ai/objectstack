@@ -104,6 +104,7 @@ import { MarketplaceNotLoaded, MarketplaceRowActions } from '../../console/marke
 import { useDependencyMissingText } from '../../console/marketplace/dependencyMissing.js';
 import { useProtocolCheckSkippedText } from '../../console/marketplace/protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from '../../console/marketplace/ProtocolCheckSkippedNote.js';
+import { OpenAddressesNote, type OpenAddress } from '../../console/marketplace/OpenAddressesNote.js';
 import type { InstalledPackageAtEitherStage } from '@objectstack/spec/api-assembled';
 import { studioPackageOverviewPath } from '../studio-design/studioOverviewAddress.js';
 import { LooseItemsBanner } from './LooseItemsBanner.js';
@@ -967,9 +968,11 @@ export function PackagesPage() {
   const [importing, setImporting] = React.useState(false);
   // `protocolNote`: the import answer's `protocolCheckSkipped`, drawn
   // (objectstack#30326) — imported, its platform protocol range unchecked.
-  const [importMsg, setImportMsg] = React.useState<{ kind: 'ok' | 'err'; text: string; protocolNote?: string } | null>(
-    null,
-  );
+  // `openAddresses`: the addresses the answer says the package opens to callers
+  // who are not signed in (objectstack#43415).
+  const [importMsg, setImportMsg] = React.useState<{
+    kind: 'ok' | 'err'; text: string; protocolNote?: string; openAddresses?: OpenAddress[];
+  } | null>(null);
   // objectui#12675 — every row with its Source; objectui#12790 — that Source is
   // the row's served `source`, and the marketplace slice's list only supplies
   // the row actions and the installs the runtime did not load.
@@ -1252,6 +1255,7 @@ export function PackagesPage() {
         kind: 'ok',
         text: tFormat('engine.packages.import.success', locale, { id: res?.manifestId ?? manifest.id }),
         ...(protocolNote ? { protocolNote } : {}),
+        openAddresses: res?.openAddresses,
       });
       await load();
     } catch (err: any) {
@@ -1362,6 +1366,7 @@ export function PackagesPage() {
         >
           {importMsg.text}
           {importMsg.protocolNote ? <ProtocolCheckSkippedNote text={importMsg.protocolNote} /> : null}
+          <OpenAddressesNote source={importMsg} />
         </div>
       )}
 

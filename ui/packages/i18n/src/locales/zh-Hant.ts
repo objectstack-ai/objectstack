@@ -5614,6 +5614,13 @@ const zhHant = {
           noRange: '{{name}} 沒有說明它支援哪個平台版本，因此安裝時沒有檢查相容性，可能無法完全正常使用。如有功能無法使用，請向釋出方索取更新版本。',
           unparsedRange: '{{name}} 說明的平台版本（{{requiredRange}}）本系統無法識別，因此安裝時沒有檢查相容性，可能無法完全正常使用。如有功能無法使用，請向釋出方索取更新版本。',
         },
+        // objectstack#43415 — the addresses an installed app opens to callers who are not signed in.
+        openAddresses: {
+          opens: '此應用開放了 {{count}} 個地址，任何人不用登入就能訪問：',
+          opens_one: '此應用開放了 {{count}} 個地址，任何人不用登入就能訪問：',
+          opens_other: '此應用開放了 {{count}} 個地址，任何人不用登入就能訪問：',
+          new: '新增',
+        },
     },
   },
   approvalsInbox: {

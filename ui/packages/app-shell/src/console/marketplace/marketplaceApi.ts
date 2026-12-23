@@ -178,6 +178,7 @@ import type {
   PackageMaturity,
 } from '@objectstack/spec/marketplace';
 import type { ProtocolCheckSkipped } from './protocolCheckSkipped.js';
+import type { OpenAddress } from './OpenAddressesNote.js';
 
 export interface MarketplacePackageVersion {
   id: string;
@@ -1085,6 +1086,8 @@ export interface LocalInstallEntry {
    * install's rows. The page says so and offers the load.
    */
   sampleDataNotLoaded?: LocalSampleDataNotLoaded;
+  /** objectstack#43415 — the addresses the app opens to callers who are not signed in, as its install record keeps them. */
+  openAddresses?: OpenAddress[];
   /** Present only on a control-plane row ({@link listInstalledPackages}) that
    *  was uninstalled: the control plane's uninstall is a soft disable that
    *  keeps the installation row (its consent record and sample-data state)
@@ -1139,6 +1142,8 @@ export interface LocalManagedInstallResult {
    * `engines.protocol`, or one the runtime cannot read. Omitted when checked.
    */
   protocolCheckSkipped?: ProtocolCheckSkipped;
+  /** objectstack#43415 — the addresses the app opens to callers who are not signed in. Omitted when there is none. */
+  openAddresses?: OpenAddress[];
   /** The install's sample-data report ({@link LocalInstallSeeded}). */
   seeded?: LocalInstallSeeded;
 }

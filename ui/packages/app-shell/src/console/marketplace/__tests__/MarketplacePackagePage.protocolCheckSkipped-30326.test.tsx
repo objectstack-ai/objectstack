@@ -67,7 +67,7 @@ const answer = (status: number, body: unknown) => ({
   text: async () => JSON.stringify(body),
 });
 
-async function boot(installData: Record<string, unknown>, installModes?: string[]) {
+async function boot(installData: Record<string, unknown>, installModes?: string[], installed: unknown[] = []) {
   resetRuntimeConfigForTesting();
   vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: { method?: string }) => {
     const path = new URL(String(input), 'http://console.test').pathname;
@@ -79,7 +79,7 @@ async function boot(installData: Record<string, unknown>, installModes?: string[
         branding: { productName: 'ObjectOS', productShortName: 'ObjectOS' },
       });
     }
-    if (path === INSTALL_PATH && method === 'GET') return answer(200, { success: true, data: { items: [], total: 0 } });
+    if (path === INSTALL_PATH && method === 'GET') return answer(200, { success: true, data: { items: installed, total: installed.length } });
     if (path === INSTALL_PATH && method === 'POST') return answer(200, { success: true, data: installData });
     if (path === MANIFEST_PATH) {
       return answer(200, {
@@ -153,5 +153,44 @@ describe('the package page\'s Install result draws protocolCheckSkipped (objects
 
     expect(await screen.findByText('«marketplace.install.localSuccess»')).toBeInTheDocument();
     expect(screen.queryByTestId('protocol-check-skipped')).not.toBeInTheDocument();
+  });
+});
+
+/** objectstack#43415 — what the app opens to callers who are not signed in: on the install's result, and on the installed app's page. */
+describe('the package page lists the addresses the app opens without a sign-in', () => {
+  const INTAKE = { kind: 'endpoint', method: 'POST', path: '/api/v1/apps/psa/intake', name: 'psa_intake', packageId: 'com.acme.psa' };
+  const INSTALLED = { packageId: 'pkg_psa', versionId: 'ver_1', manifestId: 'com.acme.psa', version: '1.0.0', installedAt: '2026-11-05T00:00:00Z', withSampleData: false };
+
+  it('an install result: the answer\'s list, inside the result', async () => {
+    await boot({ ...MANAGED, hotLoaded: true, openAddresses: [INTAKE] });
+    await install();
+
+    const note = await screen.findByTestId('open-addresses');
+    expect(note).toHaveTextContent('«marketplace.install.openAddresses.opens»');
+    expect(note).toHaveTextContent('POST /api/v1/apps/psa/intake');
+    expect(note).not.toHaveTextContent('openAddresses.new');
+    expect(note.closest('[role="status"]')).toHaveTextContent('«marketplace.install.localSuccess»');
+  });
+
+  it('an installed app: the list its install record keeps', async () => {
+    await boot(MANAGED, undefined, [{ ...INSTALLED, openAddresses: [INTAKE] }]);
+    render(<MarketplacePackagePage />);
+
+    const note = await screen.findByTestId('open-addresses');
+    expect(note).toHaveTextContent('POST /api/v1/apps/psa/intake');
+    expect(note.closest('[role="status"]')).toBeNull();
+  });
+
+  it('CONTROL: an app that opens none draws no list, installed now or before', async () => {
+    await boot({ ...MANAGED, hotLoaded: true }, undefined, [INSTALLED]);
+    render(<MarketplacePackagePage />);
+    await screen.findAllByText('«marketplace.detail.installedV»');
+    expect(screen.queryByTestId('open-addresses')).not.toBeInTheDocument();
+    cleanup();
+
+    await boot({ ...MANAGED, hotLoaded: true });
+    await install();
+    expect(await screen.findByText('«marketplace.install.localSuccess»')).toBeInTheDocument();
+    expect(screen.queryByTestId('open-addresses')).not.toBeInTheDocument();
   });
 });

@@ -5450,6 +5450,13 @@ const fr = {
         noRange: "{{name}} n’indique pas quelle version de la plateforme il prend en charge ; il a donc été installé sans vérification de compatibilité et pourrait ne pas fonctionner entièrement ici. Si quelque chose ne fonctionne pas, demandez une version à jour à son éditeur.",
         unparsedRange: "{{name}} indique la version de plateforme qu’il prend en charge sous une forme que ce système ne sait pas lire ({{requiredRange}}) ; il a donc été installé sans vérification de compatibilité et pourrait ne pas fonctionner entièrement ici. Si quelque chose ne fonctionne pas, demandez une version à jour à son éditeur.",
       },
+      openAddresses: {
+        opens: "Cette application ouvre {{count}} adresse(s) que tout le monde peut appeler sans se connecter :",
+        opens_one: "Cette application ouvre {{count}} adresse que tout le monde peut appeler sans se connecter :",
+        opens_many: "Cette application ouvre {{count}} d’adresses que tout le monde peut appeler sans se connecter :",
+        opens_other: "Cette application ouvre {{count}} adresses que tout le monde peut appeler sans se connecter :",
+        new: "Nouveau",
+      },
     },
   },
   approvalsInbox: {

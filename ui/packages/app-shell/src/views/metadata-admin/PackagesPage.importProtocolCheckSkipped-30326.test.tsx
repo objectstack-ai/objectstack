@@ -104,3 +104,37 @@ describe('Packages → Import draws protocolCheckSkipped (objectstack#30326)', (
     expect(screen.queryByTestId('protocol-check-skipped')).not.toBeInTheDocument();
   });
 });
+
+/** objectstack#43415 — the answer's `openAddresses`: what the imported package opens to callers who are not signed in. */
+describe('Packages → Import lists the addresses the package opens without a sign-in', () => {
+  const address = (path: string, more = {}) => ({ kind: 'endpoint', method: 'POST', path: `/api/v1/apps/psa/${path}`, name: path, packageId: 'com.acme.psa', ...more });
+
+  it('en: the sentence, then each address; one an upgrade added is marked', async () => {
+    await serve({ ...MANAGED, openAddresses: [address('intake'), address('status', { new: true })] });
+    await importFile('en');
+    const note = await screen.findByTestId('open-addresses');
+    expect(note).toHaveTextContent('This app opens 2 addresses that anyone can call without signing in:');
+    expect([...note.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+      'POST /api/v1/apps/psa/intake', 'POST /api/v1/apps/psa/statusNew',
+    ]);
+  });
+
+  it('en: one address reads as one', async () => {
+    await serve({ ...MANAGED, openAddresses: [address('intake')] });
+    await importFile('en');
+    expect(await screen.findByTestId('open-addresses')).toHaveTextContent(/^This app opens 1 address that anyone can call without signing in:/);
+  });
+
+  it('zh: in the reader\'s language', async () => {
+    await serve({ ...MANAGED, openAddresses: [address('intake')] });
+    await importFile('zh');
+    expect(await screen.findByTestId('open-addresses')).toHaveTextContent('此应用开放了 1 个地址，任何人不用登录就能访问：');
+  });
+
+  it('CONTROL: a package that opens none draws no list', async () => {
+    await serve({ ...MANAGED });
+    await importFile('en');
+    await screen.findByText(/com\.acme\.psa/);
+    expect(screen.queryByTestId('open-addresses')).not.toBeInTheDocument();
+  });
+});
