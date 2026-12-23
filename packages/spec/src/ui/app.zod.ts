@@ -582,7 +582,9 @@ const BaseNavItemSchema = z.object({
  *     console and is marked on that record's page and on no other. It is hidden
  *     while the read is pending, after it fails, and when the selected value is
  *     not an id (a non-empty string or a number); it never opens the list
- *     instead. An entry with no `dataSource` has no `{data}`.
+ *     instead. On an entry that declares a `dataSource`, `{data}` is this
+ *     value even where one of the app's context selectors has the id `data`;
+ *     on an entry with none, it is that selector's value.
  * The first two mirror the variables already understood by the view-layer
  * filter resolver (see e.g. `sys_user.me` listView), so authors only
  * have to learn one vocabulary.
@@ -644,7 +646,7 @@ export const ObjectNavItemSchema = lazySchema(() => strictObject(navItemSurface(
    * refused live on `filters` and `runAction`.
    */
   recordId: z.string().optional().describe(
-    'Navigate directly to this record id instead of the list view. Supports template vars: {current_user_id}, {current_org_id}, and {data}, the value this entry\'s own `dataSource` selects (point its `path` at the id). A {data} entry is hidden while that read is pending, after it fails, and when it selects no id; it never opens the list instead.',
+    'Navigate directly to this record id instead of the list view. Supports template vars: {current_user_id}, {current_org_id}, and {data}, the value this entry\'s own `dataSource` selects (point its `path` at the id). The console hides a {data} entry while that read is pending, after it fails, and when it selects no id; it never opens the list instead. On an entry with a `dataSource`, {data} is that value even where a context selector has the id `data`; on an entry with none, it is the selector\'s value.',
   ).meta({ title: 'Record ID' }),
   /**
    * Open the record in view (default) or edit mode. Only meaningful

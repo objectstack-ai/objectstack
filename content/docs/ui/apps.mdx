@@ -148,8 +148,10 @@ it is never marked.
   something that is not an id. It never opens the object's list instead.
 - `{data}` is the whole selected value, so select the id itself with `path`.
   `{data.id}` is not a template variable.
-- `{data}` needs a `dataSource` on the same entry. A group's `dataSource` is not
-  shared with its children.
+- The value comes from a `dataSource` on the same entry. A group's `dataSource`
+  is not shared with its children. On an entry with no `dataSource`, `{data}` is
+  the value of the app's context selector with the id `data`, if it has one. On
+  an entry with a `dataSource`, the entry's own value wins.
 - `visible` can read the same value as `data`.
 
 ### Dashboard Navigation
