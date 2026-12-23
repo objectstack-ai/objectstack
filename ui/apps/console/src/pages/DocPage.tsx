@@ -7,9 +7,9 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, Navigate, useHref, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useHref, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ChevronDown, ChevronRight, FileQuestion, Layers, Loader2, Menu } from 'lucide-react';
-import { useAdapter, useSidebarDocsNavSlot } from '@object-ui/app-shell';
+import { matchAppBySegment, useAdapter, useMetadata, useSidebarDocsNavSlot } from '@object-ui/app-shell';
 import { MarkdownRenderer, MermaidEnlargeContext, extractToc } from '@object-ui/plugin-markdown';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { rewriteDocLinks } from './doc-links';
@@ -28,6 +28,18 @@ interface DocItem {
   label?: string;
   content: string;
 }
+
+/**
+ * The portal's package qualifier, spelled as the server's own doc read spells
+ * it: `/docs/BOOK/NAME?package=PACKAGE` reads PACKAGE's copy of NAME. It needs
+ * no app, so it is the address of a package that ships docs only
+ * (objectstack#43744); under `/apps/PACKAGE/docs` the path names the package.
+ */
+const DOC_PACKAGE_PARAM = 'package';
+
+/** The portal search that names `packageId`, `''` for none. */
+const packageSearch = (packageId: string | undefined): string =>
+  packageId ? `?${new URLSearchParams({ [DOC_PACKAGE_PARAM]: packageId })}` : '';
 
 /** Scroll the heading `id` names into view, the way an in-page anchor click does; false when it is not mounted. */
 function scrollHeadingIntoView(id: string): boolean {
@@ -56,8 +68,9 @@ function scrollHeadingIntoView(id: string): boolean {
  * A name two or more enabled packages ship is refused by a read that names no
  * package, `409 RESOURCE_CONFLICT` with the holders as candidates (ADR-0150
  * D3). Nothing picks one: the page lists the candidates, each opening that
- * package's copy at its package address `/apps/<packageId>/docs/<name>`, where
- * the read names the package.
+ * package's copy at an address whose read names the package:
+ * `/apps/<packageId>/docs/<name>` where the reader has an app there, else the
+ * portal's `?package=` address, which needs none (objectstack#43744).
  */
 export default function DocPage() {
   // Route is `/docs/:slug/:name` (`:slug` = book, `:name` = doc). `appName` is
@@ -75,6 +88,13 @@ export default function DocPage() {
   // the same answer the book sidebar gives; the flat `<base>/<name>` segment
   // redirects to the doc's in-book URL under that same base (DocsSlug).
   const base = appName ? `/apps/${appName}/docs` : '/docs';
+  // The package this address names: the app container's segment, else the
+  // portal's `?package=`, which the links and redirects below keep.
+  const [searchParams] = useSearchParams();
+  const portalPackage = appName ? undefined : searchParams.get(DOC_PACKAGE_PARAM) || undefined;
+  const packageId = appName ?? portalPackage;
+  const search = packageSearch(portalPackage);
+  const { apps } = useMetadata();
   // That route's href, router basename included (objectui#12686): the
   // rewritten cross-references carry it so a new tab or a copied link reaches
   // the doc. `navigate` takes the bare router path and applies the basename.
@@ -92,7 +112,7 @@ export default function DocPage() {
       if (!name || !adapter) return;
       setState('loading');
       try {
-        // ADR-0048 — pass the route's package so the single-doc fetch is
+        // ADR-0048 — pass the address's package so the single-doc fetch is
         // package-scoped (prefer-local) on the server. With this, doc names
         // need not be globally namespace-prefixed; the prefix becomes optional.
         //
@@ -108,9 +128,9 @@ export default function DocPage() {
         const client = adapter.getClient();
         let raw: any;
         try {
-          raw = await client.meta.getItem('doc', name, appName ? { packageId: appName } : undefined);
+          raw = await client.meta.getItem('doc', name, packageId ? { packageId } : undefined);
         } catch (localErr) {
-          if (!appName || !readsByNameAfter(localErr, appName)) throw localErr;
+          if (!packageId || !readsByNameAfter(localErr, packageId)) throw localErr;
           raw = await client.meta.getItem('doc', name);
         }
         const item = raw?.item ?? raw?.data ?? raw;
@@ -154,7 +174,7 @@ export default function DocPage() {
     return () => {
       cancelled = true;
     };
-  }, [name, appName, adapter]);
+  }, [name, packageId, adapter]);
 
   // Scroll a heading into view ourselves rather than letting the browser
   // follow a bare `#id` href. When the console is served under a sub-path the
@@ -246,7 +266,7 @@ export default function DocPage() {
       ? labelUncategorized(resolveBookTree(book, allDocs, undefined, authoredBooks), uncategorizedLabel)
       : null;
   }, [books, authoredBooks, allDocs, slug, uncategorizedLabel]);
-  const docHref = useCallback((docName: string) => `${base}/${slug}/${docName}`, [base, slug]);
+  const docHref = useCallback((docName: string) => `${base}/${slug}/${docName}${search}`, [base, slug, search]);
   // objectstack#35424 — the docs column lists every book of the package the
   // reader is in: the current book's package, else the route's app package.
   const readerPackage = useMemo(() => {
@@ -261,7 +281,7 @@ export default function DocPage() {
     () => (resolvedBook ? articleNeighbours(resolvedBook, name) : { previous: null, next: null }),
     [resolvedBook, name],
   );
-  const bookDocHref = useCallback((bookSegment: string, docName: string) => `${base}/${bookSegment}/${docName}`, [base]);
+  const bookDocHref = useCallback((bookSegment: string, docName: string) => `${base}/${bookSegment}/${docName}${search}`, [base, search]);
   // The app the reader returns to (its docs column's back link).
   const backTo = useAppDocsBackTo();
   const tocIds = useMemo(() => toc.map((item) => item.id), [toc]);
@@ -279,6 +299,13 @@ export default function DocPage() {
   // context. Only a segment NO book answers by slug is consulted, so every
   // reader URL that finds its book today keeps its answer.
   const namedBook = useMemo(() => (slug && !resolvedBook ? bookNamedBy(slug, books) : null), [slug, resolvedBook, books]);
+  // objectstack#43744 — a `?package=` address whose segment is no book (the
+  // package id, for a package that authors its books) reads in that package's
+  // book of the doc. With none the member may see, the page stays in place.
+  const packageBook = useMemo(
+    () => (portalPackage && name && !resolvedBook ? homeBook(name, books, allDocs, portalPackage) : null),
+    [portalPackage, name, resolvedBook, books, allDocs],
+  );
   // objectstack#35424 — a reader URL whose book does not hold its doc (a
   // hand-typed `/docs/BOOK_A/DOC_OF_BOOK_B`) reads in the doc's own book: it is
   // redirected there once the doc has loaded, so the column, the path above
@@ -287,18 +314,19 @@ export default function DocPage() {
   const inBook = resolvedBook ? bookHoldsArticle(resolvedBook, name) : false;
   const ownBook = useMemo(() => {
     if (state !== 'ready' || doc?.name !== name || !name || !resolvedBook || inBook) return null;
-    const home = homeBook(name, books, allDocs, appName);
+    const home = homeBook(name, books, allDocs, packageId);
     if (!home || bookSlug(home) === slug) return null;
     const resolved = resolveBookTree(home, allDocs, undefined, authoredBooks);
     return bookHoldsArticle(resolved, name) ? home : null;
-  }, [state, doc, name, resolvedBook, inBook, books, allDocs, authoredBooks, appName, slug]);
+  }, [state, doc, name, resolvedBook, inBook, books, allDocs, authoredBooks, packageId, slug]);
 
-  if (namedBook && name) {
-    return <Navigate to={{ pathname: `${base}/${bookSlug(namedBook)}/${name}`, hash }} replace />;
+  const segmentBook = namedBook ?? packageBook;
+  if (segmentBook && name) {
+    return <Navigate to={{ pathname: `${base}/${bookSlug(segmentBook)}/${name}`, search, hash }} replace />;
   }
 
   if (ownBook && name) {
-    return <Navigate to={{ pathname: `${base}/${bookSlug(ownBook)}/${name}`, hash }} replace />;
+    return <Navigate to={{ pathname: `${base}/${bookSlug(ownBook)}/${name}`, search, hash }} replace />;
   }
 
   if (state === 'loading') {
@@ -346,18 +374,25 @@ export default function DocPage() {
             aria-label={t('help.docConflictCandidates', { defaultValue: 'Packages that provide this document' })}
             className="mt-2 flex w-full max-w-md flex-col gap-2 text-left"
           >
-            {candidates.map((packageId) => {
+            {candidates.map((candidate) => {
               // The package as the portal names it: its home book for this doc.
-              const label = (name ? homeBook(name, books, allDocs, packageId)?.label : undefined) ?? packageId;
+              const label = (name ? homeBook(name, books, allDocs, candidate)?.label : undefined) ?? candidate;
+              // The app container opens a segment only where an app of the
+              // reader's answers it, by this same match.
+              const hasApp = matchAppBySegment(apps as Array<{ name?: string; _packageId?: string }> | undefined, candidate) !== undefined;
               return (
-                <li key={packageId}>
+                <li key={candidate}>
                   <Link
-                    to={{ pathname: `/apps/${packageId}/docs/${name}`, hash }}
+                    to={
+                      hasApp
+                        ? { pathname: `/apps/${candidate}/docs/${name}`, hash }
+                        : { pathname: `/docs/${candidate}/${name}`, search: packageSearch(candidate), hash }
+                    }
                     className="flex flex-col rounded-md border px-4 py-3 hover:bg-muted/50"
                   >
                     <span className="text-sm font-medium">{label}</span>
-                    {label !== packageId ? (
-                      <span className="text-xs text-muted-foreground">{packageId}</span>
+                    {label !== candidate ? (
+                      <span className="text-xs text-muted-foreground">{candidate}</span>
                     ) : null}
                   </Link>
                 </li>
