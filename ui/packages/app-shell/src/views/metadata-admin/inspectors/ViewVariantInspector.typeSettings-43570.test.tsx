@@ -53,8 +53,8 @@ function renderPanel(initial: Draft) {
         readOnly={false}
         locale={'en-US' as never}
         objectFieldsOverride={[
-          { name: 'name', label: 'Name', type: 'text' },
-          { name: 'start_date', label: 'Start date', type: 'date' },
+          { name: 'name', label: 'Name', type: 'text', hidden: false },
+          { name: 'start_date', label: 'Start date', type: 'date', hidden: false },
         ]}
       />
     );
