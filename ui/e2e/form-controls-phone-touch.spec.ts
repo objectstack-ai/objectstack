@@ -31,6 +31,9 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * objectstack#43658 holds the wizard's row of step buttons inside the form in
  * every language the console ships, with the text of the shipped catalogues.
  *
+ * objectstack#43838 holds the wizard's step indicator and its two arrows to the
+ * page's direction: right to left they are the mirror of left to right.
+ *
  * REAL, read out of the source at run time: the two tokens, the primitives'
  * base classes, each control's own, and the calendar's cell-size classes (the
  * primitive's default and the date picker's override) — plus real Tailwind
@@ -87,8 +90,15 @@ const CLS = {
   wizardSteps: grab(WIZARD, /<div className="([^"]+)">\s*\{\/\* Step counter \*\/\}/, ['flex', 'gap-2']),
   wizardMoves: grab(WIZARD, /<div className="([^"]+)">\s*\{!isFirstStep && \(/, ['flex', 'gap-2']),
   wizardCounter: grab(WIZARD, /\{\/\* Step counter \*\/\}\s*<span className="([^"]+)"/, ['text-sm']),
-  wizardBackIcon: grab(WIZARD, /<ChevronLeft className="([^"]+)" \/>\s*\{schema\.prevText/, ['w-4', 'mr-1']),
-  wizardNextIcon: grab(WIZARD, /\{schema\.nextText [^}]*\}\s*<ChevronRight className="([^"]+)"/, ['w-4', 'ml-1']),
+  wizardBackIcon: grab(WIZARD, /<ChevronLeft className="([^"]+)" \/>\s*\{schema\.prevText/, ['w-4']),
+  wizardNextIcon: grab(WIZARD, /\{schema\.nextText [^}]*\}\s*<ChevronRight className="([^"]+)"/, ['w-4']),
+  stepList: grab(WIZARD, /<ol className="([^"]+)">\s*\{schema\.sections\.map/, ['flex']),
+  step: grab(WIZARD, /'(relative flex-1)',\s*index !== totalSteps - 1/, ['relative']),
+  stepBeforeAnother: grab(WIZARD, /index !== totalSteps - 1 && '([^']+)'/, []),
+  stepLine: grab(WIZARD, /className="(absolute [^"]+)"\s*aria-hidden="true"/, ['h-0.5']),
+  stepButton: grab(WIZARD, /'(group relative [^']+)'/, ['flex', 'items-center']),
+  stepCircle: grab(WIZARD, /'(flex h-6 w-6 [^']+)'/, ['rounded-full']),
+  stepLabel: grab(WIZARD, /\{\/\* Step label \*\/\}\s*<span className="([^"]+)"/, ['hidden', 'sm:block']),
   wizardCancel: grab(WIZARD, /onClick=\{handleCancel\}\s*className="([^"]+)"/, ['min-h-[44px]']),
   wizardBack: grab(WIZARD, /onClick=\{handlePrev\}\s*className="([^"]+)"/, ['min-h-[44px]']),
   wizardNext: grab(WIZARD, /form=\{stepFormId\}\s*disabled=\{!!closedAffordance\}\s*className="([^"]+)"/, ['min-h-[44px]']),
@@ -237,6 +247,18 @@ const AUTHORED: Record<string, Partial<WizardText>> = {
     submit: 'Send the request to the regional office for approval',
   },
 };
+
+/** The step indicator above the wizard's form, and the step bar under it. */
+const STEPS = ['Company', 'Location', 'Labels'];
+const wizardFrame = (last: boolean) =>
+  `<div style="padding:0 16px"><ol class="${CLS.stepList}">` +
+  STEPS.map((label, i) => {
+    const more = i < STEPS.length - 1;
+    return `<li class="${CLS.step} ${more ? CLS.stepBeforeAnother : ''}">${more ? `<div data-part="line ${i + 1}" class="${CLS.stepLine}"></div>` : ''}` +
+      `<button type="button" class="${CLS.stepButton}"><span data-part="circle ${i + 1}" class="${CLS.stepCircle}">${i + 1}</span>` +
+      `<span data-part="label ${i + 1}" class="${CLS.stepLabel}">${label}</span></button></li>`;
+  }).join('') +
+  `</ol></div>${wizardBar(last)}`;
 
 let css = '';
 test.beforeAll(async () => {
@@ -504,6 +526,39 @@ test.describe('form field controls at phone width (objectstack#29072)', () => {
             expect.soft(counter.top + counter.h, `${at}: the step counter is not above the buttons`).toBeLessThanOrEqual(cancel.top);
             expect.soft(r.docScroll, `${at}: the page scrolls sideways`).toBeLessThanOrEqual(width);
           }
+        }
+      }
+    });
+  }
+
+  for (const width of [390, 1280]) {
+    test(`right to left the wizard form's steps, lines and arrows are the mirror of left to right at ${width}px (objectstack#43838)`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 812 });
+      const draw = async (dir: 'ltr' | 'rtl', last: boolean) => {
+        await page.setContent(`<html dir="${dir}"><style>html,body{margin:0}${css}</style>${wizardFrame(last)}</html>`, { waitUntil: 'load' });
+        return page.evaluate(() => Object.fromEntries(
+          Array.from(document.querySelectorAll('[data-part], #counter, #Cancel, #Back, #Next, #Create, svg')).map((el) => {
+            const r = el.getBoundingClientRect();
+            const name = el.getAttribute('data-part') ?? (el.id || `arrow in ${el.parentElement!.id}`);
+            return [name, { left: r.left, right: r.right, shown: r.width > 0, turned: getComputedStyle(el).rotate === '180deg' }];
+          }),
+        ));
+      };
+      for (const last of [false, true]) {
+        const ltr = await draw('ltr', last);
+        const rtl = await draw('rtl', last);
+        for (const [name, a] of Object.entries(ltr)) {
+          const at = `${name}, ${last ? 'last' : 'middle'} step at ${width}px`;
+          expect.soft(rtl[name].shown, at).toBe(a.shown);
+          if (!a.shown) continue;
+          expect.soft(rtl[name].left, `${at}: its left edge is not the mirror of the right edge`).toBeCloseTo(width - a.right, 0);
+          expect.soft(rtl[name].right, `${at}: its right edge is not the mirror of the left edge`).toBeCloseTo(width - a.left, 0);
+          expect.soft([a.turned, rtl[name].turned], `${at}: turned around, left to right and right to left`).toEqual([false, name.startsWith('arrow')]);
+        }
+        // Left to right, what the mirror is taken of: each line reaches the next circle.
+        for (const i of [1, 2]) {
+          expect.soft(ltr[`line ${i}`].left, `line ${i} starts inside circle ${i}`).toBeGreaterThanOrEqual(ltr[`circle ${i}`].right);
+          expect.soft(ltr[`line ${i}`].right, `line ${i} stops short of circle ${i + 1}`).toBeGreaterThanOrEqual(ltr[`circle ${i + 1}`].left);
         }
       }
     });
