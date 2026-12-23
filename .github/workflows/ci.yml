@@ -88,8 +88,8 @@ on:
 # This replaced #25373, which gave every pushed commit its own group so that
 # every push run finished. That held while a merge landed every 9 to 16 minutes.
 # On 2026-12-22 `main` took 333 merges in 182 pushes, each push run cost about
-# 414 runner minutes here (it is the only full run of Test Core and Test UI on the
-# merged tree since #43502) and 117 in lint.yml, and the 500 concurrent jobs the
+# 414 runner minutes here (it is the only run of every affected package's Test
+# Core, and of Test UI, on the merged tree since #43502) and 117 in lint.yml, and the 500 concurrent jobs the
 # account is allowed were full: 451 running and 313 waiting at 04:55Z the next
 # morning, every job starting 6 to 10 minutes late.
 #
@@ -466,7 +466,11 @@ jobs:
       # fallback is reached only when this job died before it — and then THE
       # FILTER CONTRACT's "run everything" is the intended reading.
       ui: ${{ steps.changes.outputs.ui || 'true' }}
-      ui_consumers: ${{ steps.changes.outputs.ui_consumers || 'true' }}
+      # On a pull request `ui_consumers` is 'false' as well when the seven
+      # packages changed only in comments and test files that nothing under ui/
+      # reads (#44100): the `ui-consumers-code` step decides it, and writes
+      # nothing on any other answer, a failure included.
+      ui_consumers: ${{ steps.ui-consumers-code.outputs.ui_consumers || steps.changes.outputs.ui_consumers || 'true' }}
       ui_tree: ${{ steps.ui-tree.outputs.present || 'true' }}
       # ── THE FILTER CONTRACT, both halves (#4928) ──────────────────────────
       #
@@ -575,6 +579,8 @@ jobs:
         continue-on-error: ${{ github.event_name == 'merge_group' }}
         with:
           base: ${{ steps.push-base.outputs.base }}
+          # `<filter>_files`, read by the `ui-consumers-code` step below.
+          list-files: json
           filters: |
             docs:
               - 'apps/docs/**'
@@ -906,6 +912,9 @@ jobs:
               # imported ui module, which the gate's ui-test scan does not see,
               # so it is named here rather than in the group below.
               - 'scripts/check-cross-package-test-inputs.mjs'
+              # The rule that keeps a comment or test change in its own package,
+              # which the same selector imports the same way (#44100).
+              - 'scripts/ci/changed-code.mjs'
               # The browser-safe import guard's name list (#40029): the ui
               # eslint config derives it from this file at load, through
               # ui/scripts/browser-safe-value-names.mjs (a read inside an
@@ -1078,6 +1087,36 @@ jobs:
               - 'scripts/check-temporal-live-filter.mjs'
               - '.github/workflows/ci.yml'
 
+      # ── A COMMENT OR A TEST IS NOT WHAT THE CONSOLE READS (#44100) ──────
+      # The ui jobs start on `ui_consumers` because the Console compiles, builds
+      # and tests against the BUILT output of seven packages, and a comment or a
+      # test file is not in it. When those packages changed in nothing else, and
+      # nothing under ui/ reads the changed files as text, this step answers
+      # 'false' and the output above takes it. Live E2E UI still starts on `core`.
+      #
+      # Pull requests only: on push and merge_group the filter's answer stands.
+      # `continue-on-error`, and it writes nothing unless it decided, so every
+      # failure leaves the filter's own 'true' (THE FILTER CONTRACT). The commit
+      # a pull_request run checks out is the merge of its base and its head:
+      # its first parent is the base, one more commit of history away.
+      - name: Setup Node.js for the ui_consumers check
+        if: github.event_name == 'pull_request' && steps.changes.outputs.ui_consumers == 'true'
+        continue-on-error: true
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Check whether the ui_consumers change is code
+        id: ui-consumers-code
+        if: github.event_name == 'pull_request' && steps.changes.outputs.ui_consumers == 'true'
+        continue-on-error: true
+        env:
+          OS_UI_CONSUMER_FILES: ${{ steps.changes.outputs.ui_consumers_files }}
+        run: |
+          git fetch --no-tags --quiet --depth=2 origin "$(git rev-parse HEAD)"
+          git rev-parse --verify --quiet 'HEAD^2' > /dev/null
+          node scripts/ci/changed-code.mjs --ui-consumers --base "$(git rev-parse 'HEAD^1')" --github-output "$GITHUB_OUTPUT"
+
   # ── WHICH TEST CORE SHARDS START (#26084) ─────────────────────────────
   # The `test` matrix used to be the literal 1..8, so every Test Core run
   # started eight runners, and a shard whose bin was empty paid checkout,
@@ -1146,8 +1185,15 @@ jobs:
       - name: Test Core shard planner self-test
         run: node scripts/ci/plan-test-core-shards.mjs --self-test
 
-      # The event fields and `OS_SHARD_ONLY` are the `test` job's "Compute this
-      # shard's package set", verbatim: the plan is that step's answer, computed once.
+      # The rule behind `OS_SHARD_NARROW` below, and behind the `filter` job's
+      # `ui_consumers` step and Test UI's selector (#44100). Here because a diff
+      # confined to the script starts this job (`crosspkg` holds `scripts/**`).
+      - name: Comment and test change rule self-test
+        run: node scripts/ci/changed-code.mjs --self-test
+
+      # The event fields, `OS_SHARD_ONLY` and `OS_SHARD_NARROW` are the `test` job's
+      # "Compute this shard's package set", verbatim: the plan is that step's
+      # answer, computed once.
       - name: Plan this run's Test Core shards
         id: plan
         env:
@@ -1157,6 +1203,7 @@ jobs:
           OS_SHARD_MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
           OS_SHARD_PUSH_BEFORE_SHA: ${{ needs.filter.outputs.push_base }}
           OS_SHARD_ONLY: ${{ github.event_name == 'merge_group' && '@objectstack/runtime' || '' }}
+          OS_SHARD_NARROW: ${{ github.event_name == 'pull_request' && 'true' || '' }}
         run: |
           bash scripts/ci/select-shard-packages.sh
           node scripts/ci/plan-test-core-shards.mjs "$RUNNER_TEMP/turbo-ls.json" \
@@ -1602,7 +1649,10 @@ jobs:
       # environment in, `$RUNNER_TEMP/turbo-ls.json` out. This step only
       # exports the event's fields, so the same script -- every branch of
       # it -- runs locally and under its self-test (#16453). Per event:
-      #   pull_request  affected set against merge-base(origin/<base>, HEAD)
+      #   pull_request  affected set against merge-base(origin/<base>, HEAD),
+      #                 where a comment-only or test-file change selects its own
+      #                 package and the scans that declare it, not its
+      #                 dependents (`OS_SHARD_NARROW`, #44100)
       #   merge_group   affected set against the group's `base_sha`, unioned
       #                 with the same cross-package scans, then cut down to the
       #                 one package `OS_SHARD_ONLY` names (#43502). An EMPTY set
@@ -1628,6 +1678,7 @@ jobs:
           # The queue tests this one package (#43502). ⛔ The test-plan job's line,
           # byte for byte: two different sets red every started shard on `--verify`.
           OS_SHARD_ONLY: ${{ github.event_name == 'merge_group' && '@objectstack/runtime' || '' }}
+          OS_SHARD_NARROW: ${{ github.event_name == 'pull_request' && 'true' || '' }}
           # No fallback on purpose: empty means the plan job published nothing
           # and the matrix is the full roster, which `--verify` says and passes.
           OS_SHARD_PLAN_DIGEST: ${{ needs.test-plan.outputs.digest }}
@@ -4765,7 +4816,7 @@ jobs:
     # passes only `success` or a skip it can explain, and counts a credential
     # from every planned slot, so the matrix of a red shard and the siblings
     # it cancelled reads red there. Dormant while #43502 keeps this job out of
-    # the queue, as Test Core's is.
+    # the queue.
     # The slots are the plan's (`test-ui-plan` above): every one on a full
     # run, the first N on an affected one, all sixteen when the plan is dead.
     strategy:

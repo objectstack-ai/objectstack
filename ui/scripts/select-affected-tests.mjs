@@ -87,9 +87,10 @@
  *     selects that directory's tests, and a test elsewhere that imports or
  *     reads into one counts the directory among its input packages. An owner
  *     directory declares no dependencies, so every workspace package its tests
- *     import is an input package (item 2a). A change to the path walker
- *     (`PATH_WALKER_FILE`, outside the tree) selects `scripts/`, the directory
- *     of the selector that imports it. Its tests stay always-on exactly where
+ *     import is an input package (item 2a). A change to the path walker or
+ *     the change rule (`PATH_WALKER_FILE`, `CHANGE_RULE_FILE`, both outside
+ *     the tree) selects `scripts/`, the directory of the selector that
+ *     imports them. Its tests stay always-on exactly where
  *     a package's would: a spawn, a tree walk, a read item 2b cannot bound.
  *     `scripts/invoked-as.mjs`, which nearly every script imports, is the one
  *     module whose disk use is not a test input (`BENIGN_DISK_MODULES`). An
@@ -104,6 +105,15 @@
  *     ESLint's `RuleTester` and `Linter`, Tailwind's core `compile`. Any other
  *     runtime use is a disk read with a radius nothing states
  *     (objectstack#31520).
+ *
+ *  2e. A COMMENT OR A TEST STAYS IN ITS PACKAGE (objectstack#44100). A changed
+ *     test file, or a source whose change is in comments only, selects its own
+ *     package and the tests that read into it (items 2 and 2b), not the
+ *     package's dependents: what they import is the same. The monorepo's one
+ *     rule decides which files those are (`classifyDiff` of
+ *     `CHANGE_RULE_FILE`), and what it cannot tell counts in full. Item 3's
+ *     triggers are read before it, except the last: a monorepo package whose
+ *     only changes are of this kind has the same built output.
  *
  *  3. FULL RUN instead, when the change reaches something every test runs
  *     through:
@@ -193,6 +203,36 @@ async function loadPathWalker() {
   return typeof mod.scanPathExpressions === 'function' ? mod.scanPathExpressions : null;
 }
 export const PATH_WALKER = await loadPathWalker();
+
+/**
+ * The monorepo's rule for "did this file change code another package reads?"
+ * (item 2e). Imported like the walker, and `null` where the walker would be:
+ * every changed file then counts in full.
+ */
+export const CHANGE_RULE_FILE = 'scripts/ci/changed-code.mjs';
+async function loadChangeRule() {
+  if (!nestedPrefix(REPO_ROOT)) return null;
+  const file = path.join(workspaceRoot(REPO_ROOT), CHANGE_RULE_FILE);
+  if (!fs.existsSync(file)) return null;
+  const mod = await import(pathToFileURL(file).href);
+  return typeof mod.classifyDiff === 'function' ? mod.classifyDiff : null;
+}
+const CHANGE_RULE = await loadChangeRule();
+
+/**
+ * The files changed since `base` whose change stays in their own package (item
+ * 2e), relative to the workspace root. Empty when the rule is not there or
+ * cannot decide: a rule that cannot tell never narrows.
+ */
+export function ownPackageChanges(root, base, rule = CHANGE_RULE) {
+  if (!rule) return new Set();
+  try {
+    return new Set(rule({ root: workspaceRoot(root), base }).filter((f) => f.kind !== 'code').map((f) => f.path));
+  } catch (error) {
+    console.error(`the comment and test change rule could not decide, so every changed file counts: ${error instanceof Error ? error.message : String(error)}`);
+    return new Set();
+  }
+}
 
 /** The root files every test run is configured by. Their relative closure is a full-run trigger. */
 export const ROOT_TEST_CONFIG = Object.freeze(['vitest.config.mts']);
@@ -940,13 +980,14 @@ export function scanMemo(root = REPO_ROOT, walker = PATH_WALKER) {
 /**
  * The verdict for one change.
  *
- * @param {{ root?: string, changed: string[], outside?: string[], tracked?: string[], walker?: Function | null, scans?: ReturnType<typeof scanMemo> | null }} input
+ * @param {{ root?: string, changed: string[], outside?: string[], ownOnly?: Set<string>, tracked?: string[], walker?: Function | null, scans?: ReturnType<typeof scanMemo> | null }} input
  *   `changed` relative to `root`; `outside` the changed files outside the tree,
- *   relative to the workspace root (`changedOutsideTree`); `scans` a
+ *   relative to the workspace root (`changedOutsideTree`); `ownOnly` those of
+ *   both whose change stays in their package (`ownPackageChanges`); `scans` a
  *   `scanMemo(root, walker)` shared with other verdicts on the same tree
  * @returns {{ mode: 'full', reasons: string[] } | { mode: 'affected', changedPackages: string[], affectedPackages: string[], heavyEdge: string[], alwaysOn: Array<{ file: string, why: string }>, attributed: Array<{ file: string, via: string[] }>, filters: string[], testFileCount: number, selectedTestFileCount: number }}
  */
-export function selectAffectedTests({ root = REPO_ROOT, changed, outside = [], tracked = trackedFiles(root), walker = PATH_WALKER, scans = null }) {
+export function selectAffectedTests({ root = REPO_ROOT, changed, outside = [], ownOnly = new Set(), tracked = trackedFiles(root), walker = PATH_WALKER, scans = null }) {
   if (scans && (scans.root !== root || scans.walker !== walker)) {
     throw new Error('selectAffectedTests: `scans` was made for another root or walker; a scan memo holds one unchanged tree read by one walker');
   }
@@ -1022,10 +1063,13 @@ export function selectAffectedTests({ root = REPO_ROOT, changed, outside = [], t
     })
     .map((f) => `${path.posix.dirname(f)}/`);
 
-  const reasons = outsideTreeReasons({ root, outside });
+  const reasons = outsideTreeReasons({ root, outside: outside.filter((rel) => !ownOnly.has(rel)) });
   const changedPackages = new Set();
-  // The selector imports the walker at run time, an edge no test states.
-  if (outside.includes(PATH_WALKER_FILE) && names.has(ownerDirName('scripts'))) changedPackages.add(ownerDirName('scripts'));
+  // Item 2e: packages a comment or test change selects without their dependents.
+  const ownPackages = new Set();
+  const prefix = nestedPrefix(root);
+  // The selector imports both at run time, an edge no test states.
+  if ([PATH_WALKER_FILE, CHANGE_RULE_FILE].some((f) => outside.includes(f)) && names.has(ownerDirName('scripts'))) changedPackages.add(ownerDirName('scripts'));
   for (const rel of changed) {
     const base = rel.split('/').pop() ?? rel;
     if (FULL_RUN_BASENAME.test(base)) {
@@ -1038,7 +1082,7 @@ export function selectAffectedTests({ root = REPO_ROOT, changed, outside = [], t
     }
     const owner = ownerOf(rel);
     if (owner) {
-      changedPackages.add(owner.name);
+      (ownOnly.has(`${prefix}${rel}`) ? ownPackages : changedPackages).add(owner.name);
       continue;
     }
     if (!rel.includes('/') && !ROOT_DOC_FILE.test(rel)) {
@@ -1062,13 +1106,16 @@ export function selectAffectedTests({ root = REPO_ROOT, changed, outside = [], t
   }
   if (reasons.length > 0) return { mode: 'full', reasons };
   const heavyEdge = [...affected].filter((n) => heavySetupPackages.has(n)).sort();
+  // Added after the two setup edges above: a setup file imports what a package
+  // exports, and an own-package change moves none of it. A test elsewhere that
+  // READS into the package is still selected below, through `affected`.
+  for (const name of ownPackages) affected.add(name);
 
   const testFiles = tracked.filter((f) => TEST_FILE.test(f) && !f.split('/').includes('node_modules'));
   const placed = testFiles.filter((f) => {
     const owner = ownerOf(f);
     return owner && !affected.has(owner.name);
   });
-  const prefix = nestedPrefix(root);
   const summaries = closureSummaries(
     root,
     placed,
@@ -1127,7 +1174,7 @@ export function selectAffectedTests({ root = REPO_ROOT, changed, outside = [], t
 
   return {
     mode: 'affected',
-    changedPackages: [...changedPackages].sort(),
+    changedPackages: [...new Set([...changedPackages, ...ownPackages])].sort(),
     affectedPackages: [...affected].sort(),
     heavyEdge,
     alwaysOn,
@@ -1178,7 +1225,12 @@ function main(argv) {
   const outside = changedOutsideTree(REPO_ROOT, base);
   console.log(`changed files against the merge base of ${base}: ${changed.length}`);
   if (nestedPrefix(REPO_ROOT)) console.log(`changed files outside ${nestedPrefix(REPO_ROOT)}: ${outside.length}`);
-  const verdict = selectAffectedTests({ changed, outside });
+  const ownOnly = ownPackageChanges(REPO_ROOT, base);
+  if (ownOnly.size > 0) {
+    console.log(`changed only in comments, or test files, so their packages' dependents are not selected: ${ownOnly.size}`);
+    for (const file of [...ownOnly].sort()) console.log(`  - ${file}`);
+  }
+  const verdict = selectAffectedTests({ changed, outside, ownOnly });
   if (verdict.mode === 'full') {
     console.log('FULL RUN — this change reaches something every test runs through:');
     for (const r of verdict.reasons) console.log(`  - ${r}`);
