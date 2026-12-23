@@ -11,6 +11,9 @@ export type { SchemaRendererProps } from './SchemaRenderer.js';
 // A code-split chunk that failed to load: the boundaries offer a page reload
 // for it instead of Retry (objectstack#43262).
 export { isChunkFetchError } from './chunkFetchError.js';
+// A save answered "environment starting, not executed" (objectstack#43218): the
+// one predicate and the one sentence every form and inline editor asks.
+export { isNotExecutedAnswer, notExecutedSaveMessage } from './utils/notExecutedAnswer.js';
 export * from './schema-input.js';
 export * from './hooks/index.js'; // will be empty for now
 export * from './context/index.js'; // will be empty for now

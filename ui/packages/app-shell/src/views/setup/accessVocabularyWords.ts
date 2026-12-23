@@ -157,6 +157,21 @@ export function fillAccessWord(template: string, values?: Record<string, string 
 }
 
 /**
+ * The record-scope words under the holes a Setup sentence names them by, so a
+ * sentence says a scope in the word the page beside it shows
+ * (objectstack#43150). ⛔ No copy table spells a scope word itself.
+ */
+export function scopeWordValues(words: AccessWords): Record<string, string> {
+  return {
+    scopeOwn: words['scope.own'],
+    scopeOwnAndReports: words['scope.own_and_reports'],
+    scopeUnit: words['scope.unit'],
+    scopeUnitAndBelow: words['scope.unit_and_below'],
+    scopeOrg: words['scope.org'],
+  };
+}
+
+/**
  * The words in the console's language. The record keeps its identity until a
  * word changes (a bundle landing, a language switch), keyed on the words
  * themselves, so a formatter built over it can be a memo dependency.

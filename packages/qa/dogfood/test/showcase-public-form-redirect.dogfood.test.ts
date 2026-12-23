@@ -6,24 +6,24 @@
 // The showcase ships `showcase_inquiry.contact` with `publicLink:
 // '/forms/contact-us'`. The Console serves that form to an anonymous visitor at
 // `/_console/f/contact-us`; the path as authored answered the transport's
-// unmatched-request 404. The console static plugin now redirects it, and only
-// when the anonymous form door (`GET /api/v1/forms/:slug`) serves the slug to
-// the same request. Pinned here:
+// unmatched-request 404. The console static plugin redirects it, whether or not
+// the anonymous form door (`GET /api/v1/forms/:slug`) serves the slug: the page
+// tells the visitor when the form is missing or closed. Pinned here:
 //
 //   - an anonymous `GET /forms/contact-us` answers 302 to `/_console/f/contact-us`,
 //     that page is the Console bundle, the door it reads serves the form, and
 //     the form accepts a submission that lands;
 //   - a `prefill_` query on the authored link (the page seeds fields from it)
 //     arrives on the redirect's `Location` unchanged;
-//   - a disabled form, a non-anonymous form and an unknown slug each answer
-//     exactly the unmatched-request 404 an unrouted path gets (compared byte for
-//     byte against a path nothing mounts, on the same boot), and the form comes
-//     back as a redirect when it is republished;
+//   - a disabled form, a non-anonymous form and an unknown slug each answer the
+//     same redirect to the page, whose door answers each the same 404
+//     `FORM_NOT_FOUND`, so nothing tells which of them it was; the door serves
+//     the form again when it is republished;
 //   - the signed-in console route `/_console/forms/<name>` is the Console bundle
 //     as before, with or without a session (control);
 //   - on a WALLED posture, where the door does not offer the published form
-//     because it cannot take an anonymous submission there, the redirect does
-//     not fire either: it follows the door, not a copy of the door's switches.
+//     because it cannot take an anonymous submission there, the answer is that
+//     same redirect.
 //
 // The Console's built bundle is not part of this suite's build, so the plugin
 // is pointed at a temporary `dist/` holding an `index.html`, which is all the
@@ -86,13 +86,26 @@ const boot = (extra: { multiTenant?: 'posture-only' } = {}): Promise<VerifyStack
     extraPlugins: [createConsoleStaticPlugin(distPath)],
   });
 
+/**
+ * What a visitor to a form that is not served gets, whatever the reason: the
+ * redirect to the page, and the not-found that page reads from the door.
+ */
+async function expectUnavailable(stack: VerifyStack, slug: string): Promise<void> {
+  const door = await stack.api(`/forms/${slug}`);
+  expect(door.status).toBe(404);
+  expect(((await door.json()) as { code?: string }).code).toBe('FORM_NOT_FOUND');
+  expect(await answerOf(await stack.raw(`/forms/${slug}`))).toEqual({
+    status: 302,
+    location: `/_console/f/${slug}`,
+    body: '',
+  });
+}
+
 describe('showcase: the authored public form path redirects to the console form page', () => {
   let stack: VerifyStack;
   let admin: string;
   let ql: any;
   let published: Record<string, any>;
-  /** What an unrouted path answers on this boot: "today's 404". */
-  let unrouted: Answer;
 
   /** Save the form env-wide with these `sharing` keys replaced. */
   const saveSharing = async (patch: Record<string, unknown>) => {
@@ -113,19 +126,10 @@ describe('showcase: the authored public form path redirects to the console form 
     const item = (json.item ?? json) as Record<string, any>;
     published = Object.fromEntries(Object.entries(item).filter(([k]) => !k.startsWith('_')));
     expect(published.sharing).toMatchObject({ enabled: true, allowAnonymous: true, publicLink: AUTHORED });
-    unrouted = await answerOf(await stack.raw('/no-route-mounted-here-22079'));
   }, 120_000);
 
   afterAll(async () => {
     await stack?.stop();
-  });
-
-  it('PRECONDITION: an unrouted path answers the transport\'s unmatched-request 404', () => {
-    expect(unrouted.status).toBe(404);
-    expect(JSON.parse(unrouted.body)).toEqual({
-      success: false,
-      error: { code: 'ENDPOINT_NOT_FOUND', message: 'Not found' },
-    });
   });
 
   it('an anonymous GET of the authored path redirects, the page loads, and the form accepts a submission', async () => {
@@ -171,33 +175,26 @@ describe('showcase: the authored public form path redirects to the console form 
     expect(await page.text()).toContain(BUNDLE_MARKER);
   });
 
-  it('an unknown slug answers the unmatched-request 404, byte for byte', async () => {
-    expect(await answerOf(await stack.raw('/forms/no-such-form'))).toEqual(unrouted);
+  it('an unknown slug redirects to the page, whose door answers not-found', async () => {
+    await expectUnavailable(stack, 'no-such-form');
   });
 
-  it('a disabled form answers the unmatched-request 404, and redirects again once republished', async () => {
-    await saveSharing({ enabled: false });
-    try {
-      expect((await stack.api(`/forms/${SLUG}`)).status, 'the door no longer serves it').toBe(404);
-      expect(await answerOf(await stack.raw(AUTHORED))).toEqual(unrouted);
-    } finally {
-      await saveSharing({ enabled: true });
-    }
-    const again = await answerOf(await stack.raw(AUTHORED));
-    expect([again.status, again.location]).toEqual([302, PAGE]);
-  });
-
-  it('a non-anonymous form answers the unmatched-request 404, and redirects again once republished', async () => {
-    await saveSharing({ allowAnonymous: false });
-    try {
-      expect((await stack.api(`/forms/${SLUG}`)).status, 'the door no longer serves it').toBe(404);
-      expect(await answerOf(await stack.raw(AUTHORED))).toEqual(unrouted);
-    } finally {
-      await saveSharing({ allowAnonymous: true });
-    }
-    const again = await answerOf(await stack.raw(AUTHORED));
-    expect([again.status, again.location]).toEqual([302, PAGE]);
-  });
+  for (const [label, off, on] of [
+    ['a disabled form', { enabled: false }, { enabled: true }],
+    ['a non-anonymous form', { allowAnonymous: false }, { allowAnonymous: true }],
+  ] as const) {
+    it(`${label} answers as an unknown slug does, and is served again once republished`, async () => {
+      await saveSharing(off);
+      try {
+        await expectUnavailable(stack, SLUG);
+      } finally {
+        await saveSharing(on);
+      }
+      expect((await stack.api(`/forms/${SLUG}`)).status).toBe(200);
+      const again = await answerOf(await stack.raw(AUTHORED));
+      expect([again.status, again.location]).toEqual([302, PAGE]);
+    });
+  }
 
   it('control: the signed-in console route /_console/forms/<name> is the console bundle, with or without a session', async () => {
     const sessions: Array<Record<string, string>> = [{}, { authorization: `Bearer ${admin}` }];
@@ -210,28 +207,19 @@ describe('showcase: the authored public form path redirects to the console form 
   });
 });
 
-describe('showcase, walled posture: the redirect follows the door, which does not offer the form', () => {
+describe('showcase, walled posture: a form the door does not offer answers as an unknown one', () => {
   let stack: VerifyStack;
-  let unrouted: Answer;
 
   beforeAll(async () => {
     stack = await boot({ multiTenant: 'posture-only' });
-    unrouted = await answerOf(await stack.raw('/no-route-mounted-here-22079'));
   }, 180_000);
 
   afterAll(async () => {
     await stack?.stop();
   });
 
-  it('PRECONDITION: the posture is walled and the published form is not offered by the door', async () => {
+  it('the published form redirects to the page, whose door does not offer it', async () => {
     expect(stack.tenancy().posture).toBe('isolated');
-    const door = await stack.api(`/forms/${SLUG}`);
-    expect(door.status).toBe(404);
-    expect(((await door.json()) as { code?: string }).code).toBe('FORM_NOT_FOUND');
-  });
-
-  it('the authored path answers the unmatched-request 404, not a redirect', async () => {
-    expect(unrouted.status).toBe(404);
-    expect(await answerOf(await stack.raw(AUTHORED))).toEqual(unrouted);
+    await expectUnavailable(stack, SLUG);
   });
 });
