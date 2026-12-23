@@ -4664,6 +4664,7 @@ const ja = {
     redirectPending: "リダイレクトしています…",
     loading: "フォームを読み込み中…",
     requiredFields: "必須項目: {{fields}}",
+    unavailable: "このフォームは存在しないか、受付を終了しています。",
   },
   effectiveAccess: {
     title: '有効な権限セット',

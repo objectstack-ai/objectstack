@@ -4661,6 +4661,7 @@ const ko = {
     redirectPending: "리디렉션 중…",
     loading: "양식 로딩 중…",
     requiredFields: "필수 항목: {{fields}}",
+    unavailable: "이 양식은 존재하지 않거나 더 이상 응답을 받지 않습니다.",
   },
   effectiveAccess: {
     title: '유효한 권한 세트',

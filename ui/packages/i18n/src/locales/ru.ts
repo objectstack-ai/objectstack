@@ -4855,6 +4855,7 @@ const ru = {
     redirectPending: "Перенаправление…",
     loading: "Загрузка формы…",
     requiredFields: "Обязательные поля: {{fields}}",
+    unavailable: "Эта форма не существует или больше не принимает ответы.",
   },
   effectiveAccess: {
     title: 'Действующие наборы разрешений',
