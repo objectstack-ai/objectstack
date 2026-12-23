@@ -43,6 +43,8 @@ import {
   UpdateRecordConfigSchema,
   DeleteRecordConfigSchema,
   ScreenConfigSchema,
+  SCREEN_FIELD_TYPES,
+  SCREEN_FIELD_TYPE_SYNONYMS,
   ScreenFieldConfigSchema,
   MapConfigSchema,
 } from '@objectstack/spec/automation';
@@ -134,6 +136,16 @@ describe('CRUD / screen / map form ↔ Zod reconciliation (#4045)', () => {
       formItemKeys.filter((k) => !zodItemKeys.includes(k)),
       'screen.fields[]: offered by the repeater but never read by the executor',
     ).toEqual([]);
+  });
+
+  it('screen.fields[].type: the form offers the set the contract accepts', () => {
+    // An open string here drew a free text box, and the save then refused what
+    // was typed into it. The synonyms parse and are marked as not offered.
+    const type = formSchema('screen').properties?.fields?.items?.properties?.type as
+      | { enum?: string[]; xEnumDeprecated?: string[] }
+      | undefined;
+    expect(type?.enum).toEqual([...SCREEN_FIELD_TYPES]);
+    expect(type?.xEnumDeprecated).toEqual([...SCREEN_FIELD_TYPE_SYNONYMS]);
   });
 
   it('get_record.limit: the form\'s minimum is the contract\'s refusal boundary', () => {
