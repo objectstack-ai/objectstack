@@ -959,6 +959,11 @@ Publishes each app of a gallery checkout to the ObjectOS Cloud marketplace as a 
   gallery); `--homepage-url` is the app's gallery page; `--note` names the framework version and the run; `--license`
   is `Apache-2.0` unless given. The display name, the Chinese pair and the business functions come from the source's
   `objectstack.manifest.json`, which the export wrote.
+- **Every listing carries the Beta marker.** Gallery templates are listed publicly, but they are not mature yet, and
+  the marker tells a customer so. After the build, `"maturity": "beta"` is set in the work copy's
+  `objectstack.manifest.json`, the only place `os package publish` reads it from, whatever the source declares. A file
+  that is missing or is not a JSON object fails the app before anything runs with the key: the publish command would
+  ignore it and list the app without the marker.
 - **A scheduled flow does not run on a Free-plan trial.** When the build declares one (`schedule` or `time_relative`,
   counted as the control plane counts them), the description and the README say so. A dry run does not build, so it
   cannot tell, and says that instead.
@@ -974,8 +979,8 @@ the control plane's answer decides: its version door refuses a version the packa
 when V and ID are this app's. The door's lookup reads no review status, so the skip says the version is held in
 review, approved but unlisted, or rejected; a rejected version is skipped on every run until the framework version
 moves. That refusal comes after the publish's step-1 package upsert: for a version not yet approved, the package's
-listing (README, description, icon, licence, homepage, visibility) is rewritten from this run's values even though
-the version is skipped. Any other refusal is a failure, printed with the command's last lines.
+listing (README, description, icon, licence, homepage, visibility, maturity) is rewritten from this run's values even
+though the version is skipped. Any other refusal is a failure, printed with the command's last lines.
 
 **Credentials.** The API key is read from `OS_CLOUD_API_KEY` only, never from a file in the gallery and never from
 `~/.objectstack/cloud.json`; a missing key refuses the run before any network call or child process, and a key flag

@@ -21,6 +21,9 @@
 import '@testing-library/jest-dom/vitest';
 // The source under test reaches a dynamic `import('@objectstack/lint')`; its first load is paid
 // here, at collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@objectstack/lint';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
@@ -48,14 +51,7 @@ const EXTRA_SETS: Array<Record<string, unknown>> = [];
 
 const CLIENT = {
   list: async (type: string) =>
-    type === 'package'
-      ? [
-          { manifest: { id: OTHER, scope: 'project', name: 'HR' } },
-          { manifest: { id: PROJECT, scope: 'project', name: 'CRM' } },
-        ]
-      : type === 'permission'
-        ? [...PERMISSION_SETS, ...EXTRA_SETS]
-        : [],
+    type === 'permission' ? [...PERMISSION_SETS, ...EXTRA_SETS] : [],
 };
 
 const entry = (type: string, domain: string, write = true) => ({
@@ -75,6 +71,14 @@ const ENTRIES = [
   entry('sharing_rule', 'security'),
   entry('capability', 'security', false),
 ];
+
+/** The package summary Setup's pages take their scope from (objectstack#43259); the area's pages never ask it. */
+vi.mock('../studio-design/packageSummaryRead', () => ({
+  fetchPackageSummaries: async () => [
+    { id: OTHER, name: 'HR', writable: true, namespace: null },
+    { id: PROJECT, name: 'CRM', writable: true, namespace: null },
+  ],
+}));
 
 vi.mock('./useMetadata', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
