@@ -41,6 +41,12 @@
  * is sent, the save's result list says what it still needs, and the edit
  * stays staged.
  *
+ * objectstack#43802 — on an installed app's report, a name or description, of
+ * the report or of a joined report's block,
+ * typed outside the source language is saved as that language's translation,
+ * and the text the other languages read stays as it was
+ * (`itemTextTranslation.ts`); the editor says in which language it shows.
+ *
  * Who may design a report is the dashboard's gate (epic decision 1): a
  * workspace admin holding metadata authoring, on a package Studio lists
  * (`useStudioEntryGate`).
@@ -75,6 +81,8 @@ import { studioPackagePath } from './studio-design/studioAddress.js';
 import { t as tStudio, tFormat, useMetadataLocale, type SupportedLocale } from './metadata-admin/i18n.js';
 import { servedReportTextOf, type ServedReportText } from './studio-design/servedReportText.js';
 import { reportHeldEdit } from './studio-design/metadataError.js';
+import { emitMetadataRefresh } from '../assistant/assistantBus.js';
+import { planItemTexts, stagedTextLanguage, storesTextsOnly, useItemTextNote, writeItemTexts } from './itemTextTranslation.js';
 
 /** Where a report's commit would write, as read at the selection (nothing is written to read it). */
 export type WritableReportEditTarget = Exclude<InPlaceEditTarget, { kind: 'refused' }>;
@@ -218,6 +226,11 @@ export interface StagedReport {
    * pin the commit's publish is sent with; absent or `null`, unpinned.
    */
   readonly publishPin?: DraftPin | null;
+  /**
+   * objectstack#43802 — the session language its names were typed in; absent,
+   * the commit stores every name as typed.
+   */
+  readonly language?: string;
 }
 
 /**
@@ -233,6 +246,7 @@ export function reportChangeKey(name: string): string {
 export type ReportEditClient = ReportEditReader & {
   save: (...args: any[]) => Promise<unknown>;
   publish: (...args: any[]) => Promise<unknown>;
+  reset: (...args: any[]) => Promise<unknown>;
 };
 
 /** What the commit says when it cannot write, in the viewer's language. */
@@ -271,13 +285,24 @@ export async function commitStagedReport(
   },
 ): Promise<DesignModeHeld | void> {
   const locale = ctx.locale ?? 'en-US';
-  const held = reportHeldEdit(staged.draft, locale);
+  // objectstack#43802 — an installed app's report keeps the names it was
+  // opened with, and those typed in another language are written beside it.
+  const plan =
+    staged.target.kind === 'customization' && staged.language
+      ? await planItemTexts({ opened: staged.authored, edited: staged.draft, language: staged.language })
+      : { body: staged.draft, translation: null };
+  const held = reportHeldEdit(plan.body, locale);
   if (held) return { held: tFormat('engine.studio.held.lineExplicit', locale, { clause: held.clause }) };
-  const body = staged.target.kind === 'customization' ? await inPlaceSaveBody(staged.draft, staged.target) : staged.draft;
+  const body = staged.target.kind === 'customization' ? await inPlaceSaveBody(plan.body, staged.target) : plan.body;
   if (!body) throw new Error(ctx.texts.noVersion(staged.target.kind === 'customization' ? staged.target.base : ''));
   let outcome: Awaited<ReturnType<typeof saveInPlace>>;
   try {
     const target = await ensureInPlaceSaveTarget(staged.target, ctx.doors);
+    if (plan.translation && target.kind === 'customization') {
+      await writeItemTexts({ type: 'report', name, ...plan.translation }, target.packageId, ctx.texts, { client: ctx.client });
+      emitMetadataRefresh();
+      if (storesTextsOnly(plan, staged.authored, target.base)) return;
+    }
     outcome = await saveInPlace('report', name, body, target, {
       metadataClient: ctx.client as any,
       dataSource: (ctx.dataSource ?? null) as any,
@@ -307,6 +332,10 @@ export interface ReportInPageEdit {
   authored: Record<string, unknown> | null;
   /** The served text of the report's name and description, paired with what it was opened from; `null` unless editing. */
   servedText: ServedReportText | null;
+  /** objectstack#43802 — the line saying in which language a name typed here shows; `null` where it changes the name itself. */
+  languageNote: string | null;
+  /** objectstack#43802 — a name typed here outside the source language is saved as its translation. */
+  namesTranslated: boolean;
   /** A change to this report is staged. */
   dirty: boolean;
   /** Enter the mode with this report selected; `false` when the mode refuses (it says why). */
@@ -355,7 +384,7 @@ export function useReportInPageEdit({
   walled?: boolean;
   onSaved?: () => Promise<unknown> | void;
 }): ReportInPageEdit {
-  const { t } = useObjectTranslation();
+  const { t, language } = useObjectTranslation();
   const locale = useMetadataLocale();
   const mode = useDesignMode();
   const gated = useStudioEntryGate(ownerPackageId ? studioPackagePath(ownerPackageId) : null) !== null;
@@ -392,10 +421,15 @@ export function useReportInPageEdit({
   const current = change.value ?? fromOpened;
   const editing = selected && item !== null && !refusal.checking && refusal.reason === null && current !== null;
 
+  const namesTranslated = editing && current?.target.kind === 'customization';
   const servedText = React.useMemo(
-    () => (editing && current ? servedReportTextOf(current.published, served as Record<string, unknown> | null) : null),
-    [editing, current?.published, served],
+    () =>
+      editing && current
+        ? servedReportTextOf(current.published, served as Record<string, unknown> | null, { routed: namesTranslated })
+        : null,
+    [editing, current?.published, served, namesTranslated],
   );
+  const languageNote = useItemTextNote({ active: namesTranslated, published: current?.published, served, locale });
 
   const texts = React.useMemo<ReportCommitTexts>(
     () => ({
@@ -433,11 +467,12 @@ export function useReportInPageEdit({
     (fn: (draft: Record<string, unknown>) => Record<string, unknown>) => {
       const base = latest.current;
       if (!base) return;
-      const next = { ...base, draft: fn(base.draft) };
+      const typedIn = stagedTextLanguage({ opened: base.authored, edited: base.draft, language: base.language }, language);
+      const next = { ...base, draft: fn(base.draft), language: typedIn };
       latest.current = next;
       stage(next, commit, { label: resultLabel });
     },
-    [stage, commit, resultLabel],
+    [stage, commit, resultLabel, language],
   );
 
   const enterOpening = mode?.enterOpening;
@@ -460,6 +495,8 @@ export function useReportInPageEdit({
     draft: editing ? current!.draft : null,
     authored: editing ? current!.authored : null,
     servedText,
+    languageNote,
+    namesTranslated,
     dirty: change.value !== undefined,
     open,
     reopen,
