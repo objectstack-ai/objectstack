@@ -45,6 +45,7 @@ const SETS = [
 const DEFAULT_SET = PermissionSetSchema.parse({ name: 'rr_default', isDefault: true, objects: { [NOTE]: { allowRead: true, readScope: 'unit' } } });
 const POSITIONS = [
   { name: 'rr_lead', label: 'Lead', permissionSets: ['rr_lead'] },
+  { name: 'rr_lead_two', label: 'Lead, second unit', permissionSets: ['rr_lead'] },
   { name: 'rr_viewer', label: 'Viewer', permissionSets: ['rr_view'] },
   { name: 'rr_boss', label: 'Boss', permissionSets: ['rr_all'] },
   { name: 'rr_head', label: 'Head', permissionSets: ['rr_head'] },
@@ -86,7 +87,7 @@ beforeAll(async () => {
   }));
 
   await insert('sys_organization', [{ id: ORG, name: 'Example Org', slug: 'default' }, { id: OTHER_ORG, name: 'Other Org', slug: 'other' }]);
-  const people = ['pat', 'lee', 'dan', 'fay', 'sam', 'una', 'olga', 'exp', 'cam', 'gil', 'hal', 'ian', 'kim', 'uma', 'rex', 'rob', 'amy'];
+  const people = ['pat', 'lee', 'dan', 'fay', 'sam', 'una', 'olga', 'exp', 'cam', 'gil', 'hal', 'ian', 'kim', 'uma', 'rex', 'rob', 'amy', 'ben'];
   const manager: Record<string, string> = { rex: 'gil', rob: 'ian' };
   await insert('sys_user', people.map((id) => ({
     id, name: `${id[0]!.toUpperCase()}${id.slice(1)}`, email: `${id}@example.test`, manager_id: manager[id] ?? null,
@@ -117,6 +118,7 @@ beforeAll(async () => {
     post('kim', 'rr_lead', 'bu_east'), post('kim', 'rr_claimant', 'bu_east'),
     post('uma', 'rr_lead', null),
     post('amy', 'rr_claimant', 'bu_east'),
+    post('ben', 'rr_lead', 'bu_east'), post('ben', 'rr_lead_two', 'bu_west'),
   ]);
   await insert('sys_user_permission_set', [{ id: 'g_dan', user_id: 'dan', permission_set: 'rr_lead', organization_id: ORG }, { id: 'g_amy', user_id: 'amy', permission_set: 'rr_edit', organization_id: ORG }]);
   report = await run();
@@ -194,9 +196,9 @@ describe('the people whose reach changes (ADR-0057 D1, ADR-0090 Addendum)', () =
     expect(report).toMatchObject({ gaining: 5, losing: 6 });
   });
 
-  it('lists nobody else: one unit, no unit, organization-wide depth, an ended assignment, a direct write grant beside the depth', () => {
-    for (const id of ['sam', 'una', 'olga', 'exp', 'uma', 'rex', 'amy']) expect(person(id)).toBeUndefined();
-    expect(report.checked).toBe(17);
+  it('lists nobody else: one unit, no unit, one depth in two units, organization-wide depth, an ended assignment, a direct write grant beside the depth', () => {
+    for (const id of ['sam', 'una', 'olga', 'exp', 'uma', 'rex', 'amy', 'ben']) expect(person(id)).toBeUndefined();
+    expect(report.checked).toBe(18);
     expect(report.notCovered).toBe(RECORD_REACH_NOT_COVERED);
   });
 });
@@ -239,7 +241,7 @@ describe('who is resolved', () => {
       const again = await run();
       const resolved = new Set(find.mock.calls
         .filter(([object]) => object === 'sys_user_position').map(([, query]) => (query as any)?.where?.user_id).filter((id) => typeof id === 'string'));
-      expect(again).toMatchObject({ checked: 29, gaining: 5, losing: 6 });
+      expect(again).toMatchObject({ checked: 30, gaining: 5, losing: 6 });
       expect(crowd.filter((id) => resolved.has(id))).toHaveLength(1);
       for (const { userId } of again.people) expect(resolved).toContain(userId);
     } finally {
