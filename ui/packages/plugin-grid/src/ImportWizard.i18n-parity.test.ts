@@ -3,7 +3,8 @@
  *
  * The wizard keeps its own English map so it still renders with no
  * `I18nProvider` mounted (standalone embedding, unit tests). That is a second
- * source of English copy alongside the `en` locale pack, and the two had
+ * source of English copy alongside the `en` catalogue (the lazy `grid-import`
+ * namespace's; the `en` pack's when this test was written), and the two had
  * already drifted apart before this test existed: the pack carried 62 keys,
  * the map 133, `zh` 130 — no two the same set. Because the wizard falls back
  * to the map whenever the pack lookup misses, the drift was invisible in
@@ -13,7 +14,7 @@
  * one without the other fails here.
  */
 import { describe, it, expect } from 'vitest';
-import en from '@object-ui/i18n/locales/en';
+import en from '@object-ui/i18n/namespaces/grid-import/en';
 import { IMPORT_DEFAULT_TRANSLATIONS } from './ImportWizard';
 
 /** Flatten a nested translation node into dot-paths. */

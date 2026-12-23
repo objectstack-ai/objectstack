@@ -5,7 +5,7 @@
 
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import {
-  cn, Button, Badge, Progress, Input, Checkbox, Label, EmptyValue,
+  cn, Button, Badge, Progress, Input, Checkbox, Label, EmptyValue, Skeleton,
   Dialog, DialogContent, DialogHeader, DialogFooter, DialogTitle, DialogDescription, DIALOG_VIEWPORT_GUTTER,
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -15,6 +15,7 @@ import { Upload, FileSpreadsheet, CheckCircle2, AlertCircle, XCircle, X, ArrowRi
 import { useObjectTranslation, notifyDataChanged } from '@object-ui/react';
 import { resolveAffordance, sanitizeFileNameBase } from '@object-ui/core';
 import { useDisplayLocale } from '@object-ui/i18n';
+import { useGridImportNamespace } from '@object-ui/i18n/namespaces/grid-import';
 import { usePermissions } from '@object-ui/permissions';
 import {
   BOOLEAN_VALUE_TYPES,
@@ -2636,8 +2637,77 @@ const ImportHistoryPanel: React.FC<{
   );
 };
 
+/**
+ * The import wizard, under its namespace frame: `grid.import.*` is a lazy
+ * namespace (`@object-ui/i18n/namespaces/grid-import`), so nothing that reads
+ * one of its keys renders before its catalogue is resident in the page's
+ * language. Until then the dialog is open with the object's own label and a
+ * copy-free skeleton; a catalogue that cannot be fetched is said once, in
+ * resident words, with a Retry.
+ *
+ * Once drawn, the wizard stays mounted: it holds the person's file, mapping and
+ * running job, which a language switch must not drop.
+ */
+export const ImportWizard: React.FC<ImportWizardProps> = (props) => {
+  const namespace = useGridImportNamespace();
+  const [drawn, setDrawn] = useState(false);
+  if (namespace.status === 'ready' && !drawn) setDrawn(true);
+  if (drawn || namespace.status === 'ready') return <ImportWizardDialog {...props} />;
+  return (
+    <ImportWizardWaiting
+      label={props.objectLabel ?? props.objectName}
+      open={props.open}
+      failed={namespace.status === 'failed'}
+      onRetry={namespace.retry}
+      onClose={() => { props.onOpenChange?.(false); props.onCancel?.(); }}
+    />
+  );
+};
+
+/** The dialog while the wizard's strings load, or could not. Reads resident keys only. */
+const ImportWizardWaiting: React.FC<{
+  label: string;
+  open?: boolean;
+  failed: boolean;
+  onRetry: () => void;
+  onClose: () => void;
+}> = ({ label, open, failed, onRetry, onClose }) => {
+  const { t } = useObjectTranslation();
+  return (
+    <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
+      <DialogContent
+        className={`flex max-h-[85vh] flex-col gap-4 overflow-hidden sm:max-w-4xl ${DIALOG_VIEWPORT_GUTTER}`}
+        {...(failed ? {} : { 'aria-describedby': undefined })}
+      >
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 pr-6">
+            <FileSpreadsheet className="h-5 w-5" /> {label}
+          </DialogTitle>
+          {failed && (
+            <DialogDescription>
+              {t('console.errors.somethingWentWrong', { defaultValue: 'Something went wrong' })}
+            </DialogDescription>
+          )}
+        </DialogHeader>
+        {failed ? (
+          <div className="flex justify-center py-8" data-testid="import-namespace-failed">
+            <Button variant="outline" size="sm" onClick={onRetry}>
+              {t('common.retry', { defaultValue: 'Retry' })}
+            </Button>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3" data-testid="import-namespace-loading" aria-busy="true">
+            <Skeleton className="h-8 w-56" />
+            <Skeleton className="h-48 w-full" />
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+};
+
 // Main wizard component
-export const ImportWizard: React.FC<ImportWizardProps> = ({
+const ImportWizardDialog: React.FC<ImportWizardProps> = ({
   objectName, objectLabel, fields, dataSource, onComplete, onCancel, open, onOpenChange, onErrorMode = 'skip',
   templateStorageKey, templateStorage, savedMappings, initialFile, extraOptionsContent, renderResultExtra,
   writeModes = ALL_WRITE_MODES, onSaveSharedMapping, onManageMappings, fixedValues = NO_FIXED_VALUES,
