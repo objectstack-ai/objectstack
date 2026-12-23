@@ -19,7 +19,13 @@
 // is reported `blocked` with a precise reason — the gate stays honest.
 
 
-import { isMultiValueField, referenceCarrierOf } from '@objectstack/spec/data';
+import {
+  STANDARD_UNITS,
+  UNIT_DIMENSION_BASE_CODES,
+  isMultiValueField,
+  referenceCarrierOf,
+  standardUnitOf,
+} from '@objectstack/spec/data';
 import { declaredCollection } from './artifact-collections.js';
 import { isManagedDatasource } from './managed-datasource-stand-in.js';
 
@@ -35,6 +41,13 @@ const SYSTEM_NAMES = new Set([
 export type AssertKind = 'equal' | 'set' | 'none';
 export interface DerivedAssert {
   field: string;
+  /**
+   * The field's declared type, or {@link UNIT_CODE_ASSERT} for a text field
+   * that holds a unit code. A family that picks a plain-text field to
+   * overwrite (`rls.ts`'s mutation probe) picks by this, so it never picks a
+   * field whose free text the engine refuses: the refusal would read as the
+   * access rule holding.
+   */
   type: string;
   value: unknown;
   kind: AssertKind;
@@ -87,6 +100,66 @@ function clampNum(f: any, fallback: number): number {
  */
 function declaredMultiValued(type: string, f: any): boolean {
   return isMultiValueField({ type, multiple: f?.multiple === true });
+}
+
+/** What {@link DerivedAssert.type} says of a text field that holds a unit code. */
+const UNIT_CODE_ASSERT = 'unit-code';
+
+/** The types {@link synth} answers with free text. */
+const FREE_TEXT = new Set(['text', 'textarea', 'string', 'markdown', 'html', 'richtext', 'code']);
+
+/** The standard codes with the piece (`H87`), the count base unit, first. */
+const ALL_UNIT_CODES: readonly string[] = [
+  UNIT_DIMENSION_BASE_CODES.count,
+  ...Object.keys(STANDARD_UNITS).filter((code) => code !== UNIT_DIMENSION_BASE_CODES.count),
+];
+
+/**
+ * The standard codes that are a unit of every one of `dimensions`, a
+ * dimension's base unit first. All of them, `H87` first, when none is
+ * declared; empty when two different dimensions are.
+ */
+function unitCodesOf(dimensions: Iterable<string>): readonly string[] {
+  const wanted = new Set(dimensions);
+  if (wanted.size === 0) return ALL_UNIT_CODES;
+  const codes = ALL_UNIT_CODES.filter((code) => [...wanted].every((d) => standardUnitOf(code)!.dimension === d));
+  const bases: readonly string[] = Object.values(UNIT_DIMENSION_BASE_CODES);
+  return [...codes.filter((code) => bases.includes(code)), ...codes.filter((code) => !bases.includes(code))];
+}
+
+/** A text field that holds a unit code, and the standard codes it admits. */
+interface UnitCodeField {
+  /** The declared `unitDimension`s, on the field and on every quantity pointing at it. */
+  dimensions: Set<string>;
+  codes: readonly string[];
+}
+
+/** The code field a `record`-mode quantity names, if `def` is one. */
+function unitFieldOf(def: any): string | undefined {
+  const { unitMode, unitField } = def?.unitConfig ?? {};
+  return def?.type === 'number' && unitMode === 'record' && typeof unitField === 'string' && unitField !== ''
+    ? unitField
+    : undefined;
+}
+
+/**
+ * [ADR-0158 U4, U5] The fields of one object the engine admits only a unit
+ * code in: a `text` field declaring `unitMode: 'code'`, and the field a
+ * quantity's `unitMode: 'record'` names in `unitField`. The same two kinds
+ * objectql's `unitCodeSources` judges a write by. Read from the whole field
+ * map, because the pointing quantity may be declared after its code field.
+ */
+function unitCodeFields(fields: Record<string, any>): Map<string, UnitCodeField> {
+  const dimensions = new Map<string, Set<string>>();
+  for (const [name, def] of Object.entries(fields)) {
+    const holder = def?.type === 'text' && def?.unitConfig?.unitMode === 'code' ? name : unitFieldOf(def);
+    if (holder === undefined) continue;
+    const declared = dimensions.get(holder) ?? new Set<string>();
+    dimensions.set(holder, declared);
+    const dimension = def.unitConfig.unitDimension;
+    if (typeof dimension === 'string' && dimension !== '') declared.add(dimension);
+  }
+  return new Map([...dimensions].map(([name, declared]) => [name, { dimensions: declared, codes: unitCodesOf(declared) }]));
 }
 
 /** Synthesize a valid value for a field type, or null if not synthesizable. */
@@ -213,7 +286,9 @@ interface Draft {
  *  - a required relation whose target is missing from the app config (external), or
  *  - a required-reference cycle (incl. a required self-reference), or
  *  - a required relation whose target is itself blocked (cascade), or
- *  - a required non-relational field that can't be synthesized (unchanged from v0).
+ *  - a required non-relational field that can't be synthesized (unchanged from v0), or
+ *  - a required unit code field whose declared `unitDimension`s no one code
+ *    satisfies, or a required quantity pointing at such a field.
  */
 export function deriveCrudCases(config: any): CrudCase[] {
   // ADR-0130 D4 (#15229): the flattened top level answers first and
@@ -235,6 +310,7 @@ export function deriveCrudCases(config: any): CrudCase[] {
   for (const obj of objects) {
     if (!obj?.name) continue;
     const fields: Record<string, any> = obj?.fields ?? {};
+    const unitCodes = unitCodeFields(fields);
     const d: Draft = {
       name: obj.name, body: {}, asserts: [], skippedFields: [], relationalRefs: [], requiredTargets: [],
     };
@@ -318,6 +394,29 @@ export function deriveCrudCases(config: any): CrudCase[] {
       if (STRUCTURED.has(type) || MEDIA.has(type)) {
         if (isRequired) { d.blocked = `required ${type} field "${name}" (needs structured/media value)`; break; }
         d.skippedFields.push({ name, type, reason: 'unsynthesizable-optional' });
+        continue;
+      }
+
+      // [ADR-0158 U5] No standard code is a unit of two dimensions, so a field
+      // two are declared for takes no value, and neither does a quantity
+      // pointing at it: a quantity beside a blank code is refused. The spec's
+      // object parse refuses that declaration; an app that skips the parse
+      // (`strict: false`) reaches here, and the cause is the declaration, so it
+      // is named instead of a code one of the two would refuse.
+      const holder = unitCodes.has(name) ? name : unitFieldOf(f);
+      const unit = holder === undefined ? undefined : unitCodes.get(holder);
+      if (unit && unit.codes.length === 0) {
+        const declared = [...unit.dimensions].join(', ');
+        if (isRequired) {
+          d.blocked = `required field "${name}": no standard unit code satisfies the \`unitDimension\` declared for "${holder}" (${declared})`;
+          break;
+        }
+        d.skippedFields.push({ name, type, reason: `unit-code-unsatisfiable-dimension:${declared}` });
+        continue;
+      }
+      if (unit && holder === name && FREE_TEXT.has(type)) {
+        d.body[name] = unit.codes[0];
+        d.asserts.push({ field: name, type: UNIT_CODE_ASSERT, value: unit.codes[0], kind: 'equal' });
         continue;
       }
 
@@ -442,15 +541,26 @@ export function laterBy(value: unknown, days: number): unknown {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) ? moved.slice(0, 10) : moved;
 }
 
+/** The `k`-th code of a closed list, around again past its end. */
+const nthCode = (codes: readonly string[], k: number): string => codes[k % codes.length]!;
+
 /**
  * The `k`-th distinct value of a sample `base`. A number moves by `k`, a date
  * by `k` days, and a phone number gains `k`'s digits. Any other string takes
  * `tag`, the calling family's own letter, beside `k`: `Acme-u3`,
  * `ada-u3@example.com`, `https://example.com/u3`. Each family passes its own
  * letter, so the values it writes are the ones it has always written.
+ *
+ * A standard unit code moves to another code, never to a tagged string the
+ * engine refuses: `H87`, the sample of a field with no dimension, over the
+ * whole table, any other code over its own dimension. The table is closed, so
+ * the values repeat once `k` passes its length. {@link fixtureBody} holds the
+ * object, and reads the field's own codes instead.
  */
 export function vary(base: string | number, k: number, tag: string): string | number {
   if (typeof base === 'number') return base + k;
+  const unit = standardUnitOf(base);
+  if (unit) return nthCode(base === ALL_UNIT_CODES[0] ? ALL_UNIT_CODES : unitCodesOf([unit.dimension]), k);
   if (/^\d{4}-\d{2}-\d{2}/.test(base)) return laterBy(base, k);
   const at = base.indexOf('@');
   if (at > 0) return `${base.slice(0, at)}-${tag}${k}${base.slice(at)}`;
@@ -483,7 +593,10 @@ export function uniqueFields(objectDef: any): Set<string> {
  * Each `date` / `datetime` value is one day after the one declared before it,
  * so a "starts before it ends" rule holds. Each unique-constrained value is
  * made distinct by `n` through {@link vary}, with the family's `tag`, so a
- * fixture collides with nothing but the value a probe writes on purpose.
+ * fixture collides with nothing but the value a probe writes on purpose. A
+ * unique unit code takes the `n`-th code its field admits. A kept quantity
+ * brings the unit code field it points at, required or not: the engine refuses
+ * a quantity beside a blank code (ADR-0158 U5).
  */
 export function fixtureBody(
   body: Record<string, unknown>,
@@ -493,13 +606,21 @@ export function fixtureBody(
   full = false,
 ): Record<string, unknown> {
   const unique = uniqueFields(objectDef);
+  const fields: Record<string, any> = objectDef?.fields ?? {};
+  const unitCodes = unitCodeFields(fields);
+  const carriesUnitOf = new Set(
+    Object.entries(fields).flatMap(([name, def]) => (def?.required === true && name in body ? unitFieldOf(def) ?? [] : [])),
+  );
   const out: Record<string, unknown> = {};
   let dates = 0;
-  for (const [name, def] of Object.entries<any>(objectDef?.fields ?? {})) {
-    if ((!full && def?.required !== true) || !(name in body)) continue;
+  for (const [name, def] of Object.entries(fields)) {
+    if ((!full && def?.required !== true && !carriesUnitOf.has(name)) || !(name in body)) continue;
     let value = body[name];
     if ((def?.type === 'date' || def?.type === 'datetime') && typeof value === 'string') value = laterBy(value, dates++);
-    if (unique.has(name) && (typeof value === 'string' || typeof value === 'number')) value = vary(value, n, tag);
+    if (unique.has(name) && (typeof value === 'string' || typeof value === 'number')) {
+      const codes = unitCodes.get(name)?.codes;
+      value = codes?.length ? nthCode(codes, n) : vary(value, n, tag);
+    }
     out[name] = value;
   }
   return out;

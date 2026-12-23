@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
-import { Field, FieldType, isMultiValueField } from '@objectstack/spec/data';
+import { Field, FieldType, STANDARD_UNITS, UNIT_DIMENSIONS, isMultiValueField, standardUnitOf } from '@objectstack/spec/data';
 // `.js` extension, deliberately: under `moduleResolution: NodeNext` a relative
 // import without it does not RESOLVE, so every symbol it names becomes `any` —
 // and the type-layer ratchet reads this file (`TEST_DEBT`, via the package's
@@ -479,5 +479,94 @@ describe('the fixture helpers the proof families share', () => {
       email: 'ada-w4@example.com',
       note: 'n',
     });
+  });
+});
+
+// The engine admits a standard unit code, or the organization's own unit, and
+// nothing else in two kinds of text field (ADR-0158 U4, U5). The proof that it
+// admits what is derived here is `verify.unit-code.test.ts`.
+describe('deriveCrudCases: a text field that holds a unit code takes a standard code (ADR-0158 U5)', () => {
+  const caseOf = (fields: Record<string, unknown>) => deriveCrudCases({ objects: [{ name: 'uc_row', fields }] })[0]!;
+  const code = (more: Record<string, unknown> = {}, unitDimension?: string) => ({
+    type: 'text', ...more, unitConfig: { unitMode: 'code', ...(unitDimension ? { unitDimension } : {}) },
+  });
+  const quantity = (unitField: string, unitDimension?: string, more: Record<string, unknown> = {}) => ({
+    type: 'number', ...more, unitConfig: { unitMode: 'record', unitField, ...(unitDimension ? { unitDimension } : {}) },
+  });
+  const skips = (fields: Record<string, unknown>) => Object.fromEntries(caseOf(fields).skippedFields!.map((s) => [s.name, s.reason]));
+
+  it('writes the piece into both kinds of field when no dimension is declared, and leaves other text alone', () => {
+    expect(caseOf({ unit: code() }).body).toEqual({ unit: 'H87' });
+    expect(caseOf({ qty: quantity('uom'), uom: { type: 'text' }, note: { type: 'text' } }).body)
+      .toEqual({ qty: 7, uom: 'H87', note: 'verify-sample' });
+    // A `fixed` quantity names no field.
+    expect(caseOf({ qty: { type: 'number', unitConfig: { unitMode: 'fixed', unit: 'KGM' } }, uom: { type: 'text' } }).body)
+      .toEqual({ qty: 7, uom: 'verify-sample' });
+  });
+
+  it.each(UNIT_DIMENSIONS)('writes a %s unit when that dimension is declared on either kind', (dimension) => {
+    const onField = caseOf({ unit: code({}, dimension) }).body!.unit;
+    const onQuantity = caseOf({ uom: { type: 'text' }, qty: quantity('uom', dimension) }).body!.uom;
+    expect(standardUnitOf(onField)?.dimension).toBe(dimension);
+    expect(onQuantity).toBe(onField);
+  });
+
+  it('the declaration order decides nothing, and one dimensioned quantity among several is enough', () => {
+    const uom = { type: 'text', required: true };
+    expect(caseOf({ uom, qty: quantity('uom', 'mass') }).body).toEqual({ uom: 'KGM', qty: 7 });
+    expect(caseOf({ qty: quantity('uom', 'mass'), uom }).body).toEqual({ uom: 'KGM', qty: 7 });
+    expect(caseOf({ gross: quantity('uom'), uom, net: quantity('uom', 'mass') }).body).toEqual({ gross: 7, uom: 'KGM', net: 7 });
+  });
+
+  it('two dimensions for one field: blocked when the field or a quantity is required, and the reason names both', () => {
+    const dims = { weight: quantity('uom', 'mass'), size: quantity('uom', 'length') };
+    expect(caseOf({ uom: { type: 'text', required: true }, ...dims }).blocked).toBe(
+      'required field "uom": no standard unit code satisfies the `unitDimension` declared for "uom" (mass, length)',
+    );
+    expect(caseOf({ uom: { type: 'text' }, ...dims, count: quantity('uom', undefined, { required: true }) }).blocked).toBe(
+      'required field "count": no standard unit code satisfies the `unitDimension` declared for "uom" (mass, length)',
+    );
+  });
+
+  it('…and skipped when all are optional: the quantities too, since a quantity beside a blank code is refused', () => {
+    const fields = { uom: { type: 'text' }, weight: quantity('uom', 'mass'), size: quantity('uom', 'length'), note: { type: 'text' } };
+    expect(caseOf(fields).body).toEqual({ note: 'verify-sample' });
+    const reason = 'unit-code-unsatisfiable-dimension:mass, length';
+    expect(skips(fields)).toEqual({ uom: reason, weight: reason, size: reason });
+    // A dimension the standard table does not know is satisfied by no code either.
+    expect(skips({ unit: code({}, 'luminance') })).toEqual({ unit: 'unit-code-unsatisfiable-dimension:luminance' });
+  });
+
+  it('the assert does not call the field plain text, so no family picks it to overwrite', () => {
+    expect(caseOf({ unit: code(), note: { type: 'text' } }).asserts).toEqual([
+      { field: 'unit', type: 'unit-code', value: 'H87', kind: 'equal' },
+      { field: 'note', type: 'text', value: 'verify-sample', kind: 'equal' },
+    ]);
+  });
+
+  it('fixtureBody gives a unique unit code distinct codes of its own dimension, whichever kind it is', () => {
+    const of = (fields: Record<string, any>, n: number) => fixtureBody(caseOf(fields).body!, { fields }, n, 'u');
+    const spread = (fields: Record<string, any>, name: string, count: number) =>
+      new Set(Array.from({ length: count }, (_, n) => of(fields, n + 1)[name]));
+    const all = Object.keys(STANDARD_UNITS);
+    expect(spread({ unit: code({ required: true, unique: true }) }, 'unit', all.length)).toEqual(new Set(all));
+    // `count` holds the piece too: its codes are read from the field, not from the sample.
+    const pieces = new Set(all.filter((c) => standardUnitOf(c)!.dimension === 'count'));
+    expect(spread({ unit: code({ required: true, unique: true }, 'count') }, 'unit', 12)).toEqual(pieces);
+    expect(spread({ uom: { type: 'text', required: true, unique: true }, qty: quantity('uom', 'count') }, 'uom', 12)).toEqual(pieces);
+  });
+
+  it('fixtureBody keeps an optional unit code beside the required quantity that points at it', () => {
+    const fields = { uom: { type: 'text' }, qty: quantity('uom', 'mass', { required: true }), note: { type: 'text' } };
+    expect(fixtureBody(caseOf(fields).body!, { fields }, 1, 'u')).toEqual({ uom: 'KGM', qty: 7 });
+    const optional = { ...fields, qty: quantity('uom', 'mass') };
+    expect(fixtureBody(caseOf(optional).body!, { fields: optional }, 1, 'u')).toEqual({});
+  });
+
+  it('vary moves a unit code to another code, never to a tagged string', () => {
+    const codes = Object.keys(STANDARD_UNITS);
+    expect(new Set(codes.map((_, k) => vary('H87', k + 1, 'u')))).toEqual(new Set(codes));
+    for (let k = 1; k <= 8; k++) expect(standardUnitOf(vary('KGM', k, 'u'))?.dimension).toBe('mass');
+    expect(vary('KGM', 1, 'u')).not.toBe('KGM');
   });
 });
