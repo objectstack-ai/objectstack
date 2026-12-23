@@ -2808,6 +2808,16 @@ const ko = {
       transferRefused: '인계가 거부되었습니다: {{message}}',
       report: '{{updated}}건 인계, {{failed}}건 이동 실패, 아직 {{remaining}}건을 맡고 있습니다.',
       failure: '{{object}} {{id}}: {{message}}',
+      agent: {
+        title: '이 AI 서비스 계정이 맡고 있는 레코드',
+        loading: '이 AI 서비스 계정이 맡고 있는 레코드를 세는 중…',
+        countFailed: '이 AI 서비스 계정이 맡고 있는 레코드를 셀 수 없습니다: {{message}}',
+        noClient: '여기서는 이 AI 서비스 계정이 맡고 있는 레코드를 셀 수 없습니다.',
+        summary: '읽을 수 있는 레코드 중 {{total}}건을 맡고 있습니다: 소유 {{owned}}건, 할당 {{assigned}}건.',
+        none: '이 AI 서비스 계정이 맡고 있는, 읽을 수 있는 레코드가 없습니다.',
+        truncated: '모든 사용자 필드를 세지는 않았습니다. 이 AI 서비스 계정이 더 맡고 있을 수 있습니다.',
+        report: '{{updated}}건 인계, {{failed}}건 이동 실패, 아직 {{remaining}}건을 맡고 있습니다.',
+      },
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
