@@ -10,6 +10,8 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';

@@ -37,6 +37,8 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 // The source under test reaches a dynamic import of this module: its first load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
 // The reach also holds a lazy `@objectstack/metadata-core` load (a tool binding's

@@ -21,6 +21,9 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // The source under test reaches `celAuthoring`'s dynamic `@objectstack/lint`
