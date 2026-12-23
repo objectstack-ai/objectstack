@@ -120,6 +120,14 @@ describe('EditAppPage edits the app its address names, of two with one name', ()
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/apps/com.qa.second'));
   });
 
+  it('a package\'s second app returns to its name, since the package id opens the first', async () => {
+    apps.push(FIRST, { name: 'qa_main_app', label: 'Main', _packageId: 'com.qa.second' });
+    route.search = '?package=com.qa.second';
+    const call = await editAndSave(SECOND);
+    expect(call[3]).toEqual({ packageId: 'com.qa.second' });
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/apps/qa_scope_app'));
+  });
+
   it('an address with no package edits the app no package owns', async () => {
     apps.push(FIRST);
     const call = await editAndSave({ ...STORED, label: 'Local' });

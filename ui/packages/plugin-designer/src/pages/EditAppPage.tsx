@@ -81,6 +81,12 @@ export function EditAppPage() {
   const servedPackageId = owningPackage(servedApp);
   // One app is its name at its package: what the read below is kept for.
   const servedKey = servedApp ? `${servedPackageId ?? ''}/${servedApp.name}` : undefined;
+  // A shared name does not say which app was edited, so the way back is the
+  // package id, unless that opens the package's first app and this is another.
+  const returnSegment =
+    named.length > 1 && servedPackageId && apps.find((a: any) => owningPackage(a) === servedPackageId) === servedApp
+      ? servedPackageId
+      : undefined;
 
   // objectstack#35054 (route D) — the wizard edits the app as its author
   // stored it, read from the untranslated layers (`getAuthoredItem`). The
@@ -167,13 +173,12 @@ export function EditAppPage() {
         }
         toast.success(`Application "${draft.title}" updated successfully`);
         await refresh?.();
-        // A shared name does not say which app was edited; its package does.
-        navigate(`/apps/${named.length > 1 && servedPackageId ? servedPackageId : draft.name}`);
+        navigate(`/apps/${returnSegment ?? draft.name}`);
       } catch (err: any) {
         toast.error(err?.message || 'Failed to update application');
       }
     },
-    [navigate, refresh, adapter, appToEdit, servedPackageId, named.length],
+    [navigate, refresh, adapter, appToEdit, servedPackageId, returnSegment],
   );
 
   const handleCancel = useCallback(() => {
