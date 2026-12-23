@@ -160,8 +160,9 @@ function legsOf(reports: boolean, held: ReadonlyMap<string | null, UnitDepth>): 
 
 /**
  * The record depth a list of holdings gives on `object`: what its posts bring
- * ({@link depthByPost}), added up (module doc, 3). Legs exist only when the widest scope is a unit depth: `org` covers every part,
- * and `own_and_reports` alone has none.
+ * ({@link depthByPost}), added up (module doc, 3). Legs exist only when the
+ * widest scope is a unit depth: `org` covers every part, and `own_and_reports`
+ * alone has none.
  *
  * An object no set declares a depth on is answered by the evaluator: `own`, or
  * `org` for an object no set names at all, which the object gate refuses. A
