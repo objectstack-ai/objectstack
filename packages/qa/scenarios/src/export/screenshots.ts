@@ -30,6 +30,11 @@
  * ({@link pageRefusal}). It is reported as a skipped shot with the reason, and
  * no file of it is kept.
  *
+ * After the shots, on the same app and in the same session, the screens a
+ * person uses are checked (`screen-checks.ts`: every menu entry, the
+ * dashboard's figures, the create form); the verdict is `screens` in the
+ * result, and the exporter refuses an app one of them fails.
+ *
  * The browser is a seam ({@link ScreenshotBrowser}): {@link playwrightBrowser}
  * drives Chromium through `playwright-core`; the exporter's tests pass a
  * double. The exporter runs this step only when asked (`--no-screenshots`
@@ -48,7 +53,9 @@ import { namespacedScenario } from '../runner/namespace.js';
 import { ownerlessObjects, seedApp, type BootedApp, type RunHalf } from '../runner/orchestrate.js';
 import { requiredLookups, rollupFields } from '../runner/seed.js';
 import { declaredListViews } from '../score/scenario-screens.js';
+import type { CheckResult } from '../score/scenario-score.js';
 import type { ShotKind } from './manifest.js';
+import { checkScreens, playwrightScreens, type ScreenSession } from './screen-checks.js';
 
 // The build's list views, read by the menu check too: kept where both reach it.
 export { declaredListViews };
@@ -139,15 +146,16 @@ export function planShots(original: LoadedScenario, artifact: unknown): ShotPlan
 /**
  * The Console's own "nothing here" views, as a page shows them: the
  * `data-testid`s of the object, record and form not-found states, and the
- * title the app router's catch-all route draws (in the `en-US` locale the
- * browser runs in). Read from the Console source (`ui/packages/app-shell`,
+ * titles the page, dashboard, report and doc views and the app router's
+ * catch-all route draw (in the `en-US` locale the browser runs in), which
+ * carry no such id. Read from the Console source (`ui/packages/app-shell`,
  * `ui/apps/console`); a Console that drew a new one under another name would
  * pass this check, so the HTTP status is checked first and alone suffices for
  * a server error.
  */
 export const CONSOLE_NOT_FOUND = {
   testIds: ['object-not-found', 'object-package-disabled', 'record-page-not-found', 'form-not-found'],
-  titles: ['Page not found'],
+  titles: ['Page not found', 'Page Not Found', 'Dashboard Not Found', 'Report Not Found', 'Documentation not found'],
 } as const;
 
 /** What a page showed, as {@link pageRefusal} judges it. */
@@ -171,7 +179,7 @@ export function pageRefusal(page: PageReading): string | undefined {
 export type CaptureOutcome = { shown: true } | { shown: false; reason: string };
 
 /** One signed-in browser page against a booted app. */
-export interface ScreenshotSession {
+export interface ScreenshotSession extends ScreenSession {
   /** Open `path` under the app's origin; when the page is the app ({@link pageRefusal}), write a PNG to `file`. */
   capture(path: string, file: string): Promise<CaptureOutcome>;
   close(): Promise<void>;
@@ -201,13 +209,15 @@ export interface CaptureDeps {
 export interface ScreenshotResult {
   shots: PlannedShot[];
   skipped: SkippedShot[];
+  /** The screen checks the browser made (`screen-checks.ts`); absent when the app was not opened, which is never a pass. */
+  screens?: CheckResult[];
   /** What the seed loaded, when the app was booted. */
   seed?: RunHalf['seed'];
 }
 
 export type CaptureScreenshots = (input: CaptureInput) => Promise<ScreenshotResult>;
 
-/** Boot, seed, sign in, and take every planned shot. Throws when a shot writes no file. */
+/** Boot, seed, sign in, take every planned shot, then check the screens. Throws when a shot writes no file. */
 export async function captureScreenshots(input: CaptureInput, deps: CaptureDeps): Promise<ScreenshotResult> {
   const plan = planShots(input.scenario, input.artifact);
   if (plan.shots.length === 0) return { shots: [], skipped: plan.skipped };
@@ -215,7 +225,8 @@ export async function captureScreenshots(input: CaptureInput, deps: CaptureDeps)
   try {
     const app = deps.harness(booted.url);
     await app.signInAdmin();
-    const seed = await seedApp(namespacedScenario(input.scenario), app, [], undefined, requiredLookups(input.artifact), rollupFields(input.artifact), ownerlessObjects(input.artifact));
+    const scenario = namespacedScenario(input.scenario);
+    const seed = await seedApp(scenario, app, [], undefined, requiredLookups(input.artifact), rollupFields(input.artifact), ownerlessObjects(input.artifact));
     const refused = new Set(seed.refused.map((r) => `${r.object}/${r.id}`));
     const shots: PlannedShot[] = [];
     const skipped = [...plan.skipped];
@@ -224,6 +235,7 @@ export async function captureScreenshots(input: CaptureInput, deps: CaptureDeps)
       else shots.push(shot);
     }
     const session = await deps.browser.open(booted.url, deps.admin);
+    let screens: CheckResult[];
     try {
       for (const shot of [...shots]) {
         const file = join(input.dir, shot.file);
@@ -237,10 +249,11 @@ export async function captureScreenshots(input: CaptureInput, deps: CaptureDeps)
         }
         if (!existsSync(file)) throw new Error(`the browser wrote no screenshot for ${shot.kind} (${shot.path})`);
       }
+      screens = await checkScreens({ scenario, artifact: input.artifact, plan, base: `${CONSOLE_BASE}/apps/${seg(plan.app!)}`, app, session, refused });
     } finally {
       await session.close();
     }
-    return { shots, skipped, seed };
+    return { shots, skipped, screens, seed };
   } finally {
     await booted.stop();
   }
@@ -285,6 +298,7 @@ export function playwrightBrowser(opts: PlaywrightBrowserOptions = {}): Screensh
         // unshot, and nothing is shot under that dialog.
         let warmed = false;
         return {
+          ...playwrightScreens({ page, visit }),
           async capture(path, file) {
             if (!warmed) {
               await visit(path);
