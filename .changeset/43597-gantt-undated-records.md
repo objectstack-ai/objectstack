@@ -4,7 +4,7 @@
 
 fix(plugin-gantt): a record without dates is listed as undated, and editing it never writes a date nobody gave
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 A gantt drew a record that lacks a start or an end date on today, which also stretched the time axis and its parent's bar to today. The invented date was then saved to the record by ordinary edits: renaming it in the row, applying auto-schedule, or dragging its parent's bar.
