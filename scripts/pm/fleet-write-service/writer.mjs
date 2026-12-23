@@ -13,7 +13,7 @@
  *              refused payload is not stored and goes to `finished` at once
  *   started    its check run exists and it was still inside its age limit after that; it may write from here on
  *   finished   the outcome is known and not yet on the check run
- *   closed     answered. The payload was deleted when it left `started`
+ *   closed     answered, or let go because GitHub never took the answer. The payload was deleted when it left `started`
  *
  * ## Never twice, and never after "never started"
  *
@@ -52,11 +52,11 @@ export const START_BY_MS = SERVICE_LIMIT_MS - 20_000;
 /** A drain holds this long, and waits half of it for the stroke in hand: the rest is the deploy's upload. */
 export const DRAIN_MAX_MS = 2 * 60_000;
 const DRAIN_WAIT_MS = DRAIN_MAX_MS / 2;
-/** After the pace was full, the service says it writes again only with room for this many comments: the status does not flicker. */
-export const ROOM_AGAIN = 20;
 /** Under the runtime's 15 minutes for one alarm; the rest is taken up by the next one. */
 const WORK_MS = 10 * 60_000;
 const RETRY_MS = 5_000;
+/** An answer GitHub has not taken for this long is let go: the seat stopped reading hours ago. */
+const OWED_MAX_MS = 6 * 60 * 60_000;
 const SUMMARY_MAX = 60_000;
 
 const TABLES = [
@@ -265,9 +265,14 @@ export class FleetWriter {
     for (const row of this.sql("SELECT * FROM requests WHERE state = 'finished' AND due_at <= ? ORDER BY due_at LIMIT 20", this.now())) {
       const answer = { status: 'completed', conclusion: row.conclusion, completed_at: new Date(this.now()).toISOString(), output: { title: row.title, summary: row.summary } };
       // A seat that has given up reads nothing any more.
-      const givenUp = row.check_id === null && this.now() - row.received_at > neverStartedAfterMs(SERVICE_LIMIT_MS);
+      const givenUp = this.now() - row.received_at > (row.check_id === null ? neverStartedAfterMs(SERVICE_LIMIT_MS) : OWED_MAX_MS);
+      // No new check run while a back-off is in force; one that exists is still completed once.
+      if (!givenUp && row.check_id === null && this.pace.stoppedUntil() > this.now()) {
+        this.sql('UPDATE requests SET due_at = ? WHERE request_id = ?', this.pace.stoppedUntil(), row.request_id);
+        continue;
+      }
       try {
-        if (row.check_id !== null) await this.github.updateCheck(row.check_id, answer);
+        if (!givenUp && row.check_id !== null) await this.github.updateCheck(row.check_id, answer);
         else if (!givenUp) await this.makeCheck(row, answer);
         this.sql("UPDATE requests SET state = 'closed', summary = NULL WHERE request_id = ?", row.request_id);
       } catch {
@@ -276,18 +281,18 @@ export class FleetWriter {
     }
   }
 
-  /** Whether a stroke sent now would be written: the mode, deliveries that arrive, and room in the pace within a minute. */
-  canWrite(said) {
+  /** Whether a stroke sent now would be written: the mode, deliveries that arrive, and no back-off longer than a minute. A full minute of comments does not count: it frees within one. */
+  canWrite() {
     const at = this.now();
     if (!writes(this.env) || at - Number(this.meta.get('delivery_at') ?? 0) > DELIVERY_FRESH_MS) return false;
-    return Math.max(this.pace.contentAt(said ? 1 : ROOM_AGAIN), this.pace.stoppedUntil()) - at <= 60_000;
+    return this.pace.stoppedUntil() - at <= 60_000;
   }
 
   /** Refresh the status check run seats read, and say once that writing has ended. */
   async sayStatus() {
     const at = this.now();
     const said = this.meta.get('status') === MODE_WRITE;
-    const writing = this.canWrite(said);
+    const writing = this.canWrite();
     const waits = at < Number(this.meta.get('status_due'));
     if (waits && Number(this.meta.get('status_failed')) > 0) return;
     if (writing ? said && waits : !said) return;
@@ -298,7 +303,7 @@ export class FleetWriter {
       conclusion: 'neutral',
       external_id: statusId(writing, at),
       details_url: `${this.meta.get('origin')}/version`,
-      output: { title: writing ? 'writing' : 'not writing', summary: `Build ${STAMP.commit}. Refreshed every ${STATUS_EVERY_MS / 60_000} minutes while the service writes.` },
+      output: { title: writing ? 'writing' : 'not writing', summary: `Build ${STAMP.commit}. Refreshed every ${STATUS_EVERY_MS / 60_000} minutes while the service writes. The App's content-creating requests seen in the last hour: ${this.pace.contentInHour()}.` },
     };
     try {
       let id = Number(this.meta.get('status_check')) || null;
