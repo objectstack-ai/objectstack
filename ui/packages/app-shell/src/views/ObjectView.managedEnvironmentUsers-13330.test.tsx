@@ -26,10 +26,14 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-// `ObjectView` reaches dynamic `import('@objectstack/lint')` and (through the
-// view config panel's tool-binding widget) `import('@objectstack/metadata-core')`:
+// `ObjectView` reaches dynamic `import('@objectstack/lint')`, (through the view
+// config panel's tool-binding widget) `import('@objectstack/metadata-core')` and
+// (through its CEL fields) `import('@objectstack/formula/formula-return')`;
+// `ExpressionProvider` reaches `import('@objectstack/formula/eval-permissions')`:
 // pay their load at collection, never inside a case's clocked window
 // (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import { render, cleanup, screen, waitFor, within, fireEvent } from '@testing-library/react';
