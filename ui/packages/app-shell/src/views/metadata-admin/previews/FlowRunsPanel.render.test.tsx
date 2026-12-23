@@ -7,7 +7,7 @@
 // This asserts a failed run's string reason actually reaches the DOM.
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { FlowRunsPanel, fetchFlowRuns } from './FlowRunsPanel';
 
 const FAILED_RUN = {
@@ -232,7 +232,7 @@ describe('FlowRunsPanel — a refused read (objectstack#42774)', () => {
   it('a 409 reads as the server’s sentence, not as an engine that is not answering', async () => {
     answer(409, { success: false, error: { code: 'RESOURCE_CONFLICT', message: refusal } });
     render(<FlowRunsPanel flowName="shared_note" published />);
-    expect((await screen.findByTestId('flow-runs-refused')).textContent).toBe(refusal);
+    await waitFor(() => expect(screen.getByTestId('flow-runs-refused').textContent).toBe(refusal));
     expect(screen.queryByTestId('flow-runs-unavailable')).toBeNull();
   });
 
@@ -249,12 +249,12 @@ describe('FlowRunsPanel — a refused read (objectstack#42774)', () => {
   it.each([404, 501])('control: a %s with a message still reads as an engine that is not answering', async (status) => {
     answer(status, { success: false, error: { code: 'NOT_FOUND', message: 'no such route' } });
     render(<FlowRunsPanel flowName="shared_note" published />);
-    expect((await screen.findByTestId('flow-runs-unavailable')).textContent).toMatch(/not answering/);
+    await waitFor(() => expect(screen.getByTestId('flow-runs-unavailable').textContent).toMatch(/not answering/));
   });
 
   it('control: a connection that fails reads as an engine that is not answering', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
     render(<FlowRunsPanel flowName="shared_note" published />);
-    expect((await screen.findByTestId('flow-runs-unavailable')).textContent).toMatch(/not answering/);
+    await waitFor(() => expect(screen.getByTestId('flow-runs-unavailable').textContent).toMatch(/not answering/));
   });
 });
