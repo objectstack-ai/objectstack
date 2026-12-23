@@ -263,6 +263,13 @@ export interface RecordDepthHost {
  * its own (`withoutStoredPosts`, `@objectstack/service-automation`), so no read
  * outlives the segment it was made for. The failure is kept too. `null` when
  * they could not be read.
+ *
+ * The read made when a run goes on is a fresh read, whatever the deployment's
+ * grants-cache setting (`bypassGrantsCache`), as the run's own seeding is. A
+ * request states the posts of the sets its caller holds and does not come here,
+ * so it keeps its cached path. Any other context without posts (one built by
+ * hand, or of a caller whose sets are all given by name) gets the fresh read
+ * too: nothing in it tells it from a run's.
  */
 const rereadHoldings = new WeakMap<object, { readonly of: string; readonly read: Promise<readonly HeldAddress[] | null> }>();
 
@@ -277,6 +284,7 @@ function readHeldAddresses(host: RecordDepthHost, context: any): Promise<readonl
       if (typeof (host.ql as { find?: unknown } | null | undefined)?.find !== 'function') throw new Error('no data engine is wired');
       const grants = await resolveUserAuthzGrants(host.ql, String(context.userId), {
         ...(context.tenantId ? { tenantId: String(context.tenantId) } : {}),
+        bypassGrantsCache: true,
       });
       return grants.permissionSetAddresses ?? [];
     } catch (error) {

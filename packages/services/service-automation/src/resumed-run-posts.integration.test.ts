@@ -5,15 +5,15 @@
  * once, afresh, also where no durable store holds the run while it waits: a set
  * whose assignment has ended brings no record depth, however often the run went
  * on before. The real engine, security plugin and record sharing; a run kept in
- * memory only. The run that waits over a restart is in the dogfood suite
- * (`record-depth-resumed-run.dogfood.test.ts`).
+ * memory only. The read is a fresh read with the grants cache on, too. The run
+ * that waits over a restart is in the dogfood suite (`record-depth-resumed-run.dogfood.test.ts`).
  *
  * A lead reads every deal, by the org-wide read depth of the position's set;
  * without the position a member reads their own.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ObjectKernel, type PluginContext } from '@objectstack/core';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { AUTHZ_GRANTS_CACHE_TTL_ENV, ObjectKernel, resolveUserAuthzGrants, type PluginContext } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { createIdentityObjectsPlugin } from '@objectstack/plugin-auth';
@@ -28,7 +28,7 @@ import { resolveRunDataContext } from './runtime-identity.js';
 
 const DEAL = 'posts_deal';
 const SYS = { isSystem: true } as const;
-const PEOPLE = ['ann', 'ben', 'cam', 'oli'] as const;
+const PEOPLE = ['ann', 'ben', 'cam', 'dee', 'oli'] as const;
 const EVERYONE = [...PEOPLE];
 
 const deal = {
@@ -56,6 +56,7 @@ const line = (name: string, types: ReadonlyArray<string | { type: string; config
 describe('a run held in memory that goes on more than once', () => {
   let kernel: ObjectKernel;
   let ql: ObjectQL;
+  let driver: SqlDriver;
   let automation: AutomationEngine;
   let org = '';
   /** What each `look` read, in order. */
@@ -63,7 +64,7 @@ describe('a run held in memory that goes on more than once', () => {
 
   beforeAll(async () => {
     kernel = new ObjectKernel({ logger: { level: 'fatal' } });
-    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
     await kernel.use({
       name: 'test.driver.sqlite', type: 'standard', version: '1.0.0',
       async init(ctx: PluginContext) { ctx.registerService('driver.default', driver); },
@@ -103,6 +104,7 @@ describe('a run held in memory that goes on more than once', () => {
     automation.registerFlow('posts_parent', line('posts_parent', [{ type: 'subflow', config: { flowName: 'posts_child' } }, 'look']) as never);
   }, 60_000);
 
+  afterEach(() => { vi.unstubAllEnvs(); });
   afterAll(async () => { await kernel?.shutdown().catch(() => {}); });
 
   /** A run for `userId`, started by the server, at its first pause. */
@@ -142,5 +144,17 @@ describe('a run held in memory that goes on more than once', () => {
     expect(await goesOn(run)).toEqual([EVERYONE]);
     await endAssignment('cam');
     expect(await goesOn(run)).toEqual([['cam'], ['cam']]);
+  });
+
+  it('afresh with the grants cache on, too', async () => {
+    vi.stubEnv(AUTHZ_GRANTS_CACHE_TTL_ENV, '600000');
+    const cached = async () => (await resolveUserAuthzGrants(ql, 'dee', { tenantId: org })).positions;
+    const run = await started('posts_three', 'dee');
+    expect(await cached()).toContain('posts_lead');
+    expect(await goesOn(run)).toEqual([EVERYONE]);
+    // Written at the driver.
+    await driver.delete('sys_user_position', 'pos_dee');
+    expect(await cached(), 'CONTROL: the entry is live').toContain('posts_lead');
+    expect(await goesOn(run)).toEqual([['dee']]);
   });
 });

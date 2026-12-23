@@ -8,7 +8,8 @@
  * is answered the same.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { AUTHZ_GRANTS_CACHE_TTL_ENV, resolveUserAuthzGrants } from '@objectstack/core';
 import { assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
 import type { RecordDepth } from '@objectstack/spec/contracts';
 import type { ObjectAccessScope, PermissionSet } from '@objectstack/spec/security';
@@ -302,6 +303,32 @@ describe('the depth of a context', () => {
     expect(positionReads(ql)).toBe(1);
     expect(await resolveRecordDepth(host(ql), 'read', OBJ, context({ userId: 'u2', permissionSetAddresses }), [LEAD])).toEqual({ scope: 'own' });
     expect(positionReads(ql)).toBe(2);
+  });
+
+  describe('with the grants cache on', () => {
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it('the read made when a run goes on is a fresh read, still one for the operations of a segment', async () => {
+      vi.stubEnv(AUTHZ_GRANTS_CACHE_TTL_ENV, '60000');
+      // The two seams the cache asks of an engine. Nothing here retires an entry.
+      const ql = Object.assign(store([{ position: 'lead', business_unit_id: 'east' }]), {
+        writeEpoch: { current: 0, bump: () => 0, subscribe: () => () => {} }, registerMiddleware: () => {},
+      });
+      const cached = async () => (await resolveUserAuthzGrants(ql, 'u1', { tenantId: ORG })).positions;
+      expect(await cached()).toContain('lead');
+
+      const stored = ql.find.getMockImplementation()!;
+      ql.find.mockImplementation(async (object, query) => (object === 'sys_user_position' ? [] : stored(object, query)));
+      ql.find.mockClear();
+      expect(await cached(), 'CONTROL: the entry is live').toContain('lead');
+      expect(positionReads(ql)).toBe(0);
+
+      const permissionSetAddresses = [{ packageId: null, name: 'lead' }];
+      for (const opClass of ['read', 'write'] as const) {
+        expect(await resolveRecordDepth(host(ql), opClass, OBJ, context({ permissionSetAddresses }), [LEAD])).toEqual({ scope: 'own' });
+      }
+      expect(positionReads(ql)).toBe(1);
+    });
   });
 
   describe('a context older than the read: a set it addresses without posts, which the person no longer holds', () => {
