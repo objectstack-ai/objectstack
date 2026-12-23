@@ -449,7 +449,7 @@ export function supplementalPositionOf(
 
 // ─── The change log (「调整记录」) ──────────────────────────────────────────
 
-/** One cell a saved version changed, as the log prints it: the value in force before and after. */
+/** One changed cell with the value in force before and after, as the save dialog lists it. */
 export interface LoggedCellChange {
   kind: AdjustmentCellKind;
   target: string;
@@ -481,59 +481,87 @@ function widens(kind: AdjustmentCellKind, cell: string | undefined, from: unknow
 }
 
 /**
- * The cells one saved version changed, from the two stored rows beside it
- * (the version before, `null` when the set was the app's). A cell a row does
- * not carry is the app's, read the way a permission set reads it. Print only:
- * the stored rows are the server's, and nothing here is written back.
+ * A changed cell of the log: what the two stored rows say of it, and nothing
+ * the app's set of today says. An app upgrade changes that set, never the
+ * rows, so an entry reads the same after every upgrade.
  */
-export function loggedCellChanges(before: ExtensionCells | null, after: ExtensionCells | null, app: SetDefinition): LoggedCellChange[] {
-  const out: LoggedCellChange[] = [];
-  const push = (kind: AdjustmentCellKind, target: string, cell: string | undefined, from: unknown, to: unknown) => {
+export interface LoggedRowChange extends LoggedCellChange {
+  /** The rows do not say the value before: only the value set is printed, and `widened` is `false`. */
+  fromUnknown?: true;
+  /** The cell left the row and follows the app's set from then on; its value then is not stored, so `widened` is `false`. */
+  toApp?: true;
+}
+
+/**
+ * The cells one saved version changed, from the two stored rows beside it
+ * (the version before, `null` when the set was the app's). ⛔ It never takes
+ * the app's set: the page has only the installed version's, which is not the
+ * one an older entry was saved against. Per cell:
+ *
+ *  - both rows carry it: the two stored values;
+ *  - only the version carries it: the save set it. The adjustment door stores
+ *    a cell that differs from the app's value at the save and keeps the ones
+ *    stored before (`derivePermissionSetAdjustment` and `keepStoredCells`,
+ *    `@objectstack/core`, ADR-0168 D2), so for an object bit or a system
+ *    function the value before was the other one. Not said (`fromUnknown`)
+ *    for a record scope or an app's visibility, which have more than two
+ *    values; for a field, whose entry can spell a cell the save left as it
+ *    was; for a bit closed on an object by the save that opened it on `'*'`;
+ *    and for a version the door did not save (`savedByDoor`);
+ *  - only the version before carries it: it follows the app again (`toApp`).
+ *
+ * Print only: the stored rows are the server's, and nothing here is written back.
+ */
+export function loggedCellChanges(
+  before: ExtensionCells | null,
+  after: ExtensionCells | null,
+  { savedByDoor = true }: { savedByDoor?: boolean } = {},
+): LoggedRowChange[] {
+  const out: LoggedRowChange[] = [];
+  /** `from` / `to` are the stored values, `undefined` where the row does not carry the cell. */
+  const push = (kind: AdjustmentCellKind, target: string, cell: string | undefined, from: unknown, to: unknown, provesOpposite: boolean) => {
     if (from === to) return;
-    out.push({ kind, target, ...(cell ? { cell } : {}), from, to, widened: widens(kind, cell, from, to) });
+    const address = { kind, target, ...(cell ? { cell } : {}) };
+    if (to === undefined) out.push({ ...address, from, to, widened: false, toApp: true });
+    else if (from !== undefined) out.push({ ...address, from, to, widened: widens(kind, cell, from, to) });
+    else if (provesOpposite && savedByDoor) out.push({ ...address, from: !to, to, widened: widens(kind, cell, !to, to) });
+    else out.push({ ...address, from, to, widened: false, fromUnknown: true });
   };
-  const appObjects = recordOf(app.objects);
+  const stored = (
+    row: Record<string, Record<string, unknown>>,
+    target: string,
+    cell: string,
+    read: (entry: Record<string, unknown>, cell: string) => unknown,
+  ): unknown => (row[target]?.[cell] === undefined ? undefined : read(row[target], cell));
+
   const beforeObjects = recordOf(before?.objects);
   const afterObjects = recordOf(after?.objects);
   for (const object of new Set([...Object.keys(beforeObjects), ...Object.keys(afterObjects)])) {
-    const cells = new Set([...Object.keys(beforeObjects[object] ?? {}), ...Object.keys(afterObjects[object] ?? {})]);
-    for (const cell of cells) {
-      const appValue = objectCellValue(appObjects[object], cell);
-      const at = (row: Record<string, Record<string, unknown>>) =>
-        row[object] && row[object][cell] !== undefined ? objectCellValue(row[object], cell) : appValue;
-      push('object', object, cell, at(beforeObjects), at(afterObjects));
+    for (const cell of new Set([...Object.keys(beforeObjects[object] ?? {}), ...Object.keys(afterObjects[object] ?? {})])) {
+      const from = stored(beforeObjects, object, cell, objectCellValue);
+      const to = stored(afterObjects, object, cell, objectCellValue);
+      const openedOnEvery = object !== '*' && to === false
+        && stored(afterObjects, '*', cell, objectCellValue) === true && stored(beforeObjects, '*', cell, objectCellValue) !== true;
+      push('object', object, cell, from, to, !SCOPE_CELLS.has(cell) && !openedOnEvery);
     }
   }
   const beforeFields = recordOf(before?.fields);
   const afterFields = recordOf(after?.fields);
   for (const key of new Set([...Object.keys(beforeFields), ...Object.keys(afterFields)])) {
-    const cells = new Set([...Object.keys(beforeFields[key] ?? {}), ...Object.keys(afterFields[key] ?? {})]);
-    for (const cell of cells) {
-      const appValue = fieldValueIn(app, key, cell);
-      const at = (row: Record<string, Record<string, unknown>>) =>
-        row[key] && row[key][cell] !== undefined ? fieldCellValue(row[key], cell) : appValue;
-      push('field', key, cell, at(beforeFields), at(afterFields));
+    for (const cell of new Set([...Object.keys(beforeFields[key] ?? {}), ...Object.keys(afterFields[key] ?? {})])) {
+      push('field', key, cell, stored(beforeFields, key, cell, fieldCellValue), stored(afterFields, key, cell, fieldCellValue), false);
     }
   }
-  const appSys = systemPermissionsIn(app);
-  const held = (row: ExtensionCells | null, name: string): boolean => {
-    const sys = row?.systemPermissions;
-    if (sys?.remove?.includes(name)) return false;
-    if (sys?.add?.includes(name)) return true;
-    return appSys.has(name);
+  const held = (row: ExtensionCells | null, name: string): boolean | undefined => {
+    if (row?.systemPermissions?.remove?.includes(name)) return false;
+    return row?.systemPermissions?.add?.includes(name) ? true : undefined;
   };
-  const named = new Set([
-    ...(before?.systemPermissions?.add ?? []),
-    ...(before?.systemPermissions?.remove ?? []),
-    ...(after?.systemPermissions?.add ?? []),
-    ...(after?.systemPermissions?.remove ?? []),
-  ]);
-  for (const name of named) push('systemPermission', name, undefined, held(before, name), held(after, name));
-  const appTabs = isRecord(app.tabPermissions) ? app.tabPermissions : {};
+  const named = new Set([before, after].flatMap((row) => [...(row?.systemPermissions?.add ?? []), ...(row?.systemPermissions?.remove ?? [])]));
+  for (const name of named) push('systemPermission', name, undefined, held(before, name), held(after, name), true);
   const beforeTabs = isRecord(before?.tabPermissions) ? before!.tabPermissions! : {};
   const afterTabs = isRecord(after?.tabPermissions) ? after!.tabPermissions! : {};
   for (const tab of new Set([...Object.keys(beforeTabs), ...Object.keys(afterTabs)])) {
-    push('tab', tab, undefined, beforeTabs[tab] ?? appTabs[tab], afterTabs[tab] ?? appTabs[tab]);
+    push('tab', tab, undefined, beforeTabs[tab], afterTabs[tab], false);
   }
   return out;
 }

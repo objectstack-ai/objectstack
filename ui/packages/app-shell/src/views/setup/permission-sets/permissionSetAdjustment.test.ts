@@ -196,8 +196,9 @@ describe('an unsaved mark on a field the app\'s set does not name follows the do
     expect(changedCellsBetween(inForce, edited)).toEqual([
       { kind: 'field', target: 'crm_account.region', cell: 'editable', from: true, to: false, widened: false },
     ]);
-    expect(loggedCellChanges(null, { fields: { 'crm_account.region': { editable: false } } }, app)).toEqual([
-      { kind: 'field', target: 'crm_account.region', cell: 'editable', from: true, to: false, widened: false },
+    // The log has the row alone: what the field read before the first entry is not in it.
+    expect(loggedCellChanges(null, { fields: { 'crm_account.region': { editable: false } } })).toEqual([
+      { kind: 'field', target: 'crm_account.region', cell: 'editable', from: undefined, to: false, widened: false, fromUnknown: true },
     ]);
     const restored = withCellRestored(edited, app, 'field', 'crm_account.region', 'editable');
     expect(restored.fields).toBeUndefined();
@@ -264,33 +265,87 @@ describe('[#41801 · R12] the scope select offers only the depths every build en
 
 describe('[#41801] the change log', () => {
   const app = (S15 as unknown) as SetDefinition;
+  const object = (target: string, cell: string) => ({ kind: 'object' as const, target, cell });
 
   it('names each changed cell with the value in force before and after; a widening is flagged (S42)', () => {
     const first = { objects: { crm_account: { allowExport: false } } };
-    expect(loggedCellChanges(null, first, app)).toEqual([
-      { kind: 'object', target: 'crm_account', cell: 'allowExport', from: true, to: false, widened: false },
+    expect(loggedCellChanges(null, first)).toEqual([
+      { ...object('crm_account', 'allowExport'), from: true, to: false, widened: false },
     ]);
-    const second = { objects: { crm_account: { allowExport: false }, showcase_project: { allowRead: true } }, tabPermissions: { crm: 'default_on' } };
-    expect(loggedCellChanges(first, second, app)).toEqual([
-      { kind: 'object', target: 'showcase_project', cell: 'allowRead', from: false, to: true, widened: true },
-      { kind: 'tab', target: 'crm', from: 'visible', to: 'default_on', widened: true },
+    const second = { objects: { crm_account: { allowExport: false }, showcase_project: { allowRead: true } } };
+    expect(loggedCellChanges(first, second)).toEqual([
+      { ...object('showcase_project', 'allowRead'), from: false, to: true, widened: true },
     ]);
-    // 恢复 one cell: back to the app's value.
-    expect(loggedCellChanges(first, {}, app)).toEqual([
-      { kind: 'object', target: 'crm_account', cell: 'allowExport', from: false, to: true, widened: true },
+    // The customer's own value changed again: both values are stored.
+    expect(loggedCellChanges(first, { objects: { crm_account: { allowExport: true } } })).toEqual([
+      { ...object('crm_account', 'allowExport'), from: false, to: true, widened: true },
     ]);
   });
 
-  it('reads system functions as added and removed, and scopes by depth', () => {
-    const changes = loggedCellChanges(
-      { systemPermissions: { remove: ['crm.forecast'] } },
-      { systemPermissions: { add: ['crm.export'] }, objects: { crm_lead: { writeScope: 'org' } } },
-      { ...app, objects: { ...app.objects, crm_lead: { allowRead: true, writeScope: 'own' } } },
-    );
-    expect(changes).toEqual([
-      { kind: 'object', target: 'crm_lead', cell: 'writeScope', from: 'own', to: 'org', widened: true },
-      { kind: 'systemPermission', target: 'crm.forecast', from: false, to: true, widened: true },
+  it('a cell put back to the app\'s says so, with no value and no widening: the app\'s value then is not stored', () => {
+    const before = {
+      objects: { crm_account: { allowExport: false, readScope: 'unit' } },
+      fields: { 'crm_account.region': { editable: false } },
+      systemPermissions: { add: ['crm.export'], remove: ['crm.forecast'] },
+      tabPermissions: { crm: 'hidden' },
+    };
+    const toApp = { to: undefined, widened: false, toApp: true };
+    expect(loggedCellChanges(before, {})).toEqual([
+      { ...object('crm_account', 'allowExport'), from: false, ...toApp },
+      { ...object('crm_account', 'readScope'), from: 'unit', ...toApp },
+      { kind: 'field', target: 'crm_account.region', cell: 'editable', from: false, ...toApp },
+      { kind: 'systemPermission', target: 'crm.export', from: true, ...toApp },
+      { kind: 'systemPermission', target: 'crm.forecast', from: false, ...toApp },
+      { kind: 'tab', target: 'crm', from: 'hidden', ...toApp },
+    ]);
+  });
+
+  it('a system function first added or removed was the other way before', () => {
+    expect(loggedCellChanges({ systemPermissions: { remove: ['crm.forecast'] } }, { systemPermissions: { remove: ['crm.forecast', 'crm.import'], add: ['crm.export'] } })).toEqual([
       { kind: 'systemPermission', target: 'crm.export', from: false, to: true, widened: true },
+      { kind: 'systemPermission', target: 'crm.import', from: true, to: false, widened: false },
+    ]);
+  });
+
+  it('a first scope, app visibility or field cell has no value before; later versions compare the stored ones', () => {
+    const first = {
+      objects: { crm_lead: { writeScope: 'own' } },
+      fields: { 'crm_account.region': { readable: true } },
+      tabPermissions: { crm: 'default_off' },
+    };
+    const set = { from: undefined, widened: false, fromUnknown: true };
+    expect(loggedCellChanges(null, first)).toEqual([
+      { ...object('crm_lead', 'writeScope'), to: 'own', ...set },
+      { kind: 'field', target: 'crm_account.region', cell: 'readable', to: true, ...set },
+      { kind: 'tab', target: 'crm', to: 'default_off', ...set },
+    ]);
+    const second = {
+      objects: { crm_lead: { writeScope: 'org' } },
+      fields: { 'crm_account.region': { readable: false } },
+      tabPermissions: { crm: 'default_on' },
+    };
+    expect(loggedCellChanges(first, second)).toEqual([
+      { ...object('crm_lead', 'writeScope'), from: 'own', to: 'org', widened: true },
+      { kind: 'field', target: 'crm_account.region', cell: 'readable', from: true, to: false, widened: false },
+      { kind: 'tab', target: 'crm', from: 'default_off', to: 'default_on', widened: true },
+    ]);
+  });
+
+  it('a bit closed by the save that opened it on every object claims no value before', () => {
+    const every = { '*': { allowExport: true } };
+    expect(loggedCellChanges(null, { objects: { ...every, crm_note: { allowExport: false } } })).toEqual([
+      { ...object('*', 'allowExport'), from: false, to: true, widened: true },
+      { ...object('crm_note', 'allowExport'), from: undefined, to: false, widened: false, fromUnknown: true },
+    ]);
+    // Opened by an earlier save, the object had it.
+    expect(loggedCellChanges({ objects: every }, { objects: { ...every, crm_note: { allowExport: false } } })).toEqual([
+      { ...object('crm_note', 'allowExport'), from: true, to: false, widened: false },
+    ]);
+  });
+
+  it('a version the door did not save claims no value before for a cell that first appears in it', () => {
+    expect(loggedCellChanges(null, { objects: { crm_account: { allowExport: false } } }, { savedByDoor: false })).toEqual([
+      { ...object('crm_account', 'allowExport'), from: undefined, to: false, widened: false, fromUnknown: true },
     ]);
   });
 
