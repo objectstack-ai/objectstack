@@ -40,7 +40,7 @@
  *
  * [#43494] The request is sparse: a member the read did not set is absent, not
  * null. So a request read is refused too unless a guard proves the member set
- * ({@link hookOptionalRequestReadIssues}). Measured at the gate, on a read
+ * ({@link optionalRequestReadIssues}). Measured at the gate, on a read
  * that sets no limit:
  *
  *   - `record.ast.limit > 1000`, `record.ast.limit != null` → rejected,
@@ -207,12 +207,16 @@ function unboundRecordReads(source: string): string[] {
   return reads;
 }
 
-/**
- * The findings for every hook in `stack.hooks` whose events include a read
- * event and whose `condition` reads a record field or `previous`. Each is an
- * ERROR.
- */
-export function hookReadEventConditionIssues(stack: AnyRec): ExprIssue[] {
+/** Does the object declare the field? `undefined`: the object is unknown. */
+export type FieldOracle = (object: string, field: string) => boolean | undefined;
+
+/** The findings on the `condition` of every hook in `stack.hooks` whose events include a read event. Each is an ERROR. */
+export function hookReadEventConditionIssues(stack: AnyRec, hasField: FieldOracle): ExprIssue[] {
+  return [...unboundRecordReadIssues(stack), ...optionalRequestReadIssues(stack, hasField)];
+}
+
+/** Each such `condition` that reads a record field or `previous`. */
+function unboundRecordReadIssues(stack: AnyRec): ExprIssue[] {
   const issues: ExprIssue[] = [];
   const listed = Array.isArray(stack.hooks);
   recordsOf(stack.hooks).forEach((hook, index) => {
@@ -395,18 +399,13 @@ function unguardedRequestReads(source: string): string[] {
 }
 
 /**
- * [#43494] The findings for every hook in `stack.hooks` whose events include a
- * read event and whose `condition` reads an optional member of the request
- * unguarded. Each is an ERROR; one finding per hook. `hasField` answers
- * whether a target declares a field (`undefined`: the target is unknown): on a
- * hook that also lists a write event a target without an `ast` / `options`
- * column is refused by the walk's field-existence check, and a guard would not
- * lift that, so the read is left to it.
+ * [#43494] Each such `condition` that reads an optional member of the request
+ * unguarded, one finding per hook. On a hook that also lists a write event a
+ * target without an `ast` / `options` column is refused by the walk's
+ * field-existence check, and a guard would not lift that, so the read is left
+ * to it.
  */
-export function hookOptionalRequestReadIssues(
-  stack: AnyRec,
-  hasField: (object: string, field: string) => boolean | undefined,
-): ExprIssue[] {
+function optionalRequestReadIssues(stack: AnyRec, hasField: FieldOracle): ExprIssue[] {
   const issues: ExprIssue[] = [];
   const listed = Array.isArray(stack.hooks);
   recordsOf(stack.hooks).forEach((hook, index) => {
