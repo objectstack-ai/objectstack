@@ -469,6 +469,7 @@ const STUDIO_EN: Record<string, string> = {
   'designer.field.lookup.filterN': 'Filter {n}',
   'designer.field.lookup.removeFilter': 'Remove filter',
   'designer.field.lookup.filterField': 'Field',
+  'designer.field.lookup.filterStoredNoField': 'This filter was saved without a field, so nobody can pick a record here. Pick a field, or remove the filter.',
   'designer.field.lookup.filterOperator': 'Operator',
   'designer.field.lookup.filterValue': 'Value',
   'designer.field.lookup.dependsOn': 'Depends on (same-record fields)',
@@ -832,7 +833,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.appNav.docPage': 'Doc page',
   'engine.inspector.appNav.book': 'Book',
   'engine.inspector.appNav.docHint': 'Choose a doc page, a book, or both.',
-  'engine.inspector.appNav.groupHint': 'A group is a titled section of the menu. Items are not nested under it from this editor.',
+  'engine.inspector.appNav.groupHint': 'A group is a titled section of the menu. To put an item in it, select that item and choose this group under Group. If you change the type of this group, its items stay in the menu, just after it.',
   'engine.inspector.appNav.separatorHint': 'A separator is a divider: it has no label and opens nothing.',
   // objectstack#26740 — the Studio nav inspector's fields for the keys the
   // spec's shared base declares and the rows above did not carry: the badge

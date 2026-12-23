@@ -29,6 +29,7 @@ import {
   SidebarMenuItem,
   SidebarMenuButton,
   SidebarMenuAction,
+  PAGE_BAR_HEIGHT,
   cn,
   useSidebar,
 } from '@object-ui/components';
@@ -932,8 +933,13 @@ export function UnifiedSidebar({
         </SidebarHeader>
       )}
       {shellChrome && (activeApp || docsPortal) && (
-        <SidebarHeader className="gap-1 p-2 pb-1" data-testid="sidebar-shell-head">
-          <div className="flex min-w-0 items-center gap-1">
+        <SidebarHeader className="gap-0 p-0" data-testid="sidebar-shell-head">
+          {/* objectstack#43758 — the page bar's own height and line, so the two
+              lines are one and the app's name stands beside the page's. */}
+          <div
+            className={cn('flex min-w-0 shrink-0 items-center gap-1 border-b px-2', PAGE_BAR_HEIGHT)}
+            data-testid="sidebar-shell-head-app"
+          >
             {docsPortal ? (
               // objectstack#37197 — the portal is in no app: a neutral head
               // that opens the app list, with no app checked.
@@ -950,7 +956,7 @@ export function UnifiedSidebar({
               data-testid="sidebar-collapse"
             />
           </div>
-          <div className="flex min-w-0 items-center gap-1">
+          <div className="flex min-w-0 items-center gap-1.5 px-2 pb-1 pt-2">
             {hasCommandPalette && (
               <button
                 type="button"
@@ -958,10 +964,10 @@ export function UnifiedSidebar({
                 aria-label={t('console.search', { defaultValue: 'Search…' })}
                 aria-keyshortcuts="Meta+K Control+K"
                 onClick={openCommandPalette}
-                className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border bg-background/60 px-2.5 text-muted-foreground transition-colors hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+                className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md border bg-background/60 px-2 text-muted-foreground transition-colors hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
               >
                 <Search className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                <span className="flex-1 truncate text-left text-xs">{t('console.search', { defaultValue: 'Search…' })}</span>
+                <span className="flex-1 truncate text-left text-sm">{t('console.search', { defaultValue: 'Search…' })}</span>
                 <kbd className="pointer-events-none inline-flex h-5 items-center gap-0.5 rounded border bg-background px-1.5 text-xs font-medium text-muted-foreground">
                   <span className="text-xs">⌘</span>K
                 </kbd>
