@@ -19,9 +19,10 @@
  * (`getMetadataReadableWithheldFields`), the two answers the object schema
  * keeps a `_withheldFields` entry by; a caller admitted to the object alone
  * keeps the typo sentence, and one not admitted to the object is answered by
- * the read admission, before any field is judged. Pinned here, on a REAL `ObjectQL` engine over a real `SqlDriver`
- * (SQLite) with a real `SchemaRegistry` package disable, through
- * `AnalyticsServicePlugin`'s own wiring, both strategies:
+ * the read admission, before any field is judged. Pinned here, on a REAL
+ * `ObjectQL` engine over a real `SqlDriver` (SQLite) with a real
+ * `SchemaRegistry` package disable, through `AnalyticsServicePlugin`'s own
+ * wiring, both strategies:
  *
  *   - THE PIN (admitted caller): with P off, a dimension, a measure, a
  *     runtime filter, a relationship-path dimension into the extended object,
@@ -37,6 +38,9 @@
  *   - THE OBJECT PIN: a caller admitted to the withheld field but not to the
  *     object that owns it gets the read admission's `PERMISSION_DENIED` / 403
  *     on every read, which names no field and no package;
+ *   - THE DISCLOSURE'S OBJECT HALF: no door reaches the disclosure question
+ *     for such a caller, so the question is asked directly: it takes both
+ *     answers, and is refused where the object's is a denial or a throw;
  *   - THE PER-FIELD AND CONTEXT PINS: the security double answers per caller
  *     and per field, so a caller admitted to one withheld field and not to
  *     another is told the package for the first alone, every question is
@@ -177,8 +181,8 @@ describe.each(STRATEGIES)('a query over a field a disabled package withholds —
   let admission: WithheldAdmission = 'admit';
   /** The withheld fields {@link CONTEXT} is told of under `'admit'`: all of them, or these. */
   let fieldGrant: 'all' | readonly string[] = 'all';
-  /** The objects {@link CONTEXT} may not read. */
-  let objectRefused: readonly string[] = [];
+  /** The objects {@link CONTEXT} may not read, or `'throw'`: the read admission cannot be decided. */
+  let objectRefused: readonly string[] | 'throw' = [];
   /** Every question the security double was asked, with the context it was asked with. */
   const questions: Array<{ ask: string; object: string; context: unknown }> = [];
 
@@ -234,6 +238,7 @@ describe.each(STRATEGIES)('a query over a field a disabled package withholds —
     // reads every object but `objectRefused`.
     const canReadObject = async (object: string, context?: unknown) => {
       questions.push({ ask: 'canReadObject', object, context });
+      if (objectRefused === 'throw') throw new Error('security service unavailable');
       if (userOf(context) === OTHER.userId) return true;
       return userOf(context) === CONTEXT.userId && !objectRefused.includes(object);
     };
@@ -371,6 +376,29 @@ describe.each(STRATEGIES)('a query over a field a disabled package withholds —
       for (const [read] of everyRead()) expectObjectDenied(answers[read], read);
     } finally {
       objectRefused = [];
+    }
+  });
+
+  it('THE DISCLOSURE\'S OBJECT HALF: a withheld field is disclosable only to a caller admitted to the object that owns it', async () => {
+    const disclosable = (context: ExecutionContext | undefined) =>
+      (service as unknown as {
+        withheldFieldDisclosable(d: { object: string; field: string; message: string }, c: ExecutionContext | undefined): Promise<boolean>;
+      }).withheldFieldDisclosable({ object: EXPENSE, field: 'crm_project', message: 'told' }, context);
+    disable();
+    try {
+      expect(await disclosable(CONTEXT)).toBe(true);
+      objectRefused = [EXPENSE];
+      questions.length = 0;
+      expect(await disclosable(CONTEXT)).toBe(false);
+      expect(questions).toEqual([
+        { ask: 'getMetadataReadableWithheldFields', object: EXPENSE, context: CONTEXT },
+        { ask: 'canReadObject', object: EXPENSE, context: CONTEXT },
+      ]);
+      objectRefused = 'throw';
+      expect(await disclosable(CONTEXT)).toBe(false);
+    } finally {
+      objectRefused = [];
+      enable();
     }
   });
 

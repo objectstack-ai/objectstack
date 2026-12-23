@@ -34,6 +34,7 @@ import { describe, it, expect } from 'vitest';
 import { DatasetSchema } from '@objectstack/spec/ui';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { AnalyticsQuery, DatasetSelection } from '@objectstack/spec/contracts';
+import type { Cube } from '@objectstack/spec/data';
 import { AnalyticsService } from '../analytics-service.js';
 import { compileDataset } from '../dataset-compiler.js';
 
@@ -327,12 +328,15 @@ describe('analytics — the tenant wall reaches the inline dataset on the raw-SQ
 
 describe('analytics — the read admission is asked before any answer about an object\'s fields', () => {
   /** What each object declares. `ledger` is the base object, `vault` the one its lookup points to. */
-  const DECLARED: Record<string, Record<string, { type: string }>> = {
+  const DECLARED: Record<string, Record<string, { type: string; reference?: string }>> = {
     ledger: {
       title: { type: 'text' }, amount: { type: 'number' }, booked_at: { type: 'datetime' },
-      payload: { type: 'json' }, total: { type: 'formula' }, vault: { type: 'lookup' },
+      payload: { type: 'json' }, total: { type: 'formula' }, vault: { type: 'lookup', reference: 'vault' },
     },
-    vault: { label: { type: 'text' }, contents: { type: 'json' }, opened_at: { type: 'datetime' } },
+    vault: {
+      label: { type: 'text' }, contents: { type: 'json' }, opened_at: { type: 'datetime' },
+      code: { type: 'password' },
+    },
   };
   const TARGETS: Record<string, string> = { 'ledger.vault': 'vault' };
 
@@ -342,11 +346,17 @@ describe('analytics — the read admission is asked before any answer about an o
   function service(
     capabilities: () => { nativeSql: boolean; objectqlAggregate: boolean; inMemory: boolean },
     admitObjectRead: Admit,
+    cubes: Cube[] = [],
   ) {
-    const seen = { ran: 0, seeds: 0 };
+    const seen = { ran: 0, seeds: 0, asked: [] as string[] };
     const svc = new AnalyticsService({
+      cubes,
       queryCapabilities: capabilities,
-      admitObjectRead,
+      admitObjectRead: (object) => {
+        seen.asked.push(object);
+        return admitObjectRead(object);
+      },
+      getObjectDeclaration: (name) => (DECLARED[name] ? { name, fields: DECLARED[name] } : undefined),
       isRegisteredObject: (name) => name in DECLARED,
       getObjectFieldNames: (name) => (DECLARED[name] ? Object.keys(DECLARED[name]) : undefined),
       sourceFieldMeta: (object, field) => DECLARED[object]?.[field],
@@ -425,8 +435,50 @@ describe('analytics — the read admission is asked before any answer about an o
     ['a member the dataset does not declare', {}, { ...byTitle, dimensions: ['nope'] }],
   ];
 
+  /** Every way a selection's own filter can reach the related object, which the dataset does not include. */
+  const RELATED_FILTERS: ReadonlyArray<[string, Record<string, unknown>]> = [
+    ['a comparison with a credential column', { title: { $ne: { $field: 'vault.code' } } }],
+    ['a comparison with an unknown column', { title: { $ne: { $field: 'vault.nope' } } }],
+    ['a comparison with a plain column', { title: { $ne: { $field: 'vault.label' } } }],
+    ['a credential column', { 'vault.code': 'x' }],
+    ['an unknown column', { 'vault.nope': 'x' }],
+    ['a structured-JSON column', { 'vault.contents': 'x' }],
+    ['a nested relation over a credential column', { vault: { code: 'x' } }],
+    ['a nested relation over an unknown column', { vault: { nope: 'x' } }],
+    ['a related column beside an unknown base field', { nope: 'x', 'vault.label': 'x' }],
+  ];
+
+  /** An authored cube whose declared join no request below has to use. */
+  const LEDGER_CUBE = {
+    name: 'ledger_cube',
+    title: 'Ledger',
+    sql: 'ledger',
+    joins: { vault: { name: 'vault', relationship: 'many_to_one', sql: '${ledger}.vault = ${vault}.id' } },
+    measures: { count: { name: 'count', label: 'Count', type: 'count', sql: '*' } },
+    dimensions: { title: { name: 'title', label: 'Title', type: 'string', sql: 'title' } },
+    public: true,
+  } as unknown as Cube;
+
   describe.each(STRATEGY_PATHS)('$label', ({ capabilities }) => {
     describe.each(CUBE_DOORS)('$door', ({ run }) => {
+      it.each([
+        ['the base object alone', { measures: ['count'], dimensions: ['title'] }, ['ledger']],
+        ['a related object too', { measures: ['count'], dimensions: ['vault.label'] }, ['ledger', 'vault']],
+      ] as Array<[string, Omit<AnalyticsQuery, 'cube'>, string[]]>)('asks once about each object — %s', async (_label, q, objects) => {
+        const { svc, seen } = service(capabilities, () => true);
+        expect(await refusalOf(run(svc, { cube: 'ledger', ...q }))).toBeUndefined();
+        expect([...seen.asked].sort()).toEqual(objects);
+      });
+
+      it.each([
+        ['members of the base object', { measures: ['count'], dimensions: ['title'] }],
+        ['an unknown field', { measures: ['count'], dimensions: ['nope'] }],
+      ] as Array<[string, Omit<AnalyticsQuery, 'cube'>]>)('refuses a caller with no read of an authored cube\'s declared join — %s', async (_label, q) => {
+        const { svc, seen } = service(capabilities, refusing('vault'), [LEDGER_CUBE]);
+        expectDenied(await refusalOf(run(svc, { cube: 'ledger_cube', ...q })), 'vault', seen);
+        expect(seen.asked).toEqual(['ledger', 'vault']);
+      });
+
       it.each(BASE_MEMBERS)('refuses a caller with no read of the object, whatever it names — %s', async (_label, q) => {
         const { svc, seen } = service(capabilities, refusing('ledger'));
         expectDenied(await refusalOf(run(svc, { cube: 'ledger', ...q })), 'ledger', seen);
@@ -487,6 +539,12 @@ describe('analytics — the read admission is asked before any answer about an o
           expect(seen.seeds).toBe(0);
         },
       );
+
+      it.each(RELATED_FILTERS)('refuses a caller with no read of the related object a runtime filter reaches — %s', async (_label, runtimeFilter) => {
+        const { svc, seen } = service(capabilities, refusing('vault'));
+        const selection = { ...byTitle, runtimeFilter } as DatasetSelection;
+        expectDenied(await refusalOf(svc.queryDataset(ledgerDataset(), selection, CALLER, options)), 'vault', seen);
+      });
 
       it('keeps the answers that name the fields for a caller who may read the object', async () => {
         const { svc } = service(capabilities, () => true);

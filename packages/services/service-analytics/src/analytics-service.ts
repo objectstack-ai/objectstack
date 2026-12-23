@@ -2642,13 +2642,12 @@ export class AnalyticsService implements IAnalyticsService {
     const cube = scope.getCube(query.cube);
     if (!cube) return new Set<string>();
     const objects = this.cubeObjects(cube);
-    for (const object of this.namedObjects(query, cube, scope)) objects.add(object);
+    for (const object of this.namedObjects(query, cube, this.cubeReads(scope).getDatasetScope(query.cube))) objects.add(object);
     return objects;
   }
 
   /** The objects the members and filters of `query` read a field of, each hop of a relationship path included. */
-  private namedObjects(query: AnalyticsQuery, cube: Cube, scope: CubeScope): Set<string> {
-    const datasetScope = query.cube ? this.cubeReads(scope).getDatasetScope(query.cube) : undefined;
+  private namedObjects(query: AnalyticsQuery, cube: Cube, datasetScope: DatasetScope | undefined): Set<string> {
     return new Set(namedQueryFields(query, cube, datasetScope, this.hopReference).map(({ object }) => object));
   }
 
@@ -2677,11 +2676,12 @@ export class AnalyticsService implements IAnalyticsService {
   ): Promise<boolean> {
     const cube = query.cube ? scope.getCube(query.cube) : undefined;
     if (!cube) return scopes.size > 0;
-    const read = this.namedObjects(query, cube, scope);
+    const datasetScope = this.cubeReads(scope).getDatasetScope(query.cube!);
+    const read = this.namedObjects(query, cube, datasetScope);
     if (typeof cube.sql === 'string' && cube.sql.trim()) read.add(cube.sql.trim());
     const mayNarrow = (object: string) => this.baseCtx.hasObjectMiddleware?.(object) !== false;
     if ([...read].some((object) => scopes.has(object) || mayNarrow(object))) return true;
-    for (const target of this.relationTargets(query, cube, this.cubeReads(scope).getDatasetScope(query.cube!))) {
+    for (const target of this.relationTargets(query, cube, datasetScope)) {
       if (mayNarrow(target)) return true;
       try {
         if ((await this.readScopeProvider?.(target, context)) != null) return true;
@@ -2698,7 +2698,9 @@ export class AnalyticsService implements IAnalyticsService {
    * the COMPILED dataset rather than a query naming it (reaching for the
    * registry there would make the gate depend on a registration side effect),
    * and it evaluates the executor's queries over the base object's drafted seed
-   * rows in memory, so it reads no object through a relationship path.
+   * rows in memory, so it reads no object through a relationship path. One a
+   * query names all the same is asked about before a field of it is judged
+   * ({@link assertRelatedObjectsAdmitted}).
    */
   private cubeObjects(cube: Cube): Set<string> {
     const objects = new Set<string>();
@@ -2929,15 +2931,32 @@ export class AnalyticsService implements IAnalyticsService {
     await this.assertReadAdmitted(own, context);
 
     const cube = authored ?? this.inferCubeFromQuery(query);
+    const related = await this.assertRelatedObjectsAdmitted(query, cube, this.cubeReads(scope).getDatasetScope(name), own, context);
+    return new Set([...own, ...related]);
+  }
+
+  /**
+   * The second question of {@link assertNamedObjectsAdmitted}, which the draft
+   * preview asks of each query it evaluates as well: every object `query` and
+   * the filters of `datasetScope` read through a relationship path, less `own`,
+   * the objects already asked about. Answers the objects it admitted.
+   */
+  private async assertRelatedObjectsAdmitted(
+    query: AnalyticsQuery,
+    cube: Cube,
+    datasetScope: DatasetScope | undefined,
+    own: ReadonlySet<string>,
+    context: ExecutionContext | undefined,
+  ): Promise<ReadonlySet<string>> {
     const related = objectsBeforeUndeclaredHops(
-      this.namedObjects(query, cube, scope),
+      this.namedObjects(query, cube, datasetScope),
       this.undeclaredRelationshipHops(query, cube),
       own,
     );
     for (const object of own) related.delete(object);
     this.assertQueryObjectsExposed(related);
     await this.assertReadAdmitted(related, context);
-    return new Set([...own, ...related]);
+    return related;
   }
 
   /**
@@ -3985,6 +4004,9 @@ export class AnalyticsService implements IAnalyticsService {
             const cube: Cube = Object.keys(minted).length > 0
               ? { ...previewed.cube, measures: { ...previewed.cube.measures, ...minted } }
               : previewed.cube;
+            // The read admission, ahead of every refusal that speaks of a
+            // field, over the objects a live query of the same cube asks about.
+            await this.assertRelatedObjectsAdmitted(q, cube, previewScope, this.cubeObjects(cube), context);
             // The gates run in `ensureCube`'s order, then `query()`'s, so a
             // query with two mistakes is answered about the same one first on
             // every face. [#28201] …and an undeclared dimension is judged as
