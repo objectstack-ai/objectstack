@@ -50,7 +50,7 @@
 
 import type { Hook } from '@objectstack/spec/data';
 import { undeclaredActionTextAtRun, undeclaredHookTextAtRun } from '@objectstack/spec/data';
-import { actionTextMessageKey, hookTextMessageKey } from '@objectstack/spec/system';
+import { actionTextMessageKey, hookTextMessageKey, itemOwnerPackageId, readItemTranslation } from '@objectstack/spec/system';
 import { readOrganizationTextLocale } from '@objectstack/core';
 import {
   actionOwnObject,
@@ -87,6 +87,8 @@ export interface HookTextOptions {
 interface TextOwner {
   /** `hook 'NAME'` / `action 'NAME'`, for the log lines. */
   label: string;
+  /** [#43800] The package that owns the declaration, when it names one. */
+  packageId?: string;
   messageKey(key: string): string;
   undeclaredAtRun(key: string, declared: readonly string[]): string;
 }
@@ -114,9 +116,8 @@ function pickTranslatedText(
   if (!service || typeof service.t !== 'function') return undefined;
   const translationKey = owner.messageKey(key);
   try {
-    const translated = service.t(translationKey, negotiatedLocale(service, locale));
-    // II18nService echoes the key back on a miss.
-    if (typeof translated === 'string' && translated.trim().length > 0 && translated !== translationKey) return translated;
+    const translated = readItemTranslation(service, translationKey, negotiatedLocale(service, locale), owner.packageId ?? i18n?.packageId);
+    if (translated !== undefined && translated.trim().length > 0) return translated;
   } catch (err: unknown) {
     logger?.warn?.(
       `[BodyRunner] ${owner.label}: the i18n service threw reading '${translationKey}' `
@@ -183,6 +184,7 @@ export function buildHookTextSurface(
   const hookName = String(hook.name);
   const owner: TextOwner = {
     label: `hook '${hookName}'`,
+    packageId: itemOwnerPackageId(hook),
     messageKey: (key) => hookTextMessageKey(hookName, key),
     undeclaredAtRun: (key, declared) => undeclaredHookTextAtRun(hookName, key, declared),
   };
@@ -225,6 +227,7 @@ export function buildActionTextSurface(
   const object = actionOwnObject(action);
   const owner: TextOwner = {
     label: `action '${actionName}'`,
+    packageId: itemOwnerPackageId(action),
     messageKey: (key) => actionTextMessageKey(object, actionName, key),
     undeclaredAtRun: (key, declared) => undeclaredActionTextAtRun(actionName, key, declared),
   };

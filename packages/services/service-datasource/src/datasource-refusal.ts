@@ -71,6 +71,8 @@ export type DatasourceRefusalReason =
   | 'empty_secret'
   /** A create names `external.credentialsRef`. */
   | 'credentials_ref_on_create'
+  /** An edit names another `name`, `origin` or `external.credentialsRef` than the record holds. */
+  | 'not_editable'
   /** The body carries `ssl.key`, a TLS client private key. */
   | 'inline_ssl_key'
   /** A `pool` block, or a key of one, the driver does not read. */

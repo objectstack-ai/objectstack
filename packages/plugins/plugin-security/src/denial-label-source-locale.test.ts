@@ -185,6 +185,23 @@ describe('master-detail write gate: the master is named in the declared sourceLo
   });
 });
 
+describe('[#43800] the master belongs to a package: what THAT package declared decides', () => {
+  const OWNER = 'com.objectstack.qa.denial-label-source-locale';
+  const withPackages = (packages: Record<string, string>) =>
+    ({ ...servedI18n(NO_SOURCE), getPackageSourceLocale: (id: string) => packages[id] });
+
+  it('it declares no source language: en names the master as authored, zh-CN by its own row', async () => {
+    services.i18n = withPackages({ 'com.example.another': 'zh-CN' });
+    expect((await refusal('en')).userMessage).toBe(sentence('master_record_edit_denied', 'en', { master: 'Contract' }));
+    expect((await refusal('zh-CN')).userMessage).toBe(sentence('master_record_edit_denied', 'zh-CN', { master: '合同' }));
+  });
+
+  it('CONTROL: it declares one, and en walks to the deployment\'s fallback as before', async () => {
+    services.i18n = withPackages({ [OWNER]: 'zh-CN' });
+    expect((await refusal('en')).userMessage).toBe(sentence('master_record_edit_denied', 'en', { master: '合同' }));
+  });
+});
+
 /**
  * An `en` pack that holds rows, none of them the master's: the authored label
  * is the `en` text, so nothing in the pack names `lsd_contract`.

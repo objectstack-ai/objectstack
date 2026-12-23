@@ -145,6 +145,29 @@ describe('loadLanguage brings the declared fallback chain (objectstack#36809)', 
   });
 });
 
+describe('the server names the flows that read the chain (objectstack#43800)', () => {
+  const served = (fallbackFlows: string[]) =>
+    serve({ locales: LOCALES, sourceLocale: 'en', fallbackChain: ['en'], fallbackFlows }, { 'ja-JP': ZH, en: EN });
+  const flowLabelIn = (instance: ReturnType<typeof createI18n>) =>
+    flowLabelTranslations(activeFlowsBundle(instance, 'ja-JP', FLOW), FLOW, 'ja-JP', flowsResolveOptions(instance, 'ja-JP'))?.flowLabel;
+
+  it('a flow it leaves out keeps the authored label, and its read fetches no fallback bundle', async () => {
+    const asked = served([]);
+    const { instance } = await loaded('ja-JP');
+    expect(flowLabelIn(instance)).toBeUndefined();
+    // Its own language still answers.
+    expect(activeFlowsBundle(instance, 'ja-JP', FLOW)).toEqual({ 'ja-JP': { flows: ZH.flows } });
+    expect(askedEn(asked)).toBe(0);
+  });
+
+  it('a flow it names reads the chain', async () => {
+    served([FLOW]);
+    const { instance } = await loaded('ja-JP');
+    await firstFlowRead(instance, 'ja-JP');
+    expect(flowLabelIn(instance)).toBe('Deal review');
+  });
+});
+
 describe('the language is negotiated against the server locales first (objectstack#36809)', () => {
   // The server negotiates a request's tag against the locales it holds before
   // it resolves (`negotiatedTranslationLocale`, `@objectstack/rest`), so an

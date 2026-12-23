@@ -3767,7 +3767,8 @@ function refuseActionBlockDestructiveVariant(subject: string): string {
   return `${subject} \`variant: 'destructive'\` was renamed \`'danger'\` in @objectstack/spec 18: an action has one `
     + 'spelling for a destructive variant, the one `ActionSchema.variant` and the action runner use. Write '
     + "`variant: 'danger'`: it draws the same destructive button, and the confirm question asks through the "
-    + 'destructive confirm button. Run `os migrate meta --from 17 --write` to rewrite existing sources.';
+    + 'destructive confirm button. Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; '
+    + '`--write` applies the ones it can prove, and you apply the rest by hand.';
 }
 
 /**
@@ -6731,7 +6732,7 @@ const OBJECT_FORM_LAYOUT_RETIRED: ReadonlyMap<string, string> = new Map([
 // `form-view-presentation-types-removed` conversion (ADR-0087 D2) deletes the
 // member and strips the keys from every `object-form` page component.
 const OBJECT_FORM_SPLIT_FIX =
-  'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  'Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 const OBJECT_FORM_TYPE_RETIRED = {
   split:

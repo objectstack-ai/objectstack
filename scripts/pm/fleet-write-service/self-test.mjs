@@ -2,7 +2,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * fleet-write-service/self-test — the receiver, the bundle and the comparison, offline.
+ * fleet-write-service/self-test — the receiver, the bundle, the comparison and the deploy, offline.
  *
  *   node scripts/pm/fleet-write-service/self-test.mjs --self-test
  *
@@ -11,8 +11,9 @@
  */
 
 import { createHmac } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { relative } from 'node:path';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
@@ -21,6 +22,7 @@ import { CLOCK_SKEW_MS, DEAD_LETTER_MS, DECLARED_DEAD_LETTER_MS } from '../fleet
 import { RELAY_EVENT_TYPE, RELAY_REPO } from '../fleet-write/ops.mjs';
 import { fixturePayload } from '../fleet-write/validate.mjs';
 import { OUTFILE, buildService, digestOf, lagOf } from './build.mjs';
+import { DATABASE, ROWS, addressOf, configFor, main as cloudflare, parseArgs as cloudflareArgs } from './cloudflare.mjs';
 import { EXIT_DIFFERENCES, EXIT_NOT_ENOUGH, LATE_AFTER_MS, compare, exitFor, parseArgs, readRuns, recordsOf, reportOf } from './compare.mjs';
 import { MAX_BODY_BYTES, handle } from './receive.mjs';
 import * as entry from './worker.mjs';
@@ -31,11 +33,12 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'no payload text: a planted sentence reaches no column, answer or log': 4,
   'the answer: the relay validator and its age judgement': 6,
   'storage: one row a delivery, and a failure is said': 3,
-  'the bundle: the relay sources themselves, stamped': 7,
+  'the bundle: the relay sources themselves, stamped': 8,
   'the comparison: missed, doubled, extra, late, sender, verdict': 10,
   'the comparison: coverage, input and the run list': 7,
+  'Cloudflare: the deploy, its order and its silence, and the records read back': 14,
 });
-const SELF_TEST_BATTERY_FLOOR = 8;
+const SELF_TEST_BATTERY_FLOOR = 9;
 let selfTestReachedVerdict = false;
 
 const SECRET = 'a-test-secret-and-nothing-else';
@@ -156,6 +159,9 @@ async function storageBattery(t) {
 
 async function bundleBattery(t) {
   const { text, stamp, sources, imports } = await buildService({ commit: 'c'.repeat(40), dirty: false });
+  const workflow = readFileSync(new URL('../../../.github/workflows/fleet-write-service-deploy.yml', import.meta.url), 'utf8');
+  const patterns = [...workflow.slice(workflow.indexOf('    paths:'), workflow.indexOf('  workflow_dispatch:')).matchAll(/^ {6}- (\S+)$/gm)].map(([, glob]) => new RegExp(`^${glob.replace(/[.]/g, '\\.').replace(/\*+/g, (stars) => (stars === '**' ? '.*' : '[^/]*'))}$`));
+  t('a change to any file in the bundle starts a deploy', sources.filter((path) => !patterns.some((pattern) => pattern.test(path))), []);
   t('it holds the relay validator, op table and dead-letter files themselves', ['validate', 'ops', 'dead-letter'].map((name) => sources.includes(`scripts/pm/fleet-write/${name}.mjs`)), [true, true, true]);
   t('it imports built-ins of the runtime alone', [imports.length > 0, imports.filter((path) => !path.startsWith('node:') || /child_process|perf_hooks/.test(path))], [true, []]);
   t('the entry exports its handler and nothing else: the runtime refuses to start on more', Object.keys(entry), ['default']);
@@ -211,6 +217,77 @@ function coverageBattery(t) {
   t('a list that ends early is refused, never read as complete', (() => { try { readRuns({ fromMs: FROM, toMs: FROM + 500_000, get: cut }); return 'read'; } catch { return 'refused'; } })(), 'refused');
 }
 
+const SETTINGS = Object.freeze({ CLOUDFLARE_API_TOKEN: 'PLANTED-token', CLOUDFLARE_ACCOUNT_ID: 'PLANTED-account', OS_FLEET_WEBHOOK_SECRET: 'PLANTED-secret' });
+
+/** `cloudflare.mjs` against a stand-in for wrangler: what it was asked, what it was handed, and every line printed. */
+async function onCloudflare(argv, { databases = [], env = SETTINGS, rows = [], live = [0], fail = null } = {}) {
+  const asked = [];
+  const seen = { config: null, secrets: null, sql: [], waits: 0 };
+  const known = [...databases];
+  const answers = [...live];
+  const wrangler = (args, { env: given }) => {
+    const name = args.slice(0, args[0] === 'd1' ? 2 : 1).join(' ');
+    asked.push(name);
+    if (name === fail) throw Object.assign(new Error(`Command failed: ${Object.values(given).join(' ')}`), { status: 1 });
+    const after = (flag) => args[args.indexOf(flag) + 1];
+    if (name === 'd1 list') return JSON.stringify(known);
+    if (name === 'd1 create') known.push({ name: args[2], uuid: 'made-id' });
+    if (name === 'deploy') {
+      seen.config = readFileSync(after('--config'), 'utf8');
+      seen.secrets = after('--secrets-file');
+      seen.uploaded = JSON.parse(readFileSync(seen.secrets, 'utf8'));
+      writeFileSync(given.WRANGLER_OUTPUT_FILE_PATH, '{"type":"wrangler-session"}\n{"type":"deploy","targets":["https://service.test"]}\n');
+    }
+    if (args.includes('--command')) {
+      seen.sql.push(after('--command'));
+      const from = Number(/rowid > (\d+)/.exec(after('--command'))[1]);
+      return JSON.stringify([{ results: rows.filter((row) => row.row_number > from).slice(0, ROWS), success: true }]);
+    }
+    return '';
+  };
+  const buildBundle = async (args) => (args.length === 0 ? 0 : (answers.length > 1 ? answers.shift() : answers[0]));
+  const lines = [];
+  const [log, error] = [console.log, console.error];
+  console.log = (line) => lines.push(line);
+  console.error = (line) => lines.push(line);
+  try {
+    const code = await cloudflare(argv, { env, wrangler, buildBundle, sleep: async () => { seen.waits += 1; } });
+    return { code, asked, seen, said: lines.join('\n') };
+  } finally {
+    [console.log, console.error] = [log, error];
+  }
+}
+
+async function cloudflareBattery(t) {
+  const first = await onCloudflare(['deploy'], { live: [3, 1, 0] });
+  t('a first deploy creates the database, then the table, then uploads', [first.code, first.asked], [0, ['d1 list', 'd1 create', 'd1 list', 'd1 execute', 'deploy']]);
+  t('a later deploy creates nothing', (await onCloudflare(['deploy'], { databases: [{ name: DATABASE, uuid: 'old-id' }] })).asked, ['d1 list', 'd1 execute', 'deploy']);
+  t('the uploaded configuration names the database and the bundle beside it', [first.seen.config.includes('"made-id"'), first.seen.config.includes('"main": "worker.mjs"'), first.seen.config.includes('SET_BY_THE_DEPLOY')], [true, true, false]);
+  t('the Worker gets its secret with the upload, from a file that is gone afterwards', [first.seen.uploaded, (() => { try { readFileSync(first.seen.secrets); return 'there'; } catch { return 'gone'; } })()], [{ OS_FLEET_WEBHOOK_SECRET: SETTINGS.OS_FLEET_WEBHOOK_SECRET }, 'gone']);
+  t('it waits for the live service to answer with this source, and prints the webhook URL', [first.seen.waits, first.said.includes('https://service.test/webhook')], [2, true]);
+  const stale = await onCloudflare(['deploy'], { live: [1] });
+  t('a service that keeps answering with another source is a failed deploy', [stale.code, stale.seen.waits], [1, 11]);
+  const bare = await onCloudflare(['deploy'], { env: { CLOUDFLARE_ACCOUNT_ID: 'PLANTED-account' } });
+  t('a missing setting is named, and nothing is sent', [bare.code, bare.asked, bare.said.includes('CLOUDFLARE_API_TOKEN, OS_FLEET_WEBHOOK_SECRET')], [3, [], true]);
+  const refused = await onCloudflare(['deploy'], { fail: 'deploy' });
+  t('⛔ no setting is ever printed, a failed command that quotes them included', [refused.code, [first, stale, bare, refused].some(({ said }) => said.includes('PLANTED'))], [1, false]);
+  t('the committed configuration still has both places the deploy fills in', (() => { try { configFor('{}', 'id'); return 'filled'; } catch { return 'refused'; } })(), 'refused');
+  t('no address in the output is an error', (() => { try { addressOf('{"type":"deploy","targets":[]}'); return 'read'; } catch { return 'refused'; } })(), 'refused');
+
+  const folder = mkdtempSync(join(tmpdir(), 'fleet-write-service-test-'));
+  try {
+    const out = join(folder, 'records.json');
+    const rows = Array.from({ length: ROWS + 1 }, (_, i) => ({ ...rowOf(`r${i}`), row_number: i + 1 }));
+    const read = await onCloudflare(['records', '--from', '2027-01-05', '--to', '2027-01-08T00:00:00Z', '--out', out], { rows, env: { ...SETTINGS, OS_FLEET_WEBHOOK_SECRET: '' } });
+    t('records past one page are all read, without the webhook secret', [read.code, recordsOf(JSON.parse(readFileSync(out, 'utf8'))).length, read.seen.sql.length], [0, ROWS + 1, 2]);
+    t('the window reaches the query as two rendered times, ten minutes wider on both sides', read.seen.sql[0].includes("BETWEEN '2027-01-04T23:50:00.000Z' AND '2027-01-08T00:10:00.000Z'"), true);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+  t('text that is no time, a missing file and an unknown command are usage', [cloudflareArgs(['records', '--from', "x' OR 1", '--to', '2027-01-08', '--out', 'f']), cloudflareArgs(['records', '--from', '2027-01-05', '--to', '2027-01-08']), cloudflareArgs(['deploy', 'now']), cloudflareArgs([])], [null, null, null, null]);
+  t('a time without its zone is usage, never a local time', cloudflareArgs(['records', '--from', '2027-01-05T00:00:00', '--to', '2027-01-08T00:00:00Z', '--out', 'f']), null);
+}
+
 async function selfTest() {
   const counts = new Map();
   let failed = 0;
@@ -224,7 +301,7 @@ async function selfTest() {
     });
   };
   const names = Object.keys(SELF_TEST_BATTERIES);
-  const batteries = [doorBattery, recordBattery, textBattery, answerBattery, storageBattery, bundleBattery, differenceBattery, coverageBattery];
+  const batteries = [doorBattery, recordBattery, textBattery, answerBattery, storageBattery, bundleBattery, differenceBattery, coverageBattery, cloudflareBattery];
   for (const [i, battery] of batteries.entries()) await run(names[i] ?? `undeclared battery ${i}`, battery);
 
   if (names.length < SELF_TEST_BATTERY_FLOOR) {

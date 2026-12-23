@@ -1000,6 +1000,60 @@ describe('settings-routes — GET /:ns lists what is stored beneath an env pin',
 });
 
 /**
+ * [#42847] A blank string is a value the option table does not offer, so a
+ * select refuses it as it refuses any other unknown value. Measured before:
+ * `PUT {"fiscal_year_start": ""}` answered 200 and stored `""` as the effective
+ * value, beside a 400 for `"smarch"`.
+ */
+describe('settings-routes — a blank string on a select is refused unless the table offers it, null clears', () => {
+  function selectStack() {
+    const http = new MockHttp();
+    const svc = new SettingsService({ env: {}, logger: { error: () => {} } as any });
+    svc.registerManifest(localizationSettingsManifest);
+    svc.registerManifest({
+      ...localizationSettingsManifest,
+      namespace: 'blank_choice',
+      specifiers: [{
+        type: 'select', key: 'layout', label: 'Layout', required: false,
+        options: [{ value: '', label: 'Automatic' }, { value: 'wide', label: 'Wide' }],
+      }],
+    } as any);
+    registerSettingsRoutes(http, svc, { contextFromRequest: adminProvider });
+    const put = async (namespace: string, body: Record<string, unknown>) => {
+      const r = makeReqRes({ params: { namespace }, body });
+      await http.routes.get('PUT /api/settings/:namespace')!(r.req, r.res);
+      return r.state;
+    };
+    return { put, svc };
+  }
+
+  it.each(['', '   '])('PUT {fiscal_year_start: %j} answers 400 invalid_option, stores nothing, and names the clear', async (blank) => {
+    const { put, svc } = selectStack();
+    expect((await put('localization', { fiscal_year_start: 'april' })).status).toBe(200);
+
+    const refused = await put('localization', { fiscal_year_start: blank });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error.details.fields).toEqual([
+      expect.objectContaining({
+        field: 'fiscal_year_start', code: 'invalid_option', message: expect.stringContaining('send null to clear the setting'),
+      }),
+    ]);
+
+    expect((await svc.get('localization', 'fiscal_year_start')).value).toBe('april');
+    const cleared = await put('localization', { fiscal_year_start: null });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.data.values.fiscal_year_start).toMatchObject({ value: 'january', source: 'default' });
+  });
+
+  it('a table that offers a blank option takes it', async () => {
+    const { put } = selectStack();
+    const state = await put('blank_choice', { layout: '' });
+    expect(state.status).toBe(200);
+    expect(state.body.data.values.layout.value).toBe('');
+  });
+});
+
+/**
  * A blank string is no member of a declared value domain, so the save door
  * refuses it the way it refuses a non-member, and `null` stays the clear.
  *
