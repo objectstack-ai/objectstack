@@ -25,11 +25,14 @@ import { findPlacingGroup, groupAt, groupPath, namesList, withGroupAt } from './
  *    position, so each list keeps its own columns (the reader applies one
  *    entry's columns to every list it names).
  *  - A parent with no `relatedLists`, or one holding `'*'`, and no entry for
- *    the list: the list is a tab drawn in registration order. The entry
- *    `{ list, columns }` is written with the lists the parent draws before it,
- *    in that order, as bare entries ahead of it and `'*'` after, so none of
- *    the lists this stack carries moves (correction 7732180845). Registration
- *    order, as the stack can know it: the lists a lookup this stack's
+ *    the list: the list is a tab, and the page draws those tabs with the
+ *    lists a field group of the parent places first, then the others, each
+ *    half in registration order (the record page's `orderedRelations`,
+ *    #43059). The entry `{ list, columns }` is written with the lists the
+ *    parent draws before it, in that order, as bare entries ahead of it and
+ *    `'*'` after, so none of the lists this stack carries moves (correction
+ *    7732180845). Registration order, as the stack can know it: the lists a
+ *    lookup this stack's
  *    extension adds to another package's child brings (that child registers
  *    first), in extension order, then the children of `objects[]`, each
  *    child's relationship fields in its merged field order (as `defineStack`
@@ -443,7 +446,8 @@ function moveToParent(
 
   // Where '*' or the end of the tabs draws a list no entry names, the lists
   // drawn there ahead of the last one that carries columns are named too, in
-  // registration order, so none of the lists this stack carries moves.
+  // the order the page draws them there (the order `drawn` comes in), so none
+  // of the lists this stack carries moves.
   const nameRun = (drawn: readonly ListSite[], columnsOf: ReadonlyMap<string, unknown>): unknown[] => {
     let last = -1;
     drawn.forEach((l, i) => { if (columnsOf.has(`${l.child}.${l.field}`)) last = i; });
@@ -472,7 +476,12 @@ function moveToParent(
   };
 
   if (toInsert.size > 0) {
-    const written = nameRun(known.filter((l) => namingIndex(lists, l.child, l.field) === -1), toInsert);
+    // The page draws the lists `'*'` holds as it draws an undeclared page's:
+    // the ones a field group of the parent places first, then the rest, each
+    // half in registration order (`orderedRelations`, #43059).
+    const unnamed = known.filter((l) => namingIndex(lists, l.child, l.field) === -1);
+    const placed = (l: ListSite): boolean => findPlacingGroup(stack, parent, parentIndex, l.child, l.field) !== undefined;
+    const written = nameRun([...unnamed.filter(placed), ...unnamed.filter((l) => !placed(l))], toInsert);
     lists.splice(lists.indexOf(REMAINDER), 0, ...written);
     reportRun(
       toInsert,

@@ -25,12 +25,15 @@
  *  - nothing is read until the palette opens. CONTROL: opened, it reads.
  *
  * Real subjects: `CommandPalette`, the real `CommandPaletteProvider` (opened by
- * its `?palette=1` deep link), the real `fetchPackages` over a stubbed `fetch`,
+ * its `?palette=1` deep link), the real `fetchPackageSummaries` over a stubbed `fetch`,
  * and a real `I18nProvider` in `en`, so a heading is the pack's row. The
  * metadata cache is a hand-rolled `MetadataCtx` value that counts its reads.
  */
 
 // Paid at collection, not inside a case's clock (check:test-source-alias).
+// The source under test reaches these through a dynamic `import()`: pay their load at
+// collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import '@objectstack/lint';
 import '@object-ui/plugin-detail';
 import * as React from 'react';
@@ -51,11 +54,11 @@ import { CommandPaletteProvider } from '../context/CommandPaletteProvider';
 // collection, never inside a case's clocked window (`check:test-source-alias`).
 import '@object-ui/plugin-detail';
 
-/** `GET /api/v1/packages`: two app packages and a kernel one, in both served shapes. */
+/** `GET /api/v1/packages/summary`: two app packages and a kernel one. */
 const PACKAGES_PAYLOAD = {
   data: [
     { manifest: { id: 'com.acme.crm', name: 'Acme CRM' }, writable: true },
-    { id: 'com.acme.hr', name: 'People', writable: false },
+    { manifest: { id: 'com.acme.hr', name: 'People' }, writable: false },
     { manifest: { id: 'com.objectstack.platform', name: 'Platform', scope: 'system' }, writable: false },
   ],
 };
@@ -111,7 +114,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   fetchMock = vi.fn(async (url: string) => {
-    if (String(url).endsWith('/api/v1/packages')) {
+    if (String(url).endsWith('/api/v1/packages/summary')) {
       return { headers: new Headers(), ok: true, status: 200, json: async () => PACKAGES_PAYLOAD };
     }
     throw new Error(`unexpected request: ${url}`);
@@ -285,7 +288,9 @@ describe('the palette in the `studio` scope lists the Studio, not an app (object
   it('CONTROL — opened, it reads the package list and the object and flow lists', async () => {
     const cache = mountStudio();
     await studioListed();
-    expect(fetchMock).toHaveBeenCalledWith('/api/v1/packages', expect.anything());
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/packages/summary', expect.objectContaining({ cache: 'no-cache' }));
+    // Never the full list, every manifest whole (objectstack#42688).
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/v1/packages', expect.anything());
     expect(cache.reads).toContain('object');
     expect(cache.reads).toContain('flow');
   });

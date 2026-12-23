@@ -203,6 +203,7 @@ vi.mock('./useMetadata', async (importOriginal) => {
 
 import { MetadataResourceEditPage } from './ResourceEditPage';
 import { registerDefaultMetadataSchemas } from './default-schemas';
+import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-config';
 
 client.current = new MetadataClient({ baseUrl: '', fetch: vi.fn(serve) as unknown as typeof fetch });
 registerDefaultMetadataSchemas();
@@ -217,6 +218,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  resetRuntimeConfigForTesting();
   window.history.replaceState(null, '', '/');
   window.localStorage.removeItem('metadata-admin:autosave');
 });
@@ -408,4 +410,46 @@ describe("New AI Agent: a host's plan refusal is said in the reader's language",
     expect(await screen.findByText(PLAN_MESSAGE, {}, { timeout: 8000 })).toBeInTheDocument();
     expect(screen.queryByText(ZH_SENTENCE)).toBeNull();
   });
+});
+
+describe('New AI Agent at its own address where the plan has no customer agents (objectstack#43141)', () => {
+  const UPGRADE = 'https://cloud.example.com/apps/cloud/page/plans';
+  async function serveConfig(config: Record<string, unknown>) {
+    vi.stubGlobal('fetch', vi.fn(async () => json(200, config)));
+    await initRuntimeConfig();
+    vi.unstubAllGlobals();
+  }
+
+  it('says so above the form, offers the upgrade, and holds Save and the shortcut', async () => {
+    await serveConfig({ features: { customerAgents: false }, upgradeUrl: UPGRADE });
+    openNewAgent('zh-CN');
+    fireEvent.change(await control('label'), { target: { value: 'Ticket Triage' } });
+    fireEvent.change(await control('name'), { target: { value: 'ticket_triage' } });
+    fireEvent.change(await control('instructions'), { target: { value: 'Summarise the ticket.' } });
+    await new Promise((r) => setTimeout(r, 400));
+    const notice = within(screen.getByTestId('agent-plan-notice'));
+    expect(notice.getByText('免费版不含 AI 员工，升级套餐前不能保存或发布。')).toBeInTheDocument();
+    expect(notice.getByText('付费功能')).toBeInTheDocument();
+    expect(notice.getByRole('link', { name: '升级套餐' })).toHaveAttribute('href', UPGRADE);
+    expect(screen.getByTestId('resource-save')).toBeDisabled();
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(server.puts).toEqual([]);
+  });
+
+  it.each([['the plan has them', { customerAgents: true }], ['no key is served', {}]])(
+    'CONTROL — %s: no notice, and the shortcut saves',
+    async (_case, features) => {
+      await serveConfig({ features, upgradeUrl: UPGRADE });
+      openNewAgent('en-US');
+      fireEvent.change(await control('label'), { target: { value: 'Ticket Triage' } });
+      fireEvent.change(await control('name'), { target: { value: 'ticket_triage' } });
+      fireEvent.change(await control('instructions'), { target: { value: 'Summarise the ticket.' } });
+      await new Promise((r) => setTimeout(r, 400));
+      expect(screen.queryByTestId('agent-plan-notice')).toBeNull();
+      expect(screen.getByTestId('resource-save')).toBeEnabled();
+      fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+      await waitFor(() => expect(server.puts.length).toBeGreaterThan(0), { timeout: 8000 });
+    },
+  );
 });

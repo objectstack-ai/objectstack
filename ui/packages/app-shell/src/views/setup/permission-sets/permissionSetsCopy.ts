@@ -50,8 +50,8 @@ const EN = {
     'The platform grants this set itself (for example to the administrator who set up the environment); no position and no personal exception gives it.',
 
   'page.crumb': 'Permission sets',
-  'page.usage': 'Used by {positions} positions, {people} people',
-  'page.usagePositionsOnly': 'Used by {positions} positions',
+  'page.usage': 'Used by {positions} {positions|position|positions}, {people} {people|person|people}',
+  'page.usagePositionsOnly': 'Used by {positions} {positions|position|positions}',
   'page.usageDirect': ', personal exceptions: {n}',
   'page.edit': 'Edit',
   'page.more': 'More',
@@ -80,7 +80,7 @@ const EN = {
   'obj.fields': 'Fields',
   'obj.all': 'All',
   'obj.fieldsAll': 'All visible',
-  'obj.fieldsRestricted': '{n} fields restricted',
+  'obj.fieldsRestricted': '{n} {n|field|fields} restricted',
   'obj.field': 'Field',
   'obj.fieldDefault': '(fields not set individually follow the object permission)',
   'obj.restrictField': '+ Restrict a field',
@@ -151,8 +151,9 @@ const EN = {
   'ex.system': 'Long-term (granted by the system)',
   'ex.systemKept': 'Maintained by the platform',
   'ex.noEnd': 'Long-term · no end date',
+  'ex.atCreation': 'Long-term · given when the account was created',
   'ex.untilDate': 'Until {date}',
-  'ex.left': '({n} days left)',
+  'ex.left': '({n} {n|day|days} left)',
   'ex.from': 'From {date}',
   'ex.systemBy': 'System',
   'ex.fix': 'Add an end date',
@@ -199,7 +200,7 @@ const EN = {
   'ex.cancel': 'Cancel',
   'ex.retry': 'Try again',
 
-  'save.dirty': 'Unsaved changes. Saving takes effect at once for {n} people.',
+  'save.dirty': 'Unsaved changes. Saving takes effect at once for {n} {n|person|people}.',
   'save.dirtyNoCount': 'Unsaved changes. Saving takes effect at once.',
   'save.becameHigh': 'This change makes it high privilege (holds {what}).',
   'save.blocked': 'Cannot save: {reason}. Remove it, or first take this permission set out of Every member.',
@@ -249,7 +250,7 @@ const EN = {
   'edit.save': 'Save',
 
   'delete.title': 'Delete permission set “{label}”?',
-  'delete.used': 'It is used by “{positions}”, {n} people in all. After deleting they lose these permissions at once.',
+  'delete.used': 'It is used by “{positions}”, {n} {n|person|people} in all. After deleting they lose these permissions at once.',
   'delete.usedNoCount': 'It is used by “{positions}”. After deleting its holders lose these permissions at once.',
   'delete.unused': 'No position or person uses it.',
   'delete.final': 'This cannot be undone.',
@@ -268,7 +269,7 @@ const EN = {
   'adj.done': 'Finish adjusting',
   'adj.badge': '{n} adjusted',
   'adj.intro': '{n} adjusted on top of the {app} default',
-  'adj.header': '{n} cells adjusted',
+  'adj.header': '{n} {n|cell|cells} adjusted',
   'adj.compare': 'Compare with app default',
   'adj.restoreAll': 'Restore all',
   'adj.banner': 'Adjusting. Only the cells you change are recorded (purple frame); every other cell keeps following {app} updates. The name stays the same, so the positions, approvals and sharing that use it work as before.',
@@ -303,8 +304,8 @@ const EN = {
   'adj.close': 'Close',
 
   'adj.restoreAll.title': 'Restore “{label}” to the app default?',
-  'adj.restoreAll.body': 'The {n} cells you adjusted go back to the app default: {cells}.',
-  'adj.restoreAll.people': ' The {people} people who use it get the app default at once, and from then on it follows app updates.',
+  'adj.restoreAll.body': 'The {n} {n|cell|cells} you adjusted {n|goes|go} back to the app default: {cells}.',
+  'adj.restoreAll.people': ' The {people} {people|person|people} who {people|uses|use} it {people|gets|get} the app default at once, and from then on it follows app updates.',
   'adj.restoreAll.peopleNoCount': ' Everyone who uses it gets the app default at once, and from then on it follows app updates.',
   'adj.restoreAll.confirm': 'Restore all',
   'adj.restoreAll.done': 'Restored to the app default',
@@ -316,11 +317,11 @@ const EN = {
   'adj.save.changes': 'This save changes:',
   'adj.save.change': '“{what}”: {from} → {to}',
   'adj.save.widened': 'Gives more',
-  'adj.save.used': 'This permission set is used by {positions} positions: {names}, {people} people in all. The change reaches all of them at once.',
-  'adj.save.usedNoCount': 'This permission set is used by {positions} positions: {names}. The change reaches everyone in them at once.',
+  'adj.save.used': 'This permission set is used by {positions} {positions|position|positions}: {names}, {people} {people|person|people} in all. The change reaches all of them at once.',
+  'adj.save.usedNoCount': 'This permission set is used by {positions} {positions|position|positions}: {names}. The change reaches everyone in them at once.',
   'adj.save.unused': 'No position uses this permission set yet.',
   'adj.save.external': 'External members hold this permission set ({positions}). External members only see records they own or that are shared with them; record defaults are not opened to them.',
-  'adj.save.externalPosition': 'position “{position}”, {people} people',
+  'adj.save.externalPosition': 'position “{position}”, {people} {people|person|people}',
   'adj.save.delegated': 'This permission set is on a delegated admin’s list of sets they may hand out, so what they can hand out changes with it.',
   'adj.save.everyone': 'Every member holds this permission set.',
   'adj.save.split': 'Only want to take it away from some positions? Take it away from the whole set first, then add it back for the positions that need it.',
@@ -481,6 +482,7 @@ const ZH: Record<PermissionSetsTableKey, string> = {
   'ex.system': '长期（系统授予）',
   'ex.systemKept': '由平台维护',
   'ex.noEnd': '长期 · 没有到期时间',
+  'ex.atCreation': '长期 · 创建账号时授予',
   'ex.untilDate': '至 {date}',
   'ex.left': '（还剩 {n} 天）',
   'ex.from': '{date} 起',
@@ -690,9 +692,10 @@ const HIERARCHY_SCOPE_RULE = 'hierarchy-scope-capability-required';
 
 /**
  * Whether a permission set's publish was refused for its hierarchy record
- * depths and for nothing else. That refusal carries no sentence for the
- * person, so each Setup dialog that can meet it says its own
- * (objectstack#42649, objectstack#42658); one that names another rule as well
+ * depths and for nothing else. The server's sentence names one grant and the
+ * change to make; each Setup dialog that can meet the refusal says its own,
+ * which also says what happened to the save and where to make that change
+ * (objectstack#42649, objectstack#42658). One that names another rule as well
  * keeps the server's.
  */
 export function refusedForHierarchyScope(error: unknown): boolean {

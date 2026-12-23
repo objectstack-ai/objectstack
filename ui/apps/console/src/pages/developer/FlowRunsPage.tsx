@@ -17,6 +17,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { formatDateTimeStamp } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { ConsolePageHeader, useAdapter, useMetadata, FlowRunner, type ScreenFlowState, DeveloperNamespaceGate } from '@object-ui/app-shell';
 import { createAuthenticatedFetch } from '@object-ui/auth';
@@ -118,10 +119,10 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
-/** In the session's display locale — it used no tag, the MACHINE's locale (objectui#9909). */
+/** In the session's display locale and zone (objectui#9909, objectstack#43356); a value that is not a time as it came. */
 function fmtDate(s: string | undefined, locale: string) {
   if (!s) return '—';
-  try { return new Date(s).toLocaleString(locale); } catch { return s; }
+  return Number.isNaN(Date.parse(s)) ? s : formatDateTimeStamp(s, { locale });
 }
 
 function coerce(value: string, type: string): unknown {

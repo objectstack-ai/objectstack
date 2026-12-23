@@ -6,9 +6,8 @@ import {
   generateObjectDraft,
   refreshCatalog,
   validateDatasource,
-  importObjectDraft,
+  importRemoteTable,
   ExternalServiceUnavailableError,
-  type ObjectDraft,
 } from './api';
 
 /**
@@ -34,7 +33,7 @@ function jsonResponse(body: unknown, init: { status?: number; ok?: boolean } = {
 }
 
 /*
- * The WIRE shapes of the five `/datasources/:name/external/*` routes
+ * The WIRE shapes of the `/datasources/:name/external/*` routes
  * (objectui#11628). Every body there is written by the shared `sendOk` /
  * `sendError` of `@objectstack/types` (`registerExternalDatasourceRoutes` in
  * `@objectstack/rest`): a success is `{ success: true, data }` with the
@@ -155,6 +154,7 @@ describe('external datasource api', () => {
     ['generateObjectDraft', () => generateObjectDraft('warehouse', 'orders')],
     ['refreshCatalog', () => refreshCatalog('warehouse')],
     ['validateDatasource', () => validateDatasource('warehouse')],
+    ['importRemoteTable', () => importRemoteTable('warehouse', { name: 'orders', columnCount: 7 })],
   ])('%s maps 503 SERVICE_UNAVAILABLE to the typed error', async (_name, call) => {
     stubFetch(() =>
       jsonResponse(
@@ -206,72 +206,39 @@ describe('external datasource api', () => {
     await expect(refreshCatalog('warehouse')).rejects.toThrow('502 Bad Gateway');
   });
 
-  it('imports a draft as an object via PUT /meta/object/:name', async () => {
-    // The `/meta` door's own success body — the save result, no `data`.
-    const spy = stubFetch(() =>
-      jsonResponse({ success: true, version: 'v1', seq: 1, state: 'active', message: 'Saved' }),
-    );
-    const draft: ObjectDraft = {
-      name: 'orders',
-      datasource: 'warehouse',
-      definition: { name: 'orders', label: 'Orders' },
-      source: '',
-      review: [],
-    };
-    await importObjectDraft(draft);
-    const [url, init] = spy.mock.calls[0];
-    expect(String(url)).toContain('/api/v1/meta/object/orders');
-    expect(init?.method).toBe('PUT');
-    expect(JSON.parse(String(init?.body))).toEqual({ name: 'orders', label: 'Orders' });
-  });
-
   /*
-   * The `/meta` door answers a refused save in two dialects, both measured
-   * live: the capability gate's nested `{ error: { code, message } }` and the
-   * spec-validation flat `{ error: '<sentence>', code }`.
+   * objectstack#42791: the import goes through the server's own import door,
+   * which picks the package. A `PUT /meta/object/:name` from here named no
+   * package and was refused `422 WRITABLE_PACKAGE_REQUIRED` every time.
    */
-  const importDraft: ObjectDraft = {
-    name: 'orders',
-    datasource: 'warehouse',
-    definition: { name: 'orders', label: 'Orders' },
-    source: '',
-    review: [],
-  };
+  it('imports a table through POST …/import and answers with the object the server saved', async () => {
+    const object = { name: 'showcase_custom_orders', definition: { name: 'showcase_custom_orders' }, review: [] };
+    const spy = stubFetch(() => jsonResponse(ok({ object }), { status: 201 }));
 
-  it('surfaces the /meta capability refusal (nested error) instead of "[object Object]"', async () => {
-    stubFetch(() =>
-      jsonResponse(
-        {
-          error: {
-            code: 'FORBIDDEN',
-            message: 'Saving a metadata item requires the `manage_metadata` capability.',
-          },
-        },
-        { status: 403 },
-      ),
-    );
-    const err = await importObjectDraft(importDraft).then(
-      () => null,
-      (e: unknown) => e,
-    );
-    expect(err).toBeInstanceOf(Error);
-    expect((err as Error).message).not.toContain('[object Object]');
-    expect((err as Error).message).toContain('manage_metadata');
-    expect((err as Error).message).toContain('FORBIDDEN');
+    await expect(importRemoteTable('showcase_external', { name: 'orders', columnCount: 7 })).resolves.toEqual(object);
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    const [url, init] = spy.mock.calls[0];
+    expect(String(url)).toMatch(/\/api\/v1\/datasources\/showcase_external\/external\/tables\/orders\/import$/);
+    expect(init?.method).toBe('POST');
+    // Read-only unless asked for, and never a name or a package of the console's own.
+    expect(JSON.parse(String(init?.body))).toEqual({});
   });
 
-  it('surfaces the /meta spec-validation refusal (flat string error)', async () => {
+  it('carries the remote schema and the write opt-in to the import door', async () => {
+    const spy = stubFetch(() => jsonResponse(ok({ object: { name: 'orders', definition: {}, review: [] } }), { status: 201 }));
+    await importRemoteTable('warehouse', { schema: 'public', name: 'order lines', columnCount: 7 }, { writable: true });
+    const [url, init] = spy.mock.calls[0];
+    expect(String(url)).toContain('/external/tables/order%20lines/import');
+    expect(JSON.parse(String(init?.body))).toEqual({ remoteSchema: 'public', writable: true });
+  });
+
+  it("surfaces a refused import in the server's words, with its code", async () => {
     stubFetch(() =>
-      jsonResponse(
-        {
-          error: 'object/orders failed spec validation: 1 issue — fields [invalid_type]',
-          code: 'INVALID_METADATA',
-        },
-        { status: 422 },
-      ),
+      jsonResponse(refusal('PERMISSION_DENIED', 'This route requires the `manage_metadata` capability.'), { status: 403 }),
     );
-    await expect(importObjectDraft(importDraft)).rejects.toThrow(
-      'object/orders failed spec validation',
+    await expect(importRemoteTable('warehouse', { name: 'orders', columnCount: 7 })).rejects.toThrow(
+      'This route requires the `manage_metadata` capability. (PERMISSION_DENIED)',
     );
   });
 });

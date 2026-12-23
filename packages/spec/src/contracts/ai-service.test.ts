@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, expectTypeOf } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -304,6 +304,7 @@ describe('AI Service Contract', () => {
             createdAt: now,
             updatedAt: now,
             metadata: options.metadata,
+            ...(options.packageId ? { packageId: options.packageId } : {}),
           };
           store.set(conv.id, conv);
           return conv;
@@ -320,6 +321,9 @@ describe('AI Service Contract', () => {
           }
           if (options.agentId) {
             results = results.filter((c) => c.agentId === options.agentId);
+          }
+          if (options.packageId) {
+            results = results.filter((c) => c.packageId === options.packageId);
           }
           if (options.limit) {
             results = results.slice(0, options.limit);
@@ -381,6 +385,20 @@ describe('AI Service Contract', () => {
 
       const limited = await svc.list({ limit: 1 });
       expect(limited).toHaveLength(1);
+    });
+
+    it('should carry the app a conversation was started in, and list one app\'s conversations', async () => {
+      const svc = createMockConversationService();
+      const inApp = await svc.create({ userId: 'user_a', packageId: 'app.crm' });
+      const noApp = await svc.create({ userId: 'user_a' });
+
+      expect(inApp.packageId).toBe('app.crm');
+      // No app is an absent key, never null: the wire row (`AiConversationSchema`) states the same.
+      expect(noApp).not.toHaveProperty('packageId');
+      expectTypeOf<AIConversation['packageId']>().toEqualTypeOf<string | undefined>();
+
+      expect((await svc.list({ packageId: 'app.crm' })).map((c) => c.id)).toEqual([inApp.id]);
+      expect(await svc.list({ userId: 'user_a' })).toHaveLength(2);
     });
 
     it('should add Vercel ModelMessage to a conversation', async () => {

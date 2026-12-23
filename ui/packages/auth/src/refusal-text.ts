@@ -12,15 +12,26 @@
  * the server's message. The server tells a client to branch on `code` and
  * `details.cause`, never on the message, so the message is only the fallback.
  *
- * Shared by `LoginForm` and `ForgotPasswordForm` (objectstack#34171), whose
- * `errorMessages` props are the same kind of map.
+ * Shared by this package's forms, whose `errorMessages` props are this kind of
+ * map, and by the console's own password pages (objectstack#43177).
  */
 export function refusalText(error: Error, errorMessages: Record<string, string> | undefined): string {
-  const { code, details } = error as Error & { code?: string; details?: { cause?: unknown } };
+  return refusalSentence(error, errorMessages) ?? error.message;
+}
+
+/**
+ * The host's sentence alone, or `undefined` when the map has none for this
+ * refusal, for a caller whose fallback is not the server's message.
+ */
+export function refusalSentence(
+  error: unknown,
+  errorMessages: Record<string, string> | undefined,
+): string | undefined {
+  const { code, details } = (error ?? {}) as { code?: string; details?: { cause?: unknown } };
   const cause = typeof details?.cause === 'string' && details.cause !== '' ? details.cause : undefined;
   return (
     (code && cause && errorMessages?.[`${code}:${cause}`]) ||
     (code && errorMessages?.[code]) ||
-    error.message
+    undefined
   );
 }

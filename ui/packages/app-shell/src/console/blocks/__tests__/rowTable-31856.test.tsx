@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { ComponentRegistry, formatDateTime, setDisplayTimeZone } from '@object-ui/core';
+import { ComponentRegistry, formatDate, formatDateTime, setDisplayTimeZone } from '@object-ui/core';
 import { I18nProvider } from '@object-ui/i18n';
 import { SchemaRenderer, SchemaRendererContext } from '@object-ui/react';
 import type { DeclaredNode } from '@object-ui/types';
@@ -246,6 +246,54 @@ describe('row-table compact rows (#41645)', () => {
   });
 });
 
+describe('row-table date column (objectstack#41403)', () => {
+  const INVITES = [
+    { email: 'a@example.com', sentAt: '2026-12-10T23:30:00Z' },
+    { email: 'b@example.com', sentAt: '2026-12-11' },
+    { email: 'c@example.com', sentAt: null },
+    { email: 'd@example.com', sentAt: 'soon' },
+  ];
+  const DATE_COLUMNS = [{ path: 'email', label: 'Email' }, { path: 'sentAt', label: 'Sent', format: 'date' }];
+  const day = (value: string) => formatDate(value, undefined, { locale: 'en', alwaysShowYear: true });
+
+  it('draws an ISO timestamp as its day in the display time zone, year written and no time', () => {
+    setDisplayTimeZone('Asia/Tokyo');
+    renderTable({ rows: INVITES, columns: DATE_COLUMNS }, false);
+    // 23:30 UTC on the 10th is the 11th in Tokyo.
+    expect(cells(0)[1]).toBe('Dec 11, 2026');
+    cleanup();
+    setDisplayTimeZone('America/New_York');
+    renderTable({ rows: INVITES, columns: DATE_COLUMNS }, false);
+    expect(cells(0)[1]).toBe('Dec 10, 2026');
+    // The date half of the datetime face: one day is written one way.
+    expect(formatDateTime(INVITES[0].sentAt as string, { locale: 'en', style: 'compact' })).toContain(cells(0)[1]);
+  });
+
+  it('draws a value with no time as the day it names in every zone, and "—" for no day at all', () => {
+    setDisplayTimeZone('America/New_York');
+    renderTable({ rows: INVITES, columns: DATE_COLUMNS }, false);
+    expect(cells(1)[1]).toBe('Dec 11, 2026');
+    expect(cells(2)[1]).toBe('—');
+    expect(cells(3)[1]).toBe('—');
+  });
+
+  it('keeps a day on one line in the table, and draws it on the phone card too', () => {
+    renderTable({ rows: INVITES, columns: DATE_COLUMNS }, false);
+    const cell = within(screen.getByTestId('row-table-row-1')).getAllByRole('cell')[1];
+    expect(cell.className.split(/\s+/)).toEqual(expect.arrayContaining(['tabular-nums', 'whitespace-nowrap']));
+    expect(screen.getByTestId('row-table-card-value-1-1').textContent).toBe(day('2026-12-11'));
+  });
+
+  it('draws a second-line part as a day', () => {
+    renderTable({
+      rows: INVITES,
+      columns: [{ path: 'email', label: 'Email', secondary: [{ path: 'sentAt', label: 'Sent', format: 'date' }] }],
+    }, false);
+    expect(screen.getByTestId('row-table-secondary-1-0').textContent).toBe(`Sent ${day('2026-12-11')}`);
+    expect(screen.queryByTestId('row-table-secondary-2-0')).toBeNull();
+  });
+});
+
 describe('row-table second line and phone cards (#41731)', () => {
   const PEOPLE = [
     { name: 'Ada', state: 'off', off: { byName: 'Li Xiaomei', reason: 'Wrong replies', at: '2026-11-09T08:30:00Z' } },
@@ -293,7 +341,7 @@ describe('row-table second line and phone cards (#41731)', () => {
     [[{ path: 'off.reason', tone: 'warning' }], 'row-table: columns[1].secondary[0].tone is not a key a second-line part reads: path, label, format.'],
     [[{ path: '${data.x}' }], 'row-table: columns[1].secondary[0].path is not a dotted path into the row.'],
     [[{ path: 'off.reason', label: ' ' }], 'row-table: columns[1].secondary[0].label is not a string or a translation map.'],
-    [[{ path: 'off.reason', format: 'enum' }], 'row-table: columns[1].secondary[0].format "enum" is not one of text, datetime.'],
+    [[{ path: 'off.reason', format: 'enum' }], 'row-table: columns[1].secondary[0].format "enum" is not one of text, date, datetime.'],
   ])('refuses a second line it cannot read with the error panel (%#)', (secondary, sentence) => {
     renderTable({ rows: PEOPLE, columns: [{ path: 'name', label: 'Name' }, { ...STATE, secondary }] }, false);
     expect(screen.getByTestId('row-table-datasource-error').textContent).toContain(sentence);

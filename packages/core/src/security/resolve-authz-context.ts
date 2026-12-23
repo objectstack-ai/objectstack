@@ -1122,6 +1122,18 @@ const MEMBER_ROW_COLUMNS = ['organization_id', 'role', 'valid_from', 'valid_unti
 const MEMBER_HOLDER_ROW_COLUMNS = ['user_id', ...MEMBER_ROW_COLUMNS] as const;
 
 /**
+ * [#42697] The columns of a `sys_user_position` row the readers that group an
+ * organization's assignments by person decide on ({@link countPositionHolders},
+ * {@link describePermissionSetReach}): the person, the position
+ * ({@link heldPositionNames}), the organization ({@link grantOrganizationOf})
+ * and the validity window (`isGrantActive`). A read naming no columns also
+ * computes the assignment's record title, which reads the person through
+ * `user_id`: a `sys_user` read and a round trip for a value neither uses. A
+ * helper below that learns to read another column of the row adds it here.
+ */
+const POSITION_HOLDER_ROW_COLUMNS = ['user_id', 'position', 'organization_id', 'valid_from', 'valid_until'] as const;
+
+/**
  * [#29281] The bound of the first leg's `sys_member` read for the active
  * organization — the read the fellow-org peer list (`org_user_ids`, §5) is
  * built from — and the signal that the list is not complete yet. A read that
@@ -2144,7 +2156,7 @@ export async function countPositionHolders(
   const nowMs = opts.nowMs ?? Date.now();
   const [members, userPositionRows] = await Promise.all([
     tryFind(ql, 'sys_member', { organization_id: tenantId }, limit, undefined, MEMBER_HOLDER_ROW_COLUMNS),
-    tryFind(ql, 'sys_user_position', { organization_id: tenantId }, limit),
+    tryFind(ql, 'sys_user_position', { organization_id: tenantId }, limit, undefined, POSITION_HOLDER_ROW_COLUMNS),
   ]);
   if (members.length >= limit || userPositionRows.length >= limit) return counts;
   const userOf = (row: any): string | undefined => {
@@ -2250,7 +2262,7 @@ export async function describePermissionSetReach(
   const nowMs = opts.nowMs ?? Date.now();
   const [members, userPositionRows, grantRows] = await Promise.all([
     tryFind(ql, 'sys_member', { organization_id: tenantId }, limit, undefined, MEMBER_HOLDER_ROW_COLUMNS),
-    tryFind(ql, 'sys_user_position', { organization_id: tenantId }, limit),
+    tryFind(ql, 'sys_user_position', { organization_id: tenantId }, limit, undefined, POSITION_HOLDER_ROW_COLUMNS),
     tryFind(ql, 'sys_user_permission_set', { organization_id: tenantId }, limit, undefined, ['user_id', 'granted_by', 'reason', ...GRANT_ROW_COLUMNS]),
   ]);
   if (members.length >= limit || userPositionRows.length >= limit || grantRows.length >= limit) {

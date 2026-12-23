@@ -206,9 +206,13 @@ export function ResultField({
   // `table` draws an array (the contract: a value that is not an array draws
   // as `json`, as `code-list` does); every other format is the contract's fit
   // test, the one a table cell applies too.
+  // A `text` field with no value (`null`, or `undefined` in the preflight
+  // panel) is an empty text, as a table cell draws it: not the JSON word
+  // `null` (objectstack#43108). A value that is really JSON still draws as JSON.
+  const shown = format === 'text' && (value === null || value === undefined) ? '' : value;
   const safeFormat: FieldFormat = (() => {
-    if (format === 'table') return Array.isArray(value) ? 'table' : 'json';
-    return valueFitsFormat(format, value) ? format : 'json';
+    if (format === 'table') return Array.isArray(shown) ? 'table' : 'json';
+    return valueFitsFormat(format, shown) ? format : 'json';
   })();
 
   return (
@@ -221,7 +225,7 @@ export function ResultField({
         <CodeListBlock value={value as string[]} copyItemName={copyItemName} />
       ) : null}
       {safeFormat === 'secret' ? <SecretBlock value={value as string} copyName={copyName} /> : null}
-      {safeFormat === 'text' ? <TextBlock value={value as string} copyName={copyName} /> : null}
+      {safeFormat === 'text' ? <TextBlock value={shown as string} copyName={copyName} /> : null}
       {safeFormat === 'datetime' ? <DatetimeBlock value={value as string} copyName={copyName} /> : null}
       {safeFormat === 'json' ? <JsonBlock value={value} copyName={copyName} /> : null}
       {safeFormat === 'table' ? (

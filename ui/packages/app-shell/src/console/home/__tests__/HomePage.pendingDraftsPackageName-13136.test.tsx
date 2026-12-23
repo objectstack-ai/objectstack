@@ -8,11 +8,11 @@
  * (`ListDraftsResponseSchema`), and the row interpolated that id straight into
  * `home.pendingDrafts.inPackage`: "… waiting to publish in
  * com.default.ux-walk-pkg" beside a Studio top bar reading "UX Walk Pkg". The
- * page now reads the package list Studio reads (`fetchPackages`,
- * `GET /api/v1/packages`) and names the package by its row's `name`.
+ * page now reads the slim form of the package list Studio reads
+ * (`fetchPackageSummaries`, `GET /api/v1/packages/summary`) and names the package by its row's `name`.
  *
  * Both reads go over the wire here — the real `usePendingDrafts` and the real
- * `fetchPackages` against a recording `fetch` double — so the case is the
+ * `fetchPackageSummaries` against a recording `fetch` double — so the case is the
  * card's own path, from the `_drafts` row to the rendered text. The controls:
  * a package that declares no name, one the list does not carry, and a list
  * that cannot be read still read as the id, the way Studio's top bar reads
@@ -22,6 +22,11 @@
  * visible as `[package=…]`.
  */
 
+// The source under test reaches these through a dynamic `import()`: pay their load at
+// collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
@@ -132,7 +137,7 @@ import { HomePage } from '../HomePage';
 import '@objectstack/lint';
 
 const DRAFTS_ROUTE = '/api/v1/meta/_drafts';
-const PACKAGES_ROUTE = '/api/v1/packages';
+const PACKAGES_ROUTE = '/api/v1/packages/summary';
 const PKG = 'com.default.ux-walk-pkg';
 
 /** A `_drafts` row as the server serves it (`ListDraftsResponseSchema`). */
@@ -156,7 +161,7 @@ let packagesGate: Promise<void> | null = null;
 let fetchCalls: string[] = [];
 const routeOf = (url: string) => url.split('?')[0];
 
-/** The package list as the durable half serves it: `{ manifest, writable }` rows. */
+/** The package list as the summary serves it: `{ manifest, writable }` rows. */
 const servePackages = (manifests: Array<Record<string, unknown>>) => {
   packagesAnswer = {
     ok: true,

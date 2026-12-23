@@ -385,14 +385,15 @@ describe.skipIf(!MYSQL_URL)('#41873 the NULL-safe identity indexes on a LIVE MyS
         await expect(insertSetting('u2', 'org_jia', 'usr_1')).rejects.toMatchObject({ code: 'ER_DUP_ENTRY' });
     });
 
-    it('a second run on a built index sends no DDL to the real name and refuses nothing', async () => {
+    it('[#43078] a second run on a built index sends no DDL at all, so a user without that right is refused nothing', async () => {
         sent.length = 0;
         refused.length = 0;
         const result = await ensureSysSettingIdentityIndex(exec, logger(), { client: 'mysql2' });
 
         expect(result.status).toBe('created');
         expect(refused).toEqual([]);
-        expect(sent.filter((sql) => /^(DROP|CREATE|ALTER)/.test(sql) && sql.includes(`\`${SYS_SETTING_IDENTITY_INDEX_NAME}\``))).toEqual([]);
+        expect(sent.length).toBeGreaterThan(0);
+        expect(sent.filter((sql) => /^\s*(DROP|CREATE|ALTER)/i.test(sql))).toEqual([]);
     });
 
     it('sys_notification_preference BUILDS too: two admin-global defaults for one key are refused', async () => {
@@ -414,6 +415,12 @@ describe.skipIf(!MYSQL_URL)('#41873 the NULL-safe identity indexes on a LIVE MyS
         await insert('g1', 'org_jia');
         await expect(insert('g2', 'org_jia')).rejects.toMatchObject({ code: 'ER_DUP_ENTRY' });
         await expect(insert('g3', 'org_yi')).resolves.toBeDefined();
+        // [#43078] And its second run sends no DDL either.
+        sent.length = 0;
+        const again = await ensureNotificationPreferenceIdentityIndex(exec, logger(), { client: 'mysql2' });
+        expect(again.status).toBe('created');
+        expect(sent.length).toBeGreaterThan(0);
+        expect(sent.filter((sql) => /^\s*(DROP|CREATE|ALTER)/i.test(sql))).toEqual([]);
         // Its duplicate listing runs here as written (no reserved identifier).
         await expect(conn.query(buildNotificationPreferenceDuplicateProbeSql())).resolves.toBeDefined();
     });

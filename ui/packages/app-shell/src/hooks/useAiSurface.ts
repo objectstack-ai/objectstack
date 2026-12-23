@@ -45,6 +45,7 @@ import { useAgents } from '@object-ui/plugin-chatbot/core';
 import { useAdapter } from '../providers/AdapterProvider.js';
 import { catalogServesBuild } from './surfaceAgent.js';
 import { resolveAiApiBase } from './aiApiBase.js';
+import { useReportAiServed } from './aiServedSignal.js';
 
 // Re-exported where its callers have always imported it from.
 export { resolveAiApiBase };
@@ -89,6 +90,9 @@ export function useAiSurfaceEnabled(options: { enabled?: boolean } = {}): AiSurf
   });
 
   const enabled = agents.length > 0;
+  // The shell's "AI has stopped" banner listens to this answer instead of
+  // reading the catalog itself (objectstack#43224).
+  useReportAiServed(enabled || settled ? enabled : undefined);
   return {
     enabled,
     buildServed: catalogServesBuild(agents),

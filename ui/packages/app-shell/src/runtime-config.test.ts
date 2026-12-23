@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { initRuntimeConfig, getRuntimeConfig, getPlatformStage, getProductName, isDefaultProductName, isAiStudioEnabled, isMarketplaceEnabled, isStorageUsageServed, isSingleAppSwitcherHidden, isViewerTimeZoneDeclared, isCodeProjectRuntime, getClientErrorReporting, getUpgradeUrl, getCloudHomeUrl, resetRuntimeConfigForTesting } from './runtime-config.js';
+import { initRuntimeConfig, getRuntimeConfig, getPlatformStage, getProductName, isDefaultProductName, isAiStudioEnabled, isMarketplaceEnabled, isStorageUsageServed, isCustomerAgentsWithheld, isSingleAppSwitcherHidden, isViewerTimeZoneDeclared, isCodeProjectRuntime, getClientErrorReporting, getUpgradeUrl, getCloudHomeUrl, resetRuntimeConfigForTesting } from './runtime-config.js';
 
 function mockConfig(features: Record<string, unknown>) {
     vi.stubGlobal('fetch', vi.fn(async () => ({
@@ -215,6 +215,39 @@ describe('runtime-config storageUsage (objectui#11002)', () => {
         mockConfig({ marketplace: true });
         await initRuntimeConfig();
         expect(isStorageUsageServed()).toBe(false);
+    });
+});
+
+/**
+ * `features.customerAgents` (objectstack#43141): no key means no plan governs,
+ * so absent stays absent, and only the literal `false` withholds.
+ */
+describe('runtime-config customerAgents (objectstack#43141)', () => {
+    it('withholds when the server says false', async () => {
+        mockConfig({ customerAgents: false });
+        await initRuntimeConfig();
+        expect(getRuntimeConfig().features.customerAgents).toBe(false);
+        expect(isCustomerAgentsWithheld()).toBe(true);
+    });
+
+    it.each([
+        ['absent', { marketplace: true }, undefined],
+        ['true', { customerAgents: true }, true],
+        ["the string 'false'", { customerAgents: 'false' }, undefined],
+        ['null', { customerAgents: null }, undefined],
+    ])('does not withhold when the key is %s', async (_label, features, kept) => {
+        mockConfig(features);
+        await initRuntimeConfig();
+        expect(getRuntimeConfig().features.customerAgents).toBe(kept);
+        expect(isCustomerAgentsWithheld()).toBe(false);
+    });
+
+    it('stops withholding when a later payload no longer serves the key', async () => {
+        mockConfig({ customerAgents: false });
+        await initRuntimeConfig();
+        mockConfig({ marketplace: true });
+        await initRuntimeConfig();
+        expect(isCustomerAgentsWithheld()).toBe(false);
     });
 });
 

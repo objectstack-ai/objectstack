@@ -9,7 +9,8 @@
  * one (`phase2-customization-design.md` on the evidence branch of
  * epic objectstack#41276: S8 (c), S9, S32, S34 (f), S35 case 1, S36 (c)); the
  * default-visibility value names in them are the design's too
- * (「仅负责人」「所有人可查看」).
+ * (「仅负责人」「所有人可查看」). The subtitle also names the permission sets apps
+ * suggest, which the page lists since objectstack#42698.
  *
  * A cell, its operation and a value are not in this table: they are the
  * served access vocabulary (`../accessVocabularyWords.ts`), the words the
@@ -25,7 +26,7 @@ import { fillAccessWord, isAccessWordKey, useAccessWords, type AccessWordKey } f
 
 const EN = {
   'title': 'Upgrade Notices',
-  'subtitle': 'After an app upgrade: where your organization’s access adjustments and the app’s new values differ, decide each one here. An upgrade never changes an adjustment by itself.',
+  'subtitle': 'Decide here where your access adjustments differ from an upgraded app’s new values. Permission sets apps suggest for every member are listed too. An upgrade never changes an adjustment by itself.',
   'loading': 'Loading…',
   'failed': 'Could not read the upgrade notices: {reason}',
   'retry': 'Retry',
@@ -60,13 +61,14 @@ const EN = {
   'action.moveToNewName': 'Move to the new name',
   'action.deleteAdjustment': 'Delete this adjustment',
   'row.keep': 'Keep my settings',
+  'suggestions.open': 'Review',
 
   'confirm.adoptTitle': 'Adopt the app’s default?',
   'confirm.adoptBody': '{subject}: the app’s value “{app}” gives more than your setting “{mine}”. The people it applies to gain access as soon as you confirm.',
   'confirm.moveTitle': 'Move the adjustment to “{name}”?',
   'confirm.moveBody': 'The adjustment of “{old}” is written under “{name}”, and the row under the old name is deleted. The position’s sets stay what they were before the upgrade.',
   'confirm.keepTitle': 'Keep your settings on {subject}?',
-  'confirm.keepBody': 'All {n} adjustment(s) of {subject} stay as they are, recorded as checked against app {version}. They leave this page; the boot report and the next upgrade plan still list them.',
+  'confirm.keepBody': '{n|The|All} {n} {n|adjustment|adjustments} of {subject} {n|stays as it is|stay as they are}, recorded as checked against app {version}. {n|It leaves|They leave} this page; the boot report and the next upgrade plan still list {n|it|them}.',
   'confirm.ok': 'Confirm',
   'confirm.cancel': 'Cancel',
 
@@ -79,9 +81,9 @@ const EN = {
   'refusedFallback': 'the server refused the change (HTTP {status})',
   'readBeforeFailed': 'the current adjustment could not be read',
 
-  'banner.set': 'The app’s upgrade touched this set’s adjustment: {n} notice(s).',
-  'banner.position': 'The app’s upgrade touched this position’s adjustment: {n} notice(s).',
-  'banner.object': '{n} upgrade notice(s)',
+  'banner.set': 'The app’s upgrade touched this set’s adjustment: {n} {n|notice|notices}.',
+  'banner.position': 'The app’s upgrade touched this position’s adjustment: {n} {n|notice|notices}.',
+  'banner.object': '{n} upgrade {n|notice|notices}',
   'banner.open': 'Open upgrade notices',
 };
 
@@ -89,7 +91,7 @@ export type UpgradeNoticesCopyKey = keyof typeof EN;
 
 const ZH: Record<UpgradeNoticesCopyKey, string> = {
   'title': '应用升级提示',
-  'subtitle': '应用升级之后，本组织调整过的地方和应用新值不一样时，在这里逐条看、逐条决定。升级不会自己改动任何一处调整。',
+  'subtitle': '应用升级之后，本组织的调整和应用新值不一样时，在这里逐条决定；应用建议给全体成员的权限集也列在这里。升级不会自己改动任何一处调整。',
   'loading': '正在加载…',
   'failed': '读取升级提示没有成功：{reason}',
   'retry': '重试',
@@ -124,6 +126,7 @@ const ZH: Record<UpgradeNoticesCopyKey, string> = {
   'action.moveToNewName': '迁到新名字',
   'action.deleteAdjustment': '删除这份调整',
   'row.keep': '保持我的设置',
+  'suggestions.open': '去处理',
 
   'confirm.adoptTitle': '采用应用默认？',
   'confirm.adoptBody': '{subject}：应用的值「{app}」比你的设置「{mine}」更宽。确认之后，相关的人马上会多出这些权限。',

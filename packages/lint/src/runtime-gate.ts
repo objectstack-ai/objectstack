@@ -1388,6 +1388,11 @@ export const SUBJECT_PASS_ENTRIES: ReadonlySet<string> = new Set(['validateRefer
  * [#37397] `validateTransferCascades` has the same shape: turning Change Owner
  * off on a parent puts the finding on the stored child that cascades to it, so
  * "Publish all" with only the parent drafted published what a save refuses.
+ *
+ * [#42541] On an `object_extension` write the live self is the package's
+ * published extension (`liveObjectExtension`): the door hands the target
+ * WITHOUT it, so without a stored pass every re-save of an extension under an
+ * already ungrouped dataset read as the write that ungrouped it.
  */
 export const LIVE_SELF_PASS_ENTRIES: ReadonlySet<string> = new Set([
   'validateDatasetRecordModeMeasures',
@@ -1572,6 +1577,17 @@ export function runRuntimeAuthoringRules(args: {
    */
   storedObjectExtensions?: readonly StoredObjectExtension[];
   /**
+   * [#42541] On an `object_extension` write: the written package's own
+   * published extension of the target, which the write replaces and which
+   * `context.objects` therefore leaves out. The {@link LIVE_SELF_PASS_ENTRIES}
+   * judge the stored universe with it put back in the written entry's place,
+   * so a finding on another entry that already stands is not charged to this
+   * write. No other entry reads it. Omitted for a first extension, or by a
+   * host that cannot answer: those entries then judge against the baseline
+   * alone. Ignored on every other write type.
+   */
+  liveObjectExtension?: StoredObjectExtension;
+  /**
    * The node types the host's automation engine runs, stated only once the host
    * has SEALED that vocabulary (`AutomationEngine.getSealedNodeTypeVocabulary()`).
    * Handed to the rules as `AuthoringRuleContext.flowNodeTypeVocabulary`, the
@@ -1739,8 +1755,10 @@ export function runRuntimeAuthoringRules(args: {
   // [ADR-0144 "At build"] On an object write the host states `subjectObjects`
   // for, the LIVE_SELF_PASS_ENTRIES judge on their own differential below and
   // are withheld from this one, so each finding is charged once.
+  // [#42541] So on an extension write the host states `liveObjectExtension` for.
   const liveSelfObjects = args.type === 'object' ? args.subjectObjects : undefined;
-  const liveSelfRules = liveSelfObjects !== undefined
+  const liveSelfExtension = args.type === 'object_extension' ? args.liveObjectExtension : undefined;
+  const liveSelfRules = liveSelfObjects !== undefined || liveSelfExtension !== undefined
     ? rules.filter((r) => LIVE_SELF_PASS_ENTRIES.has(r.name))
     : [];
   const ordinaryRules = liveSelfRules.length > 0 ? rules.filter((r) => !LIVE_SELF_PASS_ENTRIES.has(r.name)) : rules;
@@ -1764,6 +1782,17 @@ export function runRuntimeAuthoringRules(args: {
       const { restoredCredentialPaths: _spelledForOrdinary, ...liveSelfCtx } = ctx;
       added.push(...addedFindings(liveSelfRules, liveSelfSnapshots, liveSelfCtx, args.type, args.item));
     }
+  }
+
+  // [#42541] …and on an extension write, over the ordinary baseline and
+  // candidate, with the live extension as the stored self at the written
+  // entry's slot.
+  if (liveSelfExtension !== undefined && liveSelfRules.length > 0) {
+    const liveSelfSnapshots = {
+      ...snapshots,
+      stored: { ...snapshots.baseline, [stackKeyForType(args.type)!]: [liveSelfExtension] },
+    };
+    added.push(...addedFindings(liveSelfRules, liveSelfSnapshots, ctx, args.type, args.item));
   }
 
   // [#32666] The SUBJECT differential: the carried subjects, judged by only

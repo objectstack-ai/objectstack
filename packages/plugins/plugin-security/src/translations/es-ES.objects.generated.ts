@@ -48,6 +48,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Concedido por",
         help: "Usuario que concedió este conjunto de permisos."
       },
+      granted_at_account_creation: {
+        label: "Concedido al crear la cuenta",
+        help: "Sí cuando el usuario recibió este conjunto de permisos al crearse su cuenta, al crear un usuario o al añadir usuarios de SSO. Esa asignación no necesita fecha de fin ni motivo. Lo rellena la plataforma; está vacío en cualquier otra asignación y en las anteriores a este registro."
+      },
       valid_from: {
         label: "Válido desde",
         help: "La concesión está inactiva antes de este instante. Nulo = activa de inmediato. Se aplica en modo fail-closed en el momento de resolución, nunca mediante un trabajo en segundo plano."

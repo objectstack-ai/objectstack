@@ -16,6 +16,7 @@ const es = {
   },
   // objectui#2600 B5 — capability picker scope group headers (labels come from the capability registry).
   capability: {
+    administratorNotice: "Incluye «{{capability}}»: quien lo tiene puede cambiar lo que concede cada conjunto de permisos y cada puesto. Asígnelo solo a personas a las que nombraría administradores.",
     label: {
       manage_users: "Gestionar usuarios",
       manage_org_users: "Gestionar usuarios de la organización",
@@ -33,7 +34,7 @@ const es = {
     description: {
       manage_users: "Crear, editar y desactivar usuarios en toda la plataforma.",
       manage_org_users: "Gestionar los miembros de la organización de quien realiza la llamada.",
-      manage_metadata: "Crear y publicar objetos, vistas, flujos y otros metadatos.",
+      manage_metadata: "Crear y publicar objetos, vistas, flujos y otros metadatos. Quien lo tiene puede cambiar lo que concede cada conjunto de permisos y cada puesto, así que asígnelo solo a personas a las que nombraría administradores.",
       manage_platform_settings: "Configurar los ajustes globales de la plataforma (correo, almacenamiento, IA, licencias, …) y las páginas de configuración exclusivas de la plataforma.",
       setup_access: "Entrar en la aplicación de configuración.",
       setup_write: "Guardar cambios en las páginas de configuración del inquilino.",
@@ -194,6 +195,7 @@ const es = {
     undone: 'Cambio deshecho',
     undoneOperation: 'Deshacer: {{description}}',
     redoneOperation: 'Rehacer: {{description}}',
+    undoConflict: 'Este registro se modificó después de esa acción, por lo que se conservaron sus valores más recientes.',
   },
   validation: {
     // "{{field}} es obligatorio" only agreed with masculine field labels —
@@ -1830,6 +1832,9 @@ const es = {
     approvalAdminRescueYours: "Pendiente de tu aprobación · no se encontraron aprobadores",
     approvalAdminRescueStep: "En aprobación · {{step}} · enviada a los administradores",
     approvalAdminRescue: "En aprobación · enviada a los administradores",
+    approvalNoApprover: "Aún sin aprobador",
+    approvalNoApproverAsk: "Sin aprobador · consulta a un administrador",
+    approvalNoApproverHandOn: "Sin aprobador · reasígnala",
     approvalPendingNotEditableTooltip: "Este registro tiene una solicitud de aprobación pendiente",
     approvalProgress: "Aprobaciones — {{got}} de {{need}}",
     approvalProgressGroups: "Firmas — {{got}} de {{need}} grupos",
@@ -3429,8 +3434,11 @@ const es = {
         invalidOrigin: "Este sistema no acepta inicios de sesión desde la dirección en la que se abrió esta página. Abre esta página en {{url}} e inténtalo de nuevo.",
         invalidOriginNoUrl: "Este sistema no acepta inicios de sesión desde la dirección en la que se abrió esta página. Ábrelo en la dirección que te dio tu administrador e inténtalo de nuevo.",
         accountDisabled: "Tu cuenta se ha desactivado, por lo que no puedes iniciar sesión. Pide a tu administrador que la vuelva a activar.",
+        serviceUnavailable: "No se puede iniciar sesión en este momento por un problema en el servidor. Espera un momento e inténtalo de nuevo. Si el problema continúa, contacta con tu administrador.",
         passwordTooShort: "Esta contraseña es más corta que la longitud mínima de este sistema. Elige una contraseña más larga o pregunta a tu administrador cuál es el mínimo.",
         passwordTooLong: "Esta contraseña es más larga de lo que permite este sistema. Elige una contraseña más corta.",
+        defaultPasswordChoice: "Esta es una contraseña predeterminada solo para desarrollo, por lo que este sistema no la acepta. Elige otra contraseña.",
+        defaultPasswordSignIn: "Esta es una contraseña predeterminada solo para desarrollo, por lo que no sirve para iniciar sesión aquí. La persona que administra este servidor puede establecer una nueva con el comando «os user set-password».",
         invalidCredentials: "Correo o contraseña inválidos. Tras varios intentos fallidos, el inicio de sesión se pausa durante un tiempo. ¿Olvidaste tu contraseña? Restablécela para iniciar sesión de inmediato.",
         invalidCredentialsNoMail: 'Correo o contraseña inválidos. Tras varios intentos fallidos, el inicio de sesión se pausa durante un tiempo. ¿Olvidaste tu contraseña? Pide a tu administrador que la restablezca.',
         emailNotVerified: "Verifique su correo electrónico antes de iniciar sesión.",
@@ -5609,6 +5617,9 @@ const es = {
     waitingOn: 'A la espera de',
     adminRescueNotice: "No se encontró ningún aprobador de este paso, así que la solicitud pasó a los administradores de la organización. La actividad de abajo indica el motivo.",
     adminRescueHint: "Asigna los aprobadores del paso (por ejemplo, un titular para un puesto) para que las próximas solicitudes les lleguen, y pasa esta a la persona adecuada con Reasignar.",
+    noApproverNotice: "Nadie puede aprobar esta solicitud todavía.",
+    noApproverAsk: "Pide a un administrador de tu organización que la reasigne a alguien que pueda aprobarla.",
+    noApproverHandOn: "Pásala con Reasignar a alguien que pueda aprobarla. Si ningún miembro puede, añade antes uno a la organización.",
     approverNameSeparator: ', ',
     approverUnstaffed: '{{seat}} (actualmente sin titular)',
     history: 'Actividad',

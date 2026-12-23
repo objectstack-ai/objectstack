@@ -30,6 +30,27 @@ describe('[#25573] the submitter exclusion note', () => {
     expect(submitterExclusionNoteText({ route: 'fallback' }, () => undefined)).toBeUndefined();
   });
 
+  // These notes are drawn on the record's approval timeline, where a submitter
+  // reads them: a config key is an internal name in every language.
+  it('names no approval node config key, in any shipped language', () => {
+    const CONFIG_KEY = /excludeSubmitter|fallbackApprovers|onEmptyApprovers|'fallback'/;
+    for (const locale of Object.keys(approvalMessages) as Array<keyof typeof approvalMessages>) {
+      const render = renderIn(locale);
+      for (const route of ROUTES) {
+        expect(submitterExclusionNoteText({ route }, render), `${locale} ${route}`).not.toMatch(CONFIG_KEY);
+      }
+      for (const id of [
+        'approvalAdminRescueSubmitterExcluded',
+        'approvalAdminRescueFallbackUnresolved',
+        'approvalAdminRescueFallbackUndeclared',
+      ] as const) {
+        expect(approvalMessages[locale][id], `${locale} ${id}`).not.toMatch(CONFIG_KEY);
+      }
+    }
+    expect(submitterExclusionNoteText({ route: 'no_one' }, renderIn('zh-CN')))
+      .toBe('本步骤不允许提交人审批自己的请求，提交人已从审批人中移除，且没有其他人可以处理。');
+  });
+
   it('reads only the shape it writes', () => {
     const good = { action_id: 'aact_1', route: 'administrators' };
     expect(submitterExclusionNoteOf({ __submitterExclusionNote: good })).toEqual(good);
@@ -46,7 +67,7 @@ describe('[#25573] the submitter exclusion note', () => {
 
   it("the administrators' note names the exclusion instead of saying no approver resolved to a person", () => {
     expect(adminRescueReason([], undefined, true))
-      .toBe("the only approver it resolved to was the request's submitter, whom excludeSubmitter removes");
+      .toBe("the only approver it resolved to was the request's submitter, whom this step does not let approve their own request");
     expect(adminRescueReason([], undefined)).toBe('no approver on the node resolved to a person');
     expect(adminRescueNoteOf({ __adminRescueNote: { action_id: 'a', abandoned: [], submitter_excluded: true } }))
       .toEqual({ action_id: 'a', abandoned: [], submitter_excluded: true });

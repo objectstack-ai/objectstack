@@ -235,6 +235,33 @@ describe('[#42938] the three that are work of their own', () => {
     expect(describeUnsettledIndexes(steps)).toContain('waits for its rows to be resolved');
   });
 
+  it('[#43078] a server that can never build two of them: listed as unsupported, no work, also on tables the apply creates', async () => {
+    const maria = {
+      config: { client: 'mysql2' },
+      execute: async (sql: string) => {
+        if (sql.includes('VERSION()')) return [[{ version: '10.11.14-MariaDB' }], []];
+        // Every table is there; the ledger's index stands, and the declared keys hold the other two names.
+        if (/information_schema\.tables/i.test(sql)) return [[{ present: 1 }], []];
+        return [[{ column_name: 'k', non_unique: 0 }], []];
+      },
+    };
+    const unsupported = ['sys_setting', 'sys_notification_preference'].map((table) =>
+      expect.objectContaining({ table, status: 'unsupported', detail: expect.stringContaining('MariaDB') }));
+
+    const steps = await collectSchemaSyncIndexes(alone({ engine: engineOf(maria) }));
+    expect(steps).toEqual(unsupported);
+    expect(schemaSyncIndexesAreWork(steps)).toBe(false);
+    expect(describeUnsettledIndexes(steps)).toContain('this server cannot build an index');
+
+    const pending = ['sys_setting', 'sys_notification_preference', 'sys_metadata_activation']
+      .map((table) => ({ kind: 'create_table' as const, table })) as unknown as CollectSchemaSyncIndexesInput['pending'];
+    const created = await collectSchemaSyncIndexes(input({ engine: engineOf(maria), pending }));
+    expect(created.filter((s) => s.table !== GRANTS && s.table !== 'sys_connector_connection')).toEqual([
+      ...unsupported,
+      expect.objectContaining({ table: 'sys_metadata_activation', status: 'build', onCreatedTable: true }),
+    ]);
+  });
+
   it('a database that cannot be read: listed with nothing else to apply, never "in sync"', async () => {
     const dead = { config: { client: 'better-sqlite3' }, execute: async () => { throw new Error('connection reset'); } };
     const steps = await collectSchemaSyncIndexes(alone({ engine: engineOf(dead) }));
@@ -312,6 +339,12 @@ describe('[#32460] renderSchemaSyncIndexes', () => {
     expect(line).toContain(`✗ ${GRANTS}.${GUARD}`);
     expect(line).toMatch(/\b2\b.*\b5\b/);
     expect(line).toContain('os migrate duplicates');
+  });
+
+  it('[#43078] an index the server cannot build says so, with the reason, and offers no apply', () => {
+    const [, line] = plain([{ ...base, status: 'unsupported', detail: 'the server is MariaDB (10.11.14-MariaDB)' }]);
+    expect(line).toContain('not built, and no work for apply: the server is MariaDB (10.11.14-MariaDB)');
+    expect(line).toContain('The declared index stays');
   });
 
   it('an unreadable index is marked so and carries its detail', () => {

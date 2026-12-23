@@ -65,8 +65,12 @@ export interface ProductBlockAvatar {
 /** `hero`'s props bag. */
 export interface HeroBlockProps {
   title: I18nLabel;
-  /** A round avatar before the heading: the picture, else the name's first letter. */
-  avatar?: ProductBlockAvatar;
+  /**
+   * An avatar before the heading: the picture, else the name's first letter.
+   * `shape` is the `avatar` component's own key: a `circle` when omitted, or a
+   * `square` with rounded corners, which leaves a logo's corners in the picture.
+   */
+  avatar?: ProductBlockAvatar & { shape?: 'circle' | 'square' };
   subtitle?: I18nLabel;
   meta?: string;
   status?: I18nLabel;
@@ -183,17 +187,18 @@ export interface TileGridBlockSchema extends BaseSchema {
 
 /**
  * One `row-table` column — `resultDialog.fields`' `path` / `label` / `format`
- * vocabulary, with `datetime`, `enum` and `badge` this block's own formats.
+ * vocabulary, with `date`, `datetime`, `enum` and `badge` this block's own formats.
  */
 export interface RowTableColumn {
   /** Dotted path into one row, e.g. `owner.name`. */
   path: string;
   label: I18nLabel;
   /**
-   * `text` as written (the default), `datetime` as an instant, `enum` through
-   * `enum`, `badge` as a status chip coloured by `tones`.
+   * `text` as written (the default), `date` as a day, `datetime` as an
+   * instant, `enum` through `enum`, `badge` as a status chip coloured by
+   * `tones`.
    */
-  format?: 'text' | 'datetime' | 'enum' | 'badge';
+  format?: 'text' | 'date' | 'datetime' | 'enum' | 'badge';
   /** For `format: 'enum'` (required) or `'badge'` (optional): the label drawn for each value. */
   enum?: Record<string, I18nLabel>;
   /**
@@ -214,8 +219,8 @@ export interface RowTableSecondaryPart {
   path: string;
   /** The word drawn before the value (`Turned off by`). */
   label?: I18nLabel;
-  /** `text` as written (the default), or `datetime` as an instant. */
-  format?: 'text' | 'datetime';
+  /** `text` as written (the default), `date` as a day, or `datetime` as an instant. */
+  format?: 'text' | 'date' | 'datetime';
 }
 
 /**
@@ -223,7 +228,7 @@ export interface RowTableSecondaryPart {
  * (objectstack#41731), drawn in the action's dialog under its question.
  */
 export interface RowTableRowActionParam {
-  /** The request body key it fills; never a `values` key. */
+  /** The request body key it fills; never a `values` or `bodyExtra` key. */
   name: string;
   label: I18nLabel;
   /** `text` one line, `textarea` several lines, `tags` a list of strings. */
@@ -253,14 +258,24 @@ export interface RowTableRowAction {
   target: string;
   /** For `type: 'api'`: the request body, `{ key: dotted row path }`. */
   values?: Record<string, string>;
+  /**
+   * For `type: 'api'`: constant request body fields, `{ key: value }`, sent beside `values` (objectstack#41479).
+   * The object action's `bodyExtra` key. A key may not also be a `values` key or an input's `name`.
+   */
+  bodyExtra?: Record<string, unknown>;
   /** Asked before the action runs; with `params`, the question heading the input dialog. */
   confirmText?: I18nLabel;
+  /**
+   * For `type: 'api'`: the success toast's text, in place of "“LABEL” completed" (objectstack#41403).
+   * `{{ record.FIELD }}` holes read the row, `{{ result.FIELD }}` the answer.
+   */
+  successMessage?: I18nLabel;
   /**
    * `danger`: the menu entry is drawn destructive and the confirmation asks with a destructive confirm
    * button (objectstack#41480). The object action's `variant` key, its one value a menu entry draws.
    */
   variant?: 'danger';
-  /** For `type: 'api'`: inputs the person fills in first, sent beside `values`. */
+  /** For `type: 'api'`: inputs the person fills in first, sent beside `values` and `bodyExtra`. */
   params?: RowTableRowActionParam[];
 }
 

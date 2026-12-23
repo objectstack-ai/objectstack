@@ -43,6 +43,9 @@
  *   DDL, so a standing index is no step. The same catalog statement answers here.
  * - Not on a table that is not there and that the same apply does not create:
  *   the build finds no table and does nothing.
+ * - Not on a server that can never build it ([#43078]: a functional key part on
+ *   MariaDB, or on MySQL before 8.0.13). The step says so and is no work, or
+ *   every run would list it and ask for confirmation again.
  * - Refused where rows the index would hold to one already collide (ADR-0120
  *   D4: the build refuses and touches no row). The step says so, with the count.
  *
@@ -70,8 +73,10 @@ export interface SchemaSyncIndexStep {
    *   one already collide; it leaves every row as it is.
    * - `unreadable`: whether it already stands could not be read; apply builds it
    *   if it is missing.
+   * - `unsupported`: this database server cannot build it at all, so it is no
+   *   work for any apply.
    */
-  status: 'build' | 'blocked' | 'unreadable';
+  status: 'build' | 'blocked' | 'unreadable' | 'unsupported';
   /** Present (`true`) when it takes the place, and the name, of the index the table's metadata declares. */
   replacesDeclared?: true;
   /** Present (`true`) when the table is one this same apply creates first. */
@@ -79,7 +84,7 @@ export interface SchemaSyncIndexStep {
   /** On `blocked`: how many key values collide, and how many rows hold them. */
   duplicateKeys?: number;
   duplicateRows?: number;
-  /** On `unreadable`: why. */
+  /** On `unreadable` and `unsupported`: why. */
   detail?: string;
 }
 
@@ -103,6 +108,8 @@ interface SchemaSyncIndexOwner {
   seam: (mp: MetadataProtocol, engine: unknown) => IndexSeam | undefined;
   /** The build's own read of whether the index stands. */
   standing: (mp: MetadataProtocol, seam: IndexSeam) => Promise<IndexStandingAnswer>;
+  /** [#43078] Why this server can never build it, when it cannot. */
+  obstacle?: (mp: MetadataProtocol, seam: IndexSeam) => Promise<string | undefined>;
   /** [#42938] Whether `apply` builds it when it has nothing else to do (module doc). */
   isWork?: true;
   /** See {@link SchemaSyncIndexStep.replacesDeclared}. */
@@ -132,10 +139,11 @@ function standsByStatement(
 }
 
 /** [#42938] One of the three `createRuntimeIndexesAtSchemaSync` builds, asked through its own read. */
-function runtimeIndexOn(table: string): Pick<SchemaSyncIndexOwner, 'seam' | 'standing' | 'isWork'> {
+function runtimeIndexOn(table: string): Pick<SchemaSyncIndexOwner, 'seam' | 'standing' | 'obstacle' | 'isWork'> {
   return {
     seam: (mp, engine) => mp.resolveIndexSeamForTable(engine, table),
     standing: (mp, { exec, client }) => mp.readRuntimeIndexStanding(exec, table, client),
+    obstacle: (mp, { exec, client }) => mp.readRuntimeIndexObstacle(exec, table, client),
     isWork: true,
   };
 }
@@ -207,6 +215,7 @@ export function describeUnsettledIndexes(steps: readonly SchemaSyncIndexStep[]):
   if (steps.length === 0) return undefined;
   const reasons = [
     ...(steps.some((step) => step.status === 'blocked') ? ['a refused index waits for its rows to be resolved'] : []),
+    ...(steps.some((step) => step.status === 'unsupported') ? ['this server cannot build an index'] : []),
     ...(steps.some((step) => step.status === 'unreadable') ? ['whether an index stands could not be read'] : []),
   ];
   return `Nothing to apply now, but the indexes above are not known to be in place: ${reasons.join(', and ')}.`;
@@ -243,9 +252,12 @@ async function readSteps(
     };
 
     // The same apply creates the table and then builds the index on it: an
-    // empty table holds no collision.
+    // empty table holds no collision. [#43078] Only the server can be in the way.
     if (created.has(probe.table)) {
-      steps.push({ ...step, status: 'build', onCreatedTable: true });
+      const obstacle = await obstacleOnCreatedTable(mp, input, owner);
+      steps.push(obstacle === undefined
+        ? { ...step, status: 'build', onCreatedTable: true }
+        : { ...step, status: 'unsupported', detail: obstacle });
       continue;
     }
     let engine: unknown;
@@ -263,6 +275,11 @@ async function readSteps(
     // because it reads the catalog alone.
     const standing = await owner.standing(mp, seam);
     if (standing.verdict === 'stands' || standing.verdict === 'table-absent') continue;
+    const obstacle = await owner.obstacle?.(mp, seam);
+    if (obstacle !== undefined) {
+      steps.push({ ...step, status: 'unsupported', detail: obstacle });
+      continue;
+    }
 
     const [preflight] = await mp.collectRuntimeIndexPreflight(seam.exec, { client: seam.client, migrations: [migration] });
     if (!preflight || preflight.status === 'table-absent') continue;
@@ -289,6 +306,22 @@ async function readSteps(
     steps.push({ ...step, status: 'build' });
   }
   return steps;
+}
+
+/** The server's obstacle to an index on a table that does not exist yet; an engine that cannot be reached names none. */
+async function obstacleOnCreatedTable(
+  mp: MetadataProtocol,
+  input: CollectSchemaSyncIndexesInput,
+  owner: SchemaSyncIndexOwner,
+): Promise<string | undefined> {
+  if (!owner.obstacle) return undefined;
+  let seam: IndexSeam | undefined;
+  try {
+    seam = owner.seam(mp, input.engine());
+  } catch {
+    return undefined;
+  }
+  return seam && owner.obstacle(mp, seam);
 }
 
 /** `unique (a, b, c) WHERE scope` — the index as the plan names it. */
@@ -318,6 +351,12 @@ export function renderSchemaSyncIndexes(steps: readonly SchemaSyncIndexStep[]): 
         `— refused when you apply: ${step.duplicateKeys ?? '?'} key value(s) are held by ${step.duplicateRows ?? '?'} row(s), ` +
         'more than one each. Apply changes none of those rows and performs the rest of the plan. ' +
         'List them with: os migrate duplicates',
+      );
+    } else if (step.status === 'unsupported') {
+      lines.push(
+        `    ${chalk.yellow('✗')} ${chalk.yellow(name)} ${chalk.dim(`[${shape}]`)} ` +
+        `— not built, and no work for apply: ${step.detail ?? 'this server cannot build it'}. ` +
+        'The declared index stays, which lets rows with an empty key column repeat',
       );
     } else {
       lines.push(
