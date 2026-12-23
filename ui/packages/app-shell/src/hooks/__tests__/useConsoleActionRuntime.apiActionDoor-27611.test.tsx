@@ -28,6 +28,9 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, renderHook, act } from '@testing-library/react';
 import React from 'react';
 import { builtInLocales, registerBuiltInLocales } from '@object-ui/i18n/locales';
+// Reached through `import()` in a function body: the first load is paid here, at
+// collection, not inside a timed case (check-test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 /** objectstack#41301 — the zone this test's browser reports, which every door body carries. */
 const VIEWER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
