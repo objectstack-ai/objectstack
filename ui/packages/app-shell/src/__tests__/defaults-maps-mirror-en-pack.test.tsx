@@ -124,6 +124,7 @@ import { loadDeveloperCatalogue } from '@object-ui/i18n/namespaces/developer';
 import { loadGridImportCatalogue } from '@object-ui/i18n/namespaces/grid-import';
 import { loadMarketplaceCatalogue } from '@object-ui/i18n/namespaces/marketplace';
 import { loadOrganizationCatalogue } from '@object-ui/i18n/namespaces/organization';
+import { loadSettingsPagesCatalogue } from '@object-ui/i18n/namespaces/settings-pages';
 import { loadTimesheetCatalogue } from '@object-ui/i18n/namespaces/timesheet';
 import { DETAIL_DEFAULT_TRANSLATIONS } from '@object-ui/plugin-detail';
 import { LIST_DEFAULT_TRANSLATIONS } from '@object-ui/plugin-list';
@@ -143,6 +144,7 @@ const LAZY_EN_CATALOGUES: readonly unknown[] = [
   await loadGridImportCatalogue('en'),
   await loadMarketplaceCatalogue('en'),
   await loadOrganizationCatalogue('en'),
+  await loadSettingsPagesCatalogue('en'),
   await loadTimesheetCatalogue('en'),
 ];
 
