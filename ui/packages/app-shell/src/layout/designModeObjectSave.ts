@@ -64,11 +64,11 @@ import { recordTabsEntries } from '../views/recordTabsConfigModel.js';
 import { installedTabsEntries } from '../views/recordTabsInstalled.js';
 import {
   ensureCustomizationPackage,
-  fetchListedPackageManifests,
   listedCustomizationPairOf,
   type EnsuredCustomizationPackage,
-  type ListedPackageManifest,
+  type ListedPackageSummary,
 } from '../views/studio-design/packages-io.js';
+import { fetchListedPackageSummaries } from '../views/studio-design/packageSummaryRead.js';
 import { designModeChangedElsewhere, useDesignModeChange } from './designMode.js';
 import { publishedPinAt } from '../views/inPlacePublishPin.js';
 import { OBJECT_EXTENSION_TYPE } from '../views/studio-design/customizeOverride.js';
@@ -85,7 +85,7 @@ import {
 
 /** The doors the write goes through; the defaults are the console's own ({@link consoleObjectChangeDoors}). */
 export interface ObjectChangeSaveDoors {
-  readonly listPackages: () => Promise<ReadonlyMap<string, Pick<ListedPackageManifest, 'writable'>>>;
+  readonly listPackages: () => Promise<ReadonlyMap<string, Pick<ListedPackageSummary, 'writable'>>>;
   readonly ensureCustomization: (basePackageId: string) => Promise<Pick<EnsuredCustomizationPackage, 'packageId' | 'writable'>>;
   readonly client: {
     get: (type: string, name: string, options: { packageId?: string }) => Promise<unknown>;
@@ -326,7 +326,7 @@ export async function readObjectPublishPin(
     if (!listed) return null;
     const pinSchemas = await loadDraftPinSchemas();
     if (listed.writable) return publishedPinAt(pinSchemas, await doors.client.layered('object', objectName, { packageId }));
-    const pair = listedCustomizationPairOf(manifests as ReadonlyMap<string, ListedPackageManifest>, packageId);
+    const pair = listedCustomizationPairOf(manifests as ReadonlyMap<string, ListedPackageSummary>, packageId);
     if (!pair) return { ifNoneMatch: '*' };
     return publishedPinAt(pinSchemas, await doors.client.layered(OBJECT_EXTENSION_TYPE, objectName, { packageId: pair }));
   } catch {
@@ -337,7 +337,7 @@ export async function readObjectPublishPin(
 /** The console's doors, around `client` (`useMetadataClient()`). */
 export function consoleObjectChangeDoors(client: ObjectChangeSaveDoors['client']): ObjectChangeSaveDoors {
   return {
-    listPackages: fetchListedPackageManifests,
+    listPackages: fetchListedPackageSummaries,
     ensureCustomization: ensureCustomizationPackage,
     client,
     refreshed: emitMetadataRefresh,

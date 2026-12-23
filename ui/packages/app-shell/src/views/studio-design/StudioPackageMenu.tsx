@@ -10,8 +10,9 @@
  * decision 9 lists):
  *
  *   1. Edit package info — the Edit dialog; greyed on a read-only package.
- *   2. Duplicate as a new package — the Duplicate form, in a dialog. The
- *      server refuses to duplicate a read-only package
+ *   2. Duplicate as a new package — the Duplicate form, in a dialog, which
+ *      then says what the duplicate did and opens the copy
+ *      (`DuplicatePackageOutcome`, objectstack#43598). The server refuses to duplicate a read-only package
  *      (`DUPLICATE_SOURCE_NOT_A_BASE`), so it is greyed there too.
  *      objectstack#40333 — both are greyed too on a package the platform keeps
  *      fixed (`isPlatformFixedPackage`, the organization customization
@@ -55,7 +56,10 @@
  *     drafts the package has (the Delete confirmation always has);
  *   - after a disable or an enable it stays on 概览, which re-reads its row
  *     (the 使用中 / 已停用 chip) on the `objectui:packages-changed`
- *     announcement this menu makes, and the row turns to Enable or Disable;
+ *     announcement this menu makes, and the row turns to Enable or Disable.
+ *     The server serves nothing of a disabled package, so the metadata-refresh
+ *     pulse follows (objectstack#43593): the left menu's counts and types, the
+ *     package's app and the pending count are read again with it;
  *   - after a delete it leaves for Studio's entry (`/studio`), which opens
  *     the package the person was last in that is still listed, else the list
  *     of packages.
@@ -72,6 +76,7 @@
  */
 
 import * as React from 'react';
+import type { DuplicatePackageResponse } from '@objectstack/spec/api';
 import { toast } from 'sonner';
 import { Copy, MoreHorizontal, Pencil, Power, PowerOff, Settings, Trash2 } from 'lucide-react';
 import {
@@ -88,6 +93,7 @@ import {
   DropdownMenuTrigger,
 } from '@object-ui/components';
 import { errorCodeIs } from '@object-ui/types';
+import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 import { AUTHORING_CAPABILITY, useCanAuthorMetadata } from '../../hooks/useCanAuthorMetadata.js';
 import { t, tFormat } from '../metadata-admin/i18n.js';
 import {
@@ -106,8 +112,10 @@ import {
 } from '../metadata-admin/packageActions.js';
 import type { PackageManifestRow } from '../metadata-admin/PackagesPage.js';
 import { setupPackagePath } from '../metadata-admin/packageSource.js';
+import { DuplicatePackageOutcome } from './DuplicatePackageOutcome.js';
 import { duplicatePackage, fetchListedPackageManifests } from './packages-io.js';
 import { STUDIO_ROOT_PATH } from './studioAddress.js';
+import { studioPackageOverviewPath } from './studioOverviewAddress.js';
 import { useStudioEntryPermissions } from './studioEntryPermissions.js';
 
 /**
@@ -170,6 +178,7 @@ export function StudioPackageMenu({
   const [editOpen, setEditOpen] = React.useState(false);
   const [dupOpen, setDupOpen] = React.useState(false);
   const [dupRefusal, setDupRefusal] = React.useState<string | null>(null);
+  const [dupDone, setDupDone] = React.useState<{ answer: DuplicatePackageResponse; name: string } | null>(null);
   const [disableOpen, setDisableOpen] = React.useState(false);
   const [deleteOpen, setDeleteOpen] = React.useState(false);
 
@@ -230,9 +239,9 @@ export function StudioPackageMenu({
     setBusy('duplicate');
     setDupRefusal(null);
     try {
-      await duplicatePackage(packageId, target, name);
-      setDupOpen(false);
-      toast.success(t('engine.packages.detail.duplicated', locale));
+      setDupDone({ answer: await duplicatePackage(packageId, target, name), name });
+      // The switcher lists the copy.
+      window.dispatchEvent(new CustomEvent(PACKAGES_CHANGED_EVENT));
     } catch (e) {
       // The dialog stays open on the names the author typed, the refusal under them.
       setDupRefusal(failureText(e, locale));
@@ -241,10 +250,17 @@ export function StudioPackageMenu({
     }
   };
 
-  /** The package's row changed: this menu's verdicts are read again, and the page hears of it. */
+  /**
+   * The package went in or out of service: this menu's verdicts are read
+   * again, and the page hears of it. objectstack#43593 — the package list
+   * first (its held reads are dropped on that event), then the
+   * metadata-refresh pulse, for what the server serves of the package. Without
+   * the pulse, what was read while the package was disabled stayed after Enable.
+   */
   const announceChanged = () => {
     setLifecycleRead((n) => n + 1);
     window.dispatchEvent(new CustomEvent(PACKAGES_CHANGED_EVENT));
+    emitMetadataRefresh();
   };
 
   // Disable (after its confirmation) and Enable (at once): Studio stays on
@@ -370,6 +386,7 @@ export function StudioPackageMenu({
             t('engine.studio.packageMenu.duplicate', locale),
             () => {
               setDupRefusal(null);
+              setDupDone(null);
               setDupOpen(true);
             },
             readOnlyReason,
@@ -422,7 +439,20 @@ export function StudioPackageMenu({
             <DialogTitle>{tFormat('engine.studio.packageMenu.duplicateTitle', locale, { name: packageName })}</DialogTitle>
             <DialogDescription>{t('engine.studio.packageMenu.duplicateDescription', locale)}</DialogDescription>
           </DialogHeader>
-          {dupOpen && (
+          {dupOpen && dupDone && (
+            <DuplicatePackageOutcome
+              answer={dupDone.answer}
+              name={dupDone.name}
+              onOpen={() => {
+                if (!beforeNavigate()) return;
+                setDupOpen(false);
+                navigate(studioPackageOverviewPath(dupDone.answer.targetPackageId));
+              }}
+              onClose={() => setDupOpen(false)}
+              locale={locale}
+            />
+          )}
+          {dupOpen && !dupDone && (
             <DuplicatePackageForm
               sourceId={packageId}
               displayName={packageName}

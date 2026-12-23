@@ -652,6 +652,40 @@ cannot use, draws the error panel naming it:
 }
 ```
 
+An `object_action` row action (objectstack#41401) runs an action an object
+declares, on the record whose id the row holds. It is `{ name, type, object,
+action, recordId, label?, visible? }` and nothing else: `object` and `action`
+name the declared action, `recordId` is a dotted path into the row, and `label`
+defaults to the declared action's own. The confirmation, inputs, result dialog,
+success message, `variant` and permissions are the declared action's, so they are
+the same here as on the object's own list:
+
+```json
+{
+  "rowActions": [
+    {
+      "name": "copy_link",
+      "type": "object_action",
+      "object": "sys_invitation",
+      "action": "copy_invitation_link",
+      "recordId": "id",
+      "visible": "record.status == 'pending'"
+    }
+  ]
+}
+```
+
+A row offers it when the page's `visible` admits the row, the row holds an id at
+`recordId`, the caller holds the action's `requiredPermissions` and no
+administrator has switched the action off. A caller who is not served the object,
+or the action, is not offered it, and the table stays. The record is read when the
+action is chosen, and the action's own `visible` and `disabled` are judged on it
+then: when either says no, a toast says why and nothing runs. `os validate`
+refuses an `action` the named object does not declare (`action-name-undefined`),
+but only for an object the stack itself defines. A platform object, such as
+`sys_invitation` above, is not judged there: saving the page to a running server
+reports the same miss as a warning.
+
 An `api` action may declare `params` (objectstack#41731): inputs the person
 fills in before it runs, drawn by the page's action runner in one dialog that
 `confirmText` heads (no yes/no question is asked first). An input is `{ name,

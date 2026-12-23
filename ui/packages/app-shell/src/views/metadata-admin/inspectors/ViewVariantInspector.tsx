@@ -85,7 +85,7 @@ function ViewObjectPicker({
 }
 import { FieldsListEditor } from '../previews/FieldsListEditor.js';
 import { ConditionalFormattingEditor } from '../ConditionalFormattingEditor.js';
-import { getViewForm, getListVariantSchema } from '../view-schema.js';
+import { getViewForm, getListVariantSchema, writeViewBody } from '../view-schema.js';
 import { mergeServerFields } from '../mergeServerFields.js';
 import { t } from '../i18n.js';
 import { viewTypeLabel as typeLabel } from '../viewTypeLabels.js';
@@ -366,7 +366,7 @@ export function ViewVariantInspector({
 
   /** Shallow-write a curated patch onto the variant. */
   const writeVariant = (patch: Record<string, unknown>) => {
-    onPatch({ [variantKey]: { ...variant, ...patch } });
+    onPatch({ [variantKey]: writeViewBody(variant, { ...variant, ...patch }) });
   };
 
   /** Whole-variant write from the spec form; re-pin canvas-owned keys. */
@@ -376,7 +376,7 @@ export function ViewVariantInspector({
       if (k in variant) merged[k] = variant[k];
       else delete merged[k];
     }
-    onPatch({ [variantKey]: merged });
+    onPatch({ [variantKey]: writeViewBody(variant, merged) });
   };
 
   /** Write the bound object: top-level FK is canonical; mirror the list

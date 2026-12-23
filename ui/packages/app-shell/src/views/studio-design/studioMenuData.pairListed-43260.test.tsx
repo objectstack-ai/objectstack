@@ -79,7 +79,7 @@ beforeEach(() => {
     vi.fn(async (input: string) => {
       const url = String(input);
       requests.push(url);
-      if (url.endsWith('/api/v1/packages')) {
+      if (url.endsWith('/api/v1/packages/summary')) {
         if (listGate) await listGate;
         const ids = doubles.server.pair ? [PKG, PAIR] : [PKG];
         return listReadable
@@ -116,7 +116,7 @@ function Probe() {
 }
 
 const menu = () => screen.getByTestId('menu').textContent;
-const listReads = () => requests.filter((url) => url.endsWith('/api/v1/packages')).length;
+const listReads = () => requests.filter((url) => url.endsWith('/api/v1/packages/summary')).length;
 /** Lets every answer already on its way land. */
 const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))));
 

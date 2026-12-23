@@ -22,6 +22,8 @@ import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MetadataClient } from '@object-ui/data-objectstack';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
 
 type Write = { method: string; path: string; mode: string | null; packageId: string | null; ifNoneMatch: string | null };
 const server = {
@@ -117,7 +119,9 @@ vi.mock('../../views/metadata-admin/useMetadata.js', async (importOriginal) => (
 
 vi.mock('../../views/studio-design/packages-io.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchPackages: async () => [{ id: 'app.alpha', name: 'Alpha', writable: true, namespace: 'alpha' }],
+}));
+vi.mock('../../views/studio-design/packageSummaryRead.js', () => ({
+  fetchPackageSummaries: async () => [{ id: 'app.alpha', name: 'Alpha', writable: true, namespace: 'alpha' }],
 }));
 
 /** The wizard, cut to its last step: Finish hands the app to `saveApp`. */

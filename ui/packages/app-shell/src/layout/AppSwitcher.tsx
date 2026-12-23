@@ -46,7 +46,7 @@ import {
 import { ChevronDown, ChevronsUpDown, Check, Eye, Home, Pencil, Settings } from 'lucide-react';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { matchAppBySegment, appRouteSegment } from '../utils/index.js';
-import { appAddressSegment } from '../utils/appRoute.js';
+import { appAddressSegment, appIdentityKey, isSameApp } from '../utils/appRoute.js';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { useHomePath } from '../hooks/useHomePath.js';
@@ -68,6 +68,7 @@ function findSetupApp<T extends { name?: unknown; _packageId?: unknown }>(apps: 
 }
 
 export interface AppSwitcherProps {
+  /** The open app's key (`appIdentityKey`) or route segment. */
   activeAppName: string;
   onAppChange: (name: string) => void;
   /**
@@ -133,7 +134,9 @@ export function AppSwitcher({
   // is in it — it opens from a direct URL, so it is where they are.
   const { apps: activeApps } = useLauncherApps(apps);
   // ADR-0048 (A) — route segment may be a package id; match by it (name fallback).
-  const activeApp = matchAppBySegment(activeApps, activeAppName) || matchAppBySegment(apps.filter((a: any) => a.active !== false), activeAppName) || activeApps[0];
+  // Among every app the route opens, the ones the menu does not offer included,
+  // so a key read back here names the app it was made for (objectstack#43614).
+  const activeApp = matchAppBySegment(apps.filter((a: any) => a.active !== false), activeAppName) || activeApps[0];
 
   if (!activeApp) return null;
 
@@ -200,7 +203,7 @@ export function AppSwitcher({
             activeAppName={activeAppName}
             onPick={(app) => {
               setSheetOpen(false);
-              if (app.name !== activeApp.name) onAppChange(appAddressSegment(apps, app) ?? app.name);
+              if (!isSameApp(app, activeApp)) onAppChange(appAddressSegment(apps, app) ?? app.name);
             }}
           />
         </SheetContent>
@@ -243,13 +246,14 @@ export function AppSwitcher({
         <DropdownMenuSeparator />
         {switchApps.map((app: any) => {
           const label = appLabel(app);
-          const isActive = activeApp.name === app.name;
+          const isActive = isSameApp(app, activeApp);
+          const key = appIdentityKey(apps, app);
           return (
             <DropdownMenuItem
-              key={app.name}
+              key={key}
               onClick={() => onAppChange(appAddressSegment(apps, app) ?? app.name)}
               className="flex items-center gap-2.5 py-2"
-              data-testid={`app-switcher-row-${app.name}`}
+              data-testid={`app-switcher-row-${key}`}
             >
               <AppMark app={app} size="sm" />
               <span className="flex-1 truncate">{label}</span>

@@ -90,6 +90,21 @@ describe('[#31699] packageLessRowOwners', () => {
         expect(judgesPackageLessRows({ readsByPackage: () => false }, 'function')).toBe(false);
     });
 
+    it('[#43283] of a name one or more holders ship in code, names the shippers alone (BASE: every holder)', () => {
+        const shippedBy = (holders: string[], shippers: string[]) => ({
+            ...registry(holders),
+            // As the registry answers it: the asked package's own artifact, else any shipper's.
+            getArtifactItem: (_type: string, name: string, id?: string) =>
+                (shippers.length === 0 ? undefined : { name, _packageId: shippers.includes(id!) ? id : shippers[0] }),
+        });
+        expect(packageLessRowOwners(shippedBy(['a.x', 'b.y'], ['b.y']), 'dashboard', 'sales')).toEqual(['b.y']);
+        expect(packageLessRowOwners(shippedBy(['a.x', 'b.y', 'c.z'], ['a.x', 'b.y']), 'dashboard', 'sales')).toEqual(['a.x', 'b.y']);
+        expect(packageLessRowOwners(shippedBy(['a.x', 'b.y'], ['b.y']), 'dashboard', 'sales', { includeDisabledPackages: true })).toEqual(['b.y']);
+        // CONTROL: no holder ships the name, or the one that does is not among them (disabled).
+        expect(packageLessRowOwners(shippedBy(['a.x', 'b.y'], []), 'dashboard', 'sales')).toEqual(['a.x', 'b.y']);
+        expect(packageLessRowOwners(shippedBy(['a.x', 'b.y'], ['c.z']), 'dashboard', 'sales')).toEqual(['a.x', 'b.y']);
+    });
+
     // [#32716 N1] Checked by `tsc` (the package's `typecheck` compiles this
     // file): under the type predicate `type is PackageScopedType`, the `false`
     // branch below narrowed `type` to `never`, though a package-scoped type the

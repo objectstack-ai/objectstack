@@ -2197,7 +2197,7 @@ export class SchemaRegistry {
     return StorageFacet.onPackageEnabled.call(storageHost.of(this), listener);
   }
 
-  /** [#40387] Be told that `ObjectQL.registerApp` (every install door: the artifact load, a reload, the `manifest` service, a marketplace install) has registered a package body (a first install, an upgrade or a re-install), at the end of its run (`StorageFacet.announcePackageInstalled`, whose docblock is the contract). Returns the unsubscribe. */ onPackageInstalled(listener: (packageId: string) => void): () => void { return StorageFacet.onPackageInstalled.call(this, listener); }
+  /** [#40387] Be told that `ObjectQL.registerApp` (every install door: the artifact load, a reload, the `manifest` service, a marketplace install) has registered a package body (a first install, an upgrade or a re-install), at the end of its run, and [#40984] that the `manifest` service has registered a stack's residual, by its owner id, which may have no package record (`StorageFacet.announcePackageInstalled`, whose docblock is the contract). Returns the unsubscribe. */ onPackageInstalled(listener: (packageId: string) => void): () => void { return StorageFacet.onPackageInstalled.call(this, listener); }
   /** [#40496] Be told that {@link disablePackage} has switched an ENABLED package off, after its served folds are dropped: never for one already disabled (`PackagesFacet.announcePackageDisabled`, whose docblock is the contract). Returns the unsubscribe. */ onPackageDisabled(listener: (packageId: string) => void): () => void { return PackagesFacet.onPackageDisabled.call(packagesHost.of(this), listener); }
   private announcePackageEnabled(id: string): void {
     // [#33949 codemod] The body moved to `registry-storage.ts`, its docblock with it (see `StorageHost`).
@@ -4068,7 +4068,7 @@ export class SchemaRegistry {
       const arriving = gateDisc ? new Set([discriminatorValue(item, gateDisc.field) || gateDisc.canonical]) : undefined;
       const holders = this.bareNameHoldersOtherThan(type, baseName, packageId, {
         builtIns: false,
-        incomingNamespace: this.bareNameHolderNamespace(packageId),
+        incomingNamespace: BareNamesFacet.bareNameHolderOrStackNamespace.call(bareNamesHost.of(this), packageId),
         // [#31699] The incoming holding: what the package already holds of the
         // bundle, and the member this registration adds.
         incomingHolding: () => {

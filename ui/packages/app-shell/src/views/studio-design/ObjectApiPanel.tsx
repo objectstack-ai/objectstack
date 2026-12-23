@@ -23,6 +23,11 @@
  * the write path accepts for that field's type (objectui#11803), the body names
  * no record the reader would have to look up unless a required field needs one,
  * and the copied cURL carries the `Authorization` header the call needs.
+ *
+ * A choice field bound to a shared list (`picklist: NAME`) carries no options
+ * of its own in the authored draft, so its sample is the first option code of
+ * the list itself, read from `GET /meta/picklist/NAME` (objectstack#42846):
+ * the write path refuses any value the list does not hold.
  */
 
 import React from 'react';
@@ -45,6 +50,7 @@ import {
 import type { FieldType } from '@objectstack/spec/data';
 import type { ValueDomain } from '@objectstack/spec/shared';
 import { readFields } from '../metadata-admin/previews/object-fields-io.js';
+import { useMetadataClient } from '../metadata-admin/useMetadata.js';
 import { t, tFormat, useMetadataLocale } from '../metadata-admin/i18n.js';
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
@@ -139,21 +145,50 @@ function firstOptionCode(def: FieldDef): string | undefined {
 }
 
 /**
+ * The first option code of each picklist a field names, by picklist name:
+ * `null` while the list is unread, or when the read failed or the list has no
+ * option.
+ */
+type PicklistCodes = ReadonlyMap<string, string | null>;
+
+const NO_PICKLIST_CODES: PicklistCodes = new Map();
+
+/** The picklist a choice field takes its options from, when it names one. */
+function boundPicklistOf(type: string, def: FieldDef): string | undefined {
+  if (!SINGLE_OPTION_TYPES.has(type) && !MULTI_OPTION_TYPES.has(type)) return undefined;
+  return typeof def.picklist === 'string' && def.picklist !== '' ? def.picklist : undefined;
+}
+
+/**
+ * The sample of a choice field: its first inline option's code (a served
+ * bound field carries the list's resolved options too), else the first code of
+ * the picklist it names, else — the list unread — a placeholder naming the
+ * list, in the cURL token's `<...>` form, never a value the write path
+ * refuses as if it were one. `tags` and an option type with no options and no
+ * picklist take free-form strings.
+ */
+function optionSampleFor(type: string, def: FieldDef, picklists: PicklistCodes): string {
+  const inline = firstOptionCode(def);
+  if (inline !== undefined) return inline;
+  const picklist = boundPicklistOf(type, def);
+  if (picklist === undefined) return TEXT_SAMPLE;
+  return picklists.get(picklist) ?? `<an option of picklist ${picklist}>`;
+}
+
+/**
  * One example value in the STORED form the record write path accepts for this
  * field's type: the value classes of `@objectstack/spec`'s field-value
  * contract (`valueSchemaFor(def, 'stored')`), not a guess per type name.
  */
-function exampleElementFor(type: string, def: FieldDef): unknown {
+function exampleElementFor(type: string, def: FieldDef, picklists: PicklistCodes): unknown {
   if (STRING_VALUE_TYPES.has(type)) return textSampleFor(type, def);
   if (NUMERIC_VALUE_TYPES.has(type)) return numberSampleFor(def);
   if (BOOLEAN_VALUE_TYPES.has(type)) return true;
   if (CALENDAR_DATE_TYPES.has(type)) return '2024-01-01';
   if (INSTANT_TYPES.has(type)) return '2024-01-01T00:00:00Z';
   if (CLOCK_TIME_TYPES.has(type)) return '09:00';
-  // A declared option's code; `tags` and an option type with no options yet
-  // take free-form strings.
   if (SINGLE_OPTION_TYPES.has(type) || MULTI_OPTION_TYPES.has(type)) {
-    return firstOptionCode(def) ?? TEXT_SAMPLE;
+    return optionSampleFor(type, def, picklists);
   }
   // A reference stores the related record's id; a media field the id of an
   // uploaded file (`sys_file`), never an inline object or a URL. The write path
@@ -188,9 +223,9 @@ function referencePlaceholderFor(def: FieldDef): string {
 }
 
 /** The example value for one field: an array of one element when the field is multi-valued. */
-function exampleValueFor(def: FieldDef): unknown {
+function exampleValueFor(def: FieldDef, picklists: PicklistCodes): unknown {
   const type = String(def.type);
-  const element = exampleElementFor(type, def);
+  const element = exampleElementFor(type, def, picklists);
   return isMultiValueField({ type, multiple: def.multiple === true }) ? [element] : element;
 }
 
@@ -209,7 +244,10 @@ function exampleValueFor(def: FieldDef): unknown {
  * `omitted` names every optional field left out, these included, so the panel
  * can say so.
  */
-function buildExampleBody(fields: unknown): { body: Record<string, unknown>; omitted: string[] } {
+function buildExampleBody(
+  fields: unknown,
+  picklists: PicklistCodes,
+): { body: Record<string, unknown>; omitted: string[]; picklists: string[] } {
   const writable = readFields(fields).entries.filter(({ def }) => {
     if (COMPUTED_VALUE_TYPES.has(String(def.type))) return false;
     return def.readonly !== true && def.hidden !== true;
@@ -223,9 +261,47 @@ function buildExampleBody(fields: unknown): { body: Record<string, unknown>; omi
   const shown = [...required, ...showable.slice(0, room)];
   // `Object.fromEntries` defines own properties, so a field named `__proto__`
   // (a legal field name) is kept rather than swallowed by assignment.
-  const body = Object.fromEntries(shown.map(({ name, def }) => [name, exampleValueFor(def)]));
+  const body = Object.fromEntries(shown.map(({ name, def }) => [name, exampleValueFor(def, picklists)]));
   const omitted = [...showable.slice(room), ...optional.filter(neverShown)];
-  return { body, omitted: omitted.map(({ name }) => name) };
+  // The lists whose first code the body needs: a shown bound field with no
+  // inline option to take it from.
+  const needed = new Set<string>();
+  for (const { def } of shown) {
+    const picklist = boundPicklistOf(String(def.type), def);
+    if (picklist !== undefined && firstOptionCode(def) === undefined) needed.add(picklist);
+  }
+  return { body, omitted: omitted.map(({ name }) => name), picklists: [...needed].sort() };
+}
+
+/**
+ * The first option code of each named picklist, read once per set of names.
+ * A failed read leaves the name unresolved (its placeholder stays), never an
+ * invented code.
+ */
+function usePicklistCodes(names: readonly string[]): PicklistCodes {
+  const client = useMetadataClient();
+  const key = names.join('\n');
+  const [codes, setCodes] = React.useState<PicklistCodes>(NO_PICKLIST_CODES);
+  React.useEffect(() => {
+    if (key === '') return;
+    let cancelled = false;
+    void Promise.all(
+      key.split('\n').map(async (picklist): Promise<[string, string | null]> => {
+        try {
+          const item = await client.get<FieldDef>('picklist', picklist);
+          return [picklist, item ? (firstOptionCode(item) ?? null) : null];
+        } catch {
+          return [picklist, null];
+        }
+      }),
+    ).then((entries) => {
+      if (!cancelled) setCodes(new Map(entries));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, key]);
+  return codes;
 }
 
 export function ObjectApiPanel({
@@ -239,7 +315,14 @@ export function ObjectApiPanel({
   const [copied, setCopied] = React.useState<string | null>(null);
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://your-host';
   const base = `/api/v1/data/${name}`;
-  const { body: exampleBody, omitted } = React.useMemo(() => buildExampleBody(draft.fields), [draft.fields]);
+  // Two passes: the first names the picklists the body needs, the second
+  // fills their codes in once they are read.
+  const { picklists: needed } = React.useMemo(() => buildExampleBody(draft.fields, NO_PICKLIST_CODES), [draft.fields]);
+  const picklistCodes = usePicklistCodes(needed);
+  const { body: exampleBody, omitted } = React.useMemo(
+    () => buildExampleBody(draft.fields, picklistCodes),
+    [draft.fields, picklistCodes],
+  );
   const bodyJson = JSON.stringify(exampleBody, null, 2);
 
   const endpoints: Array<{ id: string; method: Method; path: string; desc: string; body?: boolean }> = [

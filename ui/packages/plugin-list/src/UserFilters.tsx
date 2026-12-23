@@ -633,6 +633,75 @@ function startingSelections(
 }
 
 /**
+ * A dropdown bar's selection as query conditions. Condition shape per control
+ * kind (#2942): a `range` lowers to >=/<= bounds, `text` to a contains query;
+ * option controls keep the historical `in` set.
+ */
+function dropdownConditions(
+  selection: DropdownSelection,
+  controlKinds: Map<string, (typeof FILTER_CONTROL_KINDS)[string] | undefined>,
+): Array<[string, string, unknown]> {
+  return Object.entries(selection).flatMap(([field, values]) => {
+    if (values.length === 0) return [];
+    switch (controlKinds.get(field)) {
+      case 'range': {
+        const [from, to] = values as [unknown?, unknown?];
+        const bounds: Array<[string, string, unknown]> = [];
+        if (from !== undefined && from !== '') bounds.push([field, '>=', from]);
+        if (to !== undefined && to !== '') bounds.push([field, '<=', to]);
+        return bounds;
+      }
+      case 'text': {
+        const query = String(values[0] ?? '').trim();
+        return query ? [[field, 'contains', query] as [string, string, unknown]] : [];
+      }
+      default:
+        return [[field, 'in', values] as [string, string, unknown]];
+    }
+  });
+}
+
+/** A toggle bar's pressed fields as query conditions. */
+function toggleConditions(fields: DropdownFiltersProps['fields'], active: Iterable<string>): any[] {
+  return Array.from(active).map(fieldName => {
+    const fieldDef = fields.find(fd => fd.field === fieldName);
+    return fieldDef?.defaultValues
+      ? [fieldName, 'in', fieldDef.defaultValues]
+      : [fieldName, '!=', null];
+  });
+}
+
+/** Authored control kind per field; see the note where the dropdown bar reads it. */
+function controlKindsOf(fields: DropdownFiltersProps['fields']) {
+  return new Map(fields.map(f => [f.field, FILTER_CONTROL_KINDS[f.type ?? '']]));
+}
+
+/**
+ * The conditions the bar applies before anyone touches it: the author's
+ * `defaultValues`, or the preset tab it opens on (objectstack#43728). A host
+ * compares them with what the bar reports to tell a reader's choice from the
+ * view's own.
+ */
+export function defaultUserFilterConditions(config: UserFiltersProps['config'] | undefined): any[] {
+  switch (config?.element as 'dropdown' | 'tabs' | 'toggle' | undefined) {
+    case 'dropdown': {
+      const kinds = controlKindsOf(config!.fields || []);
+      return dropdownConditions(startingSelections(config!.fields || [], undefined, kinds), kinds);
+    }
+    case 'toggle': {
+      const fields = config!.fields || [];
+      return toggleConditions(fields, fields.filter(f => f.defaultValues && f.defaultValues.length > 0).map(f => f.field));
+    }
+    case 'tabs': {
+      const tabs = normalizeTabPresets(config!.tabs || []);
+      return (tabs.find(t => t.default) ?? (config!.showAllRecords === false ? tabs[0] : undefined))?.filters ?? [];
+    }
+    default:
+      return [];
+  }
+}
+
+/**
  * URL-restored values arrive as strings; coerce them against the resolved
  * option value types so the checkbox state (`selected.includes(opt.value)`)
  * matches typed options (numbers, booleans), and the query condition uses the
@@ -674,10 +743,7 @@ function DropdownFilters({ fields, objectDef, objectDefPending, data, optionCoun
   // config, not the resolved field: `resolveFields` back-fills `type` from
   // the object definition, and an inferred type must keep the historical
   // multi-check UX (#2941).
-  const controlKinds = React.useMemo(
-    () => new Map(fields.map(f => [f.field, FILTER_CONTROL_KINDS[f.type ?? '']])),
-    [fields],
-  );
+  const controlKinds = React.useMemo(() => controlKindsOf(fields), [fields]);
   const [selectedValues, setSelectedValues] = React.useState<DropdownSelection>(
     () => startingSelections(fields, initialSelections, controlKinds),
   );
@@ -706,28 +772,7 @@ function DropdownFilters({ fields, objectDef, objectDefPending, data, optionCoun
 
   const emitFilters = React.useCallback(
     (next: Record<string, (string | number | boolean)[]>) => {
-      // Condition shape per control kind (#2942): a `range` lowers to
-      // >=/<= bounds, `text` to a contains query; option controls keep the
-      // historical `in` set.
-      const conditions = Object.entries(next).flatMap(([field, values]) => {
-        if (values.length === 0) return [];
-        switch (controlKinds.get(field)) {
-          case 'range': {
-            const [from, to] = values as [unknown?, unknown?];
-            const bounds: Array<[string, string, unknown]> = [];
-            if (from !== undefined && from !== '') bounds.push([field, '>=', from]);
-            if (to !== undefined && to !== '') bounds.push([field, '<=', to]);
-            return bounds;
-          }
-          case 'text': {
-            const query = String(values[0] ?? '').trim();
-            return query ? [[field, 'contains', query] as [string, string, unknown]] : [];
-          }
-          default:
-            return [[field, 'in', values] as [string, string, unknown]];
-        }
-      });
-      onFilterChange(conditions);
+      onFilterChange(dropdownConditions(next, controlKinds));
     },
     [onFilterChange, controlKinds],
   );
@@ -1369,13 +1414,7 @@ function ToggleFilters({ fields, objectDefPending, onFilterChange, className, ha
 
   const emitFilters = React.useCallback(
     (active: Set<string>) => {
-      const conditions = Array.from(active).map(fieldName => {
-        const fieldDef = fields.find(fd => fd.field === fieldName);
-        return fieldDef?.defaultValues
-          ? [fieldName, 'in', fieldDef.defaultValues]
-          : [fieldName, '!=', null];
-      });
-      onFilterChange(conditions);
+      onFilterChange(toggleConditions(fields, active));
     },
     [fields, onFilterChange],
   );

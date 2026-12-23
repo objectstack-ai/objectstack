@@ -205,11 +205,10 @@ const HALF_DAY_MS = 12 * 60 * 60 * 1000;
  * then its `token` with the reference instant moved to about noon of that day
  * in `timezone`, so the resolver reads the anchor day as "today".
  *
- * ⛔ Not the day's first instant. Where a zone springs forward at 00:00 on a
- * period's first day (America/Asuncion on 2023-10-01), that day has no
- * midnight, and the instant the zone helper settles on reads as the day
- * BEFORE: "next month seen from there" is the same month again, and the
- * window comes out empty. Twelve hours later is inside the anchor day in any
+ * Noon rather than the day's first instant, so that the resolver stands well
+ * inside the anchor day whatever the zone's clock does at its midnight. Read
+ * from an instant on the day BEFORE, "next month seen from there" is the same
+ * month again and the window comes out empty. Twelve hours in is safe in any
  * zone. This is only where the resolver stands, never a bound: both bounds are
  * still days the resolver named, rendered at their own day start.
  */

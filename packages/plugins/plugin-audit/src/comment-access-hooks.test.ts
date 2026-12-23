@@ -809,11 +809,11 @@ describe('unscoped multi-DELETE (no id, no where) — #4630 through the wired en
     expect(remaining()).toBe(2);
   });
 
-  it('refuses an explicitly null `where` the same way', async () => {
+  it('an explicitly null `where` is refused too, by the engine before this guard', async () => {
     const { ql, remaining } = await bootWired({ comments: [wiredComment('c1', 'me')] });
     await expect(
       ql.delete('sys_comment', { multi: true, where: null, context: { userId: 'me' } } as any),
-    ).rejects.toEqual(UNSCOPED_REFUSAL);
+    ).rejects.toMatchObject({ code: 'INVALID_FILTER', status: 400 });
     expect(remaining()).toBe(1);
   });
 
@@ -939,13 +939,13 @@ describe('unscoped multi-UPDATE (no id, no where) — #4630 through the wired en
     expect(bodies()).toEqual(['body of c1', 'body of c2']);
   });
 
-  it('refuses an explicitly null `where` the same way', async () => {
+  it('an explicitly null `where` is refused too, by the engine before this guard', async () => {
     const { ql, bodies } = await bootWired({ comments: [wiredComment('c1', 'me')] });
     await expect(
       ql.update('sys_comment', { body: 'rewritten' }, {
         multi: true, where: null, context: { userId: 'me' },
       } as any),
-    ).rejects.toEqual(UNSCOPED_UPDATE_REFUSAL);
+    ).rejects.toMatchObject({ code: 'INVALID_FILTER', status: 400 });
     expect(bodies()).toEqual(['body of c1']);
   });
 

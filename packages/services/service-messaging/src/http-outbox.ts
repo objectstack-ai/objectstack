@@ -23,6 +23,7 @@
  * `secret`→`signingSecret`.
  */
 
+import type { RecordChangeChain } from '@objectstack/core';
 import { BulkDataEventType, DataEventType } from '@objectstack/spec/api';
 
 /**
@@ -192,6 +193,13 @@ export interface HttpDelivery {
     responseBody?: string;
     /** Last transport / timeout error message. */
     error?: string;
+    /**
+     * The record-change chain the row was enqueued in (`@objectstack/core`),
+     * absent outside every chain. The store reads it from the scope `enqueue()`
+     * runs in; the dispatcher handles the row inside it. A store that does not
+     * keep it starts a new chain at each delivery.
+     */
+    recordChangeChain?: RecordChangeChain;
 
     createdAt: number;
     updatedAt: number;

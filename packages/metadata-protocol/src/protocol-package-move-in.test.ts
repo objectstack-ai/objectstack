@@ -177,6 +177,23 @@ describe('the move door facet (#38150)', () => {
         expect((await move(control.host, [{ type: 'flow', name: 'helper' }], true)).outcome).toBe('would_move');
     });
 
+    it('after a rollback, the projector is told when only a flow\'s draft left the target, as the delete door tells it', async () => {
+        const draftRow = (type: string) => ({ ...flowRow('f1'), id: `draft-${type}`, type, state: 'draft' });
+        for (const [type, told] of [['flow', { deletedState: 'draft' }], ['view', {}]] as const) {
+            const { host } = stubHost([{ ...flowRow('f1'), type }, draftRow(type), flowRow('f2')]);
+            host.saveMetaItem
+                .mockResolvedValueOnce({ success: true })
+                .mockResolvedValueOnce({ success: true })
+                .mockRejectedValueOnce(refusal("Flow 'f2' is invalid.", 422, 'VALIDATION_ERROR'));
+            const answer = await move(host, [{ type, name: 'f1' }, { type: 'flow', name: 'f2' }]);
+            expect(answer.outcome, type).toBe('refused');
+            const removed = host.runMutationProjector.mock.calls.map((c: any[]) => c[0])
+                .filter((event: any) => event.name === 'f1' && event.state === 'deleted');
+            // The steps are undone newest first: the draft, then the live body.
+            expect(removed.map(({ deletedState }: any) => (deletedState === undefined ? {} : { deletedState })), type).toEqual([told, {}]);
+        }
+    });
+
     it('a loose DRAFT moves as a draft: saved into the target in draft mode, never published, and answered states [draft]', async () => {
         // [#23690, ADR-0048] A loose draft moved into a package stays a draft:
         // the save door's draft mode keeps it out of the runtime. The retired

@@ -28,6 +28,10 @@ import { MemoryRouter } from 'react-router-dom';
 // flaky-test discipline).
 import '@object-ui/plugin-dashboard';
 import { MetadataClient } from '@object-ui/data-objectstack';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 
 const PKG = 'com.acme.app';
 const OTHER = 'com.other.app';
@@ -107,10 +111,10 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
   return { ...mod, useMetadataClient: () => client, useMetadataTypes: () => ({ entries: [] }) };
 });
 
-vi.mock('./packages-io', async (importOriginal) => {
-  const mod = await importOriginal<typeof import('./packages-io')>();
-  return { ...mod, fetchPackages: vi.fn(async () => [{ id: PKG, name: 'Acme', writable: true, namespace: 'acme' }]) };
-});
+vi.mock('./packageSummaryRead', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchPackageSummaries: vi.fn(async () => [{ id: PKG, name: 'Acme', writable: true, namespace: 'acme' }]),
+}));
 
 // The Data pillar's records grid calls `find()` on this adapter (objectui#8620).
 vi.mock('@object-ui/react', async (importOriginal) => {

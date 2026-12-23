@@ -21,6 +21,11 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+// Paid at collection, never inside a case's clocked window (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -97,10 +102,14 @@ registerBuiltinDesigners();
 afterEach(() => {
   cleanup();
   layered.editable = true;
+  window.history.replaceState(null, '', '/');
 });
 
 async function openObject(editable: boolean) {
   layered.editable = editable;
+  // Bound to the customization package: with no package bound, a packaged item
+  // is read-only here whatever its lock (objectstack#42831).
+  window.history.replaceState(null, '', '/?package=app.objectstack.hotcrm.custom');
   render(
     <MemoryRouter initialEntries={['/metadata/object/crm_account']}>
       <MetadataResourceEditPage type="object" name="crm_account" />

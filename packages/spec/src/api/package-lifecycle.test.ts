@@ -500,6 +500,23 @@ describe('DuplicatePackageResponseSchema declares the duplicate body', () => {
     expect(result.success).toBe(true);
     if (result.success) expect((result.data as { success: boolean }).success).toBe(false);
   });
+
+  it('carries what the copy changed in an item it did copy, beside a `success` it does not turn false (#43598)', () => {
+    const noted = {
+      ...realResponse,
+      success: true,
+      failedCount: 0,
+      failed: [],
+      copied: [{ type: 'form', name: 'crm_copy_lead.contact' }],
+      notes: [
+        { type: 'form', name: 'crm_copy_lead.contact', label: { en: 'Contact us', 'zh-CN': '联系我们' }, code: 'form_public_link_removed', publicLink: '/forms/contact' },
+      ],
+    };
+    expect(DuplicatePackageResponseSchema.parse(noted)).toEqual(noted);
+    // The code is what a client composes its sentence from: one it does not declare is refused.
+    const unknownCode = DuplicatePackageResponseSchema.safeParse({ ...noted, notes: [{ ...noted.notes[0], code: 'something_else' }] });
+    expect(unknownCode.success).toBe(false);
+  });
 });
 
 describe('EnsureCustomizationPackageRequestSchema declares the ensure door\'s one input (ADR-0146 D3)', () => {

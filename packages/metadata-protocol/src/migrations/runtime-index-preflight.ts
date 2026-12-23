@@ -85,6 +85,7 @@ import { operatorFacingErrorText } from '@objectstack/types';
 import { isResultSet, normalizeRows } from './seed-tenancy-backfill.js';
 import { readColumnPresence } from './read-probe.js';
 import type { IndexExec } from './partial-index-probe.js';
+import { readRuntimeIndexForm } from './runtime-indexes-at-schema-sync.js';
 import {
     OVERLAY_INDEX_NAMES,
     OVERLAY_TABLE,
@@ -148,7 +149,12 @@ export interface RuntimeIndexProbe {
     /** The exported migration function that builds this index. */
     migration: string;
     table: string;
-    /** The index name — the DECLARED one, which each migration reuses on purpose. */
+    /**
+     * The index name: the DECLARED one where the migration reuses it, its own
+     * where it adds an index. [#43198] {@link collectRuntimeIndexPreflight}
+     * answers the index the connected server gets (`readRuntimeIndexForm`), which
+     * on MariaDB is another one for two tables.
+     */
     index: string;
     /** The index's key parts, in key order, in the NULL-safe spelling it is built with. */
     keyParts: string[];
@@ -413,7 +419,7 @@ async function runProbe(exec: IndexExec, probe: RuntimeIndexProbe, client?: stri
         (await readColumnPresence(exec, { table: probe.table, column: scopeColumn, client })) === 'absent'
     ) {
         return unreadable(
-            `"${probe.table}" has no ${scopeColumn} column yet, so no index over its rows naming no package can ` +
+            `"${probe.table}" has no ${scopeColumn} column yet, so no index over its rows with ${probe.rowScope} can ` +
                 'stand and the listing cannot run; the schema sync that adds the column comes first',
         );
     }
@@ -491,7 +497,11 @@ export async function collectRuntimeIndexPreflight(
 
     const results: RuntimeIndexPreflight[] = [];
     for (const probe of probes) {
-        results.push(await runProbe(exec, probe, opts.client));
+        // [#43198] MariaDB keeps the declared index and builds another beside it;
+        // that other one is what colliding rows block. The rows are listed by the
+        // same statement, the one its build counts them with.
+        const form = await readRuntimeIndexForm(exec, probe.table, opts.client);
+        results.push(await runProbe(exec, { ...probe, ...form }, opts.client));
     }
     return results;
 }
