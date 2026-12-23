@@ -806,6 +806,8 @@ describe('WorkbenchAskSlot: the ask-AI box under the greeting (objectstack#39878
     renderInDrawerHost();
     expect(input()).toHaveAttribute('placeholder', '«workbench.ask.placeholder»');
     expect(input()).toHaveAccessibleName('«home.askAI»');
+    // objectstack#43759 — the assistant's icon, as every entry draws it.
+    expect(input().parentElement?.querySelector(':scope > svg.lucide-sparkles')).not.toBeNull();
     expect(screen.getByTestId('workbench-ask-send')).toBeDisabled();
     expect(screen.getByTestId('workbench-ask-send')).toHaveAccessibleName('«workbench.ask.send»');
   });
