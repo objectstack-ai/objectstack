@@ -638,6 +638,29 @@ describe.each(['crm_invoice', 'crm_invoice_plain'])('an approval on %s that ends
     expect(await edit(object, id, 950)).toBe(waits ? 'refused' : 'written');
   });
 
+  it.each(['goes on', 'stops there'])('is not over for an older outcome while it is abandoned between two steps and not put back, where the process %s', async (how) => {
+    const id = await due();
+    await withoutDoor(() => approved('two_steps', object, id, 900));
+    const [older, newer] = await requestsOn(id);
+    const putBack = (svc as any).restoreAt;
+    const between: unknown[] = [];
+    (svc as any).restoreAt = async function late(this: unknown, ...args: unknown[]) {
+      (svc as any).restoreAt = putBack;
+      between.push(await (svc as any).judgeApproval(older, 'the test'), (await recordOf(object, id)).amount, await edit(object, id, 950));
+      if (how === 'stops there') throw new Error('the process stopped');
+      return putBack.apply(this, args);
+    };
+    try { await (svc as any).judgeApprovalAfterDoor(newer, 'the test'); } finally { (svc as any).restoreAt = putBack; }
+    expect(between).toEqual(['in_progress', 900, 'refused']);
+    if (how === 'stops there') {
+      expect(await marks(id)).toEqual([true, true]);
+      await svc.reconcileMarkedApprovals();
+    }
+
+    expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 500 });
+    expect(await marks(id)).toEqual([false, false]);
+  });
+
   it('is put back by the reconciler with what its revise window changed', async () => {
     const id = await record(object);
     await approved('revisable', object, id, 500, null);
@@ -738,9 +761,9 @@ describe('a request sent back whose run is gone, while an older outcome waits', 
   });
 
   it.each([
-    ['is advancing', { status: 'running' }, () => false],
-    ['still has its pause', { status: 'paused' }, () => true],
-    ['cannot be read', null, () => { throw new Error('the store cannot be read'); }],
+    ['is advancing', { status: 'running' }, (): boolean => false],
+    ['still has its pause', { status: 'paused' }, (): boolean => true],
+    ['cannot be read', null, (): boolean => { throw new Error('the store cannot be read'); }],
   ] as const)('stays where its run %s', async (_how, reads, pause) => {
     const { id, run } = await waiting(false);
     await aged(id);
