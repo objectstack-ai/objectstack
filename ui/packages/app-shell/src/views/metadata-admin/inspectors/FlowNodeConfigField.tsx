@@ -1215,7 +1215,7 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
         </p>
       )}
       {conditionRefusals.map((e, i) => (
-        <p key={i} className="text-[11px] leading-snug text-destructive" role="alert" data-testid="flow-condition-server-error">
+        <p key={i} className="text-2xs leading-snug text-destructive" role="alert" data-testid="flow-condition-server-error">
           {e.message}
         </p>
       ))}
