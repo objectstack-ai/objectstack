@@ -3,7 +3,7 @@
 "@object-ui/i18n": patch
 ---
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 fix(app-shell): Cancel in the flow, object, dashboard, report and form designers asks before it drops unsaved work
