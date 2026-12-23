@@ -234,15 +234,18 @@ describe('a turn, live and then reloaded (objectstack#43669)', () => {
     { id: 'r10', role: 'assistant', content: 'Third answer', turnId },
   ];
 
-  it('a turn that cut history: the line moves with its window, and is there after a reload', async () => {
+  it.each([
+    ['the id its client sent', 'r4'],
+    ['a stored row the client folded', 'r7'],
+  ])('a turn that cut history, its window naming %s: the line moves, and is there after a reload', async (_what, firstMessageId) => {
     store.conversationWindow = { firstMessageId: 'r2' };
     await open();
     expect(under()).toContain('First answer');
     turn = ({ turnId, messages }) => {
       // The id the client gave the message: `r4`, its first row's, for the folded answer.
       expect(messages.map((m) => m.id)).toEqual(['r1', 'r2', 'r3', 'r4', turnId]);
-      store = { messages: stored(turnId), conversationWindow: { firstMessageId: 'r4' } };
-      return { parts: [windowPart('r4'), ...text('Third answer'), turnEnd(turnId)] };
+      store = { messages: stored(turnId), conversationWindow: { firstMessageId } };
+      return { parts: [windowPart(firstMessageId), ...text('Third answer'), turnEnd(turnId)] };
     };
     await ask('Third question');
     expect(under()).toContain('Second answer');
