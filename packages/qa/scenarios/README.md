@@ -681,7 +681,8 @@ npx @objectstack/scenarios help                                      # the comma
   `prompt.detailed`), the iterate change (`iterate.change`), and each question's and each operation's `ask` — in every
   mode (scratch, template and ask) and at every ask of `--ask-repeats`. The runner's own text around it (the preamble,
   the data contract, the naming rule, the answer instructions) stays in English, and so do the plain strings it quotes
-  from the card (a persona's role, an action's summary); a Chinese wrapper is not offered. **No silent fallback**: a
+  from the card (a persona's role, an action's summary); a Chinese wrapper is not offered. `--lang zh` also asks every
+  authoring turn for an app whose users read Chinese (**Screens**, below). **No silent fallback**: a
   card that lacks one of the texts the run's modes render in that language (scratch: the build prompt `--prompt` names,
   the iterate change, every question and operation; template: all but the build prompt; ask: the questions and
   operations) is skipped before the first card runs, before any scaffold or boot, with a line naming each missing text
@@ -817,6 +818,16 @@ npx @objectstack/scenarios help                                      # the comma
   states its change's rows the same way: the new objects (with the card's field minimum), lookups, option fields,
   dashboards and nav targets. `test/runner/prompt-trace.test.ts` reads the checks off the scorer itself and holds every
   card to it.
+- **Screens** (`score/scenario-screens.ts`): every build a run authored is also read for the screens a person uses, with
+  no browser and no model: no action offered to a person (it declares a location, or a menu, a page or a view names it)
+  asks for raw JSON, and every menu entry opens something the build declares; under `--lang zh`, every label, option,
+  help text and message a user of a Chinese Console reads is Chinese, a `zh-CN` translation counting as the text itself.
+  A text is Chinese when it has more Chinese characters than English words, or no English word at all, where codes
+  (`SKU`, `USD`), short units, template slots, links and machine names are not words. Without `--lang zh` the language is
+  **not measured**, since the author was not asked for it. The verdict stands beside Build, never in its figure: a row
+  `Build · screens` (and `Iterate · screens`), a finding per failing part naming its items, and a result
+  `<card>.<mode>.screens` (`.iterate-screens`) in the record. A supplied template's screens are not judged: it is
+  another run's build. Every authoring prompt states these requirements (`screenRules` in `prompts.ts`).
 
 ## Refreshing the gallery — `gallery-refresh`
 
@@ -835,12 +846,13 @@ that version, it prints one `skip: …` line and exits 0, having run nothing. It
 
 1. runs every card the gallery may show (origin `generic`, tier `starter` or `delivery`; `--debut`: the first of them
    by id) with `run-scenarios --modes scratch,template --template-sample-data --packages published --create-version
-   <version>`, so the apps are built on exactly that release, the turns recorded, and each passing scratch build is
+   <version> --lang zh`, so the apps are built on exactly that release and in Chinese, the turns recorded, and each passing scratch build is
    installed as a trial user installs it: unmanaged, the card's seed rows copied by the install, the iterate change
    applied to the copy and the questions asked over the copied rows;
 2. exports with screenshots into the checkout (`export-gallery`'s rules: only a run that passed every half, scratch
    mode's and template mode's; a record without the template mode run so, a refused install or a failed template half
-   keeps the card out, its reason in the PR body under `Refused`; the scorecard shows both columns). Each
+   keeps the card out, its reason in the PR body under `Refused`; the scorecard shows both columns; and only an app
+   whose screens pass, below). Each
    app's `source/` is written as a package a customer installs to try, after scoring so the build is never graded on
    it (`src/export/trial-package.ts`): `objectstack.manifest.json` carries the card's English title and one-sentence
    requirement as `displayName` and `description`, the Chinese pair under `translations.zh`, and the card's
@@ -853,6 +865,16 @@ that version, it prints one `skip: …` line and exits 0, having run nothing. It
    exits 1 when it cannot; a `readmePath` that is missing or leaves the project refuses the app;
 3. creates the branch `export/<version>`, commits `apps/` and `index.json` under the checkout's own git identity, and
    prints the branch, the commit and a ready PR body.
+
+**The screens a person uses** decide too, whatever the record says. The exporter judges the build it is about to ship
+(**Screens** above, the language always), and then, in the browser that took the screenshots and after them
+(`src/export/screen-checks.ts`): every menu entry opens with no error and is not empty; each metric figure of the
+dashboard equals the same figure computed over the card's seed, a figure the seed does not decide (one that follows a
+date range, or reads a field computed from today's date) being **not measured** by name, and a dashboard with none
+that could be compared failing; and the create form of the main object, and of the menu's first object with detail lines
+when the main one has none, is filled in and saved, the new record and its line read back from the app. A failure
+refuses the app and says what the screen showed. A check that did not run is not a pass: `export-gallery
+--no-screenshots` exports no new app, and only keeps one a previous export already had with screenshots.
 
 It refuses, exit 1 with the reason, when: `--gallery` is not the top of a git checkout or has uncommitted changes;
 the index does not validate; npm's `latest` is not a plain `MAJOR.MINOR.PATCH`; a local `export/<version>` branch

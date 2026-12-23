@@ -484,6 +484,18 @@ for not guessing a name.
   finance director above 50,000), it seeds no approval history, and it carries the three `approvals.*`
   tags; every other open card models approvals as data.
 
+- **Screens.** What a person meets on the screens is scored beside the Build half, never in its figure, and
+  the prompt states each requirement in every authoring turn: an action offered to a person never asks for
+  JSON (one that takes a list of lines is for the agent alone, `locations: []`); every menu entry opens
+  something the app declares, with content; the create form of the main object, and of the first object with
+  detail lines, can be filled in and saved, its lines on the same form; and each dashboard figure equals the
+  same figure over the rows loaded, at least one of them free of any date. With `--lang zh` it also asks for
+  every text a user reads in Simplified Chinese, dataset labels included, while machine names, option values
+  and a dataset's synonyms and descriptions stay as the card writes them. Without `--lang zh` no language is
+  asked for, and none is judged. A card therefore gives its form a first seed row a person could type in.
+  The gallery exporter opens the app in a browser for the parts a build cannot show, and offers only an app
+  that passes all of them, in Chinese.
+
 ## Adding a card
 
 1. Write `<id>.json` here; `id` equals the basename, `code` is one no other card uses, and

@@ -352,7 +352,7 @@ export function screenRules(choice: PromptChoice | undefined, phase: 'build' | '
       'An action that needs a structure, such as a list of lines, is for an AI agent alone: declare it with `locations: []`. A person enters those lines on the form.',
     '- Every entry of the app’s menu opens something this app declares, and shows it: never an error, never an empty screen.',
     '- A person can fill in and save the create form of the app’s main object (the first object in the menu) and of the first object that has detail lines, its lines entered as rows on that same form.',
-    '- Each figure a dashboard shows equals the same figure computed from the rows loaded.',
+    '- Each figure a dashboard shows equals the same figure computed from the rows loaded, and at least one is a metric over all of them, neither following the dashboard’s date range (`filterBindings: { dateRange: false }`) nor read off a field computed from today’s date.',
   ];
   if (choice?.lang === 'zh') {
     lines.push(
