@@ -3008,16 +3008,6 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "blocks.order": {
         label: "排序"
       },
-      "blocks.order.by": {
-        label: "排序依据"
-      },
-      "blocks.order.direction": {
-        label: "排序方向",
-        options: {
-          asc: "升序",
-          desc: "降序"
-        }
-      },
       runtimeFilter: {
         label: "运行时筛选",
         helpText: "每次显示报表时都会应用的筛选，叠加在数据来源自身的条件之上"

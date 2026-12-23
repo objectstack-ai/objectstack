@@ -100,7 +100,6 @@ const ROWS: Array<[type: string, path: string, form: (locale: string) => FormVie
   ['view', 'sort.order', getViewForm, 'sort.order'],
   ['page', 'interfaceConfig.sort.order', getPageForm, 'interfaceConfig.sort.order'],
   ['report', 'order.direction', getReportForm, 'order.direction'],
-  ['report', 'blocks.order.direction', getReportForm, 'blocks.order.direction'],
 ];
 
 describe('#37607 — curated inspectors name a select’s options under zh-CN', () => {
@@ -118,7 +117,6 @@ describe('#37607 — curated inspectors name a select’s options under zh-CN', 
         'view:sort.order',
         'page:interfaceConfig.sort.order',
         'report:order.direction',
-        'report:blocks.order.direction',
       ].sort(),
     );
     for (const [type, path, options] of rows) {

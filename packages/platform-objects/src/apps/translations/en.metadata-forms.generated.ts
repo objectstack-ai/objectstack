@@ -3008,16 +3008,6 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "blocks.order": {
         label: "Sort Order"
       },
-      "blocks.order.by": {
-        label: "Sort By"
-      },
-      "blocks.order.direction": {
-        label: "Direction",
-        options: {
-          asc: "Ascending",
-          desc: "Descending"
-        }
-      },
       runtimeFilter: {
         label: "Runtime Filter",
         helpText: "A filter applied whenever the report is shown, on top of the data source’s own conditions."

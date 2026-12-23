@@ -3008,16 +3008,6 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "blocks.order": {
         label: "並び順"
       },
-      "blocks.order.by": {
-        label: "並び替えキー"
-      },
-      "blocks.order.direction": {
-        label: "並び方向",
-        options: {
-          asc: "昇順",
-          desc: "降順"
-        }
-      },
       runtimeFilter: {
         label: "実行時フィルター",
         helpText: "レポートを表示するたびに適用されるフィルター。データソース自体の条件に加えて適用されます。"

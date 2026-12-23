@@ -3008,16 +3008,6 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "blocks.order": {
         label: "Ordem"
       },
-      "blocks.order.by": {
-        label: "Ordenar por"
-      },
-      "blocks.order.direction": {
-        label: "Direção",
-        options: {
-          asc: "Crescente",
-          desc: "Decrescente"
-        }
-      },
       runtimeFilter: {
         label: "Filtro em tempo de execução",
         helpText: "Filtro de escopo na renderização, combinado com AND no momento da consulta"

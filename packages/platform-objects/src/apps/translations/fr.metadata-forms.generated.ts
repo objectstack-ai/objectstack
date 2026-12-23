@@ -3008,16 +3008,6 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "blocks.order": {
         label: "Ordre"
       },
-      "blocks.order.by": {
-        label: "Trier par"
-      },
-      "blocks.order.direction": {
-        label: "Sens",
-        options: {
-          asc: "Croissant",
-          desc: "Décroissant"
-        }
-      },
       runtimeFilter: {
         label: "Filtre d’exécution",
         helpText: "Filtre de portée au rendu, combiné par ET au moment de la requête"

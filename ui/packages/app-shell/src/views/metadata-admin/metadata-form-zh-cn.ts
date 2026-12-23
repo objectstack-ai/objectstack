@@ -337,8 +337,6 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       'blocks.values': { label: '指标' },
       'blocks.runtimeFilter': { label: '运行时筛选', helpText: '在数据来源之上进一步缩小此分块显示的行。' },
       'blocks.order': { label: '排序' },
-      'blocks.order.by': { label: '排序依据' },
-      'blocks.order.direction': { label: '排序方向', options: { asc: '升序', desc: '降序' } },
       // ⟨36373⟩ follows the English (objectstack#36838); the platform's zh-CN row is
       // the ledger-pinned rendering of the older render-time / AND sentence.
       runtimeFilter: { label: '运行时筛选', helpText: '每次显示报表时都会应用的筛选，叠加在数据来源自身的条件之上' },

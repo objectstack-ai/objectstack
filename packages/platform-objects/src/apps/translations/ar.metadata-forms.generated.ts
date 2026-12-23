@@ -3008,16 +3008,6 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "blocks.order": {
         label: "الترتيب"
       },
-      "blocks.order.by": {
-        label: "الترتيب حسب"
-      },
-      "blocks.order.direction": {
-        label: "الاتجاه",
-        options: {
-          asc: "تصاعدي",
-          desc: "تنازلي"
-        }
-      },
       runtimeFilter: {
         label: "عامل تصفية وقت التشغيل",
         helpText: "عامل تصفية النطاق وقت العرض، يُركَّب بـ AND وقت الاستعلام"

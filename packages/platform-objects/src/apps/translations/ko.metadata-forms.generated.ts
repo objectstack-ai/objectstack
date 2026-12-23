@@ -3008,16 +3008,6 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "blocks.order": {
         label: "순서"
       },
-      "blocks.order.by": {
-        label: "정렬 기준"
-      },
-      "blocks.order.direction": {
-        label: "방향",
-        options: {
-          asc: "오름차순",
-          desc: "내림차순"
-        }
-      },
       runtimeFilter: {
         label: "런타임 필터",
         helpText: "렌더링 시 범위 필터로, 쿼리 시점에 AND로 결합됩니다"

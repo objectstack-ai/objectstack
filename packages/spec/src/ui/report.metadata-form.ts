@@ -109,25 +109,7 @@ export const reportForm = defineMetadataForm({
             { field: 'columns', label: 'Group Columns By' },
             { field: 'values', label: 'Metrics' },
             { field: 'runtimeFilter', label: 'Runtime Filter', helpText: 'Narrow the rows this block shows, on top of its data source.' },
-            {
-              field: 'order',
-              label: 'Sort Order',
-              // The report's own `order` rows, one level down. Without a
-              // declared row list the panel names a block's sort inputs from
-              // the schema titles, which no catalog translates.
-              type: 'repeater',
-              fields: [
-                { field: 'by', label: 'Sort By' },
-                {
-                  field: 'direction',
-                  label: 'Direction',
-                  options: [
-                    { value: 'asc', label: 'Ascending' },
-                    { value: 'desc', label: 'Descending' },
-                  ],
-                },
-              ],
-            },
+            { field: 'order', label: 'Sort Order' },
           ],
         },
       ],

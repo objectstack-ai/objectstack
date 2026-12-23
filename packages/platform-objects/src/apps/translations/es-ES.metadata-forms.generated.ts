@@ -3008,16 +3008,6 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "blocks.order": {
         label: "Orden"
       },
-      "blocks.order.by": {
-        label: "Ordenar por"
-      },
-      "blocks.order.direction": {
-        label: "Dirección",
-        options: {
-          asc: "Ascendente",
-          desc: "Descendente"
-        }
-      },
       runtimeFilter: {
         label: "Filtro en tiempo de ejecución",
         helpText: "Un filtro que se aplica cada vez que se muestra el informe, además de las condiciones propias de la fuente de datos."

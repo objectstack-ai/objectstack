@@ -3008,16 +3008,6 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "blocks.order": {
         label: "Reihenfolge"
       },
-      "blocks.order.by": {
-        label: "Sortieren nach"
-      },
-      "blocks.order.direction": {
-        label: "Richtung",
-        options: {
-          asc: "Aufsteigend",
-          desc: "Absteigend"
-        }
-      },
       runtimeFilter: {
         label: "Laufzeitfilter",
         helpText: "Bereichsfilter zur Darstellungszeit, bei der Abfrage mit UND verknüpft"

@@ -3008,16 +3008,6 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       "blocks.order": {
         label: "排序"
       },
-      "blocks.order.by": {
-        label: "排序依據"
-      },
-      "blocks.order.direction": {
-        label: "排序方向",
-        options: {
-          asc: "升序",
-          desc: "降序"
-        }
-      },
       runtimeFilter: {
         label: "執行時篩選",
         helpText: "呈現時的範圍篩選，在查詢時以 AND 方式併入"

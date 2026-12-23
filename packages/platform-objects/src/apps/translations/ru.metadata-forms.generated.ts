@@ -3008,16 +3008,6 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "blocks.order": {
         label: "Порядок"
       },
-      "blocks.order.by": {
-        label: "Упорядочить по"
-      },
-      "blocks.order.direction": {
-        label: "Направление",
-        options: {
-          asc: "По возрастанию",
-          desc: "По убыванию"
-        }
-      },
       runtimeFilter: {
         label: "Фильтр при выполнении",
         helpText: "Фильтр области при отображении, объединяемый через AND при запросе"
