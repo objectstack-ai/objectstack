@@ -21,8 +21,13 @@ afterEach(() => { vi.restoreAllMocks(); });
 /** One `where` value as the store reads it: `{ $in: [...] }` or equality. */
 const valueMatches = (actual: unknown, want: any): boolean =>
     want !== null && typeof want === 'object' && Array.isArray(want.$in) ? want.$in.includes(actual) : (actual ?? null) === (want ?? null);
-const matches = (row: Record<string, unknown>, where: Record<string, unknown> = {}) =>
-    Object.entries(where).every(([k, v]) => v === undefined || valueMatches(row[k], v));
+function matches(row: Record<string, unknown>, where: Record<string, unknown> = {}): boolean {
+    for (const [k, v] of Object.entries(where)) {
+        if (k.startsWith('$')) throw new Error(`this stub engine implements no ${k}`);
+        if (v !== undefined && !valueMatches(row[k], v)) return false;
+    }
+    return true;
+}
 
 function makeProtocol(stored: Array<Record<string, unknown>> = []) {
     const rows = [...stored];
@@ -34,7 +39,8 @@ function makeProtocol(stored: Array<Record<string, unknown>> = []) {
             return object === 'sys_metadata' ? rows.find((r) => matches(r, (query as any)?.where)) ?? null : null;
         },
         async find(object: string, query?: any) {
-            return object === 'sys_metadata' ? rows.filter((r) => matches(r, query?.where)) : [];
+            const found = object === 'sys_metadata' ? rows.filter((r) => matches(r, query?.where)) : [];
+            return typeof query?.limit === 'number' ? found.slice(0, query.limit) : found;
         },
         async insert(object: string, data: Record<string, unknown>) {
             nextId += 1;
