@@ -1468,6 +1468,9 @@ continuation. Every action descriptor carries a `resumeAuthority`:
   a pause nobody claimed is one nobody authorized.
 </Callout>
 
+The rule holds for the pause a resume takes: it is asked of the step the run is
+paused at when the resume continues it, for every caller and at every node type.
+
 A resume of a `'service'` (or undeclared) pause through the route answers **403**
 and changes nothing: the request stays pending and the run stays parked, so the
 real decision can still land. (Before this gate a raw resume walked the `approve`
@@ -1960,6 +1963,22 @@ the chain resolves from either end:
   **delegates** down to the suspended child — multi-screen child wizards keep
   the parent run id stable. The resume gate delegates with it: if the child is
   parked on an `approval`, resuming the parent is refused too.
+
+**A calling flow waits for the flow it called.** The parent goes on only when the
+child has ended. While the child is being resumed, a resume of the parent answers
+**409** `RESUME_IN_PROGRESS`: neither run changes, and the same resume can be sent
+again once the child has paused again or ended. If the process that resumed the
+child stopped before it was done, or the child's result could not be handed to
+the parent, the answer stays the same; the message and the server log name the
+parent run, and an operator ends it by cancelling that run
+(`POST /api/v1/automation/:name/runs/:runId/cancel`).
+
+**A calling run shows the form of the flow it called.** Reading the parent's
+screen (`GET /api/v1/automation/{flow}/runs/{runId}/screen`) answers the form the
+child is paused at. While the child waits on anything else, such as an approval,
+there is no form to show and the answer is **404**; the parent is still waiting.
+When the child is cancelled, the parent shows the form the call first paused at,
+and a resume of it is checked against that form.
 
 **Who the parent continues as.** A parent woken by its child keeps the identity it
 paused with, except after a step an OAuth-delegated agent took for a user (an
