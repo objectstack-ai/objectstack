@@ -362,7 +362,7 @@ describe('[#43328] the per-item publish naming no package never promotes a draft
 
     it.each(['position', 'form'])('%s, an enabled package shipping the name in code: the sealed item keeps its own refusal, nothing promoted', async (type) => {
         const d = await arrange(type, [HIDDEN], ON);
-        expect(await refused(() => d.publish())).toMatchObject({ status: 403 });
+        expect(await refused(() => d.publish())).toMatchObject({ status: 403, code: 'NOT_OVERRIDABLE' });
         expect(d.stored()).toEqual([`draft:hidden@${OFF}`]);
     });
 
@@ -413,6 +413,49 @@ describe('[#43328] the per-item publish naming no package never promotes a draft
         d.engine.registry.enablePackage(OFF);
         await d.publish();
         expect(d.stored()).toEqual([`active:orphan@${OFF}`]);
+    });
+
+    // An enabled package holds the name too. `registered`: it is authored here;
+    // `shipped`: a read-only package's code. The enable is no remedy: it leaves
+    // two holders, and the same publish is refused naming both.
+    const own: Seed = ['mine', 'draft', null];
+    const beside = async (type: string, how: 'registered' | 'shipped', seeds: readonly Seed[]) => {
+        const d = await arrange(type, seeds, how === 'shipped' ? ON : undefined);
+        if (how === 'registered') d.engine.registry.registerItem(type, BODIES[type]('registered'), 'name', ON);
+        return d;
+    };
+    it.each([['dashboard', 'registered'], ['app', 'registered'], ['app', 'shipped'], ['page', 'shipped']] as const)('%s (%s by an enabled package), a package-unbound draft beside the disabled package\'s own published row: refused, and the remedy it states publishes', async (type, how) => {
+        const seeds: Seed[] = [['liveOff', 'active', OFF], own];
+        const d = await beside(type, how, seeds);
+        const message = await expectPublishRefusal(d);
+        expect(message).toContain('Save this content as a draft of the package it is for');
+        expect(message).not.toContain('Enable the package');
+        await d.save(OFF);
+        await d.publish(OFF);
+        expect(d.stored()).toEqual([`active:new@${OFF}`, 'draft:mine@null']);
+
+        const enabled = await beside(type, how, seeds);
+        enabled.engine.registry.enablePackage(OFF);
+        expect(await refused(() => enabled.publish())).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
+    });
+
+    it('dashboard, an enabled package holding the name, both drafts stored: the hidden one is never promoted, the environment\'s is where nothing binds the name to the disabled package', async () => {
+        const bound = await beside('dashboard', 'registered', [['liveOff', 'active', OFF], HIDDEN, own]);
+        expect((await bound.readDraft()).item).toMatchObject({ label: 'mine' });
+        expect(await expectPublishRefusal(bound)).toContain('Name the package this publish is for');
+
+        const free = await beside('dashboard', 'registered', [HIDDEN, own]);
+        await free.publish();
+        expect(free.stored()).toEqual(['active:mine@null', `draft:hidden@${OFF}`]);
+    });
+
+    it('dashboard shipped by a read-only package: the closed package-less publish answers first, nothing promoted', async () => {
+        for (const seeds of [[['liveOff', 'active', OFF], own], [HIDDEN, own]] as Seed[][]) {
+            const d = await beside('dashboard', 'shipped', seeds);
+            const before = d.stored();
+            expect(await refused(() => d.publish())).toMatchObject({ status: 403, code: 'NOT_OVERRIDABLE' });
+            expect(d.stored()).toEqual(before);
+        }
     });
 
     it.each(['app', ...NOT_BY_PACKAGE])('CONTROL: %s, enabled again, the publish naming no package promotes the package\'s draft as before', async (type) => {
