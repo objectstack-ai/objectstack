@@ -227,7 +227,8 @@ One of the largest consumers of the flag;
 | 58 | Audience-binding suggestion authority gate passes | plugin-security | Get: a system caller lists, accepts and dismisses suggestions without `manage_metadata` and, under a wall, without the platform-operator rung | `assertDeploymentAuthority` |
 | 58b | Access administrator's reads admitted | plugin-security | Get: what one position grants, per object (`GET /security/positions/:name/object-access`), and the access overview (`GET /security/access-overview`), read without `studio.access`. Note: an organization admin holding `setup.access` alone is refused | `assertAccessAdministrator` |
 | 59 | Email-template organization door passes; webhook provenance stamp skipped | plugin-email, plugin-webhooks | Get (`sys_email_template`): a create or update of a template row. The door refuses every other write that names a caller, `403 PERMISSION_DENIED` (ADR-0131 D6); the plugin itself no longer writes the table (templates resolve from the registry), so the v18 migration ceremony's promotion is the one remaining writer. Lose (`sys_webhook`): the row is not marked as an admin customization, and the declared-name guard does not run (a new row or a rename taking a declared webhook's name, 409) — the system writers are the platform's machinery (the legacy-secret sweep, the ownership ceremony, migrations) | `isOrganizationWrite`, `bindWebhookProvenanceStamp`, `bindDeclaredWebhookNameGuard` |
-| 60 | **Automation flow data nodes re-add the `owner_id` stamp** (the one place row 2's gap is compensated inline) | service-automation | Get: a flow-authored INSERT under system elevation still lands owned, when the run resolved a user. Fill-only — flow-authored values win | `stampSystemInsertOwner`, called from `packages/services/service-automation/src/builtin/crud-nodes.ts#registerCrudNodes` |
+| 60 | **Automation flow data nodes re-add the `owner_id` stamp** (row 2's gap is compensated inline here, and for sample rows below) | service-automation | Get: a flow-authored INSERT under system elevation still lands owned, when the run resolved a user. Fill-only — flow-authored values win | `stampSystemInsertOwner`, called from `packages/services/service-automation/src/builtin/crud-nodes.ts#registerCrudNodes` |
+| 60b | **The sample rows of an installed package land owned** | objectql | Get: the insert of a seed load that names a person (a marketplace install, its reseed, the replay into a new organization) writes `owner_id` and `created_by` where the record, its defaults, its `beforeInsert` hooks and its assignment rules left them empty, on the load's own organization's rows only under a wall. Asked for by the seed loader alone and honoured only from its own context (`isSystem` with `seedReplay`); every other system insert lands with the owner it names or none, a boot seed's included | `seedOwnerFillOf` |
 | 61 | Inbox caller refusal names `isSystem` as what was carried | service-messaging | Get: nothing — the refusal still fires. The flag only shapes the diagnostic, because privilege is not an authorization subject | `resolveInboxRecipient` |
 | 61b | **The principal-session mint refuses a system context** | plugin-auth | Get: nothing — `mintPrincipalSession` answers `PERMISSION_DENIED` / `403` before anything is minted. A principal session acts as the requesting user and never as the system, so a render or any other in-process act that needs a session must carry the user's own context | `refuseUpFront` |
 | 61c | **The in-process authoring entry admits a system context nothing** | runtime | Get: nothing — `createInProcessAuthoringRegistry` lists no tool and refuses every call `403 PERMISSION_DENIED`, before any grant is read or the request is placed. The entry acts as a signed-in person, and a system context is no person; carried into the draft writer, its flag would also pass the walled environment-metadata refusal | `inProcessAuthoringRegistryRequest` |
@@ -277,11 +278,13 @@ should recognise it instead of re-deriving it.
 
 1. **The `owner_id` gap has two independent compensations and no shared
    mechanism.** Row 2 is a real gap; the platform repairs it twice, in
-   unrelated places — inline for automation flow writes
+   unrelated places — inline where the writer knows the person, for automation flow writes
    (`packages/services/service-automation/src/runtime-identity.ts#stampSystemInsertOwner`, whose own comment states the reason: "the
    security middleware that stamps it short-circuits on `isSystem` — so the
-   writer fills it here"), and as a boot-time sweep for seeded rows
-   (`packages/plugins/plugin-security/src/claim-seed-ownership.ts`). Any *third* system write
+   writer fills it here") and for an installed package's sample rows
+   (`packages/objectql/src/seed-owner-fill.ts#seedOwnerFillOf`), and as a
+   boot-time sweep for the other seeded rows
+   (`packages/plugins/plugin-security/src/claim-seed-ownership.ts`). Any *other* system write
    path gets neither. If you add one, stamp ownership yourself.
 
 2. **Sharing materialisation is no longer skipped — the rough edge is closed,
@@ -586,6 +589,7 @@ and CI refuses one that differs from what the tree produces.
 | `packages/objectql/src/recycle-bin/list.ts#callerManagedRecycleBinObjects` | 1 | 29f |
 | `packages/objectql/src/recycle-bin/purge.ts#recycleBinWallDenies` | 1 | 29d |
 | `packages/objectql/src/recycle-bin/restore.ts#assertCallerMayRestoreEntry` | 1 | 29e |
+| `packages/objectql/src/seed-owner-fill.ts#seedOwnerFillOf` | 1 | 60b |
 | `packages/objectql/src/stored-metadata-type-read-gate.ts#storedMetadataTypeReadFilter` | 1 | 18d |
 | `packages/observability/src/perf-timing.ts#isPerfDisclosurePrincipal` | 1 | 13 |
 | `packages/platform-objects/src/work/hooks.ts#checkPrimaryRecord` | 1 | 45b |

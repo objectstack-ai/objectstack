@@ -449,6 +449,18 @@ const READERS: Record<string, Row> = {
     disposition: 'writer',
     why: 'stamps the write instant onto a record the caller writes, where the object has the column (`isStampableColumn`); it reads nothing',
   },
+  'seed-owner-fill.ts#fillSeedOwner :: owner_id': {
+    disposition: 'writer',
+    why: "stamps a sample row a package's own seed load inserts, after returning on a federated (`external`) object; it reads nothing",
+  },
+  'seed-owner-fill.ts#fillSeedOwner :: created_by': {
+    disposition: 'writer',
+    why: "stamps a sample row a package's own seed load inserts, after returning on a federated (`external`) object; it reads nothing",
+  },
+  'seed-owner-fill.ts#fillSeedOwner :: organization_id': {
+    disposition: 'row-value',
+    why: 'the wall: the organization of the row in hand, not a storage read',
+  },
   'plugin.ts#registerAuditHooks :: isFederatedObject()': {
     disposition: 'not-a-read',
     why: '[#42787] picks which timestamps a write may stamp: a table the platform makes has both, a federated one is asked per column; it reads no row',

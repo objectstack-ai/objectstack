@@ -62,6 +62,8 @@ import {
   SeedDatasetKeys, SeedLoadKeys, aheadSeedClaims, crossDatasetSeedKeyRefusal, repeatedSeedKeyRefusal, seedDatasetsAhead, seedLoadKeySlot,
   type SeedWriteClaim,
 } from './seed-repeated-key.js';
+// [#44126] The person the rows a load creates belong to.
+import { SeedLoadOwner, type SeedRowsWithoutOwner } from './seed-load-owner.js';
 
 interface Logger {
   info(message: string, meta?: Record<string, any>): void;
@@ -956,6 +958,21 @@ export interface SeedLoaderServiceOptions {
    * without one keeps no record and says so once.
    */
   landedKeys?: 'honour' | 'reseed';
+  /**
+   * [#44126] The person the rows this loader CREATES belong to: written as
+   * `owner_id` and `created_by` with the insert, each only where the record,
+   * its defaults, its hooks and its assignment rules left it empty. Never on a
+   * platform (`sys_`), managed or federated object, never on a row the load
+   * only matched or updated, and, when the load is pinned to an organization,
+   * only on that organization's rows. A row whose insert is refused with the
+   * owner on it is inserted without one; {@link
+   * SeedLoaderService.insertsWithoutOwner} names it.
+   *
+   * Set by the caller that knows the person (the marketplace install). Absent:
+   * the rows keep what the seed wrote, which for a boot seed is what the
+   * first-admin hand-over expects.
+   */
+  ownerUserId?: string;
 }
 
 export class SeedLoaderService implements ISeedLoaderService {
@@ -1120,6 +1137,10 @@ export class SeedLoaderService implements ISeedLoaderService {
    */
   private readonly getFieldFiles: () => IFieldFileService | null | undefined;
 
+  /** [#44126] {@link SeedLoaderServiceOptions.ownerUserId}, as constructed. */
+  private readonly ownerUserId?: string;
+  /** [#44126] The CURRENT load's owner and the created rows still without one; `undefined` when it names none. Reset per `load`. */
+  private loadOwner?: SeedLoadOwner;
   /** [#31021] {@link SeedLoaderServiceOptions.landedKeys}, as constructed. */
   private readonly landedKeysMode?: 'honour' | 'reseed';
   /**
@@ -1158,6 +1179,7 @@ export class SeedLoaderService implements ISeedLoaderService {
     this.logger = logger;
     this.getFieldFiles = options.getFieldFiles ?? (() => undefined);
     this.landedKeysMode = options.landedKeys;
+    this.ownerUserId = options.ownerUserId;
   }
 
   // ==========================================================================
@@ -1187,6 +1209,7 @@ export class SeedLoaderService implements ISeedLoaderService {
   async load(request: SeedLoaderRequestParsed, options: SeedLoadOptions = {}): Promise<SeedLoaderResultParsed> {
     this.loadProgress = undefined;
     this.heldPersonReferences = [];
+    this.loadOwner = undefined;
     this.loadAhead = Array.isArray(options.ahead) ? options.ahead : [];
     try {
       return await runWithAdvisoryAggregation(
@@ -1196,6 +1219,17 @@ export class SeedLoaderService implements ISeedLoaderService {
     } catch (err) {
       throw this.notePartialWrites(err);
     }
+  }
+
+  /**
+   * [#44126] The rows the last {@link load} created that still lack an
+   * `owner_id` or a `created_by` their object carries, per object, for a load
+   * that was given an owner ({@link SeedLoaderServiceOptions.ownerUserId});
+   * empty for one that was not. What is left to write is the caller's to
+   * decide.
+   */
+  insertsWithoutOwner(): SeedRowsWithoutOwner[] {
+    return this.loadOwner?.withoutOwner() ?? [];
   }
 
   /** [#34458] How many person references {@link resolveHeldPersonReferences} still holds. */
@@ -1458,9 +1492,10 @@ export class SeedLoaderService implements ISeedLoaderService {
     // shared posture is not changed. No organization ⇒ today's bag, untouched.
     const writeOrganization = config.organizationId ?? this.fallbackOrgId;
     this.writeOrganization = writeOrganization;
-    this.seedOptions = writeOrganization
+    this.loadOwner = this.ownerUserId ? new SeedLoadOwner(this.ownerUserId, config.organizationId) : undefined;
+    this.seedOptions = this.ownedOptions(writeOrganization
       ? { context: { ...SEED_WRITE_EXECUTION_CONTEXT, tenantId: writeOrganization } }
-      : SeedLoaderService.SEED_OPTIONS;
+      : SeedLoaderService.SEED_OPTIONS);
 
     // 1. Filter datasets by the scope axes (environment AND locale). An object
     // whose env-scoped datasets mark two DISTINCT fallback sets has no single
@@ -2127,6 +2162,19 @@ export class SeedLoaderService implements ISeedLoaderService {
       typeof (this.engine as any).insertMany === 'function'
         ? (o, rows, op) => (this.engine as any).insertMany(o, rows, op)
         : undefined;
+    /** A record of this dataset was inserted as `landed`: the one bookkeeping both write paths' inserts share. */
+    const noteInserted = async (recordIndex: number, externalIdValue: string, landed: unknown): Promise<void> => {
+      written.inserted++;
+      noteCrossDatasetKey(recordIndex); // [#41986]
+      const internalId = this.extractId(landed);
+      if (internalId) {
+        noteLanded(recordIndex, internalId); // [commit 9a884c6e4]
+        insertedRecordIndexes.add(recordIndex); // [#30348]
+        this.loadOwner?.created(objectName, this.engineSchemaOf(objectName), internalId, landed); // [#44126]
+        if (externalIdValue) insertedRecords.get(objectName)!.set(externalIdValue, internalId);
+      }
+      await settleSeedFiles(recordIndex, internalId); // [#25779]
+    };
     const flushPendingInserts = async (): Promise<void> => {
       if (pendingInserts.length === 0) return;
       const batch = pendingInserts.splice(0, pendingInserts.length);
@@ -2197,15 +2245,7 @@ export class SeedLoaderService implements ISeedLoaderService {
       for (const res of writeResults) {
         const { recordIndex, externalIdValue, record } = batch[res.index];
         if (res.ok) {
-          written.inserted++;
-          noteCrossDatasetKey(recordIndex); // [#41986]
-          const internalId = this.extractId(res.record);
-          if (internalId) noteLanded(recordIndex, internalId); // [commit 9a884c6e4]
-          if (internalId) insertedRecordIndexes.add(recordIndex); // [#30348]
-          if (externalIdValue && internalId) {
-            insertedRecords.get(objectName)!.set(externalIdValue, internalId);
-          }
-          await settleSeedFiles(recordIndex, internalId); // [#25779]
+          await noteInserted(recordIndex, externalIdValue, res.record);
         } else {
           // [#39798] A unique column other than the key names the row this
           // record collided with: it is the record's row, left as it is.
@@ -2217,8 +2257,14 @@ export class SeedLoaderService implements ISeedLoaderService {
             await settleSeedFiles(recordIndex, conflict.id); // [#25779]
             continue;
           }
+          const retried = await this.insertWithoutOwner(objectName, record, opts, res.error); // [#44126]
+          if (retried?.ok) {
+            await noteInserted(recordIndex, externalIdValue, retried.record);
+            continue;
+          }
+          const cause = retried ? retried.error : res.error;
           errored++;
-          const error = this.buildWriteError(objectName, record, externalId, recordIndex, res.error);
+          const error = this.buildWriteError(objectName, record, externalId, recordIndex, cause);
           errors.push(error);
           allErrors.push(error);
           // `error`, not `warn` (#4729 / #4632): this row is counted in
@@ -2227,8 +2273,8 @@ export class SeedLoaderService implements ISeedLoaderService {
           // must agree; the message names the row and the cause — [#8442] the
           // cause EXPLICITLY, since the payload half may now withhold it.
           this.logger.error(
-            seedFailureLogLine(error.message, res.error),
-            res.error instanceof Error ? res.error : undefined,
+            seedFailureLogLine(error.message, cause),
+            cause instanceof Error ? cause : undefined,
             { recordIndex },
           );
         }
@@ -3335,27 +3381,30 @@ export class SeedLoaderService implements ISeedLoaderService {
               objectName, record, mode, externalId, existingRowsFor(), comparands, record[organizationColumn],
             );
 
-            if (result.action === 'inserted') written.inserted++;
-            else if (result.action === 'updated') written.updated++;
+            if (result.action === 'inserted') {
+              await noteInserted(i, this.externalIdKey(record, externalId), result.record);
+              continue;
+            }
+            if (result.action === 'updated') written.updated++;
             else if (result.action === 'skipped') {
               skipped++;
               if (result.uncompared) this.noteUncomparedCredentials(objectName, result.uncompared); // [#24624]
             }
-            // [#41986] Written, or matched (a skip with the row's id): the key is this record's now.
+            // [#41986] Updated, or matched (a skip with the row's id): the key is this record's now.
             if (result.action !== 'skipped' || result.id) noteCrossDatasetKey(i);
 
             const externalIdValue = this.externalIdKey(record, externalId);
             const internalId = result.id;
             if (internalId) noteLanded(i, String(internalId)); // [commit 9a884c6e4]
-            if (internalId && result.action === 'inserted') insertedRecordIndexes.add(i); // [#30348]
             if (externalIdValue && internalId) {
               insertedRecords.get(objectName)!.set(externalIdValue, String(internalId));
             }
             await settleSeedFiles(i, internalId ? String(internalId) : undefined); // [#25779]
           } catch (err: any) {
             const externalIdValue = this.externalIdKey(record, externalId);
+            const inserting = (mode === 'upsert' || mode === 'ignore') && existingRowsFor()?.get(externalIdValue) === undefined;
             // [#39798] The batched path's unique-conflict match, for an insert.
-            const conflict = (mode === 'upsert' || mode === 'ignore') && existingRowsFor()?.get(externalIdValue) === undefined
+            const conflict = inserting
               ? rowBeforeThisLoad(await this.existingRowOfUniqueConflict(objectName, record, err, config.organizationId))
               : undefined;
             if (conflict) {
@@ -3363,6 +3412,16 @@ export class SeedLoaderService implements ISeedLoaderService {
               await settleSeedFiles(i, conflict.id); // [#25779]
               continue;
             }
+            // [#44126] The batched path's retry without the load's owner; a row
+            // that landed before the throw is there already.
+            const retried = inserting && !insertedRecordIndexes.has(i)
+              ? await this.insertWithoutOwner(objectName, record, this.writeOptionsFor(record[organizationColumn]), err)
+              : undefined;
+            if (retried?.ok) {
+              await noteInserted(i, externalIdValue, retried.record);
+              continue;
+            }
+            const cause: unknown = retried ? retried.error : err;
             errored++;
             // Same cascade guard as the batched update path: the row may
             // already exist (rejected update), so keep its natural-key
@@ -3372,7 +3431,7 @@ export class SeedLoaderService implements ISeedLoaderService {
             if (externalIdValue && existingId) {
               insertedRecords.get(objectName)!.set(externalIdValue, existingId);
             }
-            const error = this.buildWriteError(objectName, record, externalId, i, err);
+            const error = this.buildWriteError(objectName, record, externalId, i, cause);
             errors.push(error);
             allErrors.push(error);
             // `error`, not `warn` (#4729 / #4632): counted in `allErrors`, and
@@ -3380,8 +3439,8 @@ export class SeedLoaderService implements ISeedLoaderService {
             // gate's vocabulary, so this catch cannot regress to `warn`.
             // [#8442] carries the caught cause even when the payload withholds.
             this.logger.error(
-              seedFailureLogLine(error.message, err),
-              err instanceof Error ? err : undefined,
+              seedFailureLogLine(error.message, cause),
+              cause instanceof Error ? cause : undefined,
               { recordIndex: i },
             );
           }
@@ -4457,7 +4516,7 @@ export class SeedLoaderService implements ISeedLoaderService {
     }
     let bag = this.rowWriteOptions.get(rowOrganization);
     if (!bag) {
-      bag = { context: { ...SEED_WRITE_EXECUTION_CONTEXT, tenantId: rowOrganization } };
+      bag = this.ownedOptions({ context: { ...SEED_WRITE_EXECUTION_CONTEXT, tenantId: rowOrganization } });
       this.rowWriteOptions.set(rowOrganization, bag);
     }
     return bag;
@@ -4573,6 +4632,39 @@ export class SeedLoaderService implements ISeedLoaderService {
     );
   }
 
+  /** [#44126] `options` with this load's owner on it, or as given for a load that names none. An update never reads it. */
+  private ownedOptions(options: { readonly context: Record<string, unknown> }): { readonly context: Record<string, unknown> } {
+    return this.loadOwner ? this.loadOwner.mark(options) : options;
+  }
+
+  /**
+   * [#44126] The one retry a row refused with the load's owner on it is owed:
+   * the same insert without the owner. A rule or a unique index that judges the
+   * owner must cost the row its owner, never the row: before the owner came
+   * with the insert, such a row was inserted and only the write of its owner
+   * was refused.
+   *
+   * `undefined` when there is nothing to retry: a load with no owner, a record
+   * that names both columns itself, and a failure whose outcome is unknown (a
+   * lost connection may have committed the row). Otherwise what the retry did;
+   * its own refusal is the one the seed reported before.
+   */
+  private async insertWithoutOwner(
+    objectName: string,
+    record: Record<string, unknown>,
+    options: { readonly context: Record<string, unknown> },
+    refusal: unknown,
+  ): Promise<{ ok: true; record: unknown } | { ok: false; error: unknown } | undefined> {
+    if (!this.loadOwner || defaultIsTransientError(refusal)) return undefined;
+    const plain = this.loadOwner.unmark(this.engineSchemaOf(objectName), record, options);
+    if (!plain) return undefined;
+    try {
+      return { ok: true, record: await this.writeRecoveringSummary(objectName, () => this.engine.insert(objectName, record, plain as any)) };
+    } catch (error) {
+      return { ok: false, error };
+    }
+  }
+
   private async writeRecord(
     objectName: string,
     record: Record<string, unknown>,
@@ -4581,7 +4673,7 @@ export class SeedLoaderService implements ISeedLoaderService {
     existingRecords: Map<string, any> | undefined,
     comparands: ReplayComparands,
     rowOrganization: unknown,
-  ): Promise<{ action: 'inserted' | 'updated' | 'skipped'; id?: string; uncompared?: readonly string[] }> {
+  ): Promise<{ action: 'inserted'; record: unknown } | { action: 'updated' | 'skipped'; id?: string; uncompared?: readonly string[] }> {
     const existing = existingRecords?.get(this.externalIdKey(record, externalId));
     // [#33206] The organization the row carries, read from its tenant column by the caller.
     const opts = this.writeOptionsFor(rowOrganization) as any;
@@ -4609,7 +4701,7 @@ export class SeedLoaderService implements ISeedLoaderService {
           return { action: 'updated', id };
         } else {
           const result = await this.writeRecoveringSummary(objectName, () => withTransientRetry(() => this.engine.insert(objectName, record, opts)));
-          return { action: 'inserted', id: this.extractId(result) };
+          return { action: 'inserted', record: result };
         }
       }
 
@@ -4618,14 +4710,14 @@ export class SeedLoaderService implements ISeedLoaderService {
           return { action: 'skipped', id: this.extractId(existing) };
         }
         const result = await this.writeRecoveringSummary(objectName, () => withTransientRetry(() => this.engine.insert(objectName, record, opts)));
-        return { action: 'inserted', id: this.extractId(result) };
+        return { action: 'inserted', record: result };
       }
 
       // The retired `insert` / `replace` (#34613) never reach here:
       // `loadDataset` refuses a mode outside the live set before any write.
       default: {
         const result = await this.writeRecoveringSummary(objectName, () => withTransientRetry(() => this.engine.insert(objectName, record, opts)));
-        return { action: 'inserted', id: this.extractId(result) };
+        return { action: 'inserted', record: result };
       }
     }
   }

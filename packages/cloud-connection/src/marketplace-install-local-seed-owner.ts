@@ -17,10 +17,25 @@
  * under `private` sharing a colleague does not see the installer's rows, as
  * they would not see any other record the installer owns.
  *
- * {@link stampSeedOwner} is that stamp, run by every seeding door of this
- * plugin right after its load, with the person that door names (the install's
- * and the reseed's caller, the ledger's installer for the boot heal, the
- * organization's founder for the per-organization replay).
+ * ## Written with the insert; what this module writes afterwards
+ *
+ * [#44126] The seed loader takes the person the door names
+ * (`ownerUserId`) and the engine writes both columns with the insert, by the
+ * rule below (`packages/objectql/src/seed-owner-fill.ts`). On an ordinary load
+ * nothing is left for this module.
+ *
+ * {@link stampSeedOwner} writes the rows the loader names as still lacking one
+ * (`insertsWithoutOwner`). The case that needs it: a row whose insert is
+ * refused with the owner on it, by a validation rule that reads the owner or a
+ * unique index that includes it. The loader inserts such a row without one, and
+ * this write gives it what it can still take (`created_by`), and
+ * reports what is refused. A row an `afterInsert` hook or a later reference
+ * gave an owner is not written: the empty-field term is judged on the stored
+ * row.
+ *
+ * The doors, each with the person it names: the install and the reseed (their
+ * caller) and the per-organization replay (the organization's founder). The
+ * boot restore loads no sample row (#39798), so it writes none here.
  *
  * ## Only the rows the load created
  *
