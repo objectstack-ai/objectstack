@@ -59,14 +59,16 @@ import { strictObject } from '../shared/strict-object';
  * The end meant here is then the one THIS run gives the turn. Until it is
  * stored, `messages` can still hold the end of the earlier run.
  *
- * Before the read holds that end it may still say what held before the turn: the
- * store can be behind the stream, most of all right after a stop. So a reader
- * may keep what a turn's stream said until a read holds that turn's end, or the
- * end of a turn it sent later, and then take what that read says. The console
- * does. An end the turn already had when the request was sent does not count,
- * nor does one equal to it, which a reader cannot tell from it. When no read
- * ever holds an end that counts, the stream's word, the newest there is, stays
- * until the next turn says it anew or the conversation is opened again.
+ * Before those points it may still say what held before the turn: the store can
+ * be behind the stream, most of all right after a stop. So a reader may keep
+ * what a turn's stream said until a read holds that turn's end, or the end of a
+ * turn it sent later, and then take what that read says. The console does. An
+ * end the turn already had when the request was sent does not count, nor does
+ * one equal to it, which a reader cannot tell from it. The console knows an
+ * earlier end only when its thread or a read showed it before the request was
+ * sent; one it never saw counts as new. When no read ever holds an end that
+ * counts, the stream's word, the newest there is, stays until the next turn
+ * says it anew or the conversation is opened again.
  *
  * ## What the id names
  *
