@@ -2735,7 +2735,10 @@ export interface IAutomationService {
      *
      * **Optional, and its absence refuses.** A door cannot judge a run whose
      * organization it cannot read, so with a service that omits this member
-     * only the system and a platform administrator are admitted there.
+     * it admits only a caller the rule does not bound: the system, a platform
+     * administrator, or a context built in process that carries no membership
+     * set. Every person a door authenticates carries one, so every other
+     * person is refused, and the server log names the missing member.
      */
     suspendedRunOrganization?(runId: string): Promise<{ organizationId: string | null } | null>;
 

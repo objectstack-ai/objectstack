@@ -539,6 +539,14 @@ describe('[ADR-0093 D8.1] who continues a paused run of an organization, or read
         }
     }
 
+    it('a run whose organization cannot be read: the refusal\'s cause is in the log, and not in the answer', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const { resumed } = await answers('granting', new Error('store down'), () => starter(['org_a']));
+        expect(textOf(resumed)).not.toContain('store down');
+        expect(warn.mock.calls.filter(([, meta]) => (meta as { error?: string } | undefined)?.error === 'store down')).toHaveLength(2);
+        warn.mockRestore();
+    });
+
     for (const [who, organization, ctx] of [
         ['a current member who started it', IN_A, () => starter(['org_b', 'org_a'])],
         ['a member of some organization, on a run that names none', OF_NONE, () => starter(['org_b'])],
@@ -553,11 +561,19 @@ describe('[ADR-0093 D8.1] who continues a paused run of an organization, or read
     }
 
     it('a service that cannot say a run\'s organization: nobody the rule bounds is admitted; the system and a platform administrator are', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         for (const memberOf of [['org_a'], []]) {
+            warn.mockClear();
             const h = makeDispatcher('granting');
             expect(statusOf((await resumeAs(h, starter(memberOf))).response)).toBe(403);
             expect(h.resume).not.toHaveBeenCalled();
+            const screen = await h.dispatcher.handleAutomation(SCREEN_PATH, 'GET', undefined, starter(memberOf), undefined);
+            expect([codeOf(screen.response), statusOf(screen.response)]).toEqual(['PERMISSION_DENIED', 403]);
+            // The log names the missing member, once for the service and not once per request.
+            const named = warn.mock.calls.filter(([message]) => String(message).includes('does not implement suspendedRunOrganization'));
+            expect(named).toHaveLength(1);
         }
+        warn.mockRestore();
         for (const ctx of [SYSTEM_CTX(), starter([], { posture: 'PLATFORM_ADMIN' })]) {
             expect(statusOf((await resumeAs(makeDispatcher('refusing'), ctx)).response)).toBe(200);
         }
