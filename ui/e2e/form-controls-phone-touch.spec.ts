@@ -200,12 +200,12 @@ const LOCALES = readdirSync(path.join(REPO_ROOT, LOCALE_DIR))
   .filter((f) => !['index', 'registry', 'rtl'].includes(f));
 type WizardText = { cancel: string; counter: string; back: string; next: string; submit: string };
 const wizardText = (locale: string, step: number, of: number): WizardText => {
-  const file = `${LOCALE_DIR}/${locale}.ts`;
-  const pack = read(file);
+  const catalogue = `${LOCALE_DIR}/${locale}.ts`;
+  const pack = read(catalogue);
   const text = (group: string, key: string) => {
     const block = pack.match(new RegExp(`^  ${group}: \\{\\n([\\s\\S]*?)^  \\},`, 'm'))?.[1] ?? '';
     const found = block.match(new RegExp(`^    ${key}: (["'])(.+)\\1,`, 'm'));
-    if (!found) throw new Error(`${file}: no text for ${group}.${key}`);
+    if (!found) throw new Error(`${catalogue}: no text for ${group}.${key}`);
     return found[2];
   };
   return {
