@@ -659,7 +659,7 @@ A write-path strip event: caller-supplied fields legally dropped from the payloa
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **records** | `{ id: string; data: Record<string, any> }[]` | ✅ | Array of records to update (server caps the count — see batch.maxBatchSize) |
+| **records** | `{ id: string; data: Record<string, any>; expectedVersion?: string }[]` | ✅ | Array of records to update (server caps the count — see batch.maxBatchSize) |
 | **options** | `{ atomic?: boolean; returnRecords?: boolean; continueOnError?: boolean }` | optional | Update options |
 | **object** | `string` | ✅ | Object name |
 
@@ -669,6 +669,7 @@ A write-path strip event: caller-supplied fields legally dropped from the payloa
 | :--- | :--- | :--- | :--- |
 | **id** | `string` | ✅ | Record ID |
 | **data** | `Record<string, any>` | ✅ | Fields to update |
+| **expectedVersion** | `string` | optional | The optimistic concurrency token of this row's record (typically the `updated_at` value the client read), the same token `expectedVersion` / `If-Match` carries on the single-record door, compared the same way and in the write itself. It is judged when the row is reached, so it also conflicts with a write an earlier row of the same request made to that record. A token that does not match fails the row with `errors[0].code` CONCURRENT_UPDATE (`httpStatus` 409, the version it met in `details.currentVersion` where it is known) and the record is not written; the other rows follow `options.atomic` and `options.continueOnError` as for any failed row. An empty or blank token, or a value that is not a string (a JSON null included), is refused 400 before any row runs. Optional: omit to write without the check. |
 
 ### Nested Shape: `UpdateManyDataRequest.options`
 
