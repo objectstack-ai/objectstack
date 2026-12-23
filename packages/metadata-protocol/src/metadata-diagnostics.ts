@@ -464,7 +464,8 @@ function itemRelativeIssuePath(type: string, name: string, path: string): string
  * gets one only when there is something to report.
  *
  * [#43588] A webhook's `webhook/without-triggers` finding, an error on the
- * published item, is handed on as a warning: the publish does not refuse it.
+ * published item, is a warning here unless the publish refuses it ([#43823]):
+ * it does not when the live webhook it replaces already has no trigger.
  */
 export function withPublishVerdict(
     type: string,

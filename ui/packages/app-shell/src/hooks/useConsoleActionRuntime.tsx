@@ -46,6 +46,7 @@ import { useActionModal } from './useActionModal.js';
 import { ActionConfirmDialog, type ConfirmDialogState } from '../views/ActionConfirmDialog.js';
 import type { ParamDialogState } from '../views/ActionParamDialog.js';
 import { resolveParamDialogCompanion } from '../views/actionDialogCompanion.js';
+import { actionRefusalText } from '../views/actionRefusalText.js';
 import { localizeDialogNotices } from '../views/ActionDialogNotices.js';
 import { ActionResultDialog, type ResultDialogState } from '../views/ActionResultDialog.js';
 import { FlowRunner, type ScreenSpec } from '../views/FlowRunner.js';
@@ -90,17 +91,16 @@ const FALLBACK_USER = { id: 'current-user', name: 'Demo User', isPlatformAdmin: 
 
 /**
  * Whether the open param dialog shows `message` for the refused run `result`
- * (objectstack#43605). The dialog draws the run's own `error` (its `message`
- * when a handler leaked the envelope object) as the refusal box, or as the
- * marks on the params it names; a toast saying the same sentence repeats it,
+ * (objectstack#43605). The dialog draws the run's refusal text
+ * (`actionRefusalText`) as the refusal box, or as the marks on the params it
+ * names; a toast saying the same sentence repeats it,
  * is announced a second time, and on a phone lies over Confirm. A toast whose
  * sentence the dialog does not draw (an authored `errorMessage`) is kept.
  */
 function dialogShowsRefusal(result: ActionResult | undefined, message: string): boolean {
   if (!result || result.success) return false;
-  const raw: unknown = result.error;
-  const text = typeof raw === 'string' ? raw : (raw as { message?: unknown } | null | undefined)?.message;
-  return typeof text === 'string' && text.trim() !== '' && text.trim() === message.trim();
+  const text = actionRefusalText(result)?.trim();
+  return !!text && text === message.trim();
 }
 
 /**

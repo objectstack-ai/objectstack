@@ -295,6 +295,11 @@ const en = {
     // allows it: sharing, ownership or row-level security (objectstack#27138).
     noPermissionToEditRecord: "You don't have permission to edit this record. The fields are read-only.",
     submitFailed: 'Could not save. Please try again.',
+    // A save answered "environment starting, not executed" (objectstack#43218):
+    // nothing was written and the form keeps every value. The second line is
+    // for a surface that saves an edit by itself and draws no Save button.
+    environmentStarting: 'The environment is starting up, so this save was not submitted. Everything you entered is still here. Click "{{button}}" again in a moment.',
+    environmentStartingNoButton: 'The environment is starting up, so this save was not submitted. What you entered is still here. Try again in a moment.',
     // The banner an edit form shows when its record read is refused: a
     // denial, a not-found (which row-level security answers for a hidden row,
     // so the line never tells the two apart), and any other failure.
@@ -3490,6 +3495,17 @@ const en = {
       transferRefused: 'The hand-over was refused: {{message}}',
       report: 'Handed over {{updated}}, {{failed}} could not be moved, {{remaining}} still held.',
       failure: '{{object}} {{id}}: {{message}}',
+      // The same sentences on an AI service-account row (principal_kind agent).
+      agent: {
+        title: 'Records this AI service account holds',
+        loading: 'Counting the records this AI service account holds…',
+        countFailed: 'The records this AI service account holds could not be counted: {{message}}',
+        noClient: 'The records this AI service account holds cannot be counted here.',
+        summary: 'Records you can read: {{total}}, owns {{owned}}, assigned {{assigned}}.',
+        none: 'This AI service account holds no records you can read.',
+        truncated: 'Not every user field was counted; this AI service account may hold more.',
+        report: 'Handed over {{updated}}, {{failed}} could not be moved, {{remaining}} still held.',
+      },
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
@@ -3942,6 +3958,9 @@ const en = {
         ssoAddressRefused: "The sign-in service does not accept the address of the system you are signing in to. Trying again will not help. Tell your administrator.",
         ssoAddressRefusedTitle: "The system could not be opened",
         ssoAddressRefusedContinue: "Go to my account",
+        // objectstack#43697 — any other refusal of a sign-in, for a person already signed in. True for every code.
+        signInStopped: "Something stopped this sign-in. You are still signed in here with your account. If it happens again, tell your administrator.",
+        signInStoppedTitle: "Sign-in was not completed",
         // A signed-in person's link refused by the callback (`email_does_not_match`), shown where they land.
         linkEmailMismatch: "The account was not linked: its email address doesn't match the one on the account you're signed in with. Link an account that uses the same email address.",
         // objectstack#33498 — the vendor's other two link refusals, shown the same way.
@@ -5647,6 +5666,10 @@ const en = {
     // (objectui#11071). `{{fields}}` is the empty rows' labels joined with a
     // comma; the colon, its spacing and the order are the pack's.
     requiredFields: 'Required: {{fields}}',
+    // The whole of what a visitor reads when a public form is missing or
+    // switched off, on opening it and on a submit it no longer takes. One
+    // sentence for both: the server does not tell them apart.
+    unavailable: 'This form does not exist or no longer accepts responses.',
   },
   effectiveAccess: {
     title: 'Effective permission sets',

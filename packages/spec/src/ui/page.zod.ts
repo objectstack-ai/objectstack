@@ -1010,7 +1010,7 @@ const RECORD_ACTION_RETIRED = {
     + 'page where the page declares `page`, so a centred dialog was a third surface for the same record. '
     + 'Delete the value — `drawer` is the default; write `page` only where the record should open as a '
     + 'full page, and `none` where rows are not clickable. '
-    + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.',
+    + 'Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.',
 } as const;
 
 /**
@@ -1313,7 +1313,7 @@ const PAGE_SLOTS_TABS_RETIRED =
   + 'the platform composes from the object were dropped unless re-added by hand, and the page stayed '
   + 'tabbed at every width instead of taking the record page\'s columns. Delete the key. '
   + PAGE_SLOTS_TABS_REMEDY
-  + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  + 'Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 /**
  * The answer `related` / `relatedLists` now carry on the slot map. They were
