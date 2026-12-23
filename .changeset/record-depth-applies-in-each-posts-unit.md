@@ -1,7 +1,7 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/core': patch
-'@objectstack/plugin-security': patch
+'@objectstack/plugin-security': minor
 '@objectstack/plugin-sharing': patch
 '@objectstack/runtime': patch
 ---
@@ -9,11 +9,11 @@
 feat(security)!: a record depth is read post by post, and a unit depth applies in the post's own unit
 
 Clause-②: yes (narrowing)
-Metadata-protocol: none
+Metadata-protocol: semantic
 
-<!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes: every permission set and assignment parses and is stored as before. What narrows is which declared depths count, and whether a deployment gives a post its unit or a write grant is its own decision, which no metadata migration can take; `os migrate record-depth` lists the people it concerns -->
+<!-- adr-0087: not-required (no-migration-prescription) no authorable key is added, removed or re-shaped: every permission set and assignment still parses and no stored row is converted. What moves is the meaning of `readScope` and `writeScope`: which posts a declared depth counts at and which units it applies in. Whether a post gets its unit or a write grant is the deployment's choice, made by hand; `os migrate record-depth` lists the people it concerns -->
 
-**BREAKING** accept-set narrowing of what a `writeScope` reaches: it counts where the post's own permission sets, a direct grant or the `everyone` baseline grant a write on the object, and nowhere else.
+**BREAKING** the meaning of `readScope` and `writeScope` changes: both are read post by post. What a `writeScope` reaches narrows: it counts where the post's own permission sets, a direct grant or the `everyone` baseline grant a write on the object, and nowhere else.
 
 **The rule.** A post is one position held in one business unit, or held without one: an assignment (`sys_user_position`) with its `business_unit_id`. A person's direct permission set grants, the `everyone` baseline and each organization membership role are posts without a unit; a permission set no assignment or grant explains counts as one too.
 
