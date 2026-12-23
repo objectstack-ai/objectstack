@@ -270,7 +270,7 @@ const SYNONYM_GROUPS: string[][] = [
   ['status', 'state', '状态'],
   ['address', '地址'],
   ['company', 'organization', 'org', '公司', '单位', '组织', '企业'],
-  ['businessunit', 'department', 'dept', '部门', '所属部门', '业务单元'],
+  ['businessunit', 'department', 'dept', '部门', '所属部门', '部門', '所屬部門', '业务单元'],
   ['description', 'desc', 'note', 'notes', 'remark', 'remarks', '备注', '描述', '说明'],
   ['id', 'code', 'number', 'no', '编号', '编码', '代码'],
   ['quantity', 'qty', 'count', '数量'],
@@ -312,6 +312,11 @@ export interface MappableField {
   name: string;
   label?: string;
   type: string;
+  /**
+   * Suggest this field only for a header that is its name, its label or a
+   * synonym, never for one that shares a part with them (#44077).
+   */
+  wholeHeaderOnly?: boolean;
 }
 
 /** Map a raw score to a confidence bucket (null → not assigned). */
@@ -350,6 +355,7 @@ function scorePair(header: string, field: MappableField, inferred: InferredType)
     if (header.trim() === target.trim()) { bump(1, 'exact'); continue; }
     const tNorm = normalizeKey(target);
     if (hNorm && tNorm && hNorm === tNorm) { bump(0.95, 'normalized'); continue; }
+    if (field.wholeHeaderOnly) continue;
     if (hNorm && tNorm && (hNorm.includes(tNorm) || tNorm.includes(hNorm))) {
       const ratio = Math.min(hNorm.length, tNorm.length) / Math.max(hNorm.length, tNorm.length);
       bump(0.5 + ratio * 0.35, 'contains');

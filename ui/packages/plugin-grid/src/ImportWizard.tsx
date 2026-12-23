@@ -428,6 +428,9 @@ export interface ImportWizardProps {
      *  engine strips readonly values from updates and respects explicitly
      *  seeded values on insert. */
     matchOnly?: boolean;
+    /** Map a column to this field by itself only when the header is the field's
+     *  name, its label or a synonym, not when they share a word. */
+    wholeHeaderOnly?: boolean;
     /** Which rule the preview checks an `email` column's cells by. Left out,
      *  it is the record validator's rule, the one the generic import meets.
      *  `'identity'` is the user import endpoint's own rule (printable ASCII,

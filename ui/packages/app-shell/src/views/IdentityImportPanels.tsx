@@ -369,7 +369,9 @@ export const PROFILE_FIELDS_NOT_OFFERED: readonly string[] = ['image', 'locale']
  *  column, as it does at the endpoint for a package's field: it is offered as
  *  any added field is, and the unit is not. `businessUnitLabel` is the target's
  *  label in the reader's language; its help is the options panel's
- *  `businessUnitHint`.
+ *  `businessUnitHint`. The dry run does not look units up, so a header is matched
+ *  to it only as a whole: a `Business Address` column stays unmapped
+ *  (`wholeHeaderOnly`, carried unnamed as `emailRule` is).
  *
  *  This list is the endpoint's own column set: a test reads the import sources
  *  in `@objectstack/plugin-auth` and fails when the two
@@ -383,7 +385,7 @@ export const PROFILE_FIELDS_NOT_OFFERED: readonly string[] = ['image', 'locale']
  *  interface is offered that way too; the endpoint does not save it, and the
  *  result step names it.
  *
- *  The flag is typed where it is written, against the wizard's own field type,
+ *  Each flag is typed where it is written, against the wizard's own field type,
  *  and the return type does not name it. `ObjectView` passes this list or
  *  `importTargetFields`' list into the wizard's `fields` through one
  *  conditional, and that expression compiles only while this return type is a
@@ -399,12 +401,15 @@ export function identityImportFields(
   const email: ImportWizardProps['fields'][number] = {
     name: 'email', label: label('email', 'Email'), type: 'email', emailRule: 'identity',
   };
+  const businessUnit: ImportWizardProps['fields'][number] = {
+    name: 'business_unit', label: businessUnitLabel, type: 'text', wholeHeaderOnly: true,
+  };
   const own = [
     email,
     { name: 'phone_number', label: label('phone_number', 'Phone Number'), type: 'text' },
     { name: 'name', label: label('name', 'Name'), type: 'text' },
     { name: 'role', label: label('role', 'Platform Role'), type: 'text' },
-    ...(objectFields?.business_unit ? [] : [{ name: 'business_unit', label: businessUnitLabel, type: 'text' }]),
+    ...(objectFields?.business_unit ? [] : [businessUnit]),
     { name: 'positions', label: 'Positions', type: 'text' },
     { name: 'manager_id', label: label('manager_id', 'Manager'), type: 'text' },
   ];

@@ -226,11 +226,23 @@ describe('suggestColumnMappings', () => {
     expect(s[0].reason).toBe('synonym');
   });
 
-  it.each(['部门', '所属部门', 'Department', 'Dept', 'business_unit'])('maps a %s column onto the business unit (#44077)', (header) => {
+  it.each(['部门', '所属部门', '部門', '所屬部門', 'Department', 'Dept', 'business_unit'])('maps a %s column onto the business unit (#44077)', (header) => {
     const s = suggestColumnMappings([header, '公司'], [
       { name: 'business_unit', label: 'Business Unit', type: 'text' }, { name: 'company', label: 'Company', type: 'text' },
     ]);
     expect(byCol(s)).toEqual({ 0: 'business_unit', 1: 'company' });
+  });
+
+  it('suggests a wholeHeaderOnly field for its name, label or synonym, not for a header that shares a word (#44077)', () => {
+    const headers = ['Business Address', 'Unit', 'Business Unit Head'];
+    const unit = { name: 'business_unit', label: 'Business Unit', type: 'text' };
+    for (const header of headers) {
+      expect(byCol(suggestColumnMappings([header], [unit])), header).toEqual({ 0: 'business_unit' });
+      expect(byCol(suggestColumnMappings([header], [{ ...unit, wholeHeaderOnly: true }])), header).toEqual({ 0: null });
+    }
+    for (const header of ['Business Unit', 'business unit', 'business_unit', 'Department', '部门']) {
+      expect(byCol(suggestColumnMappings([header], [{ ...unit, wholeHeaderOnly: true }])), header).toEqual({ 0: 'business_unit' });
+    }
   });
 
   it('assigns each field to at most one column (global greedy)', () => {

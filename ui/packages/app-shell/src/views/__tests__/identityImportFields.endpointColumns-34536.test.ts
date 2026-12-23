@@ -140,7 +140,7 @@ describe('identityImportFields: the fields a package adds are offered too (objec
     expect(at({ business_unit: { type: 'select', label: 'Cost centre', options: [{ value: 'a', label: 'A' }] } }, '业务单元'))
       .toEqual([{ name: 'business_unit', label: 'Cost centre', type: 'select', options: [{ value: 'a', label: 'A' }] }]);
     expect(at({ business_unit: { type: 'text', label: 'Locked', readonly: true } })).toEqual([]);
-    expect(at({}, '业务单元')).toEqual([{ name: 'business_unit', label: '业务单元', type: 'text' }]);
+    expect(at({}, '业务单元')).toEqual([{ name: 'business_unit', label: '业务单元', type: 'text', wholeHeaderOnly: true }]);
   });
 
   it('a package field named like one of the endpoint\'s own columns is not offered twice', () => {
