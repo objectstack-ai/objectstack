@@ -448,7 +448,7 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     type: 'app',
     path: 'navigation',
     key: 'dataSource',
-    why: "not offered by this reconciliation: the reader is in — the console's navigation gates read a navigation item's `dataSource` and bind the value its `path` selects as `data` for the entry's `visible` — but the binding is a nested object (`provider`, `read.url`, `read.method`, `path`, `face`), and its form would draw those inputs under every row of the repeater, so offering it is a form-face addition rather than a reconciliation of a scalar key. A stored value is kept by the row as it is",
+    why: "not offered by this reconciliation: the reader is in — the console's navigation gates read a navigation item's `dataSource` and bind the value its `path` selects as `data` for the entry's `visible` — but the binding is a nested object (`provider`, `read.url`, `read.method`, `path`), and its form would draw those inputs under every row of the repeater, so offering it is a form-face addition rather than a reconciliation of a scalar key. A stored value is kept by the row as it is",
   },
   // #41739 — an area's navigation rows share the app's row inputs, so the
   // same key is left out there for the same reason.

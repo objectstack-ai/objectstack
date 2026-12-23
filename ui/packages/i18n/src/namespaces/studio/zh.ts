@@ -2152,7 +2152,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.packages.detail.exported': '软件包已导出。',
   'engine.packages.detail.duplicate': '复制',
   'engine.packages.detail.duplicating': '复制中…',
-  'engine.packages.detail.duplicated': '软件包已复制为新基座。',
   // engine.studio.{access,if,data,auto,settings}, the data source pages
   // (engine.datasource, engine.externalDatasource, engine.datasourcePreview) and
   // the field types (engine.fieldType, engine.fieldTypeDesc, engine.fieldCategory)
@@ -2649,6 +2648,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.publicForms.title': '标题',
   'engine.studio.publicForms.description': '说明',
   'engine.studio.publicForms.address': '地址',
+  'engine.studio.publicForms.addressOptional': '此表单没有公开链接，访客无法打开。填写地址并发布后即可获得公开链接。',
   'engine.studio.publicForms.addressEmpty': '请填写地址。',
   'engine.studio.publicForms.addressShape': '请使用 2 到 64 个小写字母、数字或连字符，例如 contact-us。',
   'engine.studio.publicForms.addressTaken': '已有其他表单使用此地址，请换一个。',
@@ -3779,6 +3779,14 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.packageMenu.noChanges': '上次发布之后没有改动。',
   'engine.studio.packageMenu.duplicateTitle': '将「{name}」复制为新软件包',
   'engine.studio.packageMenu.duplicateDescription': '副本是一个新的软件包，可以单独修改。其中的对象会改用新软件包的命名空间。',
+  // objectstack#43598 — 复制做了什么，以及怎样打开副本。
+  'engine.studio.packageMenu.duplicateDone': '「{name}」已创建。',
+  'engine.studio.packageMenu.duplicatePartial': '「{name}」已创建，但有 {count} 项没有复制：',
+  'engine.studio.packageMenu.duplicateEmpty': '「{name}」已创建，但里面是空的，没有复制任何内容。',
+  'engine.studio.packageMenu.duplicateLinksRemoved': '以下表单已复制，但公开链接仍留在原软件包：{forms}。如需让访客填写，请在副本中为表单设置新地址。',
+  'engine.studio.packageMenu.duplicateFormSeparator': '、',
+  'engine.studio.packageMenu.duplicateOpen': '打开副本',
+  'engine.studio.packageMenu.duplicateClose': '关闭',
   'engine.studio.packageMenu.revertTitle': '将「{name}」还原到上次发布？',
   'engine.studio.packageMenu.revertDescription': '上次发布之后的所有改动都会被丢弃，软件包回到上次发布的版本。丢弃的改动无法恢复。',
   'engine.studio.publishTitle': '检查并一并发布本软件包的全部待发布草稿',
