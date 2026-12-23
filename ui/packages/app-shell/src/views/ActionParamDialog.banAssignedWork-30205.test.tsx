@@ -356,15 +356,19 @@ describe('the ban dialog names an AI service account as one, not as a person (ob
   it('an agent row words a failed count as the account\'s', async () => {
     count = vi.fn(async () => { throw new Error('boom'); });
     mountAgent(true);
-    expect((await screen.findByTestId('user-assigned-work-count-failed')).textContent)
-      .toBe('console.assignedWork.agent.countFailed {"message":"boom"}');
+    await waitFor(() =>
+      expect(screen.getByTestId('user-assigned-work-count-failed').textContent)
+        .toBe('console.assignedWork.agent.countFailed {"message":"boom"}'),
+    );
   });
 
   it('an agent row that holds records words the count as the account\'s', async () => {
     mountAgent(true);
-    const summary = await screen.findByTestId('user-assigned-work-summary');
-    expect(summary.textContent).toContain('console.assignedWork.agent.summary {"total":7,"owned":3,"assigned":4}');
-    expect(summary.textContent).not.toMatch(/console\.assignedWork\.summary\b/);
+    await waitFor(() =>
+      expect(screen.getByTestId('user-assigned-work-summary').textContent)
+        .toContain('console.assignedWork.agent.summary {"total":7,"owned":3,"assigned":4}'),
+    );
+    expect(screen.getByTestId('user-assigned-work-summary').textContent).not.toMatch(/console\.assignedWork\.summary\b/);
   });
 
   it('an agent row words the hand-over report as the account\'s', async () => {
@@ -375,9 +379,11 @@ describe('the ban dialog names an AI service account as one, not as a person (ob
     mountAgent(true);
     await pickTarget('u_kim');
     fireEvent.click(screen.getByTestId('user-assigned-work-transfer'));
-    const report = await screen.findByTestId('user-assigned-work-report');
-    expect(report.textContent).toContain('console.assignedWork.agent.report {"updated":2,"failed":0,"remaining":5}');
-    expect(report.textContent).not.toMatch(/console\.assignedWork\.report\b/);
+    await waitFor(() =>
+      expect(screen.getByTestId('user-assigned-work-report').textContent)
+        .toContain('console.assignedWork.agent.report {"updated":2,"failed":0,"remaining":5}'),
+    );
+    expect(screen.getByTestId('user-assigned-work-report').textContent).not.toMatch(/console\.assignedWork\.report\b/);
   });
 
   it('CONTROL: a person row that holds records, and its hand-over report, keep the person sentences', async () => {
@@ -386,12 +392,16 @@ describe('the ban dialog names an AI service account as one, not as a person (ob
       objects: [{ object: 'showcase_project', field: 'owner_id', updated: 2, failed: 0, failures: [] }],
     }));
     mountAgent(false);
-    expect((await screen.findByTestId('user-assigned-work-summary')).textContent)
-      .toContain('console.assignedWork.summary {"total":7,"owned":3,"assigned":4}');
+    await waitFor(() =>
+      expect(screen.getByTestId('user-assigned-work-summary').textContent)
+        .toContain('console.assignedWork.summary {"total":7,"owned":3,"assigned":4}'),
+    );
     await pickTarget('u_kim');
     fireEvent.click(screen.getByTestId('user-assigned-work-transfer'));
-    expect((await screen.findByTestId('user-assigned-work-report')).textContent)
-      .toContain('console.assignedWork.report {"updated":2,"failed":0,"remaining":5}');
+    await waitFor(() =>
+      expect(screen.getByTestId('user-assigned-work-report').textContent)
+        .toContain('console.assignedWork.report {"updated":2,"failed":0,"remaining":5}'),
+    );
   });
 
   it('CONTROL: a person row draws the person sentences, as before', async () => {
