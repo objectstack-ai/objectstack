@@ -60,6 +60,7 @@ import {
   AuthzStoreUnavailableError,
   catalogEntryAddress,
   isGrantActive,
+  isUnitMembershipActive,
   positionGrantedSets,
   type PositionGrantedSet,
   permissionSetAddressKey,
@@ -300,6 +301,12 @@ export interface DelegatedAdminAssertOptions {
    */
   inviteePending?: boolean;
 }
+
+/**
+ * Which of a user's unit memberships count: those within their dates, or every
+ * recorded one ({@link DelegatedAdminGate.businessUnitsOfUser}).
+ */
+type MembershipDates = 'current' | 'recorded';
 
 interface HeldScope {
   /** The set that carries the scope (for error messages). */
@@ -1416,20 +1423,27 @@ export class DelegatedAdminGate {
    * answer about no user. Asked wherever the gate judges a target through the
    * caller's read ({@link judgesTargetUserThroughCallerRead}); elsewhere the
    * memberships alone. A store fault in the caller's read propagates.
+   *
+   * `memberships` says which rows count: those within their dates for a write
+   * that gives, every row for one that takes away ({@link businessUnitsOfUser}).
    */
-  private async targetUserUnits(context: any, userId: string): Promise<Set<string>> {
+  private async targetUserUnits(
+    context: any,
+    userId: string,
+    memberships: MembershipDates = 'current',
+  ): Promise<Set<string>> {
     if (judgesTargetUserThroughCallerRead(this.deps.ql) && !(await this.callerReadsUser(context, userId))) {
       return new Set<string>();
     }
-    return this.businessUnitsOfUser(userId);
+    return this.businessUnitsOfUser(userId, memberships);
   }
 
   /**
    * [ADR-0090 D12] The stored holder a direct-grant or assignment update takes
    * the row from when it points the row at another user (`t.prev`'s `user_id`), as
    * the gate judges it: its business units through the caller's own read
-   * ({@link targetUserUnits}), exactly as the holder the write names is
-   * judged, and whether a refusal may name it — only when the caller's own
+   * ({@link targetUserUnits}), as the holder the write names is judged but on
+   * every membership, ended ones included, since the row is taken away, and whether a refusal may name it — only when the caller's own
    * read returned it at its stored value ({@link mayName}). A pre-image naming
    * no holder answers no holder and no units, and asks the read nothing.
    */
@@ -1440,7 +1454,7 @@ export class DelegatedAdminGate {
     const userId = grantHolderOf(t.prev);
     return {
       userId,
-      units: userId ? await this.targetUserUnits(context, userId) : new Set<string>(),
+      units: userId ? await this.targetUserUnits(context, userId, 'recorded') : new Set<string>(),
       named: mayName(t, 'prev', 'user_id'),
     };
   }
@@ -1882,6 +1896,7 @@ export class DelegatedAdminGate {
 
   private async assertDirectGrantWrite(opCtx: any, held: HeldScope[]): Promise<void> {
     const targets = await this.delegatedTargets(opCtx);
+    const removes = opCtx.operation === 'delete' || opCtx.operation === 'purge';
     for (const t of targets) {
       const side = t.next ? 'next' : 'prev';
       const row = t.next ?? t.prev ?? {};
@@ -1892,8 +1907,10 @@ export class DelegatedAdminGate {
       // does not return is answered as a user that does not exist, which holds
       // no business unit the subtree can cover. So an unreadable target is
       // outside the subtree, whatever it is and whichever write carries it.
+      // A removal counts the user's ended memberships too, as a removed
+      // assignment is judged on its anchor and not on where its holder is now.
       const userBUs = targetUserId
-        ? await this.targetUserUnits(opCtx.context, targetUserId)
+        ? await this.targetUserUnits(opCtx.context, targetUserId, removes ? 'recorded' : 'current')
         : new Set<string>();
       // [ruling of record 6649064874] Named only when the caller
       // wrote or reads it ({@link mayName}); the verdict is the stored row's.
@@ -2254,9 +2271,9 @@ export class DelegatedAdminGate {
         for (const id of await this.resolveSubtreeById(h.businessUnitId, organizationId)) allowed.add(id);
       } else if (!memberSubtreeResolved) {
         // An unanchored direct holding resolves to the delegator's own member
-        // BU(s); resolve those once (they don't vary by holding).
+        // BU(s), those within their dates; resolve those once (they don't vary by holding).
         memberSubtreeResolved = true;
-        for (const bu of await this.businessUnitsOfUser(userId)) {
+        for (const bu of await this.businessUnitsOfUser(userId, 'current')) {
           for (const id of await this.resolveSubtreeById(bu, organizationId)) allowed.add(id);
         }
       }
@@ -2526,23 +2543,40 @@ export class DelegatedAdminGate {
     return out;
   }
 
-  /** Target user's BU memberships (sys_business_unit_member ∪ primary projection). */
-  private async businessUnitsOfUser(userId: string): Promise<Set<string>> {
+  /**
+   * A user's business units: their `sys_business_unit_member` rows, or — for a
+   * user with no such row at all — the primary unit on their `sys_user` row.
+   *
+   * A membership counts within its dates (`isUnitMembershipActive`), so
+   * `current`, the answer for everything that GIVES or that asks who is in a
+   * range, leaves out one that ended or has not begun. The primary unit is a
+   * copy of a membership, so it never answers for a user whose memberships are
+   * there and outside their dates.
+   *
+   * `recorded` counts every row, whatever its dates: the answer for what TAKES
+   * AWAY. A membership that ended must not leave the user's assignments and
+   * grants without a delegate who may remove them.
+   */
+  private async businessUnitsOfUser(userId: string, memberships: MembershipDates): Promise<Set<string>> {
     const out = new Set<string>();
     const ql = this.deps.ql;
     if (!ql?.find) return out;
+    const now = this.now();
+    let hasMembership = false;
     try {
-      const memberships = await ql.find('sys_business_unit_member', {
+      const rows = await ql.find('sys_business_unit_member', {
         where: { user_id: userId },
         limit: 1000,
         context: SYSTEM_CTX,
       });
-      for (const m of Array.isArray(memberships) ? memberships : []) {
+      for (const m of Array.isArray(rows) ? rows : []) {
+        hasMembership = true;
+        if (memberships === 'current' && !isUnitMembershipActive(m, now)) continue;
         const bu = (m as any)?.business_unit_id;
         if (bu != null && bu !== '') out.add(String(bu));
       }
     } catch { /* table may not exist in minimal harnesses */ }
-    if (out.size === 0) {
+    if (!hasMembership) {
       try {
         const users = await ql.find('sys_user', { where: { id: userId }, limit: 1, context: SYSTEM_CTX });
         const primary = Array.isArray(users) && users[0] ? (users[0] as any).primary_business_unit_id : null;

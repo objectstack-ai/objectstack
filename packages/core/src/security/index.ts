@@ -566,7 +566,14 @@ export {
 } from './anonymous-deny.js';
 
 // ADR-0091 D1/D2 — grant validity windows, the shared resolution-time predicate.
-export { isGrantActive, isGrantExpired, type GrantValidityWindow } from './grant-validity.js';
+export {
+  isGrantActive,
+  isGrantExpired,
+  isUnitMembershipActive,
+  UNIT_MEMBERSHIP_DATE_COLUMNS,
+  type GrantValidityWindow,
+  type UnitMembershipDates,
+} from './grant-validity.js';
 
 // ADR-0131 D2–D4 — the ONE by-name read of the security catalog (positions,
 // permission sets, capabilities) over the engine registry and the metadata

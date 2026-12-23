@@ -48,6 +48,7 @@
 
 import {
   isGrantActive,
+  isUnitMembershipActive,
   permissionSetAddressKey,
   resolveUserAuthzGrants,
   securityCatalogReaderOf,
@@ -366,8 +367,8 @@ async function readMemberships(ql: any, units: Units, nowMs: number): Promise<Ma
   for (const row of await readAll(ql, 'sys_business_unit_member', ['user_id', 'business_unit_id', 'effective_from', 'effective_to'])) {
     const [userId, unit] = [text(row.user_id), text(row.business_unit_id)];
     if (!userId || !unit || !units.has(unit)) continue;
-    const begun = isGrantActive({ valid_from: row.effective_from }, nowMs);
-    const dates = isGrantActive({ valid_from: row.effective_from, valid_until: row.effective_to }, nowMs) ? 'current' : begun ? 'ended' : 'not_begun';
+    const begun = isUnitMembershipActive({ effective_from: row.effective_from }, nowMs);
+    const dates = isUnitMembershipActive(row, nowMs) ? 'current' : begun ? 'ended' : 'not_begun';
     byPerson.set(userId, [...(byPerson.get(userId) ?? []), { userId, unit, dates, from: isoOf(row.effective_from), to: isoOf(row.effective_to) }]);
   }
   return byPerson;
