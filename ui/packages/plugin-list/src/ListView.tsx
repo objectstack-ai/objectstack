@@ -70,7 +70,7 @@ import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
 import type { DataTableSchema, DependsOnInput, HeldListAsk, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
-import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
+import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLocale, pickLocalized, recordCurrencyField, recordCurrencyReadField } from '@object-ui/i18n';
 // Two resolvers, two vocabularies — the repo spells the distinction into the
 // NAMES (objectui#4167). `resolveInlineI18nLabel` is the spec's own
@@ -6855,9 +6855,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       && exportConfig?.streaming !== false;
     if (serverEligible) {
       // A draft-only column (objectstack#34807) is drawn empty, never asked for.
-      // The export door serves no field of a related record, and one such
-      // name fails the whole file, so the file carries the lookup in its place.
-      const fields = columnRequestFields(effectiveFields, objectDef?.fields)
+      const fields = columnExportFields(effectiveFields, objectDef?.fields)
         .filter((f) => !refersToDraftOnlyField(f, queryDropFields));
 
       // The rows on screen were asked for with `serverSort`, so the file is too:

@@ -11,8 +11,9 @@
  * The server serves no dotted `$select`: one such name fails the whole list.
  * A related column is therefore requested through its lookup, which is
  * selected and expanded, and the related record arrives whole under the
- * lookup's key. Every surface that turns column names into a request reads
- * them through this module, so none of them spells that rule itself.
+ * lookup's key. The export door is the exception: it writes a related column
+ * under its own name. Every surface that turns column names into a request
+ * reads them through this module, so none of them spells that rule itself.
  */
 
 import { isMultiValueField, referenceTargetOf } from '@objectstack/spec/browser-safe';
@@ -101,6 +102,23 @@ export function columnRequestField(column: unknown, fields: FieldContainerLike):
   const related = parseRelatedColumn(name, fields);
   if (related) return related.lookup;
   return parentRelationshipFieldDef(fields, name.slice(0, dot)) === undefined ? name : undefined;
+}
+
+/**
+ * The columns a list hands the export door, in column order.
+ *
+ * The door serves a related column under its own name, so one is sent as it is
+ * written: the file then carries the list's columns, not the lookup in their
+ * place. The names no request can carry are left out, as in
+ * {@link columnRequestField}.
+ */
+export function columnExportFields(columns: readonly unknown[], fields: FieldContainerLike): string[] {
+  const names: string[] = [];
+  for (const column of columns) {
+    const name = columnIdentity(column);
+    if (name && columnRequestField(name, fields) !== undefined) names.push(name);
+  }
+  return names;
 }
 
 /**

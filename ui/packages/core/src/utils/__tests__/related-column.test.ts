@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { columnRequestField, columnRequestFields, parseRelatedColumn } from '../related-column';
+import { columnExportFields, columnRequestField, columnRequestFields, parseRelatedColumn } from '../related-column';
 import type { FieldContainerLike } from '../predicate-record';
 
 const RECORD = {
@@ -73,6 +73,11 @@ describe.each([['the Record', RECORD], ['the array', ARRAY]])('related columns o
 
   it('drops an entry with no name and a dotted one no request can carry', () => {
     expect(columnRequestFields([{ label: 'x' }, null, 'owner.name', 'name'], fields)).toEqual(['name']);
+  });
+
+  it('hands the export door the columns as listed, a related one under its own name', () => {
+    const listed = ['name', 'customer.industry', 'customer', 'order.total', 'joined.total', 'legacy.code', 'name'];
+    expect(columnExportFields([{ label: 'x' }, ...listed, 'owner.name', 'contacts.email', 'customer.owner.name'], fields)).toEqual(listed);
   });
 });
 
