@@ -74,8 +74,8 @@ name: Scheduled Full Run Card
 #
 # ## THE SECOND JOB: a red `Test Core` or `Test UI` on a PUSH to `main` (#43502)
 #
-# The merge queue does not run those two suites, so a push run is the first run
-# that tests a merge, and nobody watches a push run. The job `push-red` runs the
+# The merge queue runs one package's tests of those two suites, so for the rest a
+# push run is the first run that tests a merge, and nobody watches a push run. The job `push-red` runs the
 # failed jobs once more, and files one card when they are red again. A red that
 # passes the second time files nothing. One open card, one row per red push,
 # with the pull requests of that push and the failing files. The rule, the body
@@ -216,17 +216,19 @@ jobs:
     name: Re-run a red push once, then file the card
     # `CI` only: the two suites this job reads live there. The conclusions are
     # the job above's, for the same reason: a cancelled run measured nothing.
+    # One cancelled run counts: a RE-RUN, because the red it was to answer is open.
     if: >-
       github.event.workflow_run.name == 'CI' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'main' &&
       (github.event.workflow_run.conclusion == 'failure' ||
-       github.event.workflow_run.conclusion == 'timed_out')
+       github.event.workflow_run.conclusion == 'timed_out' ||
+       (github.event.workflow_run.conclusion == 'cancelled' && github.event.workflow_run.run_attempt > 1))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      actions: read # the run, its jobs and their logs
-      contents: read # checkout, the push's before...after, and the compare API
+      actions: read # the run, its jobs and their logs, and the push runs before it
+      contents: read # checkout, and the commits listing of the run's range
       issues: write # the card
     steps:
       - name: Checkout repository

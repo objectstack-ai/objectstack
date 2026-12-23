@@ -38,6 +38,7 @@ export {
   getDirection,
   getAvailableLanguages,
   pickInitialLanguage,
+  interpolateNames,
   type I18nConfig,
   type TranslationKeys,
 } from './i18n.js';
@@ -188,6 +189,7 @@ export {
 export { useDisplayLocale } from './useDisplayLocale.js';
 export {
   formatDisplayNumber,
+  keepCurrencySymbolOrder,
   shouldGroupDisplayNumber,
   type DisplayNumberFormatOptions,
 } from './utils/index.js';

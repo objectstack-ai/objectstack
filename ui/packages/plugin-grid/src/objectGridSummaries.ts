@@ -8,6 +8,7 @@
 
 import React from 'react';
 import type { ObjectGridSchema, DataSource, ListColumn } from '@object-ui/types';
+import { parseRelatedColumn } from '@object-ui/core';
 import { useScopedColumnSummary, type ColumnSummaryType } from './useColumnSummary';
 import { useWholeSetSummary, type WholeSetSummaryFields } from './useWholeSetSummary';
 import { normalizeColumns } from './objectGridColumns';
@@ -20,16 +21,28 @@ type QueryInputs = ReturnType<typeof useObjectGridQueryInputs>;
 type GroupingDecisions = ReturnType<typeof useObjectGridGroupingDecisions>;
 type Grouping = ReturnType<typeof useObjectGridGrouping>;
 
+/**
+ * `columns` without the calculations over a field of the related record. The
+ * footer asks the listed object's own table for a figure, and no aggregate
+ * reaches through a lookup, so such a node would fail the figures of every
+ * other column. The same array when there is none.
+ */
+function withoutRelatedSummaries(columns: ListColumn[] | undefined, fields: WholeSetSummaryFields): ListColumn[] | undefined {
+  const isRelated = ({ field, summary }: ListColumn) => !!summary
+    && parseRelatedColumn((typeof summary === 'string' ? undefined : summary.field) ?? field, fields) !== null;
+  return columns?.some(isRelated)
+    ? columns.map((c) => (isRelated(c) ? { ...c, summary: undefined } : c))
+    : columns;
+}
 
 export function useObjectGridSummaries({
-  schema, dataSource, objectName, objectSchema, objectFields, objectTypesPending, data, hasInlineData,
+  schema, dataSource, objectName, objectFields, objectTypesPending, data, hasInlineData,
   externalManualPagination, hostCountIsWindow = false, hostFindParams, hostRowCount, lastFindParamsRef, totalMatching, refreshKey, serverPage,
   fetchWindow, serverGroupedFetch, isGrouped, summaryPicks,
 }: {
   schema: ObjectGridSchema;
   dataSource: DataSource | undefined;
   objectName: string | undefined;
-  objectSchema: { fields?: Parameters<typeof useScopedColumnSummary>[2] } | null;
   /** The grid's field catalogue (`objectSchema.fields`, else the host's) and whether it is still awaited. */
   objectFields: WholeSetSummaryFields;
   objectTypesPending: boolean;
@@ -108,7 +121,7 @@ export function useObjectGridSummaries({
     const cols = normalizeColumns(schema.columns);
     const declared = cols && cols.length > 0 && typeof cols[0] === 'object' ? cols as ListColumn[] : undefined;
     const picked = summaryPicks ? Object.keys(summaryPicks) : [];
-    if (picked.length === 0) return declared;
+    if (picked.length === 0) return withoutRelatedSummaries(declared, objectFields);
     const pickedOf = (c: ListColumn): ListColumn => (c.field in summaryPicks!
       ? { ...c, summary: summaryPicks![c.field] ?? undefined }
       : c);
@@ -116,8 +129,8 @@ export function useObjectGridSummaries({
     for (const field of picked) {
       if (!merged.some((c) => c.field === field)) merged.push({ field, summary: summaryPicks![field] ?? undefined } as ListColumn);
     }
-    return merged;
-  }, [schema.columns, summaryPicks]);
+    return withoutRelatedSummaries(merged, objectFields);
+  }, [schema.columns, summaryPicks, objectFields]);
   // The calculation in force per field, for the footer's menu tick.
   const summaryTypes = React.useMemo(() => {
     const types = new Map<string, ColumnSummaryType>();
@@ -159,7 +172,9 @@ export function useObjectGridSummaries({
   const { summaries, hasSummary } = useScopedColumnSummary(
     summaryColumns,
     data,
-    objectSchema?.fields,
+    // The same catalogue the rows are drawn from: a figure over rows already on
+    // screen has its currency from the first frame (objectstack#43826).
+    objectFields as Parameters<typeof useScopedColumnSummary>[2],
     footerRowsAreTheSet ? 'rows' : (wholeSetSummary.status === 'answered' ? 'whole' : 'page'),
     wholeSetSummary.row,
   );

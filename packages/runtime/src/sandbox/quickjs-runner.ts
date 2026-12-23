@@ -790,7 +790,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
       const READ = ['find', 'findOne', 'count', 'aggregate'] as const;
       // `updateById` is the id-first single-record write `HookObjectApi` and
       // `IScopedObjectRepository` declare; its id argument is judged at the
-      // crossing ({@link ID_ARGUMENT_INDEX}).
+      // crossing ({@link ID_ARGUMENT_INDEX}). `updateMany`, `deleteMany` and
+      // `upsert` are installed only to answer with the form that works
+      // ({@link UNRUNNABLE_WRITE_FORMS}): no repository implements them.
       const WRITE = ['insert', 'update', 'updateById', 'delete', 'updateMany', 'deleteMany', 'upsert'] as const;
       for (const m of READ) installApiMethod(vm, wrap, m, objectName, ctx, caps, 'api.read', origin, txState, deferreds, crossing);
       for (const m of WRITE) installApiMethod(vm, wrap, m, objectName, ctx, caps, 'api.write', origin, txState, deferreds, crossing);
@@ -1599,7 +1601,7 @@ function installApiMethod(
         const proxy = (source.object as (n: string) => Record<string, unknown>)(objectName);
         const m = proxy[method] as ((...a: unknown[]) => unknown) | undefined;
         if (typeof m !== 'function') {
-          throw new SandboxError(`ctx.api.object('${objectName}').${method} not implemented`);
+          throw unrunnableWriteRefusal(objectName, method) ?? new SandboxError(`ctx.api.object('${objectName}').${method} not implemented`);
         }
         const ret = await Promise.resolve(m.apply(proxy, args));
         if (!vm.alive) return; // VM disposed (e.g. timed out) before we settled.
@@ -1689,6 +1691,41 @@ function refuseNonScalarIdArgument(
 }
 
 /**
+ * The installed write names no repository implements, each with the call that
+ * does its work. A body reaches the engine's `ObjectRepository`, which has none
+ * of the three, so a call can only be refused; the publish gate refuses the
+ * body first (`body-unrunnable-write`, `@objectstack/lint`).
+ */
+const UNRUNNABLE_WRITE_FORMS: ReadonlyMap<string, string> = new Map([
+  ['updateMany', 'To write every record a filter matches, call update({ … }, { where, multi: true }).'],
+  ['deleteMany', 'To delete every record a filter matches, call delete({ where, multi: true }).'],
+  [
+    'upsert',
+    'Read the record with findOne, then call update({ id, … }) when there is one or insert({ … }) when there is none, ' +
+      'and declare the field you match on unique.',
+  ],
+]);
+
+/** The code and status an unrunnable write is answered with: the body's own call is invalid, as a refused id argument is. */
+const UNRUNNABLE_WRITE_REFUSAL_CODE = 'VALIDATION_ERROR';
+const UNRUNNABLE_WRITE_REFUSAL_STATUS = 400;
+
+/**
+ * The refusal of a write the sandbox installs and no repository implements, or
+ * `undefined` for any other name. A plain coded error, for the reasons
+ * {@link throwCapabilityDenial} gives: the call is the body's mistake, not a
+ * sandbox fault, so the caller is told what it was and what to write instead.
+ */
+function unrunnableWriteRefusal(objectName: string, method: string): Error | undefined {
+  const form = UNRUNNABLE_WRITE_FORMS.get(method);
+  if (form === undefined) return undefined;
+  return Object.assign(
+    new Error(`ctx.api.object('${objectName}').${method} is not a method a script can run, so the call did nothing. ${form}`),
+    { code: UNRUNNABLE_WRITE_REFUSAL_CODE, status: UNRUNNABLE_WRITE_REFUSAL_STATUS },
+  );
+}
+
+/**
  * The keys whose value is a filter, wherever they sit in a query or options
  * bag: `where`, the `filter` spelling the engine folds into it, `having`, and
  * an aggregation's own `filter`. A nested query (an `expand` entry) carries the
@@ -1759,7 +1796,8 @@ function openQueryArgumentCrossing(vm: QuickJSContext): QueryArgumentCrossing {
  * with every key and value the body wrote, `undefined` included: the engine
  * judges the filter the body wrote, by its own door and with its own refusal.
  * Every value outside a filter crosses exactly as `vm.dump` crosses it, so
- * nothing else about the argument changes. A value the encoder does not take
+ * nothing else about the argument changes, save the one case
+ * {@link namesNoCondition} names. A value the encoder does not take
  * (not a plain object or array, or one it cannot write) crosses by `vm.dump`.
  *
  * Fails closed: when the encoder itself does not complete, the call is refused
@@ -1781,16 +1819,30 @@ function dumpQueryArgument(
   encoded.value.dispose();
   if (text === undefined) return vm.dump(h);
   const value: unknown = JSON.parse(text);
-  return text.includes(crossing.markText) ? settleUndefinedMarks(value, crossing.markText) : value;
+  if (!text.includes(crossing.markText)) return value;
+  return settleUndefinedMarks(value, crossing.markText, namesNoCondition(method, value, crossing.markText));
+}
+
+/**
+ * Do these options belong to a write and give it no condition? Then an unset
+ * key at their top level (`delete({ id: undefined, multi: true })`) crosses as
+ * the body wrote it: dropped here, the call would reach the engine as
+ * `{ multi: true }`, every row, and the engine could not refuse it.
+ */
+function namesNoCondition(method: string, options: unknown, mark: string): boolean {
+  if (method !== 'update' && method !== 'delete') return false;
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) return false;
+  return !Object.entries(options).some(([key, v]) => FILTER_KEYS.has(key) && v !== null && v !== mark);
 }
 
 /**
  * Settle each `mark` in a parsed query argument: under a {@link FILTER_KEYS}
  * key, at any depth, it becomes the `undefined` the body wrote; elsewhere it
- * becomes what `vm.dump` would have answered there. Iterative, so nesting depth
+ * becomes what `vm.dump` would have answered there. `keepTop` also keeps the
+ * root's own keys, not what is nested under them. Iterative, so nesting depth
  * costs no host stack.
  */
-function settleUndefinedMarks(root: unknown, mark: string): unknown {
+function settleUndefinedMarks(root: unknown, mark: string, keepTop: boolean): unknown {
   if (root === null || typeof root !== 'object') return root;
   const pending: Array<{ node: Record<string, unknown> | unknown[]; keep: boolean }> = [
     { node: root as Record<string, unknown> | unknown[], keep: false },
@@ -1810,7 +1862,7 @@ function settleUndefinedMarks(root: unknown, mark: string): unknown {
       const keepHere = keep || FILTER_KEYS.has(key);
       if (v === mark) {
         // An own key of a `JSON.parse` result, so these touch that key only.
-        if (keepHere) node[key] = undefined;
+        if (keepHere || (keepTop && node === root)) node[key] = undefined;
         else delete node[key];
       } else if (v !== null && typeof v === 'object') {
         pending.push({ node: v as Record<string, unknown> | unknown[], keep: keepHere });

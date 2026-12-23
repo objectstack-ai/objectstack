@@ -29,6 +29,7 @@ import {
   SidebarMenuItem,
   SidebarMenuButton,
   SidebarMenuAction,
+  PAGE_BAR_HEIGHT,
   cn,
   useSidebar,
 } from '@object-ui/components';
@@ -59,7 +60,7 @@ import { appSegmentOf } from '../console/home/appLastOpened.js';
 import { useNavDocTargetCheck } from '../hooks/useNavDocTargetCheck.js';
 import { useNavMemberGates } from '../hooks/useNavMemberGates.js';
 import { matchAppBySegment } from '../utils/index.js';
-import { appAddressSegment } from '../utils/appRoute.js';
+import { appAddressSegment, appIdentityKey } from '../utils/appRoute.js';
 import { withoutUnreadableObjectEntries } from '../utils/navObjectReadGate.js';
 import { useHomePath } from '../hooks/useHomePath.js';
 // Aliased for symmetry with objectui's own `resolveKeyedI18nLabel` above (the
@@ -175,7 +176,7 @@ const ICON_RAIL_SCROLLS_VERTICALLY =
  */
 
 interface UnifiedSidebarProps {
-  /** When in app context, the active app name */
+  /** When in app context, the open app's key (`appIdentityKey`) or route segment */
   activeAppName?: string;
   /** Callback when user switches apps */
   onAppChange?: (name: string) => void;
@@ -349,6 +350,9 @@ export function UnifiedSidebar({
   // ADR-0048 (A) — route segment may be a package id; match by it (name fallback).
   const enabledApps = apps.filter((a: any) => a.active !== false);
   const activeApp = matchAppBySegment(enabledApps, activeAppName || currentAppName) || activeApps[0];
+  // objectstack#43614 — what this sidebar keeps per app is keyed by the app,
+  // not by a name another package's app may share.
+  const activeAppKey = appIdentityKey(apps, activeApp);
   // A Studio package entry is labelled from the package list (objectui#11863),
   // which this sidebar does not load, so it is left out here rather than drawn
   // as its id. The Studio landing lists the recent packages. From 768 px up
@@ -399,7 +403,7 @@ export function UnifiedSidebar({
   // values are injected into nav items as `{<id>}` template vars so a
   // single dropdown transparently scopes every secondary menu.
   const { contextValues, element: contextSelectorsUI } = useAppContextSelectors(
-    activeApp?.name || 'home',
+    activeAppKey || 'home',
     activeApp?.contextSelectors,
     t,
   );
@@ -498,7 +502,7 @@ export function UnifiedSidebar({
   // user's selection, and a user's own pick holds on a page it addresses.
   React.useEffect(() => {
     setActiveAreaId((prev) => electSidebarArea(visibleAreas, prev, areaRoute));
-  }, [activeApp?.name, visibleAreaIds, location.pathname, location.search, context]);
+  }, [activeAppKey, visibleAreaIds, location.pathname, location.search, context]);
 
   // Resolve navigation items. The render-time `?? visibleAreas[0]` fallback
   // covers the frame between a gating change hiding the active area and the
@@ -929,15 +933,20 @@ export function UnifiedSidebar({
         </SidebarHeader>
       )}
       {shellChrome && (activeApp || docsPortal) && (
-        <SidebarHeader className="gap-1 p-2 pb-1" data-testid="sidebar-shell-head">
-          <div className="flex min-w-0 items-center gap-1">
+        <SidebarHeader className="gap-0 p-0" data-testid="sidebar-shell-head">
+          {/* objectstack#43758 — the page bar's own height and line, so the two
+              lines are one and the app's name stands beside the page's. */}
+          <div
+            className={cn('flex min-w-0 shrink-0 items-center gap-1 border-b px-2', PAGE_BAR_HEIGHT)}
+            data-testid="sidebar-shell-head-app"
+          >
             {docsPortal ? (
               // objectstack#37197 — the portal is in no app: a neutral head
               // that opens the app list, with no app checked.
               <SidebarDocsPortalMenu onAppChange={(segment) => confirmUnsavedLeave(() => onAppChange?.(segment))} />
             ) : (
               <SidebarAppMenu
-                activeAppName={activeAppName ?? activeApp.name}
+                activeAppName={activeAppName ?? activeAppKey ?? activeApp.name}
                 onAppChange={(segment) => confirmUnsavedLeave(() => onAppChange?.(segment))}
               />
             )}
@@ -947,7 +956,7 @@ export function UnifiedSidebar({
               data-testid="sidebar-collapse"
             />
           </div>
-          <div className="flex min-w-0 items-center gap-1">
+          <div className="flex min-w-0 items-center gap-1.5 px-2 pb-1 pt-2">
             {hasCommandPalette && (
               <button
                 type="button"
@@ -955,10 +964,10 @@ export function UnifiedSidebar({
                 aria-label={t('console.search', { defaultValue: 'Search…' })}
                 aria-keyshortcuts="Meta+K Control+K"
                 onClick={openCommandPalette}
-                className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border bg-background/60 px-2.5 text-muted-foreground transition-colors hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+                className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md border bg-background/60 px-2 text-muted-foreground transition-colors hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
               >
                 <Search className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                <span className="flex-1 truncate text-left text-xs">{t('console.search', { defaultValue: 'Search…' })}</span>
+                <span className="flex-1 truncate text-left text-sm">{t('console.search', { defaultValue: 'Search…' })}</span>
                 <kbd className="pointer-events-none inline-flex h-5 items-center gap-0.5 rounded border bg-background px-1.5 text-xs font-medium text-muted-foreground">
                   <span className="text-xs">⌘</span>K
                 </kbd>

@@ -10,6 +10,8 @@ import * as React from 'react';
 import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, FilterBuilder, SortBuilder, NavigationOverlay, GroupingEditor, RefreshIndicator, DataErrorState, resolveIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@object-ui/components';
 import type { SortItem } from '@object-ui/components';
 import { ListLoadingState, useListFirstLoad } from './ListLoadingState';
+import { ListRefreshFailedNotice } from './ListRefreshFailedNotice';
+import { failureKeepsRows, heldListAsk, heldListReadsOf, holdRows, sameRows, takeHeldRows } from './heldListRows';
 import { Search, X, EyeOff, Group, Paintbrush, Download, Rows4, Rows3, Rows2, Lock, Printer, Plus, Trash2, CheckSquare, AlertTriangle, ShieldAlert, RotateCw, Loader2, Info, Inbox } from 'lucide-react';
 import type { FilterBuilderRowGroup } from '@object-ui/components';
 import { VALUELESS_FILTER_BUILDER_OPERATORS, isFilterValueComplete, isCurrencyCompanion } from '@object-ui/components';
@@ -37,7 +39,8 @@ import {
   PHONE_CHIP_ACTIVE,
   type ListPhonePanels,
 } from './phone/PhoneListPanels';
-import { UserFilters, countedFilterFields, type UserFiltersHandle } from './UserFilters';
+import { lowerMultiValueMembership, multiValueFieldNames } from './multiValueMembership';
+import { UserFilters, countedFilterFields, defaultUserFilterConditions, type UserFiltersHandle } from './UserFilters';
 import { useUserFilterCounts } from './userFilterCounts';
 import { ConditionChipRow, SortPanel } from './conditions/ListConditionControls';
 import {
@@ -64,10 +67,10 @@ import { useListEffectiveFilterReport, type ListEffectiveFilter } from './listEf
 import { SchemaRenderer, useNavigationOverlay, classifyLoadError, answeredLoadFailure, isPermissionError, usePredicateScope, useDataInvalidation, useFilterScope, useResolvedFilter, NonGridRowCeilingNote, OwnWritesContext, createOwnWrites } from '@object-ui/react';
 import type { LoadErrorKind, AnsweredLoadFailure } from '@object-ui/react';
 import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
-import type { DataTableSchema, DependsOnInput, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
+import type { DataTableSchema, DependsOnInput, HeldListAsk, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
-import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNodeSafely, FilterOperatorError, columnIdentity, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
+import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLocale, pickLocalized, recordCurrencyField, recordCurrencyReadField } from '@object-ui/i18n';
 // Two resolvers, two vocabularies — the repo spells the distinction into the
 // NAMES (objectui#4167). `resolveInlineI18nLabel` is the spec's own
@@ -478,7 +481,11 @@ export interface ListViewProps {
   initialFilters?: FilterBuilderRowGroup;
   /** Initial search term to restore at mount (same one-shot semantics as `initialFilters`). */
   initialSearchTerm?: string;
-  /** Called when the user asks for a new record (toolbar "+ New" and the empty-state CTA). */
+  /**
+   * Called when the user asks for a new record (the Add record button and the
+   * empty state's). Without it the list draws neither, whatever the view's
+   * `addRecord` says (objectstack#43732): a button with nothing behind it.
+   */
   onAddRecord?: () => void;
   /**
    * objectstack#36370 — the board's settings, changed in 视图设置 or in a
@@ -692,8 +699,9 @@ export interface ListViewProps {
    * Every part is judged against the VIEW: `sort`, `hiddenFields`, the table
    * density and the grouping against `viewDefaults` when the host passes it
    * (else against `schema`); `filters` is the reader's query apart from the
-   * search (the Filter panel's finished conditions, the user-filter chips, the
-   * "In a queue" toggle; the view's declared `filter` is never one); `search`
+   * search (the Filter panel's finished conditions, the user-filter chips where
+   * they differ from the ones the view turns on by default, the "In a queue"
+   * toggle; the view's declared `filter` is never one); `search`
    * is a term the list applies. The Display-only settings (`layout`,
    * `rowColor`) are those the Display control counts. The gallery card size
    * is not a part: it is kept per object, not per view. `columns` is never
@@ -709,12 +717,30 @@ export interface ListViewProps {
    */
   onPersonalizationChange?: (parts: ReadonlyArray<ListPersonalizationPart>) => void;
   /**
-   * The reader's pick in the toolbar's row colour panel (objectstack#35955):
-   * the colour rule now in force, or `null` for "none" (Clear, or the None
-   * entry). Told for a pick only, never for a reset or a prop change, so a
-   * host can keep the reader's choice as an unsaved change and lay it back
-   * into `schema.rowColor` when the list mounts again. A HOST prop, never a
-   * schema key. Absent ⇒ the pick stays the list's own, as before.
+   * The conditions the toolbar's quick filters add that the view itself does
+   * not (objectstack#43728): the user-filter chips once they differ from the
+   * ones the view turns on by default, and the "In a queue" toggle. They are
+   * the part of `filters` above that `onFilterChange` never reports, so a host
+   * that saves the list as a view keeps them. Called on mount and each time
+   * the answer changes by content.
+   *
+   * - `conditions`: ANDed, in the query's own form (`[field, operator, value]`,
+   *   or an `and` / `or` node over them), values as the chip holds them;
+   * - `chipsChanged`: the chips are no longer the view's defaults, so a view
+   *   saved from this list must not turn those defaults on again.
+   *
+   * A HOST prop, never a schema key.
+   */
+  onToolbarFiltersChange?: (report: { conditions: ReadonlyArray<unknown>; chipsChanged: boolean }) => void;
+  /**
+   * The reader's row colour (objectstack#35955), from the toolbar's row colour
+   * panel or the View settings menu: the colour rule now in force, or `null`
+   * for "none" (Clear, or the None entry). Told for a reset in that menu too,
+   * with the view's own colour, or `null` when the view has none. Never told
+   * for a prop change, so a host can keep the reader's choice as an unsaved
+   * change and lay it back into `schema.rowColor` when the list mounts again.
+   * A HOST prop, never a schema key. Absent ⇒ the pick stays the list's own,
+   * as before.
    */
   onRowColorChange?: (rowColor: NonNullable<ListViewSchema['rowColor']> | null) => void;
   /**
@@ -1211,6 +1237,9 @@ export function normalizeFilters(filters: any[]): any[] {
  * the merged node, whichever of the sources carried it, since the data door
  * refuses the name and with it the whole list. Empty outside the preview,
  * where the node is exactly what it was.
+ *
+ * `multiValued` (objectstack#43856): the fields that hold several values, on
+ * which "is any of" is asked as membership (`multiValueMembership.ts`).
  */
 export function buildEffectiveFilter(
   baseFilter: unknown,
@@ -1218,8 +1247,9 @@ export function buildEffectiveFilter(
   userFilterConditions: any[],
   queueSittingConditions: ReadonlyArray<QueueSittingCondition> = NO_QUEUE_SITTING_CONDITIONS,
   draftOnly: ReadonlySet<string> = NO_DRAFT_ONLY_FIELDS,
+  multiValued: ReadonlySet<string> = NO_MULTI_VALUE_FIELDS,
 ): any[] | Record<string, any> | undefined {
-  const merged = mergeEffectiveFilterSources(baseFilter, currentFilters, userFilterConditions, queueSittingConditions);
+  const merged = mergeEffectiveFilterSources(baseFilter, currentFilters, userFilterConditions, queueSittingConditions, multiValued);
   if (draftOnly.size === 0) return merged;
   return omitFilterFieldsNamed(merged, draftOnly, new Set()) as any[] | Record<string, any> | undefined;
 }
@@ -1229,14 +1259,15 @@ function mergeEffectiveFilterSources(
   currentFilters: FilterBuilderRowGroup,
   userFilterConditions: any[],
   queueSittingConditions: ReadonlyArray<QueueSittingCondition>,
+  multiValued: ReadonlySet<string> = NO_MULTI_VALUE_FIELDS,
 ): any[] | Record<string, any> | undefined {
-  const userFilter = convertFilterGroupToAST(currentFilters);
+  const userFilter = convertFilterGroupToAST(currentFilters, multiValued);
   return mergeFilterNodes(
-    baseFilter,
+    lowerMultiValueMembership(toFilterNode(baseFilter), multiValued),
     userFilter.length > 0 ? userFilter : undefined,
     // Normalize the per-field conditions (expands `in` into an `or` of `=`),
     // each of which is already its own node.
-    ...normalizeFilters(userFilterConditions),
+    ...normalizeFilters(lowerMultiValueMembership(userFilterConditions, multiValued)),
     // The "In a queue" toggle (objectstack ADR-0142 D3), AND-ed like the rest.
     ...queueSittingConditions.map((c) => [...c]),
   );
@@ -1357,6 +1388,22 @@ function requiresOwnerValue([field, operator, value]: unknown[]): boolean {
  */
 const WITHHELD_FILTER_GROUP: FilterBuilderRowGroup = { id: 'root', logic: 'and', conditions: [] };
 const WITHHELD_USER_FILTER_CONDITIONS: unknown[] = [];
+/** The chips' conditions before the bar has reported any: told apart by identity from a bar the reader emptied. */
+const UNREPORTED_USER_FILTERS: any[] = [];
+
+/**
+ * What a set of chip conditions selects, for comparing two of them: values by
+ * their text (a restored value is a string until its field's type is known)
+ * and an `in` set in any order.
+ */
+function chipConditionsKey(conditions: ReadonlyArray<unknown>): string {
+  const keys = conditions.map((c) => {
+    if (!Array.isArray(c) || c.length !== 3) return JSON.stringify(c);
+    const [field, operator, value] = c;
+    return JSON.stringify([field, operator, Array.isArray(value) ? value.map(String).sort() : value === null ? null : String(value)]);
+  });
+  return JSON.stringify(keys.sort());
+}
 
 /**
  * Whether a filter-panel row is FINISHED: it applies to the query. The same
@@ -1398,7 +1445,7 @@ export function appliedFilterGroup(group: FilterBuilderRowGroup): FilterBuilderR
   return kept.length === rows.length ? group : { ...group, conditions: kept };
 }
 
-export function convertFilterGroupToAST(group: FilterBuilderRowGroup): any[] {
+export function convertFilterGroupToAST(group: FilterBuilderRowGroup, multiValued: ReadonlySet<string> = NO_MULTI_VALUE_FIELDS): any[] {
   if (!group || !group.conditions || group.conditions.length === 0) return [];
 
   const conditions = group.conditions
@@ -1469,7 +1516,7 @@ export function convertFilterGroupToAST(group: FilterBuilderRowGroup): any[] {
     });
 
   // Normalize in/not-in conditions for backend compatibility
-  const normalized = normalizeFilters(conditions);
+  const normalized = normalizeFilters(lowerMultiValueMembership(conditions, multiValued));
   if (normalized.length === 0) return [];
   if (normalized.length === 1) return normalized[0];
   
@@ -2085,6 +2132,8 @@ function describeRefusedPageSize(
  */
 const DRAFT_ONLY_FIELD_KEY = '_draftOnly';
 const NO_DRAFT_ONLY_FIELDS: ReadonlySet<string> = new Set<string>();
+/** No field that holds several values is known (yet). */
+const NO_MULTI_VALUE_FIELDS: ReadonlySet<string> = new Set<string>();
 const NO_DRAFT_ONLY_QUERY_DROPS: readonly string[] = [];
 
 /** The names `objectDef` marks {@link DRAFT_ONLY_FIELD_KEY}, in either field-map shape. */
@@ -2500,6 +2549,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   viewDefaults,
   onRestoreViewDefaults,
   onPersonalizationChange,
+  onToolbarFiltersChange,
   onRowColorChange,
   onRenameView,
   onSaveView,
@@ -2691,6 +2741,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     if (draftOnlyFields.size === 0) return withheldFields;
     return new Set([...draftOnlyFields, ...withheldFields]);
   }, [draftOnlyFields, withheldFields]);
+  // objectstack#43856 — the fields that hold several values, where "is any of"
+  // is asked as membership. Every read of the filter waits for the definition.
+  const multiValuedFields = React.useMemo(() => multiValueFieldNames(objectDef?.fields), [objectDef?.fields]);
 
   /**
    * objectstack#34807 — the view's `searchableFields` as every query this list
@@ -2724,6 +2777,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     [objectDef],
   );
 
+  // A boolean, so the memo below does not follow the handler's identity.
+  const hostAddsRecord = !!props.onAddRecord;
+
   // Resolve toolbar visibility flags: userActions overrides showX flags
   const toolbarFlags = React.useMemo(() => {
     // Every toolbar toggle reads from `userActions` (#2890). The legacy bare
@@ -2750,7 +2806,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     // predicate harvest below was fixed for (objectui#5398, the sibling of
     // objectui#5240). Pinned by `__tests__/ListView.userActionsCollision.test.tsx`.
     const ua = schema.userActions as Record<string, boolean | undefined> | undefined;
-    const addRecordEnabled = schema.addRecord?.enabled === true && ua?.addRecordForm !== false;
+    // objectstack#43732 — no host handler, no button: see `onAddRecord`.
+    const addRecordEnabled = hostAddsRecord && schema.addRecord?.enabled === true && ua?.addRecordForm !== false;
     const addRecordPlacement = resolveAddRecordPlacement(schema.addRecord?.position);
     return {
       // Not offered on `tree` or `chart`: see `searchlessViewOnScreen`.
@@ -2769,17 +2826,16 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       // keeps Filter, Sort, Display and Search. `compactToolbar: false` is the
       // way back to one toolbar button per control.
       compactToolbar: schema.compactToolbar !== false,
-      // Position-independent switch (empty-state CTA) + the two placement
-      // slots. `position: 'both'` renders both buttons — it used to collapse
-      // to `top` through a binary ternary (#2941).
-      showAddRecord: addRecordEnabled,
       // objectstack#27520 row 17 — the empty-state Create, read apart from
-      // the inline add-record slots: withheld only by an explicit opt-out.
-      emptyStateAddRecord: schema.addRecord?.enabled !== false && ua?.addRecordForm !== false,
+      // the inline add-record slots: offered with a host create path unless
+      // the author opts out.
+      emptyStateAddRecord: hostAddsRecord && schema.addRecord?.enabled !== false && ua?.addRecordForm !== false,
+      // The two placement slots. `position: 'both'` renders both buttons — it
+      // used to collapse to `top` through a binary ternary (#2941).
       showAddRecordTop: addRecordEnabled && addRecordPlacement.top,
       showAddRecordBottom: addRecordEnabled && addRecordPlacement.bottom,
     };
-  }, [schema.userActions, schema.compactToolbar, schema.addRecord, datasetChartOnScreen, searchlessViewOnScreen, searchlessObject]);
+  }, [schema.userActions, schema.compactToolbar, schema.addRecord, hostAddsRecord, datasetChartOnScreen, searchlessViewOnScreen, searchlessObject]);
 
   // What the user typed, or what the host restored at mount.
   const [searchInput, setSearchInput] = React.useState(() => initialSearchTerm ?? '');
@@ -2939,6 +2995,11 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const [refreshKey, setRefreshKey] = React.useState(0);
   // objectstack#39927 — until the list has answered once (`ListLoadingState`).
   const firstLoad = useListFirstLoad(loading);
+  // objectstack#43826 — until this list's own read answers, the request whose
+  // rows from the last visit are on screen (`null`: none); `undefined` once it
+  // has. The read behind them failed: `refreshFailed`, said above the rows.
+  const heldRequestRef = React.useRef<string | null | undefined>(null);
+  const [refreshFailed, setRefreshFailed] = React.useState(false);
   const [dataLimitReached, setDataLimitReached] = React.useState(false);
 
   // --- P1: Imperative refresh API ---
@@ -3263,6 +3324,12 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
 
   // Row color state (initialized from schema, user can configure via popover)
   const [rowColorConfig, setRowColorConfig] = React.useState(schema.rowColor);
+  // The one door a USER's row colour goes through, from every control that
+  // offers it, so the host hears of it (objectstack#43728).
+  const changeRowColor = (next: ListViewSchema['rowColor'] | undefined) => {
+    setRowColorConfig(next);
+    onRowColorChange?.(next ?? null);
+  };
   const [showColorPopover, setShowColorPopover] = React.useState(false);
 
   // Bulk action state
@@ -3273,7 +3340,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
 
 
   // User Filters State (Airtable Interfaces-style)
-  const [userFilterConditions, setUserFilterConditions] = React.useState<any[]>([]);
+  const [userFilterConditions, setUserFilterConditions] = React.useState<any[]>(UNREPORTED_USER_FILTERS);
   // The mounted chip bar's handle: the empty state's "Clear filters" clears
   // the chips through it (objectstack#29052). The selection stays the bar's.
   const userFiltersRef = React.useRef<UserFiltersHandle>(null);
@@ -3331,7 +3398,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // (`listEffectiveFilter.ts`): the node the fetch sends, on every layout.
   useListEffectiveFilterReport(
     onEffectiveFilterChange,
-    () => buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields),
+    () => buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields, multiValuedFields),
     objectDefLoaded,
   );
 
@@ -4408,10 +4475,12 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       // settling it here would paint the empty window — and with it the
       // first-run empty state — for one frame before the clamped rows arrive.
       let clampedToPage: number | null = null;
+      // objectstack#43826 — the ask of this run, once it has gone out.
+      let sentAsk: HeldListAsk | undefined;
       try {
         // Construct filter — shared with the export path so the file a user
         // downloads is built from the same three sources as the rows on screen.
-        const finalFilter = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields);
+        const finalFilter = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields, multiValuedFields);
 
         // Convert sort to query format
         // Use array format to ensure order is preserved (Object keys are not guaranteed ordered)
@@ -4455,9 +4524,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // under its draft label) but never asked for: the data door knows
           // only the published object and refuses the whole query for it.
           // objectstack#34901 — nor is one a disabled package withholds.
+          //
+          // A column of the related record (`<lookup>.<field>`) asks for its
+          // lookup, which `expandFields` resolves; the read check below then
+          // judges the lookup.
+          const requestedCols = columnRequestFields(rawCols, objectDef?.fields);
           const servedCols = queryDropFields.size > 0
-            ? rawCols.filter(c => !refersToDraftOnlyField(c, queryDropFields))
-            : rawCols;
+            ? requestedCols.filter(c => !refersToDraftOnlyField(c, queryDropFields))
+            : requestedCols;
           const cols = (perms?.isLoaded && schema.objectName)
             ? servedCols.filter(c => perms.checkField(schema.objectName!, c, 'read'))
             : servedCols;
@@ -4917,7 +4991,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // ONE WINDOW PER REQUEST: a host caps a read's `$top`
         // (`OS_DATA_MAX_PAGE_SIZE`, refused with 400 MAX_RECORDS_EXCEEDED, never
         // clamped), so the held rows are never asked for in one read.
-        const appendWindow = infiniteScroll && fetchSkip > 0 && infiniteAppendSkipRef.current === fetchSkip;
+        // objectstack#43826 — nor over the last visit's rows, whose own read is
+        // still out: that run reads them again with the new window.
+        const appendWindow = infiniteScroll && fetchSkip > 0 && infiniteAppendSkipRef.current === fetchSkip
+          && !heldRequestRef.current;
         infiniteAppendSkipRef.current = null;
         const skip = infiniteScroll && !appendWindow ? 0 : fetchSkip;
         const rereadWindows = infiniteScroll && !appendWindow ? fetchSkip / effectivePageSize + 1 : 1;
@@ -4962,6 +5039,34 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           return;
         }
 
+        // objectstack#43826 — a return to the list: the rows it last showed for
+        // this very request, at once, and the read below behind them. The flat
+        // table only (`heldListRows`).
+        const heldReads = currentView === 'grid' && !calendarWindowNode ? heldListReadsOf(dataSource) : undefined;
+        const heldAsk = heldListAsk(schema.objectName, findParams, infiniteScroll, perms);
+        sentAsk = heldAsk;
+        const askedAt = heldReads?.mark();
+        let shown: readonly unknown[] | undefined;
+        if (heldReads && heldRequestRef.current !== undefined) {
+          const request = JSON.stringify(heldAsk.request);
+          const last = takeHeldRows(heldReads, heldAsk, windowSize);
+          // The line spoke of the rows of the request before this one.
+          if (heldRequestRef.current !== request) setRefreshFailed(false);
+          if (last) {
+            shown = last.rows;
+            heldRequestRef.current = request;
+            setData(last.rows as any[]);
+            setFetchedTotal(last.total);
+            setLastFindParams(findParams);
+            setDataLimitReached(last.full);
+            setLoading(false);
+          } else if (heldRequestRef.current !== null && heldRequestRef.current !== request) {
+            // Another request before the first answer: not those rows.
+            heldRequestRef.current = null;
+            setData([]);
+          }
+        }
+
         // Stale request guard: only apply the latest request's results
         const isCurrentRequest = () => isMounted && requestId === fetchRequestIdRef.current;
 
@@ -5001,8 +5106,16 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           items = readListRows(results);
         }
 
+        if (shown && heldReads && askedAt && heldReads.mark().writes !== askedAt.writes) {
+          // Written over the rows on screen while this read was out (a cell
+          // save): the answer may lack that write, so it is asked again.
+          setRefreshKey((k) => k + 1);
+          return;
+        }
         if (appendWindow) setData((held) => [...held, ...items]);
-        else setData(items);
+        else if (!shown || !sameRows(shown, items)) setData(items);
+        heldRequestRef.current = undefined;
+        setRefreshFailed(false);
         if (windowCeiling) {
           const truncated = windowCeiling.truncated;
           setHeldCalendarWindow((held) => (held.truncated === truncated ? held : { ...held, truncated }));
@@ -5063,12 +5176,29 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // row behind a batch: when the ceiling stops it, the a′ footnote says
         // so instead (objectui#12081).
         setDataLimitReached(!calendarWindowNode && items.length >= windowSize);
+        if (heldReads && askedAt && clampedToPage === null) {
+          holdRows(heldReads, heldAsk, {
+            rows: items, total: knownTotal, asked: windowSize, full: items.length >= windowSize, mark: askedAt,
+          }, appendWindow ? skip : 0);
+        }
       } catch (err) {
         // Only log + surface errors from the latest request. A failed fetch is
         // NOT an empty result — record it so the render shows an error panel
         // (with retry) rather than "Create your first record".
         if (requestId === fetchRequestIdRef.current) {
           console.error("ListView data fetch error:", err);
+          // objectstack#43826 — no answer: the last visit's rows stay, and the
+          // line above them says so. A refusal drops every held answer, any other
+          // answered failure the answer to this request.
+          if (heldRequestRef.current && failureKeepsRows(err)) {
+            setRefreshFailed(true);
+            return;
+          }
+          heldRequestRef.current = undefined;
+          setRefreshFailed(false);
+          const kind = classifyLoadError(err);
+          if (kind === 'forbidden' || kind === 'unauthorized') dataSource?.heldListReads?.clear();
+          else if (sentAsk && !failureKeepsRows(err)) dataSource?.heldListReads?.drop(sentAsk);
           setData([]);
           // No query to export with: the one refused here was never sent.
           if (gridOwnsGroupedFetch) setLastFindParams(null);
@@ -5373,12 +5503,6 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     if (searchInput) handleSearchChange('');
   }, [currentFilters, onFilterChange, searchInput, handleSearchChange]);
 
-  // objectstack#27520 row 17 — see `toolbarFlags.emptyStateAddRecord`.
-  // A view that declares the inline block keeps its empty-state Create as
-  // before; a host-supplied create path now offers it too.
-  const emptyStateOffersCreate =
-    toolbarFlags.showAddRecord || (toolbarFlags.emptyStateAddRecord && !!props.onAddRecord);
-
   // --- NavigationConfig support ---
   // No assertion, deliberately. `schema.navigation` is the spec-derived
   // `ListViewSchema['navigation']` and the hook's `NavigationConfig` is now the
@@ -5464,7 +5588,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     // FLS: drop columns the current user cannot read.
     if (perms?.isLoaded && schema.objectName) {
       fields = fields.filter((f: any) => {
-        const fieldName = columnIdentity(f);
+        // A column of the related record is readable only when its lookup is.
+        const fieldName = columnRequestField(f, objectDef?.fields) ?? columnIdentity(f);
         if (!fieldName) return true;
         return perms.checkField(schema.objectName!, fieldName, 'read');
       });
@@ -5496,7 +5621,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     }
     
     return fields;
-  }, [schema.columns, schema.objectName, hiddenFields, schema.fieldOrder, perms, withheldFields]);
+  }, [schema.columns, schema.objectName, hiddenFields, schema.fieldOrder, perms, withheldFields, objectDef]);
 
   /**
    * Did the AUTHOR declare a column projection at all? (objectui#6598)
@@ -5610,7 +5735,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   let selfQueryFilter: unknown = authoredFilter;
   if (currentView === 'gantt' || currentView === 'tree' || currentView === 'chart' || currentView === 'timesheet' || gridOwnsGroupedFetch || kanbanLanesPaged || kanbanLaneStatisticHosted) {
     try {
-      const value = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields);
+      const value = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields, multiValuedFields);
       const key = JSON.stringify(value ?? null);
       const cached = selfQueryFilterRef.current;
       if (cached && cached.key === key) {
@@ -6730,9 +6855,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       && exportConfig?.streaming !== false;
     if (serverEligible) {
       // A draft-only column (objectstack#34807) is drawn empty, never asked for.
-      const fields = (effectiveFields
-        .map((f: any) => columnIdentity(f))
-        .filter(Boolean) as string[])
+      // The export door serves no field of a related record, and one such
+      // name fails the whole file, so the file carries the lookup in its place.
+      const fields = columnRequestFields(effectiveFields, objectDef?.fields)
         .filter((f) => !refersToDraftOnlyField(f, queryDropFields));
 
       // The rows on screen were asked for with `serverSort`, so the file is too:
@@ -6754,7 +6879,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // file, no message. Here it lands in the catch below, which names it
           // in the toolbar the way the data fetch's own `try` names it in the
           // load-error panel — and nothing is exported unfiltered.
-          const finalFilter = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields);
+          const finalFilter = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields, multiValuedFields);
           const blob = await dataSource!.exportDownload!(schema.objectName!, {
             format: format as 'csv' | 'xlsx' | 'json',
             fields: fields.length ? fields : undefined,
@@ -7112,78 +7237,6 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const displayChangedCount = Object.values(displayDeviation).filter(Boolean).length;
 
   /**
-   * objectstack#28950 — what of this list differs from its view, reported to a
-   * host that marks a personalized list (`onPersonalizationChange`). Judged
-   * against the view's own wherever the host composes the reader's state into
-   * `schema`: the sort and the grouping against `viewDefaults`, as the Display
-   * deviations above already are for hidden fields and density. The gallery
-   * card size is kept per object, so it is no part of this view's list.
-   * Reported by its joined key, so an equal set re-renders nothing upstream
-   * (AGENTS.md #10: no memo identity is named).
-   */
-  const viewGroupingFields = viewDefaults && 'grouping' in viewDefaults
-    ? viewDefaults.grouping?.fields
-    : initialGroupingConfig?.fields;
-  const groupingKey = (fields: ReadonlyArray<{ field: string; order?: string }> | undefined) =>
-    JSON.stringify((fields ?? []).map((f) => [f.field, f.order ?? 'asc']));
-  const personalizationParts: ListPersonalizationPart[] = [];
-  if (sortDiffersFromDeclared) personalizationParts.push('sort');
-  const viewPanelFilters = viewDefaults?.filters;
-  if (
-    (viewPanelFilters
-      ? filterRowsKey(appliedPanelFilters) !== filterRowsKey(appliedFilterGroup(viewPanelFilters))
-      : appliedPanelFilters.conditions.length > 0)
-    || userFilterConditions.length > 0
-    || appliedQueueSittingConditions.length > 0
-  ) personalizationParts.push('filters');
-  if (searchTerm.trim()) personalizationParts.push('search');
-  if (groupingKey(chosenGroupingConfig?.fields) !== groupingKey(viewGroupingFields)) personalizationParts.push('grouping');
-  if (displayDeviation.hiddenFields) personalizationParts.push('hiddenFields');
-  if (displayDeviation.density && currentView !== 'gallery') personalizationParts.push('density');
-  if (displayDeviation.layout) personalizationParts.push('layout');
-  if (displayDeviation.color) personalizationParts.push('rowColor');
-  const personalizationKey = personalizationParts.join(',');
-  const onPersonalizationChangeRef = React.useRef(onPersonalizationChange);
-  React.useEffect(() => {
-    onPersonalizationChangeRef.current = onPersonalizationChange;
-  });
-  React.useEffect(() => {
-    onPersonalizationChangeRef.current?.(personalizationKey ? (personalizationKey.split(',') as ListPersonalizationPart[]) : []);
-  }, [personalizationKey]);
-  /**
-   * Every setting back to the view's own, each through the door its control
-   * writes through. objectstack#28948 — except, under `onRestoreViewDefaults`,
-   * the two the host stores as the user's preference: hidden fields and the
-   * table density. Those are named to the host as a reset in one call, which
-   * clears them, so the user follows the view afterwards.
-   */
-  const resetDisplayToViewDefault = () => {
-    const restoredParts: Array<'hiddenFields' | 'rowHeight'> = [];
-    if (displayDeviation.layout) handleViewChange(viewDefaultViewType as ListViewVisualization);
-    if (displayDeviation.group) changeGrouping(initialGroupingConfig);
-    if (displayDeviation.color) setRowColorConfig(viewDefaultRowColor);
-    if (displayDeviation.hiddenFields) {
-      if (onRestoreViewDefaults) {
-        setHiddenFields(new Set(viewDefaultHiddenFields || []));
-        restoredParts.push('hiddenFields');
-      } else {
-        updateHiddenFields(new Set(viewDefaultHiddenFields || []));
-      }
-    }
-    if (displayDeviation.density) {
-      if (currentView === 'gallery') {
-        setGalleryCardSize(authoredGalleryCardSize);
-        try { window.localStorage.setItem(galleryDensityKey, authoredGalleryCardSize); } catch { /* private mode */ }
-      } else if (onRestoreViewDefaults) {
-        restoredParts.push('rowHeight');
-      } else {
-        density.setMode(viewDefaultDensity);
-      }
-    }
-    if (onRestoreViewDefaults && restoredParts.length > 0) onRestoreViewDefaults(restoredParts);
-  };
-
-  /**
    * The user-filter chips the toolbar renders (ADR-0053: `userFilters`, dropdown
    * or tabs, is the sole page filter control).
    *
@@ -7206,6 +7259,93 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       fields: resolvedUserFilters.fields.filter((f) => held.has(f.field) || canReadField(perms, schema.objectName, f.field)),
     };
   }, [resolvedUserFilters, userFilterConditions, userFilterSelections, perms, schema.objectName]);
+
+  /**
+   * objectstack#28950 — what of this list differs from its view, reported to a
+   * host that marks a personalized list (`onPersonalizationChange`). Judged
+   * against the view's own wherever the host composes the reader's state into
+   * `schema`: the sort and the grouping against `viewDefaults`, as the Display
+   * deviations above already are for hidden fields and density. The gallery
+   * card size is kept per object, so it is no part of this view's list.
+   * Reported by its joined key, so an equal set re-renders nothing upstream
+   * (AGENTS.md #10: no memo identity is named).
+   */
+  const viewGroupingFields = viewDefaults && 'grouping' in viewDefaults
+    ? viewDefaults.grouping?.fields
+    : initialGroupingConfig?.fields;
+  const groupingKey = (fields: ReadonlyArray<{ field: string; order?: string }> | undefined) =>
+    JSON.stringify((fields ?? []).map((f) => [f.field, f.order ?? 'asc']));
+  const personalizationParts: ListPersonalizationPart[] = [];
+  if (sortDiffersFromDeclared) personalizationParts.push('sort');
+  const viewPanelFilters = viewDefaults?.filters;
+  // objectstack#43728 — chips are a change once they differ from the ones the
+  // view turns on: its defaults alone are the view, and a default the reader
+  // cleared is a change that holds no condition.
+  const chipsChanged = userFilterConditions !== UNREPORTED_USER_FILTERS
+    && chipConditionsKey(userFilterConditions) !== chipConditionsKey(defaultUserFilterConditions(filterElements));
+  if (
+    (viewPanelFilters
+      ? filterRowsKey(appliedPanelFilters) !== filterRowsKey(appliedFilterGroup(viewPanelFilters))
+      : appliedPanelFilters.conditions.length > 0)
+    || chipsChanged
+    || appliedQueueSittingConditions.length > 0
+  ) personalizationParts.push('filters');
+  if (searchTerm.trim()) personalizationParts.push('search');
+  if (groupingKey(chosenGroupingConfig?.fields) !== groupingKey(viewGroupingFields)) personalizationParts.push('grouping');
+  if (displayDeviation.hiddenFields) personalizationParts.push('hiddenFields');
+  if (displayDeviation.density && currentView !== 'gallery') personalizationParts.push('density');
+  if (displayDeviation.layout) personalizationParts.push('layout');
+  if (displayDeviation.color) personalizationParts.push('rowColor');
+  const personalizationKey = personalizationParts.join(',');
+  const onPersonalizationChangeRef = React.useRef(onPersonalizationChange);
+  React.useEffect(() => {
+    onPersonalizationChangeRef.current = onPersonalizationChange;
+  });
+  React.useEffect(() => {
+    onPersonalizationChangeRef.current?.(personalizationKey ? (personalizationKey.split(',') as ListPersonalizationPart[]) : []);
+  }, [personalizationKey]);
+  const toolbarFiltersKey = onToolbarFiltersChange
+    ? JSON.stringify({ conditions: [...(chipsChanged ? lowerMultiValueMembership(userFilterConditions, multiValuedFields) : []), ...appliedQueueSittingConditions], chipsChanged })
+    : null;
+  const onToolbarFiltersChangeRef = React.useRef(onToolbarFiltersChange);
+  React.useEffect(() => {
+    onToolbarFiltersChangeRef.current = onToolbarFiltersChange;
+  });
+  React.useEffect(() => {
+    if (toolbarFiltersKey !== null) onToolbarFiltersChangeRef.current?.(JSON.parse(toolbarFiltersKey));
+  }, [toolbarFiltersKey]);
+  /**
+   * Every setting back to the view's own, each through the door its control
+   * writes through. objectstack#28948 — except, under `onRestoreViewDefaults`,
+   * the two the host stores as the user's preference: hidden fields and the
+   * table density. Those are named to the host as a reset in one call, which
+   * clears them, so the user follows the view afterwards.
+   */
+  const resetDisplayToViewDefault = () => {
+    const restoredParts: Array<'hiddenFields' | 'rowHeight'> = [];
+    if (displayDeviation.layout) handleViewChange(viewDefaultViewType as ListViewVisualization);
+    if (displayDeviation.group) changeGrouping(initialGroupingConfig);
+    if (displayDeviation.color) changeRowColor(viewDefaultRowColor);
+    if (displayDeviation.hiddenFields) {
+      if (onRestoreViewDefaults) {
+        setHiddenFields(new Set(viewDefaultHiddenFields || []));
+        restoredParts.push('hiddenFields');
+      } else {
+        updateHiddenFields(new Set(viewDefaultHiddenFields || []));
+      }
+    }
+    if (displayDeviation.density) {
+      if (currentView === 'gallery') {
+        setGalleryCardSize(authoredGalleryCardSize);
+        try { window.localStorage.setItem(galleryDensityKey, authoredGalleryCardSize); } catch { /* private mode */ }
+      } else if (onRestoreViewDefaults) {
+        restoredParts.push('rowHeight');
+      } else {
+        density.setMode(viewDefaultDensity);
+      }
+    }
+    if (onRestoreViewDefaults && restoredParts.length > 0) onRestoreViewDefaults(restoredParts);
+  };
 
   /**
    * The list region's ARIA attributes, read through the ONE reader of the
@@ -7378,6 +7518,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       appliedUserFilterConditions.filter((condition) => !Array.isArray(condition) || condition[0] !== field),
       appliedQueueSittingConditions,
       queryDropFields,
+      multiValuedFields,
     ),
     search: searchTerm,
     searchFields: searchFieldsSent,
@@ -7937,7 +8078,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       groupFieldLabel={groupFieldLabel}
       showColor={toolbarFlags.showColor}
       rowColorConfig={offeredRowColorConfig}
-      setRowColorConfig={setRowColorConfig}
+      setRowColorConfig={changeRowColor}
       showDensity={toolbarFlags.showDensity}
       density={currentView === 'gallery'
         ? {
@@ -8043,7 +8184,25 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             filterCount={toolbarFlags.showFilters ? (appliedPanelFilters.conditions ?? []).length : null}
             onOpenSort={() => setPhonePanel('sort')}
             onOpenFilter={() => setPhonePanel('filter')}
-            trailing={toolbarTrailing ? toolbarTrailing(phoneSearch, {}) : phoneSearch}
+            trailing={(
+              <>
+                {toolbarTrailing ? toolbarTrailing(phoneSearch, {}) : phoneSearch}
+                {/* objectstack#43732 — Add record (top position), as a chip. */}
+                {toolbarFlags.showAddRecordTop && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className={cn(PHONE_CHIP, 'text-muted-foreground')}
+                    data-testid="add-record-button"
+                    aria-label={t('list.addRecord')}
+                    title={t('list.addRecord')}
+                    onClick={() => props.onAddRecord?.()}
+                  >
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                )}
+              </>
+            )}
             end={conditionRowEnd}
           />
           {((filterElements && userFilterBarShown) || (queueFilterOffered && !datasetChartOnScreen)) && (
@@ -8377,7 +8536,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                 <div className="flex items-center justify-between border-b pb-2">
                   <h4 className="font-medium text-sm">{t('list.rowColor')}</h4>
                   {offeredRowColorConfig && (
-                    <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => { setRowColorConfig(undefined); onRowColorChange?.(null); }} data-testid="clear-row-color">
+                    <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => changeRowColor(undefined)} data-testid="clear-row-color">
                       {t('list.clear')}
                     </Button>
                   )}
@@ -8398,12 +8557,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                     ]}
                     onPick={(field) => {
                       if (!field) {
-                        setRowColorConfig(undefined);
-                        onRowColorChange?.(null);
+                        changeRowColor(undefined);
                       } else {
-                        const picked = { field, colors: offeredRowColorConfig?.colors || {} };
-                        setRowColorConfig(picked);
-                        onRowColorChange?.(picked);
+                        changeRowColor({ field, colors: offeredRowColorConfig?.colors || {} });
                       }
                     }}
                   />
@@ -8818,6 +8974,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         </div>
       )}
 
+      {refreshFailed && (
+        <ListRefreshFailedNotice
+          message={t('list.refreshFailed')}
+          retryLabel={t('list.retry')}
+          onRetry={() => setRefreshKey((k) => k + 1)}
+        />
+      )}
+
       {/* View Content */}
       <div key={currentView} className="flex-1 min-h-0 bg-background relative overflow-hidden animate-in fade-in-0 duration-200">
         {/* Re-fetch indicator: thin top progress bar shown when refreshing
@@ -8993,7 +9157,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             // an inline `addRecord` block for an empty list to say how to
             // start; an author's explicit `addRecord: { enabled: false }`, or
             // `userActions.addRecordForm: false`, still withholds it.
-            onAddRecord={emptyStateOffersCreate ? () => props.onAddRecord?.() : undefined}
+            onAddRecord={toolbarFlags.emptyStateAddRecord ? () => props.onAddRecord?.() : undefined}
             // objectstack#27520 row 7 — the search persists across
             // navigation, so a user can come back to a list their own search
             // emptied: the empty state offers the way out.

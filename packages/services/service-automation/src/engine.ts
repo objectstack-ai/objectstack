@@ -199,7 +199,7 @@ import {
 } from './engine-registration.js';
 
 // [#38905 item 9] The flow slots own their state; the engine delegates to them.
-import { FlowSlotsModule } from './engine-flow-slots.js';
+import { FlowSlotsModule, bindFlowSlots } from './engine-flow-slots.js';
 // [#38905 item 1] The connector doors own their state; the engine delegates to them.
 import { ConnectorDoorsModule } from './engine-connector-doors.js';
 // [#38905 item 2] The dispatch claims own their state; the engine delegates to them.
@@ -352,10 +352,12 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.run.rekeyFlow(...a),
             (...a) => this.suspension.rekeyFlow(...a),
         );
+        bindFlowSlots(this, this.slots, (...a) => this.catalog.flowKeyOfRun(...a));
         this.evaluation = new FlowEvaluation(
             this.collaborators,
             (...a) => this.flowCallerPackage(...a),
             (...a) => this.slots.flowSlotName(...a),
+            (...a) => this.getRunFlow(...a),
         );
         this.catalog = new FlowCatalogModule(
             this.collaborators,
@@ -1761,12 +1763,7 @@ export class AutomationEngine implements IAutomationService {
      * name — or `null` for a caller outside a run, and for a run whose armed
      * body is not the package's own ({@link armedFlowPackage}): an
      * environment-authored flow, or an environment override of a packaged
-     * flow, resolves as a caller with no package (ADR-0150 D3).
-     *
-     * Public for the nodes that hand a name on to be resolved later, outside
-     * the run: the `notify` node records it beside its email template
-     * reference, so the delivery resolves the template from the flow's package
-     * (#31699). Read-only.
+     * flow, resolves as a caller with no package (ADR-0150 D3). Read-only.
      */
     flowCallerPackage(context: AutomationContext | undefined): string | null {
         return this.slots.flowCallerPackage(context);

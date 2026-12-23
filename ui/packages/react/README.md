@@ -344,7 +344,9 @@ it from the action runtime's refresh). Every reader below reads again and no
 reader outside it does. The last answer stays on screen while the new read is in
 flight, with no loading panel; the new answer replaces it in place, and a failed
 read draws the error panel, never the answer from before the write. A read asked
-after `reread()` never joins a request asked before it.
+after `reread()` never joins a request asked before it. A block that runs a write
+itself takes the page's signal from `useElementApiReread()` (`null` outside a
+scope) and calls `reread()` when `generation()` shows the host's runtime did not.
 
 ### useSettledSchema
 
@@ -544,6 +546,39 @@ function Section({ collapsed, children }: { collapsed: boolean; children: ReactN
   return open ? <section>{children}</section> : null
 }
 ```
+
+### notExecutedSaveMessage / isNotExecutedAnswer
+
+A save sent while the environment is still starting is answered `503` with
+`retryable: true` and `retryAfterSeconds`: nothing was executed.
+`isNotExecutedAnswer(error)` tells that answer apart, and
+`notExecutedSaveMessage(error, t, options)` returns the sentence for it, or
+`null` for every other failure. Every built-in form and inline editor asks it; a
+custom save surface does the same before its own error handling:
+
+```tsx
+import { useObjectTranslation } from '@object-ui/i18n';
+import { extractWriteErrorMessage, notExecutedSaveMessage } from '@object-ui/react';
+
+export function useSaveOrder(save: () => Promise<void>, setError: (message: string) => void) {
+  const { t } = useObjectTranslation();
+  return async () => {
+    try {
+      await save();
+    } catch (error) {
+      // `button` is the label of the button to press again ("Save" when left out);
+      // `null` for a surface that saves by itself and has no such button.
+      const notice = notExecutedSaveMessage(error, t, { button: 'Create' });
+      setError(notice ?? extractWriteErrorMessage(error) ?? 'Save failed');
+    }
+  };
+}
+```
+
+Keep what the person typed and do not send the save again by yourself. Ask only
+about the error of the write, not about a read made after it. A request that got
+no answer (a dropped connection, a timeout) and a plain `503` are never this
+answer: the server may have written the record.
 
 ### RelatedRecordActionsProvider / useRelatedRecordActions
 

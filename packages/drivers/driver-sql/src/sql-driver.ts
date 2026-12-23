@@ -4494,9 +4494,6 @@ export class SqlDriver implements IDataDriver {
   }
 
   /**
-   * Batch-initialise tables from an array of object definitions.
-   */
-  /**
    * DDL-free metadata registration for a federated (external) object — the
    * read-path counterpart to {@link initObjects} (ADR-0015 federation).
    *
@@ -4506,9 +4503,8 @@ export class SqlDriver implements IDataDriver {
    * instead of its remote table. This populates the same coercion maps (keyed
    * by OBJECT name, matching formatInput/formatOutput/coerceFilterValue) and
    * records the physical remote table (`external.remoteName`, optionally
-   * `external.remoteSchema`) so {@link getBuilder} targets it — WITHOUT running
-   * any DDL (createTable/alterTable/columnInfo). Keep the field-classification
-   * below in sync with initObjects() if the field-type -> storage mapping changes.
+   * `external.remoteSchema`) so {@link getBuilder} targets it, WITHOUT any DDL. Registering again replaces
+   * the whole binding. Keep the field classification in sync with initObjects().
    */
   registerExternalObject(schema: {
     name: string;
@@ -4530,6 +4526,8 @@ export class SqlDriver implements IDataDriver {
     const readMediaFields = () => this.mediaFields;
     const readNumericFields = () => this.numericFields;
     const readNumericValueFields = () => this.numericValueFields;
+    const readMssqlGuidColumnsByObject = () => this.mssqlGuidColumnsByObject;
+    const readMssqlPagingKeyByObject = () => this.mssqlPagingKeyByObject;
     const readObjectByPhysicalTable = () => this.objectByPhysicalTable;
     const readOracleRawUuidFieldsByObject = () => this.oracleRawUuidFieldsByObject;
     const readPhysicalSchemaByObject = () => this.physicalSchemaByObject;
@@ -4553,6 +4551,8 @@ export class SqlDriver implements IDataDriver {
       get mediaFields() { return readMediaFields(); },
       get numericFields() { return readNumericFields(); },
       get numericValueFields() { return readNumericValueFields(); },
+      get mssqlGuidColumnsByObject() { return readMssqlGuidColumnsByObject(); },
+      get mssqlPagingKeyByObject() { return readMssqlPagingKeyByObject(); },
       get objectByPhysicalTable() { return readObjectByPhysicalTable(); },
       get oracleRawUuidFieldsByObject() { return readOracleRawUuidFieldsByObject(); },
       get physicalSchemaByObject() { return readPhysicalSchemaByObject(); },
@@ -9853,6 +9853,10 @@ export class SqlDriver implements IDataDriver {
       get numericValueFields() { return driver.numericValueFields; },
       get organizationObjectRegistered() { return driver.organizationObjectRegistered; },
       set organizationObjectRegistered(v) { driver.organizationObjectRegistered = v; },
+      get columnFieldByObject() { return driver.columnFieldByObject; }, get fieldColumnByObject() { return driver.fieldColumnByObject; }, // [#43780]
+      get mssqlGuidColumnsByObject() { return driver.mssqlGuidColumnsByObject; }, get mssqlPagingKeyByObject() { return driver.mssqlPagingKeyByObject; },
+      get objectByPhysicalTable() { return driver.objectByPhysicalTable; }, get oracleRawUuidFieldsByObject() { return driver.oracleRawUuidFieldsByObject; },
+      get physicalSchemaByObject() { return driver.physicalSchemaByObject; }, get physicalTableByObject() { return driver.physicalTableByObject; },
       get physicalKeyIndexes() { return driver.physicalKeyIndexes; },
       reconcileAndWarnDrift: (...a) => driver.reconcileAndWarnDrift(...a),
       registerManagedObjectMetadata: (...a) => driver.registerManagedObjectMetadata(...a),

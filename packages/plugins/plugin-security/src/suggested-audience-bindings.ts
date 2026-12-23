@@ -84,6 +84,7 @@ import { describeAnchorForbiddenBits, postureEnforcesWall } from '@objectstack/s
 import { EVERYONE_POSITION } from '@objectstack/spec';
 import {
   findDefaultOrganization,
+  readDefaultOrganizationOncePerBoot,
   resolveCatalogReference,
   securityCatalogReaderOf,
   storedPermissionSetScope,
@@ -566,7 +567,8 @@ export async function resolveDefaultOrganizationId(ql: any): Promise<string | un
     const rows = await ql.find(ORGANIZATION_OBJECT, { where: { ...where }, fields: ['id'], limit, context: scopedSystemCtx() });
     return Array.isArray(rows) ? rows : [];
   };
-  return (await findDefaultOrganization(read)).id;
+  // Asked by five boot steps: one boot reads it once (`default-organization-boot-memo.ts`).
+  return readDefaultOrganizationOncePerBoot(ql, 'security.default-organization', async () => (await findDefaultOrganization(read)).id, (id) => id !== undefined);
 }
 
 /** Is `row` this record's — owned by the Default Organization? (module doc) */

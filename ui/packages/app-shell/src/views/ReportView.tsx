@@ -24,6 +24,7 @@ import { preferLocal } from '../utils/preferLocal.js';
 import { useAdapter } from '../providers/AdapterProvider.js';
 import { useMetadataClient } from './metadata-admin/useMetadata.js';
 import { useCustomizeDoorWalled } from './studio-design/customizeOverride.js';
+import { PAGE_HEADER_MARK, PackagedItemCustomizationMark, servedCustomizationOf } from './PackagedItemCustomizationMark.js';
 import { servedPackageId } from '@object-ui/core';
 import type { DataSource } from '@object-ui/types';
 import type { DatasetDrillArgs } from '@object-ui/plugin-report';
@@ -31,7 +32,7 @@ import { DrillDownDrawer } from '@object-ui/plugin-dashboard';
 import { DrillNavigationProvider } from '@object-ui/react';
 import { useRecordListDrillNavigation } from './useOpenRecordList.js';
 import { metadataText } from '../hooks/useNavTargetLabel.js';
-import { ServedReportTextContext } from './studio-design/servedReportText.js';
+import { ServedReportTextContext, shownReportTexts } from './studio-design/servedReportText.js';
 import { conditionToGroup, type FilterCondition } from './metadata-admin/inspectors/datasetFilterCondition.js';
 
 /**
@@ -395,7 +396,12 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
   // metadata refreshes), with the served text of every translated key the
   // edit has not touched (objectstack#36373).
   const previewReport = editSchema
-    ? previewWithServedText(reportData, authoredAtOpen, editSchema)
+    ? previewWithServedText(
+        reportData,
+        authoredAtOpen,
+        // The renderer draws a block's name as it is handed, so the blocks go in as their readers see them.
+        edit.namesTranslated ? shownReportTexts(editSchema, edit.servedText, language) : editSchema,
+      )
     : reportData;
   // `label` and `description` are the spec's `string | I18nLabel`, so an
   // inline locale map (`{ en, 'zh-CN' }`) is valid metadata and is served
@@ -431,6 +437,27 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
     />
   );
 
+  // objectstack#42831 — an installed app's report this deployment customized
+  // says so to the people who may design it, on the page and in the builder,
+  // and its mark restores the shipped one. A reader sees no mark.
+  const customization = edit.authoring ? servedCustomizationOf(reportData) : null;
+  const customizationMark = customization && (
+    <PackagedItemCustomizationMark
+      type="report"
+      name={reportData.name}
+      label={metadataText(reportData.label, language) ?? reportData.name}
+      customization={customization}
+      client={metadataClient}
+      unsavedEdit={edit.dirty}
+      disabled={designMode?.saving ?? false}
+      className={PAGE_HEADER_MARK}
+      onRestored={() => {
+        edit.reopen();
+        void refresh();
+      }}
+    />
+  );
+
   // objectstack#36374 — the builder replaces the page while it is open: the
   // live picture on the left, the five settings on the right. Under the
   // design mode it edits the report as staged there, with no Save, Discard
@@ -441,8 +468,9 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
         <ReportBuilderHost
           initial={authoredAtOpen}
           servedText={edit.servedText}
+          languageNote={edit.languageNote}
           staged={{ draft: edit.draft, update: edit.update }}
-          headerActions={studioReturnButton}
+          headerActions={(customizationMark || studioReturnButton) && <>{customizationMark}{studioReturnButton}</>}
           dataSource={dataSource}
           onDrill={handleDatasetDrill}
         />
@@ -464,6 +492,7 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
         title={heading}
         subtitle={description || undefined}
         icon={<BarChart3 className="h-4 w-4" />}
+        badge={customizationMark}
         actions={edit.offered || studioReturnButton ? (
           <div className="flex items-center gap-2">
           {edit.offered && (
@@ -519,6 +548,8 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
          <ReportConfigPanel
            open={editor === 'panel'}
            draft={edit.draft}
+           languageNote={edit.languageNote}
+           namesTranslated={edit.namesTranslated}
            onPatch={edit.patch}
            readOnly={designMode?.saving ?? false}
          />

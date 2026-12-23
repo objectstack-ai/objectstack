@@ -51,6 +51,15 @@
  * `DashboardDefaultInspector`, `ReportDefaultInspector`,
  * `PageDefaultInspector`) beside its preview, customized as above, with the
  * override mark and its Restore.
+ *
+ * ## A page's canvas (objectstack#43590)
+ *
+ * A page's content is its blocks, so its preview is the page designer's
+ * canvas, wired as the generic item page wires it: the canvas is handed the
+ * selection and the patch, and a selected block swaps the settings for the
+ * type's registered inspector. The canvas stands first and wider, with a
+ * Design / Preview switch. A page made from source has no blocks: its source
+ * is the settings form's field, and the other pane is the live result alone.
  */
 
 import * as React from 'react';
@@ -58,10 +67,13 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { cn } from '@object-ui/components';
 import { extractDraftBody, formatMetadataError } from '@object-ui/data-objectstack';
-import { Link2, Lock } from 'lucide-react';
+import { Eye, Link2, Lock, MousePointer2 } from 'lucide-react';
 import { SchemaForm } from '../metadata-admin/SchemaForm.js';
 import { resolveResourceConfig } from '../metadata-admin/registry.js';
-import { useRegisteredMetadataPreview } from '../metadata-admin/preview-registry.js';
+import { useRegisteredMetadataPreview, type MetadataSelection } from '../metadata-admin/preview-registry.js';
+import { useRegisteredMetadataInspector } from '../metadata-admin/inspector-registry.js';
+import { issueSliceFingerprint } from '../metadata-admin/issuePath.js';
+import { SourcePageEditor } from '../metadata-admin/previews/SourcePageEditor.js';
 import { useRegisteredMetadataDefaultInspector } from '../metadata-admin/default-inspector-registry.js';
 import { useReferencesScan, type ReferencesState } from '../item-tools/ReferencesPanel.js';
 import { useMetadataClient, useMetadataTypes } from '../metadata-admin/useMetadata.js';
@@ -80,6 +92,7 @@ import {
   type CustomizeBlock,
 } from './StudioCustomizeControls.js';
 import type { StudioBaseCustomization } from './StudioDesignSurface.js';
+import { removeItemTexts } from '../itemTextTranslation.js';
 import { StudioTranslationTable } from './StudioTranslationTable.js';
 import { readAuthoredDraft } from './authoredDraft.js';
 import { ResourceDetailHeader } from '../metadata-admin/ResourceDetailHeader.js';
@@ -111,6 +124,72 @@ function savedBody(doc: Record<string, unknown>): Record<string, unknown> {
     if (!key.startsWith('_')) body[key] = value;
   }
   return body;
+}
+
+/**
+ * objectstack#43590 — how a page's own document says it is edited: `source`,
+ * a page made from source; `config`, a list page drawn from its settings;
+ * `blocks`, a page composed of blocks. The order is `PagePreview`'s.
+ */
+function pageSurfaceOf(draft: Record<string, unknown>): 'blocks' | 'config' | 'source' {
+  const config = draft.interfaceConfig as { source?: unknown } | undefined;
+  if (config?.source) return 'config';
+  return draft.kind === 'html' || draft.kind === 'react' ? 'source' : 'blocks';
+}
+
+/** The stored text of the page block a canvas selection names, or `undefined` when the draft has none there. */
+function selectedBlockText(draft: Record<string, unknown>, selection: MetadataSelection): string | undefined {
+  const slots = draft.slots as Record<string, unknown> | undefined;
+  const path = selection.id
+    // A slot holds one block or a list of them; its selection always counts.
+    .replace(/^slot:([^:]+):(\d+)/, (_all, slot: string, at: string) =>
+      Array.isArray(slots?.[slot]) ? `slots.${slot}.${at}` : `slots.${slot}`,
+    )
+    .replace(/\[(\d+)\]/g, '.$1');
+  return issueSliceFingerprint(draft, path);
+}
+
+/** The Design / Preview switch over a page's canvas, the generic item page's. */
+function PageCanvasModeSwitch({
+  previewOnly,
+  onChange,
+  locale,
+}: {
+  previewOnly: boolean;
+  onChange: (previewOnly: boolean) => void;
+  locale: string;
+}): React.ReactElement {
+  const modes = [
+    { preview: false, label: t('engine.edit.designMode', locale), Icon: MousePointer2 },
+    { preview: true, label: t('engine.edit.previewMode', locale), Icon: Eye },
+  ];
+  return (
+    <div className="flex shrink-0 border-b bg-background px-3 py-1.5">
+      <div
+        role="tablist"
+        aria-label={t('engine.edit.designer', locale)}
+        data-testid="studio-bundle-editor-canvas-mode"
+        className="inline-flex items-center rounded-md border bg-muted/40 p-0.5"
+      >
+        {modes.map(({ preview, label, Icon }) => (
+          <button
+            key={String(preview)}
+            type="button"
+            role="tab"
+            aria-selected={previewOnly === preview}
+            onClick={() => onChange(preview)}
+            className={cn(
+              'inline-flex items-center gap-1 rounded px-2 py-1 text-xs transition-colors',
+              previewOnly === preview ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 /** The referring items of a references read, one per item: a dashboard binding it twice is one dashboard. */
@@ -284,6 +363,14 @@ export function StudioBundleItemEditor({
   const [blocking, setBlocking] = React.useState(0);
   const memberScope = React.useMemo(() => (member ? { member } : {}), [member]);
   const target = JSON.stringify([packageId, type, name, member ?? '']);
+  // objectstack#43590 — the block selected on a page's canvas, for the item it was selected on.
+  const RegisteredInspector = useRegisteredMetadataInspector(type);
+  const BlockInspector = type === 'page' && Preview ? RegisteredInspector : undefined;
+  const [picked, setPicked] = React.useState<{ target: string; selection: MetadataSelection } | null>(null);
+  const [previewOnly, setPreviewOnly] = React.useState(false);
+  // A block left while its inspector reported it broken holds the save for as
+  // long as the draft carries that same block text, wherever it is moved to.
+  const [heldBlocks, setHeldBlocks] = React.useState<Array<{ selection: MetadataSelection; text: string }>>([]);
 
   // The customization as last handed down, read by the load and the saves, so
   // the pair the ensure door answers mid-edit never reloads the buffer.
@@ -478,11 +565,24 @@ export function StudioBundleItemEditor({
     },
     [draft, guard, locale, name, onDraftSaved, packageId, pairFor, readOnly, recordRead, type],
   );
+  const selection = editable && BlockInspector && picked?.target === target ? picked.selection : null;
+  const draftText = heldBlocks.length > 0 ? JSON.stringify(draft) : '';
+  const heldBlock = heldBlocks.find((held) => draftText.includes(held.text)) ?? null;
+  const onSelectionChange = (next: MetadataSelection | null) => {
+    if (next?.kind === selection?.kind && next?.id === selection?.id) return;
+    const text = selection && blocking > 0 ? selectedBlockText(draft, selection) : undefined;
+    if (selection && text !== undefined) {
+      setHeldBlocks((prev) => [...prev.filter((held) => held.text !== text), { selection, text }]);
+    }
+    // The next inspector reports its own count; the one that closed cannot.
+    setBlocking(0);
+    setPicked(next ? { target, selection: next } : null);
+  };
   useDraftAutoSave({
     target,
     loadedFor,
     dirty,
-    blocked: !editable || restoring || blocking > 0,
+    blocked: !editable || restoring || blocking > 0 || heldBlock !== null,
     snapshot: draft,
     save: doSave,
   });
@@ -498,11 +598,19 @@ export function StudioBundleItemEditor({
     setRestoring(true);
     setError(null);
     try {
+      // objectstack#43802 — the names typed for it in other languages go too.
+      await removeItemTexts(client, { type, name }, pair);
       await client.reset(type, name, { state: 'draft', packageId: pair, ...memberScope });
       await client.reset(type, name, { packageId: pair, ...memberScope });
       pairRef.current = null;
       setAsked(false);
       setDirty(false);
+      if (type === 'page') {
+        setPicked(null);
+        setPreviewOnly(false);
+        setHeldBlocks([]);
+        setBlocking(0);
+      }
       setServedNonce((n) => n + 1);
       reload();
       emitMetadataRefresh();
@@ -537,6 +645,8 @@ export function StudioBundleItemEditor({
         detail: draftRefused.error === null ? undefined : formatMetadataError(draftRefused.error),
       }
     : (loadError ?? error);
+  const pageSurface = type === 'page' && Preview ? pageSurfaceOf(draft) : null;
+  const blocksCanvas = pageSurface === 'blocks' && editable;
   const status = saving
     ? t('engine.studio.autoSaving', locale)
     : hasDraft
@@ -652,6 +762,33 @@ export function StudioBundleItemEditor({
         </div>
       )}
 
+      {heldBlock && dirty && (
+        <div
+          role="status"
+          data-testid="studio-bundle-editor-held"
+          className="flex items-start gap-2 border-b bg-muted/40 px-4 py-1.5 text-xs text-muted-foreground"
+        >
+          <p className="min-w-0 flex-1">
+            {tFormat('engine.studio.held.line', locale, {
+              clause: tFormat('engine.studio.held.inspectorInvalid', locale, {
+                item: heldBlock.selection.label ?? heldBlock.selection.id,
+              }),
+            })}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              itemTab.select('details');
+              setPreviewOnly(false);
+              onSelectionChange(heldBlock.selection);
+            }}
+            className="shrink-0 rounded border px-1.5 py-0.5 font-medium text-foreground hover:bg-muted"
+          >
+            {t('engine.studio.refusal.show', locale)}
+          </button>
+        </div>
+      )}
+
       {itemTab.location.tab !== 'details' ? (
         !draftRefused && (
           <div className="min-h-0 flex-1 overflow-auto">
@@ -678,11 +815,36 @@ export function StudioBundleItemEditor({
         <div
           className={cn(
             'grid min-h-0 flex-1 overflow-auto',
-            Preview && 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:overflow-hidden',
+            Preview && !pageSurface && 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:overflow-hidden',
+            // A page: the canvas first and wider, both panes in sight at every width.
+            pageSurface && 'grid-rows-[minmax(0,1fr)_minmax(0,1fr)] overflow-hidden lg:grid-rows-1',
+            pageSurface === 'source'
+              ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'
+              : pageSurface && 'lg:grid-cols-[minmax(0,62fr)_minmax(0,38fr)]',
           )}
         >
-          <div className="min-w-0 p-4 lg:overflow-auto" data-testid="studio-bundle-editor-form">
-            {Designer ? (
+          <div
+            className={cn(
+              'min-w-0 p-4 lg:overflow-auto',
+              pageSurface && 'order-last min-h-0 overflow-auto border-t lg:border-l lg:border-t-0',
+            )}
+            data-testid="studio-bundle-editor-form"
+          >
+            {selection && BlockInspector ? (
+              // eslint-disable-next-line react-hooks/static-components -- useRegisteredMetadataInspector returns a registered component (stable), not one created during render
+              <BlockInspector
+                type={type}
+                name={name}
+                draft={draft}
+                selection={selection}
+                onPatch={onPatch}
+                onClearSelection={() => onSelectionChange(null)}
+                onSelectionChange={onSelectionChange}
+                onBlockingIssuesChange={setBlocking}
+                readOnly={!editable}
+                locale={locale}
+              />
+            ) : Designer ? (
               // eslint-disable-next-line react-hooks/static-components -- useRegisteredMetadataDefaultInspector returns a registered component (stable), not one created during render
               <Designer
                 type={type}
@@ -717,7 +879,32 @@ export function StudioBundleItemEditor({
               </div>
             )}
           </div>
-          {Preview && (
+          {Preview && pageSurface ? (
+            <div className="flex min-h-0 min-w-0 flex-col" data-testid="studio-bundle-editor-preview">
+              {blocksCanvas && (
+                <PageCanvasModeSwitch previewOnly={previewOnly} onChange={setPreviewOnly} locale={locale} />
+              )}
+              <div className="min-h-0 flex-1 overflow-auto bg-muted/30 p-4">
+                {pageSurface === 'source' ? (
+                  <SourcePageEditor draft={draft} mode="preview" readOnly locale={locale} />
+                ) : (
+                  // eslint-disable-next-line react-hooks/static-components -- useRegisteredMetadataPreview returns a registered component (stable), not one created during render
+                  <Preview
+                    type={type}
+                    name={name}
+                    packageId={packageId}
+                    draft={draft}
+                    locale={locale}
+                    editing={editable && !(blocksCanvas && previewOnly)}
+                    selection={blocksCanvas && previewOnly ? null : selection}
+                    onSelectionChange={onSelectionChange}
+                    // No `onPatch` before Customize: the canvas is then read-only.
+                    onPatch={editable ? onPatch : undefined}
+                  />
+                )}
+              </div>
+            </div>
+          ) : Preview && (
             <div className="min-w-0 border-t lg:overflow-auto lg:border-l lg:border-t-0" data-testid="studio-bundle-editor-preview">
               {/* eslint-disable-next-line react-hooks/static-components -- useRegisteredMetadataPreview returns a registered component (stable), not one created during render */}
               <Preview type={type} name={name} draft={draft} locale={locale} editing={editable} />

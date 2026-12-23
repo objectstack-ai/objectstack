@@ -305,9 +305,8 @@ export type RestProtocol = DataProtocol & MetadataProtocol & {
      * `assertRecordVersion`), equally optional: the cross-object batch asks it
      * for each operation that carries `expectedVersion`, before the first one
      * runs; a protocol without it refuses such a batch `501` rather than write
-     * it unguarded. Being a read, it is not atomic with the batch's writes as
-     * the single-record doors' check is: concurrent batches holding one
-     * version are not serialised.
+     * it unguarded. It takes no lock itself: the batch locks the rows before it
+     * asks ([#43202], `batch-version-lock.ts`).
      */
     assertRecordVersion?(request: { object: string; id: string; expectedVersion?: string; context?: unknown }): Promise<void>;
 };
@@ -4368,14 +4367,21 @@ export class RestServer {
      * the contract question this docblock once refused to answer on its own
      * (#14882 left it to #15711, which ruled it).
      *
-     * [#20320] `metaTranslateOptions` in `./meta-item-read-gate.ts`, which the
-     * runtime dispatcher's list translation spreads too.
+     * [#43800] All of that is for an item whose own package declares `i18n`.
+     * An item whose package declares none gets the request's locale alone:
+     * nobody said which language it is authored in, so no fallback may stand
+     * in front of its authored text. Hence the packaged base and the item.
+     *
+     * [#20320] `metaItemTranslateOptions` in `./meta-item-read-gate.ts`, which
+     * the runtime dispatcher's list translation spreads too.
      */
     private static translateOptionsFor(
         i18n: any,
         locale: string,
-    ): { locale: string; fallbackChain?: string[]; defaultLocale?: string } {
-        return metaReadGate.metaTranslateOptions(i18n, locale);
+        packagedBase: unknown,
+        item: unknown,
+    ): { locale?: string; fallbackChain?: string[]; defaultLocale?: string } {
+        return metaReadGate.metaItemTranslateOptions(i18n, locale, packagedBase, item);
     }
 
     /**

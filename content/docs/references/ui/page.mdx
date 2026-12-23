@@ -1,7 +1,7 @@
 ---
 title: Page schema — UI Protocol property reference
 navTitle: Page
-description: "Page schemas of the ObjectStack UI Protocol: ElementApiDataSource and 11 more — each property with its type, default and a TypeScript example."
+description: "Page schemas of the ObjectStack UI Protocol: ElementApiDataSource and 12 more — each property with its type, default and a TypeScript example."
 ---
 
 {/* ⚠️  AUTO-GENERATED — DO NOT EDIT. Run build-docs.ts to regenerate. Hand-written docs live in the module folders under content/docs/. */}
@@ -13,8 +13,8 @@ description: "Page schemas of the ObjectStack UI Protocol: ElementApiDataSource 
 ## TypeScript Usage
 
 ```typescript
-import { ElementApiDataSourceSchema, ElementDataSourceSchema, InterfacePageConfigSchema, PageSchema, PageComponentSchema, PageComponentType, PagePrintSchema, PageRecordBindingSchema, PageRegionSchema, PageTemplateSchema, PageTypeSchema, PageVariableSchema } from '@objectstack/spec/ui';
-import type { ElementApiDataSource, ElementDataSource, InterfacePageConfig, Page, PageComponent, PageComponentType, PagePrint, PageRecordBinding, PageRegion, PageTemplate, PageType, PageVariable } from '@objectstack/spec/ui';
+import { ElementApiDataSourceSchema, ElementDataSourceSchema, InterfacePageConfigSchema, NavItemApiDataSourceSchema, PageSchema, PageComponentSchema, PageComponentType, PagePrintSchema, PageRecordBindingSchema, PageRegionSchema, PageTemplateSchema, PageTypeSchema, PageVariableSchema } from '@objectstack/spec/ui';
+import type { ElementApiDataSource, ElementDataSource, InterfacePageConfig, NavItemApiDataSource, Page, PageComponent, PageComponentType, PagePrint, PageRecordBinding, PageRegion, PageTemplate, PageType, PageVariable } from '@objectstack/spec/ui';
 
 // Validate data
 const result = ElementApiDataSourceSchema.parse(data);
@@ -33,7 +33,7 @@ API binding of a page element: `{ provider: 'api', read: { url }, path?, face? }
 | **provider** | `'api'` | ✅ | Binds one same-origin API endpoint — the discriminator of an `api` data source |
 | **read** | `{ url: string; method?: 'GET' }` | ✅ | The read request — the same-origin endpoint the binding reads |
 | **path** | `string` | optional | Dotted path selecting the sub-tree of the response the binding takes, e.g. `data.environments` in a `{ success, data }` envelope; omitted, the binding takes the whole response |
-| **face** | `Enum<'panel' \| 'quiet'>` | optional | What a page element draws in its own place before the binding answers. `panel`, the face when omitted: a loading block while the read is in flight, and an error panel when the binding is refused or the read fails. `quiet`: an inline muted dash (—) in both cases, with no block and no alert, for a small figure inside a line of text (a `stat` keeps its label and hint and draws only its value as the dash); the failure is not dropped, it is the dash's hover title and its screen-reader text, in the page's language. Either way the element's `visibleWhen` is decided once the read answers. A navigation entry draws no face for its binding, so this key changes nothing there. |
+| **face** | `Enum<'panel' \| 'quiet'>` | optional | What a page element draws in its own place before the binding answers. `panel`, the face when omitted: a loading block while the read is in flight, and an error panel when the binding is refused or the read fails. `quiet`: an inline muted dash (—) in both cases, with no block and no alert, for a small figure inside a line of text (a `stat` keeps its label and hint and draws only its value as the dash); the failure is not dropped, it is the dash's hover title and its screen-reader text, in the page's language. Either way the element's `visibleWhen` is decided once the read answers. A navigation entry's `dataSource` does not declare this key and refuses it: the entry is hidden until its read answers. |
 
 ### Nested Shape: `ElementApiDataSource.read`
 
@@ -196,8 +196,8 @@ An any-of group: `{ or: [rule, ...] }` matches a record when ANY of its rules ma
 | :--- | :--- | :--- | :--- |
 | **enabled** | `boolean` | ✅ | Show the add record entry point — REQUIRED: `true` draws the Add button, `false` declares it off |
 | **position** | `Enum<'top' \| 'bottom' \| 'both'>` | optional (default: `"top"`) | Position of the add record button: `top` (the toolbar, the default), `bottom` (under the list) or `both` |
-| **mode** | `never` | optional | [REMOVED] `addRecord.mode` was removed in @objectstack/spec 18.1.0 (ADR-0049 enforce-or-remove) — no renderer ever read it: the Add button always opens the create form, never an inline row or a mode of its own choosing. Delete the key; the create form opens the way the object list's New opens it. Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand. |
-| **formView** | `never` | optional | [REMOVED] `addRecord.formView` was removed in @objectstack/spec 18.1.0 (ADR-0049 enforce-or-remove) — no renderer ever read it: the Add button opens the object's create form, never a named form. Delete the key. The create form lays out by the object's `fieldGroups`; to leave a field out of it, set `showOnCreate: false` on that field. Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand. |
+| **mode** | `never` | optional | [REMOVED] `addRecord.mode` was removed in @objectstack/spec 18.1.0 (ADR-0049 enforce-or-remove) — no renderer ever read it: the Add button always opens the create form, never an inline row or a mode of its own choosing. Delete the key; the create form opens the way the object list's New opens it. Coming from 17.x, start from 17 instead of 18.0. Run `os migrate meta --from 18.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand. |
+| **formView** | `never` | optional | [REMOVED] `addRecord.formView` was removed in @objectstack/spec 18.1.0 (ADR-0049 enforce-or-remove) — no renderer ever read it: the Add button opens the object's create form, never a named form. Delete the key. The create form lays out by the object's `fieldGroups`; to leave a field out of it, set `showOnCreate: false` on that field. Coming from 17.x, start from 17 instead of 18.0. Run `os migrate meta --from 18.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand. |
 
 ### Nested Shape: `InterfacePageConfig.emptyState`
 
@@ -207,6 +207,28 @@ An any-of group: `{ or: [rule, ...] }` matches a record when ANY of its rules ma
 | **message** | `string \| Record<string, string>` | optional | Line of text below the heading |
 | **icon** | `string` | optional | Icon name drawn above the heading; a name that resolves to no icon draws the default empty-state glyph |
 | **link** | `{ label: string \| Record<string, string>; url: string }` | optional | The one next step an empty list names: a link the user follows, `{ label, url }` — for example to the how-to page that explains what belongs here when nobody can add a row. It opens a page or an address and runs no action. The console draws it in a list's empty state (the `grid` and `gallery` visualizations) and in an `object-grid` block's, beside the add-record action where one is offered. |
+
+
+---
+
+## NavItemApiDataSource
+
+API binding of a navigation entry: `{ provider: 'api', read: { url }, path? }` reads one same-origin endpoint with the console's signed-in fetch and binds the selected value, which the entry's `visible` reads as `data` and an `object` entry's `recordId` reads as `{data}`. The page element's API binding without `face`: the entry is hidden while the read is pending, after it fails, or when `path` selects nothing, so it draws no face.
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **provider** | `'api'` | ✅ | Binds one same-origin API endpoint — the discriminator of an `api` data source |
+| **read** | `{ url: string; method?: 'GET' }` | ✅ | The read request — the same-origin endpoint the binding reads |
+| **path** | `string` | optional | Dotted path selecting the sub-tree of the response the binding takes, e.g. `data.environments` in a `{ success, data }` envelope; omitted, the binding takes the whole response |
+
+### Nested Shape: `NavItemApiDataSource.read`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **url** | `string` | ✅ | Same-origin API path the binding reads — it opens with a single `/`, e.g. `/api/v1/cloud/home`. An absolute URL of any scheme, a protocol-relative `//host`, a backslash read as a slash, a space or control character, and a relative path are refused at parse. No credential is written here: the console reads the endpoint with its own signed-in fetch. |
+| **method** | `'GET'` | optional | HTTP method of the read — `GET`, the only method the read of an `api` data source is sent with |
 
 
 ---
@@ -322,7 +344,7 @@ An any-of group: `{ or: [rule, ...] }` matches a record when ANY of its rules ma
 | **alerts** | `{ type: Enum<'page:header' \| 'page:footer' \| 'page:sidebar' \| 'page:tabs' \| 'page:accordion' \| …> \| string; id?: string; label?: string \| Record<string, string>; properties?: Record<string, any>; … } \| { type: Enum<'page:header' \| 'page:footer' \| 'page:sidebar' \| 'page:tabs' \| 'page:accordion' \| …> \| string; id?: string; label?: string \| Record<string, string>; properties?: Record<string, any>; … }[]` | optional |  |
 | **highlights** | `{ type: Enum<'page:header' \| 'page:footer' \| 'page:sidebar' \| 'page:tabs' \| 'page:accordion' \| …> \| string; id?: string; label?: string \| Record<string, string>; properties?: Record<string, any>; … } \| { type: Enum<'page:header' \| 'page:footer' \| 'page:sidebar' \| 'page:tabs' \| 'page:accordion' \| …> \| string; id?: string; label?: string \| Record<string, string>; properties?: Record<string, any>; … }[]` | optional |  |
 | **details** | `{ type: Enum<'page:header' \| 'page:footer' \| 'page:sidebar' \| 'page:tabs' \| 'page:accordion' \| …> \| string; id?: string; label?: string \| Record<string, string>; properties?: Record<string, any>; … } \| { type: Enum<'page:header' \| 'page:footer' \| 'page:sidebar' \| 'page:tabs' \| 'page:accordion' \| …> \| string; id?: string; label?: string \| Record<string, string>; properties?: Record<string, any>; … }[]` | optional |  |
-| **tabs** | `never` | optional | [REMOVED] `page.slots.tabs` was removed in @objectstack/spec 18.3.0 (ADR-0085) — an authored strip replaced the whole synthesized one, so the related lists, approvals, attachments and history the platform composes from the object were dropped unless re-added by hand, and the page stayed tabbed at every width instead of taking the record page's columns. Delete the key. The record page composes its tabs and columns from the object's roles and relationship flags: to change which related lists appear or their order, declare `relatedLists` on the object (and `relatedList: false` on a child's reference field to drop its list); to place a child's table in the body, name it in a field group (`fieldGroups[].relatedList`); to replace the Details body, author `slots.details`; a page that needs its own strip is `kind: 'full'`, drawn as authored on the desktop full record page (a phone and the side preview draw the standard record page, with the composed strip). Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand. |
+| **tabs** | `never` | optional | [REMOVED] `page.slots.tabs` was removed in @objectstack/spec 18.3.0 (ADR-0085) — an authored strip replaced the whole synthesized one, so the related lists, approvals, attachments and history the platform composes from the object were dropped unless re-added by hand, and the page stayed tabbed at every width instead of taking the record page's columns. Delete the key. The record page composes its tabs and columns from the object's roles and relationship flags: to change which related lists appear or their order, declare `relatedLists` on the object (and `relatedList: false` on a child's reference field to drop its list); to place a child's table in the body, name it in a field group (`fieldGroups[].relatedList`); to replace the Details body, author `slots.details`; a page that needs its own strip is `kind: 'full'`, drawn as authored on the desktop full record page (a phone and the side preview draw the standard record page, with the composed strip). Coming from 17.x, start from 17 instead of 18.2. Run `os migrate meta --from 18.2` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand. |
 | **discussion** | `{ type: Enum<'page:header' \| 'page:footer' \| 'page:sidebar' \| 'page:tabs' \| 'page:accordion' \| …> \| string; id?: string; label?: string \| Record<string, string>; properties?: Record<string, any>; … } \| { type: Enum<'page:header' \| 'page:footer' \| 'page:sidebar' \| 'page:tabs' \| 'page:accordion' \| …> \| string; id?: string; label?: string \| Record<string, string>; properties?: Record<string, any>; … }[]` | optional |  |
 
 ### Nested Shape: `Page.overrides`
@@ -383,7 +405,7 @@ API binding of a page element: `{ provider: 'api', read: { url }, path?, face? }
 | **provider** | `'api'` | ✅ | Binds one same-origin API endpoint — the discriminator of an `api` data source |
 | **read** | `{ url: string; method?: 'GET' }` | ✅ | The read request — the same-origin endpoint the binding reads |
 | **path** | `string` | optional | Dotted path selecting the sub-tree of the response the binding takes, e.g. `data.environments` in a `{ success, data }` envelope; omitted, the binding takes the whole response |
-| **face** | `Enum<'panel' \| 'quiet'>` | optional | What a page element draws in its own place before the binding answers. `panel`, the face when omitted: a loading block while the read is in flight, and an error panel when the binding is refused or the read fails. `quiet`: an inline muted dash (—) in both cases, with no block and no alert, for a small figure inside a line of text (a `stat` keeps its label and hint and draws only its value as the dash); the failure is not dropped, it is the dash's hover title and its screen-reader text, in the page's language. Either way the element's `visibleWhen` is decided once the read answers. A navigation entry draws no face for its binding, so this key changes nothing there. |
+| **face** | `Enum<'panel' \| 'quiet'>` | optional | What a page element draws in its own place before the binding answers. `panel`, the face when omitted: a loading block while the read is in flight, and an error panel when the binding is refused or the read fails. `quiet`: an inline muted dash (—) in both cases, with no block and no alert, for a small figure inside a line of text (a `stat` keeps its label and hint and draws only its value as the dash); the failure is not dropped, it is the dash's hover title and its screen-reader text, in the page's language. Either way the element's `visibleWhen` is decided once the read answers. A navigation entry's `dataSource` does not declare this key and refuses it: the entry is hidden until its read answers. |
 
 ### Nested Shape: `PageComponent.aria`
 

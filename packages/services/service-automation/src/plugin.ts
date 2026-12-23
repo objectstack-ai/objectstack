@@ -2,7 +2,7 @@
 
 import type { Plugin, PluginContext } from '@objectstack/core';
 import { installEgressGuard, type EgressPolicy } from '@objectstack/core/egress';
-import { RUNTIME_COMPATIBILITY_PACKAGE_ID, effectiveTenancyPosture, isServiceNotRegisteredError, resolveLocalizationContext, readOrganizationTextLocale, resolveUserAuthzGrants } from '@objectstack/core';
+import { RUNTIME_COMPATIBILITY_PACKAGE_ID, effectiveTenancyPosture, runAfterBoot, isServiceNotRegisteredError, resolveLocalizationContext, readOrganizationTextLocale, resolveUserAuthzGrants } from '@objectstack/core';
 import type { IClusterService, IDataEngine, IJobService, IPubSub } from '@objectstack/spec/contracts';
 import { installedManifestsOf, type InstalledPackageSource } from '@objectstack/metadata-core';
 import type {
@@ -2364,7 +2364,7 @@ export class AutomationServicePlugin implements Plugin {
                 return rows.filter((row) => states.includes(row.state)).map((row) => row.packageId ?? '');
             },
             isComplete: () => (objectqlRegistryOf(ctx) as { bareNameHoldersAreSealed?: boolean } | undefined)?.bareNameHoldersAreSealed === true,
-        });
+        }, { logger: ctx.logger, registeredFlow: (name) => engine.getFlowSlot(null, name) });
         this.engine.setFlowCredentialSource(this.credentialChannel);
 
         // [#27237] The connector credential store, and the door the
@@ -3110,8 +3110,9 @@ export class AutomationServicePlugin implements Plugin {
             });
             // Every plugin's init()/start() has completed here, so connector
             // plugins have registered their runtime connectors — the earliest
-            // point the declared-vs-registered comparison is meaningful.
-            await this.auditDeclaredConnectors(ctx);
+            // point the declared-vs-registered comparison is meaningful. It only
+            // warns, so the boot does not wait for it.
+            runAfterBoot(ctx, 'automation: declared connector audit', () => this.auditDeclaredConnectors(ctx));
             // [#20790] Move stored flow credentials into the channel, once — and
             // again on every crypto-provider registration, since the host
             // injects the provider only after this hook (the first attempt then

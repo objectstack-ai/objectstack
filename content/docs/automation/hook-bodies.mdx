@@ -100,7 +100,7 @@ The script sees only what the surrounding `ctx` object exposes:
 | `ctx.user` / `ctx.session` | Identity context. | none |
 | `ctx.provenance` | Where the write came from (hook bodies only) — see [Write provenance](#write-provenance--ctxprovenance). Absent on a write with no origin. | none |
 | `ctx.api.object(name).find\|count\|aggregate` | Cross-object reads, scoped to current tenant. | `api.read` |
-| `ctx.api.object(name).insert\|update\|delete` | Cross-object writes. | `api.write` |
+| `ctx.api.object(name).insert\|update\|delete` | Cross-object writes. `delete` takes its options, never a bare id: `delete({ where: { id } })` deletes one record, `delete({ where: { id: { $in: ids } }, multi: true })` a list. A body also has `updateById(id, { … })`. It cannot run `upsert`, `updateMany`, `deleteMany` or `deleteById`: see [Writes a body cannot run](#writes-a-body-cannot-run). | `api.write` |
 | `ctx.api.transaction(async (tx, { owned }) => { … })` | Runs the callback in one transaction: commit when it returns, rollback when it throws. Inside the callback `tx.object(name)` and `ctx.api.object(name)` reach the same transaction. `owned` is `false` when the call joined a transaction that was already open, or the driver has none. Pass `{ require: true }` as the second argument to refuse with `ERR_TRANSACTION_UNSUPPORTED`, before the callback runs, when there is no transaction to open or join. See [what it joins, and where it stops](/docs/automation/hooks#what-ctxapitransaction-joins-and-where-it-stops). | `api.transaction`, plus the token of each read or write inside |
 | `ctx.title()` | This record's title — the object's `nameField`, **including when it is a `formula`** (evaluated server-side against the record already in hand: no extra read over the record's own columns, one read per lookup a title such as `record.book.title + ' · ' + record.reader.name` reads through). | none |
 | `ctx.title('<lookup field>')` | The related record's title, through a lookup / master_detail / user / tree column. Costs one `findOne` (plus the lookups that record's own title reads through). | `api.read` |
@@ -110,6 +110,30 @@ The script sees only what the surrounding `ctx` object exposes:
 | `ctx.email.send({ to, subject, text })` | Sends mail through the mail service, from the configured sender, as the calling user and under the caller's organization. An action or a job body only: a hook body cannot send mail, because a message cannot be taken back if the write that runs the hook rolls back. A hook whose body is granted `email.send` is refused when it is saved, validated, built or bound, and the Console does not offer the grant on a hook. Send mail on a record change from an action, a job or a flow. See [Email service](/docs/kernel/runtime-services/email-service#from-a-script-body). | `email.send` |
 | `ctx.activity.append({ object, recordId, type, summary })` | Adds an entry to a record's activity timeline. The platform stamps the calling user as the actor and the package and body as the entry's `origin`. `type` may not be one only the platform records (`SYS_ACTIVITY_PLATFORM_TYPES`), the record must be one the caller can read, and `metadata` takes at most 8,000 characters as JSON. The entry commits or rolls back with the write that runs the body. Refused inside the body's own `ctx.api.transaction`. | `activity.append` |
 | `ctx.connector(name).<method>(...)` _(planned)_ | Outbound HTTP / SaaS calls. **Not yet wired into the sandbox** — ships with the separate Connector spec. | (separate Connector spec) |
+
+### Writes a body cannot run
+
+`upsert`, `updateMany`, `deleteMany` and `deleteById` are not methods a body can run on `ctx.api.object(name)`, whatever it is granted. An action or hook body that calls one is refused by `os validate`, `os build` and `os lint`, and when the action, hook or object is published (`body-unrunnable-write`). A draft still saves. A job body is not checked for these calls before it runs. At run time the call throws in any body, a job body included, and does nothing.
+
+An inline hook `handler` is checked as the body `os build` turns it into. So one that calls `deleteById` is refused too, although the call deletes where the handler runs in process, as under `os serve` on a config that was not built.
+
+| Instead of | Write |
+|---|---|
+| `updateMany({ … }, { where })` | `update({ … }, { where, multi: true })` |
+| `deleteMany({ where })` | `delete({ where, multi: true })` |
+| `deleteById(id)` | `delete({ where: { id } })` |
+| `upsert({ code, … })` | A `findOne`, then `update` or `insert`, as below |
+
+`multi: true` reaches every record the filter matches. To insert a record or update the one that is there:
+
+```js
+const account = ctx.api.object('account');
+const found = await account.findOne({ where: { code } });
+if (found) await account.update({ id: found.id, name });
+else await account.insert({ code, name });
+```
+
+This needs `api.read` beside `api.write`. Declare the field you match on `unique: true`, so that two runs at the same time cannot insert it twice: the second insert is refused.
 
 ### Write provenance — `ctx.provenance`
 
@@ -326,7 +350,7 @@ The dropped case is the dangerous one: nothing fails, the step reports success, 
 
 Which hooks these rules can *see* depends on the command, because every rule in this family opens on `body.language === 'js'`. A hook authored as an inline `handler` function carries no `body`, so it is judged only where the command has first lowered the handler to a metadata body: `objectstack build` always has (it lowers before it parses — see [How the build lowers a handler](#build-pipeline)), and since [#16095](https://github.com/objectstack-ai/objectstack/issues/16095) `objectstack lint` judges that same lowered view, so an author who runs only the pre-flight is told the same thing the build would refuse. Since [#16544](https://github.com/objectstack-ai/objectstack/issues/16544) `objectstack validate` lowers before it parses as well, so all three commands judge the same view of a handler-authored hook — a stack `objectstack validate` passes is one `objectstack build` does not refuse on this family. A handler the build cannot lower (a forbidden token, a module-scope identifier) has no body on any command and is reported by the lowering rules instead, never guessed at here.
 
-Only literal object names and literal payload keys are seen; a `sudo()` chain, a dynamic object name and an object this stack does not declare are all skipped, so the rule has no opinion on them. `.create()` is skipped too, and since [#16249](https://github.com/objectstack-ai/objectstack/issues/16249) it cannot even arrive: `objectstack build` refuses `.create(` at lowering, so a handler spelling it is bundled and never becomes a `body` these rules parse, and the write-shape ledger no longer advertises the verb. The reason behind that refusal is about the **sandbox** rather than the engine: the VM-side `ctx.api.object()` installs `insert` / `update` / `updateById` / `delete` / `updateMany` / `deleteMany` / `upsert` and no `create` leaf, and the `IScopedObjectRepository` contract declares `insert` only — so a body calling `.create()` threw `TypeError: not a function` on its first run, aborting the triggering write under the default `onError: 'abort'`. A loud failure, never a silent drop; the same payload spelled `.insert()` is what the rules judge. The flow surface has carried the same gate as `flow-update-readonly-field` since [#3425](https://github.com/objectstack-ai/objectstack/issues/3425), and since [#15394](https://github.com/objectstack-ai/objectstack/issues/15394) it reports a non-`runAs: 'system'` `create_record` node's static-`readonly` write at the same **error**, again with no conditional finding on a create.
+Only literal object names and literal payload keys are seen; a `sudo()` chain, a dynamic object name and an object this stack does not declare are all skipped, so the rule has no opinion on them. `.create()` is skipped too, and since [#16249](https://github.com/objectstack-ai/objectstack/issues/16249) it cannot even arrive: `objectstack build` refuses `.create(` at lowering, so a handler spelling it is bundled and never becomes a `body` these rules parse, and the write-shape ledger no longer advertises the verb. The reason behind that refusal is about the **sandbox** rather than the engine: on the VM-side `ctx.api.object()` a body writes with `insert` / `update` / `updateById` / `delete`, and there is no `create` leaf, and the `IScopedObjectRepository` contract declares `insert` only — so a body calling `.create()` threw `TypeError: not a function` on its first run, aborting the triggering write under the default `onError: 'abort'`. A loud failure, never a silent drop; the same payload spelled `.insert()` is what the rules judge. The flow surface has carried the same gate as `flow-update-readonly-field` since [#3425](https://github.com/objectstack-ai/objectstack/issues/3425), and since [#15394](https://github.com/objectstack-ai/objectstack/issues/15394) it reports a non-`runAs: 'system'` `create_record` node's static-`readonly` write at the same **error**, again with no conditional finding on a create.
 
 The table above is about a **hook** body. An **action** body is the one surface where the answer changes, so read this before you move a body from one to the other: an action body runs **elevated** — its `ctx.api` is built over the caller's envelope with `isSystem` set, which is the same trusted posture that lets an action bypass row and field permissions — and the static strip applies only to non-system callers. So `ctx.api.object('x').update({ someReadonlyField })` **lands** in an action, and there is no finding for it. Elevation does not waive the *conditional* lock, though, so that half does carry across: `action-api-update-readonly-when-field` — a **warning** — on an action body's literal `ctx.api` update to a `readonlyWhen` field ([#13770](https://github.com/objectstack-ai/objectstack/issues/13770)). Net effect when you move a body: a `readonly` write changes behaviour, a `readonlyWhen` write does not.
 
@@ -456,7 +480,7 @@ The extractor scans each body for known patterns and adds the matching capabilit
 |---|---|
 | `*.object(…).find / findOne / count / aggregate / get / list` | `api.read` |
 | The same read leaves on a bound handle — `const h = ctx.api.object('x'); h.find(…)` | `api.read` |
-| `*.object(…).insert / update / updateById / updateMany / upsert / delete / deleteMany / patch / remove / create` | `api.write` |
+| `*.object(…).insert / update / updateById / delete`, and the names a body cannot run (`upsert`, `updateMany`, `deleteMany`, `create`, `patch`, `remove`), which the grant does not make work | `api.write` |
 | `*.transaction(…)` — `ctx.api.transaction(…)`, the same call on an alias of `ctx.api` (`const api = ctx.api; api.transaction(…)`), `?.` allowed on either side, or the member destructured off it (`const { transaction } = ctx.api; transaction(…)`) | `api.transaction` |
 | `ctx.crypto.randomUUID`, or a `randomUUID()` call on a local alias of `ctx.crypto` (`const c = ctx.crypto; c.randomUUID()`, `const { crypto } = ctx; crypto.randomUUID()`) | `crypto.uuid` |
 | `ctx.log.info / warn / error / debug`, or the same calls on a local alias of `ctx.log` (`const l = ctx.log; l.info(…)`, `const { log } = ctx; log.warn(…)`) | `log` |

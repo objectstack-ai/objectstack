@@ -131,6 +131,32 @@ function linkFilterConditionCount(searchParams: URLSearchParams): number {
  * the view: the row height is remembered for the reader, and a search term
  * alone is not something a view stores.
  */
+/**
+ * objectui#11860 — the `uf_*` params as this page's last own write left them
+ * (`current`), and objectstack#43421 — `written`, every `uf_*` key this page
+ * put in the address since the list was last seeded. Setting `current` adds
+ * to `written`, so each writer that records its write records both.
+ */
+export interface OwnListParamsRef {
+    current: string | undefined;
+    readonly written: Set<string>;
+}
+
+function createOwnListParamsRef(): OwnListParamsRef {
+    let current: string | undefined;
+    const written = new Set<string>();
+    return {
+        get current() {
+            return current;
+        },
+        set current(key: string | undefined) {
+            current = key;
+            if (key !== undefined) written.add(key);
+        },
+        written,
+    };
+}
+
 const NOT_DRAFT_PARTS: ReadonlySet<ListPersonalizationPart> = new Set<ListPersonalizationPart>(['density', 'search']);
 
 export function useObjectViewListUrlState({
@@ -238,15 +264,34 @@ export function useObjectViewListUrlState({
      * for the first view would otherwise read as a link to the second. A real
      * view switch navigates to a path with no query string, so it starts from
      * the cache, and the ad-hoc params never follow the user into another view.
+     *
+     * An ARRIVAL reseeds the list on screen (objectstack#43421): a navigation
+     * that keeps the object and the view but brings `uf_*` state this page did
+     * not put in the address — a link to the list already open (the
+     * assistant's "Open all N in the list"), or Back and Forward between such
+     * entries. The identity takes one more generation, so the list remounts
+     * and seeds from that address exactly as a freshly opened link does: the
+     * whole state, the whole-filter refusal and its notice included. An
+     * address with no `uf_*` state is the whole state too, there (the view's
+     * own): every list on screen mirrors its state into the address, so the
+     * entry Back lands on says what that list showed. "Not this page's" is
+     * {@link OwnListParamsRef}`.written`: every `uf_*` key this page put in
+     * the address since the list was last seeded, the seed's own included. A
+     * set and not only the last write, because the router hands this page a
+     * location that moves in a transition: a render can still read a write
+     * that a newer one has replaced.
      */
     // objectui#12418 — "Reset view" opens the list again as the view declares
     // it: the identity moves, so the list remounts and re-seeds. A reset is the
     // one case that WANTS the list's own state thrown away (AGENTS.md #8 is
     // about refreshing data, which never does).
     const [listResetGeneration, setListResetGeneration] = useState(0);
-    const listIdentityKey = activeView?.id
-        ? `${objectName}-${activeView.id}${listResetGeneration ? `~${listResetGeneration}` : ''}`
+    // objectstack#43421 — one more for each arrival (see above).
+    const arrivalGenerationRef = useRef(0);
+    const identityKeyFor = (arrivals: number) => activeView?.id
+        ? `${objectName}-${activeView.id}${listResetGeneration ? `~${listResetGeneration}` : ''}${arrivals ? `@${arrivals}` : ''}`
         : undefined;
+    let listIdentityKey = identityKeyFor(arrivalGenerationRef.current);
     const listSeedRef = useRef<{
         key: string;
         source: 'url' | 'storage';
@@ -256,12 +301,21 @@ export function useObjectViewListUrlState({
         refusedLinkFilter?: boolean;
     } | undefined>(undefined);
     const { t } = useObjectTranslation();
-    const ownListParamsRef = useRef<string | undefined>(undefined);
+    const [ownListParamsRef] = useState(createOwnListParamsRef);
     // objectstack#28950 — set by Discard ("Reset to view" before
     // objectstack#35955) and taken by the next seed: that list opens from the
     // (just dropped) draft, never from the `uf_*` params, whoever wrote them,
     // and its write-back strips them all.
     const resetPendingRef = useRef(false);
+    let arrival = false;
+    if (
+        listIdentityKey && !viewResolving && listSeedRef.current?.key === listIdentityKey
+        && !ownListParamsRef.written.has(userFilterParamsKey(searchParams))
+    ) {
+        arrivalGenerationRef.current += 1;
+        listIdentityKey = identityKeyFor(arrivalGenerationRef.current);
+        arrival = true;
+    }
     if (listIdentityKey && !viewResolving && listSeedRef.current?.key !== listIdentityKey) {
         // objectstack#35955 — this list is the one on screen: a draft held
         // for another view or object goes.
@@ -276,9 +330,13 @@ export function useObjectViewListUrlState({
             !!objectDef.fields?.[field]
             && (!perms.isLoaded || perms.checkField(objectDef.name, field, 'read'));
         const carried = userFilterParamsKey(searchParams);
-        const reset = resetPendingRef.current || takeDocumentReload();
+        // An arrival is no reload, and no Discard: the address it brought is
+        // the list asked for.
+        const reset = !arrival && (resetPendingRef.current || takeDocumentReload());
         resetPendingRef.current = false;
-        if (carried && carried !== ownListParamsRef.current && !reset) {
+        ownListParamsRef.written.clear();
+        ownListParamsRef.written.add(carried);
+        if (arrival || (carried && carried !== ownListParamsRef.current && !reset)) {
             const state = parseListStateParams(searchParams, acceptField, listUrlSchemas);
             const carriedConditions = linkFilterConditionCount(searchParams);
             const refusedLinkFilter = carriedConditions > 0
@@ -317,6 +375,8 @@ export function useObjectViewListUrlState({
         // even rewritten, stay the link's: the identity can still move to the
         // view the link names once the saved views arrive.
         if (seed.source === 'storage') ownListParamsRef.current = userFilterParamsKey(next);
+        // objectstack#43421 — a link's rewritten params are not an arrival either.
+        ownListParamsRef.written.add(userFilterParamsKey(next));
         if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
         // objectstack#31869 — once per refused link, whatever replays this effect.
         if (seed.refusedLinkFilter) {
@@ -440,8 +500,13 @@ export function useObjectViewListUrlState({
     }, []);
     const clearSourceListState = useCallback((viewId: string) => {
         discardListDraft(listDraftScope(user?.id, objectName ?? '', viewId));
-        setSearchParams(prev => withoutListStateParams(prev), { replace: true });
-    }, [user?.id, objectName, setSearchParams]);
+        setSearchParams(prev => {
+            const next = withoutListStateParams(prev);
+            // objectstack#43421 — this page's own write, never an arrival.
+            ownListParamsRef.written.add(userFilterParamsKey(next));
+            return next;
+        }, { replace: true });
+    }, [user?.id, objectName, setSearchParams, ownListParamsRef]);
     /**
      * objectstack#30850 — the page the list shows, read from the address on
      * every render: `ListView` takes it as a controlled `page`, and its every

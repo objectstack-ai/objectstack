@@ -21,6 +21,8 @@ import {
   // [ADR-0131 D9] The organization a caller that names none acts in — the
   // engine's own predicate, answered from the composition's facts.
   resolveGuestOrganization,
+  armDefaultOrganizationBootMemo,
+  readDefaultOrganizationOncePerBoot,
   type TenancyPostureSource,
   type TenancyServiceResolver,
 } from '@objectstack/core';
@@ -343,6 +345,7 @@ export class SettingsServicePlugin implements Plugin {
     } catch {
       // No engine: no stored secret can be read, so the canonical file stands.
     }
+    armDefaultOrganizationBootMemo(ctx, settleEngine);
     await settleKeyFileChannel({
       readStoredSecret: settleEngine
         ? storedSecretReaderOverEngine(settleEngine as unknown as Parameters<typeof storedSecretReaderOverEngine>[0])
@@ -450,8 +453,12 @@ export class SettingsServicePlugin implements Plugin {
             // asked the way the engine asks it for a system write: derived at
             // exactly one organization under `single`, none at zero or several,
             // and no organization object in a lean composition.
-            organization: async () =>
-              resolveGuestOrganization(engine, await this.resolveAdmissionTenancyPosture(ctx)),
+            // Every namespace read of a boot asks this, so one boot reads it once.
+            organization: async () => {
+              const posture = await this.resolveAdmissionTenancyPosture(ctx);
+              return readDefaultOrganizationOncePerBoot(engine, `settings.organization:${posture ?? ''}`,
+                () => resolveGuestOrganization(engine, posture), (decision) => decision.kind === 'derived');
+            },
           },
         );
         // [ADR-0144 D4] `localization.currency` is the home currency, locked
@@ -473,12 +480,9 @@ export class SettingsServicePlugin implements Plugin {
             },
             () => (engine as { registry?: unknown }).registry,
           ),
-          // [ADR-0144 D4, ruling record 7878579097] A change the lock admits,
-          // with nothing using the currency, ends that key's record.
-          {
-            onChangeAdmitted: (organizationId) =>
-              this.homeCurrency?.lift(organizationId ?? null, 'its home currency was changed in Settings'),
-          },
+          // [ADR-0144 D4, ruling record 7957706910] A recorded currency is
+          // locked while its record stands, used or not.
+          { recorded: async (organizationId) => this.homeCurrency?.recorded(organizationId) },
         );
         // Each namespace's `readPermission`, applied at the generic data
         // API's read of the settings stores too (see `settings-read-door.ts`).

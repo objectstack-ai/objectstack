@@ -395,6 +395,8 @@ describe('query_dataset', () => {
       measures: [{ name: 'revenue', label: '营收', description: '已赢单金额合计' }],
       dimensions: [{ name: 'stage', label: 'Stage' }],
       runtimeFilter: { region: 'emea' },
+      filterFields: [{ name: 'region', label: 'Region' }],
+      scope: 'all_records',
     });
     expect(out.rows).toEqual([{ stage: 'won', revenue: 100 }]);
     expect(out).toMatchObject({ rowCount: 1, truncated: false, object: 'crm_opp' });
@@ -1967,6 +1969,83 @@ describe('[#42678] query_dataset sourceLine — the filter the figure was comput
     expect(line).toContain('{"Sales stage":{"$in":["阶段_0"');
     expect(line.endsWith('…')).toBe(true);
   });
+
+  /**
+   * [#43847] The labels the line writes are in `provenance.filterFields`, which
+   * the in-product chat draws, under the same admission and ambiguity rules.
+   */
+  describe('provenance.filterFields states the labels the line writes', () => {
+    const answer = async (runtimeFilter: Record<string, unknown> | undefined, options: { ctx?: ExecutionContext; datasetName?: string; withhold?: string } = {}) => {
+      const { ctx = ADMIN, datasetName = 'deals', withhold } = options;
+      const { service } = await bootWired([{ deal_count: 3 }]);
+      // `withhold`: the caller is admitted to every member but this dimension, and the query is answered.
+      const analytics = withhold === undefined ? service : Object.create(service, {
+        admitDatasetCatalogEntry: {
+          value: async (...args: Parameters<AnalyticsService['admitDatasetCatalogEntry']>) => {
+            const admission = await service.admitDatasetCatalogEntry(...args);
+            if (!admission.admitted) return admission;
+            return { ...admission, dimensions: new Set([...admission.dimensions].filter((name) => name !== withhold)), withheld: true };
+          },
+        },
+      });
+      const out = await createDatasetTools({ analytics, loadDatasets: async () => [DEALS, MONTHLY] }).queryDataset(
+        { datasetName, selection: { measures: ['deal_count'], ...(runtimeFilter ? { runtimeFilter } : {}) } },
+        ctx,
+      );
+      expect(QueryDatasetOutputSchema.safeParse(out).success).toBe(true);
+      // One source for both: the line is what `provenance` alone composes.
+      expect(out.sourceLine).toBe(composeDatasetSourceLine(out.provenance, [ctx.locale]));
+      return { provenance: out.provenance, filterFields: out.provenance.filterFields, line: out.sourceLine! };
+    };
+    const STAGE = { name: 'stage', label: 'Sales stage' };
+    const CLOSE = { name: 'close_date', label: 'Close date' };
+
+    it('the dimension named for the field, and the one dimension over it, in the order the filter names them', async () => {
+      const { filterFields, provenance, line } = await answer({ stage: 'won', close_date: '{today}', amount: { $gt: 1 } });
+      expect(filterFields).toEqual([STAGE, CLOSE]);
+      // The filter itself stays the caller's words, and no dimension it does not name is told.
+      expect(provenance.runtimeFilter).toEqual({ stage: 'won', close_date: '{today}', amount: { $gt: 1 } });
+      expect(filterIn(line)).toEqual({ 'Sales stage': 'won', 'Close date': '{today}', amount: { $gt: 1 } });
+      expect(JSON.stringify((await answer({ stage: 'won' })).provenance)).not.toContain('Close date');
+    });
+
+    it('is read at the caller\'s locale', async () => {
+      expect((await answer({ stage: 'won' }, { ctx: ME })).filterFields).toEqual([{ name: 'stage', label: '销售阶段' }]);
+    });
+
+    it('a field inside $and, $or and $not is listed, once', async () => {
+      const { filterFields } = await answer({
+        $and: [{ stage: 'won' }, { $or: [{ close_date: { $null: true } }, { $not: { stage: { $in: ['stage', 'account'] } } }] }],
+      });
+      expect(filterFields).toEqual([STAGE, CLOSE]);
+    });
+
+    it('is absent where nothing may be listed: no filter, an empty one, a field no dimension labels, a period-grouped dimension of another name, two fields that would read the same', async () => {
+      const nothing: Array<[Record<string, unknown> | undefined, string?]> = [
+        [undefined],
+        [{}],
+        [{ amount: { $gt: 1 } }],
+        // `close_month` groups the date; `stage` here is a dimension over another field.
+        [{ close_date: { $gte: '2026-07-01' }, stage: 'won' }, 'deals_monthly'],
+        [{ $and: [{ stage: 'won' }, { account: 'a1' }] }],
+      ];
+      for (const [filter, datasetName] of nothing) {
+        const { provenance } = await answer(filter, { datasetName });
+        expect(Object.keys(provenance), JSON.stringify(filter)).not.toContain('filterFields');
+      }
+      // CONTROL: the same dataset labels the field its one dimension reads.
+      expect((await answer({ account: 'a1' }, { datasetName: 'deals_monthly' })).filterFields).toEqual([{ name: 'account', label: 'Account stage' }]);
+    });
+
+    it('a label of a dimension the caller is not admitted to is never told, in the block or the line', async () => {
+      const filter = { stage: 'won', close_date: '{today}' };
+      const { filterFields, provenance, line } = await answer(filter, { withhold: 'phase' });
+      expect(filterFields).toEqual([CLOSE]);
+      expect(JSON.stringify(provenance) + line).not.toContain('Sales stage');
+      // CONTROL: the caller admitted to it is told.
+      expect((await answer(filter)).filterFields).toEqual([STAGE, CLOSE]);
+    });
+  });
 });
 
 /**
@@ -1975,7 +2054,7 @@ describe('[#42678] query_dataset sourceLine — the filter the figure was comput
  * lines stand for differ because the row restriction and the window did it.
  * What is pinned is which facts the line carries and for whom, never the words.
  */
-describe('[#42678] query_dataset sourceLine — the row restriction and the date window behind the figure', () => {
+describe('[#42678] query_dataset — the row restriction and the date window behind the figure, in sourceLine and provenance', () => {
   const ORDER = 'os_sl_order';
   const ACCOUNT = 'os_sl_account';
   const LEDGER = 'os_sl_ledger';
@@ -2056,13 +2135,14 @@ describe('[#42678] query_dataset sourceLine — the row restriction and the date
       ctx,
     );
     expect(QueryDatasetOutputSchema.safeParse(out).success).toBe(true);
-    return { total: Number(out.rows[0]?.total), line: out.sourceLine! };
+    return { total: Number(out.rows[0]?.total), line: out.sourceLine!, provenance: out.provenance };
   };
   /** What a restricted caller's line adds, in `ctx`'s language: read off the producer, so no wording is pinned. */
   const caveat = (ctx: ExecutionContext) => {
     const provenance = { kind: 'dataset' as const, dataset: { name: 'd', label: 'D' }, measures: [{ name: 'm', label: 'M' }], dimensions: [] };
     const bare = composeDatasetSourceLine(provenance, [ctx.locale]);
-    const line = composeDatasetSourceLine(provenance, [ctx.locale], { rowsRestricted: true });
+    const line = composeDatasetSourceLine({ ...provenance, scope: 'visible_to_you' }, [ctx.locale]);
+    expect(composeDatasetSourceLine({ ...provenance, scope: 'all_records' }, [ctx.locale])).toBe(bare);
     expect(line.startsWith(bare) && line.length > bare.length).toBe(true);
     return line.slice(bare.length);
   };
@@ -2154,6 +2234,60 @@ describe('[#42678] query_dataset sourceLine — the row restriction and the date
       { dimensions: ['closed_on'], timeDimensions: [{ dimension: 'closed_on', dateRange }] },
       { dateGranularity: 'month', timeDimensions: [{ dimension: 'closed_on', dateRange }] },
     ]) expect(occurrences((await ask(grouped)).line, 'Close date'), JSON.stringify(grouped)).toBe(2);
+  });
+
+  // The chat draws `provenance`; an MCP client's model reads `sourceLine`. Both
+  // state the scope and the windows, so for each answer they are compared.
+  describe('provenance states what the line states', () => {
+    const Q3 = ['2026-07-01', '2026-09-30'];
+    const closedOn = (dateRange: unknown) => ({ name: 'closed_on', label: 'Close date', dateRange });
+
+    it('scope: the restricted caller, the caller answered unrestricted, and a service that cannot say', async () => {
+      const silent = Object.create(service, {
+        queryDataset: { value: (...args: Parameters<AnalyticsService['queryDataset']>) => service.queryDataset(args[0], args[1], args[2]) },
+      });
+      for (const [ctx, analytics, scope] of [
+        [REP, service, 'visible_to_you'],
+        [ADMIN, service, 'all_records'],
+        [ADMIN, silent, 'visible_to_you'],
+      ] as const) {
+        const { provenance, line } = await ask({}, ctx, analytics);
+        expect(provenance.scope).toBe(scope);
+        expect(line.endsWith(caveat(ctx))).toBe(scope === 'visible_to_you');
+      }
+    });
+
+    it('dateRanges: one window, two, a preset, tokens, and none, each as sent', async () => {
+      for (const sent of [[Q3], [Q3, ['2026-08-01', '2026-08-31']], ['last_quarter'], [['{current_year_start}', '{today}']]]) {
+        const { provenance, line } = await ask({ timeDimensions: sent.map((dateRange) => ({ dimension: 'closed_on', dateRange })) });
+        expect(provenance.dateRanges).toEqual(sent.map(closedOn));
+        // A dimension that only carries a window groups nothing.
+        expect(provenance.dimensions).toEqual([]);
+        expect(occurrences(line, 'Close date')).toBe(sent.length);
+        for (const bound of sent.flat()) expect(line).toContain(bound);
+      }
+      for (const selection of [{}, { timeDimensions: [{ dimension: 'closed_on', granularity: 'month' }] }]) {
+        expect(Object.keys((await ask(selection)).provenance)).not.toContain('dateRanges');
+      }
+    });
+
+    it('a dimension that groups the figures and bounds them is in both lists', async () => {
+      for (const grouped of [
+        { timeDimensions: [{ dimension: 'closed_on', granularity: 'month', dateRange: Q3 }] },
+        { dimensions: ['closed_on'], timeDimensions: [{ dimension: 'closed_on', dateRange: Q3 }] },
+        { dateGranularity: 'month', timeDimensions: [{ dimension: 'closed_on', dateRange: Q3 }] },
+      ]) {
+        const { provenance } = await ask(grouped);
+        expect(provenance.dimensions, JSON.stringify(grouped)).toEqual([{ name: 'closed_on', label: 'Close date' }]);
+        expect(provenance.dateRanges, JSON.stringify(grouped)).toEqual([closedOn(Q3)]);
+      }
+    });
+
+    it('the block names no rule and counts nothing for a restricted caller', async () => {
+      const { provenance } = await ask({ timeDimensions: [{ dimension: 'closed_on', dateRange: Q3 }] }, REP);
+      expect(Object.keys(provenance).sort()).toEqual(['dataset', 'dateRanges', 'dimensions', 'kind', 'measures', 'scope']);
+      expect(JSON.stringify(provenance)).not.toContain('owner');
+    });
   });
 
   it('a filter too long for the line is cut, and the window and the restriction are not', async () => {

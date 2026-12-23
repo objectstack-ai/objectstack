@@ -5,6 +5,7 @@ import {
     PluginContext,
     artifactPackageId,
     createPluginPermissionEnforcer,
+    recordPackageSourceLocales,
     resolveArtifactPackageOrder,
     wireAuthoredTranslationSync,
     type PluginPermissionEnforcer,
@@ -42,6 +43,8 @@ import { QuickJSScriptRunner } from './sandbox/quickjs-runner.js';
 import { hookBodyRunnerFactory, actionBodyRunnerFactory } from './sandbox/body-runner.js';
 import { hookRefusalI18nReader } from './sandbox/hook-refusal-catalogue.js';
 import { bindAppArtifactHandlers, scheduleAppArtifactJobs } from './app-artifact-handlers.js';
+import { installedPluginIdOf } from './installed-plugin-identity.js';
+import { PullJobOrganizationMissingError, refusalOfInstalledPlugin } from './pull-job-organization.js';
 import { warnUnmountedDeclaredPlugins } from './artifact-declared-plugins.js';
 import { countServerTiming } from '@objectstack/observability';
 
@@ -1901,7 +1904,7 @@ export class AppPlugin implements Plugin {
             source: 'AppPlugin',
             // [#26170] A hook's declared refusal is answered in the caller's
             // language, through the i18n service read at refusal time.
-            i18n: hookRefusalI18nReader(ctx),
+            i18n: hookRefusalI18nReader(ctx, appId),
             // The platform doors a body reaches, read at call time.
             getService: (name) => ctx.getService(name),
         });
@@ -1949,6 +1952,11 @@ export class AppPlugin implements Plugin {
                         // under a walled posture refuses the boot by name: the
                         // throw leaves this handler, and `kernel:ready` propagates.
                         pullWithoutOrganization: 'refuse',
+                    }).catch((err: unknown) => {
+                        const installedId = installedPluginIdOf(this);
+                        throw installedId !== undefined && err instanceof PullJobOrganizationMissingError
+                            ? refusalOfInstalledPlugin(err, installedId)
+                            : err;
                     });
                 });
             }
@@ -2969,6 +2977,12 @@ export class AppPlugin implements Plugin {
             i18nService.setSourceLocale(i18nConfig.sourceLocale);
             ctx.logger.debug('[i18n] Set source locale', { appId, locale: i18nConfig.sourceLocale });
         }
+
+        // [#43800] And whose text that declaration is about: this artifact's
+        // packages, or none of them when it carries no `i18n`. Not guarded on
+        // "declared something": the value is kept per package, so an app that
+        // declares nothing clears only its own.
+        recordPackageSourceLocales(i18nService, this.bundle, appId);
 
         // [#7679] Narrow what `getLocales()` REPORTS to the locales the app
         // declared. This is the only layer that can: `getLocales()` sees the

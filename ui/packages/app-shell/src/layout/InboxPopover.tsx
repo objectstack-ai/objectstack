@@ -364,8 +364,8 @@ export function InboxPopover({
    * switched everyone else out of the app they were in without saying so.
    *
    * The resolver returns the app's ROUTE SEGMENT (ADR-0048 option A: its
-   * package id), never the raw hint. `currentAppName` is the app's `name` —
-   * what `ConsoleLayout` publishes — so splicing it in directly addressed the
+   * package id), never the raw hint. `currentAppName` is the app's key —
+   * what `ConsoleLayout` publishes, usually its `name` — so splicing it in directly addressed the
    * same app by a second URL: the approvals link built that way took a user on
    * `/apps/com.example.showcase/…` to `/apps/showcase_app/system/approvals`
    * (objectui#11818).
@@ -504,7 +504,7 @@ export function InboxPopover({
     <button
       type="button"
       onClick={() => handleNotificationClick(n)}
-      className={`min-w-0 flex-1 text-left ${nested ? 'pl-9 pr-3 py-2' : 'px-3 py-2.5'} hover:bg-accent transition-colors duration-150`}
+      className={`min-w-0 flex-1 text-start ${nested ? 'ps-9 pe-3 py-2' : 'px-3 py-2.5'} hover:bg-accent transition-colors duration-150`}
     >
       <div className="flex items-start gap-2">
         <span
@@ -549,36 +549,36 @@ export function InboxPopover({
     </ul>
   );
 
-  // The bell's face: the glyph and the badge, the same in either mode.
-  const bellFace = (
+  // The bell's face: the glyph and the badge, the same count in either mode.
+  const bellFace = (badgeClass: string) => (
     <>
       <Bell className="h-4 w-4" />
       {totalBadge > 0 && (
             <span
               key={totalBadge}
               data-testid="inbox-bell-badge"
-              // Below `md` the trigger is a 44 px target that fills the 48 px
-              // bar, so the badge sits inside it, on the glyph's corner, where
-              // the bar's edge cannot cut it (objectstack#34596).
-              className="absolute -top-0.5 -right-0.5 max-md:top-1 max-md:right-1 h-4 min-w-[16px] rounded-full bg-red-500 text-xs leading-4 text-white text-center px-1 motion-safe:animate-in motion-safe:zoom-in-50 motion-safe:fade-in-0 motion-safe:duration-200"
+              className={`absolute rounded-full bg-red-500 text-white text-center motion-safe:animate-in motion-safe:zoom-in-50 motion-safe:fade-in-0 motion-safe:duration-200 ${badgeClass}`}
             >
               {totalBadge > 9 ? '9+' : totalBadge}
             </span>
           )}
     </>
   );
-  const bellClass = `h-8 w-8 max-md:size-11 relative shrink-0 ${pulse ? 'motion-safe:animate-bounce' : ''}`;
+  const pulseClass = pulse ? 'motion-safe:animate-bounce' : '';
 
   // objectstack#36741 — from 768 px up the bell is the way into the full-page
   // inbox, in the current app's shell; the panel below is the phone's. On the
   // page already, the bell is marked as the current page and stays put.
+  // objectstack#43758 — it stands beside the sidebar's search, so it is drawn
+  // as that is: 28 px, bordered. The badge is smaller and hangs outside the
+  // corner, so 「9+」 leaves the glyph in sight.
   if (opensPageOnDesktop && !isMobile && isDesktopViewport()) {
     const onInboxPage = isInboxPagePath(location.pathname);
     return (
       <Button
         variant="ghost"
         size="icon"
-        className={`${bellClass} ${onInboxPage ? 'bg-accent text-accent-foreground' : ''}`}
+        className={`relative size-7 shrink-0 rounded-md border ${onInboxPage ? 'bg-accent text-accent-foreground' : 'bg-background/60'} ${pulseClass}`}
         aria-label={ariaLabel}
         aria-current={onInboxPage ? 'page' : undefined}
         title={t('sidebar.inbox', { defaultValue: 'Inbox' }) as string}
@@ -587,7 +587,7 @@ export function InboxPopover({
           if (!onInboxPage) leaveTo(inboxPagePath(hostAppSegment));
         }}
       >
-        {bellFace}
+        {bellFace('-right-1.5 -top-1.5 h-3.5 min-w-3.5 px-[3px] text-3xs leading-[14px]')}
       </Button>
     );
   }
@@ -598,11 +598,14 @@ export function InboxPopover({
         <Button
           variant="ghost"
           size="icon"
-          className={bellClass}
+          className={`h-8 w-8 max-md:size-11 relative shrink-0 ${pulseClass}`}
           aria-label={ariaLabel}
           title={t('sidebar.inbox', { defaultValue: 'Inbox' }) as string}
         >
-          {bellFace}
+          {/* Below `md` the trigger is a 44 px target that fills the 48 px bar,
+              so the badge sits inside it, on the glyph's corner, where the
+              bar's edge cannot cut it (objectstack#34596). */}
+          {bellFace('-top-0.5 -right-0.5 max-md:top-1 max-md:right-1 h-4 min-w-[16px] px-1 text-xs leading-4')}
         </Button>
       </SheetTrigger>
       {/* Non-modal, no overlay, and a click in the page does not close it: the
@@ -617,8 +620,8 @@ export function InboxPopover({
         data-testid="inbox-panel"
         className={PANEL_CLASS}
       >
-        {/* pr-12 keeps "Mark all read" clear of the panel's close button. */}
-        <div className="flex items-center justify-between gap-2 pl-3 pr-12 pt-3 pb-1 max-sm:pr-14">
+        {/* pe-12 keeps "Mark all read" clear of the panel's close button. */}
+        <div className="flex items-center justify-between gap-2 ps-3 pe-12 pt-3 pb-1 max-sm:pe-14">
           <SheetTitle className="text-sm font-medium">
             {t('sidebar.inbox', { defaultValue: 'Inbox' })}
           </SheetTitle>
@@ -783,7 +786,7 @@ export function InboxPopover({
                             type="button"
                             onClick={() => toggleGroup(group.key)}
                             aria-expanded={isExpanded}
-                            className="flex-1 min-w-0 text-left px-3 py-2.5 hover:bg-accent transition-colors duration-150"
+                            className="flex-1 min-w-0 text-start px-3 py-2.5 hover:bg-accent transition-colors duration-150"
                           >
                             <div className="flex items-start gap-2">
                               <span

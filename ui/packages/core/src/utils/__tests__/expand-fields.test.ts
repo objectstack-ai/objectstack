@@ -49,6 +49,18 @@ describe('buildExpandFields', () => {
     expect(result).toEqual(['account']);
   });
 
+  it('expands the lookup of a column showing a field of the related record', () => {
+    const fields = {
+      ...sampleFields,
+      customer: { type: 'lookup', reference: 'crm_account' },
+      owner: { type: 'user' },
+    };
+    expect(buildExpandFields(fields, ['name', 'customer.industry'])).toEqual(['customer']);
+    expect(buildExpandFields(fields, [{ field: 'customer.industry' }, 'customer'])).toEqual(['customer']);
+    // A person's field is no related column: nothing is expanded for it.
+    expect(buildExpandFields(fields, ['name', 'owner.name'])).toEqual([]);
+  });
+
   it('should filter by ListColumn objects with field property', () => {
     const columns = [
       { field: 'name', label: 'Name' },

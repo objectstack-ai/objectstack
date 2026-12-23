@@ -53,6 +53,10 @@
  * cannot be read. The auth service's own computation answers a lookup
  * that failed with no hold, so step 5 then holds no one.
  *
+ * The words the feed writes itself (`calendar-feed-words.ts`) are in the
+ * owner's language (`sys_user.locale`, else the organization's language, else
+ * English): the calendar app that fetches the feed names no reader.
+ *
  * Each token has a budget of its own (`calendar-feed-rate-limit.ts`): past it
  * the door answers `429 RATE_LIMIT_EXCEEDED` with `Retry-After`. It is spent
  * once a link carries the token, before 2 to 6 are judged, so a token no link
@@ -68,6 +72,7 @@ import {
   evaluateAuthGate,
   isAuthzStoreUnavailableError,
   isUserBanInForce,
+  readOrganizationTextLocale,
   registerOwnRowDeleteRoute,
   resolveRequestExecutionContext,
   resolveUserSecurityContext,
@@ -90,6 +95,8 @@ import { resolveThrownHttpError, sendError, sendOk, sendServerFault } from '@obj
 
 import { CALENDAR_FEED_CONTENT_TYPE, renderCalendarFeed } from './calendar-feed-ics.js';
 import type { CalendarFeedRateLimiter } from './calendar-feed-rate-limit.js';
+import { calendarFeedOpenLabel } from './calendar-feed-words.js';
+import { serializePerKey } from './per-key-serial.js';
 import {
   readCalendarFeedEvents,
   resolveCalendarView,
@@ -167,6 +174,8 @@ export interface CalendarFeedRoutesDeps {
   getMetadata(): CalendarFeedMetadata | undefined;
   /** `undefined` when no settings service is registered: subscriptions are on. */
   getSettings(): CalendarFeedSettings | undefined;
+  /** The `i18n` service, whose default language is the last one asked for the feed's own words; `undefined` when there is none. */
+  getI18n(): unknown;
   /**
    * The deployment's public origin, read when a link is built: what the
    * kernel's `public-origin` resolver answers (`publicOriginService`,
@@ -377,29 +386,40 @@ async function handleCreate(req: IHttpRequest, res: IHttpResponse, deps: Calenda
         `'${viewName}' is not a calendar view of '${objectName}' that you can open. A calendar link is made from a calendar view. Nothing was created.`);
       return;
     }
-    const existing = rowsOf(await engine.find(CALENDAR_FEED_OBJECT, {
-      where: { user_id: context.userId, object_name: objectName, view_name: viewName },
-      fields: ['id'],
-      limit: 1,
-      context,
-    }));
-    if (existing.length > 0) {
+    const token = generateCalendarFeedToken();
+    // One at a time per owner and view, so of several creates sent together one
+    // finds no link and the others find that one.
+    const { existing, inserted } = await serializePerKey(
+      `calendar-feed:${JSON.stringify([organizationId, context.userId, objectName, viewName])}`,
+      async () => {
+        const [found] = rowsOf(await engine.find(CALENDAR_FEED_OBJECT, {
+          where: { user_id: context.userId, object_name: objectName, view_name: viewName },
+          fields: ['id'],
+          limit: 1,
+          context,
+        }));
+        if (found) return { existing: found, inserted: undefined };
+        return {
+          existing: undefined,
+          inserted: await engine.insert(CALENDAR_FEED_OBJECT, {
+            user_id: context.userId,
+            label: view.label,
+            object_name: objectName,
+            view_source: source,
+            view_name: viewName,
+            record_url_base: recordUrlBase ?? null,
+            token_prefix: token.prefix,
+            token_hash: token.hash,
+          }, { context: { ...SYSTEM_CONTEXT, ...writerOf(context), tenantId: organizationId } }),
+        };
+      },
+    );
+    if (existing) {
       sendError(res, 409, 'RESOURCE_CONFLICT',
         'You already have a calendar link for this view. Reset it to get a new link (the old one stops working), or delete it first. Nothing was created.',
-        { details: { id: existing[0].id } });
+        { details: { id: existing.id } });
       return;
     }
-    const token = generateCalendarFeedToken();
-    const inserted = await engine.insert(CALENDAR_FEED_OBJECT, {
-      user_id: context.userId,
-      label: view.label,
-      object_name: objectName,
-      view_source: source,
-      view_name: viewName,
-      record_url_base: recordUrlBase ?? null,
-      token_prefix: token.prefix,
-      token_hash: token.hash,
-    }, { context: { ...SYSTEM_CONTEXT, ...writerOf(context), tenantId: organizationId } });
     const id = (inserted as { id?: unknown } | undefined)?.id;
     sendOk(res, { id, label: view.label, token_prefix: token.prefix, ...feedUrl(deps, token.raw) }, 201);
   } catch (err) {
@@ -519,10 +539,10 @@ export async function readCalendarFeed(
   // ② The organization's switch.
   if (!(await subscriptionsEnabled(deps, organizationId))) return undefined;
 
-  // ③ The owner exists and is not banned.
+  // ③ The owner exists and is not banned. Their language comes with the row.
   const owners = rowsOf(await engine.find('sys_user', {
     where: { id: userId },
-    fields: [...USER_BAN_FIELDS],
+    fields: [...USER_BAN_FIELDS, 'locale'],
     limit: 1,
     context: SYSTEM_CONTEXT,
   }));
@@ -568,13 +588,18 @@ export async function readCalendarFeed(
 
   await stampLastUsed(engine, row, now);
 
+  const openLabel = await calendarFeedOpenLabel(owners[0].locale, () => readOrganizationTextLocale(
+    (name) => (name === 'settings' ? deps.getSettings() : name === 'i18n' ? deps.getI18n() : undefined),
+    organizationId,
+  ));
+
   return {
     label: view.label,
     body: renderCalendarFeed({
       name: view.label,
       objectName: view.objectName,
       uidHost: 'objectstack',
-      openLabel: 'Open in the platform:',
+      openLabel,
       generatedAt: now,
       events,
     }),

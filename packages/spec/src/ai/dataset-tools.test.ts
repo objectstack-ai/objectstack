@@ -41,6 +41,7 @@ import {
   QueryDatasetOutputSchema,
   getDatasetToolJsonSchemas,
 } from './dataset-tools.zod';
+import { ObjectQuerySourceSchema } from './object-query-source.zod';
 
 const firstMessage = (parsed: { success: boolean; error?: { issues: Array<{ message: string }> } }) =>
   parsed.error?.issues[0]?.message ?? '';
@@ -376,6 +377,71 @@ describe('query_dataset output', () => {
     expect(DatasetProvenanceSchema.safeParse({ ...provenance, kind: 'object' }).success).toBe(false);
     expect(Object.keys(DatasetProvenanceSchema.shape)).not.toContain('filter');
   });
+
+  it('provenance carries the row scope and the date windows as sent, and the parse keeps them', () => {
+    const dateRanges = [
+      { name: 'closed_on', label: '关闭日期', dateRange: ['2026-07-01', '2026-09-30'] as [string, string] },
+      { name: 'created_on', label: '创建日期', dateRange: 'last_7_days' as const },
+      { name: 'created_on', label: '创建日期', dateRange: ['{current_year_start}', '{today}'] as [string, string] },
+    ];
+    for (const scope of ['visible_to_you', 'all_records'] as const) {
+      const block = { ...provenance, dateRanges, scope };
+      expect(DatasetProvenanceSchema.parse(block)).toEqual(block);
+    }
+  });
+
+  it('both are optional: a block stored before they existed parses to itself', () => {
+    const parsed = DatasetProvenanceSchema.parse(provenance);
+    expect(parsed).toEqual(provenance);
+    expect(Object.keys(parsed)).toEqual(expect.not.arrayContaining(['scope', 'dateRanges']));
+  });
+
+  it('refuses another scope word, a null, an empty list of windows and a window the selection would refuse', () => {
+    const window = { name: 'closed_on', label: 'Close date' };
+    const refused: Array<[Record<string, unknown>, PropertyKey[]]> = [
+      [{ scope: 'own' }, ['scope']],
+      [{ scope: true }, ['scope']],
+      [{ scope: null }, ['scope']],
+      [{ dateRanges: null }, ['dateRanges']],
+      [{ dateRanges: [] }, ['dateRanges']],
+      [{ dateRanges: [window] }, ['dateRanges', 0, 'dateRange']],
+      [{ dateRanges: [{ ...window, dateRange: null }] }, ['dateRanges', 0, 'dateRange']],
+      [{ dateRanges: [{ ...window, dateRange: 'Last 7 days' }] }, ['dateRanges', 0, 'dateRange']],
+      [{ dateRanges: [{ ...window, dateRange: ['2026-07-01'] }] }, ['dateRanges', 0, 'dateRange']],
+    ];
+    for (const [members, path] of refused) {
+      const parsed = DatasetProvenanceSchema.safeParse({ ...provenance, ...members });
+      expect(parsed.success, JSON.stringify(members)).toBe(false);
+      expect(parsed.error?.issues[0]?.path, JSON.stringify(members)).toEqual(path);
+    }
+  });
+
+  it('provenance carries the labels of the fields its filter names, beside the filter as sent; absent is fine', () => {
+    const filtered = { ...provenance, runtimeFilter: { closed_on: '{today}', region: 'emea' } };
+    const block = { ...filtered, filterFields: [{ name: 'closed_on', label: '关闭日期' }] };
+    expect(DatasetProvenanceSchema.parse(block)).toEqual(block);
+    expect(DatasetProvenanceSchema.parse(filtered)).toEqual(filtered);
+    expect(Object.keys(DatasetProvenanceSchema.parse(filtered))).not.toContain('filterFields');
+  });
+
+  it('refuses a null, an empty list, and an entry with no name or no label', () => {
+    const refused: Array<[unknown, PropertyKey[]]> = [
+      [null, ['filterFields']],
+      [[], ['filterFields']],
+      [{ closed_on: 'Close date' }, ['filterFields']],
+      [[{ name: 'closed_on' }], ['filterFields', 0, 'label']],
+      [[{ label: 'Close date' }], ['filterFields', 0, 'name']],
+    ];
+    for (const [filterFields, path] of refused) {
+      const parsed = DatasetProvenanceSchema.safeParse({ ...provenance, filterFields });
+      expect(parsed.success, JSON.stringify(filterFields)).toBe(false);
+      expect(parsed.error?.issues[0]?.path, JSON.stringify(filterFields)).toEqual(path);
+    }
+  });
+
+  it('the scope words are the object-query source\'s own', () => {
+    expect(DatasetProvenanceSchema.shape.scope.unwrap().options).toEqual(ObjectQuerySourceSchema.shape.scope.options);
+  });
 });
 
 describe('JSON Schema projection', () => {
@@ -452,5 +518,15 @@ describe('JSON Schema projection', () => {
     expect(outputSchema.required).not.toContain('sourceLine');
     expect(outputSchema.properties.sourceLine?.type).toBe('string');
     expect(outputSchema.properties.sourceLine?.minLength).toBe(1);
+  });
+
+  it('the `query_dataset` outputSchema carries the provenance\'s `scope`, `dateRanges` and `filterFields`: optional, never empty', () => {
+    const { provenance: block } = (getDatasetToolJsonSchemas().query_dataset.outputSchema as unknown as {
+      properties: Record<string, { required: string[]; properties: Record<string, { enum?: string[]; minItems?: number }> }>;
+    }).properties;
+    for (const optional of ['scope', 'dateRanges', 'filterFields']) expect(block.required).not.toContain(optional);
+    expect(block.properties.scope?.enum).toEqual(['visible_to_you', 'all_records']);
+    expect(block.properties.dateRanges?.minItems).toBe(1);
+    expect(block.properties.filterFields?.minItems).toBe(1);
   });
 });

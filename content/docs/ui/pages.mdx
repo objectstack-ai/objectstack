@@ -218,17 +218,18 @@ The parent object declares its record page's tabs and sections in one place. Wit
 keys nothing changes.
 
 - **`relatedLists` is the tab list.** Declared, only the related lists it names show, in its
-  order; leaving one out hides its tab. Undeclared, the related lists follow registration order
-  (stack package order, then each package's `objects` order; an object created at runtime comes
-  after the packaged ones). The three built-in tabs are named by object:
+  order; leaving one out hides its tab. Undeclared, the related lists a field group places come
+  first, then the rest, each part in registration order (stack package order, then each package's
+  `objects` order; an object created at runtime comes after the packaged ones). The three
+  built-in tabs are named by object:
   `sys_attachment` (attachments: shown only when listed, and only with files enabled),
   `sys_approval_request` (approvals: when unlisted, after the listed tabs) and `sys_activity`
   (the activity stream: when unlisted, last). An entry `{ list, label, columns }` gives one list
   its own title and child-field columns (both are the parent's: the child field keys that
   carried them retired in 19.1); a built-in is written only as its bare name.
 - **`'*'` is "the remaining lists".** The bare entry `'*'`, written once, draws every list the
-  undeclared page would show that no other entry names at its place, in registration order and
-  as the undeclared page draws it (a table a field group places keeps its tab). A built-in tab
+  undeclared page would show that no other entry names at its place, in the order and
+  the way the undeclared page draws it (a table a field group places keeps its tab). A built-in tab
   no entry names keeps its undeclared place, attachments included when files are on. So
   `['*']` is the undeclared page (except that a list another package places is placed, right
   before `'*'` when it has no anchor), and `[{ list: 'opportunity', label: 'Deals' }, '*']` puts one
@@ -423,7 +424,8 @@ order, list them in the object's `relatedLists` (the built-ins by object name: `
 still hides a list. A page that needs its own strip is `kind: 'full'`, drawn as authored on
 the desktop full record page (a phone and the side preview draw the standard record page, with
 the composed strip). `slots.tabs`, `slots.related` and `slots.relatedLists` are refused by name,
-and `os migrate meta --from 17` drops a stored `slots.tabs`.
+and `os migrate meta --from 18.2` lists the edit that drops a `slots.tabs` from your sources
+(from 17 for an app still on 17.x).
 
 {/* os:check */}
 ```typescript
@@ -665,7 +667,7 @@ The API binding's rules:
 - **Same-origin only.** `read.url` must open with a single `/`. An absolute URL of any scheme (`https:`, `mailto:`, `javascript:`, …), a protocol-relative `//host`, a backslash the browser reads as a slash, a space or control character, and a relative path such as `./home` are all refused when the page is parsed (`definePage()`, `os validate`, `os build`), with the reason.
 - **No credentials in metadata.** The console reads the endpoint with its own signed-in fetch, so the read block has no `headers`, and a credential key such as `headers`, `credentials` or `token` is refused.
 - **Reads only.** `read.method` is optional and accepts `GET` alone; there is no `write` block.
-- **Rendered by the console.** The console reads the binding on every page element and binds the selected value as `data`: in the element's expression holes (`${data.used}`), in its `visibleWhen`, and in every element nested inside it. The console's generic `hero`, `stat`, `usage-bar`, `checklist`, `tile-grid`, `row-table` and `avatar-stack` blocks are built to take it as their `dataSource`; `row-table` lists the rows of an array in the answer as a table, with declared columns (`path`, `label`, and a `format` of `text`, `date`, `datetime`, `enum` or `badge`; a `date` column draws a timestamp as its day in the viewer's locale and time zone; a `badge` column draws each value as a status chip, coloured by its `tones` map from value to one of `neutral`, `info`, `success`, `warning` or `danger` (a value the map does not name draws `neutral`) and labelled from the optional `enum` label map, else as written) a column may add a muted second line under its value with `secondary` (1 to 4 `{ path, label?, format? }` parts joined by " · ", drawn only when one has a value), and, when it declares `rowActions`, a trailing "⋮" menu per row of the `url` or `api` actions whose `visible` predicate admits that row (an action with `variant: 'danger'`, the object action's destructive mark, is drawn in the destructive colour and asks its `confirmText` with a destructive confirm button; an `api` action's `params` — `text`, `textarea` or `tags` inputs, each able to start from a row value through `defaultFrom` — are filled in one dialog headed by its `confirmText` and sent beside its `values` (body keys read from the row) and its `bodyExtra` (constant body fields, such as `{ status: 'paused' }`), and its `successMessage` is what the success toast says, with `{{ record.FIELD }}` holes filled from the row, unless its `resultMessage`, a dotted path into the answer such as `adminAccessNote`, finds a string there: that string is then the toast, as plain text); below `md` each row is a stacked card with the menu beside its first column, `tile-grid` draws one tile per item of an array (in `columns` when declared, with an `empty` slot for none), and `avatar-stack` draws one avatar per item and a count of the rest. While the read is in flight the element shows a loading panel, and a refused binding or a failed read shows an error panel instead.
+- **Rendered by the console.** The console reads the binding on every page element and binds the selected value as `data`: in the element's expression holes (`${data.used}`), in its `visibleWhen`, and in every element nested inside it. The console's generic `hero`, `stat`, `usage-bar`, `checklist`, `tile-grid`, `row-table` and `avatar-stack` blocks are built to take it as their `dataSource`; `row-table` lists the rows of an array in the answer as a table, with declared columns (`path`, `label`, and a `format` of `text`, `date`, `datetime`, `enum` or `badge`; a `date` column draws a timestamp as its day in the viewer's locale and time zone; a `badge` column draws each value as a status chip, coloured by its `tones` map from value to one of `neutral`, `info`, `success`, `warning` or `danger` (a value the map does not name draws `neutral`) and labelled from the optional `enum` label map, else as written) a column may add a muted second line under its value with `secondary` (1 to 4 `{ path, label?, format? }` parts joined by " · ", drawn only when one has a value), and, when it declares `rowActions`, a trailing "⋮" menu per row of the actions whose `visible` predicate admits that row: a `url` or `api` action the page writes out, or an `object_action` naming an `object`, one of its declared `action`s and the `recordId` path of the record in the row, which runs with that action's own confirmation, inputs, result dialog, success message and permissions (an action with `variant: 'danger'`, the object action's destructive mark, is drawn in the destructive colour and asks its `confirmText` with a destructive confirm button; an `api` action's `params` — `text`, `textarea` or `tags` inputs, each able to start from a row value through `defaultFrom` — are filled in one dialog headed by its `confirmText` and sent beside its `values` (body keys read from the row) and its `bodyExtra` (constant body fields, such as `{ status: 'paused' }`), and its `successMessage` is what the success toast says, with `{{ record.FIELD }}` holes filled from the row, unless its `resultMessage`, a dotted path into the answer such as `adminAccessNote`, finds a string there: that string is then the toast, as plain text); below `md` each row is a stacked card with the menu beside its first column, `tile-grid` draws one tile per item of an array (in `columns` when declared, with an `empty` slot for none), and `avatar-stack` draws one avatar per item and a count of the rest. While the read is in flight the element shows a loading panel, and a refused binding or a failed read shows an error panel instead.
 
 #### What a bound element draws before its answer: `face`
 

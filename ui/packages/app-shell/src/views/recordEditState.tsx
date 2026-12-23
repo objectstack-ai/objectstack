@@ -35,14 +35,23 @@
  * (`buildRecordEditBatch`), so the lines never meet a closed record. The
  * declaration is read off the object definition the page hands its
  * `RecordContextProvider`: no request.
+ *
+ * Save is guarded as the record form's is (objectstack#43692), through the
+ * same `useOccSave`: the record's update carries the version of the record as
+ * the page had read it when the first field was changed, and each line's
+ * update or delete the version of the line as its editor read it. A record or
+ * line somebody else saved meanwhile refuses the whole save, and the form's
+ * "Save conflict" dialog asks: Keep editing writes nothing and keeps every
+ * edit, Overwrite writes over the newer version.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { runBatchTransaction } from '@object-ui/core';
 import {
   RecordEditSessionContext,
   attributeRecordEditRefusal,
   buildRecordEditBatch,
+  masterDetailBaseRecords,
+  useOccSave,
   RecordBodyTableEditor,
   type BodyTableEditHandle,
   type RecordEditSession,
@@ -59,7 +68,8 @@ import {
   AlertDialogTitle,
   toast,
 } from '@object-ui/components';
-import { useInlineEdit, useRecordContext, type RelatedRecordActionsValue } from '@object-ui/react';
+import { notExecutedSaveMessage, useInlineEdit, useRecordContext, type RelatedRecordActionsValue } from '@object-ui/react';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { RecordBodyTableEditorSlotContext, type RecordBodyTableEditorSlot } from '@object-ui/plugin-detail';
 import { canServeApiOperation } from '@objectstack/spec/browser-safe';
 import { useRegisterUnsavedEdits } from '../chrome/unsavedEdits.js';
@@ -216,12 +226,19 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   children,
 }) => {
   const inline = useInlineEdit();
+  const pageRecord = useRecordContext();
   // [ADR-0162 D4] The object's `closedStates`, as the page's own object
   // definition carries it (the `RecordContextProvider` above this controller).
-  const closedStates = (useRecordContext()?.objectSchema as { closedStates?: unknown } | undefined)?.closedStates;
+  const closedStates = (pageRecord?.objectSchema as { closedStates?: unknown } | undefined)?.closedStates;
+  const { saveWithOcc, saveBatchWithOcc, conflictDialog } = useOccSave();
   const tablesRef = useRef(new Map<string, BodyTableEditHandle>());
   const [dirtyTables, setDirtyTables] = useState<ReadonlySet<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
+  const { t } = useObjectTranslation();
+  // The "not submitted, the environment is starting" line, held beside the
+  // session's `error` it was put in: the notice is drawn as a warning only
+  // while the two are still the same text, so every clear of `error` retires it.
+  const [notExecutedNotice, setNotExecutedNotice] = useState<string | null>(null);
   // Stable by construction (a `useState` initializer), never a memo's identity
   // (ui AGENTS.md #10): the editors key their registration effect on these.
   const [api] = useState(() => ({
@@ -291,7 +308,24 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   const dirty = active && (draftKeys.length > 0 || dirtyTables.size > 0);
   useRegisterUnsavedEdits(dirty, unsavedMessage);
 
+  // objectstack#43692 — the record the field draft was typed over, whose version
+  // the save sends. While no field is changed it follows the page's reads (all
+  // the user sees is the newest read). From the first change on it is held: the
+  // page may read the record again meanwhile, and sending that newer version
+  // would write the draft over a change the user never answered for.
+  const baseRecordRef = useRef<unknown>(undefined);
+  const recordRead = pageRecord?.data;
+  const drafting = active && draftKeys.length > 0;
+  useEffect(() => {
+    if (!drafting) baseRecordRef.current = recordRead;
+  }, [drafting, recordRead]);
+  // The user kept editing after a conflict: what the page shows is older than
+  // what is stored, so leaving without saving reads the page again.
+  const outdatedRef = useRef(false);
+  const reread = pageRecord?.reread;
+
   const finish = useCallback(async () => {
+    outdatedRef.current = false;
     inline?.reset();
     setDirtyTables(new Set());
     onExit();
@@ -332,16 +366,41 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
     }
     setSaving(true);
     inline.setSaving(true);
+    let landed = false;
     try {
-      if (tables.length === 0) {
-        // The record alone — the plain update the inline session always used.
-        await dataSource.update(objectName, recordId, draft);
-      } else {
-        await runBatchTransaction(dataSource, ops);
+      const baseRecord = baseRecordRef.current;
+      const outcome = tables.length === 0
+        // The record alone: a plain update.
+        ? await saveWithOcc({ dataSource, objectName, recordId, payload: draft, baseRecord })
+        : await saveBatchWithOcc({
+            dataSource,
+            operations: ops,
+            baseRecords: masterDetailBaseRecords(
+              ops,
+              owners.findIndex((owner) => owner.kind === 'parent'),
+              baseRecord,
+              tables,
+            ),
+          });
+      // "Keep editing": nothing was written, and every edit stays.
+      if (outcome.status === 'cancelled') {
+        outdatedRef.current = true;
+        return;
       }
+      landed = true;
       await finish();
       sayWhatWasSkipped();
     } catch (err) {
+      // The environment was still starting and executed nothing: every edit
+      // stays and the notice says the save was not submitted
+      // (objectstack#43218). Only the write is asked about: once it landed, a
+      // refused re-read says nothing about the save.
+      const notExecuted = landed ? null : notExecutedSaveMessage(err, t);
+      setNotExecutedNotice(notExecuted);
+      if (notExecuted) {
+        inline.setError(notExecuted);
+        return;
+      }
       const refusal = attributeRecordEditRefusal(err, ops, owners);
       inline.setFieldErrors(refusal.fieldErrors);
       inline.setError(refusal.message);
@@ -352,13 +411,18 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
       inline.setSaving(false);
       setSaving(false);
     }
-  }, [inline, saving, dataSource, objectName, recordId, bodyTablesEditable, closedStates, finish, untouchedNotSaved]);
+  }, [inline, saving, dataSource, objectName, recordId, bodyTablesEditable, closedStates, finish, untouchedNotSaved, saveWithOcc, saveBatchWithOcc, t]);
 
   const cancel = useCallback(() => {
     inline?.cancel();
     setDirtyTables(new Set());
     onExit();
-  }, [inline, onExit]);
+    if (outdatedRef.current) {
+      outdatedRef.current = false;
+      // The page's re-read after a 409: the newer save may be on the record or on a line.
+      void (reread ?? refresh)();
+    }
+  }, [inline, onExit, reread, refresh]);
 
   controlRef.current = active ? { save, cancel } : null;
 
@@ -388,6 +452,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
       <RecordBodyTableEditorSlotContext.Provider value={editorSlot}>
         {children}
       </RecordBodyTableEditorSlotContext.Provider>
+      {conflictDialog}
       <AlertDialog open={confirmDiscard} onOpenChange={(open) => { if (!open) setConfirmDiscard(false); }}>
         <AlertDialogContent data-record-edit-discard-inline="">
           <AlertDialogHeader>
@@ -417,7 +482,15 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
             <p className="text-muted-foreground" data-record-edit-tables-read-only="">{readOnlyNotice}</p>
           )}
           {inline?.error && (
-            <p role="alert" className="text-destructive" data-record-edit-error="">{inline.error}</p>
+            <p
+              role="alert"
+              className={inline.error === notExecutedNotice
+                ? 'rounded-md border border-warning/40 bg-warning-subtle px-3 py-2 text-warning-subtle-foreground'
+                : 'text-destructive'}
+              data-record-edit-error=""
+            >
+              {inline.error}
+            </p>
           )}
         </div>
       )}

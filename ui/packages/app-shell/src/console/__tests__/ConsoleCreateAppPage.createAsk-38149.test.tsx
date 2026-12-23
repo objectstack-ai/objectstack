@@ -22,6 +22,8 @@ import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MetadataClient } from '@object-ui/data-objectstack';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
 
 type Write = { method: string; path: string; mode: string | null; packageId: string | null; ifNoneMatch: string | null };
 const server = {
@@ -43,6 +45,8 @@ const server = {
   publishedInWindow: new Map<string, string | undefined>(),
   /** objectstack#37440 — each publish body's `draftVersion`, in order. */
   publishDraftVersions: [] as Array<string | undefined>,
+  /** objectstack#43060 — the draft write's 200 carries an advisory finding. */
+  draftAdvisory: false,
   /** Each draft discard: its path, `?state=`, `?package=` and `If-Match`. */
   discards: [] as Array<{ path: string; state: string | null; packageId: string | null; ifMatch: string | null }>,
 };
@@ -91,7 +95,13 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
         }
       }
     }
-    return json(200, { success: true, version: 'hmac-sha256:v1', seq: 1, state: method === 'PUT' ? 'draft' : 'active' });
+    return json(200, {
+      success: true,
+      version: 'hmac-sha256:v1',
+      seq: 1,
+      state: method === 'PUT' ? 'draft' : 'active',
+      ...(method === 'PUT' && server.draftAdvisory ? { advisories: [DRAFT_ADVISORY] } : {}),
+    });
   }
   if (method === 'GET' && url.pathname === '/api/v1/meta/app') {
     return json(200, [...server.taken].map(([name, label]) => (label === undefined ? { name } : { name, label })));
@@ -117,7 +127,9 @@ vi.mock('../../views/metadata-admin/useMetadata.js', async (importOriginal) => (
 
 vi.mock('../../views/studio-design/packages-io.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchPackages: async () => [{ id: 'app.alpha', name: 'Alpha', writable: true, namespace: 'alpha' }],
+}));
+vi.mock('../../views/studio-design/packageSummaryRead.js', () => ({
+  fetchPackageSummaries: async () => [{ id: 'app.alpha', name: 'Alpha', writable: true, namespace: 'alpha' }],
 }));
 
 /** The wizard, cut to its last step: Finish hands the app to `saveApp`. */
@@ -144,6 +156,14 @@ vi.mock('@object-ui/plugin-designer', async (importOriginal) => ({
   },
 }));
 
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), message: vi.fn(), dismiss: vi.fn() },
+  Toaster: () => null,
+}));
+
+import { toast } from 'sonner';
+import { emitSaveAdvisories } from '../../providers/saveAdvisoryToast';
+import { DRAFT_ADVISORY, advisoryT } from '../../views/studio-design/__tests__/draftAdvisory-43060';
 import { ConsoleCreateAppPage } from '../ConsoleCreateAppPage';
 
 beforeEach(() => {
@@ -153,7 +173,13 @@ beforeEach(() => {
   server.publishedInWindow.clear();
   server.publishDraftVersions = [];
   server.discards = [];
-  client.current = new MetadataClient({ baseUrl: '', fetch: vi.fn(serve) as unknown as typeof fetch });
+  server.draftAdvisory = false;
+  vi.mocked(toast.warning).mockClear();
+  client.current = new MetadataClient({
+    baseUrl: '',
+    fetch: vi.fn(serve) as unknown as typeof fetch,
+    onSaveAdvisory: (ev) => emitSaveAdvisories(ev, advisoryT, toast),
+  });
 });
 afterEach(() => cleanup());
 
@@ -238,6 +264,32 @@ describe('the console create-app route\'s publish is a create: If-None-Match: * 
     expect(server.publishDraftVersions).toEqual(['hmac-sha256:v1']);
     expect(server.discards).toEqual([
       { path: '/api/v1/meta/app/crm_lite', state: 'draft', packageId: 'app.alpha', ifMatch: 'hmac-sha256:v1' },
+    ]);
+  });
+});
+
+describe('the console create-app route: a finding on the draft write waits for the publish (objectstack#43060)', () => {
+  async function finish() {
+    server.draftAdvisory = true;
+    render(<ConsoleCreateAppPage />);
+    fireEvent.click(screen.getByText('finish'));
+    const dialog = await screen.findByTestId('package-create-ask');
+    fireEvent.click(await within(dialog).findByTestId('package-create-ask-option-app.alpha'));
+    fireEvent.click(within(dialog).getByTestId('package-create-ask-continue'));
+  }
+
+  it('publish refused: the wizard is told, and no "Saved" toast shows', async () => {
+    server.publishedInWindow.set('crm_lite', 'Field Operations');
+    await finish();
+    await waitFor(() => expect(screen.getByTestId('wizard-answer')).toHaveTextContent(/^refused: /));
+    expect(toast.warning).not.toHaveBeenCalled();
+  });
+
+  it('publish landed: the finding is told once, as "Published"', async () => {
+    await finish();
+    await waitFor(() => expect(screen.getByTestId('wizard-answer')).toHaveTextContent('true'));
+    expect(vi.mocked(toast.warning).mock.calls.map(([title]) => title)).toEqual([
+      'Published — the authoring check raised 1 advisory finding(s)',
     ]);
   });
 });

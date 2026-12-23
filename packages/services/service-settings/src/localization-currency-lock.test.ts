@@ -21,6 +21,7 @@ import {
   CURRENCY_LOCK_COPY,
   EXCHANGE_RATE_OBJECT,
   readCurrencyUsage,
+  localizationCurrencyWritePredicate,
   registerLocalizationCurrencyLock,
   type CurrencyUsageEngine,
 } from './localization-currency-lock.js';
@@ -243,6 +244,23 @@ describe('the copy — every language on the platform locale table', () => {
     rates.push({ organization_id: ORG, currency: 'EUR' }, { organization_id: ORG, currency: 'JPY' });
     const err = await refusalOf(svc.setMany('localization', { currency: 'EUR' }, ctx, { locale }));
     expect(err.fields[0].message.startsWith(opening)).toBe(true);
+  });
+
+  it('every language: the recorded lock names the currency and gives its reason in that language', async () => {
+    const texts = Object.values(CURRENCY_LOCK_COPY).map((copy) => copy.recorded('USD'));
+    for (const text of texts) expect(text).toContain('USD');
+    expect(new Set(texts).size).toBe(texts.length);
+    const { engine } = fakeEngine();
+    const predicate = localizationCurrencyWritePredicate(engine, undefined, { recorded: async () => 'USD' });
+    const refusal = await predicate({ namespace: 'localization', key: 'currency', next: 'EUR', current: 'USD', organizationId: ORG, ctx, locale: 'zh-CN' });
+    expect(refusal).toEqual({ message: CURRENCY_LOCK_COPY['zh-CN'].recorded('USD'), constraint: { lockedBy: 'recorded' } });
+  });
+
+  it('fails the write when the record cannot be read, rather than guess', async () => {
+    const { engine } = fakeEngine();
+    const predicate = localizationCurrencyWritePredicate(engine, undefined, { recorded: async () => { throw new Error('store down'); } });
+    await expect(predicate({ namespace: 'localization', key: 'currency', next: 'EUR', current: 'USD', organizationId: ORG, ctx }))
+      .rejects.toThrow('store down');
   });
 });
 
@@ -548,6 +566,16 @@ describe('the lock names its objects in the caller’s language', () => {
     const registry = { getPackagedObjectBase: (name: string) => (name === 'invoice' ? { name, label: 'Invoice' } : undefined) };
     expect(labels(i18n, registry)({ name: 'invoice', label: 'Bill' }, 'zh-CN')).toBe('Bill');
     expect(labels(i18n, registry)({ name: 'invoice', label: 'Invoice' }, 'zh-CN')).toBe('发票');
+  });
+
+  it('[#43800] a caller of a third language reads the authored label unless the object’s package declares a source language', () => {
+    const OWNER = 'com.example.billing';
+    const invoice = { name: 'invoice', label: 'Rechnung' };
+    const registry = { getObject: (name: string) => ({ ...invoice, name, _packageId: OWNER }) };
+    const declaring = (packages: Record<string, string>) => ({ ...i18n, getPackageSourceLocale: (id: string) => packages[id] });
+    expect(labels(declaring({}), registry)(invoice, 'ja')).toBe('Rechnung');
+    expect(labels(declaring({}), registry)(invoice, 'zh-CN')).toBe('发票');
+    expect(labels(declaring({ [OWNER]: 'de' }), registry)(invoice, 'ja')).toBe('Invoice');
   });
 
   it('CONTROL: with no i18n service, no locale, or a service that throws, the authored label stands', async () => {

@@ -295,8 +295,8 @@ gate reads only *completed* runs and never waits (by design: `selectFullBatteryR
 in `scripts/ci/scheduled-full-run.mjs`), so a run still in progress is invisible to
 it. Now open **Actions → CI** on `main`: if a run on the version commit, or on any
 commit between it and the one the `CI` line names, is still in progress — a `push`
-run (every merge to `main` gets its own since #25373, so the version commit's own push
-run is the usual one) or the `schedule` run — **wait for it to complete before
+run (push runs on `main` run one at a time and the newest push waits, so the version
+commit's push run may still be waiting behind the one in progress) or the `schedule` run — **wait for it to complete before
 approving**. A run takes about 25–30 minutes (the 20 hourly scheduled runs up to
 2026-10-23 00:20Z took 14–39 minutes, median 28.7, 14 of them 25–31). Green: approve. Red: do not approve. It is the reading the gate would
 have refused had it been complete, so treat it as that refusal (recovery: the

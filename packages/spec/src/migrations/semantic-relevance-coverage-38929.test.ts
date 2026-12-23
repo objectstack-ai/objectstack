@@ -250,6 +250,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'its check previews the deployment\'s protocol switch over the forms it stores',
   },
+  '19:webhook-without-triggers-refused-at-save': {
+    class: 'deployment',
+    why: 'saves, publishes and installs on a running server, and the webhooks it stores',
+  },
 };
 
 const STAYS_LISTED_CLASSES: readonly StaysListedClass[] = ['code', 'deployment', 'every-stack'];
@@ -328,7 +332,9 @@ const BARE_MANIFEST = { id: 'com.example.site', name: 'Site', version: '1.0.0', 
 /** Ids of protocol-19 entries, without the `19:` prefix, for the site table below. */
 const ACTION_BODY = [
   'action-body-regexp-literal-token-refused',
+  'body-delete-options-invalid-refused',
   'body-regexp-pattern-refused',
+  'body-unrunnable-writes-refused',
   'body-update-fields-as-options-refused',
   'hook-action-body-system-identity-assignment-update-by-id-refused',
   'hook-and-action-bodies-calling-an-ungranted-gate-refused',
@@ -461,7 +467,9 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     stack: { hooks: [{ name: 'h' }] },
     entries: [
       'before-insert-hook-stamped-column-ordering-by-priority',
+      'body-delete-options-invalid-refused',
       'body-regexp-pattern-refused',
+      'body-unrunnable-writes-refused',
       'body-update-fields-as-options-refused',
       'flow-hook-condition-stamped-column-null-guard-at-build',
       'hook-action-body-system-identity-assignment-update-by-id-refused',
@@ -499,6 +507,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'flow-value-envelope-macro-date-read-date-text-fault-refused',
       'injected-column-field-type-judged',
       'publish-refuses-flows-that-save-and-do-not-run',
+      'screen-field-type-closed',
       'publish-refuses-metadata-the-runtime-ignores',
       'publish-refuses-seeds-and-actions-that-save-and-do-not-work',
       'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused',

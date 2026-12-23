@@ -23,7 +23,7 @@ import * as React from 'react';
 import { isZhLocale } from '../../metadata-admin/schema-field-label.js';
 import { useMetadataLocale } from '../../metadata-admin/i18n.js';
 import { fill } from '../positions/positionsCopy.js';
-import { fillAccessWord, isAccessWordKey, useAccessWords, type AccessWordKey } from '../accessVocabularyWords.js';
+import { fillAccessWord, isAccessWordKey, scopeWordValues, useAccessWords, type AccessWordKey } from '../accessVocabularyWords.js';
 
 const EN = {
   'list.title': 'Permission sets',
@@ -34,6 +34,7 @@ const EN = {
   'list.colSource': 'Source',
   'list.colPositions': 'Used by positions',
   'list.colPeople': 'People',
+  'list.here': 'People are counted in this organization only; permission sets are shared by the whole environment.',
   'list.unused': 'Not used',
   'list.direct': 'Personal exceptions: {n}',
   'list.noMatch': 'No permission set matches.',
@@ -53,6 +54,7 @@ const EN = {
   'page.usage': 'Used by {positions} {positions|position|positions}, {people} {people|person|people}',
   'page.usagePositionsOnly': 'Used by {positions} {positions|position|positions}',
   'page.usageDirect': ', personal exceptions: {n}',
+  'page.usageHere': 'people counted in this organization only',
   'page.edit': 'Edit',
   'page.more': 'More',
   'page.newSimilar': 'New similar',
@@ -141,6 +143,7 @@ const EN = {
   'usage.source': 'Source',
   'usage.people': 'People',
   'usage.none': 'No position uses it yet. Add it on a position with “Add permission set”.',
+  'usage.here': 'People and personal exceptions are counted in this organization only. The permission set is shared by the whole environment.',
   'ex.title': 'Personal exceptions ({n})',
   'ex.titleNoCount': 'Personal exceptions',
   'ex.hint': 'Given directly to a person, not through a position. For temporary needs; a new one must have an end date.',
@@ -201,6 +204,8 @@ const EN = {
   'ex.retry': 'Try again',
 
   'save.dirty': 'Unsaved changes. Saving takes effect at once for {n} {n|person|people}.',
+  'save.dirtyHere':
+    'Unsaved changes. Saving takes effect at once for {n} {n|person|people} in this organization, and for anyone who holds it in another.',
   'save.dirtyNoCount': 'Unsaved changes. Saving takes effect at once.',
   'save.becameHigh': 'This change makes it high privilege (holds {what}).',
   'save.blocked': 'Cannot save: {reason}. Remove it, or first take this permission set out of Every member.',
@@ -211,7 +216,7 @@ const EN = {
   'save.saved': 'Saved',
   'save.failed': 'The save did not go through: {reason}',
   'save.scopeNotEnforced':
-    'Not saved: at least one object here uses the record scope “Own and reports”, “Own department” or “Department and below”, and this environment does not enforce them. Set those scopes to “Own” or “Whole organization” under “Object permissions”, and save again.',
+    'Not saved: at least one object here uses the record scope “{scopeOwnAndReports}”, “{scopeUnit}” or “{scopeUnitAndBelow}”, and this environment does not enforce them. Set those scopes to “{scopeOwn}” or “{scopeOrg}” under “Object permissions”, and save again.',
   'save.conflict': 'Someone else just changed this permission set; it has been read again. Please make your change again.',
   'save.pendingDraft':
     'This permission set has an unpublished change (for example from Studio or the assistant). Publish or discard it under Studio → Changes first; nothing was saved here.',
@@ -260,9 +265,9 @@ const EN = {
   'write.working': 'Saving…',
   'write.failed': 'The save did not go through: {reason}',
   'edit.scopeNotEnforced':
-    'Not saved: the permission set “{set}” uses the record scope “Own and reports”, “Own department” or “Department and below” on at least one object, and this environment does not enforce them. Close this window, set those scopes to “Own” or “Whole organization” under “Object permissions”, and try again.',
+    'Not saved: the permission set “{set}” uses the record scope “{scopeOwnAndReports}”, “{scopeUnit}” or “{scopeUnitAndBelow}” on at least one object, and this environment does not enforce them. Close this window, set those scopes to “{scopeOwn}” or “{scopeOrg}” under “Object permissions”, and try again.',
   'new.scopeNotEnforced':
-    'Nothing was created: the permission set “{set}” uses the record scope “Own and reports”, “Own department” or “Department and below” on at least one object, and this environment does not enforce them. Choose another starting point, or change those scopes in “{set}” first.',
+    'Nothing was created: the permission set “{set}” uses the record scope “{scopeOwnAndReports}”, “{scopeUnit}” or “{scopeUnitAndBelow}” on at least one object, and this environment does not enforce them. Choose another starting point, or change those scopes in “{set}” first.',
 
   'adj.adjust': 'Adjust',
   'adj.done': 'Finish adjusting',
@@ -305,6 +310,8 @@ const EN = {
   'adj.restoreAll.title': 'Restore “{label}” to the app default?',
   'adj.restoreAll.body': 'The {n} {n|cell|cells} you adjusted {n|goes|go} back to the app default: {cells}.',
   'adj.restoreAll.people': ' The {people} {people|person|people} who {people|uses|use} it {people|gets|get} the app default at once, and from then on it follows app updates.',
+  'adj.restoreAll.peopleHere':
+    ' The {people} {people|person|people} in this organization who {people|uses|use} it, and anyone who holds it in another, get the app default at once, and from then on it follows app updates.',
   'adj.restoreAll.peopleNoCount': ' Everyone who uses it gets the app default at once, and from then on it follows app updates.',
   'adj.restoreAll.confirm': 'Restore all',
   'adj.restoreAll.done': 'Restored to the app default',
@@ -317,10 +324,13 @@ const EN = {
   'adj.save.change': '“{what}”: {from} → {to}',
   'adj.save.widened': 'Gives more',
   'adj.save.used': 'This permission set is used by {positions} {positions|position|positions}: {names}, {people} {people|person|people} in all. The change reaches all of them at once.',
+  'adj.save.usedHere':
+    'This permission set is used by {positions} {positions|position|positions}: {names}, {people} {people|person|people} in this organization. The change reaches all of them at once, and anyone who holds it in another.',
   'adj.save.usedNoCount': 'This permission set is used by {positions} {positions|position|positions}: {names}. The change reaches everyone in them at once.',
   'adj.save.unused': 'No position uses this permission set yet.',
   'adj.save.external': 'External members hold this permission set ({positions}). External members only see records they own or that are shared with them; record defaults are not opened to them.',
   'adj.save.externalPosition': 'position “{position}”, {people} {people|person|people}',
+  'adj.save.externalPositionHere': 'position “{position}”, {people} {people|person|people} in this organization',
   'adj.save.delegated': 'This permission set is on a delegated admin’s list of sets they may hand out, so what they can hand out changes with it.',
   'adj.save.everyone': 'Every member holds this permission set.',
   'adj.save.split': 'Only want to take it away from some positions? Take it away from the whole set first, then add it back for the positions that need it.',
@@ -368,6 +378,7 @@ const ZH: Record<PermissionSetsTableKey, string> = {
   'list.colSource': '来源',
   'list.colPositions': '用于岗位',
   'list.colPeople': '人数',
+  'list.here': '人数只算本组织；权限集由整个环境共用。',
   'list.unused': '未使用',
   'list.direct': '个人例外 {n} 人',
   'list.noMatch': '没有匹配的权限集。',
@@ -386,6 +397,7 @@ const ZH: Record<PermissionSetsTableKey, string> = {
   'page.usage': '用于 {positions} 个岗位、{people} 人',
   'page.usagePositionsOnly': '用于 {positions} 个岗位',
   'page.usageDirect': '，个人例外 {n} 人',
+  'page.usageHere': '人数只算本组织',
   'page.edit': '编辑',
   'page.more': '更多',
   'page.newSimilar': '新建相似',
@@ -471,6 +483,7 @@ const ZH: Record<PermissionSetsTableKey, string> = {
   'usage.source': '来源',
   'usage.people': '人数',
   'usage.none': '还没有岗位使用。到岗位上「添加权限集」。',
+  'usage.here': '人数和个人例外只算本组织；权限集由整个环境共用。',
   'ex.title': '个人例外（{n}）',
   'ex.titleNoCount': '个人例外',
   'ex.hint': '不通过岗位、直接给某个人。用于临时情况，新加的必须填到期时间。',
@@ -531,6 +544,7 @@ const ZH: Record<PermissionSetsTableKey, string> = {
   'ex.retry': '重试',
 
   'save.dirty': '有未保存的修改，保存后 {n} 人立即生效。',
+  'save.dirtyHere': '有未保存的修改，保存后本组织 {n} 人立即生效，其他组织里如果有人持有，也一样。',
   'save.dirtyNoCount': '有未保存的修改，保存后立即生效。',
   'save.becameHigh': '这次修改让它变成了高权限（含{what}）。',
   'save.blocked': '不能保存：{reason}。去掉它，或先把这个权限集从全体成员中移除。',
@@ -541,7 +555,7 @@ const ZH: Record<PermissionSetsTableKey, string> = {
   'save.saved': '已保存',
   'save.failed': '保存没有成功：{reason}',
   'save.scopeNotEnforced':
-    '保存没有成功：这里有对象用了「本人及下属」「本部门」或「本部门及下级」这几档记录范围，当前环境不支持。请在「对象权限」里把它们改为「本人」或「全组织」，再保存。',
+    '保存没有成功：这里有对象用了「{scopeOwnAndReports}」「{scopeUnit}」或「{scopeUnitAndBelow}」这几档记录范围，当前环境不支持。请在「对象权限」里把它们改为「{scopeOwn}」或「{scopeOrg}」，再保存。',
   'save.conflict': '这个权限集刚被别人改过，已重新读取。请再修改一次。',
   'save.pendingDraft': '这个权限集有一份还没发布的修改（比如来自 Studio 或 AI 助手）。请先在 Studio 的「更改」里发布或放弃它；这里没有保存任何内容。',
   'save.leave': '有未保存的修改。离开并放弃这些修改？',
@@ -589,9 +603,9 @@ const ZH: Record<PermissionSetsTableKey, string> = {
   'write.working': '正在保存…',
   'write.failed': '保存没有成功：{reason}',
   'edit.scopeNotEnforced':
-    '保存没有成功：权限集「{set}」里有对象用了「本人及下属」「本部门」或「本部门及下级」这几档记录范围，当前环境不支持。请先关闭这个窗口，在「对象权限」里把它们改为「本人」或「全组织」，再重试。',
+    '保存没有成功：权限集「{set}」里有对象用了「{scopeOwnAndReports}」「{scopeUnit}」或「{scopeUnitAndBelow}」这几档记录范围，当前环境不支持。请先关闭这个窗口，在「对象权限」里把它们改为「{scopeOwn}」或「{scopeOrg}」，再重试。',
   'new.scopeNotEnforced':
-    '没有新建：权限集「{set}」里有对象用了「本人及下属」「本部门」或「本部门及下级」这几档记录范围，当前环境不支持。请换一个起点，或先改掉「{set}」里的这几档。',
+    '没有新建：权限集「{set}」里有对象用了「{scopeOwnAndReports}」「{scopeUnit}」或「{scopeUnitAndBelow}」这几档记录范围，当前环境不支持。请换一个起点，或先改掉「{set}」里的这几档。',
 
   'adj.adjust': '调整',
   'adj.done': '结束调整',
@@ -634,6 +648,7 @@ const ZH: Record<PermissionSetsTableKey, string> = {
   'adj.restoreAll.title': '「{label}」全部恢复为应用默认？',
   'adj.restoreAll.body': '你调整的 {n} 项改回应用的默认：{cells}。',
   'adj.restoreAll.people': '使用它的 {people} 人立即按应用默认生效，以后随应用升级更新。',
+  'adj.restoreAll.peopleHere': '本组织使用它的 {people} 人立即按应用默认生效，其他组织里如果有人持有，也一样；以后随应用升级更新。',
   'adj.restoreAll.peopleNoCount': '使用它的人立即按应用默认生效，以后随应用升级更新。',
   'adj.restoreAll.confirm': '全部恢复',
   'adj.restoreAll.done': '已恢复为应用默认',
@@ -646,10 +661,12 @@ const ZH: Record<PermissionSetsTableKey, string> = {
   'adj.save.change': '「{what}」{from} → {to}',
   'adj.save.widened': '放宽',
   'adj.save.used': '这份权限集被 {positions} 个岗位使用：{names}，共 {people} 人。改动对他们立即生效。',
+  'adj.save.usedHere': '这份权限集被 {positions} 个岗位使用：{names}，本组织共 {people} 人。改动对他们立即生效，其他组织里如果有人持有，也一样。',
   'adj.save.usedNoCount': '这份权限集被 {positions} 个岗位使用：{names}。改动对岗位里的人立即生效。',
   'adj.save.unused': '还没有岗位使用这份权限集。',
   'adj.save.external': '这份权限集由外部成员持有（{positions}）。外部成员只能看到自己负责的或明确共享给他们的记录，默认可见范围对他们不放开。',
   'adj.save.externalPosition': '岗位「{position}」，{people} 人',
+  'adj.save.externalPositionHere': '岗位「{position}」，本组织 {people} 人',
   'adj.save.delegated': '这份权限集在委派管理员可分配的清单里，他们能发出去的权限随之改变。',
   'adj.save.everyone': '全体成员都持有这份权限集。',
   'adj.save.split': '只想对部分岗位去掉？先对整份去掉，再给需要的岗位加回来。',
@@ -715,7 +732,7 @@ export function usePermissionSetsCopy(): { locale: string; c: PermissionSetsC } 
   const c = React.useCallback<PermissionSetsC>(
     (key, values) => {
       if (isAccessWordKey(key)) return fillAccessWord(words[key], values);
-      return values ? fill(table[key], values) : table[key];
+      return fill(table[key], { ...scopeWordValues(words), ...values });
     },
     [table, words],
   );

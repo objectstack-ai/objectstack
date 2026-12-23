@@ -36,7 +36,8 @@ import {
     shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE,
 } from '@objectstack/core';
 import {
-    CoreServiceName, SERVER_RESOLVED_TRANSLATION_GROUPS, resolveObjectFieldLabels, toLocaleDescriptors,
+    CoreServiceName, SERVER_RESOLVED_TRANSLATION_GROUPS, readsOwnLanguageOnly, registeredItemOwnerPackageId,
+    resolveObjectFieldLabels, toLocaleDescriptors,
 } from '@objectstack/spec/system';
 import { isServiceServeable } from '../service-serveable.js';
 import type { TranslationData } from '@objectstack/spec/system';
@@ -45,6 +46,32 @@ import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.
 // [#23214] The repo's one sentence for a repeated single-valued parameter.
 import { repeatedQueryParamMessage } from '@objectstack/rest';
 import { catalogNotImplemented } from './own-door-bridge.js';
+import { decodePathSegment } from '../path-segment.js';
+
+/**
+ * [#43800] The flows whose texts read `fallbackChain`, for the client that
+ * resolves flow labels itself: every flow the chain's bundles translate whose
+ * owning package declares a source language. The owner is asked of the engine
+ * registry and the question is the server readers' own
+ * ({@link readsOwnLanguageOnly}), so a flow label and an object label of one
+ * package read the same languages. `undefined` when the i18n service cannot
+ * say what a package declared, or there is no registry to ask for the owner.
+ */
+async function flowsReadingFallback(
+    deps: DomainHandlerDeps,
+    context: HttpProtocolContext,
+    i18nService: any,
+    fallbackChain: readonly string[],
+): Promise<string[] | undefined> {
+    if (typeof i18nService.getPackageSourceLocale !== 'function') return undefined;
+    const registry = ((await deps.getObjectQL(context)) as { registry?: { getItem?: unknown } } | null | undefined)?.registry;
+    if (typeof registry?.getItem !== 'function') return undefined;
+    const names = new Set(fallbackChain.flatMap((code) => {
+        const flows = (i18nService.getTranslations(code) as TranslationData | undefined)?.flows;
+        return flows && typeof flows === 'object' ? Object.keys(flows) : [];
+    }));
+    return [...names].filter((name) => !readsOwnLanguageOnly(i18nService, registeredItemOwnerPackageId(registry, 'flow', name)));
+}
 
 /**
  * [#23214] `?locale=` on the two arms whose PATH names no locale
@@ -258,19 +285,21 @@ export async function handleI18nRequest(
         // declaration, it never invents one.
         const declaredFallback = typeof i18nService.getFallbackLocale === 'function' ? i18nService.getFallbackLocale() : undefined;
         const fallbackChain = typeof declaredFallback === 'string' && declaredFallback.length > 0 ? [declaredFallback] : undefined;
+        const fallbackFlows = fallbackChain ? await flowsReadingFallback(deps, context, i18nService, fallbackChain) : undefined;
         return {
             handled: true,
             response: deps.success({
                 locales,
                 ...(sourceLocale ? { sourceLocale } : {}),
                 ...(fallbackChain ? { fallbackChain } : {}),
+                ...(fallbackFlows ? { fallbackFlows } : {}),
             }),
         };
     }
 
     // GET /i18n/translations/:locale  OR  /i18n/translations?locale=xx
     if (parts[0] === 'translations') {
-        let locale = parts[1] ? decodeURIComponent(parts[1]) : undefined;
+        let locale = parts[1] ? decodePathSegment(parts[1], 'locale') : undefined;
         if (!parts[1]) {
             const read = readQueryLocale(deps, query);
             if ('refused' in read) return read.refused;
@@ -301,8 +330,8 @@ export async function handleI18nRequest(
 
     // GET /i18n/labels/:object/:locale  OR  /i18n/labels/:object?locale=xx
     if (parts[0] === 'labels' && parts.length >= 2) {
-        const objectName = decodeURIComponent(parts[1]);
-        let locale = parts[2] ? decodeURIComponent(parts[2]) : undefined;
+        const objectName = decodePathSegment(parts[1], 'object name');
+        let locale = parts[2] ? decodePathSegment(parts[2], 'locale') : undefined;
         if (!parts[2]) {
             const read = readQueryLocale(deps, query);
             if ('refused' in read) return read.refused;

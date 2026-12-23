@@ -15,7 +15,7 @@ import { cn,
   DrawerTitle,
   ObjectIconTile,
   useIsMobile, EmptyValue } from '@object-ui/components';
-import { Search, X, Loader2, AlertCircle, Plus, TableProperties, Check } from 'lucide-react';
+import { Search, X, Loader2, AlertCircle, Plus, TableProperties, Check, Lock } from 'lucide-react';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
 import { PHONE_TOUCH_HEIGHT, PHONE_TOUCH_SQUARE } from './touchTarget.js';
@@ -43,6 +43,8 @@ import { rememberPickedRecords } from './referenceRecordCache.js';
 import {
   amountCurrencyOf,
   pickedAmountCurrencyOf,
+  declaredPickWrites,
+  judgePickWrites,
   planDeclaredLookupAutofill,
   readLookupAutofillTargets,
   withheldAutofillMessage,
@@ -55,6 +57,7 @@ import {
   type LookupAutofillPair,
   type WithheldAutofill,
 } from './lookupAutofill.js';
+import { fillsAfterPick } from './pickOverwriteRule.js';
 import { useFollowedParentRead } from './followedParentRow.js';
 import { getCellRendererResolver } from './_cell-renderer-bridge.js';
 // The one place a lookup column's display value is decided — shared with the
@@ -67,7 +70,7 @@ import {
   renderLookupColumnValue,
 } from './lookupColumnDisplay.js';
 import { useSafeFieldLabel, useDisplayLocale, useLocalization, recordCurrencyPath } from '@object-ui/i18n';
-import { SchemaRendererContext as ImportedSchemaRendererContext, useAction, useHasActionProvider } from '@object-ui/react';
+import { SchemaRendererContext as ImportedSchemaRendererContext, classifyLoadError, useAction, useHasActionProvider } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { useFieldTranslation } from './useFieldTranslation.js';
 import { isImeKey } from './imeKey.js';
@@ -108,6 +111,24 @@ export interface LookupOption {
    */
   description?: string;
   [key: string]: any;
+}
+
+/**
+ * Marks the option that stands for a held value whose record could not be
+ * read. A symbol, because an option carries its record's own fields, and any
+ * string key could be one of them.
+ */
+const HELD_UNAVAILABLE = Symbol('lookup.heldUnavailable');
+
+/** Whether `option` stands for a held value whose record could not be read. */
+function isHeldUnavailable(option: LookupOption | undefined): boolean {
+  return !!option && HELD_UNAVAILABLE in option;
+}
+
+/** The lock the list cell draws beside the same words; a failed read, which says nothing about access, draws an alert. */
+function HeldUnavailableIcon({ option, className }: { option: LookupOption | undefined; className?: string }) {
+  const Icon = (option as { [HELD_UNAVAILABLE]?: string } | undefined)?.[HELD_UNAVAILABLE] === 'failed' ? AlertCircle : Lock;
+  return <Icon className={cn('size-3.5 shrink-0', className)} aria-hidden="true" data-testid="lookup-held-unavailable" />;
 }
 
 /** Page size for the quick-select popover typeahead */
@@ -379,7 +400,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   // Same two i18n channels RecordPickerDialog reads, so the inline dropdown
   // resolves option labels and formats dates exactly as the picker does
   // (objectui#5492). Both are provider-safe.
-  const { translateOptions, fieldLabel } = useSafeFieldLabel();
+  const { translateOptions, fieldLabel, objectLabel } = useSafeFieldLabel();
   const displayLocale = useDisplayLocale();
   const listboxId = React.useId();
 
@@ -406,8 +427,11 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   // Ids whose hydration attempt has FINISHED — found or not — keyed by
   // String(id). Distinguishes "still loading" from "unresolvable" (deleted
   // record, fetch failure) so the trigger's hydrating state can't stick
-  // forever on an id that will never resolve (#3108).
-  const [hydrationSettled, setHydrationSettled] = useState<Set<string>>(() => new Set());
+  // forever on an id that will never resolve (#3108). The value says how the
+  // attempt ended: `answered` (the server answered or refused the read, so an
+  // id with no row is a record this user may not read or that is gone) or
+  // `failed` (network, 5xx: it says nothing about the record).
+  const [hydrationSettled, setHydrationSettled] = useState<ReadonlyMap<string, 'answered' | 'failed'>>(() => new Map());
 
   // Arrow-key active index (-1 = none)
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -983,7 +1007,9 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    * edit-mode load, prefill via query-string from a related-list "+ New")
    * but no option resolves it yet. Fetches the referenced record(s) via
    * the DataSource and keeps the rows in `hydratedRecords` so the chip
-   * shows a friendly label instead of an empty placeholder.
+   * shows a friendly label instead of an empty placeholder. An id whose read
+   * settles without a record is drawn as held and unavailable
+   * (`heldUnavailableOption`).
    *
    * It fetches rows and builds no label (objectui#10487). The referenced
    * object's schema is requested at mount too, and nothing orders the two: a
@@ -1024,6 +1050,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
 
     let cancelled = false;
     (async () => {
+      let outcome: 'answered' | 'failed' = 'answered';
       try {
         const fetched: Record<string, unknown>[] = [];
         // Single id: the pre-existing cheap paths — a primary-id `findOne`
@@ -1071,16 +1098,18 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
         if (!cancelled && fetched.length) {
           setHydratedRecords((prev) => mergeRowsByValue(prev, fetched, idField));
         }
-      } catch {
-        // Ignore — chip will fall back to showing the raw id.
+      } catch (err) {
+        // The value is drawn as held and unavailable (`heldUnavailableOption`).
+        // A refusal is a settled answer, as the read cell reads it.
+        if (classifyLoadError(err) !== 'forbidden') outcome = 'failed';
       } finally {
         // Mark the attempt settled — found or not — so `hydrating` below
         // clears even for ids that no longer resolve (deleted records,
         // fetch failures) instead of spinning forever.
         if (!cancelled) {
           setHydrationSettled((prev) => {
-            const next = new Set(prev);
-            for (const id of unresolved) next.add(String(id));
+            const next = new Map(prev);
+            for (const id of unresolved) next.set(String(id), outcome);
             return next;
           });
         }
@@ -1204,9 +1233,33 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     ? (Array.isArray(value) ? value : []).filter((v) => v != null && v !== '').length
     : value != null && value !== '' ? 1 : 0;
 
+  /**
+   * A held id whose read settled without a record (objectstack#42936): the
+   * user may not read the record, it is gone, or the read failed. It used to
+   * resolve to nothing, so the field read "Select…" while the id was still
+   * submitted and a required check passed on it. It is drawn as a held value
+   * instead, which the user can clear or replace.
+   *
+   * ⛔ The words never carry the id. An answered read says what the list cell
+   * says for the same record ("Restricted record", objectui#13335); a failed
+   * read claims nothing about access.
+   */
+  const heldUnavailableOption = (raw: any): LookupOption | undefined => {
+    if (raw == null || raw === '' || typeof raw === 'object') return undefined;
+    const outcome = hydrationSettled.get(String(raw));
+    if (!outcome || !hasDataSource) return undefined;
+    const label = outcome === 'answered'
+      ? t('detail.restrictedLookupReference')
+      : t('grid.recordUnavailable', {
+          object: refObjectSchema?.label || objectLabel({ name: referenceTo!, label: referenceTo! }),
+        });
+    return { value: raw, label, [HELD_UNAVAILABLE]: outcome } as LookupOption;
+  };
+  const drawnOption = (raw: any) => resolveSelectedOption(raw) ?? heldUnavailableOption(raw);
+
   const selectedOptions = multiple
-    ? (Array.isArray(value) ? value : []).map(resolveSelectedOption).filter(Boolean)
-    : value ? [resolveSelectedOption(value)].filter(Boolean) : [];
+    ? (Array.isArray(value) ? value : []).map(drawnOption).filter(Boolean)
+    : value ? [drawnOption(value)].filter(Boolean) : [];
 
   // Optional: receive the FULL selected record (not just its id) so a host can
   // auto-fill sibling fields from it — e.g. a line-item grid copying a product's
@@ -1306,24 +1359,28 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   /**
    * Fill the declared targets from the picked `row`. The current values are
    * the host's live record (`dependentValues`). "An earlier pick filled it" is
-   * read from `pickedRecords`, the rows this widget's own picks committed: the
-   * row the field held before this pick, if a pick in this form chose it, is
-   * the one whose `source` values count as pick-filled. A value the field held
-   * from the stored record was never picked here, so its targets stay.
+   * read from `pickFillsRef`: what the picks in this form filled into which
+   * target (`fillsAfterPick`), while the field still holds the last pick or was
+   * emptied since. So a clear, or a pick that writes nothing into a target,
+   * leaves the target an earlier pick's fill (objectstack#43687), as in the
+   * line grid. A value the field held from the stored record was never picked
+   * here, so its targets stay.
    */
+  const pickFillsRef = useRef<{ readonly id: string; readonly filled: Record<string, unknown> } | null>(null);
   const fillDeclaredTargets = useCallback(
     (row: Record<string, unknown> | undefined) => {
       if (!autofillPairs?.length || !onAutofill || !row) return;
       const heldId = normalizeId(value);
-      const previous =
-        heldId == null || heldId === ''
-          ? null
-          : pickedRecords.find((r) => String(recordValue(r, idField)) === String(heldId)) ?? null;
-      const { patch, withheld, copied } = planDeclaredLookupAutofill(autofillPairs, row, resolvedDependentValues, previous, currencyFor(row));
+      const last = pickFillsRef.current;
+      const filled = last && (heldId == null || heldId === '' || String(heldId) === last.id) ? last.filled : {};
+      const current = resolvedDependentValues ?? {};
+      const writes = autofillPairs.flatMap((pair) => declaredPickWrites([pair], row, current, { [pair.source]: filled[pair.target] }));
+      const { patch, withheld, copied } = judgePickWrites(writes, currencyFor(row));
+      pickFillsRef.current = { id: String(recordValue(row, idField)), filled: fillsAfterPick(filled, current, patch) };
       noteWithheld(recordValue(row, idField), withheld, copied ?? []);
       if (Object.keys(patch).length > 0) onAutofill(patch);
     },
-    [autofillPairs, onAutofill, normalizeId, value, pickedRecords, idField, resolvedDependentValues, currencyFor, noteWithheld],
+    [autofillPairs, onAutofill, normalizeId, value, idField, resolvedDependentValues, currencyFor, noteWithheld],
   );
 
   /**
@@ -1338,9 +1395,9 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    * The record is the one hydration reads for the chip's label (an expanded
    * reference value is its own record), so the fill costs no second read. It
    * runs once per opening value, and not at all once the field holds anything
-   * else: from then on a pick fills, by the pick rule. The opening record is
-   * kept as this widget's earlier pick, so the next pick replaces what it
-   * filled exactly as it replaces what a pick filled.
+   * else: from then on a pick fills, by the pick rule. What it filled is
+   * kept as an earlier pick's (`pickFillsRef`), so the next pick replaces it
+   * exactly as it replaces what a pick filled.
    */
   const openingValue = props.openingValue;
   const openingFilledRef = useRef<string | null>(null);
@@ -1372,6 +1429,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
       null,
       currencyFor(row),
     );
+    pickFillsRef.current = { id: key, filled: fillsAfterPick({}, resolvedDependentValues ?? {}, patch) };
     noteWithheld(key, withheld, copied ?? []);
     if (Object.keys(patch).length > 0) onAutofill(patch, { opening: true });
   }, [autofillPairs, onAutofill, openingValue, value, normalizeId, hydratedRecords, idField, resolvedDependentValues, autofillCurrency, refSchemaSettled, followedParentPending, currencyFor, noteWithheld]);
@@ -1448,7 +1506,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
       }
       // A single pick from a Level-2 picker commits its id through `onSelect`
       // (`onChange`) just before this, so the declared targets fill here, from
-      // the picked row, with `pickedRecords` still holding the earlier picks.
+      // the picked row.
       if (!multiple && records.length === 1) fillDeclaredTargets(records[0]);
       setPickedRecords(records);
       // objectstack#36046 — the picked records are what the committed ids
@@ -1634,7 +1692,8 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     if (searchQuery) return [];
     const ids: string[] = JSON.parse(pinnedAtOpen);
     if (ids.length === 0) return [];
-    const pool = [...selectedOptions, ...recentOptions, ...filteredOptions] as LookupOption[];
+    // A held value with no readable record is no candidate: the list never offers it.
+    const pool = [...selectedOptions.filter((o) => !isHeldUnavailable(o)), ...recentOptions, ...filteredOptions] as LookupOption[];
     const out: LookupOption[] = [];
     for (const id of ids) {
       const hit = pool.find((o) => String(o.value) === id);
@@ -1997,11 +2056,21 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
       return (
         <div className="flex flex-wrap gap-1">
           {selectedOptions.map((opt, idx) => (
-            <Badge key={idx} variant="outline">
+            <Badge key={idx} variant="outline" className={isHeldUnavailable(opt) ? 'gap-1 text-muted-foreground' : undefined}>
+              {isHeldUnavailable(opt) && <HeldUnavailableIcon option={opt} />}
               {opt?.label || opt?.[displayField]}
             </Badge>
           ))}
         </div>
+      );
+    }
+
+    if (isHeldUnavailable(selectedOptions[0])) {
+      return (
+        <span className="inline-flex min-w-0 max-w-full items-center gap-1 text-sm text-muted-foreground">
+          <HeldUnavailableIcon option={selectedOptions[0]} />
+          <span className="truncate">{selectedOptions[0]?.label}</span>
+        </span>
       );
     }
 
@@ -2021,6 +2090,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   const compact = !!props.compact;
   const singleSelectedLabel = selectedOptions[0]?.label || selectedOptions[0]?.[displayField];
   const showsSingleValue = !multiple && selectedOptions.length > 0;
+  const showsUnavailable = showsSingleValue && isHeldUnavailable(selectedOptions[0]);
 
   /**
    * A search-first chip's avatar, read only from a field the user may read on
@@ -2078,6 +2148,11 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
         <Loader2
           className={cn('size-4 shrink-0 animate-spin text-muted-foreground', compact ? 'mr-1.5' : 'mr-2')}
           data-testid="lookup-hydrating"
+        />
+      ) : showsUnavailable && !dependenciesMissing ? (
+        <HeldUnavailableIcon
+          option={selectedOptions[0]}
+          className={cn('size-4 text-muted-foreground', compact ? 'mr-1.5' : 'mr-2')}
         />
       ) : pickerVariant === 'search' && showsSingleValue && !dependenciesMissing ? (
         // The avatar the single-select chip used to draw (objectui#10433's
@@ -2591,7 +2666,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
             const chipLabel = opt?.label || opt?.[displayField];
             // Search-first (people) fields show avatar chips; classic lookups
             // keep the plain text Badge.
-            if (pickerVariant === 'search') {
+            if (pickerVariant === 'search' && !isHeldUnavailable(opt)) {
               const avatarUrl = chipAvatarUrl(opt);
               return (
                 <span
@@ -2621,6 +2696,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
             }
             return (
               <Badge key={idx} variant="outline" className="gap-1">
+                {isHeldUnavailable(opt) && <HeldUnavailableIcon option={opt} />}
                 {chipLabel}
                 {chipsRemovable && (
                   <button

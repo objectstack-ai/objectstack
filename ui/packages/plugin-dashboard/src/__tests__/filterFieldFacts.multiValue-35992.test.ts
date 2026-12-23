@@ -24,10 +24,12 @@ import {
 import {
   filterFieldSource,
   jsonColumnOperatorsFor,
+  relatedOptionPaths,
   resetFilterFieldFactsWarnings,
   settleUntypedFilters,
   settleUntypedFiltersForWidget,
   untypedFilterReading,
+  type FilterFieldFact,
   type FilterFieldFacts,
   type FilterFieldSite,
 } from '../filterFieldFacts';
@@ -153,7 +155,7 @@ describe('settleUntypedFilters (objectstack#43067)', () => {
   beforeEach(() => resetFilterFieldFactsWarnings());
   afterEach(() => vi.restoreAllMocks());
 
-  const ready = (fields: Record<string, { type?: string; multiple?: boolean }>): FilterFieldFacts => ({
+  const ready = (fields: Record<string, FilterFieldFact>): FilterFieldFacts => ({
     status: 'ready',
     object: 'invoice',
     fields,
@@ -174,7 +176,7 @@ describe('settleUntypedFilters (objectstack#43067)', () => {
     source: { key: `object:${object}`, kind: 'object', name: object },
   });
   const settle = (
-    filter: { field: string; defaultValue?: string | number | boolean; type?: 'text' | 'number'; options?: Array<{ value: boolean; label: string }> },
+    filter: { field: string; defaultValue?: string | number | boolean; type?: 'text' | 'number' | 'select'; options?: Array<{ value: string | boolean; label: string }> },
     { sites = [site('w')], facts = { invoice } as Record<string, FilterFieldFacts>, value }: {
       sites?: FilterFieldSite[];
       facts?: Record<string, FilterFieldFacts>;
@@ -238,6 +240,117 @@ describe('settleUntypedFilters (objectstack#43067)', () => {
     const { def, lowered } = settle({ field: 'total', type: 'text' }, { value: '5' });
     expect(def.type).toBe('text');
     expect(lowered()).toEqual({ total: { $contains: '5' } });
+  });
+
+  // objectstack#43576: the label a viewer would type matches no stored value.
+  describe('a choice field that declares its options', () => {
+    const OPTIONS = [{ value: 'draft', label: 'Draft' }, { value: 'signed', label: 'Signed off' }];
+    const choices = { invoice: ready({ status: { type: 'select', options: OPTIONS }, labels: { type: 'multiselect', options: OPTIONS }, tags: { type: 'tags', options: OPTIONS }, total: { type: 'currency' } }) };
+
+    it('takes a select over them and compares the stored value', () => {
+      const { def, lowered } = settle({ field: 'status' }, { facts: choices, value: 'signed' });
+      expect([def.type, def.options]).toEqual(['select', OPTIONS]);
+      expect(lowered()).toEqual({ status: 'signed' });
+    });
+
+    it('takes the select on a field that holds several of them', () => {
+      expect(settle({ field: 'labels' }, { facts: choices }).def.options).toEqual(OPTIONS);
+    });
+
+    it('keeps a default that is no option value, and its text condition', () => {
+      const { def, values, lowered } = settle({ field: 'status', defaultValue: 'sign' }, { facts: choices });
+      expect([def.type, def.defaultValue, values.f]).toEqual(['select', 'sign', 'sign']);
+      expect(lowered()).toEqual({ status: { $contains: 'sign' } });
+    });
+
+    it('keeps the options the filter declares, and lends its own to a declared select without any', () => {
+      const own = [{ value: 'signed', label: 'Done' }];
+      expect(settle({ field: 'status', options: own }, { facts: choices }).def.options).toEqual(own);
+      expect(settle({ field: 'status', type: 'select', options: own }, { facts: choices }).def.options).toEqual(own);
+      expect(settle({ field: 'status', type: 'select' }, { facts: choices }).def.options).toEqual(OPTIONS);
+    });
+
+    it('offers the options of every choice field its widgets bind, each once', () => {
+      const other = ready({ state: { type: 'radio', options: [{ value: 'signed', label: 'Signed' }, { value: 'void', label: 'Void' }] } });
+      const sites = [site('w1'), site('w2', { f: 'state' }, 'other')];
+      const { def } = settle({ field: 'status' }, { sites, facts: { ...choices, other } });
+      expect(def.options?.map((o) => o.label)).toEqual(['Draft', 'Signed off', 'Void']);
+    });
+
+    it('stays a text box on free-form tags, on a declared text filter, and beside a field of another kind', () => {
+      expect(settle({ field: 'tags' }, { facts: choices }).def.type).toBe('text');
+      expect(settle({ field: 'status', type: 'text' }, { facts: choices, value: 'sig' }).lowered()).toEqual({ status: { $contains: 'sig' } });
+      expect(settle({ field: 'status' }, { facts: choices, sites: [site('w1'), site('w2', { f: 'total' })] }).def.type).toBe('text');
+    });
+  });
+
+  // objectstack#43733: these two shapes offered nothing but "All".
+  describe('a declared select with no options', () => {
+    const YES_NO = [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }];
+    const REGIONS = [{ value: 'amer', label: 'AMER' }, { value: 'emea', label: 'EMEA' }];
+    const related: Record<string, FilterFieldFacts> = {
+      invoice: {
+        status: 'ready',
+        object: 'invoice',
+        fields: { account: { type: 'lookup' }, region: { type: 'select', options: [{ value: 'apac', label: 'APAC' }] } },
+        related: {
+          'account.region': { type: 'select', options: REGIONS },
+          'account.active': { type: 'boolean' },
+          'account.segments': { type: 'multiselect', options: REGIONS },
+        },
+      },
+    };
+
+    it('offers Yes / No on a yes/no field and compares it', () => {
+      const { def, lowered } = settle({ field: 'paid', type: 'select' }, { value: 'false' });
+      expect(def.options).toEqual(YES_NO);
+      expect(lowered()).toEqual({ paid: 'false' });
+    });
+
+    it('reads a default written as a boolean as the option it names, and keeps any other', () => {
+      const no = settle({ field: 'paid', type: 'select', defaultValue: false });
+      expect([no.def.defaultValue, no.values.f, no.lowered()]).toEqual(['false', 'false', { paid: 'false' }]);
+      const other = settle({ field: 'paid', type: 'select', defaultValue: 'maybe' });
+      expect([other.def.defaultValue, other.values.f]).toEqual(['maybe', 'maybe']);
+    });
+
+    it('offers no Yes / No beside a field of another kind, or one not read yet', () => {
+      const sites = [site('w1'), site('w2', { f: 'total' })];
+      expect(settle({ field: 'paid', type: 'select' }, { sites }).def.options).toBeUndefined();
+      const pending = { invoice, other: { status: 'pending' } as FilterFieldFacts };
+      expect(settle({ field: 'paid', type: 'select' }, { sites: [site('w1'), site('w2', undefined, 'other')], facts: pending }).def.options).toBeUndefined();
+    });
+
+    it("offers a related field's options on a dotted path, alone and beside the object's own", () => {
+      const { def, lowered } = settle({ field: 'account.region', type: 'select' }, { facts: related, value: 'emea' });
+      expect(def.options).toEqual(REGIONS);
+      expect(lowered()).toEqual({ 'account.region': 'emea' });
+      const both = settle({ field: 'region', type: 'select' }, { facts: related, sites: [site('w1'), site('w2', { f: 'account.region' })] });
+      expect(both.def.options?.map((o) => o.value)).toEqual(['apac', 'amer', 'emea']);
+      expect(settle({ field: 'account.active', type: 'select' }, { facts: related }).def.options).toEqual(YES_NO);
+    });
+
+    it('sends $contains for a related field that holds several values', () => {
+      const defs = resolveDashboardFilterDefs({ globalFilters: [{ name: 'f', field: 'account.segments', type: 'select' }] });
+      expect(buildWidgetScopedFilter({ id: 'w' }, defs, { f: 'emea' }, undefined, jsonColumnOperatorsFor(related.invoice)))
+        .toEqual({ 'account.segments': { $contains: 'emea' } });
+    });
+
+    it('leaves an untyped filter on the same path a text box', () => {
+      expect(settle({ field: 'account.region' }, { facts: related }).def.type).toBe('text');
+    });
+
+    it('asks for the paths of these filters only, following filterBindings', () => {
+      const paths = (filter: Record<string, unknown>, sites = [site('w')]) =>
+        relatedOptionPaths(resolveDashboardFilterDefs({ globalFilters: [{ name: 'f', field: 'account.region', ...filter }] }), sites);
+      expect(paths({ type: 'select' })).toEqual(['account.region']);
+      expect(paths({ type: 'select' }, [site('w', { f: false })])).toEqual([]);
+      expect(paths({ type: 'select', field: 'region' }, [site('w1'), site('w2', { f: 'account.region' })])).toEqual(['account.region']);
+      expect(paths({ type: 'select', options: REGIONS })).toEqual([]);
+      expect(paths({ type: 'select', optionsFrom: { object: 'account', valueField: 'region', labelField: 'region' } })).toEqual([]);
+      expect(paths({ type: 'text' })).toEqual([]);
+      expect(paths({})).toEqual([]);
+    });
   });
 
   it('fields of two classes keep one text box, each widget reading the text for its own field', () => {

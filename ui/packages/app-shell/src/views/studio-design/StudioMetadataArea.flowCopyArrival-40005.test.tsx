@@ -20,6 +20,10 @@ import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-li
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 // The surface reaches `@objectstack/lint` through dynamic imports: its first load is paid at collection.
 import '@objectstack/lint';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 
 const WRITABLE = 'com.acme.app';
 
@@ -70,16 +74,13 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
 });
 
 // The area reads which packages are writable from the listed manifests.
-vi.mock('./packages-io', async (importOriginal) => {
-  const mod = await importOriginal<typeof import('./packages-io')>();
-  return {
-    ...mod,
-    fetchPackages: vi.fn(async () => []),
-    fetchListedPackageManifests: vi.fn(
-      async () => new Map([[WRITABLE, { id: WRITABLE, name: 'App', writable: true, manifest: {} }]]),
-    ),
-  };
-});
+vi.mock('./packageSummaryRead', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchListedPackageSummaries: vi.fn(
+    async () => new Map([[WRITABLE, { id: WRITABLE, name: 'App', writable: true, manifest: {} }]]),
+  ),
+  fetchPackageSummaries: vi.fn(async () => []),
+}));
 
 vi.mock('@object-ui/react', async (importOriginal) => {
   const mod = await importOriginal<typeof import('@object-ui/react')>();

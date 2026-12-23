@@ -70,10 +70,9 @@
 import * as React from 'react';
 import { AlertTriangle, Ban, CheckCircle2, ChevronsUpDown, CircleHelp, Globe, Loader2, Lock, Play, ServerOff, XCircle } from 'lucide-react';
 import { Button, Input, Switch, cn } from '@object-ui/components';
-import { formatDateTimeStamp, leadWithNameField } from '@object-ui/core';
-import { RecordPickerDialog, deriveLookupColumns, getCellRenderer } from '@object-ui/fields';
+import { formatDateTimeStamp } from '@object-ui/core';
 import { useAdapter } from '@object-ui/react';
-import { useDisplayLocale, useObjectLabel } from '@object-ui/i18n';
+import { useDisplayLocale } from '@object-ui/i18n';
 import {
   AiAgentRunRefusalReasonSchema,
   type AiAgentRunAllowanceError,
@@ -85,6 +84,7 @@ import {
 } from '@objectstack/spec/api';
 import { t as tr, tFormat } from '../i18n.js';
 import { isZhLocale } from '../schema-field-label.js';
+import { TitledRecordPicker, type TitledRecordPickerProps } from '../TitledRecordPicker.js';
 import {
   formatRunSeconds,
   isAllowanceRefusal,
@@ -382,113 +382,17 @@ export function AgentTestPanel({
       )}
 
       {adapter != null && pickerOpen && (
-        <AgentRecordPicker
-          dataSource={adapter as RecordPickerProps['dataSource']}
-          writeBack={writeBack}
+        <TitledRecordPicker
+          dataSource={adapter as TitledRecordPickerProps['dataSource']}
+          objectName={writeBack.object}
+          written={writeBackFieldNames(writeBack)}
+          title={tr('engine.agentRun.record.pickTitle', locale)}
           onClose={() => setPickerOpen(false)}
-          onPick={setRecordId}
+          onPick={(record) => setRecordId(String(record.id))}
           locale={locale}
         />
       )}
     </PanelCard>
-  );
-}
-
-type RecordPickerProps = React.ComponentProps<typeof RecordPickerDialog>;
-type PickedObjectSchema = Record<string, unknown> & NonNullable<Parameters<typeof deriveLookupColumns>[0]>;
-
-/**
- * What the record picker is told about the object, by the rules the lookup
- * pickers and the synthesized lists share: the title field is
- * `leadWithNameField`'s, the columns are `deriveLookupColumns`'.
- *
- *   - Titled by `name`: nothing, the picker's own default is that column.
- *   - Titled by no field the reader can be shown: the record ID leads.
- *   - Titled by a field the agent writes: the ID beside it, since that title is
- *     blank on every record no run has written yet.
- *   - The definition could not be read (`null`): the title is read off each
- *     record, with the ID beside it, since a record may answer to none.
- */
-function recordPickerFace(
-  schema: PickedObjectSchema | null,
-  written: readonly string[],
-  labelOf: (field: string, defined?: string) => string,
-  idLabel: string,
-): Partial<RecordPickerProps> {
-  const idColumn = { field: 'id', label: idLabel };
-  if (!schema?.fields) return { objectSchema: {}, columns: ['name', idColumn] };
-  const [title] = leadWithNameField(schema, []);
-  if (title === 'name') return {};
-  const displayField = title ?? 'id';
-  const columns = deriveLookupColumns(schema, { displayField })
-    .filter((column) => column.field !== 'id')
-    .map((column) => ({ ...column, label: labelOf(column.field, column.label) }));
-  if (displayField === 'id') columns.unshift(idColumn);
-  else if (written.includes(displayField)) columns.splice(1, 0, idColumn);
-  return { displayField, objectSchema: schema, fieldsMeta: schema.fields, cellRenderer: getCellRenderer, columns };
-}
-
-/** The record picker of the write-back object; mounted while it is open. */
-function AgentRecordPicker({
-  dataSource,
-  writeBack,
-  onClose,
-  onPick,
-  locale,
-}: {
-  dataSource: RecordPickerProps['dataSource'];
-  writeBack: AgentWriteBack;
-  onClose: () => void;
-  onPick: (recordId: string) => void;
-  locale?: string;
-}) {
-  const objectName = writeBack.object;
-  const { fieldLabel } = useObjectLabel();
-  // The published definition, the one the picked records are served by. `undefined` while it is read.
-  const [schema, setSchema] = React.useState<PickedObjectSchema | null | undefined>(undefined);
-  React.useEffect(() => {
-    let alive = true;
-    void (async () => dataSource.getObjectSchema(objectName))().then(
-      (served) => alive && setSchema((served as PickedObjectSchema | null) ?? null),
-      () => alive && setSchema(null),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [dataSource, objectName]);
-
-  // Until the definition answers, the rows wait: which column names them is not known yet.
-  const face: Partial<RecordPickerProps> =
-    schema === undefined
-      ? {
-          renderGrid: () => (
-            <div className="flex items-center gap-2 py-3 text-sm text-muted-foreground" data-testid="agent-test-picker-loading">
-              <Loader2 className="h-4 w-4 animate-spin" /> {tr('engine.studio.loading', locale)}
-            </div>
-          ),
-        }
-      : recordPickerFace(
-          schema,
-          writeBackFieldNames(writeBack),
-          // '' has the picker word the field name itself, as it does for a column with no label.
-          (field, defined) => fieldLabel(objectName, field, defined ?? ''),
-          tr('engine.agentRun.record.placeholder', locale),
-        );
-
-  return (
-    <RecordPickerDialog
-      open
-      onOpenChange={(o: boolean) => !o && onClose()}
-      dataSource={dataSource}
-      objectName={objectName}
-      title={tr('engine.agentRun.record.pickTitle', locale)}
-      onSelect={() => {}}
-      onSelectRecords={([picked]: Array<{ id?: unknown }>) => {
-        if (picked?.id != null) onPick(String(picked.id));
-        onClose();
-      }}
-      {...face}
-    />
   );
 }
 

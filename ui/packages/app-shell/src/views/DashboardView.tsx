@@ -13,13 +13,13 @@
  * Studio" icon.
  */
 
-import { useState, useEffect, useMemo, useRef, type ComponentProps } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef, type ComponentProps } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { DashboardRenderer } from '@object-ui/plugin-dashboard';
 import { DrillNavigationProvider, notifyDataChanged } from '@object-ui/react';
 import { useRecordListDrillNavigation } from './useOpenRecordList.js';
 import { toast } from 'sonner';
-import type { ActionDef, ActionContext, ActionResult } from '@object-ui/core';
+import { servedPackageId, type ActionDef, type ActionContext, type ActionResult } from '@object-ui/core';
 import {
   Button,
   cn,
@@ -54,6 +54,7 @@ import {
 import { StudioReturnButton, useStudioReturnPath } from './StudioReturnButton.js';
 import { useInSetupApp } from '../console/setupApp.js';
 import { useCustomizeDoorWalled } from './studio-design/customizeOverride.js';
+import { PAGE_HEADER_MARK, PackagedItemCustomizationMark, servedCustomizationOf } from './PackagedItemCustomizationMark.js';
 import { readDashboardEditArrival, withoutDashboardEditArrival } from '../layout/designModeArrival.js';
 
 /**
@@ -221,6 +222,16 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
   const dashboard =
     readDashboard ??
     (bundledDashboard.state === 'pending' && lastShown.current?.name === dashboardName ? lastShown.current?.value : undefined);
+  // A header action is written inside the dashboard and carries no package, so
+  // its page is the dashboard's package's (objectstack#43695).
+  const dashboardPackageId = servedPackageId(dashboard);
+  const openModal = useCallback<typeof modalHandler>(
+    (schema, context, action) => {
+      const written = dashboardPackageId ? { ...action, _packageId: dashboardPackageId } : action;
+      return modalHandler(schema, context, written);
+    },
+    [modalHandler, dashboardPackageId],
+  );
 
   // ---- A miss: refused, or not there? (objectui#12112) ---------------------
   // The server lists only the dashboards this caller may open
@@ -419,6 +430,25 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
   // Served, like the label above: drawn as given (objectui#11295).
   const desc = resolveKeyedI18nLabel(rawDesc, t);
 
+  // objectstack#42831 — an installed app's dashboard this deployment
+  // customized says so to the people who may design it, in the design mode and
+  // out of it, and its mark restores the shipped one. A reader sees no mark,
+  // as Studio's marks are the author's.
+  const customization = edit.authoring ? servedCustomizationOf(dashboard) : null;
+  const customizationMark = customization && (
+    <PackagedItemCustomizationMark
+      type="dashboard"
+      name={dashboard.name}
+      label={display}
+      customization={customization}
+      client={metadataClient}
+      unsavedEdit={edit.dirty}
+      disabled={designMode?.saving ?? false}
+      className={PAGE_HEADER_MARK}
+      onRestored={edit.reopen}
+    />
+  );
+
   return (
     <div className="flex flex-col h-full overflow-hidden bg-background">
       {/* ── Header ───────────────────────────────────────────────────
@@ -453,7 +483,14 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
         title={display}
         subtitle={editing ? tt('dashboard.inPageEdit.hint', 'Saved changes apply to everyone at once') : desc || undefined}
         icon={<LayoutDashboard className="h-4 w-4" />}
-        badge={editing ? <DashboardEditingBadge /> : undefined}
+        badge={
+          (editing || customizationMark) && (
+            <>
+              {editing && <DashboardEditingBadge />}
+              {customizationMark}
+            </>
+          )
+        }
         actions={editing ? (
           <div className="flex items-center gap-2">
           {/* No Save or Discard here: the mode's bar is the one Save/Cancel. */}
@@ -525,7 +562,7 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
                 schema={editing ? (editSchema as any) : previewSchema}
                 localized={!editing}
                 dataSource={dataSource}
-                modalHandler={modalHandler}
+                modalHandler={openModal}
                 scriptHandlers={scriptHandlers}
                 onRefresh={refreshDashboardData}
                 onRefreshStateChange={setRefreshState}
@@ -569,6 +606,7 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
               published={edit.published}
               shipped={edit.shipped}
               datasetPublish={edit.datasetPublish}
+              namesTranslated={edit.namesTranslated}
             />
          )}
 

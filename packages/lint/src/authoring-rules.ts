@@ -164,6 +164,8 @@ import { validateRuleCompilability } from './validate-rule-compilability.js';
 import { validateActionBodyCompiles } from './validate-action-body-compiles.js';
 import { validateActionBodyCapabilities } from './validate-action-body-capabilities.js';
 import { validateBodyUpdateOptions } from './validate-body-update-options.js';
+import { validateBodyDeleteOptions } from './validate-body-delete-options.js';
+import { validateBodyUnrunnableWrites } from './validate-body-unrunnable-writes.js';
 import { validateSeedRecordKeys } from './validate-seed-record-keys.js';
 import { validateSeedRepeatedKeys } from './validate-seed-repeated-keys.js';
 import { validateHookAndJobBodyCompiles } from './validate-hook-body-compiles.js';
@@ -1048,9 +1050,14 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // 0 refusals / 75 real object declarations (authored config-file metadata,
     // so a lower bound — see RUNTIME_OBJECT_ADVISORY_VOLUME's note); the six
     // advisory-tier object rules deliberately do NOT ride.
+    //
+    // [#43823] And the WEBHOOK write door: an active webhook with no
+    // `triggers` saves, looks armed and never fires. A switched-off one is
+    // judged by the commands only: at the door it is a finished edit, while a
+    // declared one can still be switched on in Setup with nobody editing it.
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['object'],
-    run: (stack) => validateFunctionalCompleteness(stack),
+    runtimeTypes: ['object', 'webhook'],
+    run: (stack, ctx) => validateFunctionalCompleteness(stack, { activeWebhooksOnly: ctx?.runtimeWriteType === 'webhook' }),
   },
   // [#7521, via cloud#1225] A managed object advertising a generic write verb
   // in `enable.apiMethods` that its own resolved affordances refuse. Every key
@@ -1555,11 +1562,13 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // a snapshot of served objects cannot see. `hook` stays out: no member
     // judges a hook write.
     // [#30023] `page` joins, NARROW by the same mechanism: a page write reaches
-    // exactly `validateSortableFields`, the one member that declares `page`,
-    // so a stored page sort naming a field the list door refuses
+    // only the members that declare `page`. `validateSortableFields` refuses a
+    // stored page sort naming a field the list door refuses
     // (`sortable: false`, a `formula`, and since #30093 a field the object
-    // does not have, as `page-field-unknown`) is refused at publish rather
-    // than at its first fetch. Every other member keeps its declaration.
+    // does not have, as `page-field-unknown`) at publish rather than at its
+    // first fetch. [#41401] `validateRowTableActionRefs` reports, as an
+    // advisory, a `row-table` row action naming an action its object does not
+    // declare. Every other member keeps its declaration.
     // [#38623] `translation` joins, NARROW by the same mechanism and ADVISORY
     // by the member's own save-door reading: a translation write reaches
     // exactly `validateTranslationReferences`, which at this door judges only
@@ -3697,6 +3706,33 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['action', 'object', 'hook'],
     run: (stack) => validateBodyUpdateOptions(stack),
+  },
+  // The same question of `ctx.api` `delete` (`body-delete-options-invalid`):
+  // `delete(id)`, `delete({ id })` and the other arguments that are no options
+  // bag naming a record. Gating, read and dispatched as the row above, for the
+  // same reasons.
+  {
+    name: 'validateBodyDeleteOptions',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-body-delete-options.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['action', 'object', 'hook'],
+    run: (stack) => validateBodyDeleteOptions(stack),
+  },
+  // A `ctx.api` write method no script can run (`body-unrunnable-write`):
+  // `upsert`, `updateMany`, `deleteMany`, `deleteById`. Gating, read and
+  // dispatched as the two rows above, for the same reasons.
+  {
+    name: 'validateBodyUnrunnableWrites',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-body-unrunnable-writes.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['action', 'object', 'hook'],
+    run: (stack) => validateBodyUnrunnableWrites(stack),
   },
   // The same compile check over an L2 hook body and an L2 job body, in the
   // wrapper the runtime runs both in (`(async (ctx) => { SOURCE })`, built from

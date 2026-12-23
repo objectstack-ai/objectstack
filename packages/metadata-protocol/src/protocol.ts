@@ -61,6 +61,7 @@ import type {
     DeleteManyDataRequest,
     InstallPackageRequest,
     InstallPackageResponse,
+    DuplicatePackageResponse,
     ImportUnmanagedPackageRequest,
     EnsureCustomizationPackageRequest,
     EnsureCustomizationPackageResponse,
@@ -1818,7 +1819,7 @@ export class ObjectStackProtocolImplementation implements
          * Absent, unknown to the registry, or the `sys_metadata` overlay
          * sentinel ⇒ nothing is narrowed.
          */
-        packageId?: string | null;
+        packageId?: string | null; /** [#43823] The active row's package, where a publish resolved it; see `judgeRuntimeAuthoringRules`. */ replacesPackageId?: string | null;
         /**
          * [#10377] The declarations this write's own BATCH is publishing
          * alongside it, when the caller HAS a batch: `publishPackageDrafts`, and a
@@ -1919,7 +1920,7 @@ export class ObjectStackProtocolImplementation implements
             hierarchyResolverMounted: (...a) => this.hierarchyResolverMounted(...a),
             objectNamespaceObjectNameClash: (...a) => this.objectNamespaceObjectNameClash(...a),
             objectNamespacePrefixViolation: (...a) => this.objectNamespacePrefixViolation(...a),
-            orgWallEnforced: (...a) => this.orgWallEnforced(...a),
+            orgWallEnforced: (...a) => this.orgWallEnforced(...a), packagelessDraftAddress: (...a) => this.packagelessDraftAddress(...a),
             resolveSduiManifest: (...a) => this.resolveSduiManifest(...a),
             resolveWritePackageScope: (...a) => this.resolveWritePackageScope(...a),
             rlsMembershipResolverKeys: (...a) => this.rlsMembershipResolverKeys(...a),
@@ -5826,8 +5827,10 @@ export class ObjectStackProtocolImplementation implements
         const readGetServicesRegistry = () => this.getServicesRegistry;
         const host: ThisParameterType<typeof runBatchDataLoop> = {
             assertRecordExists: (...a) => this.assertRecordExists(...a),
+            assertVersionMatch: (...a) => this.assertVersionMatch(...a),
             get engine() { return readEngine(); },
             get getServicesRegistry() { return readGetServicesRegistry(); },
+            probeRecord: (...a) => this.probeRecord(...a),
         };
         return runBatchDataLoop.call(host, args);
     }
@@ -6086,9 +6089,13 @@ export class ObjectStackProtocolImplementation implements
     }): Promise<BatchDataLoopOutcome> {
         // [#25467 cut 1] The body moved to `protocol-batch-data.ts` (see `BatchDataHost`).
         const readEngine = () => this.engine;
+        const readGetServicesRegistry = () => this.getServicesRegistry;
         const host: ThisParameterType<typeof runUpdateManyLoop> = {
             assertRecordExists: (...a) => this.assertRecordExists(...a),
+            assertVersionMatch: (...a) => this.assertVersionMatch(...a),
             get engine() { return readEngine(); },
+            get getServicesRegistry() { return readGetServicesRegistry(); },
+            probeRecord: (...a) => this.probeRecord(...a),
         };
         return runUpdateManyLoop.call(host, args);
     }
@@ -7910,7 +7917,8 @@ export class ObjectStackProtocolImplementation implements
      * package-unbound draft `headAt` answers there. With none stored, [#42621,
      * #42667] the holders decide (`judgeAmbiguousDraftHolders`): two or more
      * ENABLED are refused (409), one is served under its `version`, none is no
-     * pending draft. No first match is left (ADR-0048 §3.3).
+     * pending draft. No first match is left (ADR-0048 §3.3). Beside a disabled
+     * package's draft: `StrictDraftReadAddress` there.
      *
      * Before, the read took its content from the item's ACTIVE rows
      * ({@link packagelessReadAddress}). Over an item never published into a
@@ -7918,14 +7926,13 @@ export class ObjectStackProtocolImplementation implements
      * a package-agnostic lookup returned (#8907) while the `version` was the
      * package-unbound draft's.
      */
-    private strictDraftReadAddress(
-        type: string,
-        name: string,
-        member?: string,
-    ): Promise<{ packageId: string | null; bestEffort: boolean }> {
+    private strictDraftReadAddress(type: string, name: string, member?: string): ReturnType<typeof strictDraftReadAddress> {
         // [#25467 cut 5] The body moved to `protocol-lock-version-gates.ts` (see `LockVersionGateHost`).
+        const readEngine = () => this.engine;
         const host: ThisParameterType<typeof strictDraftReadAddress> = {
+            get engine() { return readEngine(); },
             packagelessDraftAddress: (...a) => this.packagelessDraftAddress(...a),
+            shippedArtifactsOf: (...a) => this.shippedArtifactsOf(...a),
         };
         return strictDraftReadAddress.call(host, type, name, member);
     }
@@ -10514,6 +10521,12 @@ export class ObjectStackProtocolImplementation implements
      * keeps its name. A record entry's `name` that echoes its key (an object's
      * field) follows the key, and free text renames an object's name only as a
      * whole identifier, never inside a longer one (`x_iojn_customer` stays).
+     *
+     * A form's public address belongs to one form of the deployment, so a copied
+     * form carries no `sharing.publicLink`, whether the source form is switched
+     * on or off; it is in `copied[]`, and `notes[]` names it. When the source
+     * holds exactly one app and the caller names the copy, that app takes the
+     * name (`package-duplicate-notes.ts`).
      */
     async duplicatePackage(request: {
         sourcePackageId: string;
@@ -10521,14 +10534,7 @@ export class ObjectStackProtocolImplementation implements
         targetName?: string;
         targetNamespace?: string;
         actor?: string;
-    }): Promise<{
-        success: boolean;
-        copiedCount: number;
-        failedCount: number;
-        targetPackageId: string;
-        copied: Array<{ type: string; name: string }>;
-        failed: Array<{ type: string; name: string; error: string }>;
-    }> {
+    }): Promise<DuplicatePackageResponse> {
         // [#29985 codemod] The body moved to `protocol-package-commits.ts`; it reaches this class through `protocol-host.ts`.
         return ProtocolPackageCommitsFacet.duplicatePackage(protocolHost(this), request);
     }

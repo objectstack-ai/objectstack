@@ -503,23 +503,24 @@ Even inside your own worktree, operate defensively:
 
    ⛔ **These classes of PR never enter this path on green alone:** (a) a diff touching any **governed surface**
    (**Prime Directive #14**, which names them and holds the current list — **this file and `CLAUDE.md` are on it**,
-   so re-read it rather than recalling it); (b) the **Version Packages** PR, or any PR whose merge performs a
+   so re-read it, never recall it); (b) the **Version Packages** PR, or any PR whose merge performs a
    release (**Prime Directive #15**); (c) a PR whose **changed lines exceed 3,000** (`additions + deletions`,
-   generated files included) — it lands the way a Tier H surface does (**Prime Directive #14**), except a
+   generated files included) — it lands as a Tier H surface does (**Prime Directive #14**), except a
    `www.objectos.ai` PR whose every file is ONE post's `content/blog/<slug>/` or its `scripts/covers/specs/<slug>.mjs`,
    sized by its locale files, no governed surface: its seat lands it on ACCEPT.
    Read the PR's file list (`get_files`), **its author and its size** before you arm anything.
 
-   **Green means the gate-carrying jobs' `conclusion` is `success`** — not "no failure yet"; `in_progress` is not a
-   pass, and arming a red PR hides it ([why](docs/agents/multi-agent-discipline.md#arming-a-red-pr-hides-it)). Always
+   **Green means the gate-carrying jobs' `conclusion` is `success`** — `in_progress` is not a pass, and
+   arming a red PR hides it ([why](docs/agents/multi-agent-discipline.md#arming-a-red-pr-hides-it)). Always
    read *two* things: the queue branch **and** `origin/main`. And **the queue enforces only the required set**:
    `Lint & Repo Gates` (all `check:*` gates), `TypeScript Type Check`, `Test Core`, `Build Core`,
    `Governed Surface Queue Guard`, `Lint UI`, `Type Check UI`, `Test UI`, `Build & E2E UI`, `Live E2E UI`,
-   `Dogfood Regression Gate` and `Temporal Conformance (live PG + MySQL)`; any other check is advisory ([why that
-   matters](docs/agents/multi-agent-discipline.md#advisory-checks-ride-through)). A required context is matched by
+   `Dogfood Regression Gate` and `Temporal Conformance (live PG + MySQL)`; any other check is advisory
+   ([why](docs/agents/multi-agent-discipline.md#advisory-checks-ride-through)). A required context is matched by
    check-run name, so a rename detaches its gate silently — treat those names as contract. **Two speeds** —
-   PR runs carry the fast set, queue runs add the dogfood shards and skip `Test Core` and `Test UI`; `main`'s scheduled
-   runs carry the full battery, and a push run runs both suites and the main-only jobs and borrows the rest from the queue
+   PR runs carry the fast set (a draft's without `Test Core` and `Test UI`: marking it ready starts both, an armed
+   PR waits), queue runs add the dogfood shards and, of both, only runtime's; `main`'s scheduled runs carry the full
+   battery, a push run both suites and the main-only jobs
    ([detail](docs/agents/multi-agent-discipline.md#two-speeds-which-runs-carry-which-battery)). **Main-red:** a
    full-battery red is its lane's first work — triage files it under the main-red convention, the lane's next PR fixes
    it, and ⛔ no lane PR arms the queue meanwhile.
@@ -527,9 +528,9 @@ Even inside your own worktree, operate defensively:
    **Re-arm awareness** ([measured](docs/agents/multi-agent-discipline.md#re-arm-awareness)): a red queue build
    ejects your entry and drops auto-merge, and collateral eviction is silent — neither on `main` nor in the
    queue means dropped; diagnose against `merge-queue-triage.yml`'s comment, then re-arm once, never
-   reflexively; ready *first*, arm *second* (flipping back to draft drops an unqueued PR's auto-merge); a stale
-   red clears only with a new commit (`git merge origin/main`), never by re-running; whether a direct
-   `gh pr merge` is refused here is deliberately unmeasured — do not establish it by attempting one.
+   reflexively; ready *first*, arm *second* (back to draft drops an unqueued PR's auto-merge); a red after ready
+   ⇒ draft *before* the fix is pushed, then review again; a stale red clears only with a new commit (`git merge origin/main`), never by
+   re-running; ⛔ never probe whether a direct `gh pr merge` is refused.
 
    **Fallback, when the queue is unavailable:** merge serially, only after remote CI is
    fully green, rebasing other open branches before merging the next

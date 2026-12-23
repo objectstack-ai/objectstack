@@ -273,6 +273,7 @@ import { temporaryPasswordLength } from './temporary-password-length.js';
 import { isPendingSsoSource, pendingSsoPasswordRefusal } from './pending-sso-marker.js';
 import { isCloudManaged, markAccountCreationGrant } from '@objectstack/core';
 import { INTERNAL_ERROR_MESSAGE, resolveThrownHttpError, validationFailureDetails } from '@objectstack/types';
+import { duplicateVerdict } from './create-recorded-first.js';
 import type { FieldErrorCode } from '@objectstack/spec/api';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] };
@@ -763,7 +764,8 @@ export async function writeAdminAudit(
  * handed to `logger.error` once (to `logger.warn` on a sink without one), as
  * `[AuthPlugin] <fallback>` — the thrown
  * error's own text never reaches the caller. The status is read the same way
- * in every case.
+ * in every case. A duplicate the store refused is answered as the vendor's
+ * check answers it a moment later (`create-recorded-first.ts`).
  *
  * @param fallback  names the route's failure (`'create-user failed'`); it is
  *                  the log line, and a classified refusal's message when the
@@ -774,6 +776,11 @@ export function mapAuthApiError(
   fallback: string,
   logger?: { warn(msg: string): void; error?(message: string, error?: Error): void },
 ): EndpointResult {
+  const recordedFirst = duplicateVerdict(error);
+  if (recordedFirst) {
+    const { status, code, message } = recordedFirst;
+    return { status, body: { success: false, error: { code, message } } };
+  }
   const e = error as {
     statusCode?: number;
     status?: number | string;

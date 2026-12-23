@@ -56,6 +56,20 @@ export const SysOrganization = ObjectSchema.create({
   nameField: 'name', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['name', 'slug'],
 
+  // The tabs of the standard record page, which a phone and the side preview
+  // draw (#36150); the desktop full page is `SysOrganizationDetailPage` and
+  // reads none of this. Nearly every object looks up its organization, so
+  // undeclared, the lists follow registration order and Members folds away
+  // behind dozens of others. The three an administrator opens an organization
+  // for come first, in the authored page's order and with its columns, and
+  // `'*'` draws every other list after them as before.
+  relatedLists: [
+    { list: 'sys_member', columns: ['user_id', 'role', 'created_at'] },
+    { list: 'sys_invitation', columns: ['email', 'role', 'status', 'expires_at', 'inviter_id'] },
+    { list: 'sys_team', columns: ['name', 'created_at', 'updated_at'] },
+    '*',
+  ],
+
   // Custom actions — generic create / delete are suppressed (better-auth-
   // managed), and better-auth's own columns (`name`, `slug`, `logo`) are
   // edited ONLY through better-auth's `organization/update`: the
@@ -162,6 +176,10 @@ export const SysOrganization = ObjectSchema.create({
       type: 'api',
       target: '/api/v1/auth/organization/set-active',
       recordIdParam: 'organizationId',
+      // Not offered on the organization that is already active, where the call
+      // changes nothing. With no organization active, `organizationId` is
+      // `null`, so every organization is offered it.
+      visible: 'has(record.id) && record.id != current_user.organizationId',
       requiresFeature: 'multiOrgEnabled',
       successMessage: 'Active organization switched',
       refreshAfter: true,
@@ -245,16 +263,15 @@ export const SysOrganization = ObjectSchema.create({
       label: 'Leave Organization',
       icon: 'log-out',
       variant: 'danger',
-      // Higher than every sibling (unset = 0), so it sorts LAST: with
-      // `invite_user` leading, the header's three inline slots go to the
-      // invite, `set_active_organization` and `rename_organization`, and this
-      // one folds into the `⋯` overflow's destructive band (objectui's
-      // page:header split, default `maxVisible` 3). Without it, registration
-      // order kept it inline as the third button. Ungated by grade: every
-      // grade may leave.
+      // Higher than every sibling (unset = 0), so it sorts LAST. Ungated by
+      // grade: every grade may leave.
       order: 1,
       mode: 'custom',
-      locations: ['record'],
+      // In the record page's `⋯` menu and never a header button. Its `order`
+      // alone does not keep it there: the header has three inline slots, and on
+      // the active organization `set_active_organization` is not offered, so
+      // the third one is free.
+      locations: ['record'], component: 'action:menu',
       type: 'api',
       target: '/api/v1/auth/organization/leave',
       recordIdParam: 'organizationId',

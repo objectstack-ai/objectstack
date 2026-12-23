@@ -17,6 +17,7 @@
 
 import { isZhLocale } from '../../metadata-admin/schema-field-label.js';
 import { useMetadataLocale } from '../../metadata-admin/i18n.js';
+import { fillAccessWord, isAccessWordKey, scopeWordValues, useAccessWords, type AccessWordKey } from '../accessVocabularyWords.js';
 
 const EN = {
   'list.title': 'Positions',
@@ -90,12 +91,7 @@ const EN = {
   'what.colWriteScope': 'Record scope (edit)',
   'what.colFrom': 'From',
   'what.scope.default': 'Object default',
-  'what.scope.own': 'Own',
-  'what.scope.own_and_reports': 'Own and reports',
-  'what.scope.unit': 'Own department',
-  'what.scope.unit_and_below': 'Own department and below',
-  'what.scope.org': 'Whole organization',
-  'what.scope.levelHint': 'Department levels need the enterprise edition’s hierarchy; the open-source edition falls back to Own.',
+  'what.scope.levelHint': 'Department levels need the enterprise edition’s hierarchy; the open-source edition falls back to {scopeOwn}.',
   'what.viaEveryone': '{set} (everyone)',
   'what.rulesNote': 'Record scope is further widened by each permission set’s record scope rules; rules are combined with OR.',
   'what.personNote': 'What a particular person can do also includes their other positions and personal exceptions: see their user page.',
@@ -204,6 +200,8 @@ const EN = {
   'delete.heldConfirm': 'Remove {n} and delete',
   'delete.heldSomeRefused': 'Removed {n}. {m} could not be removed, so nothing was deleted: {reason}',
   'delete.heldLeft': 'Removed {n}, but it was kept because it is still in use: {reason} Assignments in other organizations are removed from there.',
+  'delete.heldElsewhere':
+    '{n}{more} of its assignments {n|is in another organization|are in other organizations}, and only an administrator of that organization can remove {n|it|them}. Until then it cannot be deleted.',
   'delete.heldRemovedOnly': 'Removed {n}, but it was not deleted: {reason}',
 
   'write.failed': 'Not saved: {reason}',
@@ -279,7 +277,7 @@ const EN = {
   'single.pendingDraft':
     'The supplemental permission set has a change that is not published yet (from Studio or the AI assistant, say). Publish or discard it first; nothing was changed here.',
   'single.scopeNotEnforced':
-    'Not saved: this environment does not enforce the record scopes “Own and reports”, “Own department” and “Own department and below”. Set the record scope to “Own” or “Whole organization”, here and on any object where the permission set “{set}” already uses one of them.',
+    'Not saved: this environment does not enforce the record scopes “{scopeOwnAndReports}”, “{scopeUnit}” and “{scopeUnitAndBelow}”. Set the record scope to “{scopeOwn}” or “{scopeOrg}”, here and on any object where the permission set “{set}” already uses one of them.',
   'single.section': 'Single permissions your organization added',
   'single.remove': 'Remove',
   'single.removed': 'Removed {object}',
@@ -287,9 +285,17 @@ const EN = {
   'single.pickLink': 'Or add a single permission',
 } as const;
 
-export type PositionsCopyKey = keyof typeof EN;
+/** A key the tables above spell. */
+export type PositionsTableKey = keyof typeof EN;
 
-const ZH: Record<PositionsCopyKey, string> = {
+/**
+ * Everything {@link usePositionsCopy}'s formatter answers: the tables above,
+ * and the access words, which no table here holds. They come from the served
+ * catalog, the one the permission-set pages read (objectstack#43150).
+ */
+export type PositionsCopyKey = PositionsTableKey | AccessWordKey;
+
+const ZH: Record<PositionsTableKey, string> = {
   'list.title': '岗位',
   'list.subtitle': '岗位决定谁拿到哪些权限。一个人可以有多个岗位，拿到的是所有岗位权限之和。',
   'list.search': '搜索岗位或权限集',
@@ -355,12 +361,7 @@ const ZH: Record<PositionsCopyKey, string> = {
   'what.colWriteScope': '记录范围（改）',
   'what.colFrom': '来自',
   'what.scope.default': '按对象默认',
-  'what.scope.own': '本人',
-  'what.scope.own_and_reports': '本人及下属',
-  'what.scope.unit': '本部门',
-  'what.scope.unit_and_below': '本部门及下级',
-  'what.scope.org': '全组织',
-  'what.scope.levelHint': '「本部门 / 本部门及下级」需要企业版的层级解析，开源版退回「本人」。',
+  'what.scope.levelHint': '「{scopeUnit} / {scopeUnitAndBelow}」需要企业版的层级解析，开源版退回「{scopeOwn}」。',
   'what.viaEveryone': '{set}（全体成员）',
   'what.rulesNote': '记录范围再叠加各权限集的「记录范围规则」，规则之间取并集。',
   'what.personNote': '某个人实际能做什么，还要加上这个人的其他岗位和个人例外：在用户页查看。',
@@ -466,6 +467,7 @@ const ZH: Record<PositionsCopyKey, string> = {
   'delete.heldConfirm': '移除这 {n} 条并删除',
   'delete.heldSomeRefused': '已移除 {n} 条，另有 {m} 条无法移除，所以没有删除：{reason}',
   'delete.heldLeft': '已移除 {n} 条，但它仍在使用，所以保留了：{reason}其他组织里的分配要到那些组织里移除。',
+  'delete.heldElsewhere': '其中 {n}{more} 条分配在其他组织，只能由那边的管理员移除。在那之前无法删除。',
   'delete.heldRemovedOnly': '已移除 {n} 条，但没有删除成功：{reason}',
 
   'write.failed': '保存没有成功：{reason}',
@@ -534,7 +536,7 @@ const ZH: Record<PositionsCopyKey, string> = {
   'single.required': '请选择对象，并至少选一项操作。',
   'single.pendingDraft': '补充权限集有一份还没发布的修改（比如来自 Studio 或 AI 助手）。请先发布或放弃它；这里没有做任何改动。',
   'single.scopeNotEnforced':
-    '保存没有成功：当前环境不支持「本人及下属」「本部门」「本部门及下级」这几档记录范围。请把记录范围改为「本人」或「全组织」；如果权限集「{set}」里已有对象用了这几档，也要一并改掉。',
+    '保存没有成功：当前环境不支持「{scopeOwnAndReports}」「{scopeUnit}」「{scopeUnitAndBelow}」这几档记录范围。请把记录范围改为「{scopeOwn}」或「{scopeOrg}」；如果权限集「{set}」里已有对象用了这几档，也要一并改掉。',
   'single.section': '本组织添加的单项权限',
   'single.remove': '移除',
   'single.removed': '已移除 {object}',
@@ -543,7 +545,7 @@ const ZH: Record<PositionsCopyKey, string> = {
 };
 
 /** The copy for one locale: `zh` for a Chinese locale, `en` otherwise. */
-export function positionsCopy(locale: string): Record<PositionsCopyKey, string> {
+export function positionsCopy(locale: string): Record<PositionsTableKey, string> {
   return isZhLocale(locale) ? ZH : EN;
 }
 
@@ -560,15 +562,25 @@ export function fill(template: string, values: Record<string, string | number>):
   });
 }
 
-/** The copy in the designer locale, and a formatter over it. */
+/**
+ * What stands between two whole sentences of one paragraph: a space in
+ * English, nothing in Chinese, whose 「。」 already closes the sentence.
+ */
+export function sentenceGap(locale: string): string {
+  return isZhLocale(locale) ? '' : ' ';
+}
+
+/** The copy in the designer locale, the access words in the console's, and a formatter over both. */
 export function usePositionsCopy(): {
   locale: string;
   c: (key: PositionsCopyKey, values?: Record<string, string | number>) => string;
 } {
   const locale = useMetadataLocale();
   const table = positionsCopy(locale);
+  const words = useAccessWords();
   return {
     locale,
-    c: (key, values) => (values ? fill(table[key], values) : table[key]),
+    c: (key, values) =>
+      isAccessWordKey(key) ? fillAccessWord(words[key], values) : fill(table[key], { ...scopeWordValues(words), ...values }),
   };
 }

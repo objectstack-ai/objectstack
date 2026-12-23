@@ -336,9 +336,9 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       remove_sso_user: {
-        label: "Remove Pending User",
-        confirmText: "Remove this person, who has not signed in yet, and cancel their invitation? If they have signed in meanwhile, or the hosting organization cannot be reached, no one is removed.",
-        successMessage: "Pending user removed"
+        label: "Удалить ожидающего пользователя",
+        confirmText: "Удалить этого человека, который ещё не входил в систему, и отменить его приглашение? Если за это время он уже вошёл или связаться с организацией-хостом не удаётся, никто не будет удалён.",
+        successMessage: "Ожидающий пользователь удалён"
       },
       resend_sso_invitation: {
         label: "Отправить приглашение повторно",
@@ -761,7 +761,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         help: "Собственное название организации. Изменить его можно действием «Переименовать организацию» в верхней части этой записи. Название продукта, которое показывает консоль, — другая настройка, она задаётся в разделе «Настройка → Настройки компании → Брендинг»."
       },
       slug: {
-        label: "Slug",
+        label: "Идентификатор (slug)",
         help: "Идентификатор для URL"
       },
       logo: {
@@ -1765,86 +1765,86 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_calendar_feed: {
-    label: "Calendar Subscription",
-    pluralLabel: "Calendar Subscriptions",
-    description: "Private calendar subscription links. Each link shows one calendar view in a calendar app, with its owner's access.",
+    label: "Подписка на календарь",
+    pluralLabel: "Подписки на календарь",
+    description: "Личные ссылки для подписки на календарь. Каждая ссылка показывает одно представление календаря в приложении-календаре с правами доступа её владельца.",
     fields: {
       id: {
-        label: "Calendar Subscription ID"
+        label: "ID подписки на календарь"
       },
       created_at: {
-        label: "Created At"
+        label: "Создано"
       },
       updated_at: {
-        label: "Updated At"
+        label: "Обновлено"
       },
       user_id: {
-        label: "Owner",
-        help: "The person this link belongs to. The link reads with this person's access."
+        label: "Владелец",
+        help: "Человек, которому принадлежит эта ссылка. Ссылка читает данные с его правами доступа."
       },
       label: {
-        label: "Name",
-        help: "The calendar view's name when the link was created; calendar apps show it as the calendar's name."
+        label: "Название",
+        help: "Название представления календаря на момент создания ссылки; приложения-календари показывают его как название календаря."
       },
       object_name: {
-        label: "Object",
-        help: "The object the calendar view lists (its machine name)."
+        label: "Объект",
+        help: "Объект, записи которого показывает представление календаря (его системное имя)."
       },
       view_source: {
-        label: "View Source",
-        help: "Whether the link serves a calendar view of the object or one of the owner's own views.",
+        label: "Источник представления",
+        help: "Что открывает ссылка: представление календаря объекта или одно из собственных представлений владельца.",
         options: {
-          package: "Calendar view",
-          personal: "My view"
+          package: "Представление календаря",
+          personal: "Моё представление"
         }
       },
       view_name: {
-        label: "View",
-        help: "The calendar view the link serves: the view's name for a calendar view, the view's id for one of My views."
+        label: "Представление",
+        help: "Представление календаря, которое открывает ссылка: имя представления для представления календаря или ID представления для одного из «Моих представлений»."
       },
       record_url_base: {
-        label: "Record Address",
-        help: "The console address each event's \"Open in the platform\" link starts from, captured when the link was made."
+        label: "Адрес записи",
+        help: "Адрес консоли, с которого начинается ссылка «Открыть в платформе» каждого события; сохраняется при создании ссылки."
       },
       token_prefix: {
-        label: "Link Prefix",
-        help: "The start of the link's secret, to tell links apart. The rest of the secret is never stored."
+        label: "Префикс ссылки",
+        help: "Начало секрета ссылки, чтобы различать ссылки. Остальная часть секрета никогда не сохраняется."
       },
       token_hash: {
-        label: "Hashed Link Secret",
-        help: "Hash of the link's secret — never exposed to clients."
+        label: "Хеш секрета ссылки",
+        help: "Хеш секрета ссылки — никогда не передаётся клиентам."
       },
       last_used_at: {
-        label: "Last Used At",
-        help: "When a calendar app last read this link, recorded at most once an hour."
+        label: "Последнее использование",
+        help: "Когда приложение-календарь в последний раз читало эту ссылку; записывается не чаще раза в час."
       }
     },
     _views: {
       mine: {
-        label: "My Calendar Subscriptions",
+        label: "Мои подписки на календарь",
         emptyState: {
-          title: "You have no calendar subscriptions",
-          message: "Open a calendar view and choose Subscribe to calendar to get a private link for your calendar app."
+          title: "У вас нет подписок на календарь",
+          message: "Откройте представление календаря и выберите «Подписаться в календаре», чтобы получить личную ссылку для своего приложения-календаря."
         }
       }
     },
     _actions: {
       reset_calendar_feed: {
-        label: "Reset Link",
-        confirmText: "Reset this calendar link? The old link stops working at once, and every calendar app subscribed with it stops updating until you subscribe again with the new link.",
+        label: "Сбросить ссылку",
+        confirmText: "Сбросить эту ссылку на календарь? Старая ссылка сразу перестанет работать, и все приложения-календари, подписанные по ней, перестанут обновляться, пока вы не подпишетесь заново по новой ссылке.",
         resultDialog: {
-          title: "New calendar link",
-          description: "Copy the new link now: it is shown only once. Anyone who has the link can see these events, so do not forward it.",
-          acknowledge: "I have copied the link",
+          title: "Новая ссылка на календарь",
+          description: "Скопируйте новую ссылку сейчас: она показывается только один раз. Любой, у кого есть ссылка, может видеть эти события, поэтому не пересылайте её.",
+          acknowledge: "Ссылка скопирована",
           fields: {
-            url: "Calendar link"
+            url: "Ссылка на календарь"
           }
         }
       },
       delete_calendar_feed: {
-        label: "Delete Link",
-        confirmText: "Delete this calendar link? Calendar apps subscribed with it stop updating at once.",
-        successMessage: "Calendar link deleted"
+        label: "Удалить ссылку",
+        confirmText: "Удалить эту ссылку на календарь? Приложения-календари, подписанные по ней, сразу перестанут обновляться.",
+        successMessage: "Ссылка на календарь удалена"
       }
     }
   },
@@ -1904,7 +1904,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       type: {
         label: "Тип клиента",
         options: {
-          web: "web",
+          web: "веб",
           native: "нативный"
         }
       },
@@ -2050,7 +2050,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
             label: "Тип приложения",
             helpText: "Выберите «Нативное» для настольного или мобильного приложения либо для приложения в локальной разработке, которое перенаправляет на http://localhost.",
             options: {
-              web: "Web",
+              web: "Веб",
               native: "Нативное"
             }
           }
@@ -2448,8 +2448,8 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         help: "Только OIDC. Адрес электронной почты, имя и группы читаются из проверенного ID-токена поставщика удостоверений, его конечная точка userinfo не вызывается. Включите для Microsoft Entra ID: его ответ userinfo не содержит ни групп, ни preferred_username. По умолчанию выключено: поставщик с конечной точкой userinfo читает утверждения из её ответа. Изменяется через «Изменить параметры входа»."
       },
       sign_out_of_idp: {
-        label: "Sign Out of the Company Sign-In Too",
-        help: "When someone signs out, also sign them out of the identity provider, so the next sign-in through it asks for their credentials again (for shared computers). SAML: single logout, which needs the IdP Logout URL; logout messages from the identity provider are accepted only when signed. OIDC: the identity provider’s end-session endpoint, read from its discovery document. Off by default: signing out ends only this system’s session. Change it with “Edit Sign-In Options”."
+        label: "Выходить и из корпоративного входа",
+        help: "Когда пользователь выходит, завершать и его сеанс у поставщика удостоверений, чтобы при следующем входе через него снова запрашивались учётные данные (для общих компьютеров). SAML: единый выход, для которого нужен URL выхода IdP; сообщения о выходе от поставщика удостоверений принимаются, только если они подписаны. OIDC: конечная точка завершения сеанса поставщика удостоверений, указанная в его документе обнаружения. По умолчанию выключено: выход завершает только сеанс этой системы. Изменяется через «Изменить параметры входа»."
       },
       user_id: {
         label: "Кем зарегистрирован",
@@ -2504,16 +2504,16 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
             helpText: "Необязательно. URL документа обнаружения OIDC (https). Оставьте пустым, чтобы вывести `<issuer>/.well-known/openid-configuration`. Указанной здесь конечной точке доверяют для этого поставщика."
           },
           authorizationEndpoint: {
-            label: "Authorization URL",
-            helpText: "Optional. OIDC authorization endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names an authorization host the server does not trust."
+            label: "URL авторизации",
+            helpText: "Необязательно. URL конечной точки авторизации OIDC (https), используемый вместо указанного в документе обнаружения. Указанной здесь конечной точке доверяют для этого поставщика: укажите её, если регистрация отклонена, потому что документ обнаружения называет хост авторизации, которому сервер не доверяет."
           },
           tokenEndpoint: {
-            label: "Token URL",
-            helpText: "Optional. OIDC token endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a token host the server does not trust. Google: https://oauth2.googleapis.com/token"
+            label: "URL токена",
+            helpText: "Необязательно. URL конечной точки токена OIDC (https), используемый вместо указанного в документе обнаружения. Указанной здесь конечной точке доверяют для этого поставщика: укажите её, если регистрация отклонена, потому что документ обнаружения называет хост токена, которому сервер не доверяет. Google: https://oauth2.googleapis.com/token"
           },
           jwksEndpoint: {
-            label: "JWKS URL",
-            helpText: "Optional. URL of the IdP’s signing-key set (JWKS, https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a key-set host the server does not trust. Google: https://www.googleapis.com/oauth2/v3/certs"
+            label: "URL JWKS",
+            helpText: "Необязательно. URL набора ключей подписи IdP (JWKS, https), используемый вместо указанного в документе обнаружения. Указанной здесь конечной точке доверяют для этого поставщика: укажите её, если регистрация отклонена, потому что документ обнаружения называет хост набора ключей, которому сервер не доверяет. Google: https://www.googleapis.com/oauth2/v3/certs"
           },
           userInfoEndpoint: {
             label: "URL userinfo",
@@ -2574,8 +2574,8 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
             placeholder: "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"
           },
           logoutUrl: {
-            label: "IdP Logout URL",
-            helpText: "Optional. The IdP’s SAML single logout (redirect) endpoint. Needed only to turn on “Sign Out of the Company Sign-In Too” in Edit Sign-In Options."
+            label: "URL выхода IdP",
+            helpText: "Необязательно. Конечная точка единого выхода SAML (перенаправление) IdP. Нужна, только чтобы включить «Выходить и из корпоративного входа» в разделе «Изменить параметры входа»."
           },
           mapEmail: {
             label: "Сопоставление: атрибут эл. почты",
@@ -2603,8 +2603,8 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
             placeholder: "groups"
           },
           mapAccountKey: {
-            label: "Map: Account key attribute",
-            helpText: "Optional. Assertion attribute with one stable value per person that the IdP sets and the user cannot edit (Entra ID object id, Okta user id; never an email, name or other attribute a user can change), used as the account key instead of the NameID, so a sign-in from your sign-in page and one from the IdP’s app portal reach the same account, and an email change keeps it. Leave blank for the default: Microsoft Entra ID (IdP Entity ID on sts.windows.net or login.microsoftonline.com) uses http://schemas.microsoft.com/identity/claims/objectidentifier, every other IdP the NameID. Set it when the provider is registered: accounts already made keep the key they were made with.",
+            label: "Сопоставление: атрибут ключа учётной записи",
+            helpText: "Необязательно. Атрибут утверждения SAML с одним постоянным значением для каждого человека, которое задаёт IdP и которое пользователь не может изменить (ID объекта в Entra ID, ID пользователя в Okta; никогда не эл. почта, имя или другой атрибут, который пользователь может изменить). Используется как ключ учётной записи вместо NameID, поэтому вход с вашей страницы входа и вход с портала приложений IdP ведут в одну и ту же учётную запись, а смена эл. почты её сохраняет. Оставьте пустым, чтобы использовать значение по умолчанию: Microsoft Entra ID (ID сущности IdP на sts.windows.net или login.microsoftonline.com) использует http://schemas.microsoft.com/identity/claims/objectidentifier, любой другой IdP — NameID. Задайте его при регистрации поставщика: уже созданные учётные записи сохраняют ключ, с которым они были созданы.",
             placeholder: "http://schemas.microsoft.com/identity/claims/objectidentifier"
           }
         }
@@ -2671,8 +2671,8 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
             helpText: "Пока IdP переключается, принимать утверждения, подписанные любым из двух сертификатов. Чтобы убрать старый, измените ещё раз без этого параметра."
           },
           logoutUrl: {
-            label: "IdP Logout URL",
-            helpText: "The IdP’s SAML single logout (redirect) endpoint, used when “Sign Out of the Company Sign-In Too” is on. Leave blank to keep the stored one."
+            label: "URL выхода IdP",
+            helpText: "Конечная точка единого выхода SAML (перенаправление) IdP; используется, когда включено «Выходить и из корпоративного входа». Оставьте пустым, чтобы сохранить текущее значение."
           }
         },
         resultDialog: {
@@ -3101,7 +3101,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Заголовок",
-        help: "Заголовок записи: проецируемая роль и пользователь, которому она назначена (вычисляется при чтении)"
+        help: "Заголовок записи: набор разрешений и пользователь, которому он назначен (вычисляется при чтении)"
       },
       connection_id: {
         label: "ID подключения"
@@ -3130,8 +3130,8 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         help: "Значение атрибута источника, если тип источника его содержит"
       },
       role: {
-        label: "Роль",
-        help: "Роль или право, проецируемые на пользователя"
+        label: "Набор разрешений",
+        help: "Набор разрешений, который сопоставление группы даёт пользователю; указан по имени"
       },
       grant_key: {
         label: "Ключ назначения",
@@ -3630,8 +3630,8 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         help: "Идентификатор snake_case с точками (например, auth.password_reset)"
       },
       package_id: {
-        label: "Package",
-        help: "The app the template comes from. Filled in by the platform; empty for templates created here."
+        label: "Пакет",
+        help: "Приложение, из которого взят шаблон. Заполняется платформой; пусто у шаблонов, созданных здесь."
       },
       label: {
         label: "Метка",
@@ -3850,7 +3850,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           running: "выполняется",
           completed: "завершено",
           failed: "ошибка",
-          dlq: "dlq"
+          dlq: "недоставленные (DLQ)"
         }
       },
       priority: {
@@ -4078,7 +4078,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         options: {
           filesystem: "файловая система",
           database: "база данных",
-          api: "api",
+          api: "API",
           migration: "миграция"
         }
       },
@@ -4133,7 +4133,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         label: "Версия"
       },
       package_id: {
-        label: "Package ID"
+        label: "ID пакета"
       },
       operation_type: {
         label: "Тип операции",
@@ -4231,51 +4231,51 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_metadata_commit: {
-    label: "Metadata Commit",
-    pluralLabel: "Metadata Commits",
-    description: "Package-scoped commit log grouping a turn’s metadata changes.",
+    label: "Коммит метаданных",
+    pluralLabel: "Коммиты метаданных",
+    description: "Журнал коммитов по пакетам, объединяющий изменения метаданных за один ход.",
     fields: {
       id: {
         label: "ID"
       },
       package_id: {
-        label: "Package"
+        label: "Пакет"
       },
       operation: {
-        label: "Operation",
+        label: "Операция",
         options: {
-          apply: "apply",
-          revert: "revert"
+          apply: "применение",
+          revert: "откат"
         }
       },
       message: {
-        label: "Message",
-        help: "Change summary; for AI turns, the user instruction that produced it."
+        label: "Сообщение",
+        help: "Краткое описание изменения; для ходов ИИ — указание пользователя, по которому оно сделано."
       },
       actor: {
-        label: "Actor"
+        label: "Инициатор"
       },
       ai_model: {
-        label: "AI Model"
+        label: "Модель ИИ"
       },
       parent_commit_id: {
-        label: "Parent Commit"
+        label: "Родительский коммит"
       },
       event_seq_start: {
-        label: "Event Seq Start"
+        label: "Начальный номер события"
       },
       event_seq_end: {
-        label: "Event Seq End"
+        label: "Конечный номер события"
       },
       items: {
-        label: "Items",
-        help: "JSON: [{ type, name, existedBefore, prevVersion }] — the revert plan."
+        label: "Элементы",
+        help: "JSON: [{ type, name, existedBefore, prevVersion }] — план отката."
       },
       item_count: {
-        label: "Item Count"
+        label: "Количество элементов"
       },
       created_at: {
-        label: "Created At"
+        label: "Создано"
       }
     }
   },
@@ -4701,111 +4701,111 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_unit: {
-    label: "Unit of Measure",
-    pluralLabel: "Units of Measure",
-    description: "The organization's own units of measure, beside the standard units every organization has — one row per unit, named by a code in the organization namespace.",
+    label: "Единица измерения",
+    pluralLabel: "Единицы измерения",
+    description: "Собственные единицы измерения организации в дополнение к стандартным, которые есть у каждой организации, — по одной строке на единицу, обозначенную кодом в пространстве имён организации.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
-        label: "Code",
-        help: "The code a quantity stores, in exact uppercase: letters, digits and underscores, at least 4 characters or containing an underscore (BOX_12, JIN1). Standard codes such as KGM and H87 are available to every organization and are not added here. The code cannot be changed after the unit is created."
+        label: "Код",
+        help: "Код, который хранится в количестве, строго в верхнем регистре: буквы, цифры и подчёркивания, не менее 4 символов или с подчёркиванием (BOX_12, JIN1). Стандартные коды, такие как KGM и H87, доступны каждой организации и здесь не добавляются. После создания единицы код изменить нельзя."
       },
       label: {
-        label: "Label",
-        help: "The name shown beside a quantity in this unit, in the organization's own language."
+        label: "Название",
+        help: "Название, которое показывается рядом с количеством в этой единице, на языке организации."
       },
       dimension: {
-        label: "Dimension",
-        help: "What the unit measures. A package unit (a box, a bag) has no fixed ratio. The dimension cannot be changed after the unit is created.",
+        label: "Величина",
+        help: "Что измеряет единица. У единицы упаковки (коробка, мешок) нет постоянного коэффициента. После создания единицы величину изменить нельзя.",
         options: {
-          mass: "Mass",
-          length: "Length",
-          area: "Area",
-          volume: "Volume",
-          time: "Time",
-          count: "Count",
-          package: "Package"
+          mass: "Масса",
+          length: "Длина",
+          area: "Площадь",
+          volume: "Объём",
+          time: "Время",
+          count: "Количество",
+          package: "Упаковка"
         }
       },
       ratio: {
-        label: "Ratio",
-        help: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio. Changing the ratio affects only records saved afterwards; records already saved keep the quantity and conversion they were saved with. A changed specification is a new unit, not an edited ratio."
+        label: "Коэффициент",
+        help: "1 такая единица = «Коэффициент» × базовая единица её величины (масса KGM, длина MTR, площадь MTK, объём MTQ, время SEC, количество H87). Пример: у единицы в полкилограмма для величины «Масса» коэффициент 0,5. У единицы упаковки коэффициента нет. Изменение коэффициента влияет только на записи, сохранённые после него; уже сохранённые записи остаются с тем количеством и пересчётом, с которыми были сохранены. Изменившаяся спецификация — это новая единица, а не исправленный коэффициент."
       },
       decimal_places: {
-        label: "Decimal Places",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored."
+        label: "Десятичные знаки",
+        help: "Сколько десятичных знаков по умолчанию показывать у количества в этой единице. Сохранённое значение никогда не округляется, а собственные десятичные знаки поля по-прежнему ограничивают то, что сохраняется."
       },
       retired: {
-        label: "Retired",
-        help: "A retired unit stays on file so its code can never be reused, and records that already use it keep showing it. New records cannot use a retired unit. Retiring cannot be undone."
+        label: "Выведена из употребления",
+        help: "Выведенная из употребления единица остаётся в системе, чтобы её код нельзя было использовать повторно, и записи, которые её уже используют, продолжают её показывать. В новых записях такую единицу использовать нельзя. Вывод из употребления необратим."
       }
     },
     _views: {
       all_units: {
-        label: "All",
-        description: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio.",
+        label: "Все",
+        description: "1 такая единица = «Коэффициент» × базовая единица её величины (масса KGM, длина MTR, площадь MTK, объём MTQ, время SEC, количество H87). Пример: у единицы в полкилограмма для величины «Масса» коэффициент 0,5. У единицы упаковки коэффициента нет.",
         emptyState: {
-          title: "No units of measure yet",
-          message: "Standard units such as kilogram (KGM) and piece (H87) are available already. Add a unit here only when your organization needs one they do not cover."
+          title: "Единиц измерения пока нет",
+          message: "Стандартные единицы, такие как килограмм (KGM) и штука (H87), уже доступны. Добавляйте единицу здесь, только если вашей организации нужна такая, которой среди них нет."
         }
       }
     },
     _validations: {
       unit_code_organization_namespace: {
-        message: "A unit code is uppercase letters, digits and underscores, at least 4 characters long or containing an underscore (for example BOX_12 or JIN1). Shorter codes are reserved for the standard units."
+        message: "Код единицы состоит из заглавных букв, цифр и подчёркиваний и содержит не менее 4 символов или подчёркивание (например, BOX_12 или JIN1). Более короткие коды зарезервированы для стандартных единиц."
       },
       unit_code_immutable: {
-        message: "A unit's code cannot be changed after it is created. Create a new unit with the new code instead."
+        message: "Код единицы нельзя изменить после её создания. Создайте новую единицу с новым кодом."
       },
       unit_dimension_immutable: {
-        message: "A unit's dimension cannot be changed after it is created. Create a new unit with the new dimension instead."
+        message: "Величину единицы нельзя изменить после её создания. Создайте новую единицу с новой величиной."
       },
       unit_ratio_required: {
-        message: "Enter the ratio to the base unit of this dimension."
+        message: "Введите коэффициент относительно базовой единицы этой величины."
       },
       unit_package_has_no_ratio: {
-        message: "A package unit has no ratio: how much a package holds belongs to the item, not to the unit. Clear the ratio."
+        message: "У единицы упаковки нет коэффициента: вместимость упаковки относится к товару, а не к единице. Очистите коэффициент."
       },
       unit_retired_one_way: {
-        message: "A retired unit cannot be brought back. Create a unit with a new code instead."
+        message: "Выведенную из употребления единицу нельзя вернуть. Создайте единицу с новым кодом."
       }
     }
   },
   sys_standard_unit_setting: {
-    label: "Standard Unit Setting",
-    pluralLabel: "Standard Unit Settings",
-    description: "How many decimal places a quantity in a standard unit of measure (KGM, H87, …) displays with in this organization — one row per standard unit the organization has set.",
+    label: "Настройка стандартной единицы",
+    pluralLabel: "Настройки стандартных единиц",
+    description: "Сколько десятичных знаков показывать в этой организации у количества в стандартной единице измерения (KGM, H87, …) — по одной строке на каждую стандартную единицу, настроенную организацией.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
-        label: "Standard Unit",
-        help: "The standard unit code (UN/ECE Recommendation 20) in exact uppercase, for example KGM for kilogram, GRM for gram or H87 for piece. The organization's own units carry their decimal places on the unit itself, under Units of Measure. The code cannot be changed after the setting is created."
+        label: "Стандартная единица",
+        help: "Код стандартной единицы (Рекомендация № 20 UN/ECE) строго в верхнем регистре, например KGM — килограмм, GRM — грамм, H87 — штука. У собственных единиц организации десятичные знаки задаются в самой единице, в разделе «Единицы измерения». После создания настройки код изменить нельзя."
       },
       decimal_places: {
-        label: "Decimal Places",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored and shown. Delete the setting to clear it."
+        label: "Десятичные знаки",
+        help: "Сколько десятичных знаков по умолчанию показывать у количества в этой единице. Сохранённое значение никогда не округляется, а собственные десятичные знаки поля по-прежнему ограничивают то, что сохраняется и показывается. Чтобы сбросить настройку, удалите её."
       }
     },
     _views: {
       all_settings: {
-        label: "All",
-        description: "Decimal places a quantity in a standard unit displays with in this organization. A field's own decimal places still limit what is stored and shown.",
+        label: "Все",
+        description: "Десятичные знаки, с которыми в этой организации показывается количество в стандартной единице. Собственные десятичные знаки поля по-прежнему ограничивают то, что сохраняется и показывается.",
         emptyState: {
-          title: "No standard unit settings yet",
-          message: "Standard units display with the decimal places of the field that holds the quantity. Add a setting to give a standard unit, such as grams or kilograms, its own number of decimal places."
+          title: "Настроек стандартных единиц пока нет",
+          message: "Стандартные единицы показываются с десятичными знаками поля, в котором хранится количество. Добавьте настройку, чтобы задать стандартной единице, например граммам или килограммам, собственное число десятичных знаков."
         }
       }
     },
     _validations: {
       standard_unit_setting_code_standard: {
-        message: "Enter a standard unit code in exact uppercase, for example KGM or H87. An organization's own unit carries its decimal places on the unit itself, under Units of Measure."
+        message: "Введите код стандартной единицы строго в верхнем регистре, например KGM или H87. У собственных единиц организации десятичные знаки задаются в самой единице, в разделе «Единицы измерения»."
       },
       standard_unit_setting_code_immutable: {
-        message: "A setting's unit cannot be changed after it is created. Delete it and add a setting for the other unit instead."
+        message: "Единицу в настройке нельзя изменить после её создания. Удалите настройку и добавьте новую для другой единицы."
       }
     }
   },

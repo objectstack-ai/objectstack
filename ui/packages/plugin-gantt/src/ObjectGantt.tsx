@@ -111,6 +111,7 @@ import { fetchGanttRows } from './ganttRowWalk';
 import { ResourceWorkload } from './ResourceWorkload';
 import { QuickFilterBar, type QuickFilterField, type QuickFilterOption } from './QuickFilterBar';
 import type { WorkingCalendar } from './scheduling';
+import { isUndated } from './undated';
 import { normalizeShiftSegments, type ShiftSegmentsConfig } from './shifts';
 import { useGanttTranslation } from './useGanttTranslation';
 import { Lock } from 'lucide-react';
@@ -1602,11 +1603,12 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
         // A date-only day stands on that day (objectui#10866, `readTaskDate`),
         // and a date-only end runs through its day (objectui#11141,
         // `readTaskEnd`).
-        start: startDate ? readTaskDate(startDate, chartZone) : new Date(),
-        end: endDate ? readTaskEnd(endDate, chartZone) : new Date(),
-        // Whether the record carried real dates (vs the placeholder "today"
-        // above) — summaryExtent:'self' falls back to rollup when it didn't.
+        // A missing date is a placeholder, marked by the two keys below and
+        // never drawn, measured or written (`./undated`).
+        start: startDate ? readTaskDate(startDate, chartZone) : endDate ? readTaskEnd(endDate, chartZone) : new Date(),
+        end: endDate ? readTaskEnd(endDate, chartZone) : startDate ? readTaskDate(startDate, chartZone) : new Date(),
         hasOwnDates: !!(startDate && endDate),
+        ownDate: startDate && !endDate ? ('start' as const) : endDate && !startDate ? ('end' as const) : undefined,
         progress: Math.min(100, Math.max(0, progress || 0)), // Clamp between 0-100
         dependencies: normalizeDependencies(dependencies),
         parent: parentField ? taskParentId(record[parentField]) : undefined,
@@ -1992,11 +1994,13 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
     let min = Infinity;
     let max = -Infinity;
     for (const t of tasks) {
+      if (isUndated(t)) continue;
       const start = t.start.getTime();
       const end = t.end.getTime();
       min = Math.min(min, start);
       max = Math.max(max, end > start ? end - 1 : start);
     }
+    if (min === Infinity) return null; // no dated task to pin the range to
     return { start: new Date(min), end: new Date(max) };
   }, [tasks, ganttConfig?.autoZoomToFilter]);
 

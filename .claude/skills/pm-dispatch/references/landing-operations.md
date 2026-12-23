@@ -7,7 +7,6 @@
 - 路径肢 = diff 触及契约面 `packages/spec/src/**` 非测试,含 error-code-ledger、`*.zod.ts` 契约 schema。
 - 声明肢 = 认领评论声明 `Clause-②: yes`,与路径无关;错误的 `no` 是可审计的假申报。
 - 子代理起不来 ⇒ L2 缺席,PR 带 `needs:contract-review` 留 draft 队列外;旁路仅维护者逐次亲审
-- L2 FAIL ⇒ 退回,补丁轮。
 - DELIBERATE CORRECTION:逐 note `Changeset-correction: .changeset/FILE.md — REASON`,仅所列绿;⛔ 不等维护者,确认件点名每个被改 note:
 - diff 只改 release 文字或注释者:派发席 ACCEPT 确认,逐句引改前与改后,免第二次同 head L2。
 - 其余(含改代码)照全套:同 head 达档 L2 PASS 记录即确认,记录逐句判改写句。
@@ -36,11 +35,11 @@
 - 该 op 实测离队见 `readings-queue.md`;在队受管面 PR 亦由落地席发(Prime Directive #14)。
 - 谁入队谁看护;退回(自因红、FAIL/前两级、维护者要改)⇒同笔撤挂摘 `pm:awaiting-merge`,一轮内修;复审过再挂、入队,其间不补四件;flake/缺批准被踢不摘。
 - 授权账号早先入队在案即批准(任一 head,其后该号要求修改即失效),踢出/变基同法。
-- PR 侧红(非队列)同在本窗口处置:义务与三步只住 `readings-ci.md`「红检查先读日志」。
-- 挂 auto-merge/入队前读 K(PRBASE 至 origin/main 首父提交数)与任何 K 两腿,读 `landing-k.mjs --pr N`。
-- PRBASE = 末次绿 PR 跑 Test Core 所印 `Affected-set diff base`,⛔ 不取该跑起始时刻。
-- K ≥ 15 ⇒ 先 merge main 等重跑绿,`behind` 例外;任何 K 同:标签 PR 的 PRBASE 后 main 落新语种包;
-- 或共享预算 PR 遇 PRBASE 后 main 碰同本输入或账本;封闭两本,输入:账本:
+- PR 侧红(非队列)同在本窗口处置:转 ready 后才红 ⇒ 推修前先退 draft(即撤挂),修后复审再落;义务与三步只住 `readings-ci.md`「红检查先读日志」。
+- 挂 auto-merge/入队前读 `landing-k.mjs --pr N`:K(PRBASE 至 origin/main 首父提交数)与腿。
+- PRBASE = 末次绿 PR 跑 Test Core 所印 `Affected-set diff base`,⛔ 不取该跑起始时刻;draft 的现 head 无绿跑 ⇒ 取 GitHub 测试合并的首父。
+- K ≥ 40 ⇒ 先 merge main 等重跑绿,`behind` 例外;K ≥ 15 遇冲突或 PRBASE 后 main 碰本 PR 文件同;任何 K 同:标签 PR 遇 main 落新语种包;
+- 或共享预算 PR 遇 main 碰同本输入/账本;两本 输入:账本
 - `skills/**`:`scripts/check-skills-token-ratchet.mjs`;`ui/**/locales/en.ts`:`ui/scripts/check-eager-closure-budget.mjs`
 - 标签即 `check-generated-translation-bundles`、`check-no-new-untranslated-declared-labels` 所计显示标签。
 
@@ -56,9 +55,9 @@
 
 - 车道 PM 的权责三件:验收(L1 清单)、首次入队、确认 MERGED;落地执行在案判决,非自批。
 - 首次入队:ACCEPT 后挂 6–9 分钟 flip 定点,到点核门禁 job 结论。
-- 绿即落地评论与 `pr_ready`+`automerge_enable` 一笔中继:`label-write --land`;未绿按阶梯重挂定点。`--land` 拒 `!`/`(narrowing)` PR,除非 head 上 dogfood 泳道(`needs:dogfood-battery`)为 success。
+- 绿(draft 不跑 `Test Core`/`Test UI`:ready 起跑,绿前不入队)即落地评论与 `pr_ready`+`automerge_enable` 一笔中继:`label-write --land`;未绿按阶梯重挂定点。`--land` 拒 `!`/`(narrowing)` PR,除非 head 上 dogfood 泳道(`needs:dogfood-battery`)为 success。
 - 写节流拒(exit 10) ⇒ 待 `node scripts/pm/write-pace.mjs --status` 现空槽再重试。
-- CI success webhook 不可靠:⛔ 不坐等,也 ⛔ 不忙轮询;定点文本照定时器写法纪律。
+- CI success webhook 不可靠:⛔ 不坐等,也 ⛔ 不忙轮询。
 - undraft 429 ⇒ 卡记 `resets at`,到点一次重试裸 op(`rest-channel.md`),⛔ 不重发评论、不报阻塞。
 - 落地遭分类器拒 ⇒ 停手、报维护者、卡上记命令与拒因;⛔ 不换拼法、不退回 ccr 绕过。
 - 落地评论 = 两个读数的探针表 + 一行状态变更(摘标/关卡/收口),⛔ 不复述 `## 席位核对`。
@@ -105,8 +104,6 @@
 ## D. 串行接力:多个已实现 PR 全碰生成物时,一次只放行一个
 
 - 每一棒都是一整圈:merge main + A 的四步 + AGENTS.md §10 所划受影响门禁 + 兄弟单断言复核。
-- 然后 PM L1 审核回报 → 转 ready → 挂 auto-merge 或入队。
-- 相邻两棒同碰一个文件时,交接的是语义不是文本。
 - 前棒在回报里写明它对共享文件改动的性质:改名、提取变量、增补断言,还是纯追加。
 - PM 原样转告下一棒,并要求两个 PR 的意图叠加,⛔ 禁止机械取一边。
 - 两棒散文互锁时分工由 PM 指派,允许前棒留占位交接;PM 在两侧指令写明谁动、谁不动。

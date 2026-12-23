@@ -307,6 +307,12 @@ const client = createClient({
 Replica mode is unaffected — `sync()`, the one remote operation on that arm, is
 bounded by `timeout` whatever client is in use.
 
+In **remote** mode, create the client with `intMode: 'bigint'` when a table's
+integers may pass 2^53, as snowflake ids do. `intMode` is fixed when a client is
+created, and on the default a read that meets such an integer fails. The driver
+sets it on the client it creates. Either way the driver answers a JavaScript
+number, or a string of the digits past 2^53, never a `bigint`.
+
 ## Multi-Tenant Routing
 
 **Not shipped by this package.** Database-per-tenant routing on top of
@@ -387,6 +393,8 @@ interface TursoDriverConfig {
    * is installed while creating the client and a client the driver did not
    * create cannot carry it. Replica mode is unaffected: sync() is bounded
    * whatever client is in use.
+   * In remote mode, create it with `intMode: 'bigint'` when integers may pass
+   * 2^53: on the default, a read that meets one fails.
    */
   client?: Client;
 }

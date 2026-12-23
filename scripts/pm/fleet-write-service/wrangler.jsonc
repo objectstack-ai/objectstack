@@ -1,0 +1,26 @@
+{
+  // The bundle is build.mjs's output: wrangler uploads it as it is, so the stamp it carries is the one that runs.
+  "name": "fleet-write-service",
+  "main": "../../../node_modules/.cache/fleet-write-service/worker.mjs",
+  "no_bundle": true,
+  "compatibility_date": "2026-01-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  // One address: no older or unreleased version may answer on a second one.
+  "preview_urls": false,
+  // Off on purpose: the record table is the only thing this service keeps.
+  "observability": { "enabled": false },
+  "d1_databases": [
+    // cloudflare.mjs fills in database_id, and `main` above, in a copy beside the bundle. The id is no secret.
+    { "binding": "DB", "database_name": "fleet-write-records", "database_id": "SET_BY_THE_DEPLOY" }
+  ],
+  // The one queue of writes (writer.mjs). Never started while the service records.
+  "durable_objects": {
+    "bindings": [{ "name": "WRITER", "class_name": "FleetWriter" }],
+    // By default Cloudflare leaves an active object on its old code for up to 5 minutes, longer than the deploy's drain.
+    "code_update_strategy": { "mode": "immediate" }
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["FleetWriter"] }],
+  // cloudflare.mjs fills both in from the deploy's environment. The App key is a secret a person types in Cloudflare.
+  "vars": { "FLEET_WRITE_SERVICE_MODE": "record", "OS_FLEET_APP_ID": "" }
+}

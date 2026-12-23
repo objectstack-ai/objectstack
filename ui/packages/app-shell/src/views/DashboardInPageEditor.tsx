@@ -45,6 +45,11 @@
  * a menu entry may name apart from the app's (objectstack#39459): a gate
  * that answers no refuses it at selection too, with the reason.
  *
+ * objectstack#43802 — on an installed app's dashboard, a name, description or
+ * card title typed outside the source language is saved as that language's
+ * translation, and the text the other languages read stays as it was
+ * (`itemTextTranslation.ts`); the panel says in which language it shows.
+ *
  * objectstack#39630 — a card's dataset picker offers New dataset here too
  * (ruling record 7408596103, A): the dataset is saved and published at once
  * into the dashboard's own package ({@link datasetPublishFor}), then picked
@@ -57,7 +62,7 @@
  */
 
 import * as React from 'react';
-import { Badge, Button } from '@object-ui/components';
+import { Badge, Button, cn } from '@object-ui/components';
 import { Pencil } from 'lucide-react';
 import { completeWidgetLayout, defaultWidgetPlacement, type DashboardWidgetSchema } from '@object-ui/types';
 import { useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
@@ -94,6 +99,8 @@ import type { MetadataSelection } from './metadata-admin/preview-registry.js';
 import { ServedWidgetTextContext, servedWidgetTextOf } from './studio-design/servedDashboardText.js';
 import { DatasetPublishAuthoringContext, type DatasetPublishAuthoring } from './studio-design/datasetCreate.js';
 import { studioPackagePath } from './studio-design/studioAddress.js';
+import { emitMetadataRefresh } from '../assistant/assistantBus.js';
+import { planItemTexts, stagedTextLanguage, storesTextsOnly, useItemTextNote, writeItemTexts } from './itemTextTranslation.js';
 
 /** Where the editor would save, as read at open (nothing is written to open). */
 export type WritableDashboardEditTarget = Exclude<DashboardEditTarget, { kind: 'refused' }>;
@@ -325,6 +332,10 @@ export function DashboardEditActions({ onAddCard }: { onAddCard: (type: string) 
  *
  * objectstack#39630: `datasetPublish` ({@link DashboardInPageEdit.datasetPublish})
  * is handed to the card panel's New dataset; absent, the panel offers none.
+ *
+ * objectstack#43802: with `namesTranslated` ({@link DashboardInPageEdit.namesTranslated})
+ * the Save writes a name typed here as a translation, and a line above the
+ * panel says in which language it shows ({@link useItemTextNote}).
  */
 export function DashboardEditPanel({
   name,
@@ -338,11 +349,14 @@ export function DashboardEditPanel({
   published,
   shipped = null,
   datasetPublish = null,
+  namesTranslated = false,
 }: {
   name: string;
   draft: Record<string, unknown>;
   /** Where a card's New dataset publishes, `null` for no entry. */
   datasetPublish?: DatasetPublishAuthoring | null;
+  /** The Save writes a name typed outside the source language as its translation. */
+  namesTranslated?: boolean;
   /** The dashboard as the page serves it, in the session's language. */
   served?: Record<string, unknown> | null;
   /** The stored document the edit state opened, before any change. */
@@ -358,7 +372,15 @@ export function DashboardEditPanel({
   const locale = useMetadataLocale();
   const tt = useSafeTranslate();
   const ref = React.useRef<HTMLElement | null>(null);
-  const servedWidgets = React.useMemo(() => servedWidgetTextOf(published, served), [published, served]);
+  const servedWidgets = React.useMemo(
+    () => servedWidgetTextOf(published, served, { routed: namesTranslated }),
+    [published, served, namesTranslated],
+  );
+  // A card the opened document does not hold is stored as typed, for every language.
+  const addedCard =
+    selection?.kind === 'widget' &&
+    !(Array.isArray(published?.widgets) && published.widgets.some((w: { id?: unknown } | null) => w?.id === selection.id));
+  const languageNote = useItemTextNote({ active: namesTranslated && !addedCard, published, served, locale });
 
   React.useEffect(() => {
     if (!revealFilters || selection) return;
@@ -382,6 +404,16 @@ export function DashboardEditPanel({
       className="w-full shrink-0 overflow-auto border-t bg-background p-3 sm:w-80 sm:border-l sm:border-t-0"
       data-testid="dashboard-edit-panel"
     >
+      {languageNote && (
+        <p
+          role="note"
+          // The dashboard's own panel is inset, a card's is not.
+          className={cn('mb-2 text-2xs leading-snug text-muted-foreground', selection?.kind !== 'widget' && 'px-4')}
+          data-testid="dashboard-edit-language-note"
+        >
+          {languageNote}
+        </p>
+      )}
       <ServedWidgetTextContext.Provider value={servedWidgets}>
       <DatasetPublishAuthoringContext.Provider value={datasetPublish}>
       {selection?.kind === 'widget' ? (
@@ -436,6 +468,11 @@ export interface StagedDashboard {
    * the pin the commit's publish is sent with; absent or `null`, unpinned.
    */
   readonly publishPin?: DraftPin | null;
+  /**
+   * objectstack#43802 — the session language its names were typed in; absent,
+   * the commit stores every name as typed.
+   */
+  readonly language?: string;
 }
 
 /**
@@ -483,11 +520,22 @@ export async function commitStagedDashboard(
   },
 ): Promise<DesignModeHeld | void> {
   const locale = ctx.locale ?? 'en-US';
-  const held = dashboardHeldEdit(staged.draft, locale);
+  // objectstack#43802 — an installed app's dashboard keeps the names it was
+  // opened with, and those typed in another language are written beside it.
+  const plan =
+    staged.target.kind === 'customization' && staged.language
+      ? await planItemTexts({ opened: staged.published, edited: staged.draft, language: staged.language })
+      : { body: staged.draft, translation: null };
+  const held = dashboardHeldEdit(plan.body, locale);
   if (held) return { held: tFormat('engine.studio.held.lineExplicit', locale, { clause: held.clause }) };
-  const body = await dashboardSaveBody(staged.draft, staged.target);
+  const body = await dashboardSaveBody(plan.body, staged.target);
   if (!body) throw new Error(ctx.texts.saveFailed);
   const target = await ensureDashboardSaveTarget(staged.target, ctx.doors);
+  if (plan.translation && target.kind === 'customization') {
+    await writeItemTexts({ type: 'dashboard', name, ...plan.translation }, target.packageId, ctx.texts, { client: ctx.client });
+    emitMetadataRefresh();
+    if (storesTextsOnly(plan, staged.published, target.base)) return;
+  }
   const outcome = await saveDashboardInPlace(name, body, target, {
     metadataClient: ctx.client,
     dataSource: (ctx.dataSource ?? null) as any,
@@ -530,6 +578,8 @@ export function dashboardRefusalDetail(
 
 /** One dashboard page under the design mode. */
 export interface DashboardInPageEdit {
+  /** The gate lets this principal design the dashboard's package, the mode on or off (objectstack#42831: who the customization mark is for). */
+  authoring: boolean;
   /** Outside the mode, the header's Edit is offered: the gate lets this principal in, and the mode can be on here. */
   offered: boolean;
   /** Under the mode, the dashboard is drawn editable: selected, checked, and not refused. */
@@ -552,10 +602,18 @@ export interface DashboardInPageEdit {
    * when there is no package to name.
    */
   datasetPublish: DatasetPublishAuthoring | null;
+  /** objectstack#43802 — an installed app's dashboard: a name typed outside the source language is saved as a translation. */
+  namesTranslated: boolean;
   selection: MetadataSelection | null;
   revealFilters: boolean;
   /** Enter the mode with this dashboard selected; `false` when the mode refuses (it says why). */
   open: () => boolean;
+  /**
+   * objectstack#42831 — the stored dashboard was replaced outside this edit
+   * (the shipped one restored): the staged change, made over the replaced
+   * document, is dropped, and the dashboard is opened again.
+   */
+  reopen: () => void;
   patch: (patch: Record<string, unknown>) => void;
   select: (next: MetadataSelection | null) => void;
   addCard: (type: string) => void;
@@ -592,7 +650,7 @@ export function useDashboardInPageEdit({
   walled?: boolean;
 }): DashboardInPageEdit {
   const tt = useSafeTranslate();
-  const { t } = useObjectTranslation();
+  const { t, language } = useObjectTranslation();
   const mode = useDesignMode();
   // The dashboard's own gate, read for the package it is served from: a menu
   // entry can open another package's dashboard than the app's (objectstack#39459).
@@ -689,11 +747,12 @@ export function useDashboardInPageEdit({
     (draft: Record<string, unknown>) => {
       const base = latest.current;
       if (!base) return;
-      const next = { ...base, draft };
+      const typedIn = stagedTextLanguage({ opened: base.published, edited: base.draft, language: base.language }, language);
+      const next = { ...base, draft, language: typedIn };
       latest.current = next;
       stage(next, commit, { label: resultLabel });
     },
-    [stage, commit, resultLabel],
+    [stage, commit, resultLabel, language],
   );
   const update = React.useCallback(
     (fn: (doc: Record<string, unknown>) => Record<string, unknown>) => {
@@ -711,7 +770,14 @@ export function useDashboardInPageEdit({
     [enterOpening, name],
   );
 
+  const unstage = change.unstage;
+  const reopen = React.useCallback(() => {
+    unstage();
+    setGeneration((g) => g + 1);
+  }, [unstage]);
+
   return {
+    authoring: gated,
     offered: gated && !!mode && mode.available && !mode.active,
     editing,
     refusal: selected && item !== null ? refusal.reason : null,
@@ -721,9 +787,11 @@ export function useDashboardInPageEdit({
     shipped: editing ? current!.shipped : null,
     dirty: change.value !== undefined,
     datasetPublish,
+    namesTranslated: editTarget?.kind === 'customization',
     selection: editing ? selection : null,
     revealFilters,
     open,
+    reopen,
     patch: React.useCallback((p: Record<string, unknown>) => update((doc) => ({ ...doc, ...p })), [update]),
     select: setSelection,
     addCard: React.useCallback(

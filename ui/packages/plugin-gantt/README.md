@@ -472,7 +472,7 @@ pulses it — useful in deep or long trees.
 what `ObjectGantt` produces from each record. Dates are real `Date` objects and
 the label field is `title` (`src/GanttView.tsx`):
 
-<!-- readme-exports: partial GanttTask — deliberate excerpt: `fields` and `hasOwnDates` are populated by ObjectGantt itself, as the paragraph below the block says -->
+<!-- readme-exports: partial GanttTask — deliberate excerpt: `fields`, `hasOwnDates` and `ownDate` are populated by ObjectGantt itself, as the paragraph below the block says -->
 ```typescript
 import type { GanttDependency, GanttTaskType } from '@object-ui/plugin-gantt';
 
@@ -494,9 +494,15 @@ interface GanttTask {
 }
 ```
 
-A few more optional fields (`fields` for tooltip rows, `hasOwnDates`) are
-populated by `ObjectGantt` itself — see `GanttTask` in `src/GanttView.tsx` for
-the full declaration.
+A few more optional fields (`fields` for tooltip rows, `hasOwnDates` and
+`ownDate`) are populated by `ObjectGantt` itself — see `GanttTask` in
+`src/GanttView.tsx` for the full declaration.
+
+A record that lacks a start or an end keeps its row and gets no bar
+(`hasOwnDates: false`). The list shows the date it has and a dash for the other.
+A summary whose children have dates still spans them. Dragging, auto-schedule
+and editing the row never write a date the user did not give. To schedule such a
+record, edit its row and type its dates.
 
 ## Examples
 

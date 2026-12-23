@@ -81,6 +81,7 @@ import { logError } from './log.js';
 import { unknownQueryParamRefusalMessage } from './query-allowlist.js';
 import { refuseRepeatedQueryParams } from './query-multiplicity.js';
 import type { RestServer } from './rest-server.js';
+import { answerNotReady } from './not-ready-route-answer.js';
 
 /**
  * The `RestServer` members {@link registerSecurityExplainEndpoints} reads —
@@ -123,10 +124,19 @@ type SecurityProviderAnswer = ReturnType<NonNullable<RestServer['securityService
  * refusal names. The schema's `z.string()` admits "", so the line is drawn
  * here; see the check in the handler for why each key is on it.
  */
-const EMPTY_KEY_REMEDIES: ReadonlyArray<readonly ['object' | 'userId', string]> = [
+const EMPTY_KEY_REMEDIES: ReadonlyArray<readonly ['object' | 'userId' | 'recordId', string]> = [
     ['object', 'Give the name of the object whose access to explain.'],
     ['userId', 'Omit userId to explain your own access, or give the id of the user to explain.'],
+    ['recordId', 'Omit recordId to explain access to the object, or give the id of the record to explain.'],
 ];
+
+/**
+ * [#42847] The members of an explain request, the keys of
+ * `ExplainRequestSchema`: `GET {basePath}/security/explain`'s closed query set
+ * (AGENTS.md, route rule 5) and `POST`'s closed body set. A key outside it was
+ * dropped, so `{ operations: ['update'] }` was answered about `read`.
+ */
+export const EXPLAIN_REQUEST_KEYS: readonly string[] = ['object', 'operation', 'recordId', 'recordIds', 'userId'];
 
 /**
  * [ADR-0090 D6/D12] `GET {basePath}/security/users/:id/effective-access` reads
@@ -217,6 +227,7 @@ export function registerSecurityExplainEndpoints(this: SecurityExplainRouteHost,
      * throw stays the handler's own arms'.
      */
     const respondUnresolvable = (res: any, error: unknown): boolean => {
+        if (answerNotReady(res, error)) return true;
         if (!isAuthzStoreUnavailableError(error)) return false;
         const mapped = mapDataError(error);
         logUnexpectedRouteError(error, mapped);
@@ -257,6 +268,17 @@ export function registerSecurityExplainEndpoints(this: SecurityExplainRouteHost,
             // by the schema itself. A schema at the boundary is the shape the
             // refusal gate is imitating, so there is nothing to add here.
             const src = req.method === 'GET' ? (req.query ?? {}) : (req.body ?? {});
+            // [#42847] A key the request does not have is refused by name, on
+            // both transports: dropped, it answered another question than the
+            // one asked, with nothing in the answer to say so.
+            const unknownKeys = Object.keys(src).filter((key) => !EXPLAIN_REQUEST_KEYS.includes(key)).sort();
+            if (unknownKeys.length > 0) {
+                return respondError(
+                    res, 400, 'VALIDATION_FAILED',
+                    `Invalid explain request — unknown ${unknownKeys.length === 1 ? 'key' : 'keys'} `
+                    + `${unknownKeys.map((key) => `"${key}"`).join(', ')}. Supported keys: ${EXPLAIN_REQUEST_KEYS.join(', ')}.`,
+                );
+            }
             const { ExplainRequestSchema } = await import('@objectstack/spec/security');
             // [#8326] GET-transport normalization ONLY: a query string
             // cannot spell a one-element array (`?recordIds=a` parses to
@@ -276,6 +298,8 @@ export function registerSecurityExplainEndpoints(this: SecurityExplainRouteHost,
             //  - [#27719] `object`: an empty one reached the engine, whose
             //    plain `Error` fell to the `500 EXPLAIN_FAILED` arm below — a
             //    request the caller can fix, answered and logged as a fault.
+            //  - [#42847] `recordId`: an empty one was dropped, and the
+            //    object-level answer read as the record's.
             for (const [key, remedy] of EMPTY_KEY_REMEDIES) {
                 if (src[key] === '') {
                     return respondError(
@@ -290,7 +314,7 @@ export function registerSecurityExplainEndpoints(this: SecurityExplainRouteHost,
                 ...(src.userId != null ? { userId: src.userId } : {}),
                 // [C2 / ADR-0095] Optional record id — explains ONE concrete
                 // row at record granularity; omitted stays object-level.
-                ...(src.recordId != null && src.recordId !== '' ? { recordId: src.recordId } : {}),
+                ...(src.recordId != null ? { recordId: src.recordId } : {}),
                 // [#8326] Optional batch of record ids — the schema owns the
                 // cap (200), the min (1), and recordId/recordIds mutual
                 // exclusion, so every refusal is the one 400 below.
@@ -770,6 +794,7 @@ export function registerSecurityEndpoints(this: SecurityRouteHost, basePath: str
         res, 501, 'NOT_IMPLEMENTED', 'Security service is not configured on this deployment',
     );
     const handleError = (err: any, res: any, defaultCode: string) => {
+        if (answerNotReady(res, err)) return;
         // An authorization input that could not be read — the security service
         // `resolveService` could not resolve, or the caller's context — is the
         // `/data` door's own `503 SERVICE_UNAVAILABLE` (`mapDataError`, message

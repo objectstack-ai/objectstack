@@ -24,7 +24,7 @@
  * objectstack#41435 (ADR-0167 D3) — a COLUMN page (`utility`, `home`, `app`)
  * is the exception: the page renderer draws its title (the page's one `h1`)
  * and its description first in the content column, so this route does not set
- * `PageTitleHostContext` for it, and the header is the 44px bar with the
+ * `PageTitleHostContext` for it, and the header is the 48px bar with the
  * page's name as plain text (`posture="column"`), the actions and the button
  * group on its right. Every other page type keeps the header above.
  */
@@ -49,7 +49,7 @@ import {
   type ElementDataSourceMapping,
   type RelatedRecordActionsValue,
 } from '@object-ui/react';
-import { isElementDataSourceConfig } from '@object-ui/core';
+import { isElementDataSourceConfig, servedPackageId } from '@object-ui/core';
 import type { DataSource, QueryParams } from '@object-ui/types';
 import {
   Button,
@@ -620,6 +620,8 @@ export function PageView() {
       // A `type: 'form'` action on the page opens its form in this app's shell
       // (objectui#13433).
       routeAppSegment={appName}
+      // Whose page a modal button written on this one opens (objectstack#43601).
+      hostPackageId={servedPackageId(page)}
     >
       {/* The page's `api`-bound elements read again after its own actions
           (see `declarePageDataChanged`). */}
@@ -679,7 +681,9 @@ export function PageView() {
                   <SchemaRenderer
                     // objectstack#41440 — a navigation to another tab address
                     // of this page opens it again (`usePageTabsAddress`).
-                    key={columnPage ? `tabs-${pageTabs.generation}` : 'page'}
+                    // objectstack#43805 — another page is another tree: a form
+                    // on it starts empty, without the last page's entry.
+                    key={`${pageName}:${columnPage ? `tabs-${pageTabs.generation}` : 'page'}`}
                     schema={withColumnPageTabs(columnPage, pageTabs, {
                       ...page,
                       // `type` stays the SchemaNode discriminator ComponentRegistry

@@ -22,6 +22,7 @@ import { useAdapter } from '../../../providers/AdapterProvider.js';
 import type { MetadataPreviewProps } from '../preview-registry.js';
 import { PreviewShell, PreviewEmptyState, PreviewErrorBoundary } from './PreviewShell.js';
 import {
+  buildChartSeries,
   formatMeasure,
   measureCellCurrency,
   formatDimensionValue,
@@ -214,6 +215,18 @@ export function DatasetPreview({ draft, locale }: MetadataPreviewProps) {
   const ratioMeasures = measureNames.filter(isRatioMeasure);
   const mixedScale = ratioMeasures.length > 0 && ratioMeasures.length < measureNames.length;
 
+  // The chart's rows and series, from the derivation the dashboard widget plots.
+  // The renderer draws no mark for a null category, so the empty group is named
+  // here: the name the dataset declares for it, else the dashboard's label.
+  // Only the first dimension is passed: a dataset may declare any number of
+  // them, and the two-dimension pivot keeps one value for rows that share both.
+  // One entry per row is what makes the chart agree with the table below it.
+  const xDimensions = dimensionNames.slice(0, 1);
+  const chart = buildChartSeries(displayRows, xDimensions, measureNames, resultFields, {
+    nullCategoryLabel:
+      resultFields?.find((f) => f.name === xDimensions[0])?.nullLabel ?? tt('chart.nullCategory', '(None)'),
+  });
+
   return (
     <PreviewShell hint={`dataset · ${objectName}${dimensionNames.length ? ' · by ' + dimensionNames.join(', ') : ''}`}>
       <div className="p-3 space-y-2">
@@ -273,13 +286,13 @@ export function DatasetPreview({ draft, locale }: MetadataPreviewProps) {
               <div className="rounded-md border p-2">
                 <ChartRenderer
                   schema={{
-                    data: displayRows,
-                    xAxisKey: dimensionNames[0],
+                    data: chart.data,
+                    xAxisKey: chart.xAxisKey,
                     chartType: mixedScale ? 'combo' : 'bar',
-                    series: measureNames.map((m) => ({
-                      dataKey: m,
-                      label: headerLabel(m),
-                      chartType: mixedScale ? (isRatioMeasure(m) ? 'line' : 'bar') : ('bar' as const),
+                    series: chart.series.map((s) => ({
+                      ...s,
+                      label: headerLabel(s.dataKey),
+                      chartType: mixedScale ? (isRatioMeasure(s.dataKey) ? 'line' : 'bar') : ('bar' as const),
                     })),
                   } as any}
                 />

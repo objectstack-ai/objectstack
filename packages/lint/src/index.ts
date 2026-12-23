@@ -831,6 +831,7 @@ export type {
 } from './validate-related-list-refs.js';
 
 export { validateActionNameRefs, ACTION_NAME_UNDEFINED } from './validate-action-name-refs.js';
+export { validateRowTableActionRefs } from './validate-row-table-action-refs.js';
 export { validateActionDispatchContract, ACTION_DISPATCH_CONTRACT_MISMATCH } from './validate-action-dispatch-contract.js';
 export type { ActionDispatchContract, ActionDispatchContractFinding } from './validate-action-dispatch-contract.js';
 export type { ActionNameRefFinding, ActionNameRefSeverity } from './validate-action-name-refs.js';
@@ -1269,6 +1270,8 @@ export {
   HOOK_BODY_CAPABILITY_UNDECLARED,
 } from './validate-action-body-capabilities.js';
 export { BODY_UPDATE_FIELDS_AS_OPTIONS } from './validate-body-update-options.js';
+export { BODY_DELETE_OPTIONS_INVALID } from './validate-body-delete-options.js';
+export { BODY_UNRUNNABLE_WRITE } from './validate-body-unrunnable-writes.js';
 // [#38690] The sandbox's gate census the capability rule judges by, exported so
 // the CLI's hook-body extractor pins its inference against this table itself
 // rather than a copy: the rule judges a lowered body, so every gate it reads
@@ -1398,6 +1401,8 @@ export {
   FLOW_APPROVAL_RESTORE_CANNOT_ACT,
   FLOW_APPROVAL_RESTORE_REJECT_REAPPROVES,
 } from './lint-flow-approval-restore.js';
+// A screen field whose option values its `type` refuses on resume, reported by `lintFlowPatterns`.
+export { FLOW_SCREEN_OPTION_TYPE_MISMATCH } from './lint-flow-screen-options.js';
 
 // A credential typed as a literal into a served flow position — the advisory,
 // its rule id, and the ONE predicate it asks (the name lists live in that

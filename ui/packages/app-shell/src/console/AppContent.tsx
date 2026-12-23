@@ -34,13 +34,14 @@ import { readItemPreferLocal, useReadItemsByName } from '../hooks/useObjectPrese
 import { useLauncherApps } from '../hooks/useLauncherApps.js';
 import { useOpenedOnce } from '../hooks/useOpenedOnce.js';
 import { recordFormFieldNames } from '../utils/recordFormFields.js';
-import { resolveRecordFormTarget, resolveRecordFormModalLayout, resolveRecordFormChrome, resolveNavigateCreateUrl, resolveNavigateEditUrl, resolvePostCreateTarget, recordFormCreateValues, readRecordFormCreateValues, RECORD_FORM_CREATE_VALUES_STATE, readRecordFormFocus, RECORD_FORM_FOCUS_STATE, type RecordFormOpenOptions } from '../utils/recordFormNavigation.js';
+import { resolveRecordFormTarget, resolveRecordFormModalLayout, resolveRecordFormChrome, resolveNavigateCreateUrl, resolveNavigateEditUrl, resolvePostCreateTarget, recordFormCreateValues, readRecordFormCreateValues, RECORD_FORM_CREATE_VALUES_STATE, readRecordFormFocus, RECORD_FORM_FOCUS_STATE, readRecordFormDuplicate, recordDuplicateState, type RecordFormOpenOptions } from '../utils/recordFormNavigation.js';
 import { deriveRecordSurface, deriveRecordFlowSurface } from '@object-ui/plugin-view/core';
+import { RecordDuplicateContext, useRecordDuplicateNotice, type OpenRecordDuplicate } from '../views/recordDuplicateHost.js';
 import { isPhoneViewportNow, usePhoneViewport } from '../hooks/usePhoneViewport.js';
 import { PhoneAppHome } from '../layout/PhoneAppHome.js';
 import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import { RECORD_DRAWER_PARAM, RECORD_FORM_PARAM, RECORD_FORM_OBJECT_PARAM, RECORD_FORM_LINK_PARAM } from '../urlParams.js';
-import { appAddressSegment, appRouteSegment, canonicalAppPathname, matchAppBySegment } from '../utils/appRoute.js';
+import { appAddressSegment, appIdentityKey, appRouteSegment, canonicalAppPathname, matchAppBySegment } from '../utils/appRoute.js';
 import { resolveHref, type NavTemplateContext } from '@object-ui/layout';
 import type { FormField, NavigationItem } from '@object-ui/types';
 
@@ -494,6 +495,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // the same app, and the recent-items tracker below matches it against the URL
   // (objectui#11818).
   const appSegment = appAddressSegment(apps, matchedApp) ?? appName ?? appRouteSegment(activeApp);
+  // objectstack#43614 — the key the shell knows the open app by: its name, or
+  // its address where another package's app has the same name.
+  const activeAppKey = appIdentityKey(apps, activeApp);
 
   // objectstack#27627 — entering an app loads its metadata bundle, and
   // re-entering it revalidates the one held (`loadAppBundle`): from then on the
@@ -976,6 +980,8 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // objectstack#40011 — the field an edit opened from a record page row's
   // "Edit in form" opens at, carried the same way.
   const overlayFocusField = editingRecord ? readRecordFormFocus(location.state) : undefined;
+  // objectstack#43804 — the record a Duplicate's create form was filled from.
+  const overlayDuplicate = editingRecord ? undefined : readRecordFormDuplicate(location.state);
 
   // Close the record-form overlay by stripping `?form` in place. Reads the
   // LIVE location (not the hook's render-time snapshot) so it stays a no-op
@@ -1127,6 +1133,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     ? allObjects.find((o: any) => o.name === formObjectParam)
     : currentObjectDef;
   const isChildFormTask = !!formObjectParam && formObjectParam !== currentObjectDef?.name;
+  const duplicateNotice = useRecordDuplicateNotice(overlayDuplicate, formObjectDef, t('form.create'));
   // objectstack#40888 — a create from a RECORD POINTER list (a `sys_task` or
   // `sys_note` tab on a record page): its `formLink` names the pair's id half
   // first and seeds the object half beside it. The pair is the record the
@@ -1165,7 +1172,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // page joins it when it mounts (`useRecordRouteFirstPaint`).
   useRecordRouteFirstPaint({
     dataSource,
-    appKey: typeof activeApp?.name === 'string' ? activeApp.name : undefined,
+    appKey: activeAppKey,
     record: recordRoute,
     objects: allObjects,
     routeObject,
@@ -1293,6 +1300,28 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
       if (!isChildFormTask) setRefreshKey(k => k + 1);
       return;
     }
+    // objectstack#43804 — a copy made on a record page, or in the drawer of
+    // another object's page, opens the new record's own page: the page under
+    // the form still shows the source, and is not a list to draw a drawer
+    // over. Back returns to it; the back link names the object's list. One made
+    // over the object's own list lands as any create from that list, below.
+    const savedId = saved?.id ?? saved?._id;
+    const baseUrl = appSegment ? `/apps/${appSegment}` : '';
+    const copiedOffList = isChildFormTask || location.pathname.startsWith(`${baseUrl}/${formObjectDef?.name}/record/`);
+    if (overlayDuplicate && formObjectDef && savedId != null && savedId !== '' && copiedOffList) {
+      if (isChildFormTask) toastRecordSave(toast, recordSaveMessage(saved), feedback);
+      else handleCrudSuccess(saved, feedback);
+      navigate(`${baseUrl}/${formObjectDef.name}/record/${encodeURIComponent(String(savedId))}`, {
+        replace: true,
+        state: {
+          from: {
+            pathname: `${baseUrl}/${formObjectDef.name}`,
+            label: servedObjectPluralLabel(formObjectDef, language, objectPluralLabel),
+          },
+        },
+      });
+      return;
+    }
     if (isChildFormTask) {
       toastRecordSave(toast, recordSaveMessage(saved), feedback);
       closeRecordForm();
@@ -1334,7 +1363,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
       return;
     }
     navigate(target.url, { replace: true });
-  }, [handleCrudSuccess, recordSaveMessage, isChildFormTask, editingRecord, currentObjectDef, appSegment, location.pathname, navigate, closeRecordForm, objectPluralLabel, language]);
+  }, [handleCrudSuccess, recordSaveMessage, isChildFormTask, editingRecord, currentObjectDef, appSegment, location.pathname, navigate, closeRecordForm, objectPluralLabel, language, overlayDuplicate, formObjectDef]);
 
   // Track recent items on route change. The hook matches `appName` against the
   // pathname's app segment, so it takes the ROUTE SEGMENT: handed
@@ -1401,6 +1430,29 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
           ? { state: { [RECORD_FORM_FOCUS_STATE]: options.focusField } }
           : undefined,
     );
+  };
+
+  // objectstack#43804 — a record page's Duplicate opens the create form of its
+  // object with the copy's values, on the history entry this pushes, so Back
+  // and Cancel leave the record as it was. In page mode too: a whole record is
+  // never spelled into the address (`RECORD_FORM_DUPLICATE_STATE`).
+  const openRecordDuplicate: OpenRecordDuplicate = (duplicatedObject, values, notice) => {
+    const state = recordDuplicateState(values, notice);
+    const target = resolveRecordFormTarget({
+      objectDef: allObjects.find((o: any) => o.name === duplicatedObject) as any,
+      baseUrl: appSegment ? `/apps/${appSegment}` : '',
+      record: null,
+    });
+    if (target.kind === 'page') {
+      navigate(target.url, { state });
+      return;
+    }
+    const sp = new URLSearchParams(window.location.search);
+    sp.set(RECORD_FORM_PARAM, 'new');
+    if (duplicatedObject !== currentObjectDef?.name) sp.set(RECORD_FORM_OBJECT_PARAM, duplicatedObject);
+    else sp.delete(RECORD_FORM_OBJECT_PARAM);
+    sp.delete(RECORD_FORM_LINK_PARAM);
+    setSearchParams(sp, { state });
   };
 
   const handleAppChange = (newAppName: string) => {
@@ -1772,10 +1824,11 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
       >
       <RecordDrawerOpeningProvider value={setRecordDrawersOpening}>
       <RecordPageDrawerOpenProvider value={setRecordPageDrawersOpen}>
+      <RecordDuplicateContext.Provider value={openRecordDuplicate}>
       {/* objectstack#41776 — an activity row's AI employee run links to the agent's Runs tab, for an author. */}
       <AgentRunLinkHost>
       <ConsoleLayout
-        activeAppName={activeApp.name}
+        activeAppName={activeAppKey ?? activeApp.name}
         activeApp={activeApp}
         onAppChange={handleAppChange}
         objects={allObjects}
@@ -1978,7 +2031,8 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                 ),
                 title: editingRecord
                   ? t('form.editTitle', { object: servedObjectLabel(formObjectDef, language, objectLabel) })
-                  : t('form.createTitle', { object: servedObjectLabel(formObjectDef, language, objectLabel) }),
+                  : t(overlayDuplicate ? 'form.duplicateTitle' : 'form.createTitle', { object: servedObjectLabel(formObjectDef, language, objectLabel) }),
+                notice: duplicateNotice,
                 open: recordFormShown,
                 onOpenChange: (open: boolean) => { if (!open) closeRecordForm(); },
                 // The list the form may draw: `recordFormFieldNames`, the same
@@ -1997,8 +2051,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                 // The footer's 「Create more」 switch on a create, for the
                 // list's 「New」 and a related list's child create alike
                 // (objectstack-ai/objectstack#35980). ModalForm shows it on a
-                // create only.
-                createMore: true,
+                // create only. A copy is one record, so its form offers no next
+                // one (objectstack#43804).
+                createMore: !overlayDuplicate,
                 // The dialog's own buttons and labels (`resolveRecordFormChrome`,
                 // objectstack-ai/objectstack#36425: no form view's `buttons`,
                 // `layout` or `defaults`). A create's opening values: the
@@ -2022,6 +2077,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
           )}
       </ConsoleLayout>
       </AgentRunLinkHost>
+      </RecordDuplicateContext.Provider>
       </RecordPageDrawerOpenProvider>
       </RecordDrawerOpeningProvider>
       </FilterScopeProvider>
