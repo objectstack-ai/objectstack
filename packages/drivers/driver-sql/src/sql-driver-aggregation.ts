@@ -42,6 +42,7 @@ import type { ReadPresentationKind } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
 import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
+import { primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
 
 /**
  * The `SqlDriver` members the bodies of {@link AggregationFacet} read — every one of
@@ -121,6 +122,8 @@ export class AggregationFacet {
     // The measure filters compile with the same where compiler, so they are
     // walked too, folded as the SQL Server prime folds them.
     await primeFixedReadLeafKeyTypes(this, object, primedWhere, options);
+    // [#43013] The key columns' types, for a key text the database would round.
+    await primeKeyColumnTypes(this, object, primedWhere, options);
     // …and the same primes for each joined related object, whose scope
     // compiles against its own table.
     for (const join of relationJoins ?? []) {
@@ -129,6 +132,7 @@ export class AggregationFacet {
       if (this.isMssql) await this.primeMssqlGuidColumns(related, join.parent.scope);
       if (this.isOracle) await this.primeOracleRawUuidColumns(related, join.parent.scope);
       await primeFixedReadLeafKeyTypes(this, related, join.parent.scope, options);
+      await primeKeyColumnTypes(this, related, join.parent.scope, options);
     }
     const builder = this.getBuilder(object, options);
     // The column a FIELD names in this statement: its `external.columnMap`
