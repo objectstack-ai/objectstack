@@ -26,15 +26,13 @@ import { useMetadataRefreshNonce } from './useMetadataRefreshNonce.js';
 // objectui#11787 — the shared draft autosave, moved to its own module unchanged.
 import {
   ensureCustomizationPackage,
-  fetchListedPackageIds,
-  fetchListedPackageManifests,
-  fetchPackages,
   listedCustomizationPairOf,
   listedPackageEntry,
   listedPackageVersion,
   type EnsuredCustomizationPackage,
   type PkgEntry,
 } from './packages-io.js';
+import { fetchListedPackageSummaries, fetchPackageSummaries } from './packageSummaryRead.js';
 import { usePackageCustomizations } from './CustomizationMark.js';
 import { useCustomizeDoorWalled } from './StudioCustomizeControls.js';
 
@@ -84,7 +82,7 @@ export function useStudioPackageFacts(packageId: string | null) {
   // read still in flight or one that failed leaves the builder as it was, the
   // same fail direction as the writability gate above. A switcher entry is
   // installed; an id with none is then looked up in every id the list serves
-  // (`fetchListedPackageIds`, the same request), because the switcher's
+  // (`fetchListedPackageSummaries`, the same request), because the switcher's
   // entries hide the kernel packages that ARE installed.
   const [pkgMissing, setPkgMissing] = React.useState(false);
   // objectstack#28562 (ADR-0146 D2, D3) — what customizing a read-only base
@@ -117,10 +115,8 @@ export function useStudioPackageFacts(packageId: string | null) {
       const stale = () => cancelled || turn !== latest;
       // Asked beside the entries read, so both share its one request. A failure
       // is reported once, by the entries read below.
-      const listedIds = fetchListedPackageIds();
-      listedIds.catch(() => {});
-      const listedManifests = fetchListedPackageManifests();
-      listedManifests.catch(() => {});
+      const listed = fetchListedPackageSummaries();
+      listed.catch(() => {});
       const settle = (entry: PkgEntry | null) => {
         if (answered && !entry) return;
         answered = true;
@@ -128,19 +124,19 @@ export function useStudioPackageFacts(packageId: string | null) {
         setPkgEntry(entry);
         if (entry) setPkgMissing(false);
         if (!entry || entry.writable) return;
-        listedManifests.then(
-          (manifests) => {
+        listed.then(
+          (packages) => {
             if (stale()) return;
             setBaseFacts({
               for: packageId,
-              basedOn: listedPackageVersion(manifests, packageId),
-              listedPair: listedCustomizationPairOf(manifests, packageId),
+              basedOn: listedPackageVersion(packages, packageId),
+              listedPair: listedCustomizationPairOf(packages, packageId),
             });
           },
           () => {},
         );
       };
-      fetchPackages()
+      fetchPackageSummaries()
         .then((list) => {
           if (stale()) return;
           const entry = list.find((p) => p.id === packageId) ?? null;
@@ -154,19 +150,15 @@ export function useStudioPackageFacts(packageId: string | null) {
           // read-only and offers Customize, as for a code-booted base.
           // `pkgWritable` stays "still asking" until that answer lands.
           const first = !answered;
-          listedManifests.then(
-            (manifests) => {
-              if (!stale()) settle(listedPackageEntry(manifests, packageId));
+          listed.then(
+            (packages) => {
+              if (stale()) return;
+              settle(listedPackageEntry(packages, packageId));
+              if (first) setPkgMissing(!packages.has(packageId));
             },
             () => {
               if (!stale()) settle(null);
             },
-          );
-          listedIds.then(
-            (ids) => {
-              if (first && !stale()) setPkgMissing(!ids.has(packageId));
-            },
-            () => {},
           );
         })
         .catch((e: unknown) => {
@@ -182,7 +174,7 @@ export function useStudioPackageFacts(packageId: string | null) {
     };
     read();
     // After the first read, so the list request still on the wire is dropped
-    // before this one asks (`readPackagesPayload`); the switcher asks on the
+    // before this one asks (`readPackageSummaryPayload`); the switcher asks on the
     // same announcement, and the two share one request.
     window.addEventListener('objectui:packages-changed', read);
     return () => {

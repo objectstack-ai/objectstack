@@ -59,7 +59,8 @@ const ENTRIES = [
 ];
 
 /** The package summary the page takes its scope from (objectstack#43259). */
-vi.mock('../studio-design/packageSummaryRead', () => ({
+vi.mock('../studio-design/packageSummaryRead', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   fetchPackageSummaries: async () => [{ id: BASE, name: 'HotCRM', writable: true, namespace: null }],
 }));
 
@@ -87,7 +88,7 @@ const fetchMock = vi.fn(async (url: string) => {
   const json = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   const u = String(url);
-  if (u === '/api/v1/packages') {
+  if (u === '/api/v1/packages/summary') {
     return json(200, { success: true, data: { packages: [{ manifest: { id: BASE, name: 'HotCRM', scope: 'installed' }, writable: false }] } });
   }
   if (u.endsWith('/customizations')) {

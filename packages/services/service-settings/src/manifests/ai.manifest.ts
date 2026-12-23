@@ -121,9 +121,9 @@ const manifest = {
     // ── Vercel AI Gateway ─────────────────────────────────────────
     { type: 'group', id: 'gateway', label: 'Vercel AI Gateway', required: false,
       visible: on('gateway'),
-      description: 'Multi-provider router. The model is written provider/model, e.g. openai/gpt-4o.' },
+      description: 'Multi-provider router. The model is written provider/model, e.g. anthropic/claude-sonnet-4.6.' },
     { type: 'text', key: 'gateway_model', label: 'Gateway model', required: true,
-      description: 'Used instead of the model set in the server configuration. Format: provider/model, e.g. openai/gpt-4o or anthropic/claude-sonnet-4.6.',
+      description: 'Used instead of the model set in the server configuration. Format: provider/model, e.g. anthropic/claude-sonnet-4.6.',
       pattern: `^${GATEWAY_MODEL_ID}$`,
       visible: on('gateway') },
     modelList('gateway', listPattern(GATEWAY_MODEL_ID)),
@@ -157,7 +157,7 @@ const manifest = {
       description: 'Used instead of the key set in the server configuration. Stored encrypted at rest.',
       visible: on('anthropic') },
     { type: 'text', key: 'anthropic_model', label: 'Model', required: false,
-      default: 'claude-sonnet-4-20250514',
+      default: 'claude-sonnet-4-6',
       visible: on('anthropic') },
     modelList('anthropic'),
     testButton('anthropic'),
@@ -170,7 +170,7 @@ const manifest = {
       description: 'Used instead of the key set in the server configuration. Stored encrypted at rest.',
       visible: on('google') },
     { type: 'text', key: 'google_model', label: 'Model', required: false,
-      default: 'gemini-2.0-flash',
+      default: 'gemini-3.6-flash',
       visible: on('google') },
     modelList('google'),
     testButton('google'),
@@ -191,8 +191,8 @@ const manifest = {
       description: 'sk-... — issued at platform.deepseek.com.',
       visible: on('deepseek') },
     { type: 'text', key: 'deepseek_model', label: 'Model', required: false,
-      default: 'deepseek-chat',
-      description: 'Examples: deepseek-chat (V3), deepseek-reasoner (R1 thinking).',
+      default: 'deepseek-flash',
+      description: 'Examples: deepseek-flash, deepseek-v4-pro.',
       visible: on('deepseek') },
     modelList('deepseek'),
     testButton('deepseek'),
@@ -206,7 +206,7 @@ const manifest = {
       visible: on('dashscope') },
     { type: 'text', key: 'dashscope_model', label: 'Model', required: false,
       default: 'qwen-plus',
-      description: 'Examples: qwen-plus, qwen-max, qwen3-max, qwen-turbo.',
+      description: 'Examples: qwen3.7-plus, qwen4-max, qwen3.8-flash.',
       visible: on('dashscope') },
     modelList('dashscope'),
     testButton('dashscope'),
@@ -215,7 +215,7 @@ const manifest = {
       visible: on('cloudflare'),
       description:
         'Uses the /compat endpoint, so the model is written provider/model (e.g. ' +
-        'openai/gpt-4o-mini, anthropic/claude-3-5-sonnet, deepseek/deepseek-chat). ' +
+        'openai/gpt-4o-mini, anthropic/claude-sonnet-4.6). ' +
         'Note: alibaba/qwen* is NOT supported by Cloudflare /compat — use the DashScope provider for Qwen.' },
     { type: 'text', key: 'cloudflare_account_id', label: 'Cloudflare account id', required: true,
       description: 'The 32-char hex id from your Cloudflare dashboard URL.',
@@ -245,7 +245,7 @@ const manifest = {
       visible: on('siliconflow') },
     { type: 'text', key: 'siliconflow_model', label: 'Model', required: false,
       default: 'Qwen/Qwen2.5-7B-Instruct',
-      description: 'Examples: Qwen/Qwen2.5-72B-Instruct, deepseek-ai/DeepSeek-V3, meta-llama/Meta-Llama-3.1-8B-Instruct.',
+      description: 'Examples: Qwen/Qwen3.8-27B, deepseek-ai/DeepSeek-V4.1-Flash, zai-org/GLM-5.3.',
       visible: on('siliconflow') },
     modelList('siliconflow'),
     testButton('siliconflow'),
@@ -259,7 +259,7 @@ const manifest = {
       visible: on('openrouter') },
     { type: 'text', key: 'openrouter_model', label: 'Model', required: false,
       default: 'openai/gpt-4o-mini',
-      description: 'Format: provider/model (e.g. anthropic/claude-3.5-sonnet, deepseek/deepseek-chat).',
+      description: 'Format: provider/model (e.g. anthropic/claude-sonnet-4.6, google/gemini-3.6-flash).',
       visible: on('openrouter') },
     modelList('openrouter'),
     testButton('openrouter'),
@@ -511,7 +511,7 @@ export const aiTestActionHandler: SettingsActionHandler = async ({ values, paylo
   const provider = String(merged.provider);
   if (provider === 'gateway') {
     if (!values.gateway_model) {
-      return { ok: false, severity: 'error', message: 'Gateway model is required (e.g. openai/gpt-4o).' };
+      return { ok: false, severity: 'error', message: 'Gateway model is required (e.g. anthropic/claude-sonnet-4.6).' };
     }
     return {
       ok: true,

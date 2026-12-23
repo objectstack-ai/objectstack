@@ -1,14 +1,15 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#42129] `GET /packages/summary` — the package list slimmed to what an entry
- * gate reads, answered with its validator (`ListPackageSummariesResponseSchema`,
+ * [#42129] `GET /packages/summary` — the package list slimmed to what a page
+ * that needs no whole manifest reads, answered with its validator (`ListPackageSummariesResponseSchema`,
  * `@objectstack/spec/api`, whose docblock is the contract).
  *
  * The full list carried every manifest whole (605 KB on a hosted tenant) to a
  * console gate that reads five members per row, on every full page load, with
- * no validator. This answer keeps those members, in the full list's own row
- * nesting, and sends `Cache-Control: private, no-cache` with a weak `ETag`.
+ * no validator. This answer keeps those members, and since #43261 the two
+ * more the Studio surface reads (`version`, `admittedTypes`), in the full
+ * list's own row nesting, and sends `Cache-Control: private, no-cache` with a weak `ETag`.
  *
  * ⛔ The ONE invariant: the ETag is the hash of the answer this request is
  * sent (`representationEtag`, `@objectstack/types`), computed on every request
@@ -31,20 +32,27 @@
 
 import { ifNoneMatchHits, representationEtag, REVALIDATE_PRIVATE_CACHE_CONTROL } from '@objectstack/types';
 import { isWritablePackage } from '@objectstack/metadata-protocol';
+import { ORGANIZATION_CUSTOMIZATION_METADATA_TYPES } from '@objectstack/spec/kernel';
 import type { HttpDispatcherResult, HttpProtocolContext } from '../http-dispatcher.js';
 import type { DomainHandlerDeps } from '../domain-handler-registry.js';
+import { isOrganizationCustomizationPackageIn } from './package-organization-customization.js';
 
 /** The manifest members a summary row keeps — `PackageSummaryManifestSchema`. */
-const SUMMARY_MANIFEST_MEMBERS = ['id', 'name', 'scope', 'namespace'] as const;
+const SUMMARY_MANIFEST_MEMBERS = ['id', 'name', 'scope', 'namespace', 'version'] as const;
 
 /**
  * One registry row as the summary serves it: the full list's row projected
- * onto its manifest's id, name, scope and namespace (each kept only when it is
- * a string, so an absent member stays absent) and the server's `writable`
- * verdict, from the predicate the full list stamps with. A row with no id is
- * not a package the full list names by id either, and is left out.
+ * onto its manifest's id, name, scope, namespace and version (each kept only
+ * when it is a string, so an absent member stays absent), the server's
+ * `writable` verdict and, on the organization customization package alone, the
+ * types it takes, both from the predicates the full list stamps with
+ * (`withServedVerdicts`, `packages.ts`). A row with no id is not a package the
+ * full list names by id either, and is left out.
  */
-function toPackageSummary(engine: unknown, pkg: unknown): { manifest: Record<string, string>; writable: boolean } | null {
+function toPackageSummary(
+    engine: unknown,
+    pkg: unknown,
+): { manifest: Record<string, string>; writable: boolean; admittedTypes?: string[] } | null {
     if (pkg === null || typeof pkg !== 'object') return null;
     const row = pkg as { manifest?: unknown; id?: unknown };
     const source = (row.manifest && typeof row.manifest === 'object' ? row.manifest : {}) as Record<string, unknown>;
@@ -54,7 +62,13 @@ function toPackageSummary(engine: unknown, pkg: unknown): { manifest: Record<str
     for (const member of SUMMARY_MANIFEST_MEMBERS) {
         if (member !== 'id' && typeof source[member] === 'string') manifest[member] = source[member] as string;
     }
-    return { manifest, writable: isWritablePackage(engine, id) };
+    return {
+        manifest,
+        writable: isWritablePackage(engine, id),
+        ...(isOrganizationCustomizationPackageIn(engine, id)
+            ? { admittedTypes: [...ORGANIZATION_CUSTOMIZATION_METADATA_TYPES] }
+            : {}),
+    };
 }
 
 /**

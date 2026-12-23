@@ -37,6 +37,7 @@ import {
   validateObjectNamespacePrefix,
 } from '@objectstack/spec/browser-safe';
 import { readEnvelopeFailureText } from '../../utils/apiErrorEnvelope.js';
+import type { PackageSummaryManifest } from '@objectstack/spec/api';
 import { whenQuiet } from '../../observability/settleSignal.js';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import type { DuplicatePackageResponse } from '@objectstack/spec/api';
@@ -174,11 +175,28 @@ export function parseListedPackageIds(payload: unknown): ReadonlySet<string> {
 /**
  * The ids of {@link parseListedPackageIds}, read from the same request
  * {@link fetchPackages} sends: a caller asking both at once sends one
- * (see {@link readPackagesPayload}). Studio's builder reads it to tell an id
- * no package has from one it merely cannot open — ⛔ no second endpoint.
+ * (see {@link readPackagesPayload}). objectstack#43261 — Studio's builder tells
+ * an id no package has from one it merely cannot open by the summary's ids
+ * (`fetchListedPackageSummaries`, `packageSummaryRead.ts`).
  */
 export async function fetchListedPackageIds(): Promise<ReadonlySet<string>> {
   return parseListedPackageIds(await readPackagesPayload());
+}
+
+/**
+ * [objectstack#43261] One listed package as `GET /api/v1/packages/summary`
+ * serves it (`fetchListedPackageSummaries`, `packageSummaryRead.ts`): what a
+ * page reads that needs no whole manifest. `manifest` has the summary's own
+ * members and no other, so reading one the summary does not serve (its
+ * `dependencies`, say) is a compile error rather than an `undefined`.
+ */
+export interface ListedPackageSummary {
+  id: string;
+  name: string;
+  writable: boolean;
+  manifest: Readonly<Partial<PackageSummaryManifest>>;
+  /** objectstack#40333 — the row's served `admittedTypes` ({@link PkgEntry.admittedTypes}); absent on a package that restricts no type. */
+  admittedTypes?: readonly string[];
 }
 
 /**
@@ -186,11 +204,8 @@ export async function fetchListedPackageIds(): Promise<ReadonlySet<string>> {
  * walk reads it: the manifest whole (its `dependencies` are what the walk
  * follows), plus the name and writability the object picker shows beside it.
  */
-export interface ListedPackageManifest {
-  id: string;
-  name: string;
-  writable: boolean;
-  manifest: Record<string, unknown>;
+export interface ListedPackageManifest extends ListedPackageSummary {
+  manifest: ListedPackageSummary['manifest'] & Record<string, unknown>;
   /**
    * objectstack#37454 — the row's `enabled`, as served (the installed
    * package's switch, turned in Setup → Packages); absent when the row
@@ -200,8 +215,6 @@ export interface ListedPackageManifest {
   enabled?: boolean;
   /** objectstack#37454 — the row's served `source` (`code`, `marketplace`, `authored`), read as is; absent when not a string. */
   source?: string;
-  /** objectstack#40333 — the row's served `admittedTypes` ({@link PkgEntry.admittedTypes}); absent on a package that restricts no type. */
-  admittedTypes?: readonly string[];
 }
 
 /**
@@ -245,7 +258,7 @@ export function parseListedPackageManifests(payload: unknown): ReadonlyMap<strin
  * out: that is which packages it offers, not what an open one is.
  */
 export function listedPackageEntry(
-  manifests: ReadonlyMap<string, ListedPackageManifest>,
+  manifests: ReadonlyMap<string, ListedPackageSummary>,
   id: string,
 ): PkgEntry | null {
   const listed = manifests.get(id);
@@ -255,7 +268,26 @@ export function listedPackageEntry(
   return { id, name: listed.name, writable: listed.writable, namespace };
 }
 
-/** {@link parseListedPackageManifests}, read from the request {@link fetchPackages} shares. */
+/**
+ * {@link parseListedPackageManifests}, read from the request {@link fetchPackages} shares.
+ *
+ * objectstack#43261 — every manifest whole, megabytes on a deployment with a
+ * large app, and never revalidated. ⛔ A page that needs a package's name,
+ * scope, namespace, version, `writable` or `admittedTypes` reads
+ * `fetchListedPackageSummaries` (`packageSummaryRead.ts`). What is left here
+ * needs a member the summary does not serve:
+ *  - `manifest.dependencies`, the package walk: the object picker
+ *    (`objectPickerClosure.ts`), a tool's binding targets
+ *    (`ToolBindingFields.tsx`), an agent's skills (`agentSkillCatalog.ts`);
+ *  - 概览, `StudioPackageOverviewPage.tsx`: `enabled`, `source`, and the
+ *    manifest's `description` and `type`;
+ *  - the Edit dialog of the package menu, `StudioPackageMenu.tsx`: the
+ *    manifest it edits, read when the dialog opens;
+ *  - a translation's page, `StudioTranslationTable.tsx`: `description`;
+ *  - the Access pages of a read-only package,
+ *    `access/StudioAccessSetsSection.tsx`: `source`, which tells one declared
+ *    in code from one installed.
+ */
 export async function fetchListedPackageManifests(): Promise<ReadonlyMap<string, ListedPackageManifest>> {
   return parseListedPackageManifests(await readPackagesPayload());
 }
@@ -266,7 +298,7 @@ export async function fetchListedPackageManifests(): Promise<ReadonlyMap<string,
  * override declaration records as `basedOn`. Read as served, never guessed.
  */
 export function listedPackageVersion(
-  manifests: ReadonlyMap<string, ListedPackageManifest>,
+  manifests: ReadonlyMap<string, ListedPackageSummary>,
   id: string,
 ): string | null {
   const version = manifests.get(id)?.manifest.version;
@@ -285,7 +317,7 @@ export function listedPackageVersion(
  * from {@link ensureCustomizationPackage}'s answer, never from here.
  */
 export function listedCustomizationPairOf(
-  manifests: ReadonlyMap<string, ListedPackageManifest>,
+  manifests: ReadonlyMap<string, ListedPackageSummary>,
   baseId: string,
 ): string | null {
   const pair = customizationPackageId(baseId);
@@ -429,8 +461,10 @@ export async function organizationCustomizationLanding(
 }
 
 /**
- * The package list every Studio surface reads — the switcher, the writability
- * courtesy gate, the namespace lookup and the builder landing page.
+ * The packages offered to an author, off the FULL list. objectstack#43261 —
+ * Studio's surfaces (the switcher, the writability courtesy gate, the
+ * namespace lookup) read the same entries off the summary instead
+ * (`fetchPackageSummaries`, `packageSummaryRead.ts`).
  *
  * ## The failure arm used to discard the whole answer
  *
@@ -486,7 +520,7 @@ export async function fetchPackages(): Promise<PkgEntry[]> {
  * by the browser and confirmed with the server on every use. The server knows
  * every write, and its validator is the hash of the answer it would send now,
  * so a `304` never stands for a list from before a write. This full read keeps
- * `no-store`: Studio's own surfaces read it as the server has it now, whole.
+ * `no-store`: its few readers need the manifests as the server has them now.
  *
  * The one list held past its request is the app → Studio entries' own
  * ({@link fetchSessionPackages}), with the bounds its doc states; this read
@@ -552,11 +586,13 @@ function readPackagesPayload(): Promise<unknown> {
 const pendingSummaryReads = new WeakMap<typeof fetch, Promise<unknown>>();
 
 /**
- * objectstack#42129 — the package list the app → Studio entries read: the
- * server's slim form, `GET /api/v1/packages/summary`. Each row is the full
- * list's row cut to `manifest.{id,name,scope,namespace}` and `writable`, the
- * members {@link parsePackages} and {@link parseListedPackageIds} read, so
- * both parse it unchanged. A few KB where the full list is hundreds.
+ * objectstack#42129 — the package list the app → Studio entries read, and
+ * since objectstack#43261 the Studio and Setup pages (`packageSummaryRead.ts`):
+ * the server's slim form, `GET /api/v1/packages/summary`. Each row is the full
+ * list's row cut to `manifest.{id,name,scope,namespace,version}`, `writable`
+ * and `admittedTypes`, the members the parsers here read but for
+ * {@link ListedPackageManifest}'s whole manifest, `enabled` and `source`, so
+ * they parse it unchanged. A few KB where the full list is hundreds.
  *
  * Revalidated, never stored as fresh: `cache: 'no-cache'` makes the browser
  * send its stored answer's `ETag` on every request, and the server answers
@@ -566,7 +602,7 @@ const pendingSummaryReads = new WeakMap<typeof fetch, Promise<unknown>>();
  * Concurrent callers share one request, and {@link forgetPackageListReads}
  * drops it.
  */
-function readPackageSummaryPayload(): Promise<unknown> {
+export function readPackageSummaryPayload(): Promise<unknown> {
   if (!packagesChangedObserved && typeof window !== 'undefined') {
     packagesChangedObserved = true;
     window.addEventListener('objectui:packages-changed', forgetPackageListReads);

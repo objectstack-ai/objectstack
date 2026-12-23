@@ -39,6 +39,7 @@ import type { DataSource, ListColumn } from '@object-ui/types';
 import { foldFilterGroupToSpecRules, type FilterFoldRefusal } from './viewFilterFold.js';
 import { buildViewConfigSaveBody } from './objectViewTabs.js';
 import { columnsWithSummaries, type DraftColumnSummaries } from './columnSummaryWrite.js';
+import { foldToolbarConditions, withoutUserFilterDefaults, type ListToolbarFilters } from './listToolbarFilterFold.js';
 import type { ListSortRule, ListUrlState } from './userFilterUrlState.js';
 import { layKanbanDraft, type KanbanDraft, type ListViewPreference } from './listDraftStore.js';
 
@@ -164,7 +165,16 @@ export function personalViewPanelFilters(
 /** What the list on screen holds beyond its view's own body. */
 export interface PersonalViewListState {
   /** The toolbar state the address carries (`uf_*`); an absent part is the view's own. */
-  url: Pick<ListUrlState, 'filters' | 'sort' | 'grouping'>;
+  url: Pick<ListUrlState, 'filters' | 'sort'> & {
+    /** `null` is a grouping the reader removed (objectstack#43728), which the address cannot carry. */
+    grouping?: ListUrlState['grouping'] | null;
+  };
+  /**
+   * objectstack#43728 — the toolbar's quick filters as the list reports them
+   * (the chips, the "In a queue" toggle), kept as conditions of the saved
+   * view. Absent: the toolbar is as the view declares it.
+   */
+  toolbarFilters?: ListToolbarFilters;
   /** The list's draft with the reader's layout (`listDraftPreference`), if any. */
   preference?: ListViewPreference;
   /**
@@ -211,8 +221,12 @@ function columnName(column: unknown): string | undefined {
  *   nested group) refuses the save instead of storing another record set.
  *   When the panel holds the view's own conditions (`state.panelFilters`),
  *   the panel alone is the filter: the reader may have edited or removed one.
+ *   The toolbar's quick filters follow as conditions of their own
+ *   (`foldToolbarConditions`, objectstack#43728), so the saved view's Filter
+ *   panel shows them; chips that differ from the ones the view turns on also
+ *   take those authored defaults out of the saved view's chips.
  * - **sort** and **grouping**: the ones the address carries; absent there,
- *   the view's own.
+ *   the view's own. A grouping the reader removed stays removed.
  * - **columns**: the view's and the ones the reader added, in the reader's
  *   dragged order, without the columns they hid (so `hiddenFields` and
  *   `fieldOrder` are applied, not carried), with the footer calculations the
@@ -221,7 +235,7 @@ function columnName(column: unknown): string | undefined {
  * The body is narrowed to the keys spec's closed `ListViewSchema` declares and
  * bound to this object (`config.data.object`) by `buildViewConfigSaveBody`,
  * the shape the view config panel saves, so it is the body the server
- * validates. The search term and the chips are a session's, and not stored.
+ * validates. The search term is a session's, and not stored.
  */
 export function buildPersonalViewConfig(
   objectName: string,
@@ -258,6 +272,13 @@ export function layListStateOverView(
     if (!folded.ok) return { ok: false, reason: folded.reason };
     filter = state.panelFilters ? folded.rules : [...own, ...folded.rules];
   }
+  if (state.toolbarFilters) {
+    const chips = foldToolbarConditions(state.toolbarFilters.conditions);
+    if (!chips) return { ok: false, reason: 'nested_group' };
+    // A chip that repeats a condition already there adds no second row of it.
+    const held = new Set(filter.map((element) => JSON.stringify(element)));
+    filter = [...filter, ...chips.filter((element) => !held.has(JSON.stringify(element)))];
+  }
 
   const pref = state.preference;
   const hidden = new Set<string>(pref?.hiddenFields ?? (Array.isArray(view.hiddenFields) ? view.hiddenFields : []));
@@ -293,12 +314,13 @@ export function layListStateOverView(
     id: view.id,
     filter: filter.length > 0 ? filter : undefined,
     sort,
-    grouping: state.url.grouping ?? view.grouping,
+    grouping: state.url.grouping === null ? undefined : state.url.grouping ?? view.grouping,
     columns,
     hiddenFields: undefined,
     fieldOrder: undefined,
     rowHeight: pref?.rowHeight ?? view.rowHeight,
   };
+  if (state.toolbarFilters?.chipsChanged) draft.userFilters = withoutUserFilterDefaults(view.userFilters);
   const display = state.display;
   if (display && 'rowColor' in display) draft.rowColor = display.rowColor ?? undefined;
   if (display?.viewType && display.viewType !== view.type) {
