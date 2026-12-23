@@ -80,6 +80,13 @@ vi.mock('./metadata-admin/useMetadata', async (importOriginal) => ({
   useMetadataClient: () => ({ save: vi.fn(async () => ({})), get: vi.fn(async () => null) }),
 }));
 
+// The view reaches these through an `import()` inside a function body: the
+// first load is paid here, at collection, never inside a case
+// (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { ObjectView } from './ObjectView';
 import { ExpressionProvider } from '../providers/ExpressionProvider';
 
