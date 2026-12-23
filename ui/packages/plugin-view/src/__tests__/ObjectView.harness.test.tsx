@@ -2651,3 +2651,123 @@ describe('ObjectView.formTitleNoProviderFallback', () => {
     });
   });
 });
+
+// ── ObjectView.selfQueryingNodes-43597 ─────────────────────────────────────
+
+/**
+ * objectstack#43597 — the gantt, the tree and the timesheet query for
+ * themselves, from the node alone, so the view's filter (and the gantt's sort)
+ * must be ON the node `generateViewSchema` builds. They were not, and Studio's
+ * view preview, which composes no `renderListView`, drew every record of the
+ * object, unsorted, for a view the grid drew filtered.
+ */
+describe('ObjectView.selfQueryingNodes-43597', () => {
+  restoreAfterBlock();
+
+  const nodes: any[] = [];
+
+  beforeEach(() => {
+    nodes.length = 0;
+    standIns.schemaRenderer = ({ schema }: any) => {
+      nodes.push(schema);
+      return <div data-testid="schema-renderer">{schema?.type}</div>;
+    };
+    standIns.objectGrid = () => <div data-testid="object-grid" />;
+    standIns.objectForm = () => <div data-testid="object-form" />;
+  });
+
+  const TYPES = ['gantt', 'tree', 'timesheet'] as const;
+  const filter = [{ field: 'amount', operator: 'greater_than', value: 90 }];
+  const sort = [{ field: 'amount', order: 'desc' }];
+  const tableFilter = [{ field: 'stage', operator: 'equals', value: 'won' }];
+  const tableSort = [{ field: 'stage', order: 'asc' }];
+
+  const dataSource = (): any => ({
+    find: vi.fn().mockResolvedValue({ data: [], total: 0 }),
+    findOne: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
+    getObjectSchema: vi.fn().mockResolvedValue({ name: 'deal', fields: {} }),
+  });
+
+  const tree = (type: string, view: object, table: object | undefined, ds: any, as: 'named' | 'host') => (
+    <ObjectView
+      schema={{
+        type: 'object-view',
+        objectName: 'deal',
+        ...(table ? { table } : {}),
+        ...(as === 'named' ? { defaultListView: 'v', listViews: { v: { type, label: 'V', columns: ['name'], ...view } } } : {}),
+      } as unknown as ObjectViewSchema}
+      {...(as === 'host' ? { views: [{ id: 'v', label: 'V', type: type as any, ...view }] } : {})}
+      dataSource={ds}
+    />
+  );
+
+  async function nodeFor(type: string, view: object, table?: object, as: 'named' | 'host' = 'named') {
+    render(tree(type, view, table, dataSource(), as));
+    await waitFor(() => expect(nodes.length).toBeGreaterThan(0));
+    const node = nodes[nodes.length - 1];
+    expect(node.type).toBe(`object-${type}`);
+    return node;
+  }
+
+  for (const type of TYPES) {
+    it(`${type}: a named view's filter is on the node`, async () => {
+      expect((await nodeFor(type, { filter, sort })).filter).toEqual(filter);
+    });
+
+    it(`${type}: a host \`views\` entry's filter is on the node`, async () => {
+      expect((await nodeFor(type, { filter, sort }, undefined, 'host')).filter).toEqual(filter);
+    });
+
+    it(`${type}: \`table.filter\` is the fallback, and the view's own outranks it`, async () => {
+      expect((await nodeFor(type, {}, { filter: tableFilter })).filter).toEqual(tableFilter);
+      cleanup();
+      expect((await nodeFor(type, { filter }, { filter: tableFilter })).filter).toEqual(filter);
+    });
+
+    it(`${type}: a view that declares no filter hands none`, async () => {
+      expect((await nodeFor(type, {})).filter).toBeUndefined();
+    });
+  }
+
+  it('gantt: the sort is on the node, by the same precedence', async () => {
+    expect((await nodeFor('gantt', { filter, sort })).sort).toEqual(sort);
+    cleanup();
+    expect((await nodeFor('gantt', { sort }, undefined, 'host')).sort).toEqual(sort);
+    cleanup();
+    expect((await nodeFor('gantt', { sort }, { sort: tableSort })).sort).toEqual(sort);
+    cleanup();
+    expect((await nodeFor('gantt', {}, { sort: tableSort })).sort).toEqual(tableSort);
+  });
+
+  it('tree and timesheet: no `sort`, a key neither node declares', async () => {
+    expect(await nodeFor('tree', { filter, sort })).not.toHaveProperty('sort');
+    cleanup();
+    expect(await nodeFor('timesheet', { filter, sort })).not.toHaveProperty('sort');
+  });
+
+  it('gantt: an equal filter and sort rebuilt by the host keep their identity, and a changed one does not', async () => {
+    const ds = dataSource();
+    const rebuilt = (value: number, order: string) =>
+      tree('gantt', {
+        filter: [{ field: 'amount', operator: 'greater_than', value }],
+        sort: [{ field: 'amount', order }],
+      }, undefined, ds, 'host');
+    const { rerender } = render(rebuilt(90, 'desc'));
+    await waitFor(() => expect(nodes.length).toBeGreaterThan(0));
+    const first = nodes[nodes.length - 1];
+
+    rerender(rebuilt(90, 'desc'));
+    const again = nodes[nodes.length - 1];
+    expect(again).not.toBe(first);
+    expect(again.filter).toBe(first.filter);
+    expect(again.sort).toBe(first.sort);
+
+    rerender(rebuilt(50, 'asc'));
+    const changed = nodes[nodes.length - 1];
+    expect(changed.filter).toEqual([{ field: 'amount', operator: 'greater_than', value: 50 }]);
+    expect(changed.sort).toEqual([{ field: 'amount', order: 'asc' }]);
+  });
+});

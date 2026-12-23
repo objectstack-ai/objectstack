@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { randomUUID } from 'node:crypto';
+import { currentRecordChangeChain } from '@objectstack/core';
 import type {
     AckResult,
     ClaimedDeliveryRecord,
@@ -64,6 +65,7 @@ export class MemoryNotificationOutbox implements INotificationOutbox {
             // rows whose nextAttemptAt is still in the future.
             nextAttemptAt: input.notBefore,
             digestKey: input.digestKey,
+            recordChangeChain: currentRecordChangeChain(),
             createdAt: now,
             updatedAt: now,
         });
