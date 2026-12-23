@@ -4,9 +4,9 @@
  * [ADR-0150 D3 · ADR-0090 Addendum] Every production source that touches
  * `ExecutionContext.permissionSetAddresses`, with what it does to it.
  *
- * An address says which package's set a name is, and the business units the set
- * is held at. A source that builds a context forwards the entries WHOLE: one
- * that rebuilds them from a package and a name drops the units, and the
+ * An address says which package's set a name is, and the posts the set is held
+ * through. A source that builds a context forwards the entries WHOLE: one
+ * that rebuilds them from a package and a name drops the posts, and the
  * security plugin then reads the person's grants again on every operation of
  * that context. A new file turns this red until its line here says which of
  * these it is:

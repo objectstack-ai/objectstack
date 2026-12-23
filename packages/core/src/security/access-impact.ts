@@ -550,8 +550,8 @@ interface Shared {
 /**
  * What a person's answer is a function of, once resolved: the sets the
  * resolution named, their addresses and origins, the positions, the
- * population. The units a set is held at are left out: they say where a record
- * depth applies, and no answer here reads them. People whose resolutions agree
+ * population. The posts a set is held through are left out: a record depth is
+ * read from them, and no answer here reads one. People whose resolutions agree
  * on all of it share one set resolution and one fold (`Shared.memo`) — most
  * holders of a position do.
  */

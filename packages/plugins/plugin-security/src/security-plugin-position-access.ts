@@ -23,11 +23,12 @@
  *    (`buildEffectiveObjectPermissions`, the map `/auth/me/permissions` serves
  *    and `current_user.can()` reads), over the plugin's own schema source, read
  *    through the spec's `objectPermissionGrants`;
- *  - the record depth: `PermissionEvaluator.getDeclaredScope` — widest wins,
- *    `org` on a bypass, and no opinion where no set declares one. That is the
- *    delegated path's reading; a holder's own request is stamped by
- *    `getEffectiveScope`, where silence is `own`, the floor the object's own
- *    default record visibility widens from. So `null` here reads "the
+ *  - the record depth: the widest scope the sets bring post by post
+ *    (`recordDepthOver`, the rule a holder's request is stamped by), with the
+ *    `everyone` anchor's sets and the member baseline posts of their own, and
+ *    no opinion where no set declares one. A holder's own request reads
+ *    silence as `own`, the floor the object's own default record visibility
+ *    widens from. So `null` here reads "the
  *    object's default decides", which is what a holder gets;
  *  - the attribution: `PermissionEvaluator.checkObjectPermission` per set, the
  *    per-set verdict `explain` lists as its grant sources;
@@ -112,6 +113,7 @@ import type {
 import { objectPermissionGrants, type EffectiveObjectPermission, type PermissionSet } from '@objectstack/spec/security';
 import type { SecurityPlugin } from './security-plugin.js';
 import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js';
+import { recordDepthOver, type HeldPost, type PermissionSetHolding } from './record-depth.js';
 import { PermissionDeniedError } from './errors.js';
 import { EXTERNAL_DEFAULT_PERMISSION_SET } from './objects/default-permission-sets.js';
 import {
@@ -185,6 +187,17 @@ export async function resolvePositionSetsInForce(
   return out;
 }
 
+/** The post each origin of a set is, for the record depth: the position's own, the anchor's, and the baseline applied by name. */
+const postOfVia: Readonly<Record<PositionObjectAccessSetVia, HeldPost>> = {
+  position: { position: 'position', unit: null },
+  everyone: { position: EVERYONE_POSITION, unit: null },
+  baseline: { position: null, unit: null },
+};
+
+/** `sets` as one post brings them. */
+const heldThroughOnePost = (sets: readonly PermissionSet[]): PermissionSetHolding[] =>
+  sets.map((set) => ({ set, posts: [postOfVia.position] }));
+
 /** Whether `position` is an audience anchor, which no toggle widens. */
 function isAudienceAnchor(position: string): boolean {
   return position === EVERYONE_POSITION || position === GUEST_POSITION;
@@ -243,17 +256,19 @@ export async function resolvePositionPrincipalSets(
 
 /**
  * Per object, what `sets` grant together — the computation both readers share.
- * Answers the objects the merged map grants at least one verb on, sorted by
+ * `holdings` says which posts bring them, for the record depth; omitted, one
+ * post brings them all. Answers the objects the merged map grants at least one verb on, sorted by
  * name; the `'*'` key is not an object and is never listed.
  */
 export async function describeObjectAccessOfSets(
   this: Pick<PositionAccessHost, 'effectiveObjectPermissionsSource' | 'getObjectSecurityMeta' | 'permissionEvaluator'>,
   sets: readonly PermissionSet[],
+  holdings: readonly PermissionSetHolding[] = heldThroughOnePost(sets),
 ): Promise<PositionObjectAccessEntry[]> {
   const merged = buildEffectiveObjectPermissions(sets, this.effectiveObjectPermissionsSource());
   const entries: PositionObjectAccessEntry[] = [];
   for (const object of Object.keys(merged).filter((name) => name !== '*').sort()) {
-    const entry = await objectAccessEntryOf.call(this, object, merged[object] as EffectiveObjectPermission, sets, true);
+    const entry = await objectAccessEntryOf.call(this, object, merged[object] as EffectiveObjectPermission, sets, holdings, true);
     if (entry) entries.push(entry);
   }
   return entries;
@@ -271,6 +286,7 @@ async function objectAccessEntryOf(
   object: string,
   permission: EffectiveObjectPermission | undefined,
   sets: readonly PermissionSet[],
+  holdings: readonly PermissionSetHolding[],
   withFields: boolean,
 ): Promise<PositionObjectAccessEntry | undefined> {
   if (!permission) return undefined;
@@ -290,6 +306,10 @@ async function objectAccessEntryOf(
       (op) => evaluator.checkObjectPermission(op, object, [set], { isPrivate }),
     ))
     .map((set) => set.name);
+  const declaredDepth = (opClass: 'read' | 'write') =>
+    evaluator.getDeclaredScope(opClass, object, [...sets], { isPrivate }) === undefined
+      ? null
+      : recordDepthOver(evaluator, opClass, object, holdings, { isPrivate }).scope;
   return {
     object,
     allowRead,
@@ -298,10 +318,8 @@ async function objectAccessEntryOf(
     allowDelete,
     allowExport,
     allowTransfer,
-    readScope: allowRead ? (evaluator.getDeclaredScope('read', object, [...sets], { isPrivate }) ?? null) : null,
-    writeScope: allowEdit || allowDelete
-      ? (evaluator.getDeclaredScope('write', object, [...sets], { isPrivate }) ?? null)
-      : null,
+    readScope: allowRead ? declaredDepth('read') : null,
+    writeScope: allowEdit || allowDelete ? declaredDepth('write') : null,
     grantedBy,
     fields: withFields ? fieldReadsOf.call(this, object, sets, meta) : [],
   };
@@ -428,7 +446,7 @@ export async function describePositionObjectAccess(
     ? { includesEveryone: false, sets: [] as PositionAccessSetResolved[] }
     : await resolvePositionPrincipalSets.call(this, name, options?.includeEveryone === true, context);
   const permissionSets: PositionObjectAccessSet[] = sets.map(({ set, via }) => ({ name: set.name, via }));
-  const objects = await describeObjectAccessOfSets.call(this, sets.map((s) => s.set));
+  const objects = await describeObjectAccessOfSets.call(this, sets.map((s) => s.set), sets.map(({ set, via }) => ({ set, posts: [postOfVia[via]] })));
   const capabilities = describeCapabilitiesOfSets.call(this, sets.map((s) => s.set));
   return { position: name, includesEveryone, permissionSets, objects, capabilities };
 }
@@ -626,7 +644,7 @@ export async function describeObjectAccess(
     && ((source?.allSchemas?.() ?? []) as Array<{ name?: unknown }>).some((schema) => schema?.name === name);
   const entryFor = async (sets: readonly PermissionSet[]) => {
     const merged = buildEffectiveObjectPermissions(sets, source);
-    return objectAccessEntryOf.call(this, name, merged[name] as EffectiveObjectPermission | undefined, sets, false);
+    return objectAccessEntryOf.call(this, name, merged[name] as EffectiveObjectPermission | undefined, sets, heldThroughOnePost(sets), false);
   };
 
   // The sets: every catalog holder of a set, each alone; a switched-off one grants nothing.

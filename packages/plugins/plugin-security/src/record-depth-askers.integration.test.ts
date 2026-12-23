@@ -1,21 +1,26 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [ADR-0057 D1 · ADR-0090 Addendum] A post's record depth applies in the unit
- * the post is anchored to; a post without a unit applies in the person's own
- * units. Every door that turns a depth into rows answers by that one rule: the
- * engine's reads and by-id writes, the read filter other services compose, the
- * parent check of a detail write, a record's writability answer, share
- * management, the explainer, and each of them on behalf of the person.
+ * [ADR-0057 D1 · ADR-0090 Addendum] A record depth is read post by post: a unit
+ * depth applies in the unit the post is anchored to, or in the person's own
+ * units for a post without one; `own_and_reports` stands beside another post's
+ * unit depth; a write depth counts in a post that grants a write. Every door
+ * that turns a depth into rows answers by that one rule: the engine's reads and
+ * by-id writes, the read filter other services compose, the parent check of a
+ * detail write, a record's writability answer, share management, the
+ * explainer, and each of them on behalf of the person.
  *
  * A real engine, the real security and sharing services, and this suite's own
- * hierarchy-scope resolver, which answers each leg from a fixed unit tree. It
- * reads a request that hands it no legs as the widest scope over the person's
- * own units, so a door that loses the units reaches other people's rows and
- * misses the ones it should reach.
+ * hierarchy-scope resolver, which answers each leg from a fixed unit tree and
+ * manager chain. It reads a request that hands it no legs as the widest scope
+ * over the person's own units, so a door that loses the legs reaches other
+ * people's rows and misses the ones it should reach.
  *
  * Pat leads the east subtree and views the west unit; Pat's own unit is home.
  * Lee leads without a unit and views the west unit; Lee's own unit is home too.
+ * Gil leads the east subtree and heads the people below him, Rita. Kim leads
+ * the east subtree and holds, in the west unit, a post that states an
+ * organization-wide write depth and grants no write.
  */
 
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
@@ -23,7 +28,7 @@ import { contextOfUserGrants, resolveUserAuthzGrants } from '@objectstack/core';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SharingService, buildSharingMiddleware, SysRecordShare } from '@objectstack/plugin-sharing';
-import type { HierarchyScopeContext, IHierarchyScopeResolver } from '@objectstack/spec/contracts';
+import type { HierarchyDepthLeg, HierarchyScopeContext, IHierarchyScopeResolver } from '@objectstack/spec/contracts';
 import { PermissionSetSchema, type ExplainDecision } from '@objectstack/spec/security';
 import { SysBusinessUnit, SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { SysUserPosition } from './objects/sys-user-position.object.js';
@@ -37,34 +42,68 @@ const ACCOUNT = 'qa_rd_account';
 const CONTACT = 'qa_rd_contact';
 
 const PEOPLE: Record<string, string[]> = { bu_east: ['eve'], bu_east_1: ['ed'], bu_west: ['wes'], bu_home: ['hana'] };
-const SUBTREE: Record<string, string[]> = { bu_east: ['bu_east', 'bu_east_1'], bu_west: ['bu_west'], bu_home: ['bu_home'] };
+const SUBTREE: Record<string, string[]> = {
+  bu_top: ['bu_top', 'bu_east', 'bu_east_1', 'bu_west'], bu_east: ['bu_east', 'bu_east_1'], bu_east_1: ['bu_east_1'], bu_west: ['bu_west'], bu_home: ['bu_home'],
+};
 const OWN_UNITS: Record<string, string[]> = { pat: ['bu_home'], lee: ['bu_home'] };
-const OWNERS = ['ed', 'eve', 'hana', 'lee', 'nora', 'pat', 'wes'];
+/** Everyone below each person on the manager chain. */
+const REPORTS: Record<string, string[]> = { gil: ['rita'] };
+const HOLDERS = ['pat', 'lee', 'gil', 'kim', 'max', 'ros', 'cam'];
+const OWNERS = ['ed', 'eve', 'gil', 'hana', 'kim', 'lee', 'nora', 'pat', 'rita', 'wes'];
+
+/** The person, and everyone each leg answers. */
+function ownersOver(userId: string, legs: readonly HierarchyDepthLeg[]): string[] {
+  const owners = new Set([userId]);
+  for (const leg of legs) {
+    if (!('units' in leg)) {
+      for (const p of REPORTS[userId] ?? []) owners.add(p);
+      continue;
+    }
+    for (const unit of leg.units ?? OWN_UNITS[userId] ?? []) {
+      for (const u of leg.scope === 'unit_and_below' ? SUBTREE[unit] ?? [] : [unit]) for (const p of PEOPLE[u] ?? []) owners.add(p);
+    }
+  }
+  return [...owners];
+}
+const legOver = (scope: string, units: string[] | null): HierarchyDepthLeg =>
+  (scope === 'own_and_reports' ? { scope } : { scope: scope as 'unit' | 'unit_and_below', units });
 
 let calls: Array<{ ctx: HierarchyScopeContext; scope: string }> = [];
-const resolver: IHierarchyScopeResolver = {
+const legResolver: IHierarchyScopeResolver = {
   appliesDepthLegs: true,
   async resolveOwnerIds(ctx, scope) {
     calls.push({ ctx, scope });
-    const owners = new Set([ctx.userId]);
-    for (const leg of ctx.depthLegs ?? [{ scope, units: null }]) {
-      for (const unit of leg.units ?? OWN_UNITS[ctx.userId] ?? []) {
-        for (const u of leg.scope === 'unit_and_below' ? SUBTREE[unit] ?? [] : [unit]) for (const p of PEOPLE[u] ?? []) owners.add(p);
-      }
-    }
-    return [...owners];
+    return ownersOver(ctx.userId, ctx.depthLegs ?? [legOver(scope, null)]);
   },
 };
+/** A resolver that reads the scope alone (`HierarchyScopeContext.depthLegs`, "Absent"), from the person's own rows. */
+const scopeResolver: IHierarchyScopeResolver = {
+  async resolveOwnerIds(ctx, scope) {
+    const rows = await engine.find('sys_user_position', { where: { user_id: ctx.userId }, ...(SYS as object) } as never) as Array<{ business_unit_id?: string | null }>;
+    const anchors = rows.flatMap((row) => row.business_unit_id ?? []);
+    return ownersOver(ctx.userId, [legOver(scope, anchors.length > 0 ? anchors : null)]);
+  },
+};
+let resolver = legResolver;
 
 const crud = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true };
 const SETS = [
   { name: 'qa_rd_lead', objects: { [ACCOUNT]: { ...crud, readScope: 'unit_and_below', writeScope: 'unit_and_below' }, [CONTACT]: crud } },
   { name: 'qa_rd_view', objects: { [ACCOUNT]: { ...crud, readScope: 'unit', writeScope: 'own' }, [CONTACT]: crud } },
+  { name: 'qa_rd_head', objects: { [ACCOUNT]: { ...crud, readScope: 'own_and_reports', writeScope: 'own_and_reports' }, [CONTACT]: crud } },
+  { name: 'qa_rd_claim', objects: { [ACCOUNT]: { allowRead: true, readScope: 'unit', writeScope: 'org' }, [CONTACT]: crud } },
+  { name: 'qa_rd_manage', objects: { [ACCOUNT]: { ...crud, readScope: 'unit', writeScope: 'unit' } } },
+  { name: 'qa_rd_edit', objects: { [ACCOUNT]: { ...crud, allowDelete: false, readScope: 'unit', writeScope: 'unit' } } },
   { name: 'qa_rd_agent', objects: { [ACCOUNT]: crud, [CONTACT]: crud } },
 ].map((set) => PermissionSetSchema.parse(set));
 const POSITIONS = [
   { name: 'qa_rd_lead', label: 'Lead', permissionSets: ['qa_rd_lead'] },
   { name: 'qa_rd_viewer', label: 'Viewer', permissionSets: ['qa_rd_view'] },
+  { name: 'qa_rd_head', label: 'Head', permissionSets: ['qa_rd_head'] },
+  { name: 'qa_rd_claimant', label: 'Claimant', permissionSets: ['qa_rd_claim'] },
+  { name: 'qa_rd_manager', label: 'Manager', permissionSets: ['qa_rd_manage'] },
+  { name: 'qa_rd_editor', label: 'Editor', permissionSets: ['qa_rd_edit'] },
+  { name: 'qa_rd_lead_two', label: 'Lead, second unit', permissionSets: ['qa_rd_lead'] },
 ];
 
 let engine: ObjectQL;
@@ -73,6 +112,7 @@ let security: {
   getReadFilter: (object: string, ctx: unknown) => Promise<Record<string, unknown> | null | undefined>;
   getRecordFieldAccess: (object: string, id: string, ctx: unknown) => Promise<{ writable: boolean } | null>;
   resolveWriteDepth: (object: string, ctx: unknown) => Promise<unknown>;
+  resolveWriteScope: (object: string, ctx: unknown) => Promise<unknown>;
   explain: (request: Record<string, unknown>, ctx: unknown) => Promise<ExplainDecision>;
 };
 
@@ -104,14 +144,19 @@ beforeAll(async () => {
   const insert = (object: string, rows: unknown) =>
     (engine as unknown as { insert: (o: string, r: unknown, x: never) => Promise<unknown> }).insert(object, rows, SYS);
   await insert('sys_organization', [{ id: ORG, name: 'Org', slug: 'org-rd' }]);
-  await insert('sys_user', [...OWNERS, 'bot'].map((id) => ({ id, name: id, email: `${id}@example.test` })));
-  await insert('sys_member', ['pat', 'lee'].map((id) => ({ id: `m_${id}`, user_id: id, organization_id: ORG, role: 'member' })));
-  await insert('sys_business_unit', Object.keys(PEOPLE).map((id) => ({ id, name: `Unit ${id}`, organization_id: ORG })));
+  await insert('sys_user', [...new Set([...OWNERS, ...HOLDERS, 'bot'])].map((id) => ({ id, name: id, email: `${id}@example.test` })));
+  await insert('sys_member', HOLDERS.map((id) => ({ id: `m_${id}`, user_id: id, organization_id: ORG, role: 'member' })));
+  await insert('sys_business_unit', Object.keys(SUBTREE).map((id) => ({ id, name: `Unit ${id}`, organization_id: ORG })));
   const post = (user_id: string, position: string, business_unit_id: string | null) =>
     ({ id: `p_${user_id}_${position}`, user_id, position, business_unit_id, organization_id: ORG });
   await insert('sys_user_position', [
     post('pat', 'qa_rd_lead', 'bu_east'), post('pat', 'qa_rd_viewer', 'bu_west'),
     post('lee', 'qa_rd_lead', null), post('lee', 'qa_rd_viewer', 'bu_west'),
+    post('gil', 'qa_rd_lead', 'bu_east'), post('gil', 'qa_rd_head', 'bu_west'),
+    post('kim', 'qa_rd_lead', 'bu_east'), post('kim', 'qa_rd_claimant', 'bu_west'),
+    post('max', 'qa_rd_manager', 'bu_east'), post('max', 'qa_rd_editor', 'bu_west'),
+    post('ros', 'qa_rd_lead', null), post('ros', 'qa_rd_viewer', 'bu_west'),
+    post('cam', 'qa_rd_lead', 'bu_east_1'), post('cam', 'qa_rd_viewer', 'bu_west'),
   ]);
   await insert(ACCOUNT, OWNERS.map((owner) => ({ id: `a_${owner}`, name: owner, owner_id: owner })));
 
@@ -146,7 +191,7 @@ beforeAll(async () => {
   sharing.byIdWriteGateInstalled = true;
 });
 afterAll(async () => { try { await engine?.destroy(); } catch { /* noop */ } });
-beforeEach(() => { calls = []; });
+beforeEach(() => { calls = []; resolver = legResolver; });
 
 /** The context the person's own request carries. */
 async function requestOf(userId: string): Promise<Record<string, unknown>> {
@@ -168,13 +213,20 @@ const succeeds = async (run: () => Promise<unknown>) => { try { await run(); ret
 const edits = (context: unknown) =>
   allowed((id, owner) => succeeds(() => engine.update(ACCOUNT, { id, name: owner }, { context } as never)));
 
-const EXPECTED = {
-  pat: { reads: ['ed', 'eve', 'pat', 'wes'], writes: ['ed', 'eve', 'pat'], readUnits: ["'unit' in Unit bu_west", "'unit_and_below' in Unit bu_east"], writeLegs: [{ scope: 'unit_and_below', units: ['bu_east'] }] },
-  lee: { reads: ['hana', 'lee', 'wes'], writes: ['hana', 'lee'], readUnits: ["'unit' in Unit bu_west", "'unit_and_below' in the person's own units"], writeLegs: [{ scope: 'unit_and_below', units: null }] },
-} as const;
+const EAST_SUBTREE = "'unit_and_below' in Unit bu_east";
+const WEST = "'unit' in Unit bu_west";
+const EXPECTED: Record<string, { reads: string[]; writes: string[]; readLegs: string[]; writeLegs: HierarchyDepthLeg[] }> = {
+  pat: { reads: ['ed', 'eve', 'pat', 'wes'], writes: ['ed', 'eve', 'pat'], readLegs: [WEST, EAST_SUBTREE], writeLegs: [{ scope: 'unit_and_below', units: ['bu_east'] }] },
+  lee: { reads: ['hana', 'lee', 'wes'], writes: ['hana', 'lee'], readLegs: [WEST, "'unit_and_below' in the person's own units"], writeLegs: [{ scope: 'unit_and_below', units: null }] },
+  gil: {
+    reads: ['ed', 'eve', 'gil', 'rita'], writes: ['ed', 'eve', 'gil', 'rita'], readLegs: ["'own_and_reports' down the manager chain", EAST_SUBTREE],
+    writeLegs: [{ scope: 'own_and_reports' }, { scope: 'unit_and_below', units: ['bu_east'] }],
+  },
+  kim: { reads: ['ed', 'eve', 'kim', 'wes'], writes: ['ed', 'eve', 'kim'], readLegs: [WEST, EAST_SUBTREE], writeLegs: [{ scope: 'unit_and_below', units: ['bu_east'] }] },
+};
 
-describe.each(['pat', 'lee'] as const)('%s: each post\'s depth applies in its own unit', (who) => {
-  const expected = EXPECTED[who];
+describe.each(Object.keys(EXPECTED))('%s: a depth is read post by post', (who) => {
+  const expected = EXPECTED[who]!;
 
   it('a read', async () => {
     expect(await reads(await requestOf(who))).toEqual(expected.reads);
@@ -204,21 +256,22 @@ describe.each(['pat', 'lee'] as const)('%s: each post\'s depth applies in its ow
   it('share management', async () => {
     const context = await requestOf(who);
     expect(await security.resolveWriteDepth(ACCOUNT, context)).toEqual({ scope: 'unit_and_below', legs: expected.writeLegs });
+    expect(await security.resolveWriteScope(ACCOUNT, context)).toBe('unit_and_below');
     expect(await allowed((id) => sharing.canManageShares(ACCOUNT, id, context as never))).toEqual(expected.writes);
   });
 
-  it('the explainer: the units of each depth by name, and the row verdicts', async () => {
+  it('the explainer: each leg, its units by name, and the row verdicts', async () => {
     const context = await requestOf(who);
     const decision = await security.explain({ object: ACCOUNT, operation: 'read' }, context);
     const detail = decision.layers.find((l) => l.layer === 'depth')!.detail;
-    for (const words of expected.readUnits) expect(detail).toContain(words);
+    for (const words of expected.readLegs) expect(detail).toContain(words);
     const visible = (operation: string) => allowed(async (recordId) =>
       (await security.explain({ object: ACCOUNT, operation, recordId }, context)).record?.visible);
     expect(await visible('read')).toEqual(expected.reads);
     expect(await visible('update')).toEqual(expected.writes);
   });
 
-  it('a context that does not state where its sets are held is answered the same', async () => {
+  it('a context that does not state the posts of its sets is answered the same', async () => {
     const { permissionSetAddresses: _omitted, ...context } = await requestOf(who);
     expect(await reads(context)).toEqual(expected.reads);
     expect(await edits(context)).toEqual(expected.writes);
@@ -239,9 +292,71 @@ describe.each(['pat', 'lee'] as const)('%s: each post\'s depth applies in its ow
     it('the explainer', async () => {
       const decision = await security.explain({ object: ACCOUNT, operation: 'read' }, agentFor(who));
       const detail = decision.layers.find((l) => l.layer === 'depth')!.detail;
-      for (const words of expected.readUnits) expect(detail).toContain(words);
+      for (const words of expected.readLegs) expect(detail).toContain(words);
       expect(await allowed(async (recordId) =>
         (await security.explain({ object: ACCOUNT, operation: 'update', recordId }, agentFor(who))).record?.visible)).toEqual(expected.writes);
     });
+  });
+});
+
+describe('the write depth is one value for every write', () => {
+  it('a manager of the east unit (edit and delete) who edits without delete in the west unit edits and deletes in both', async () => {
+    const context = await requestOf('max');
+    expect(await security.resolveWriteDepth(ACCOUNT, context)).toEqual({ scope: 'unit', legs: [{ scope: 'unit', units: ['bu_east', 'bu_west'] }] });
+    expect(await edits(context)).toEqual(['eve', 'wes']);
+    await (engine as any).insert(ACCOUNT, OWNERS.map((owner) => ({ id: `d_${owner}`, name: owner, owner_id: owner })), SYS);
+    expect(await allowed((id) => succeeds(() => engine.delete(ACCOUNT, { where: { id: id.replace('a_', 'd_') }, context } as never)))).toEqual(['eve', 'wes']);
+  });
+});
+
+/**
+ * The three ways to give a position's depth where it is needed, taken while the
+ * registered resolver still reads the scope alone.
+ */
+describe('a repair made before the upgrade', () => {
+  const ASSIGNMENT = 'sys_user_position';
+  const row = (user: string, position: string) => `p_${user}_${position}`;
+  const reachUnder = async (which: IHierarchyScopeResolver, who: string) => {
+    resolver = which;
+    const context = await requestOf(who);
+    return { reads: await reads(context), writes: await edits(context) };
+  };
+  const anchorAt = async (id: string, business_unit_id: string | null) => {
+    await engine.update(ASSIGNMENT, { id, business_unit_id }, SYS);
+    return () => engine.update(ASSIGNMENT, { id, business_unit_id: id === row('ros', 'qa_rd_lead') ? null : 'bu_east_1' }, SYS);
+  };
+
+  it.each([
+    ['the unit set on the assignment', 'ros', () => anchorAt(row('ros', 'qa_rd_lead'), 'bu_west')],
+    ['the assignment anchored at a common parent', 'cam', () => anchorAt(row('cam', 'qa_rd_lead'), 'bu_top')],
+    ['a second position in the other unit', 'cam', async () => {
+      const id = row('cam', 'qa_rd_lead_two');
+      await (engine as any).insert(ASSIGNMENT, { id, user_id: 'cam', position: 'qa_rd_lead_two', business_unit_id: 'bu_west', organization_id: ORG }, SYS);
+      return () => engine.delete(ASSIGNMENT, { where: { id }, ...(SYS as object) } as never);
+    }],
+  ] as const)('%s takes nothing away, before or after the upgrade', async (_, who, repair) => {
+    const before = await reachUnder(scopeResolver, who);
+    expect(before.writes).toContain('wes');
+    // CONTROL: without the repair, the post read on its own does not write there.
+    expect((await reachUnder(legResolver, who)).writes).not.toContain('wes');
+    const undo = await repair();
+    try {
+      for (const which of [scopeResolver, legResolver]) {
+        const repaired = await reachUnder(which, who);
+        expect(repaired.reads).toEqual(expect.arrayContaining(before.reads));
+        expect(repaired.writes).toEqual(expect.arrayContaining(before.writes));
+      }
+    } finally {
+      await undo();
+    }
+  });
+
+  it('one person holds a position once in an organization: the same position in a second unit is refused', async () => {
+    const again = { id: 'p_cam_again', user_id: 'cam', position: 'qa_rd_lead', business_unit_id: 'bu_west', organization_id: ORG };
+    expect(await succeeds(() => (engine as any).insert(ASSIGNMENT, again, SYS))).toBe(false);
+    expect(await succeeds(async () => {
+      await (engine as any).insert(ASSIGNMENT, { ...again, position: 'qa_rd_lead_two' }, SYS);
+      await engine.delete(ASSIGNMENT, { where: { id: again.id }, ...(SYS as object) } as never);
+    })).toBe(true);
   });
 });

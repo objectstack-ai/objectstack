@@ -108,7 +108,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       business_unit_id: {
         label: "Geschäftsbereich",
-        help: "GB-Anker auf Zuweisungsebene: wo diese Positionszuweisung gilt. Tiefenanker für readScope/writeScope, Grenze der delegierten Administration und Audit-Fakt. Null = kein Geschäftsbereich: Die Tiefe gilt in den eigenen Geschäftsbereichen der Person; delegierte Administratoren MÜSSEN Zuweisungen innerhalb ihres Teilbaums verankern."
+        help: "GB-Anker auf Zuweisungsebene: wo diese Positionszuweisung gilt. Tiefenanker für readScope/writeScope, Grenze der delegierten Administration und Audit-Fakt. Null = kein Geschäftsbereich: Die Tiefe gilt in den Geschäftsbereichen, denen die Person angehört; delegierte Administratoren MÜSSEN Zuweisungen innerhalb ihres Teilbaums verankern."
       },
       organization_id: {
         label: "Organisation",

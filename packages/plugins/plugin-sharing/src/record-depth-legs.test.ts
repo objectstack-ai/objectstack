@@ -2,15 +2,15 @@
 
 /**
  * [ADR-0057 D1 · ADR-0090 Addendum] The sharing service hands the
- * hierarchy-scope resolver the units each depth applies in
+ * hierarchy-scope resolver every leg of a depth
  * (`HierarchyScopeContext.depthLegs`), beside the widest scope, on every path
  * that turns a depth into an owner set: the read filter, the write filter, the
  * by-id gates, their set forms, share management, and the delegator's pass of
  * an on-behalf-of read or write. One resolver call answers all the legs.
  *
  * The resolver here is this suite's own: each unit has its owners, a unit's
- * subtree is listed, and a leg without a unit is answered from the person's own
- * units.
+ * subtree is listed, a leg without a unit is answered from the person's own
+ * units, and the reports leg from the people below the person.
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -28,17 +28,20 @@ const PAT = 'pat';
 const PEOPLE: Record<string, string[]> = { east: ['eve'], east_1: ['ed'], west: ['wes'], home: ['hana'] };
 const SUBTREE: Record<string, string[]> = { east: ['east', 'east_1'], home: ['home'], west: ['west'] };
 const OWN_UNITS: Record<string, string[]> = { [PAT]: ['home'] };
+/** Everyone below each person on the manager chain. */
+const REPORTS: Record<string, string[]> = { [PAT]: ['rita'] };
 
-/** Lead in the east subtree, viewer in west, and a post without a unit. */
+/** Head of the reports, lead in the east subtree, viewer in west, and a post without a unit. */
 const DEPTH: RecordDepth = {
   scope: 'unit_and_below',
   legs: [
+    { scope: 'own_and_reports' },
     { scope: 'unit', units: ['west'] },
     { scope: 'unit', units: null },
     { scope: 'unit_and_below', units: ['east'] },
   ],
 };
-const REACH = ['ed', 'eve', 'hana', PAT, 'wes'];
+const REACH = ['ed', 'eve', 'hana', PAT, 'rita', 'wes'];
 
 type Call = { ctx: HierarchyScopeContext; scope: string };
 
@@ -48,7 +51,12 @@ function unitResolver(calls: Call[], marker: { appliesDepthLegs?: boolean } = { 
     async resolveOwnerIds(ctx, scope) {
       calls.push({ ctx, scope });
       const owners = new Set([ctx.userId]);
-      for (const leg of ctx.depthLegs ?? [{ scope, units: null }]) {
+      const legs = ctx.depthLegs ?? [scope === 'own_and_reports' ? { scope } : { scope: scope as 'unit' | 'unit_and_below', units: null }];
+      for (const leg of legs) {
+        if (!('units' in leg)) {
+          for (const p of REPORTS[ctx.userId] ?? []) owners.add(p);
+          continue;
+        }
         for (const unit of leg.units ?? OWN_UNITS[ctx.userId] ?? []) {
           for (const u of leg.scope === 'unit_and_below' ? SUBTREE[unit] ?? [unit] : [unit]) for (const p of PEOPLE[u] ?? []) owners.add(p);
         }
@@ -59,7 +67,7 @@ function unitResolver(calls: Call[], marker: { appliesDepthLegs?: boolean } = { 
 }
 
 const ACCOUNT = { name: 'account', sharingModel: 'private', fields: { id: {}, owner_id: {} } };
-const ROWS = ['eve', 'ed', 'wes', 'hana', 'pat', 'nora'].map((owner) => ({ id: `r_${owner}`, owner_id: owner }));
+const ROWS = ['eve', 'ed', 'wes', 'hana', 'pat', 'rita', 'nora'].map((owner) => ({ id: `r_${owner}`, owner_id: owner }));
 
 /** An engine double over `ROWS`: equality and `$in` lists, no share rows. */
 function engine() {
@@ -107,7 +115,7 @@ const editable = async (ids: readonly string[], ask: (id: string) => Promise<boo
 const IDS = ROWS.map((r) => r.id);
 const REACHED = REACH.map((p) => `r_${p}`).sort();
 
-describe('[ADR-0090 Addendum] the resolver is handed the units each depth applies in', () => {
+describe('[ADR-0090 Addendum] the resolver is handed every leg of a depth', () => {
   it('read filter: one call, the widest scope and every leg', async () => {
     const calls: Call[] = [];
     const filter = await service(unitResolver(calls)).buildReadFilter('account', as({ __readScope: DEPTH }));
@@ -170,7 +178,7 @@ describe('[ADR-0090 Addendum] the resolver is handed the units each depth applie
     } as never, async () => undefined);
     expect(calls).toHaveLength(1);
     expect(calls[0]!.ctx).toMatchObject({ userId: PAT, depthLegs: DEPTH.legs });
-    expect(JSON.stringify(ast.where)).toContain(JSON.stringify([PAT, 'wes', 'hana', 'eve', 'ed']));
+    expect(JSON.stringify(ast.where)).toContain(JSON.stringify([PAT, 'rita', 'wes', 'hana', 'eve', 'ed']));
   });
 
   it('an on-behalf-of write: the same, through the by-id gate', async () => {
@@ -186,6 +194,7 @@ describe('[ADR-0090 Addendum] the resolver is handed the units each depth applie
     const svc = service(unitResolver(calls));
     await svc.buildReadFilter('account', as({ __readScope: { scope: 'own_and_reports' } }));
     expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ scope: 'own_and_reports' });
     expect(calls[0]!.ctx).not.toHaveProperty('depthLegs');
     expect(ownersOf(await svc.buildReadFilter('account', as({ __readScope: { scope: 'own' } })))).toEqual([PAT]);
     expect(await svc.buildReadFilter('account', as({ __readScope: { scope: 'org' } }))).toBeNull();

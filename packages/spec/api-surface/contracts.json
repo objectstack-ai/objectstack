@@ -193,7 +193,7 @@
     "GenerateDraftOpts (interface)",
     "GenerateObjectOptions (interface)",
     "GrantShareInput (interface)",
-    "HierarchyDepthLeg (interface)",
+    "HierarchyDepthLeg (type)",
     "HierarchyScope (type)",
     "HierarchyScopeContext (interface)",
     "HttpResponseObservation (interface)",

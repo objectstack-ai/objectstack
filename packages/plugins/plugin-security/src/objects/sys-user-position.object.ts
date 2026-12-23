@@ -115,7 +115,7 @@ export const SysUserPosition = ObjectSchema.create({
       description:
         'Assignment-level BU anchor: where this position assignment applies. ' +
         'Depth anchor for readScope/writeScope, delegated-admin boundary, and audit fact. ' +
-        'Null = no unit: the depth applies in the person\'s own business units; delegated admins MUST anchor assignments inside their subtree. ' +
+        'Null = no unit: the depth applies in the business units the person belongs to; delegated admins MUST anchor assignments inside their subtree. ' +
         'A business unit that still anchors an assignment cannot be deleted until the assignment is moved to another unit or removed.',
     }),
 

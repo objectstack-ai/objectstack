@@ -2,90 +2,165 @@
 
 /**
  * [ADR-0057 D1 · ADR-0090 Addendum] The one helper every asker of a record
- * depth takes it from: the canonical legs, the clip to a narrower scope or a
- * wider one, and what a context that does not state its units is answered.
+ * depth takes it from: the depth is read post by post, a post's write depth
+ * counts with a write the post grants, the legs are canonical, and a context
+ * that does not state its posts is answered the same.
  */
 
 import { describe, it, expect, vi } from 'vitest';
 import { assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
 import type { ObjectAccessScope, PermissionSet } from '@objectstack/spec/security';
 import { PermissionEvaluator } from './permission-evaluator.js';
-import { describeDepthUnits, holdingsAt, recordDepthOver, resolveRecordDepth, type RecordDepthHost } from './record-depth.js';
+import { describeDepthUnits, holdingsAt, recordDepthOver, resolveRecordDepth, type HeldPost, type RecordDepthHost } from './record-depth.js';
 import { bindTestSecurityCatalog } from './__tests__/security-catalog.testkit.js';
 
 const OBJ = 'account';
 const ORG = 'org_a';
 const evaluator = new PermissionEvaluator();
 
-const set = (name: string, readScope?: ObjectAccessScope, more: Record<string, unknown> = {}, packageId?: string): PermissionSet =>
+type Grants = Partial<Record<'allowRead' | 'allowEdit' | 'allowDelete' | 'allowTransfer' | 'allowRestoreOwnDeleted' | 'manageRecycleBin' | 'allowCreate' | 'viewAllRecords' | 'modifyAllRecords', boolean>>;
+
+/** A set with one depth for read and write, granting read and edit unless `grants` says otherwise. */
+const set = (name: string, depth?: ObjectAccessScope, grants: Grants & { readScope?: ObjectAccessScope; writeScope?: ObjectAccessScope } = {}, packageId?: string): PermissionSet =>
   ({
     name, label: name, ...(packageId ? { _packageId: packageId } : {}),
-    objects: { [OBJ]: { allowRead: true, allowEdit: true, ...(readScope ? { readScope, writeScope: readScope } : {}), ...more } },
+    objects: { [OBJ]: { allowRead: true, allowEdit: true, ...(depth ? { readScope: depth, writeScope: depth } : {}), ...grants } },
   }) as unknown as PermissionSet;
 
-const depth = (...held: Array<[PermissionSet, Array<string | null>]>) =>
-  recordDepthOver(evaluator, 'read', OBJ, held.map(([s, units]) => ({ set: s, units })));
+const at = (position: string | null, unit: string | null): HeldPost => ({ position, unit });
+type Held = Array<[PermissionSet, ...HeldPost[]]>;
+const over = (opClass: 'read' | 'write', held: Held) =>
+  recordDepthOver(evaluator, opClass, OBJ, held.map(([s, ...posts]) => ({ set: s, posts })));
+const read = (...held: Held) => over('read', held);
+const write = (...held: Held) => over('write', held);
 
-describe('the legs of a depth', () => {
-  it('each set\'s depth applies in the units it is held at', () => {
-    expect(depth([set('lead', 'unit_and_below'), ['east']], [set('viewer', 'unit'), ['west']])).toEqual({
+describe('a depth is read post by post', () => {
+  it('each post\'s depth applies in the post\'s own unit', () => {
+    expect(read([set('lead', 'unit_and_below'), at('lead', 'east')], [set('viewer', 'unit'), at('viewer', 'west')])).toEqual({
       scope: 'unit_and_below',
       legs: [{ scope: 'unit', units: ['west'] }, { scope: 'unit_and_below', units: ['east'] }],
     });
   });
 
-  it('a holding without a unit is its own leg, `units: null`', () => {
-    expect(depth([set('lead', 'unit'), [null]])).toEqual({ scope: 'unit', legs: [{ scope: 'unit', units: null }] });
-    expect(depth([set('lead', 'unit'), ['east', null]])).toEqual({
+  it('the sets of one post combine: the widest depth they declare is the post\'s', () => {
+    expect(read([set('team', 'own_and_reports'), at('lead', 'east')], [set('unit', 'unit'), at('lead', 'east')]))
+      .toEqual({ scope: 'unit', legs: [{ scope: 'unit', units: ['east'] }] });
+    expect(write([set('verb', undefined), at('lead', 'east')], [set('depth', 'unit', { allowEdit: false }), at('lead', 'east')]))
+      .toEqual({ scope: 'unit', legs: [{ scope: 'unit', units: ['east'] }] });
+  });
+
+  it('the sets of two posts do not combine, two positions in one unit included', () => {
+    const expected = { scope: 'unit', legs: [{ scope: 'own_and_reports' }, { scope: 'unit', units: ['east'] }] };
+    expect(read([set('team', 'own_and_reports'), at('head', 'east')], [set('unit', 'unit'), at('clerk', 'east')])).toEqual(expected);
+    expect(write([set('verb', undefined), at('clerk', 'east')], [set('depth', 'unit', { allowEdit: false }), at('viewer', 'east')]))
+      .toEqual({ scope: 'own' });
+  });
+
+  it('a post without a unit is its own leg, `units: null`', () => {
+    expect(read([set('lead', 'unit'), at('lead', null)])).toEqual({ scope: 'unit', legs: [{ scope: 'unit', units: null }] });
+    expect(read([set('lead', 'unit'), at('lead', 'east'), at(null, null)])).toEqual({
       scope: 'unit', legs: [{ scope: 'unit', units: ['east'] }, { scope: 'unit', units: null }],
     });
   });
 
-  it('canonical: ids sorted, each unit once at its widest unit depth, whatever the order of the holdings', () => {
-    const held: Array<[PermissionSet, Array<string | null>]> = [
-      [set('a', 'unit'), ['west', 'east', null]], [set('b', 'unit_and_below'), ['east', null]], [set('c', 'unit'), ['east', 'north']],
+  it('canonical: the reports first, ids sorted, each unit in one leg at its widest, whatever the order of the holdings', () => {
+    const held: Held = [
+      [set('a', 'unit'), at('a', 'west'), at('a', 'east'), at('a', null)],
+      [set('b', 'unit_and_below'), at('b', 'east'), at('b', null)],
+      [set('c', 'unit'), at('c', 'east'), at('c', 'north')],
+      [set('d', 'own_and_reports'), at('d', 'south')],
     ];
     const expected = {
       scope: 'unit_and_below',
-      legs: [{ scope: 'unit', units: ['north', 'west'] }, { scope: 'unit_and_below', units: ['east'] }, { scope: 'unit_and_below', units: null }],
+      legs: [
+        { scope: 'own_and_reports' }, { scope: 'unit', units: ['north', 'west'] },
+        { scope: 'unit_and_below', units: ['east'] }, { scope: 'unit_and_below', units: null },
+      ],
     };
-    expect(depth(...held)).toEqual(expected);
-    expect(depth(...[...held].reverse())).toEqual(expected);
+    expect(read(...held)).toEqual(expected);
+    expect(read(...[...held].reverse())).toEqual(expected);
   });
 
-  it('a set whose own depth is not a unit depth brings no leg', () => {
-    expect(depth([set('lead', 'unit'), ['east']], [set('own', 'own'), ['west']], [set('silent'), ['north']], [set('team', 'own_and_reports'), ['south']]))
+  it('a post whose depth is own, or that declares none, brings no leg', () => {
+    expect(read([set('lead', 'unit'), at('lead', 'east')], [set('own', 'own'), at('own', 'west')], [set('silent'), at('silent', 'north')]))
       .toEqual({ scope: 'unit', legs: [{ scope: 'unit', units: ['east'] }] });
   });
 
   it.each([
     ['org depth', set('org', 'org')],
-    ['View All', set('vama', undefined, { viewAllRecords: true })],
-  ])('%s covers every unit: the scope alone', (_, wide) => {
-    expect(depth([wide, ['east']], [set('lead', 'unit'), ['west']])).toEqual({ scope: 'org' });
+    ['View All and Modify All', set('vama', undefined, { viewAllRecords: true, modifyAllRecords: true })],
+  ])('%s covers every unit and the reports: the scope alone, for both verbs', (_, wide) => {
+    const others: Held = [[set('lead', 'unit'), at('lead', 'west')], [set('team', 'own_and_reports'), at('team', null)]];
+    expect(read([wide, at('wide', 'east')], ...others)).toEqual({ scope: 'org' });
+    expect(write([wide, at('wide', 'east')], ...others)).toEqual({ scope: 'org' });
   });
 
-  it('own and own_and_reports are not about units: the scope alone', () => {
-    expect(depth([set('a', 'own'), ['east']])).toEqual({ scope: 'own' });
-    expect(depth([set('a', 'own_and_reports'), ['east']])).toEqual({ scope: 'own_and_reports' });
+  it('own, and own_and_reports without a unit depth, are the scope alone', () => {
+    expect(read([set('a', 'own'), at('a', 'east')])).toEqual({ scope: 'own' });
+    expect(read([set('a', 'own_and_reports'), at('a', 'east')])).toEqual({ scope: 'own_and_reports' });
+    expect(write([set('a', 'own_and_reports'), at('a', 'east')], [set('b', 'own'), at('b', 'west')])).toEqual({ scope: 'own_and_reports' });
   });
 
-  it('the scope is the evaluator\'s widest, for each verb its own', () => {
+  it('own_and_reports is a leg of its own beside another post\'s unit depth, for read and for write', () => {
+    const held: Held = [[set('head', 'own_and_reports'), at('head', 'west')], [set('lead', 'unit_and_below'), at('lead', 'east')]];
+    const expected = { scope: 'unit_and_below', legs: [{ scope: 'own_and_reports' }, { scope: 'unit_and_below', units: ['east'] }] };
+    expect(read(...held)).toEqual(expected);
+    expect(write(...held)).toEqual(expected);
+  });
+
+  it('each verb is read from its own depth', () => {
     const mixed = set('mixed', undefined, { readScope: 'unit_and_below', writeScope: 'own' });
-    expect(recordDepthOver(evaluator, 'read', OBJ, [{ set: mixed, units: ['east'] }]).scope).toBe('unit_and_below');
-    expect(recordDepthOver(evaluator, 'write', OBJ, [{ set: mixed, units: ['east'] }])).toEqual({ scope: 'own' });
+    expect(read([mixed, at('m', 'east')]).scope).toBe('unit_and_below');
+    expect(write([mixed, at('m', 'east')])).toEqual({ scope: 'own' });
   });
 });
 
-describe('where a set is held, from the context\'s addresses', () => {
-  it('by package and name; a set no address explains is held without a unit', () => {
+describe('a post\'s write depth counts with a write the post grants on the object', () => {
+  const lead: Held[number] = [set('lead', 'unit'), at('lead', 'east')];
+  const without = (depth: ObjectAccessScope, grants: Grants = {}) => set('viewer', depth, { allowEdit: false, ...grants });
+
+  it.each(['own_and_reports', 'unit', 'unit_and_below', 'org'] as const)('%s depth on a post that grants no such write does not count', (depth) => {
+    expect(write([without(depth), at('viewer', 'west')])).toEqual({ scope: 'own' });
+    expect(write([without(depth), at('viewer', 'west')], lead)).toEqual({ scope: 'unit', legs: [{ scope: 'unit', units: ['east'] }] });
+    expect(write([without(depth), at('viewer', 'east')], lead)).toEqual({ scope: 'unit', legs: [{ scope: 'unit', units: ['east'] }] });
+  });
+
+  it('the read depth of the same post counts', () => {
+    expect(read([without('unit'), at('viewer', 'west')], lead)).toEqual({ scope: 'unit', legs: [{ scope: 'unit', units: ['east', 'west'] }] });
+  });
+
+  it.each([
+    ['allowEdit', true], ['allowDelete', true], ['allowTransfer', true], ['manageRecycleBin', true], ['modifyAllRecords', true],
+    ['allowRestoreOwnDeleted', false], ['allowCreate', false], ['viewAllRecords', false],
+  ] as const)('%s: %s', (grant, counts) => {
+    const sets: Held = [[without('unit', { [grant]: true }), at('viewer', 'west')]];
+    // Modify All is organization-wide by itself; every other grant leaves the declared depth.
+    expect(write(...sets)).toEqual(
+      !counts ? { scope: 'own' } : grant === 'modifyAllRecords' ? { scope: 'org' } : { scope: 'unit', legs: [{ scope: 'unit', units: ['west'] }] },
+    );
+  });
+
+  it('manager at A (edit and delete) and editor without delete at B: the write depth is one value, both units', () => {
+    const manager = set('manager', 'unit', { allowDelete: true });
+    const editor = set('editor', 'unit');
+    expect(write([manager, at('manager', 'a')], [editor, at('editor', 'b')])).toEqual({ scope: 'unit', legs: [{ scope: 'unit', units: ['a', 'b'] }] });
+  });
+
+  it('an object no set names stays the evaluator\'s answer', () => {
+    expect(recordDepthOver(evaluator, 'write', 'elsewhere', [{ set: set('lead', 'unit'), posts: [at('lead', 'east')] }]))
+      .toEqual({ scope: evaluator.getEffectiveScope('write', 'elsewhere', [set('lead', 'unit')]) });
+  });
+});
+
+describe('the posts a set is held through, from the context\'s addresses', () => {
+  it('by package and name; a set no address explains is held through the post without a unit', () => {
     const alpha = set('lead', 'unit', {}, 'com.alpha');
     const beta = set('lead', 'unit', {}, 'com.beta');
     const seeded = set('seeded', 'unit');
     const held = holdingsAt([alpha, beta, seeded], [
-      { packageId: 'com.alpha', name: 'lead', units: ['east'] }, { packageId: 'com.beta', name: 'lead', units: ['west'] },
+      { packageId: 'com.alpha', name: 'lead', posts: [at('lead', 'east')] }, { packageId: 'com.beta', name: 'lead', posts: [at('lead', 'west')] },
     ]);
-    expect(held.map((h) => h.units)).toEqual([['east'], ['west'], [null]]);
+    expect(held.map((h) => h.posts)).toEqual([[at('lead', 'east')], [at('lead', 'west')], [at(null, null)]]);
   });
 });
 
@@ -123,9 +198,9 @@ const context = (more: Record<string, unknown> = {}): Record<string, unknown> =>
 const positionReads = (ql: ReturnType<typeof store>) => ql.find.mock.calls.filter(([object]) => object === 'sys_user_position').length;
 
 describe('the depth of a context', () => {
-  it('a context that states its units is answered from them, with no read', async () => {
+  it('a context that states its posts is answered from them, with no read', async () => {
     const ql = store([]);
-    const stated = context({ permissionSetAddresses: [{ packageId: null, name: 'lead', units: ['west'] }] });
+    const stated = context({ permissionSetAddresses: [{ packageId: null, name: 'lead', posts: [at('lead', 'west')] }] });
     expect(await resolveRecordDepth(host(ql), 'read', OBJ, stated, [LEAD])).toEqual({ scope: 'unit_and_below', legs: [{ scope: 'unit_and_below', units: ['west'] }] });
     expect(ql.find).not.toHaveBeenCalled();
   });
@@ -133,7 +208,7 @@ describe('the depth of a context', () => {
   it.each([
     ['no addresses', {}],
     ['an empty list', { permissionSetAddresses: [] }],
-    ['addresses with no units', { permissionSetAddresses: [{ packageId: null, name: 'lead' }] }],
+    ['addresses with no posts', { permissionSetAddresses: [{ packageId: null, name: 'lead' }] }],
   ])('%s: the grants are read again, once per operation context', async (_, addresses) => {
     const ql = store([{ position: 'lead', business_unit_id: 'east' }]);
     const h = host(ql);
@@ -146,7 +221,7 @@ describe('the depth of a context', () => {
     expect(positionReads(ql)).toBe(2);
   });
 
-  it('a held set the read does not explain is held without a unit', async () => {
+  it('a held set the read does not explain is held through a post without a unit', async () => {
     const ql = store([{ position: 'lead', business_unit_id: 'east' }]);
     expect(await resolveRecordDepth(host(ql), 'read', OBJ, context(), [LEAD, set('seeded', 'unit')])).toEqual({
       scope: 'unit_and_below', legs: [{ scope: 'unit', units: null }, { scope: 'unit_and_below', units: ['east'] }],
@@ -167,23 +242,36 @@ describe('the depth of a context', () => {
     }
   });
 
-  it('nothing is read when no unit depth is in play, on behalf of someone, or with no person', async () => {
+  it('nothing is read where the posts cannot move the answer, on behalf of someone, or with no person', async () => {
     const ql = store([]);
-    expect(await resolveRecordDepth(host(ql), 'read', OBJ, context(), [set('org', 'org')])).toEqual({ scope: 'org' });
-    expect(await resolveRecordDepth(host(ql), 'read', OBJ, context(), [set('own', 'own')])).toEqual({ scope: 'own' });
-    expect(await resolveRecordDepth(host(ql), 'read', OBJ, context({ onBehalfOf: { userId: 'u2' } }), [LEAD])).toEqual({ scope: 'unit_and_below' });
-    expect(await resolveRecordDepth(host(ql), 'read', OBJ, { positions: ['lead'] }, [LEAD]))
+    const h = host(ql);
+    const grantsNoWrite = set('viewer', 'org', { allowEdit: false });
+    expect(await resolveRecordDepth(h, 'read', OBJ, context(), [set('org', 'org'), set('team', 'own_and_reports')])).toEqual({ scope: 'org' });
+    expect(await resolveRecordDepth(h, 'read', OBJ, context(), [set('own', 'own')])).toEqual({ scope: 'own' });
+    expect(await resolveRecordDepth(h, 'read', OBJ, context(), [set('team', 'own_and_reports')])).toEqual({ scope: 'own_and_reports' });
+    expect(await resolveRecordDepth(h, 'write', OBJ, context(), [grantsNoWrite])).toEqual({ scope: 'own' });
+    expect(await resolveRecordDepth(h, 'read', OBJ, context({ onBehalfOf: { userId: 'u2' } }), [LEAD])).toEqual({ scope: 'unit_and_below' });
+    expect(await resolveRecordDepth(h, 'read', OBJ, { positions: ['lead'] }, [LEAD]))
       .toEqual({ scope: 'unit_and_below', legs: [{ scope: 'unit_and_below', units: null }] });
     expect(ql.find).not.toHaveBeenCalled();
   });
+
+  it('the posts are read where a write granted by one set could belong to the depth of another', async () => {
+    const depthOnly = set('depth', 'org', { allowEdit: false });
+    const ql = store([{ position: 'lead', business_unit_id: 'east' }]);
+    // `lead` is held at East; `depth` is the seeded set, held through a post without a unit.
+    expect(await resolveRecordDepth(host(ql), 'write', OBJ, context(), [set('lead'), depthOnly])).toEqual({ scope: 'own' });
+    expect(positionReads(ql)).toBe(1);
+  });
 });
 
-describe('the units of a depth, in words', () => {
-  it('names each unit, falls back to its id, and says what no unit means', async () => {
+describe('the legs of a depth, in words', () => {
+  it('names each unit, falls back to its id, and says what no unit and the reports mean', async () => {
     const words = await describeDepthUnits(store([]), {
       scope: 'unit_and_below',
-      legs: [{ scope: 'unit', units: ['east', 'gone'] }, { scope: 'unit_and_below', units: null }],
+      legs: [{ scope: 'own_and_reports' }, { scope: 'unit', units: ['east', 'gone'] }, { scope: 'unit_and_below', units: null }],
     });
+    expect(words).toContain("'own_and_reports' down the manager chain");
     expect(words).toContain("'unit' in East, gone");
     expect(words).toContain("'unit_and_below' in the person's own units");
   });

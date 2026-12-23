@@ -950,9 +950,9 @@ export interface UserAuthzGrants {
    * configured-administrator derivation, `ai_seat`) has none, and the
    * evaluator resolves it by D3 with no caller.
    *
-   * [ADR-0090 Addendum] Every entry this resolver writes carries `units`: the
-   * unit of each assignment that brings the set, `null` for a holding without
-   * one ({@link PermissionSetAddressSchema}).
+   * [ADR-0090 Addendum] Every entry this resolver writes carries `posts`: the
+   * (position, unit) pairs the set is held through
+   * ({@link PermissionSetAddressSchema}).
    */
   permissionSetAddresses?: PermissionSetAddressParsed[];
   systemPermissions: string[];
@@ -1996,15 +1996,22 @@ function anchorUnitOf(row: any): string | null {
   return unit === undefined || unit === null || String(unit) === '' ? null : String(unit);
 }
 
+/** [ADR-0090 Addendum] One post a set is held through ({@link PermissionSetAddressSchema}). */
+type HeldPost = NonNullable<PermissionSetAddressParsed['posts']>[number];
+
+/** The post of a set granted directly, and of one no assignment brings. */
+const DIRECT_POST: HeldPost = Object.freeze({ position: null, unit: null });
+
 /**
- * The canonical list of the units a set or a position is held at: each once,
- * the ids sorted, the holding without a unit (`null`) last. One order, so two
+ * The canonical list of the posts a set is held through: each once, by position
+ * and then by unit, `null` after the names and ids. One order, so two
  * resolutions of the same facts carry equal addresses.
  */
-function holdingUnitsOf(units: Iterable<string | null>): Array<string | null> {
-  const held = new Set(units);
-  const ids = [...held].filter((unit): unit is string => unit !== null).sort();
-  return held.has(null) ? [...ids, null] : ids;
+function canonicalPosts(posts: Iterable<HeldPost>): HeldPost[] {
+  const each = new Map([...posts].map(({ position, unit }) => [JSON.stringify([position, unit]), { position, unit }]));
+  const order = (a: string | null, b: string | null): number =>
+    a === b ? 0 : a === null ? 1 : b === null ? -1 : a < b ? -1 : 1;
+  return [...each.values()].sort((a, b) => order(a.position, b.position) || order(a.unit, b.unit));
 }
 
 /**
@@ -2488,7 +2495,7 @@ type TabVisibility = 'visible' | 'hidden' | 'default_on' | 'default_off';
  * permissions merged by highest rank — the derivation every held set
  * takes, the user's (§6b) and the guest's ({@link resolveGuestAnchorGrants})
  * alike — and [ADR-0150 D3] each set's `(packageId, name)` onto
- * `permissionSetAddresses`, with the units it is held at. Bodies arrive already filtered: a switched-off set
+ * `permissionSetAddresses`, with the posts it is held through. Bodies arrive already filtered: a switched-off set
  * is never handed in.
  *
  * The tab rank is `hidden` < `default_off` < `visible` < `default_on`
@@ -2505,8 +2512,8 @@ function foldCatalogSetBodies(
     systemPermissions: string[];
     tabPermissions?: Record<string, TabVisibility>;
   },
-  /** `units`: where the principal holds the set, onto its address ({@link holdingUnitsOf}). */
-  bodies: ReadonlyArray<CatalogSetBody & { units: Iterable<string | null> }>,
+  /** `posts`: what the principal holds the set through, onto its address ({@link canonicalPosts}). */
+  bodies: ReadonlyArray<CatalogSetBody & { posts: Iterable<HeldPost> }>,
 ): void {
   const tabRank: Record<string, number> = { hidden: 0, default_off: 1, visible: 2, default_on: 3 };
   const mergedTabs: Record<string, TabVisibility> = {};
@@ -2516,7 +2523,7 @@ function foldCatalogSetBodies(
     // [ADR-0150 D3] Every held holder keeps its own address: two packages'
     // sets of one name are two entries here and one name above.
     if (ps.name && !addresses.some((a) => a.packageId === ps.packageId && a.name === ps.name)) {
-      addresses.push({ packageId: ps.packageId, name: ps.name, units: holdingUnitsOf(ps.units) });
+      addresses.push({ packageId: ps.packageId, name: ps.name, posts: canonicalPosts(ps.posts) });
     }
     const sysPerms = ps.systemPermissions;
     if (Array.isArray(sysPerms)) {
@@ -2672,13 +2679,12 @@ async function resolveGuestAnchorGrants(
   };
   const disabled = await readDisabledCatalogNames(ql, [GUEST_POSITION], bound);
   if (disabled.positions.has(GUEST_POSITION)) return grants;
-  // The guest holds no post, so every set is held without a unit.
-  const bodies: Array<CatalogSetBody & { units: readonly null[] }> = [];
+  const bodies: Array<CatalogSetBody & { posts: readonly HeldPost[] }> = [];
   for (const name of bound) {
     for (const body of await positionSetBodies(ql, catalog, name, GUEST_POSITION, positionSetScope(guestBindings, GUEST_POSITION, name))) {
       // [ADR-0150 D4] Switched off per holder: the one this name resolved to.
       if (permissionSetSwitchedOff(disabled, body.packageId, body.name)) continue;
-      if (!bodies.some((b) => b.name === body.name && b.packageId === body.packageId)) bodies.push({ ...body, units: [null] });
+      if (!bodies.some((b) => b.name === body.name && b.packageId === body.packageId)) bodies.push({ ...body, posts: [{ position: GUEST_POSITION, unit: null }] });
     }
   }
   foldCatalogSetBodies(grants, bodies);
@@ -2901,8 +2907,9 @@ export async function resolveUserAuthzGrants(
   //    applies only in its own organization, so with no active org none does
   //    ({@link grantAppliesInTenant}).
   // (both read in Leg 1 above; the rule is {@link heldPositionUnits}, whose
-  // names the position catalog's holder count asks too). The units each
-  // position is held at go onto the addresses of the sets it brings (§6b).
+  // names the position catalog's holder count asks too). Each
+  // position goes with its units, as posts, onto the addresses of the sets it
+  // brings (§6b).
   const unitsByPosition = heldPositionUnits(members, userPositionRows, tenantId, nowMs);
   for (const r of unitsByPosition.keys()) {
     if (!grants.positions.includes(r)) grants.positions.push(r);
@@ -3112,20 +3119,20 @@ export async function resolveUserAuthzGrants(
   //     position-bound sets (§6a) follow, in the order the positions name them.
   //     Each body is its catalog definition; whether it is switched off is the
   //     activation ledger's answer (§6a).
-  const psRowsAll: Array<CatalogSetBody & { active: boolean; units: Set<string | null> }> = [];
+  const psRowsAll: Array<CatalogSetBody & { active: boolean; posts: HeldPost[] }> = [];
   // [ADR-0150 D3] One body per HOLDER, keyed by `(packageId, name)`: two
   // packages' sets of one name are two grants, and neither displaces the other.
-  // [ADR-0090 Addendum] Reached twice, a holder is one grant held at the units
-  // of both: a set two posts bring applies its depth in each post's unit.
+  // [ADR-0090 Addendum] Reached twice, a holder is one grant held through both
+  // posts: its record depth is read in each.
   const takenHolders = new Map<string, (typeof psRowsAll)[number]>();
-  const take = (body: CatalogSetBody, active: boolean, units: Iterable<string | null>): void => {
+  const take = (body: CatalogSetBody, active: boolean, posts: readonly HeldPost[]): void => {
     const key = permissionSetAddressKey(body.packageId, body.name);
     const taken = takenHolders.get(key);
     if (taken) {
-      for (const unit of units) taken.units.add(unit);
+      taken.posts.push(...posts);
       return;
     }
-    const row = { ...body, active, units: new Set(units) };
+    const row = { ...body, active, posts: [...posts] };
     takenHolders.set(key, row);
     psRowsAll.push(row);
   };
@@ -3157,8 +3164,7 @@ export async function resolveUserAuthzGrants(
     if (!anchors && !grantAppliesInTenant(grantOrganizationOf(grant), tenantId)) continue;
     // [ADR-0150 D4] Switched off per holder: the one this grant resolved to.
     const active = !permissionSetSwitchedOff(disabled, body.packageId, body.name);
-    // A direct grant names no unit.
-    take(body, active, [null]);
+    take(body, active, [DIRECT_POST]);
     // [#25799] The direct channel, as the explainer reads it: a name this
     // resolution confers through the user's own grant row.
     if (active && !grants.directPermissions.includes(name)) grants.directPermissions.push(name);
@@ -3190,8 +3196,9 @@ export async function resolveUserAuthzGrants(
     // set another position names in a scope that resolves it — and a name a
     // grant row already took may name another holder here, which is granted
     // too (`take` keys by holder).
+    const posts = [...(unitsByPosition.get(positionName) ?? [null])].map((unit) => ({ position: positionName, unit }));
     for (const body of await positionSetBodies(ql, catalog, name, positionName, positionSetScope(positionBindings, positionName, name))) {
-      take(body, !permissionSetSwitchedOff(disabled, body.packageId, body.name), unitsByPosition.get(positionName) ?? [null]);
+      take(body, !permissionSetSwitchedOff(disabled, body.packageId, body.name), posts);
     }
   }
   if (psRowsAll.length > 0) {
@@ -3248,7 +3255,7 @@ export async function resolveUserAuthzGrants(
     // the catalog lists beside another package's set of the name.
     const addresses = (grants.permissionSetAddresses ??= []);
     if (!addresses.some((a) => a.name === ADMIN_FULL_ACCESS && permissionSetHolderIsPlatform(ql, a.packageId))) {
-      addresses.push({ packageId: await platformAdminSetPackage(ql), name: ADMIN_FULL_ACCESS, units: [null] });
+      addresses.push({ packageId: await platformAdminSetPackage(ql), name: ADMIN_FULL_ACCESS, posts: [DIRECT_POST] });
     }
     recordOrigin(ADMIN_FULL_ACCESS, { kind: 'derived', source: 'platform_admin_config' });
     for (const p of ADMIN_FULL_ACCESS_CAPABILITIES.systemPermissions ?? []) {

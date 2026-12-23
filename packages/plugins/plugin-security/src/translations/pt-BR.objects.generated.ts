@@ -108,7 +108,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       business_unit_id: {
         label: "Unidade de negócios",
-        help: "Âncora de UN no nível da atribuição: onde esta atribuição de cargo se aplica. Âncora de profundidade para readScope/writeScope, limite da administração delegada e fato de auditoria. Nulo = sem unidade: a profundidade se aplica nas próprias unidades de negócios da pessoa; administradores delegados DEVEM ancorar as atribuições dentro da sua subárvore."
+        help: "Âncora de UN no nível da atribuição: onde esta atribuição de cargo se aplica. Âncora de profundidade para readScope/writeScope, limite da administração delegada e fato de auditoria. Nulo = sem unidade: a profundidade se aplica nas unidades de negócios às quais a pessoa pertence; administradores delegados DEVEM ancorar as atribuições dentro da sua subárvore."
       },
       organization_id: {
         label: "Organização",

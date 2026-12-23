@@ -6,20 +6,36 @@
 '@objectstack/runtime': patch
 ---
 
-feat(security): a post's record depth applies in the unit the post is anchored to, and a post without a unit applies in the person's own units
+feat(security)!: a record depth is read post by post, and a unit depth applies in the post's own unit
 
-Clause-②: yes (widening)
+Clause-②: yes (narrowing)
 Metadata-protocol: none
 
-A person's posts are their position assignments (`sys_user_position`). The `unit` / `unit_and_below` depth (`readScope`, `writeScope`) a post brings applies in the business unit that assignment names. A post without a unit, a permission set granted directly, the `everyone` baseline and a membership role apply in the person's own business units, the ones they are a member of. `org` depth, View All and Modify All stay organization-wide, `own_and_reports` follows the person, and permission bits combine across every set as they always have. For a person whose depths all come from one unit, nothing changes.
+<!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes: every permission set and assignment parses and is stored as before. What narrows is which declared depths count, and whether a deployment gives a post its unit or its write grant is its own decision, which no metadata migration can take; `os migrate record-depth` lists the people it concerns -->
 
-The hierarchy depths are resolved by the `hierarchy-scope-resolver` service. The platform now hands it the units each depth applies in, in the same single call. The rule takes effect with a resolver that applies them; the server log says once per boot, naming what to install, when the registered one does not declare that it does. Nothing else about such a deployment changes.
+**BREAKING** accept-set narrowing of what a `writeScope` reaches: it counts in a post whose own permission sets grant a write on the object, and in no other.
+
+**The rule.** A post is one position held in one business unit, or held without one: an assignment (`sys_user_position`) with its `business_unit_id`. A person's direct permission set grants, the `everyone` baseline and each organization membership role are posts without a unit; a permission set no assignment or grant explains counts as one too.
+
+- Each post brings the widest `readScope` / `writeScope` its own permission sets declare on the object. What the posts bring adds up.
+- A `unit` / `unit_and_below` depth applies in the post's unit, and for a post without a unit in every unit the person belongs to. It reaches the people of the unit: someone who belongs to two units brings the records they own to both managers.
+- `own_and_reports` follows the manager chain and stands beside the unit depth of another post.
+- A write depth counts only in a post whose own sets grant a write on the object. A post whose sets grant none adds nothing to what its holder may change.
+- What does not change: `org` depth, View All and Modify All stay organization-wide and ignore the unit, and permission bits combine across every post.
+
+**Who changes.** People with posts in more than one unit, or one post with a unit beside one without; people whose `own_and_reports` depth sits beside another post's unit depth; people who hold a write depth in one post and the write grant in another.
+
+**Before upgrading**, run `os migrate record-depth`: it lists everyone whose reach changes, what they gain and lose, and what to do about it. One person holds a position once in an organization, so the ways to give a position's depth where it is needed are: set the unit on the assignment, anchor it at a common parent unit, or use a second position.
+
+**Unaffected**: a deployment where no assignment names a unit and nobody holds the sets that name one object through more than one post, counting the direct grants, the `everyone` baseline and a membership role as posts. Nothing changes there.
+
+The hierarchy depths are resolved by the `hierarchy-scope-resolver` service. The platform hands it the legs of a depth in the same single call. With a resolver that does not apply them, the units and the manager chain are read as before, and the server log says once per boot, naming what to install, that the registered one does not declare that it does; that a write depth counts only beside a write grant holds with every resolver.
 
 Published surface, all optional or additive:
 
-- `@objectstack/spec`: `HierarchyScopeContext.depthLegs`, `IHierarchyScopeResolver.appliesDepthLegs`, `ISecurityService.resolveWriteDepth`, the types `RecordDepth` and `HierarchyDepthLeg`, and `units` on each `ExecutionContext.permissionSetAddresses` entry: the units the set is held at.
-- `@objectstack/core`: `resolveUserAuthzGrants` fills those `units`.
+- `@objectstack/spec`: `HierarchyScopeContext.depthLegs`, `IHierarchyScopeResolver.appliesDepthLegs`, `ISecurityService.resolveWriteDepth`, the types `RecordDepth` and `HierarchyDepthLeg`, and `posts` on each `ExecutionContext.permissionSetAddresses` entry: the (position, unit) pairs the set is held through.
+- `@objectstack/core`: `resolveUserAuthzGrants` fills those `posts`.
 
-**If you wrote your own `hierarchy-scope-resolver`**: it keeps working unchanged. To apply the rule, answer the union of the `depthLegs` as `HierarchyScopeContext.depthLegs` describes, make them part of any cache key, and set `appliesDepthLegs: true`.
+**If you wrote your own `hierarchy-scope-resolver`**: it keeps working unchanged. To apply the rule, answer the union of the `depthLegs` as `HierarchyScopeContext.depthLegs` describes (the `own_and_reports` leg names no unit), make them part of any cache key, and set `appliesDepthLegs: true`.
 
-The access explanation names the units each depth applies in, a flow started from a request carries where the caller's permission sets are held, and the help text of the assignment's Business Unit field and the permissions guides state the rule.
+The access explanation names each leg of a depth and the units it applies in, a flow started from a request carries the posts the caller's permission sets are held through, and the help text of the assignment's Business Unit field and the permissions guides state the rule.

@@ -171,7 +171,7 @@ describe('[ADR-0150 D3] two packages each ship `sales_rep`: a grant reaches only
     it(`a grant of ${holder}'s set resolves that set, addressed, and reads ${object} only`, async () => {
       const { authz, sets } = await requestFor([grant('sales_rep', holder)]);
       expect(authz.permissions).toEqual(['sales_rep']);
-      expect(authz.permissionSetAddresses).toEqual([{ packageId: holder, name: 'sales_rep', units: [null] }]);
+      expect(authz.permissionSetAddresses).toEqual([{ packageId: holder, name: 'sales_rep', posts: [{ position: null, unit: null }] }]);
       expect(readsOf(sets)).toEqual([object]);
     });
   }
@@ -180,8 +180,8 @@ describe('[ADR-0150 D3] two packages each ship `sales_rep`: a grant reaches only
     const { authz, sets } = await requestFor([grant('sales_rep', ALPHA), grant('sales_rep', BETA)]);
     expect(authz.permissions).toEqual(['sales_rep']);
     expect(authz.permissionSetAddresses).toEqual([
-      { packageId: ALPHA, name: 'sales_rep', units: [null] },
-      { packageId: BETA, name: 'sales_rep', units: [null] },
+      { packageId: ALPHA, name: 'sales_rep', posts: [{ position: null, unit: null }] },
+      { packageId: BETA, name: 'sales_rep', posts: [{ position: null, unit: null }] },
     ]);
     expect(readsOf(sets)).toEqual(['alpha_deal', 'beta_deal']);
   });
@@ -205,19 +205,19 @@ describe('[ADR-0150 D4, D8 R4] the activation ledger switches a set off per hold
   it('switching off ALPHA\'s sales_rep leaves BETA\'s granting — in the envelope and in the evaluation', async () => {
     const { authz, sets } = await requestFor([grant('sales_rep', ALPHA), grant('sales_rep', BETA)], [switchedOff(ALPHA)]);
     expect(authz.permissions).toEqual(['sales_rep']);
-    expect(authz.permissionSetAddresses).toEqual([{ packageId: BETA, name: 'sales_rep', units: [null] }]);
+    expect(authz.permissionSetAddresses).toEqual([{ packageId: BETA, name: 'sales_rep', posts: [{ position: null, unit: null }] }]);
     expect(readsOf(sets)).toEqual(['beta_deal']);
   });
 
   it('switching off BETA\'s leaves ALPHA\'s', async () => {
     const { authz, sets } = await requestFor([grant('sales_rep', ALPHA), grant('sales_rep', BETA)], [switchedOff(BETA)]);
-    expect(authz.permissionSetAddresses).toEqual([{ packageId: ALPHA, name: 'sales_rep', units: [null] }]);
+    expect(authz.permissionSetAddresses).toEqual([{ packageId: ALPHA, name: 'sales_rep', posts: [{ position: null, unit: null }] }]);
     expect(readsOf(sets)).toEqual(['alpha_deal']);
   });
 
   it('a holder of a grant the user does not hold switches nothing off for the one they do', async () => {
     const { authz, sets } = await requestFor([grant('sales_rep', BETA)], [switchedOff(ALPHA)]);
-    expect(authz.permissionSetAddresses).toEqual([{ packageId: BETA, name: 'sales_rep', units: [null] }]);
+    expect(authz.permissionSetAddresses).toEqual([{ packageId: BETA, name: 'sales_rep', posts: [{ position: null, unit: null }] }]);
     expect(readsOf(sets)).toEqual(['beta_deal']);
   });
 
@@ -233,7 +233,7 @@ describe('[ADR-0150 D3, D4] the explainer reads what enforcement reads', () => {
     const ql = engine(tablesFor([grant('sales_rep', ALPHA), grant('sales_rep', BETA)], [switchedOff(ALPHA)]));
     await bootPlugin(ql);
     const ctx = await buildContextForUser(ql, 'u1', Date.now(), ORG);
-    expect(ctx.permissionSetAddresses).toEqual([{ packageId: BETA, name: 'sales_rep', units: [null] }]);
+    expect(ctx.permissionSetAddresses).toEqual([{ packageId: BETA, name: 'sales_rep', posts: [{ position: null, unit: null }] }]);
     expect(ctx.droppedGrants).toEqual([{ kind: 'permission_set', name: 'sales_rep', state: 'deactivated' }]);
   });
 
@@ -242,8 +242,8 @@ describe('[ADR-0150 D3, D4] the explainer reads what enforcement reads', () => {
     await bootPlugin(ql);
     const ctx = await buildContextForUser(ql, 'u1', Date.now(), ORG);
     expect(ctx.permissionSetAddresses).toEqual([
-      { packageId: ALPHA, name: 'sales_rep', units: [null] },
-      { packageId: BETA, name: 'sales_rep', units: [null] },
+      { packageId: ALPHA, name: 'sales_rep', posts: [{ position: null, unit: null }] },
+      { packageId: BETA, name: 'sales_rep', posts: [{ position: null, unit: null }] },
     ]);
     expect(ctx.droppedGrants).toEqual([]);
   });
@@ -321,7 +321,7 @@ describe('[ADR-0150 D8 R3] an accepted everyone set resolves at the package its 
       const authz = await memberOfEveryone(new Map([['sales_rep', [{ packageId: holder }]]]));
       expect(authz.positions).toContain('everyone');
       expect(authz.permissions).toEqual(['sales_rep']);
-      expect(authz.permissionSetAddresses).toEqual([{ packageId: holder, name: 'sales_rep', units: [null] }]);
+      expect(authz.permissionSetAddresses).toEqual([{ packageId: holder, name: 'sales_rep', posts: [{ position: 'everyone', unit: null }] }]);
     });
   }
 
@@ -384,8 +384,8 @@ describe('[ADR-0150 D8 R3] end to end: an accepted everyone suggestion binds its
     const authz = await resolveUserAuthzGrants(ql, 'u1', { tenantId: ORG });
     expect(authz.positions).toContain('everyone');
     expect(authz.permissions).toContain('sales_rep');
-    expect(authz.permissionSetAddresses).toContainEqual({ packageId: ALPHA, name: 'sales_rep', units: [null] });
-    expect(authz.permissionSetAddresses).not.toContainEqual({ packageId: BETA, name: 'sales_rep', units: [null] });
+    expect(authz.permissionSetAddresses).toContainEqual({ packageId: ALPHA, name: 'sales_rep', posts: [{ position: 'everyone', unit: null }] });
+    expect(authz.permissionSetAddresses).not.toContainEqual({ packageId: BETA, name: 'sales_rep', posts: [{ position: 'everyone', unit: null }] });
 
     const sets = await plugin.resolvePermissionSetsForContext({
       userId: 'u1',

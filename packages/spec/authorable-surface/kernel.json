@@ -414,7 +414,7 @@
     "kernel/PackageDependencyResolutionResult:status",
     "kernel/PermissionSetAddress:name",
     "kernel/PermissionSetAddress:packageId",
-    "kernel/PermissionSetAddress:units",
+    "kernel/PermissionSetAddress:posts",
     "kernel/Plugin:author",
     "kernel/Plugin:default",
     "kernel/Plugin:description",

@@ -131,8 +131,8 @@ own / my reports / my unit / my unit and below / the whole org" axis:
 |------------|-------------|
 | `own` | the caller (baseline; unset = this) |
 | `own_and_reports` | the caller + their `sys_user.manager_id` report chain |
-| `unit` | owners in the caller's business unit |
-| `unit_and_below` | the caller's BU + all descendant BUs |
+| `unit` | owners who belong to the caller's business unit |
+| `unit_and_below` | owners who belong to the caller's BU or a descendant BU |
 | `org` | the whole tenant (≈ `viewAllRecords` / `modifyAllRecords`) |
 
 It resolves to an `owner_id IN (…)` set at request time (ADR-0055 — no
@@ -140,7 +140,10 @@ subqueries, no recursion) and composes with the object's
 [OWD baseline](/docs/permissions/sharing-rules); sharing rules still widen on
 top. When a user's position assignments carry a
 [BU anchor](/docs/permissions/positions#assignments--and-the-business-unit-anchor),
-the anchor decides *which* unit `unit*` means.
+the anchor decides *which* unit `unit*` means. A user with several positions
+gets each one's depth in its own unit, and a `writeScope` counts only in a
+position that also grants a write on the object
+([how they add up](/docs/permissions/positions#record-depth-with-several-positions)).
 
 > **Open-core boundary (ADR-0016).** `own` and `org` are open-source. The
 > hierarchy-relative scopes (`own_and_reports` / `unit` / `unit_and_below`)

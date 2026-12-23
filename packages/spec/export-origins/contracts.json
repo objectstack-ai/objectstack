@@ -193,7 +193,7 @@
     "GenerateDraftOpts": "src/contracts/external-datasource-service.ts#GenerateDraftOpts (interface)",
     "GenerateObjectOptions": "src/contracts/ai-service.ts#GenerateObjectOptions (interface)",
     "GrantShareInput": "src/contracts/sharing-service.ts#GrantShareInput (interface)",
-    "HierarchyDepthLeg": "src/contracts/sharing-service.ts#HierarchyDepthLeg (interface)",
+    "HierarchyDepthLeg": "src/contracts/sharing-service.ts#HierarchyDepthLeg (type)",
     "HierarchyScope": "src/contracts/sharing-service.ts#HierarchyScope (type)",
     "HierarchyScopeContext": "src/contracts/sharing-service.ts#HierarchyScopeContext (interface)",
     "HttpResponseObservation": "src/contracts/http-server.ts#HttpResponseObservation (interface)",

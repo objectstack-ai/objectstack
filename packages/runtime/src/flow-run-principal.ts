@@ -76,7 +76,7 @@ export function flowRunPrincipal(ec: unknown): FlowRunPrincipal {
 /**
  * [ADR-0150 D3] The permission-set addresses the run's start context carries
  * beside the caller's `permissions`: the `(package, name)` of each held set and
- * the business units it is held in (`ExecutionContext.permissionSetAddresses`),
+ * the posts it is held through (`ExecutionContext.permissionSetAddresses`),
  * as the request already resolved them. Forwarded only with the names they
  * address, so a caller holding none, and a delegated agent whose names are its
  * scope ceiling ({@link flowRunPrincipal}), forwards none. The run reads them as

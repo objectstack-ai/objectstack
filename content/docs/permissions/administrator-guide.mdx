@@ -169,8 +169,17 @@ This is the daily 90%. An assignment is one row: **User Position**
 they hold it in. The anchor decides *where* the position's depth grants apply
 — "sales manager **of East**" sees East's records, not the whole company's.
 A person with positions in several units gets each position's depth in its own
-unit, and a position assigned without a unit applies in the person's own
-business units (the ones they are a member of).
+unit, and a position assigned without a unit applies in every unit the person
+belongs to. A position's write depth counts only when that position lets its
+holder change records of the object at all. Organization-wide depth and
+View All / Modify All ignore the unit, and `own_and_reports` follows the
+manager chain. The depth reaches the people of the unit: someone who belongs to
+two units brings the records they own to both managers.
+
+One person holds a position once, so you cannot assign the same position to
+them in a second unit. Set the unit on the assignment, anchor it at a unit above
+both, or assign a second position with the same permission sets
+([details](/docs/permissions/positions#record-depth-with-several-positions)).
 
 From **Setup → Access & Sharing → Positions**, open a position and add its
 holders on its **Members** tab. Holders added there carry no business-unit anchor; to

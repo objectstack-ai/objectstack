@@ -143,6 +143,28 @@ export function registerSecurityService(
   ql: IObjectQLEngine,
   metadata: IMetadataService,
 ): void {
+  // [ADR-0111 D1 DEPTH] The caller's whole write depth, as the CRUD write path
+  // stamps it: what canManageShares' hierarchy-manager branch turns into an
+  // owner set, so share management covers the records the write path covers.
+  // Fails CLOSED to 'own' on error / principal-less / on-behalf-of. Returns
+  // 'org' for system and for Modify-All holders — AND for the fail-open
+  // unmatched-object case, which is why the sharing gate treats 'org' from here
+  // as non-authoritative on its own.
+  const resolveWriteDepth = async (object: string, context?: any): Promise<RecordDepth> => {
+    if (context?.isSystem) return { scope: 'org' };
+    if (!context?.userId || context?.onBehalfOf?.userId) return { scope: 'own' };
+    try {
+      const meta = await this.getObjectSecurityMeta(object);
+      const sets = await this.resolvePermissionSetsForContext(context);
+      return await resolveRecordDepth(this, 'write', object, context, sets, { isPrivate: meta.isPrivate });
+    } catch (e) {
+      this.logger.warn?.(
+        `[security] the write depth on object '${object}' could not be resolved (user ${context?.userId ?? 'unknown'}) — narrowing to 'own' (fail-closed)`,
+        e instanceof Error ? e : new Error(String(e)),
+      );
+      return { scope: 'own' };
+    }
+  };
   try {
     // [ADR-0090 D5/D9] Suggested audience bindings — shared deps for the
     // list/accept/dismiss surface: the posture the deployment authority is
@@ -225,46 +247,10 @@ export function registerSecurityService(
           return false;
         }
       },
-      // [ADR-0111 D1 DEPTH] Effective WRITE scope — the DEPTH primitive behind
-      // canManageShares' hierarchy-manager branch. Same evaluator the CRUD
-      // write path uses; fails CLOSED to 'own' on error / principal-less /
-      // on-behalf-of. Returns 'org' for system and for Modify-All holders —
-      // AND for the fail-open unmatched-object case, which is why the sharing
-      // gate treats 'org' from here as non-authoritative on its own.
-      resolveWriteScope: async (object: string, context?: any): Promise<'own' | 'own_and_reports' | 'unit' | 'unit_and_below' | 'org'> => {
-        if (context?.isSystem) return 'org';
-        if (!context?.userId || context?.onBehalfOf?.userId) return 'own';
-        try {
-          const meta = await this.getObjectSecurityMeta(object);
-          const sets = await this.resolvePermissionSetsForContext(context);
-          return this.permissionEvaluator.getEffectiveScope('write', object, sets, { isPrivate: meta.isPrivate });
-        } catch (e) {
-          this.logger.warn?.(
-            `[security] resolveWriteScope failed for object '${object}' (user ${context?.userId ?? 'unknown'}) — narrowing to 'own' (fail-closed)`,
-            e instanceof Error ? e : new Error(String(e)),
-          );
-          return 'own';
-        }
-      },
-      // [ADR-0111 D1 DEPTH] …and the whole depth that scope names, the units it
-      // applies in included: what canManageShares turns into an owner set, so
-      // share management covers the records the write path covers. Fails closed
-      // where `resolveWriteScope` does.
-      resolveWriteDepth: async (object: string, context?: any): Promise<RecordDepth> => {
-        if (context?.isSystem) return { scope: 'org' };
-        if (!context?.userId || context?.onBehalfOf?.userId) return { scope: 'own' };
-        try {
-          const meta = await this.getObjectSecurityMeta(object);
-          const sets = await this.resolvePermissionSetsForContext(context);
-          return await resolveRecordDepth(this, 'write', object, context, sets, { isPrivate: meta.isPrivate });
-        } catch (e) {
-          this.logger.warn?.(
-            `[security] resolveWriteDepth failed for object '${object}' (user ${context?.userId ?? 'unknown'}) — narrowing to 'own' (fail-closed)`,
-            e instanceof Error ? e : new Error(String(e)),
-          );
-          return { scope: 'own' };
-        }
-      },
+      // [ADR-0111 D1 DEPTH] Effective WRITE scope — the scope of the depth
+      // `resolveWriteDepth` answers, for a caller that reads no legs.
+      resolveWriteScope: async (object: string, context?: any): Promise<ObjectAccessScope> => (await resolveWriteDepth(object, context)).scope,
+      resolveWriteDepth,
       // [ADR-0090 D10 — maintainer ruling 2026-09-08, consequence 2] The
       // delegated-read diagnostic. NOT an enforcement path: it decides
       // nothing, narrows nothing, and never throws outward. It answers the

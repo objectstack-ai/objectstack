@@ -3,7 +3,7 @@
 /**
  * [ADR-0150 D3 · ADR-0090 Addendum] The two flow doors forward the caller's
  * permission-set addresses whole: which package's set each name is, and the
- * business units it is held at. A run that carries the caller's grants is not
+ * posts it is held through. A run that carries the caller's grants is not
  * re-resolved, so what the door drops the run does not have.
  *
  * The producer half. The run reads them as
@@ -19,7 +19,7 @@ import { buildAutomationContext } from './domains/automation.js';
 
 const FLOW_NAME = 'quote_generation';
 const QUOTE = { name: 'generate_quote', label: 'Generate quote', objectName: 'crm_opportunity', type: 'flow', target: FLOW_NAME };
-const ADDRESSES = [{ packageId: 'com.acme.crm', name: 'sales_lead', units: ['bu_east', null] }];
+const ADDRESSES = [{ packageId: 'com.acme.crm', name: 'sales_lead', posts: [{ position: 'sales_lead', unit: 'bu_east' }, { position: null, unit: null }] }];
 
 const ec = (more: Record<string, unknown> = {}) => ({
     userId: 'usr_1', tenantId: 'org_1', positions: ['sales_lead'], permissions: ['sales_lead'], systemPermissions: [],
@@ -43,7 +43,7 @@ const DOORS: Record<string, (caller: unknown) => Promise<any>> = {
 };
 
 describe.each(Object.entries(DOORS))('%s', (_, start) => {
-    it('hands the run the caller\'s addresses, units included, beside the names they address', async () => {
+    it('hands the run the caller\'s addresses, posts included, beside the names they address', async () => {
         expect(await start(ec())).toMatchObject({ permissions: ['sales_lead'], permissionSetAddresses: ADDRESSES });
     });
 

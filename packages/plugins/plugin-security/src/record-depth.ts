@@ -1,28 +1,36 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [ADR-0057 D1, ADR-0090 Addendum] A person's record depth, as ONE value: the
- * widest scope their sets answer, and the units each `unit` / `unit_and_below`
- * depth applies in ({@link RecordDepth}).
+ * [ADR-0057 D1, ADR-0090 Addendum] A person's record depth (the object grants'
+ * `readScope` and `writeScope`), as ONE value: the widest scope their posts
+ * bring, and the legs of a `unit` / `unit_and_below` depth ({@link RecordDepth}).
  *
  * ## The rule
  *
- * A person's posts are their `sys_user_position` assignments. The `readScope` /
- * `writeScope` a post brings applies in the business unit that assignment is
- * anchored to (`business_unit_id`). A post without a unit, a direct permission
- * set grant, the `everyone` baseline and a membership role apply in the
- * person's own units. `own_and_reports` follows the person, not a unit, and a
- * wider scope covers it. `org` depth, View All and Modify All are
- * organization-wide. Permission bits are never read here: they combine across
- * every set the person holds, whatever the unit.
+ * A post is one held (position, unit) pair: a `sys_user_position` assignment
+ * with the unit it is anchored to (`business_unit_id`), or without one. The
+ * direct permission set grants are one post, the `everyone` baseline one, each
+ * membership role one, all without a unit.
+ *
+ *  1. A post's depth is the widest its own permission sets declare. The sets of
+ *     one post combine; the sets of two posts do not.
+ *  2. A post's write depth counts only when the post's own sets grant a write
+ *     on the object ({@link postGrantsWrite}).
+ *  3. The depths of the posts add up. A `unit` / `unit_and_below` depth applies
+ *     in the post's unit, and in the person's own units for a post without one.
+ *     `own_and_reports` follows the manager chain and is a leg of its own, so
+ *     another post's unit depth does not cover it. `org` depth, View All and
+ *     Modify All are organization-wide and cover everything.
+ *
+ * Permission bits are otherwise not read here: they combine across every set
+ * the person holds, whatever the post.
  *
  * ## One value, every asker
  *
  * Every place that hands plugin-sharing a depth (the CRUD middleware's step
  * 2.6 stamps, the read filter, the write gates, share management, the
  * explainer) takes it from {@link resolveRecordDepth}, and the pre-upgrade
- * report from {@link recordDepthOver}, so none of them restates the rule. The
- * scope is `PermissionEvaluator.getEffectiveScope`'s answer, unchanged.
+ * report from {@link recordDepthOver}, so none of them restates the rule.
  */
 
 import {
@@ -31,21 +39,69 @@ import {
   resolveUserAuthzGrants,
 } from '@objectstack/core';
 import type { HierarchyDepthLeg, RecordDepth } from '@objectstack/spec/contracts';
+import type { PermissionSetAddress } from '@objectstack/spec/kernel';
 import type { PermissionSet, ObjectAccessScope } from '@objectstack/spec/security';
 import type { PermissionEvaluator } from './permission-evaluator.js';
 
-type UnitDepth = HierarchyDepthLeg['scope'];
+type UnitDepth = 'unit' | 'unit_and_below';
 
-/** One permission set a person holds, and the units they hold it at (`null`: without a unit). */
+/** One held (position, unit) pair, as a permission-set address states it. */
+export type HeldPost = NonNullable<PermissionSetAddress['posts']>[number];
+
+/** One permission set a person holds, and the posts they hold it through. */
 export interface PermissionSetHolding {
   readonly set: PermissionSet;
-  readonly units: ReadonlyArray<string | null>;
+  readonly posts: readonly HeldPost[];
 }
+
+/** What the rule asks of the permission evaluator. */
+type DepthEvaluator = Pick<PermissionEvaluator, 'getEffectiveScope' | 'getDeclaredScope' | 'checkObjectPermission'>;
 
 /** The depth of a principal whose holdings could not be read: their own records. */
 const OWN_RECORDS: RecordDepth = Object.freeze({ scope: 'own' });
 
+/** The post of a set no address explains: one post without a unit, the direct grants' own. */
+const UNSTATED_POST: HeldPost = Object.freeze({ position: null, unit: null });
+
 const isUnitDepth = (scope: unknown): scope is UnitDepth => scope === 'unit' || scope === 'unit_and_below';
+
+/**
+ * The writes whose row gate reads the write depth. plugin-sharing judges a
+ * write of a live row by its class (`rlsOperationForVerb`): an `update` and a
+ * `transfer` ask `canEdit`, a `delete` and a permanent `purge` ask `canDelete`,
+ * and both compare the row's owner with the write depth. `insert` has no row
+ * yet, and `restore` addresses a recycle-bin entry, judged by who deleted it.
+ */
+export const DEPTH_READING_WRITES = ['update', 'delete', 'transfer', 'purge'] as const;
+
+/**
+ * Does a post, by its own permission sets, grant a write on `object`? Modify All
+ * grants each of {@link DEPTH_READING_WRITES}, and one of them is enough: the
+ * write depth is one value for every write.
+ */
+function postGrantsWrite(evaluator: DepthEvaluator, object: string, sets: PermissionSet[], opts: { isPrivate?: boolean }): boolean {
+  return DEPTH_READING_WRITES.some((operation) => evaluator.checkObjectPermission(operation, object, sets, opts));
+}
+
+/** The depth one post brings, from the sets it holds. */
+function postDepth(evaluator: DepthEvaluator, opClass: 'read' | 'write', object: string, sets: PermissionSet[], opts: { isPrivate?: boolean }): ObjectAccessScope {
+  if (opClass === 'write' && !postGrantsWrite(evaluator, object, sets, opts)) return 'own';
+  return evaluator.getDeclaredScope(opClass, object, sets, opts) ?? 'own';
+}
+
+/** The holdings by post: each post's unit, and the sets held through it. */
+function setsByPost(holdings: readonly PermissionSetHolding[]): Array<{ unit: string | null; sets: PermissionSet[] }> {
+  const posts = new Map<string, { unit: string | null; sets: PermissionSet[] }>();
+  for (const { set, posts: held } of holdings) {
+    for (const { position, unit } of held) {
+      const key = JSON.stringify([position, unit]);
+      const post = posts.get(key);
+      if (post) post.sets.push(set);
+      else posts.set(key, { unit, sets: [set] });
+    }
+  }
+  return [...posts.values()];
+}
 
 /**
  * What a depth held WITHOUT a unit means: the person's own units, the ones they
@@ -57,12 +113,12 @@ function legWithoutUnit(scope: UnitDepth): HierarchyDepthLeg {
 }
 
 /**
- * The canonical legs of `held` (each unit's widest unit depth, `null` for the
- * holding without one): ids sorted, `unit` before `unit_and_below`, named units
- * before the leg without one.
+ * The canonical legs: `own_and_reports` where a post brings it, then `held`
+ * (each unit's widest unit depth, `null` for the posts without one) as `unit`
+ * before `unit_and_below`, named units, sorted, before the leg without one.
  */
-function legsOf(held: ReadonlyMap<string | null, UnitDepth>): HierarchyDepthLeg[] {
-  const legs: HierarchyDepthLeg[] = [];
+function legsOf(reports: boolean, held: ReadonlyMap<string | null, UnitDepth>): HierarchyDepthLeg[] {
+  const legs: HierarchyDepthLeg[] = reports ? [{ scope: 'own_and_reports' }] : [];
   for (const scope of ['unit', 'unit_and_below'] as const) {
     const units = [...held].filter(([unit, depth]) => unit !== null && depth === scope).map(([unit]) => unit as string).sort();
     if (units.length > 0) legs.push({ scope, units });
@@ -72,55 +128,65 @@ function legsOf(held: ReadonlyMap<string | null, UnitDepth>): HierarchyDepthLeg[
 }
 
 /**
- * The record depth a list of holdings gives on `object`. Legs exist only when
- * the widest scope is a unit depth: a wider scope (`org`, View All, Modify All)
- * covers every unit, and a narrower one is not about units.
+ * The record depth a list of holdings gives on `object` (module doc). Legs
+ * exist only when the widest scope is a unit depth: `org` covers every part,
+ * and `own_and_reports` alone has none.
+ *
+ * An object no set declares a depth on is answered by the evaluator: `own`, or
+ * `org` for an object no set names at all, which the object gate refuses. A
+ * person whose posts all declare a depth that does not count reaches their own
+ * records.
  */
 export function recordDepthOver(
-  evaluator: Pick<PermissionEvaluator, 'getEffectiveScope' | 'getDeclaredScope'>,
+  evaluator: DepthEvaluator,
   opClass: 'read' | 'write',
   object: string,
   holdings: readonly PermissionSetHolding[],
   opts: { isPrivate?: boolean } = {},
 ): RecordDepth {
-  const scope = evaluator.getEffectiveScope(opClass, object, holdings.map((h) => h.set), opts);
-  if (!isUnitDepth(scope)) return { scope };
-  const held = new Map<string | null, UnitDepth>();
-  for (const { set, units } of holdings) {
-    const own = evaluator.getDeclaredScope(opClass, object, [set], opts);
-    if (!isUnitDepth(own)) continue;
-    for (const unit of units) if (held.get(unit) !== 'unit_and_below') held.set(unit, own);
+  const all = holdings.map((h) => h.set);
+  if (evaluator.getDeclaredScope(opClass, object, all, opts) === undefined) {
+    return { scope: evaluator.getEffectiveScope(opClass, object, all, opts) };
   }
-  return { scope, legs: legsOf(held) };
+  let reports = false;
+  const held = new Map<string | null, UnitDepth>();
+  for (const { unit, sets } of setsByPost(holdings)) {
+    const depth = postDepth(evaluator, opClass, object, sets, opts);
+    if (depth === 'org') return { scope: 'org' };
+    if (depth === 'own_and_reports') reports = true;
+    if (isUnitDepth(depth) && held.get(unit) !== 'unit_and_below') held.set(unit, depth);
+  }
+  if (held.size === 0) return { scope: reports ? 'own_and_reports' : 'own' };
+  return { scope: [...held.values()].includes('unit_and_below') ? 'unit_and_below' : 'unit', legs: legsOf(reports, held) };
 }
 
-/** An address a context carries for one held set, `units` included where its producer stated them. */
-type HeldAddress = { readonly packageId: string | null; readonly name: string; readonly units?: ReadonlyArray<string | null> };
+/** An address a context carries for one held set, `posts` included where its producer stated them. */
+type HeldAddress = Pick<PermissionSetAddress, 'packageId' | 'name' | 'posts'>;
 
-/** The addresses that state their units, by set; `undefined` when any does not, or there are none. */
-function statedUnits(addresses: unknown): Map<string, ReadonlyArray<string | null>> | undefined {
+/** The addresses that state their posts, by set; `undefined` when any does not, or there are none. */
+function statedPosts(addresses: unknown): Map<string, readonly HeldPost[]> | undefined {
   if (!Array.isArray(addresses) || addresses.length === 0) return undefined;
-  const units = new Map<string, ReadonlyArray<string | null>>();
+  const posts = new Map<string, readonly HeldPost[]>();
   for (const address of addresses as HeldAddress[]) {
-    if (!Array.isArray(address?.units)) return undefined;
-    units.set(permissionSetAddressKey(address.packageId, address.name), address.units);
+    if (!Array.isArray(address?.posts)) return undefined;
+    posts.set(permissionSetAddressKey(address.packageId, address.name), address.posts);
   }
-  return units;
+  return posts;
 }
 
 /**
- * [ADR-0090 Addendum] `sets` with the units `addresses` states for each. A set
+ * [ADR-0090 Addendum] `sets` with the posts `addresses` states for each. A set
  * no address explains (a name a caller seeded, a baseline applied by name) is
- * held without a unit.
+ * held through a post without a unit, the one the direct grants are.
  */
 export function holdingsAt(
   sets: readonly PermissionSet[],
   addresses: unknown,
 ): PermissionSetHolding[] {
-  const stated = statedUnits(addresses) ?? new Map<string, ReadonlyArray<string | null>>();
+  const stated = statedPosts(addresses) ?? new Map<string, readonly HeldPost[]>();
   return sets.map((set) => {
     const { packageId, name } = catalogEntryAddress({ name: set.name, packageId: (set as { _packageId?: string })._packageId });
-    return { set, units: stated.get(permissionSetAddressKey(packageId, name)) ?? [null] };
+    return { set, posts: stated.get(permissionSetAddressKey(packageId, name)) ?? [UNSTATED_POST] };
   });
 }
 
@@ -133,8 +199,8 @@ export interface RecordDepthHost {
 
 /**
  * The person's grants, read again for a context whose producer did not state
- * where its sets are held: once per context object, the failure included.
- * `null` when they could not be read.
+ * the posts its sets are held through: once per context object, the failure
+ * included. `null` when they could not be read.
  */
 const rereadHoldings = new WeakMap<object, Promise<readonly HeldAddress[] | null>>();
 
@@ -150,8 +216,8 @@ function readHeldAddresses(host: RecordDepthHost, context: any): Promise<readonl
       return grants.permissionSetAddresses ?? [];
     } catch (error) {
       host.logger?.warn?.(
-        '[security] the business units a person holds their permission sets at could not be read: a record depth ' +
-          'applies in the unit it is held at, so this operation reaches the person\'s own records only',
+        '[security] the posts a person holds their permission sets through could not be read: a record depth is read ' +
+          'post by post, so this operation reaches the person\'s own records only',
         { userId: String(context.userId), error: error instanceof Error ? error.message : String(error) },
       );
       return null;
@@ -165,11 +231,13 @@ function readHeldAddresses(host: RecordDepthHost, context: any): Promise<readonl
  * [ADR-0057 D1] The record depth `context`'s principal has on `object`, over
  * the sets already resolved for it.
  *
- * The units come from the context's own addresses
+ * The posts come from the context's own addresses
  * (`ExecutionContext.permissionSetAddresses`), so a request that resolved its
- * caller reads nothing here. A context that carries set names and no units has
- * them read once, and only when a unit depth is in play; if that read fails the
- * principal reaches their own records.
+ * caller reads nothing here. A context that carries set names and no posts has
+ * them read once, and only when the posts can move the answer: every sharing
+ * out of the sets over posts lies between all of them in one post and each in
+ * its own, so where those two agree on a scope without legs, that is it. If the
+ * read fails the principal reaches their own records.
  *
  * A context acting on behalf of a person answers the scope alone: its own depth
  * is a ceiling, held at no post, and the person's depth is resolved from the
@@ -183,15 +251,19 @@ export async function resolveRecordDepth(
   sets: readonly PermissionSet[],
   opts: { isPrivate?: boolean } = {},
 ): Promise<RecordDepth> {
-  const scope: ObjectAccessScope = host.permissionEvaluator.getEffectiveScope(opClass, object, [...sets], opts);
-  if (!isUnitDepth(scope) || context?.onBehalfOf?.userId) return { scope };
+  const evaluator = host.permissionEvaluator;
+  if (context?.onBehalfOf?.userId) return { scope: evaluator.getEffectiveScope(opClass, object, [...sets], opts) };
   let addresses: unknown = context?.permissionSetAddresses;
-  if (context?.userId && statedUnits(addresses) === undefined) {
+  if (context?.userId && statedPosts(addresses) === undefined) {
+    const depthOver = (postOf: (index: number) => HeldPost) =>
+      recordDepthOver(evaluator, opClass, object, sets.map((set, i) => ({ set, posts: [postOf(i)] })), opts);
+    const together = depthOver(() => UNSTATED_POST);
+    if (!together.legs && depthOver((i) => ({ position: String(i), unit: null })).scope === together.scope) return together;
     const read = await readHeldAddresses(host, context);
     if (read === null) return OWN_RECORDS;
     addresses = read;
   }
-  return recordDepthOver(host.permissionEvaluator, opClass, object, holdingsAt(sets, addresses), opts);
+  return recordDepthOver(evaluator, opClass, object, holdingsAt(sets, addresses), opts);
 }
 
 /** A unit's name for a reader, or its id where no name was read. */
@@ -215,13 +287,16 @@ export async function readUnitNames(ql: unknown, ids: Iterable<string>): Promise
 }
 
 /**
- * The units each leg of `depth` applies in, in words, for the explainer's depth
- * layer; `''` for a depth that has no legs. One read of the unit names.
+ * The legs of `depth` in words, for the explainer's depth layer: the units each
+ * unit depth applies in, and the manager chain; `''` for a depth that has no
+ * legs. One read of the unit names.
  */
 export async function describeDepthUnits(ql: unknown, depth: RecordDepth): Promise<string> {
   if (!depth.legs || depth.legs.length === 0) return '';
-  const names = await readUnitNames(ql, depth.legs.flatMap((leg) => leg.units ?? []));
-  const legs = depth.legs.map((leg) => `'${leg.scope}' in ${
-    leg.units === null ? "the person's own units" : leg.units.map((unit) => names.get(unit) ?? unit).join(', ')}`);
+  const names = await readUnitNames(ql, depth.legs.flatMap((leg) => ('units' in leg ? leg.units ?? [] : [])));
+  const legs = depth.legs.map((leg) => `'${leg.scope}' ${
+    !('units' in leg) ? 'down the manager chain'
+      : leg.units === null ? "in the person's own units"
+        : `in ${leg.units.map((unit) => names.get(unit) ?? unit).join(', ')}`}`);
   return ` A post's depth applies in the post's own unit: ${legs.join('; ')}.`;
 }
