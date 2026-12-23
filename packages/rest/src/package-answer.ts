@@ -98,9 +98,10 @@ function memoizedSources(sources: MetaItemReadGateSources): MetaItemReadGateSour
         resolveCaller: () => (caller ??= (async () => {
             const resolved = await sources.resolveCaller();
             if (!resolved) return resolved;
-            // Whoever may save an item reads what they may save back whole: the save door's own verdict.
+            // Whoever may save an item reads what they may save back whole: the save door's own
+            // verdict. The system is answered before any gate asks, so it is not told apart here.
             const { allowed } = metaWriteCapabilityVerdict({
-                isSystem: (resolved as { isSystem?: unknown }).isSystem === true,
+                isSystem: false,
                 systemPermissions: resolved.systemPermissions,
                 operation: 'save',
             });
