@@ -129,7 +129,7 @@ export type { IndexExec } from './migrations/partial-index-probe.js';
 // schema-sync pass, and nothing where one already stands: the seam behind an
 // index's table, resolved as the build resolves it, and the build's own read.
 export { resolveIndexSeamForTable } from './migrations/partial-index-probe.js';
-export { readRuntimeIndexObstacle, readRuntimeIndexStanding } from './migrations/runtime-indexes-at-schema-sync.js';
+export { readRuntimeIndexForm, readRuntimeIndexObstacle, readRuntimeIndexStanding } from './migrations/runtime-indexes-at-schema-sync.js';
 export type { RuntimeIndexStanding } from './migrations/runtime-indexes-at-schema-sync.js';
 
 // [ADR-0150 D4] `sys_metadata_activation`'s one row per (metadata_type, name)
@@ -383,6 +383,7 @@ export type { MetadataHostEngine } from './host-engine.js';
 // "which packages are read-only" has ONE definition rather than two that drift.
 export { isWritablePackage, READ_ONLY_PACKAGE_SCOPES } from './package-writability.js';
 export { refuseNamespaceObjectNameClashes } from './protocol-save-door-refusals.js';
+export { judgeMetaItemSave, type JudgedMetaItemSave, type MetaItemSaveVerdict } from './protocol-save-judge.js';
 // [ADR-0150 D5, epic #31527 child G1] The qualified by-name path's reading:
 // the sub-resource literals that keep their route (`/meta/:type/:name/history`),
 // and the address shape `resolveMetaItemAddress` answers. Both transports read them.

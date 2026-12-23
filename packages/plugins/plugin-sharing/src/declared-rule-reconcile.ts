@@ -92,7 +92,8 @@ import {
   textOperatorDoorVerdict,
 } from '@objectstack/spec/data';
 import { resolveTenantFieldName } from '@objectstack/objectql';
-import { ACCESS_LEVELS, normalizeStoredAccessLevel } from './access-level.js';
+import { normalizeStoredAccessLevel } from './access-level.js';
+import { accessLevelRank as rank } from './share-grant-row.js';
 
 /** Rows per page of every read. A page size, never a cap. */
 export const DECLARED_RULE_RECONCILE_PAGE = 1000;
@@ -189,15 +190,14 @@ interface Desired {
 }
 
 interface Current extends Desired {
-  id: string;
+  /** Every row stored for the grant. */
+  ids: string[];
+  /** The widest level among them. */
   accessLevel: string;
 }
 
 /** How many failed organizations the failure line names. */
 const FAILED_ORGANIZATIONS_NAMED = 10;
-
-/** A level's place in the order of access, lowest first. */
-const rank = (level: unknown): number => ACCESS_LEVELS.indexOf(normalizeStoredAccessLevel(level));
 
 const GRANT_FIELDS = ['id', 'record_id', 'recipient_id', 'access_level', 'organization_id'];
 
@@ -702,10 +702,15 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
       if (!served(organization)) continue;
       const recordId = String(row.record_id);
       const recipientId = String(row.recipient_id);
-      current.set(keyOf(organization, recordId, recipientId), {
-        id: String(row.id), organization, recordId, recipientId,
-        accessLevel: normalizeStoredAccessLevel(row.access_level),
-      });
+      const key = keyOf(organization, recordId, recipientId);
+      const accessLevel = normalizeStoredAccessLevel(row.access_level);
+      const held = current.get(key);
+      if (held) {
+        held.ids.push(String(row.id));
+        if (rank(accessLevel) > rank(held.accessLevel)) held.accessLevel = accessLevel;
+      } else {
+        current.set(key, { ids: [String(row.id)], organization, recordId, recipientId, accessLevel });
+      }
     }
     const rows = grantsOwed ? await readAll(first.object_name, { $and: [criteria, { id: { $in: ids } }] }, recordFields, ids.length) : [];
     const desired = await owed(rows);
@@ -723,8 +728,8 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
       const have = current.get(key);
       if (have) {
         // The revoke half only lowers a level; raising one is the grant half's.
-        const change = have.accessLevel !== first.access_level &&
-          (create || rank(first.access_level) < rank(have.accessLevel));
+        const change = (create && have.ids.length > 1) || (have.accessLevel !== first.access_level &&
+          (create || rank(first.access_level) < rank(have.accessLevel)));
         if (change) workOf(want.organization).writes.push({ ...want, update: true });
       } else if (create) {
         workOf(want.organization).writes.push({ ...want, update: false });
@@ -737,7 +742,7 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
       const projection = byOrganization.get(organization)!;
       try {
         for (const r of w.revokes) {
-          await port.revoke(r.id);
+          for (const id of r.ids) await port.revoke(id);
           result.grantsRevoked += 1;
           acted.add(r.recordId);
         }

@@ -25,7 +25,8 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * bounding box reads, so theirs is measured by hit-testing the page.
  *
  * objectstack#42965 added the button that removes a tag, which takes its tap the
- * same way, and the form renderer's own Cancel, Reset and Submit buttons.
+ * same way, and the form renderer's own Cancel, Reset and Submit buttons; then
+ * the wizard form's step buttons and the filter builder's list of values.
  *
  * REAL, read out of the source at run time: the two tokens, the primitives'
  * base classes, each control's own, and the calendar's cell-size classes (the
@@ -51,6 +52,8 @@ function grab(file: string, re: RegExp, mustContain: string[]): string {
 const WIDGETS = 'packages/fields/src/widgets';
 const TOUCH = `${WIDGETS}/touchTarget.ts`;
 const FORM = 'packages/components/src/renderers/form/form.tsx';
+const WIZARD = 'packages/plugin-form/src/WizardForm.tsx';
+const FILTER = 'packages/components/src/custom/filter-builder.tsx';
 const CLS = {
   height: grab(TOUCH, /PHONE_TOUCH_HEIGHT = '([^']+)'/, ['min-h-[44px]', 'sm:min-h-0']),
   square: grab(TOUCH, /PHONE_TOUCH_SQUARE = '([^']+)'/, ['min-w-[44px]', 'sm:min-w-0']),
@@ -77,6 +80,19 @@ const CLS = {
   formCancel: grab(FORM, /onClick=\{handleCancel\}[^>]*?className="([^"]+)"/, ['w-full', 'sm:w-auto']),
   formReset: grab(FORM, /type="reset"[^>]*?className="([^"]+)"/, ['w-full', 'sm:w-auto']),
   formSubmit: grab(FORM, /type="submit"[^>]*?className="([^"]+)"/, ['w-full', 'sm:w-auto']),
+  wizardBar: grab(WIZARD, /\{\/\* Navigation Buttons \*\/\}\s*<div className="([^"]+)"/, ['flex', 'justify-between']),
+  wizardSteps: grab(WIZARD, /<div className="([^"]+)">\s*\{\/\* Step counter \*\/\}/, ['flex', 'gap-2']),
+  wizardCounter: grab(WIZARD, /\{\/\* Step counter \*\/\}\s*<span className="([^"]+)"/, ['text-sm']),
+  wizardCancel: grab(WIZARD, /onClick=\{handleCancel\}\s*className="([^"]+)"/, ['min-h-[44px]']),
+  wizardBack: grab(WIZARD, /onClick=\{handlePrev\}\s*className="([^"]+)"/, ['min-h-[44px]']),
+  wizardNext: grab(WIZARD, /form=\{stepFormId\}\s*disabled=\{!!closedAffordance\}\s*className="([^"]+)"/, ['min-h-[44px]']),
+  wizardSubmit: grab(WIZARD, /form=\{stepFormId\}\s*disabled=\{submitting [^}]*\}\s*className="([^"]+)"/, ['min-h-[44px]']),
+  valuesBox: grab(FILTER, /const VALUE_LIST_BOX_CLASS =\s*"([^"]+)"/, ['flex-wrap', 'p-1.5']),
+  valuesTag: grab(FILTER, /const VALUE_LIST_TAG_CLASS =\s*"([^"]+)"/, ['gap-1']),
+  valuesText: grab(FILTER, /<span className="([^"]+)">\{String\(v\)\}<\/span>/, ['truncate']),
+  valuesRemove: grab(FILTER, /const VALUE_LIST_REMOVE_CLASS =\s*"([^"]+)"/, ['ml-0.5']),
+  valuesIcon: grab(FILTER, /className=\{VALUE_LIST_REMOVE_CLASS\}[\s\S]*?<X className="([^"]+)"/, ['h-3', 'w-3']),
+  valuesInput: grab(FILTER, /const VALUE_LIST_INPUT_CLASS =\s*"([^"]+)"/, ['h-7']),
 };
 
 /**
@@ -93,6 +109,9 @@ grab(`${WIDGETS}/TagsField.tsx`, /(cn\(DRAFT_INPUT_CLASS, PHONE_TOUCH_HEIGHT\))/
 grab(`${WIDGETS}/TagsField.tsx`, /(cn\(BOX_CLASS, className\))/, ['className)']);
 grab(`${WIDGETS}/TagsField.tsx`, /<Badge key=\{t\} variant="secondary" className=\{(TAG_CLASS)\}/, ['TAG_CLASS']);
 grab(`${WIDGETS}/TagsField.tsx`, /<button[^<]*className=\{(REMOVE_CLASS)\}/, ['REMOVE_CLASS']);
+grab(FILTER, /className=\{(VALUE_LIST_BOX_CLASS)\}/, ['VALUE_LIST_BOX_CLASS']);
+grab(FILTER, /<Badge [^>]*variant="secondary" className=\{(VALUE_LIST_TAG_CLASS)\}/, ['VALUE_LIST_TAG_CLASS']);
+grab(FILTER, /className=\{(VALUE_LIST_INPUT_CLASS)\}/, ['VALUE_LIST_INPUT_CLASS']);
 
 /** Tailwind-merge's effect on an `Input` whose className names its own sizes. */
 const without = (cls: string, re: RegExp) => cls.split(/\s+/).filter((t) => !re.test(t)).join(' ');
@@ -150,6 +169,28 @@ const tagForm = (tags: string[]) =>
   `<button id="reset" type="reset" class="${CLS.buttonBase} h-10 px-4 py-2 ${CLS.formReset}">Reset</button>` +
   `<button id="submit" type="submit" class="${CLS.buttonBase} h-10 px-4 py-2 ${CLS.formSubmit}">Update</button>` +
   '</div></form>';
+
+/** The filter builder's list of values: the same tree as the tag field, with an icon in the remove button. */
+const valueList = (values: string[], boxWidth = '100%') =>
+  '<form style="padding:0 16px">' +
+  `<div class="${CLS.valuesBox}" style="width:${boxWidth}">` +
+  values.map((v) => `<div data-tag class="${CLS.badge} ${CLS.valuesTag}"><span class="${CLS.valuesText}">${v}</span>` +
+    `<button type="button" aria-label="Remove ${v}" class="${CLS.valuesRemove}"><svg class="${CLS.valuesIcon}" viewBox="0 0 24 24"></svg></button></div>`).join('') +
+  `<input id="draft" class="${without(CLS.input, /^(h-|p[xy]?-|border|bg-|focus-visible:ring-2|text-base$)/)} ${CLS.valuesInput}" /></div></form>`;
+
+const VALUE_SETS: Record<string, string[]> = {
+  one: ['Oslo'],
+  several: ['Oslo', 'Rotterdam', 'Lyon', 'Gdansk', 'Bergen', 'Antwerp'],
+  long: ['Oslo', 'Llanfairpwllgwyngyll', 'Lyon'],
+};
+
+/** The wizard form's step bar, on a middle step and on the last one. */
+const wizardBar = (last: boolean) => {
+  const button = (id: string, own: string) => `<button id="${id}" type="button" class="${CLS.buttonBase} h-10 px-4 py-2 ${own}">${id}</button>`;
+  return `<form style="padding:0 16px"><div class="${CLS.wizardBar}"><div>${button('Cancel', CLS.wizardCancel)}</div>` +
+    `<div class="${CLS.wizardSteps}"><span class="${CLS.wizardCounter}">Step ${last ? 3 : 2} of 3</span>` +
+    `${button('Back', CLS.wizardBack)}${last ? button('Create', CLS.wizardSubmit) : button('Next', CLS.wizardNext)}</div></div></form>`;
+};
 
 let css = '';
 test.beforeAll(async () => {
@@ -213,11 +254,11 @@ async function measure(page: Page, width: number) {
   }>;
 }
 
-/** The tag form, hit-tested: every point is asked of the page, so an area another control covers does not count. */
-async function measureTagForm(page: Page, width: number, tags: string[], dir: 'ltr' | 'rtl' = 'ltr') {
+/** A form, hit-tested: every point is asked of the page, so an area another control covers does not count. */
+async function measureForm(page: Page, width: number, form: string, controls: string[], dir: 'ltr' | 'rtl' = 'ltr') {
   await page.setViewportSize({ width, height: 812 });
-  await page.setContent(`<html dir="${dir}"><style>html,body{margin:0}${css}</style>${tagForm(tags)}</html>`, { waitUntil: 'load' });
-  return page.evaluate(() => {
+  await page.setContent(`<html dir="${dir}"><style>html,body{margin:0}${css}</style>${form}</html>`, { waitUntil: 'load' });
+  return page.evaluate((ids) => {
     const hit = (el: Element, x: number, y: number) => document.elementFromPoint(x, y) === el;
     const corners = (el: Element, l: number, t: number, w: number, h: number) =>
       [hit(el, l + 1, t + 1), hit(el, l + w - 1, t + 1), hit(el, l + 1, t + h - 1), hit(el, l + w - 1, t + h - 1)];
@@ -230,6 +271,7 @@ async function measureTagForm(page: Page, width: number, tags: string[], dir: 'l
     };
     return {
       docScroll: document.documentElement.scrollWidth,
+      boxOverflow: document.querySelector('form > div')!.scrollWidth - document.querySelector('form > div')!.clientWidth,
       boxHeight: document.querySelector('form > div')!.getBoundingClientRect().height,
       // The 44 px square centred on each remove button: probed one pixel inside
       // each corner, and one pixel outside each edge.
@@ -254,10 +296,13 @@ async function measureTagForm(page: Page, width: number, tags: string[], dir: 'l
           buttonGap: Math.round((rtl ? r.left - tag.left : tag.right - r.right) * 10) / 10,
         };
       }),
-      controls: ['draft', 'cancel', 'reset', 'submit'].map((id) => own(document.getElementById(id)!)),
+      controls: ids.map((id) => own(document.getElementById(id)!)),
     };
-  });
+  }, controls);
 }
+
+const measureTagForm = (page: Page, width: number, tags: string[], dir: 'ltr' | 'rtl' = 'ltr') =>
+  measureForm(page, width, tagForm(tags), ['draft', 'cancel', 'reset', 'submit'], dir);
 
 test.describe('form field controls at phone width (objectstack#29072)', () => {
   for (const width of [375, 390]) {
@@ -346,6 +391,55 @@ test.describe('form field controls at phone width (objectstack#29072)', () => {
       expect(x.inside, x.name).toEqual([false, false, false, false]);
     }
     expect(Object.fromEntries(r.controls.map((c) => [c.id, c.h]))).toEqual({ draft: 28, cancel: 40, reset: 40, submit: 40 });
+  });
+
+  for (const dir of ['ltr', 'rtl'] as const) {
+    test(`the filter builder's list of values: each remove button takes a 44 px tap and the input is 44 px high, ${dir} (objectstack#42965)`, async ({ page }) => {
+      for (const width of [375, 390]) {
+        // In a filter row the box is half of the row, about 130 px of a phone.
+        for (const [name, values, box] of [...Object.entries(VALUE_SETS), ['long in a filter row', VALUE_SETS.long, '130px'] as const]) {
+          const r = await measureForm(page, width, valueList(values, box), ['draft'], dir);
+          expect(r.removes.map((x) => x.name)).toEqual(values.map((v) => `Remove ${v}`));
+          for (const x of r.removes) {
+            const at = `${name} at ${width}px, ${x.name}`;
+            expect.soft(x.inside, `${at}: a corner of the 44 px square does not hit it`).toEqual([true, true, true, true]);
+            expect.soft(x.outside, `${at}: the tap area reaches past its 44 px`).toEqual([false, false, false, false]);
+            expect.soft({ text: x.textGap, button: x.buttonGap }, `${at}: px from the text and from the button to the value's edge`).toEqual({ text: 11, button: 1 });
+          }
+          expect.soft(r.boxOverflow, `${name} at ${width}px: a value sticks out of the box`).toBeLessThanOrEqual(0);
+          expect.soft(r.controls[0].h, `${name} at ${width}px: input height`).toBeGreaterThanOrEqual(44);
+          expect.soft(r.controls[0].edges, `${name} at ${width}px: another control covers an edge of the input`).toEqual([true, true, true, true]);
+          expect.soft(r.docScroll, `${name} at ${width}px: the page scrolls sideways`).toBeLessThanOrEqual(width);
+        }
+      }
+    });
+
+    test(`the wizard form's step buttons are 44 px high, ${dir} (objectstack#42965)`, async ({ page }) => {
+      for (const width of [375, 390]) {
+        for (const last of [false, true]) {
+          const r = await measureForm(page, width, wizardBar(last), ['Cancel', 'Back', last ? 'Create' : 'Next'], dir);
+          for (const c of r.controls) {
+            expect.soft(c.h, `${c.id} height at ${width}px`).toBeGreaterThanOrEqual(44);
+            expect.soft(c.w, `${c.id} width at ${width}px`).toBeGreaterThanOrEqual(44);
+            expect.soft(c.edges, `${c.id} at ${width}px: another control covers an edge of it`).toEqual([true, true, true, true]);
+          }
+          expect.soft(r.docScroll, `the page scrolls sideways at ${width}px`).toBeLessThanOrEqual(width);
+        }
+      }
+    });
+  }
+
+  test('from sm up the list of values and the step buttons keep their sizes (objectstack#42965)', async ({ page }) => {
+    const list = await measureForm(page, 1280, valueList(VALUE_SETS.several), ['draft']);
+    expect(list.boxHeight).toBe(42);
+    for (const x of list.removes) {
+      expect({ tag: x.tagHeight, drawn: x.drawn, inside: x.inside }, x.name).toEqual({ tag: 22, drawn: [12, 12], inside: [false, false, false, false] });
+    }
+    expect(list.controls[0].h).toBe(28);
+    for (const last of [false, true]) {
+      const bar = await measureForm(page, 1280, wizardBar(last), ['Cancel', 'Back', last ? 'Create' : 'Next']);
+      expect(bar.controls.map((c) => c.h)).toEqual([40, 40, 40]);
+    }
   });
 
   test('from sm up the primitives keep their own heights', async ({ page }) => {

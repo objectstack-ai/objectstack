@@ -71,6 +71,7 @@ import {
 import { allowPerfDisclosure, isPerfDisclosurePrincipal } from '@objectstack/observability';
 import { ifNoneMatchHits, representationEtag, REVALIDATE_PRIVATE_CACHE_CONTROL } from '@objectstack/types';
 import { withIdentityRoundLocale, type HeldUserLocale } from './identity-round-locale';
+import { appsWithoutProtocol, namedApps } from './me-apps-fallback';
 
 /** API prefix these endpoints mount under unless the host overrides it. */
 export const DEFAULT_CURRENT_USER_PREFIX = '/api/v1';
@@ -361,7 +362,8 @@ interface ServedAppLister {
  * [#29613, ADR-0146 D8 item 2] The apps the protocol SERVES — the list
  * `GET /meta/app` answers, a `.custom` pair's published override over the
  * base's app — or `undefined` when no protocol service is registered (or it
- * has no list read), and `/me/apps` reads the registry as it always has.
+ * has no list read), and `/me/apps` answers without one
+ * ({@link appsWithoutProtocol}).
  *
  * A protocol list read that fails is warned once per request and answered
  * from the registry, the degraded source this endpoint already falls back on;
@@ -1375,15 +1377,16 @@ export function registerCurrentUserEndpoints(
     }));
 
     // GET /me/apps — list apps the current user is allowed to enter.
-    // Apps live in the ENGINE REGISTRY (runtime AppPlugin registerApp()),
-    // not the metadata service — reading `metadata.list('app')` returned
-    // [] for every principal (#2752), leaving tabPermissions and
-    // AppSchema.requiredPermissions with no enforced consumer. Source
-    // from `registry.getAllApps()` (the same authority the meta routes
-    // use, nav contributions merged), with the metadata service kept as
-    // an additive fallback for runtime-draft-published apps. [#29613] With
-    // the protocol service present, its served list stands in for the
-    // registry's ({@link servedAppsOf}). Filters:
+    // The candidates are the protocol's SERVED list (`getMetaItems`, what
+    // `GET /meta/app` serves, nav contributions merged, a `.custom` package's
+    // published override in its base's place) whenever a protocol service
+    // answers ({@link servedAppsOf}). Where none does, they are the engine
+    // registry's apps — runtime `registerApp()` puts them there, and reading
+    // `metadata.list('app')` alone returned [] for every principal (#2752) —
+    // and then the metadata service's for what the registry does not hold
+    // ({@link appsWithoutProtocol}). An app is its name AND its package, so
+    // two packages that hold one name are two entries, each naming its
+    // package in `_packageId` as `GET /meta/app` does. Filters, on each entry:
     //   1. AppSchema.requiredPermissions ⊆ ctx.systemPermissions
     //   2. ctx.tabPermissions[app.name] !== 'hidden'
     // Anonymous users get an empty array. When SecurityPlugin is absent
@@ -1392,34 +1395,13 @@ export function registerCurrentUserEndpoints(
         const execCtx = await resolveCtx(c);
         if (!execCtx?.userId) return c.json({ apps: [] });
         try {
-            const byName = new Map<string, any>();
-            // [#29613, ADR-0146 D8 item 2] With the protocol service present,
-            // the apps are the protocol's SERVED list (`getMetaItems`, what
-            // `GET /meta/app` serves, nav contributions merged), so a `.custom`
-            // pair's published override of a base's app is listed over the
-            // base's app. The registry's list holds the base's app alone under
-            // the name since the override no longer takes its bare slot.
+            // [#43337] The served list is the whole answer: the metadata
+            // service holds what the booted artifact shipped, a disabled
+            // package's app included, so nothing is merged over it. Only
+            // where no protocol answers are the registry and the metadata
+            // service read ({@link appsWithoutProtocol}).
             const served = await servedAppsOf(ctx);
-            if (served !== undefined) {
-                for (const app of served) {
-                    if ((app as { name?: unknown })?.name) byName.set(String((app as { name: unknown }).name), app);
-                }
-            } else try {
-                // The PUBLIC accessor. This read used to reach ObjectQL's
-                // private `_registry` while `/auth/me/permissions` read the
-                // `registry` getter over the same field, on the same object,
-                // in the same file — visible only once both were typed.
-                const registry = ctx.getService<IObjectQLEngine>('objectql')?.registry;
-                for (const app of registry?.getAllApps?.() ?? []) {
-                    if ((app as { name?: unknown })?.name) byName.set(String((app as { name: unknown }).name), app);
-                }
-            } catch { /* registry unavailable — fall through to metadata */ }
-            try {
-                const metadata = ctx.getService<IMetadataService>('metadata');
-                for (const app of ((await metadata?.list?.('app')) ?? []) as any[]) {
-                    if (app?.name && !byName.has(String(app.name))) byName.set(String(app.name), app);
-                }
-            } catch { /* metadata service optional */ }
+            const candidates = served !== undefined ? namedApps(served) : await appsWithoutProtocol(ctx);
             // Resolve the caller's effective capability/tab surface the
             // same way /auth/me/permissions does — resolveCtx() carries
             // neither systemPermissions nor tabPermissions, so filtering
@@ -1460,7 +1442,11 @@ export function registerCurrentUserEndpoints(
                     }
                 }
             } catch { failOpen = true; }
-            const apps = [...byName.values()].filter((app: any) => {
+            // [#43362] Each app is judged on its own, never folded by name
+            // first: an app the caller may not open hides no other one.
+            // `tabPermissions` names apps, so a `hidden` tab hides every app
+            // of its name.
+            const apps = candidates.filter((app) => {
                 if (tabs[app.name] === 'hidden') return false;
                 if (failOpen) return true;
                 const req: string[] = Array.isArray(app.requiredPermissions) ? app.requiredPermissions : [];
