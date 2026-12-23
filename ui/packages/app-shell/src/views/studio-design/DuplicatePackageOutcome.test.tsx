@@ -54,8 +54,8 @@ describe('DuplicatePackageOutcome', () => {
   });
 
   it.each([
-    ['zh-CN', '以下 Webhook 在副本中已关闭，暂时不会发送任何内容：通知服务台。如需从副本发送，请在副本的「高级 › 全部类型」中打开该 Webhook 并启用。'],
-    ['en', 'These webhooks are switched off in the copy, so they send nothing yet: 通知服务台. To send from the copy as well, open the webhook in the copy, under Advanced › All types, and switch it on.'],
+    ['zh-CN', '以下 Webhook 在副本中保存为关闭状态：通知服务台。如需从副本发送，请在副本的「高级 › 全部类型」中打开该 Webhook 并启用。'],
+    ['en', 'These webhooks were saved switched off in the copy: 通知服务台. To send from the copy as well, open the webhook in the copy, under Advanced › All types, and switch it on.'],
   ])('names a webhook that arrived switched off, and the step that switches it on (%s)', (locale, sentence) => {
     draw({ ...WHOLE, notes: [webhook('desk_notify', '通知服务台')] }, locale);
     expect(screen.getByTestId('studio-package-menu-duplicate-webhooks').textContent).toBe(sentence);

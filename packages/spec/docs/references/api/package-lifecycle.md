@@ -126,7 +126,7 @@ const result = DiscardPackageDraftsResponseSchema.parse(data);
 | **type** | `string` | ✅ | Metadata type of the copied item. |
 | **name** | `string` | ✅ | Name of the copied item, as `copied` lists it. |
 | **label** | `string \| Record<string, string>` | optional | The item's own title as authored, to show in place of its name. Absent when it has none. |
-| **code** | `Enum<'form_public_link_removed' \| 'webhook_switched_off'>` | ✅ | What the copy changed. `form_public_link_removed`: the source form names a public address, which one form of a deployment holds, so the copied form has none and is open to no visitor until its author gives it one. The source form keeps its address. `webhook_switched_off`: the source webhook is switched on and the copy names the same receiver, so the copied webhook has `isActive: false` and sends nothing until somebody switches it on. The source webhook is unchanged. |
+| **code** | `Enum<'form_public_link_removed' \| 'webhook_switched_off'>` | ✅ | What the copy changed. `form_public_link_removed`: the source form names a public address, which one form of a deployment holds, so the copied form has none and is open to no visitor until its author gives it one. The source form keeps its address. `webhook_switched_off`: the stored source webhook does not say `isActive: false` and the copy names the same receiver, so the copied webhook is stored with `isActive: false`. Only the stored definitions are judged: where the activation switch holds a choice for a webhook, that choice decides whether it sends, the source and the copy each by its own. The source webhook is unchanged. |
 | **publicLink** | `string` | optional | For `form_public_link_removed`: the link the source form keeps. |
 
 

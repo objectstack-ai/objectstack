@@ -10518,9 +10518,11 @@ export class ObjectStackProtocolImplementation implements
      *
      * A form's public address belongs to one form of the deployment, so a copied
      * form carries no `sharing.publicLink`, whether the source form is switched
-     * on or off; it is in `copied[]`, and `notes[]` names it. When the source
-     * holds exactly one app and the caller names the copy, that app takes the
-     * name (`package-duplicate-notes.ts`).
+     * on or off; it is in `copied[]`, and `notes[]` names it. A copied webhook
+     * names the original's receiver, so it is stored with `isActive: false`;
+     * it is in `copied[]`, and `notes[]` names it unless the source already
+     * said so. When the source holds exactly one app and the caller names the
+     * copy, that app takes the name (`package-duplicate-notes.ts`).
      */
     async duplicatePackage(request: {
         sourcePackageId: string;

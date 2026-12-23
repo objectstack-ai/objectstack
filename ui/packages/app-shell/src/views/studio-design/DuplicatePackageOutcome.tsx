@@ -24,7 +24,7 @@ function notedItems(answer: DuplicatePackageResponse, code: NoteCode, locale: st
   return (answer.notes ?? [])
     .filter((note) => note.code === code)
     .map((note) => pickLocalized(note.label, locale) || note.name)
-    .join(t('engine.studio.packageMenu.duplicateFormSeparator', locale));
+    .join(t('engine.studio.packageMenu.duplicateListSeparator', locale));
 }
 
 /** Where the copy lists its webhooks, in the words of the Studio menu: the menu has no entry of their own for them. */
