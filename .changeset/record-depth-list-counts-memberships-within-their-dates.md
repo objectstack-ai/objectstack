@@ -14,7 +14,7 @@ Metadata-protocol: none
 - a business unit membership counts from its Effective From until its Effective To, an empty date being open: for what the person reaches through the unit, and for whose records are the unit's. A person's records count in the units they belong to today and in no other;
 - a business unit with Active off gives its own people nothing, by a membership or by a position held there. People above it still see the records of its members and of the units below it.
 
-The hierarchy resolver applies them (`hierarchy-scope-resolver`, in the enterprise edition). The platform answers no request differently with this change: the report and the texts state the rules.
+The hierarchy resolver applies them to a record depth (`hierarchy-scope-resolver`, in the enterprise edition). What a membership outside its dates stops giving in the platform itself (sharing rules, queues, `department` approvers, delegated administration) is the entry "a business unit membership counts within its dates" of this release.
 
 **What is new in the list.** "Reach after" is read over the memberships and units that count, and two repairs come with it: correct the dates of a membership, and switch a unit on or move the person. A section of its own names every person who owns records and has a membership that has ended or not begun, with:
 
@@ -23,7 +23,7 @@ The hierarchy resolver applies them (`hierarchy-scope-resolver`, in the enterpri
 - who no longer reaches these records, with the objects they read and write;
 - the repair: hand the records over, correct the date, or move the person.
 
-An object whose records could not be counted is named, and what the list does not cover is stated with it. `--json` carries the section as `owners`, beside `membershipsOutsideDates` and `uncountedObjects`.
+An object whose records could not be counted is named, and what the list does not cover is stated with it. It gives the number of memberships outside their dates and does not name who loses a sharing rule, a queue, an approval step or a delegated scope by them. `--json` carries the section as `owners`, beside `membershipsOutsideDates` and `uncountedObjects`.
 
 `@objectstack/plugin-security` exports the type `RecordReachOwner` and `EMPTY_RECORD_REACH_REPORT` with `buildRecordReachReport`, which takes an optional `tableAbsent`.
 
