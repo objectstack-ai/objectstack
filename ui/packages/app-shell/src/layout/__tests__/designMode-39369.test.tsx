@@ -254,6 +254,7 @@ describe('the save lists every item it held (objectstack#39369)', () => {
 
     // 「Cancel」 drops the list with what was staged.
     fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    fireEvent.click(screen.getByTestId('discard-question-discard'));
     fireEvent.click(screen.getByText('enter'));
     expect(results()).toBeNull();
   });

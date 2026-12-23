@@ -5050,6 +5050,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           const bubbleStrand = await this.runs.serviceResume(runId, {
             branchLabel: APPROVAL_BRANCH_LABELS.reject,
             output: { decision: 'recall', requestId },
+            correlation: requestId,
             ...delegated,
           });
           resumed = true;
@@ -5643,7 +5644,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // gone fails the resubmit outright rather than recording a round that can
     // never open (#4420).
     await this.runs.assertRunResumable(runId, requestId);
-    await this.runs.assertRunWaitsOn(runId, requestId, 'resubmit');
+    const windows = await this.runs.reviseWindowsOf(raw);
+    await this.runs.assertRunWaitsOn(runId, requestId, 'resubmit', windows);
     // Rule: a resubmit is taken only when the revise window has a branch for it.
     const noBranch = await this.runs.missingBranch(raw, APPROVAL_BRANCH_LABELS.resubmit, this.display.readerLabels(context)?.sentence);
     if (noBranch) throw noBranch;
@@ -5691,7 +5693,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
             output: { resubmitted: true, requestId },
             ...delegated,
           },
-          'resubmit',
+          'resubmit', windows,
         );
       } catch (err) {
         await this.judgeApprovalAfterDoor(raw, 'the resubmission');
@@ -7352,7 +7354,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           ...(signal.resumedBy === undefined && deciderCredentialOfJournal(signal.chainEndedBy)
             ? { chainEndedBy: signal.chainEndedBy } : {}),
         },
-        signal.decision,
+        signal.decision, signal.decision === 'resubmit' ? { nodes: [expected.nodeId], stored: false } : undefined,
       );
     } catch (err) {
       await this.judgeApprovalAfterDoor(raw, 'the continuation of a restored run');

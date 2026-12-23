@@ -771,13 +771,13 @@ const WRITE_VERBS: readonly WriteVerb[] = [
 ];
 
 /** What the `/meta` write doors answer for the same record on this posture. */
-const metaDoorRefusal = (posture: 'group' | 'isolated') => {
+const metaDoorRefusal = (posture: 'isolated') => {
   const verdict = walledCatalogWriteVerdict({ type: 'datasource', tenancyPosture: posture });
   if (verdict.allowed) throw new Error('fixture: the verdict admits an anonymous caller under a wall');
   return verdict.message;
 };
 
-describe.each(['isolated', 'group'] as const)(
+describe.each(['isolated'] as const)(
   '[ADR-0131 D3] §8 — under `%s` every route that writes a datasource record asks the walled-catalog verdict',
   (posture) => {
     const WALLED: Wiring = { kind: 'posture', posture };

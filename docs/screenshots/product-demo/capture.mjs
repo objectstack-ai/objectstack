@@ -1,89 +1,15 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// Drive a running HotCRM through the story and photograph every screen the video shows.
-//
-// Every pixel of product UI in the video comes from a screenshot taken here. Each screen names the
-// texts that must be on it and the regions the camera, cursor and lifts aim at; a text or region that
-// is not there is a refusal naming the screen and the label, never a guessed coordinate.
+// Drive a running HotCRM through the story and photograph every screen the video shows. Each screen names
+// the texts that must be on it and the regions the camera, cursor and lifts aim at.
 
-import { join } from 'node:path';
-import { Refusal } from './refusal.mjs';
+import { openScreens, toBox, union, VIEW, WAIT_MS } from './screens.mjs';
 
-export const VIEW = { width: 1600, height: 900, scale: 3 };
+export async function captureStory(run) {
+  const { labels } = run.text;
+  const { context, page, main, shots, at, must, box, textBox, exact, card, missing, settle, shoot, open, tab } = await openScreens(run);
 
-const WAIT_MS = 30_000;
-
-/** Bounding box as [x, y, width, height] in CSS pixels. */
-const toBox = (b) => [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 10) / 10);
-
-const union = (boxes) => {
-  const x = Math.min(...boxes.map((b) => b[0]));
-  const y = Math.min(...boxes.map((b) => b[1]));
-  return [x, y, Math.max(...boxes.map((b) => b[0] + b[2])) - x, Math.max(...boxes.map((b) => b[1] + b[3])) - y];
-};
-
-export async function captureStory({ browser, base, app, persona, text, dir, log }) {
-  const { labels } = text;
-  const context = await browser.newContext({
-    viewport: { width: VIEW.width, height: VIEW.height },
-    deviceScaleFactor: VIEW.scale,
-    locale: text.browserLocale,
-    reducedMotion: 'reduce',
-  });
-  const signIn = await context.request.post(`${base}/api/v1/auth/sign-in/email`, { data: persona, headers: { origin: base } });
-  if (!signIn.ok()) throw new Refusal(4, `sign-in as ${persona.email} answered ${signIn.status()}: ${await signIn.text()}`);
-
-  const page = await context.newPage();
-  const main = page.locator('#console-main-content');
-  const shots = {};
-  let screen = 'start';
-
-  const missing = (what) => new Refusal(5, `[${text.id}] screen "${screen}": ${what} is not on ${page.url().replace(base, '')}`);
-
-  const must = async (locator, what) => {
-    const first = locator.first();
-    await first.waitFor({ state: 'visible', timeout: WAIT_MS }).catch(() => { throw missing(what); });
-    return first;
-  };
-  const box = async (locator, what) => {
-    const b = await (await must(locator, what)).boundingBox();
-    if (!b || b.width < 2 || b.height < 2) throw missing(what);
-    if (b.x + b.width <= 0 || b.y + b.height <= 0 || b.x >= VIEW.width || b.y >= VIEW.height) throw missing(`${what} (inside the frame)`);
-    return toBox(b);
-  };
-  /** The box of the text itself, not of the block that holds it. */
-  const textBox = async (locator, what) => toBox(await (await must(locator, what)).evaluate((el) => {
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    const r = range.getBoundingClientRect();
-    return { x: r.x, y: r.y, width: r.width, height: r.height };
-  }));
-  const exact = (label, scope = main) => scope.getByText(label, { exact: true });
-  /** The bordered card a text sits in. */
-  const card = (label) => exact(label).first()
-    .locator('xpath=ancestor::div[contains(concat(" ", @class, " "), " rounded-lg ") and contains(concat(" ", @class, " "), " border ")][1]');
-
-  const settle = async () => {
-    await page.waitForLoadState('networkidle', { timeout: WAIT_MS }).catch(() => {});
-    await page.waitForFunction(() => !document.querySelector('#console-main-content .animate-pulse'), null, { timeout: WAIT_MS })
-      .catch(() => { throw new Refusal(5, `[${text.id}] screen "${screen}": still loading after ${WAIT_MS / 1000} s`); });
-    await page.waitForTimeout(1200);
-  };
-  const shoot = async (expect, boxes = {}) => {
-    for (const label of expect) await must(exact(label, page.locator('body')), `the text "${label}"`);
-    await page.mouse.move(VIEW.width - 1, VIEW.height - 1);
-    const file = join(dir, `${screen}.png`);
-    await page.screenshot({ path: file, animations: 'disabled', caret: 'hide' });
-    shots[screen] = { file, boxes };
-    log(`  ${text.id} ${screen}: ${page.url().replace(base, '')}`);
-  };
-  const open = async (path) => {
-    await page.goto(`${base}${app}${path}`, { waitUntil: 'domcontentloaded' });
-    await settle();
-  };
-  const tab = (label) => page.getByRole('tab').filter({ hasText: new RegExp(`^\\s*${label}\\s*\\d*\\s*$`) });
-
-  screen = 'overview';
+  at('overview');
   await open('/dashboard/executive_dashboard');
   await shoot([labels.revenue, labels.accounts, labels.leads, labels.trend, labels.industry], {
     revenue: await box(card(labels.revenue), `the "${labels.revenue}" card`),
@@ -93,7 +19,7 @@ export async function captureStory({ browser, base, app, persona, text, dir, log
     industry: await box(card(labels.industry), `the "${labels.industry}" chart`),
   });
 
-  screen = 'pipeline';
+  at('pipeline');
   await open('/crm_opportunity/view/pipeline_kanban');
   const dealCard = main.getByRole('listitem').filter({ hasText: labels.deal });
   const stage = main.getByRole('group').filter({ has: page.getByRole('heading', { name: labels.stage, exact: true }) });
@@ -110,7 +36,7 @@ export async function captureStory({ browser, base, app, persona, text, dir, log
     account: await textBox(account, `the account link "${labels.account}"`),
   });
 
-  screen = 'account';
+  at('account');
   await (await must(account, `the account link "${labels.account}"`)).click();
   await page.waitForURL(/\/crm_account\/record\//, { timeout: WAIT_MS }).catch(() => { throw missing('the account record'); });
   await settle();
@@ -122,7 +48,7 @@ export async function captureStory({ browser, base, app, persona, text, dir, log
   });
   for (const label of [labels.orders, labels.quotes]) await must(tab(label), `the "${label}" tab`);
 
-  screen = 'contracts';
+  at('contracts');
   await (await must(tab(labels.contracts), `the "${labels.contracts}" tab`)).click();
   await settle();
   const panel = page.getByRole('tabpanel').filter({ visible: true });
@@ -132,7 +58,7 @@ export async function captureStory({ browser, base, app, persona, text, dir, log
     invoices: await box(tab(labels.invoices), `the "${labels.invoices}" tab`),
   });
 
-  screen = 'invoices';
+  at('invoices');
   await (await must(tab(labels.invoices), `the "${labels.invoices}" tab`)).click();
   await settle();
   await shoot([], {
@@ -140,7 +66,7 @@ export async function captureStory({ browser, base, app, persona, text, dir, log
     invoices: await box(tab(labels.invoices), `the "${labels.invoices}" tab`),
   });
 
-  screen = 'inbox';
+  at('inbox');
   await open('/component/approvals/inbox');
   const row = page.getByRole('row').filter({ hasText: labels.deal });
   const request = exact(labels.approvalFlow, row);
@@ -149,7 +75,7 @@ export async function captureStory({ browser, base, app, persona, text, dir, log
     request: await textBox(request, `"${labels.approvalFlow}" on that row`),
   });
 
-  screen = 'request';
+  at('request');
   await (await must(request, `"${labels.approvalFlow}"`)).click();
   await settle();
   const next = page.getByRole('checkbox', { name: labels.openNext });
@@ -164,7 +90,7 @@ export async function captureStory({ browser, base, app, persona, text, dir, log
     approve: await box(approve, `the "${labels.approve}" button`),
   });
 
-  screen = 'confirm';
+  at('confirm');
   await (await must(approve, `the "${labels.approve}" button`)).click();
   const confirm = page.getByRole('button', { name: labels.confirm, exact: true });
   await must(confirm, `the "${labels.confirm}" button`);
@@ -174,7 +100,7 @@ export async function captureStory({ browser, base, app, persona, text, dir, log
     confirm: await box(confirm, `the "${labels.confirm}" button`),
   });
 
-  screen = 'approved';
+  at('approved');
   await confirm.first().click();
   const activity = page.getByTestId('approval-decision-activity');
   await must(activity.filter({ hasText: labels.approvedEntry }), `"${labels.approvedEntry}" in the approval activity`);
@@ -186,7 +112,7 @@ export async function captureStory({ browser, base, app, persona, text, dir, log
     activity: await box(activity, 'the approval activity'),
   });
 
-  screen = 'payments';
+  at('payments');
   await open('/crm_billing_milestone');
   const column = (label) => main.locator('th').filter({ hasText: new RegExp(`^\\s*${label}\\s*$`) });
   const rows = await main.locator('tbody tr').all();

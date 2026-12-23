@@ -105,6 +105,25 @@ describe('readItemTranslation: one key instead of a document', () => {
     expect(readItemTranslation(service(), KEY, 'zh-CN', DECLARED)).toBe('Close ticket');
   });
 
+  it.each(['zh-CN', 'zh-TW'])('declared as Chinese: a %s reader is given no English, so the authored sentence stands (#43803)', (locale) => {
+    const i18n = service({ getSourceLocale: () => 'zh-CN', getPackageSourceLocale: () => 'zh-CN' });
+    expect(readItemTranslation(i18n, KEY, locale, DECLARED)).toBeUndefined();
+    expect(readItemTranslation(i18n, KEY, 'fr', DECLARED)).toBe('Close ticket');
+  });
+
+  it('declared as Chinese: a zh-TW reader gets their own bundle, then the Simplified fallback bundle (#43803)', () => {
+    const held: Record<string, unknown> = {
+      'zh-TW': { flows: { gd_close: { label: '關閉工單' } } },
+      'zh-CN': { flows: { gd_close: { label: '关闭工单' }, gd_open: { label: '打开工单' } } },
+    };
+    const i18n = service({
+      getFallbackLocale: () => 'zh-CN', getSourceLocale: () => 'zh-CN', getPackageSourceLocale: () => 'zh-CN',
+      getTranslations: (locale: string) => held[locale] ?? {},
+    });
+    expect(readItemTranslation(i18n, KEY, 'zh-TW', DECLARED)).toBe('關閉工單');
+    expect(readItemTranslation(i18n, 'flows.gd_open.label', 'zh-TW', DECLARED)).toBe('打开工单');
+  });
+
   it('answers nothing for a miss, a branch and a key that names an inherited member', () => {
     expect(readItemTranslation(service(), 'flows.gd_none.label', 'en', DECLARED)).toBeUndefined();
     expect(readItemTranslation(service(), 'flows.gd_close', 'en', CHINESE_APP)).toBeUndefined();

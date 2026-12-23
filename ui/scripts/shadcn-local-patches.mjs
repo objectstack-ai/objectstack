@@ -1464,6 +1464,9 @@ function atLineEnd(classes) {
  * header's half, without which the title would sit under the moved button from
  * `sm` up. In a left-to-right page each class computes to the one it replaces.
  *
+ * A confirmation (`alert-dialog`) has no close button, but its title and text
+ * start at the start of the line for the same reader (objectstack#44066).
+ *
  * @param {string} name     Component name, e.g. `dialog`.
  * @param {string} upstream The header's class list in the registry bytes.
  * @returns {LocalPatch[]}
@@ -1476,7 +1479,8 @@ function titleLinePatches(name, upstream) {
       issue: 'objectstack#43896',
       reason:
         'Aligns the header to the start of its line instead of the left, so in a ' +
-        'right-to-left page the title keeps clear of the close button at the end.',
+        'right-to-left page the title starts where the reader starts and keeps ' +
+        'clear of a close button at the end.',
       find: `"${upstream}",`,
       replace: `"${patched}",`,
       marker: `"${patched}",`,
@@ -1550,6 +1554,7 @@ export const LOCAL_PATCHES = {
       'import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog"',
     ),
     ...alertDialogLongTokenPatches,
+    ...titleLinePatches('alert-dialog', 'flex flex-col space-y-2 text-center sm:text-left'),
   ],
   sidebar: [
     ...sidebarCookieNamePatches,

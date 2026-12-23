@@ -1,7 +1,7 @@
 # ADR-0092: Identity-table write guard — engine-enforced `managedBy: 'better-auth'`, with sys_user profile fields as the first whitelist
 
 **Status**: Accepted
-- **Date:** 2026-07-10 (proposed) · 2026-07-11 (revised: D2 generalized from a sys_user-only hook to a registry-driven guard over every better-auth-managed object, per review) · 2026-07-11 (accepted) · **2026-09-03 (amended: D5 — self-service edits of the whitelisted columns route through the generic data path; see the D5 Amendment)** · **2026-09-05 (amended: D1 — Tier 1 becomes `{name, image, locale}`, carrying the 2026-09-03 ruling on #14787; see the D1 Amendment)** · **2026-12-22 (amended: D2 — on `sys_user` and `sys_organization`, a field that a package shipped as code adds is a second opening of the guard, and standard permissions decide who writes it; ruling record [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532) on #42783; see the D2 Amendment)**
+- **Date:** 2026-07-10 (proposed) · 2026-07-11 (revised: D2 generalized from a sys_user-only hook to a registry-driven guard over every better-auth-managed object, per review) · 2026-07-11 (accepted) · **2026-09-03 (amended: D5 — self-service edits of the whitelisted columns route through the generic data path; see the D5 Amendment)** · **2026-09-05 (amended: D1 — Tier 1 becomes `{name, image, locale}`, carrying the 2026-09-03 ruling on #14787; see the D1 Amendment)** · **2026-12-22 (amended: D2 — on `sys_user` and `sys_organization`, a field that a package shipped as code adds is a second opening of the guard, and standard permissions decide who writes it; ruling record [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532) on #42783; see the D2 Amendment)** · **2026-12-23 (noted: D2 Amendment — the start-up question of point 7 is ruled, ruling record [`7950725563`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7950725563) on #42783, and the guard, the refusals and the start-up are built; D4 — the record pages are ruled, ruling record [`7954957871`](https://github.com/objectstack-ai/objectstack/issues/42792#issuecomment-7954957871) on #42792, and built; see the two notes of that date in the D2 Amendment and the one under D4)**
 - **Implementation:** #2816 (generic identity write guard — D2/D3/D6) → #2817 (sys_user edit affordance + form field gating — D4, gated on #2816)
 - **Deciders:** ObjectStack Protocol Architects
 - **Relates to:** [ADR-0010](./0010-metadata-protection-model.md) (identity tables managed by better-auth), [ADR-0049](./0049-no-unenforced-security-properties.md) (no unenforced security properties), [ADR-0068](./0068-unified-user-context-and-built-in-identity-roles.md) (platform-admin gate), [ADR-0069](./0069-enterprise-authentication-hardening.md) (system-managed auth stamps), #2766 / PR #2771 (admin user management + identity import), #2784 (originating RFC)
@@ -296,6 +296,12 @@ operation has (or should get) a dedicated endpoint that runs the real pipeline.
 > `packages/plugins/plugin-auth/src/identity-write-guard.ts#guardUpdate` strips a
 > developer's field from every user-context write, as it does today.
 >
+> **Note (2026-12-23, #43993) — built since.** The paragraph above describes
+> 2026-12-22. The guard is open since #42790 (PR #43286), so `guardUpdate` no
+> longer strips a developer's field on `sys_user` and `sys_organization`. The
+> refusals of point 7 and the start-up are built in #42788 (PRs #43099 and
+> #43626); read the note under point 7.
+>
 > **1 — A second opening, on two objects.** On `sys_user` and `sys_organization`
 > the guard passes, on a user-context update, a field that a package shipped as
 > code adds through `objectExtensions` (ADR-0029 D3 and D4) and that the object's
@@ -387,6 +393,36 @@ operation has (or should get) a dedicated endpoint that runs the real pipeline.
 > doors are #42788's. What boot does for an app already running with a refused
 > field is open with the maintainer, and is settled on #42788.
 >
+> **Note (2026-12-23, #43993) — the start-up question is ruled, and built.** The
+> question put: 「已经在运行的应用带有这种字段，升级后启动时怎么处理？」; the
+> maintainer's answer, verbatim: 「保留字段，只停用出问题的设置」 (a tap on a decision
+> card, 2026-12-22T12:22Z; ruling record
+> [`7950725563`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7950725563)
+> on #42783). As PR #43626 builds it
+> (`packages/objectql/src/extension-sign-up-boot.ts#ExtensionSignUpBoot`):
+>
+> - The server always starts.
+> - A refused field that has a column keeps its data and its pages. Only what
+>   would stop every sign-up is ignored: the setting, or a unique index over
+>   the object's own fields, or a rule that refuses every new row, with an
+>   error line on every start until the package is fixed.
+> - A refused field with no column yet is not loaded (the decision card's
+>   recommendation: 「新安装的应用不受影响，仍然直接拒绝。」). In three cases it is
+>   loaded, and only the setting is ignored, as for a field that has a column:
+>   - a `beforeInsert` hook other than the platform's own runs for the object;
+>   - the driver cannot list columns;
+>   - its package registers after the engine's `start()`, as one that the
+>     install ledger brings back at `kernel:ready` does: it passed the install
+>     door or ran before.
+> - A setting or a rule that may stop only some people is kept, with a warning.
+>
+> The build's reading, not sentences of the ruling: the three exceptions; keeping
+> what may stop only some people; trying the row an email sign-up writes, to
+> find a rule that refuses everyone; and whether `unique` or the default is
+> ignored on a field that has both. The tables are in "Fields on the sign-in
+> tables" of
+> [`content/docs/data-modeling/object-extensions.mdx`](../../content/docs/data-modeling/object-extensions.mdx).
+>
 > **8 — What does not move.** Every field the owner declares stays exactly as it
 > is: D1's tiers, the registered whitelists, the dedicated surfaces. A
 > user-context insert or delete on these tables stays refused. A developer's
@@ -455,6 +491,19 @@ when the guard stripped every such field. The D2 Amendment (ruling record
 lets standard permissions decide who writes a field that a package shipped as
 code adds. How the form draws such a field is not ruled; card #42792 carries the
 pages.
+
+> **Note (2026-12-23, #43993) — the pages are ruled, and built.** The question
+> put: 「用户页和组织页要不要换成平台默认页,让开发人员加的字段显示出来?(更正后的卡)」;
+> the maintainer's answer, verbatim: 「保留两页，只补上新字段」 (a tap on a decision
+> card, 2026-12-22T14:01Z; ruling record
+> [`7954957871`](https://github.com/objectstack-ai/objectstack/issues/42792#issuecomment-7954957871)
+> on #42792). So the two hand-written pages stay, the platform's default page
+> does not replace them, and each gains only the fields a package adds
+> (`packages/platform-objects/src/pages/own-fields.ts#detailsWithAddedFields`).
+> The user page draws them in its Details tab, after its own sections (PR
+> #43466). The organization page draws them in a block above its tabs, which
+> takes no space when no package adds a field (PR #43397). Neither pull request
+> changes the edit form. Card #42792 is closed.
 
 ### D5 — Who can edit whom: unchanged permission topology
 

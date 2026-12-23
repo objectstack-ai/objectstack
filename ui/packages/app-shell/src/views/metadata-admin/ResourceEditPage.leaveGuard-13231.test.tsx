@@ -19,12 +19,16 @@
  * `window.confirm` and the editor's locale hook are replaced.
  */
 
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import '@testing-library/jest-dom/vitest';
 // The source under test reaches a dynamic import of this module: its first load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
 import * as React from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { CommandItem } from '@object-ui/components';
 import { z } from 'zod';
@@ -82,6 +86,8 @@ vi.mock('./useMetadata', async (importOriginal) => {
       loading: false,
       entries: [
         { type: 'doc', label: 'Documentation', domain: 'system', allowEnvironmentOverlay: false, allowRuntimeCreate: true, schema: DOC_JSON_SCHEMA },
+        // No preview and no designer: such a type's page draws Edit and Cancel (objectstack#43645).
+        { type: 'plain_sample', label: 'Sample', domain: 'system', allowEnvironmentOverlay: true, allowRuntimeCreate: true, schema: PLAIN_JSON_SCHEMA },
       ],
     }),
   };
@@ -97,6 +103,7 @@ import { CommandPaletteProvider } from '../../context/CommandPaletteProvider';
 import { openStudioPaletteAddress } from '../studio-design/studioPaletteModel';
 
 const DOC_JSON_SCHEMA = z.toJSONSchema(DocSchema as unknown as z.ZodType) as Record<string, unknown>;
+const PLAIN_JSON_SCHEMA = { type: 'object', properties: { name: { type: 'string' }, note: { type: 'string', title: 'Note' } } };
 client.current = new MetadataClient({ baseUrl: '', fetch: vi.fn(serve) as unknown as typeof fetch });
 
 registerDefaultMetadataSchemas();
@@ -302,6 +309,51 @@ describe('a Studio palette pick asks before it drops this page\'s unsaved draft 
     await openGuideWithPalette();
     await pickAllDocs();
     expect(await screen.findByText('Docs list')).toBeTruthy();
+    expect(confirmSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('Cancel asks before it drops an unsaved edit (objectstack#43645)', () => {
+  const note = () => screen.getByRole('textbox', { name: 'Note' });
+  const cancel = () => screen.queryByTitle(t('engine.cancel', 'en-US'));
+  const pressCancel = () => fireEvent.click(cancel()!);
+  // The header draws one, and the read-only form another.
+  const pressEdit = () => fireEvent.click(screen.getAllByRole('button', { name: t('engine.edit.edit', 'en-US') })[0]);
+
+  it('keep editing keeps the edit; discard drops it; with none, Cancel closes at once', async () => {
+    active.set('plain_sample/one', { name: 'one', note: 'Stored' });
+    render(
+      <MemoryRouter initialEntries={['/metadata/plain_sample/one']}>
+        <Routes>
+          <Route path="/metadata/plain_sample/:name" element={<MetadataResourceEditPage type="plain_sample" name="one" />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    // The stored item has loaded into the form.
+    await waitFor(() => expect(note()).toHaveValue('Stored'));
+
+    pressEdit();
+    pressCancel();
+    expect(screen.queryByTestId('discard-question')).toBeNull();
+    // Out of edit mode: Cancel went with it.
+    expect(cancel()).toBeNull();
+
+    pressEdit();
+    fireEvent.change(note(), { target: { value: 'Edited' } });
+    // Save turns on with the same unsaved-edit bit Cancel reads.
+    await waitFor(() => expect(screen.getByTestId('resource-save')).toBeEnabled());
+    pressCancel();
+    expect(screen.getByTestId('discard-question-lost')).toHaveTextContent(t('engine.studio.save.cancelLoses', 'en-US'));
+    fireEvent.click(screen.getByTestId('discard-question-keep'));
+    // The question has closed: while it is open the page behind it, Cancel
+    // included, is hidden from the accessibility tree.
+    await screen.findByRole('button', { name: t('engine.cancel', 'en-US') });
+    expect(note()).toHaveValue('Edited');
+
+    pressCancel();
+    fireEvent.click(screen.getByTestId('discard-question-discard'));
+    await waitFor(() => expect(note()).toHaveValue('Stored'));
+    expect(cancel()).toBeNull();
     expect(confirmSpy).not.toHaveBeenCalled();
   });
 });

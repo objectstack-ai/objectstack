@@ -91,7 +91,7 @@ export function useObjectGridRowLoad({
   groupingProjectionKey, predicateProjectionKey, schemaFilter, schemaFilterRefusal, schemaSort,
   schemaPagination, schemaPageSize, serverPage, setServerPage, headerSort, querySearchTerm,
   searchFieldsKey, serverGroupedFetch, groupingNeedsHeaderQuery, fetchWindow, setGroupRowQuery,
-  ownWrites,
+  ownWrites, relatedTargets,
 }: {
   schema: ObjectGridSchema;
   dataSource: DataSource | undefined;
@@ -132,6 +132,8 @@ export function useObjectGridRowLoad({
   setGroupRowQuery: GroupingDecisions['setGroupRowQuery'];
   /** objectstack#35685 — this grid's own cell saves, which redraw their row themselves. */
   ownWrites?: OwnWrites | null;
+  /** The objects the related columns read from: a save of their records re-reads the rows too. */
+  relatedTargets: readonly string[];
 }) {
   // objectui#10035 — the refresh input this grid had none of, so a host could
   // show it a write only by remounting it (AGENTS.md #8's corollary: refresh
@@ -145,7 +147,8 @@ export function useObjectGridRowLoad({
   // re-render for nothing.
   // objectstack#35685 — a cell save this grid redraws from its own answer is
   // not a reason to read every row again (`OwnWrites`).
-  const invalidationNonce = useDataInvalidation(hasInlineData ? undefined : objectName, undefined, ownWrites);
+  const invalidationNonce = useDataInvalidation(
+    hasInlineData || !objectName ? undefined : [objectName, ...relatedTargets], undefined, ownWrites);
 
   // --- Unified async data loading effect ---
   // Combines schema fetch + data fetch into a single async flow with AbortController.

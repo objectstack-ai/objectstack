@@ -199,7 +199,10 @@ The plugin creates the following auth objects (using ObjectStack `sys_` protocol
 
 These objects are `managedBy: 'better-auth'` (an identity-owned [lifecycle bucket](/docs/data-modeling/objects#lifecycle-bucket-managedby)): generic user-context CRUD through the `/data` API is suppressed — a fail-closed identity write guard (ADR-0092/0103) rejects direct writes so password hashing, session validation, and verification flows can't be bypassed. better-auth's own writes run under a **system context** and pass through. Mutate these records through the sign-in, invitation, and security flows above, never by writing the objects directly.
 
-Fields that an installed code package adds to `sys_user` or `sys_organization` through [`objectExtensions`](/docs/data-modeling/object-extensions) are the exception. They are your package's fields, so `PATCH /api/v1/data/sys_user/:id` saves them under the standard permissions: record access decides which rows a person edits (by default, a member edits their own user row), and [field permissions](/docs/permissions/field-level-security) can lock a field. The platform's own columns stay protected, also when an extension declares one of them again, and so do system column names such as `organization_id`, `owner_id` and `created_by`. When a write also carries a field that is refused, the other fields are saved and the response names the refused one in `droppedFields`.
+Fields that an installed code package adds to `sys_user` or `sys_organization` through [`objectExtensions`](/docs/data-modeling/object-extensions#fields-on-users-and-organizations) are the exception. They are your package's fields, so `PATCH /api/v1/data/sys_user/:id` saves them under the standard permissions: record access decides which rows a person edits (by default, a member edits their own user row), and [field permissions](/docs/permissions/field-level-security) can lock a field. The platform's own columns stay protected, also when an extension declares one of them again, and so do system column names such as `organization_id`, `owner_id` and `created_by`. What happens to a write that also carries a refused field depends on why it is refused:
+
+- **A platform column, or a field declared `readonly`:** the other fields are saved, and the response names the refused one in `droppedFields`.
+- **A field that field permissions lock:** the whole write is refused with a `403` that names the field, and nothing is saved.
 
 Two things to know when your package locks such a field with a permission set:
 
@@ -1407,12 +1410,15 @@ Removing someone from an organization (**Remove Member**,
 membership on the next request. It deletes the membership, the person's team
 memberships in the organization, their linked Slack account there, and the
 administrator permission set their `owner` or `admin` tier gave them. It also
-revokes their API keys of that organization. What the table lists as kept works
-again if they become a member again:
+revokes their API keys of that organization, deletes the calendar links they made
+there, and disconnects the AI clients they authorized there. What the table lists
+as kept works again if they become a member again:
 
 | What the person held | While they are out | When they are a member again |
 |---|---|---|
 | API keys made in that organization | Revoked, for the reason **Organization membership ended**; a call is refused `403 API_KEY_REVOKED` | Still revoked, and nobody can restore them: the person creates new keys |
+| [Calendar links](/docs/ui/calendar-subscriptions) made in that organization | Deleted; the calendar app gets a `404` | Not restored: the person makes a new link and subscribes again |
+| AI clients authorized in that organization ([MCP](/docs/ai/agents#connect-your-ai-byo-ai-over-mcp)) | Disconnected; the client's next call is refused `401`, and its refresh token mints nothing | Not restored: the person authorizes the client again |
 | Positions, permission sets granted directly, business-unit memberships | Kept, not applied | Apply again |
 | Records shared with them by name | Share kept, not applied | Shared with them again |
 | Team memberships | Deleted | Not restored: add them to the team again |
@@ -1424,14 +1430,15 @@ does not list what came back. Only the membership tier is new: it is the one
 the request or the invitation names. A grant that has reached its own end date
 stays ended.
 
-An API key belongs to one organization, so the person's keys for their other
-organizations keep working throughout. A key that names no organization is
-revoked when the person's last membership ends: until then it stays, and it
-reads this organization's data again if they come back. If a key could not be
-revoked, the removal still succeeds and the server logs an error that says what
-to revoke by hand. Someone removed before this rule was in force has keys that
-were never revoked, and those work again if the person is added back: revoke
-them first.
+An API key, a calendar link and an authorized AI client each belong to one
+organization, so the person's own for their other organizations keep working
+throughout. A key or an AI client that names no organization ends when the
+person's last membership ends: until then it stays, and it reads this
+organization's data again if they come back. If one could not be ended, the
+removal still succeeds and the server logs an error that says what to end by
+hand. Someone removed before this rule was in force may still have keys, links
+and AI clients that were never ended, and those work again if the person is
+added back: revoke the keys, delete the links and withdraw the AI clients first.
 
 **When someone has left for good**, removing the member is not enough. A
 platform administrator should also:

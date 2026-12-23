@@ -878,6 +878,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.pageBlock.list.remove': 'Remove',
   'engine.inspector.pageBlock.list.removeItem': 'Remove item',
   'engine.inspector.pageBlock.objectPlaceholder': 'snake_case object',
+  'engine.inspector.pageBlock.fieldsCleared': 'The new object does not have these fields, so they were removed from this block: {fields}',
   'engine.inspector.pageBlock.fieldPlaceholder': 'field name',
   // Page block inspector — curated property labels (#3913) and the prose
   // placeholders (#3979).
@@ -1819,6 +1820,7 @@ const STUDIO_EN: Record<string, string> = {
     'The change would break existing references. Review the issues and confirm to force-save.',
   'engine.edit.forceSave': 'Force save',
   'engine.form.selectEllipsis': 'Select…',
+  'engine.form.enumDefault': '{value} (default)',
   'engine.form.add': 'Add',
   'engine.form.addItem': 'Add item',
   'engine.form.addRow': 'Add row',
@@ -2747,7 +2749,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.settings.relatedListsAdd': '+ Add a list or tab…',
   'engine.studio.settings.relatedListsTail': 'Not listed — no tab on the record page (a table a field group places in the overview stays there). Add “Remaining lists” to show them',
   'engine.studio.settings.relatedListsTailRemainder': 'Not listed — shown at “Remaining lists”, in the default order',
-  'engine.studio.settings.relatedListsUndeclared': 'Not set — every list shows in the default order (registration order: the child objects as the app registers them, each one\'s relationships in field order), then attachments, approvals and the activity stream',
+  'engine.studio.settings.relatedListsUndeclared': 'Not set — every list shows in the default order (lists a field group places first, then the rest; within each, the child objects as the app registers them, each one\'s relationships in field order), then attachments, approvals and the activity stream',
   'engine.studio.settings.relatedListsRemainder': 'Remaining lists',
   'engine.studio.settings.relatedListsRemainderHint': 'every list not listed here, in the default order',
   'engine.studio.settings.relatedListsNone': 'No object points at this one through a lookup or master-detail field yet.',
@@ -3040,6 +3042,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.publicForms.deleted': 'Deleted “{name}”.',
   'engine.studio.publicForms.draftChip': 'Draft saved',
   'engine.studio.publicForms.discard': 'Discard',
+  // objectstack#43645 — Discard's question where a draft was already saved.
+  'engine.studio.publicForms.discardDraft': 'The saved draft, not published yet, will be lost, and the form goes back to its published version.',
+  'engine.studio.publicForms.discardDraftUnpublished': 'This form was never published, so it will be deleted together with its saved draft.',
   'engine.studio.publicForms.saveDraft': 'Save draft',
   'engine.studio.publicForms.publish': 'Publish',
   'engine.studio.publicForms.publishNeedsSave': 'Save the draft first.',
@@ -4080,6 +4085,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.save.cancel': 'Cancel',
   'engine.studio.save.title': 'Save the changes on this page. They take effect at once.',
   'engine.studio.save.cancelTitle': 'Discard the changes on this page that are not saved',
+  // objectstack#43645 — what Cancel's question says is lost.
+  'engine.studio.save.cancelLoses': 'The changes on this page that are not saved will be lost.',
   'engine.studio.save.done': 'Saved, live now: {items}',
   'engine.studio.save.refused': 'Not saved: {items}',
   'engine.studio.save.refusedLine': '{item}: {reason}',
@@ -4312,7 +4319,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.packageMenu.duplicatePartial': '“{name}” was created, but these items were not copied ({count}):',
   'engine.studio.packageMenu.duplicateEmpty': '“{name}” was created, but it is empty: nothing was copied.',
   'engine.studio.packageMenu.duplicateLinksRemoved': 'These forms were copied without their public link, which stays with the original: {forms}. To open one to visitors, give it a new address in the copy.',
-  'engine.studio.packageMenu.duplicateFormSeparator': ', ',
+  'engine.studio.packageMenu.duplicateWebhooksOff': 'These webhooks were saved switched off in the copy: {webhooks}. To send from the copy as well, open the webhook in the copy, under {place}, and switch it on.',
+  'engine.studio.packageMenu.duplicateListSeparator': ', ',
   'engine.studio.packageMenu.duplicateOpen': 'Open the copy',
   'engine.studio.packageMenu.duplicateClose': 'Close',
   'engine.studio.packageMenu.revertTitle': 'Revert “{name}” to its last publish?',

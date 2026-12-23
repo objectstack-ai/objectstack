@@ -42,6 +42,15 @@ export const LeaveRequest = ObjectSchema.create({
 > additionally makes an unset OWD a *build error* (`security-owd-unset` in
 > `os compile`), so the baseline is always an authored decision.
 
+> **A private object needs an owner the platform can read.** `private` with
+> `ownership: 'business_unit'` is refused where the object is saved live or
+> published (Studio, the metadata API, MCP) and by `os validate`, `os build`
+> and `os lint` (`security-private-no-readable-owner`), until the platform can
+> read the owning unit of a record. Declare `ownership: 'user'` to keep the
+> object private to each record's owner, or one of the other three models. An
+> object already stored or installed that way still loads, and the server names
+> it in a warning at start.
+
 ### How `viewAllRecords` / `modifyAllRecords` interact with the OWD
 
 The View All / Modify All super-user bits widen the **sharing axis** to
