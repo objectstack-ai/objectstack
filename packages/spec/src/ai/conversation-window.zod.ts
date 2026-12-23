@@ -42,8 +42,24 @@ import { strictObject } from '../shared/strict-object';
  *   its mark.
  * - **A `stopped` turn end:** nothing ran, and the reader keeps its mark.
  * - **No turn end:** the stream does not say; it can be a replay, or a turn
- *   whose stream broke off. The reader keeps its mark until it next reads the
- *   conversation, and then takes what the read says.
+ *   whose stream broke off or was closed by the person's stop. The reader keeps
+ *   its mark until the read decides (below).
+ *
+ * ## From when the read says it
+ *
+ * The read carries a turn's window, or its absence:
+ *
+ * - no later than that turn's end is sent on the stream;
+ * - for a stopped turn, no later than its stopped end is stored;
+ * - so in every case no later than the read's `messages` hold that turn's end
+ *   (`AiConversationMessageSchema.turnEnd`).
+ *
+ * Before that the read may still say what held before the turn: the store can
+ * be behind the stream, most of all right after a stop. So a reader may keep
+ * what a turn's stream said until a read holds that turn's end, or the end of a
+ * turn it sent later, and then take what that read says. The console does. When
+ * no read ever holds one, the stream's word, the newest there is, stays until
+ * the next turn says it anew or the conversation is opened again.
  *
  * ## What the id names
  *

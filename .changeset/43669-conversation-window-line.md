@@ -12,9 +12,9 @@ Metadata-protocol: narrowed
 
 <!-- adr-0087: not-required (already-registered tool-record-binding-required) that entry's surface already names a tool record named like a platform tool as refused at parse, and this change grows the platform tool list it reads by one name -->
 
-The console's chat draws one line above the first message the assistant sees directly: "The assistant sees the conversation from here on, and looks up earlier parts when needed" (「从这里往后助手直接看得到，更早的内容需要时会去翻查」). It reads the window from a turn's stream (the `data-conversation-window` part) and from the read of the conversation (`conversationWindow`). The newest turn that ran decides: its window replaces the earlier one, and a turn that cut nothing takes the line away. A conversation without a window looks as before, and a shared conversation never shows the line. No server sends the window yet.
+The console's chat draws one line above the first message the assistant sees directly: "The assistant sees the conversation from here on, and looks up earlier parts when needed" (「从这里往后助手直接看得到，更早的内容需要时会去翻查」). It reads the window from a turn's stream (the `data-conversation-window` part) and from the read of the conversation (`conversationWindow`). The newest turn that ran decides: its window replaces the earlier one, and a turn that cut nothing takes the line away. What a turn's stream said stands until a read holds that turn's end, so the line does not jump back after a Stop while the store is still behind. A conversation without a window looks as before, and a shared conversation never shows the line. No server sends the window yet.
 
-`useObjectChat` takes the host's last read as the new option `conversationRead`, and a chat message may carry `rowIds`, the ids of the stored rows it was folded from.
+`useObjectChat` takes the host's last read as the new option `conversationRead`. A chat message may carry two new fields: `rowIds`, the ids of the stored rows it was folded from, and `windowStart`, which marks the message the line is drawn above.
 
 The platform tool list (`PLATFORM_TOOLS_BY_PACKAGE`) gains `search_conversation`, the tool the assistant looks earlier parts up with, and every locale pack labels its step: "Look back in this conversation" (「翻查这个对话」).
 

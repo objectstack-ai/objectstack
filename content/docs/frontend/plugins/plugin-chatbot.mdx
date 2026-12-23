@@ -782,8 +782,9 @@ sources name that message, in one shape (`ConversationWindowSchema` from
 - The stream of a chat turn: the `data-conversation-window` part
   (`CONVERSATION_WINDOW_PART_TYPE`). `useObjectChat` reads it in API mode.
 - The read of the conversation, `GET /api/v1/ai/conversations/:id`: the field
-  `conversationWindow`. Hand the answer to the hook as `conversationRead`, with
-  the time the read was sent, after every read of that route.
+  `conversationWindow`. Hand the whole answer to the hook as `conversationRead`,
+  its `messages` too, with the time the read was sent, after every read of that
+  route.
 
 ```tsx
 import { useRef, useState } from 'react';
@@ -815,12 +816,22 @@ export function AskChat({ api, conversationId }: { api: string; conversationId: 
 }
 ```
 
+- Mount one hook per conversation, and clear the read with it, as the console
+  does: `<AskChat key={conversationId} … />` in the example. The hook keeps what
+  its turns said for as long as it is mounted, and a read says nothing about
+  another conversation.
 - One conversation has at most one line, and the newest turn that ran decides
   it. A turn's window replaces the earlier one. A turn that ends without a
   window part cut nothing, and the line goes away.
 - A turn end with `stopped: true` ran nothing, and a stream that ends with no
-  turn end does not say. Both leave the line where it was, until the host's
-  next read decides.
+  turn end does not say. Both leave the line where it was, until a read of the
+  host decides.
+- What a turn's stream said stands until a read holds the end of that turn, or
+  of one sent after it: a row of the turn in `messages` carries `turnEnd`. The store can
+  be behind the stream, so a read sent right after a Stop can still have the
+  earlier window, and the line does not jump back to it. When the rows carry no
+  `turnId` or no `turnEnd`, what the stream said stands until the next turn, or
+  until the hook is mounted again.
 - The window may name a message by the id the client gave it or by the id of its
   stored row. A host that folds several stored rows into one message lists the
   other rows' ids in that message's `rowIds`, and the line goes above it.
