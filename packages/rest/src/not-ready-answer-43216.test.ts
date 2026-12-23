@@ -91,7 +91,7 @@ describe('a starting environment at the REST doors', () => {
         }
         expect(wrong).toEqual([]);
         // The sweep must not go green by reaching nothing.
-        expect(reached).toBeGreaterThan(40);
+        expect(reached).toBeGreaterThanOrEqual(65);
     });
 
     it.each(['GET', 'POST'])('%s /data/:object answers it when the protocol cannot be acquired', async (method) => {

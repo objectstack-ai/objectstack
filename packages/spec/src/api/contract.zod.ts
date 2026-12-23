@@ -295,9 +295,9 @@ export const ApiErrorSchema = lazySchema(() => z.object({
    * ⛔ code that may already have written something must not throw that shape.
    * A `503` without these members (a store that cannot be read) promises nothing.
    */
-  retryable: z.boolean().optional().describe('Whether the same request may be sent again. On a 503 with retryAfterSeconds: the environment is still starting and the request was not executed'),
+  retryable: z.boolean().optional().describe('Whether the same request may be sent again. On a 503 with retryAfterSeconds: the server is not ready yet and the request was not executed'),
   retryStrategy: RetryStrategy.optional().describe('Recommended retry strategy'),
-  retryAfterSeconds: z.number().optional().describe('Seconds to wait before sending the request again; the Retry-After response header carries the same number'),
+  retryAfterSeconds: z.number().int().positive().optional().describe('Whole seconds to wait before sending the request again; the Retry-After response header carries the same number'),
   /**
    * The numeric HTTP status, when a producer chooses to mirror it into the body.
    *

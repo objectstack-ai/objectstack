@@ -16,6 +16,10 @@ describe('ApiErrorSchema: the retry fields of an environment that is still start
     expect(Object.keys(parsed).sort()).toEqual(['code', 'message']);
   });
 
+  it.each([0, -1, 1.5, '15'])('refuses the wait %s: whole seconds above zero, as the header takes', (retryAfterSeconds) => {
+    expect(ApiErrorSchema.safeParse({ code: 'SERVICE_UNAVAILABLE', message: 'm', retryAfterSeconds }).success).toBe(false);
+  });
+
   it('refuses a strategy outside the closed list', () => {
     expect(ApiErrorSchema.safeParse({ code: 'SERVICE_UNAVAILABLE', message: 'm', retryStrategy: 'soon' }).success).toBe(false);
   });
