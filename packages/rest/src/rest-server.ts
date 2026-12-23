@@ -4026,11 +4026,21 @@ export class RestServer {
     private async fetchCurrentMetaDocument(
         req: any,
         p: RestProtocol,
+        packageId?: string,
     ): Promise<any | undefined> {
         if (isAppPackageIdKey(RestServer.metaTypeSingular(req.params.type), req.params.name)) return undefined;
+        // [#44063] The `?package=` selector the history and diff doors thread
+        // through from their own callers (`historyPackageSelector`): the
+        // CURRENT document these event doors judge is read from the NAMED
+        // holder, as the versions read already is (ADR-0150 D3/D4). Without it
+        // a name two packages hold answers 409 here — before the versions read
+        // that does take the package is reached — even though `?package=` was
+        // named. Absent (no selector, or none passed), the read is by name
+        // alone exactly as before, so two unnamed holders still refuse 409.
         const currentRequest: GetMetaItemRequest = {
             type: req.params.type,
             name: req.params.name,
+            ...(packageId !== undefined ? { packageId } : {}),
         };
         const envelope = await p.getMetaItem(currentRequest) as Record<string, any>;
         const current = envelope?.item ?? undefined;
@@ -4066,13 +4076,14 @@ export class RestServer {
         environmentId: string | undefined,
         req: any,
         p: RestProtocol,
+        packageId?: string,
     ): Promise<((res: any) => void) | undefined> {
         const metaType = RestServer.metaTypeSingular(req.params.type);
         const policy: MetaReadGatePolicy = { arms: 'per-caller', app: 'gate' };
         if (!RestServer.gatesPerCaller(metaType)) return undefined;
         let current: any;
         try {
-            current = await this.fetchCurrentMetaDocument(req, p);
+            current = await this.fetchCurrentMetaDocument(req, p, packageId);
         } catch (error: any) {
             if (thrownAnswerIsBareNotFound(error)) return sendMetaItemAbsent;
             throw error;

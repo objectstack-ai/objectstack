@@ -338,8 +338,16 @@ export function registerMetaItemHistoryRoutes(this: MetaItemHistoryRouteHost, sc
                 // who changed it, when and why — and an unpublished app's
                 // log contradicts ADR-0045 §3's "externally unobservable".
                 // See {@link eventDoorRefusal}.
+                //
+                // [#44063] The `?package=` holder, threaded to the current
+                // document read the gate judges, exactly as it is threaded to
+                // the versions read below: a name two packages hold and this
+                // door names resolves to ONE holder here too, where naming it
+                // once answered 409.
                 {
-                    const refusal = await this.eventDoorRefusal(environmentId, req, p);
+                    const refusal = await this.eventDoorRefusal(
+                        environmentId, req, p, historyPackageSelector(req.query).packageId,
+                    );
                     if (refusal) {
                         refusal(res);
                         return;
@@ -1053,8 +1061,12 @@ export function registerMetaItemHistoryRoutes(this: MetaItemHistoryRouteHost, sc
                 const diffGated = this.gatesPerCaller(diffMetaType);
                 let diffCurrent: any;
                 try {
+                    // [#44063] The `?package=` holder, threaded to the current
+                    // document read so a name two packages hold and this door
+                    // names resolves to ONE holder here, as the versions read
+                    // below already does — where naming it once answered 409.
                     diffCurrent = diffGated
-                        ? await this.fetchCurrentMetaDocument(req, p)
+                        ? await this.fetchCurrentMetaDocument(req, p, historyPackageSelector(req.query).packageId)
                         : undefined;
                 } catch (currentError: any) {
                     // [#7557, #24210] A withheld item (a disabled package's)
