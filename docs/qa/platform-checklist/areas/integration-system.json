@@ -3498,10 +3498,10 @@
     },
     {
       "id": "integration-system.mapping-pull-sync-lossless",
-      "title": "A sync loses nothing: a job's pull of a mapping's connectorSource writes every record the source answered through the import runner, a re-run sends the watermark and duplicates nothing, a refused row is counted and named rather than dropped, and every pull leaves one sys_sync_run row with its counts",
+      "title": "A sync loses nothing: a job's pull of a mapping's connectorSource writes every record the source answered through the import runner, a re-run sends the watermark and duplicates nothing, a refused row is counted, never silently dropped, and every pull leaves one sys_sync_run row with its counts",
       "since": "v18",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -3539,9 +3539,9 @@
           "evidence": "the stub's request log and the target reads"
         },
         {
-          "clause": "a row the runner refuses is counted and named, never silently dropped, and the good rows still land",
+          "clause": "a row the runner refuses is counted on the run row, never silently dropped, and the good rows still land",
           "oracle": "api",
-          "verify": "the run row reads degraded with one refused row and its reason, and the other rows of that pull are written",
+          "verify": "the run row reads status degraded with refused_count 1, read_count includes the refused row, and the other rows of that pull are written. The run row holds counts, not a reason per refused row: failure_reason and failure say why a failed pull ended and are empty on a degraded one, so a missing per-row reason is not a FAIL (ADR-0153 D7; packages/services/service-automation/src/sys-sync-run.object.ts#SysSyncRun)",
           "evidence": "the run row and the target read"
         },
         {
@@ -3558,6 +3558,7 @@
       ],
       "source": [
         "docs/NORTH-STAR.md, Product areas, area:workflow core feature 4: a sync loses nothing",
+        "docs/adr/0153-one-way-sync-in-beside-federation.md, D7: the run record and its counts",
         "packages/services/service-automation/src/connector-pull.ts#pullConnectorSource",
         "packages/services/service-automation/src/connector-pull.ts#CONNECTOR_PULL_PROVIDERS",
         "packages/services/service-automation/src/sys-sync-run.object.ts#SysSyncRun",
@@ -3576,6 +3577,12 @@
           "date": "2026-12-22",
           "change": "knownGaps: a pull now reads every page the mapping's connectorSource.paging declares, so a stub that pages is a fixture error only beside a mapping that declares no paging; no clause, oracle or step changed",
           "ref": "#32062"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-23",
+          "change": "title and acceptance[2] follow ADR-0153 D7: the run row records how many rows were refused, not which row or why, so the item no longer asks for a refused row to be named or for its reason; acceptance[2].verify names the fields read. No step, oracle or negative rule changed. Read from source at 00d973eda. Not re-run",
+          "ref": "#42853"
         }
       ]
     }

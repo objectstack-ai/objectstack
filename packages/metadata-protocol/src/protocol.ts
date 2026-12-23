@@ -5827,8 +5827,10 @@ export class ObjectStackProtocolImplementation implements
         const readGetServicesRegistry = () => this.getServicesRegistry;
         const host: ThisParameterType<typeof runBatchDataLoop> = {
             assertRecordExists: (...a) => this.assertRecordExists(...a),
+            assertVersionMatch: (...a) => this.assertVersionMatch(...a),
             get engine() { return readEngine(); },
             get getServicesRegistry() { return readGetServicesRegistry(); },
+            probeRecord: (...a) => this.probeRecord(...a),
         };
         return runBatchDataLoop.call(host, args);
     }
@@ -6087,9 +6089,13 @@ export class ObjectStackProtocolImplementation implements
     }): Promise<BatchDataLoopOutcome> {
         // [#25467 cut 1] The body moved to `protocol-batch-data.ts` (see `BatchDataHost`).
         const readEngine = () => this.engine;
+        const readGetServicesRegistry = () => this.getServicesRegistry;
         const host: ThisParameterType<typeof runUpdateManyLoop> = {
             assertRecordExists: (...a) => this.assertRecordExists(...a),
+            assertVersionMatch: (...a) => this.assertVersionMatch(...a),
             get engine() { return readEngine(); },
+            get getServicesRegistry() { return readGetServicesRegistry(); },
+            probeRecord: (...a) => this.probeRecord(...a),
         };
         return runUpdateManyLoop.call(host, args);
     }

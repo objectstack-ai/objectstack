@@ -104,6 +104,7 @@ const EXPECTED_GRANT: Record<string, Grant> = {
   lookupCreateNew: 'create',
   // The rows the census found.
   recordDelete: 'delete',
+  recordDuplicate: 'create',
   importTemplate: 'create',
   listInlineEdit: 'update',
   listBulkDelete: 'delete',

@@ -1283,14 +1283,14 @@ describe('#43429 AgentTestPanel — the record picker names its rows by the obje
   it('while the definition is read: the picker is open and waits, with no column it would take back', async () => {
     let answer: (schema: unknown) => void = () => undefined;
     const { find } = open(() => new Promise((resolve) => (answer = resolve)), async () => TICKETS);
-    expect(await screen.findByTestId('agent-test-picker-loading')).toBeTruthy();
+    expect(await screen.findByTestId('record-picker-loading')).toBeTruthy();
     await waitFor(() => expect(find).toHaveBeenCalled());
     expect(screen.queryAllByRole('columnheader')).toEqual([]);
     expect(screen.queryByTestId('record-row-t1')).toBeNull();
     await act(async () => answer(TICKET));
     await screen.findByTestId('record-row-t1');
     expect(heads()).toEqual(['Subject', 'Status']);
-    expect(screen.queryByTestId('agent-test-picker-loading')).toBeNull();
+    expect(screen.queryByTestId('record-picker-loading')).toBeNull();
   });
 
   it('an object never published (neither its definition nor its records are served): the picker opens and says the read failed', async () => {

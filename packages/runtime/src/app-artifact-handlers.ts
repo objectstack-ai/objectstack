@@ -1676,24 +1676,33 @@ export function servesPulls(ctx: PluginContext): boolean {
  * The run outcome of a pull that RESOLVED, mapped once here rather than left to
  * each author: rows the import runner refused make the run `degraded` — it ran
  * to completion and part (or all) of its work did not happen, and a retry
- * would refuse the same rows — with the counts as the reason; otherwise the
- * run `completed`, including a pull that carried no records. A pull that was
+ * would refuse the same rows — with the counts as the reason. So do rows an
+ * earlier pull refused that are still not written (ADR-0153 D2): the source is
+ * not asked for them again, so only the reason says they are missing. Otherwise
+ * the run `completed`, including a pull that carried no records. A pull that was
  * REFUSED never reaches here: the service rejected, which is the job's
  * `failed` (and the retry policy's trigger).
  */
 export function pullRunOutcomeOf(result: ConnectorSourcePullResult): JobRunOutcome {
     const summary = result?.summary;
     const errors = Number(summary?.errors ?? 0);
+    const left = result?.openRefused;
+    if (errors === 0 && !left) return { outcome: 'completed' };
+    // [ADR-0153 D1] A datasource pull names the federated object it read.
+    const from = result.source === 'datasource' ? ` (from '${result.object}')` : '';
+    const reasons: string[] = [];
     if (errors > 0) {
-        // [ADR-0153 D1] A datasource pull names the federated object it read.
-        const from = result.source === 'datasource' ? ` (from '${result.object}')` : '';
-        return {
-            outcome: 'degraded',
-            reason: `mapping '${result.mapping}'${from}: ${errors} of ${result.pulled} pulled record(s) were refused by the import runner `
-                + `(${Number(summary?.created ?? 0)} created, ${Number(summary?.updated ?? 0)} updated, ${Number(summary?.skipped ?? 0)} skipped)`,
-        };
+        reasons.push(`${errors} of ${result.pulled} pulled record(s) were refused by the import runner `
+            + `(${Number(summary?.created ?? 0)} created, ${Number(summary?.updated ?? 0)} updated, ${Number(summary?.skipped ?? 0)} skipped)`);
     }
-    return { outcome: 'completed' };
+    if (left) {
+        // The pull's log line says the same (`leftRefusedSentence`, service-automation).
+        reasons.push((left.rows === 0
+            ? 'rows that an earlier pull refused may still not be written (there were more than the run record lists)'
+            : `${left.atLeast ? 'at least ' : ''}${left.rows} row(s) an earlier pull refused are still not written`)
+            + '. Fix the cause, then change the row at the source or run a full pull');
+    }
+    return { outcome: 'degraded', reason: `mapping '${result.mapping}'${from}: ${reasons.join('; ')}` };
 }
 
 /**
