@@ -40,6 +40,8 @@ It lands by the maintainer's hand-merge of the PR cut from #30881.
 · **Amended by note** (2026-12-20, card [#41414](https://github.com/objectstack-ai/objectstack/issues/41414), PR [#42340](https://github.com/objectstack-ai/objectstack/pull/42340), on the seat's ruling in claim amendment 1, record [`7882584918`](https://github.com/objectstack-ai/objectstack/issues/41414#issuecomment-7882584918) on that card): the pair's `relatedLists` has one exception to "Nothing is merged entry by entry" in [D10](#d10)'s note of 2026-11-24. An entry that shows a list and authors no `label` keeps the `label` of the replaced entry of that exact list, and nothing else of it, so the title that protocol 19.1 moves from a relationship field onto the owner's entry is not lost under a paired arrangement. The note of this date under [D10](#d10) states the exception and its bounds; a pointer to it is added in the 2026-11-24 note, and no sentence of this record is otherwise rewritten. It lands by the hand-merge or authorized approval of PR #42340, Part of #41414.
 · **Amended by note** (2026-12-21, card [#40333](https://github.com/objectstack-ai/objectstack/issues/40333), on two rulings the maintainer gave, each by a tap: on 2026-12-17 at 03:50Z, as ruling record [`7794435020`](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7794435020) carries it, verbatim 「A 一律存进「组织定制」」 on 「在设置里复制权限集，副本存进哪个包？」; and on 2026-12-20 at 07:52:21Z, as ruling record [`7882924148`](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7882924148) carries it, verbatim 「改服务端，副本都进组织定制」 on 「决定在设置里复制权限集时，副本存进哪里」, which upholds the first after a measurement found the server refusing that landing): a permission set copied on Setup's permission-set page always lands in the organization customization package, without the ask, and the form says so before the save. This overrides the second sentence of [merge question 19](#decided-here-where-the-rulings-were-silent-for-the-maintainers-merge), which kept the landing-package choice for that copy. The permission-set copy door asks no dependency-closure question when the package it is given is the installed organization customization package, so the copy is judged as the plain create into that package is. The notes of this date under merge question 19 and in [D4](#d4) say what changes and what stays. It is an add-only note: no sentence of this record is rewritten. The note describes what PR [#42363](https://github.com/objectstack-ai/objectstack/pull/42363) (the server door, merged 2026-12-20 as `61864b9971`) and PR [#42489](https://github.com/objectstack-ai/objectstack/pull/42489) (the console, merged 2026-12-21 as `c1e522c0eb`) ship, and lands after them. It lands by the hand-merge or authorized approval of the PR that carries it, Part of #40333.
 · **Amended by note** (2026-12-22, card [#42786](https://github.com/objectstack-ai/objectstack/issues/42786), on ruling record [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532) on #42783, maintainer verbatim 「开发人员定制就不应该限制软件包」): the bullet "No kernel object is customizable in this version" of [D3](#d3) speaks of the customer's layer, and does not read on a package shipped as code that extends Users or Organizations. 19.0.0 shipped without the kernel whitelist, which was scheduled for v20 and now comes after the developer stage. The note of this date under that bullet says what it records and what it does not move. It is an add-only note: no sentence of this record is rewritten. It lands by the hand-merge or authorized approval of the PR that carries it.
+· **Amended by note** (2026-12-23, card [#42515](https://github.com/objectstack-ai/objectstack/issues/42515), on the maintainer's ruling of 2026-12-22 at 21:21Z, given by a tap, as ruling record [`7968260606`](https://github.com/objectstack-ai/objectstack/issues/42515#issuecomment-7968260606) carries it, verbatim 「先整体检查,系统自带授权照收」 on 「「组织定制」装进另一个环境时,遇到对方没有的对象,怎么处理?(#42515)」): an install of the organization customization package's export judges every item before it writes one. If one is refused, no item is written, and one `422 INVALID_METADATA` lists each refused position and permission set with the objects the target does not have. By the ruling, a grant on a missing object is accepted when a permission set the platform ships in the target grants on that object too. The save door's own rule, older than the ruling and not part of it, also accepts one on an object that the set of the same name already published in the target's package grants on. Any other grant on a missing object is refused. This answers the paragraph "Not decided" of the 2026-12-21 note under [merge question 19](#decided-here-where-the-rulings-were-silent-for-the-maintainers-merge), except its last sentence; the note of this date there says what is ruled and what stays open, and [D3](#d3) and merge question 22 each gain a pointer to it. A third pointer of this date, in [D11](#d11), sends the reader of the **Close** bullet to the ADR-0150 D3 note of 2026-12-22 (card #42036). These are add-only: no sentence of this record is rewritten. The note describes what PR [#43530](https://github.com/objectstack-ai/objectstack/pull/43530) ships and lands after it. It lands by the hand-merge or authorized approval of the PR that carries it, Part of #42515.
+· **Amended by note** (2026-12-23, card [#43814](https://github.com/objectstack-ai/objectstack/issues/43814), on the answer of the objectstack seat on that card, [comment 7989867356](https://github.com/objectstack-ai/objectstack/issues/43814#issuecomment-7989867356), which is not a ruling of the maintainer): an install of the organization customization package over a permission set that kept a grant on an object gone since stays accepted, as a save of that set is. The case was run through the install: the set then has the access the file gives, the grant opens nothing while the object is absent, and it is in force when the App is installed again. The second note of this date under [merge question 19](#decided-here-where-the-rulings-were-silent-for-the-maintainers-merge) says what was measured and names the pin; it takes up one of the two questions the first note of this date leaves under "Still not decided". It is an add-only note: no sentence of this record is rewritten. It lands by the hand-merge or authorized approval of the PR that carries it.
 **Decided by**: the maintainer, 2026-10-30, in the desktop session that re-planned the epic, verbatim and
 untranslated as epic #28236 records them — the direction 「方向定为包级覆盖：代码和 Studio 用同一机制，定制都进 .custom。」; the suffix 「同意 后缀改成 .custom」; the eight questions 「等我拍板的 8 个问题，全部同意」; the extension
 fields 「扩展字段用 __c 后缀，只有 .custom 包能用。」; the item toolbar 「同意新增 2h「Studio 项工具栏」并放在 2a 之前」;
@@ -783,6 +785,9 @@ below is the card's text or this record's, and is listed for the merge (merge qu
   ruling of 2026-12-09, verbatim 「同意 只增改、不删」. An item leaves the package by its own delete and by no
   install. The local install door takes this id to the branch that writes items, as it takes a pair, and does not
   register the package as code (merge question 22).
+  (Read with the note of 2026-12-23 under
+  [merge question 19](#decided-here-where-the-rulings-were-silent-for-the-maintainers-merge): the install judges
+  every item of the body before it writes one, and a refused install writes none.)
 - **Nothing is moved.** A position or a permission set that lives in another package stays there, and no door moves
   an item from one package to another: that is a later card. So a package that already holds one can still be
   disabled with it, and the warning before that is #40301's. A loose one stays loose until the move-in door moves
@@ -1312,6 +1317,13 @@ second rule above has it.
   read path honours for a row not yet migrated. The three Setup/Studio writes that produce such rows today — rollback
   onto a read-only package's item, source save, reset/delete of the overlay — are offered only on the writable package
   ([D1](#d1)).
+  (Pointer added 2026-12-23: "a prescription naming the pair" is read with the amendment note of 2026-12-22 under D3
+  of [ADR-0150](./0150-behavioural-metadata-addressed-by-package-objects-keep-the-literal-prefix.md), card #42036. For
+  a `dashboard`, a `report` and an `email_template`, while every package that holds the name is disabled and a row or
+  a draft is stored for the name under no package (for an `email_template`, at the locale the write addresses), the
+  refusal gives the enable as its remedy and names no pair, on each of the five writes naming no package that the
+  close answers. A `view` and a `translation` keep the sentence that names the pair; that note says what they wait
+  for, and what does not move. An item a kernel package ships keeps its own sentence, which is chosen first.)
 - **Retire**: the package-less clone ([D4](#d4)), the Setup designer routes for the seven pillar types ([D1](#d1), by
   redirect), Setup › Packaged automation ([D4](#d4), N-28), and the "Read-only · Customize with an overlay" link
   (#27927) that sends Studio to Setup. (Amended 2026-11-24: "the seven pillar types" is the 2026-10-31 name for the
@@ -1713,6 +1725,96 @@ of Q1's refusal and `action` — were ruled by the maintainer on 2026-10-31 (dec
     > [comment 7883926415](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7883926415) on the card.
     > What a holder of a copied set sees after the App whose objects it grants on is uninstalled was not run either
     > (the second record names both gaps).
+
+    > **Note (2026-12-23, card [#42515](https://github.com/objectstack-ai/objectstack/issues/42515), ruling record
+    > [`7968260606`](https://github.com/objectstack-ai/objectstack/issues/42515#issuecomment-7968260606)) — an install of
+    > this package is checked whole before it writes; this answers "Not decided" above, except its last sentence.**
+    > That paragraph is left as written and is read with this note. The maintainer ruled by a tap on 2026-12-22 at
+    > 21:21Z, as the record carries it, verbatim 「先整体检查,系统自带授权照收」 on
+    > 「「组织定制」装进另一个环境时,遇到对方没有的对象,怎么处理?(#42515)」. The option's own line, verbatim:
+    > 「有装不了的就一次列全、什么都不写;系统自带权限集里本来就有的授权照常收下。约 2 个 PR。」
+    > Some sentences below go past the ruling: the access stored as the file has it, what a refused install leaves
+    > (audit rows, an empty package), and the write that fails after the check. They come from the card's analysis
+    > and claim (record
+    > [`7969423433`](https://github.com/objectstack-ai/objectstack/issues/42515#issuecomment-7969423433)) and from the code.
+    >
+    > **Every item is judged before one is written.** The install asks the save door about each position and
+    > permission set of the file, and writes none unless all are accepted
+    > (`packages/cloud-connection/src/marketplace-install-local-organization-check.ts#checkOrganizationCustomizationItems`).
+    > If one is refused, the answer is one `422 INVALID_METADATA` and no item is written. Its `details.refused` lists
+    > every refused item with the save door's own code and sentence and, for a permission set, `missingObjects`: each
+    > object whose grant is refused because the target does not have it. The message names the ways out: install the
+    > App those objects belong to and install again, or take the named sets, or those grants, out of the file. So "at
+    > the first such set" and "what it wrote before that set stays written" no longer describe the install. A refused
+    > install can still leave traces. Each refused item leaves in the audit log (`sys_metadata_audit`) the one
+    > `denied` row a refused save of it leaves; a refusal whose code that log does not record, a held name's
+    > `RESOURCE_CONFLICT` for one, leaves none. And where the target had no organization customization package, the
+    > ensure door created it before the check (merge question 20), it is never uninstalled (merge question 21), and
+    > the answer says that it was created and is empty.
+    >
+    > **A grant the platform's own sets carry is accepted.** By the ruling, a grant on an object the target does not
+    > have is accepted when a permission set that a package of the platform's own namespace ships in the target
+    > grants on that object too
+    > (`packages/cloud-connection/src/marketplace-install-local-organization-check.ts#platformGrantObjects`). Each such
+    > set is read as its package ships it, so nothing made in the environment adds a name to those the ruling
+    > accepts: not a set authored there, and not an adjustment or a stored edit of a platform set. What is accepted
+    > is the object's name; the access the file's set gives on it is stored as the file has it. The case behind it
+    > was measured (analysis
+    > [7957655825](https://github.com/objectstack-ai/objectstack/issues/42515#issuecomment-7957655825), row 8): a Setup copy of
+    > `member_default` carries the platform's grants on objects of optional services that are not switched on, and a
+    > fresh environment with the same apps as its source refused its export.
+    >
+    > **One more grant is accepted, by the save door's own rule and not by the ruling.** Before it refuses, that rule
+    > leaves out every object that the published set of the same name, in the package the save names, already
+    > grants on
+    > (`packages/metadata-protocol/src/protocol-save-door-refusals.ts#unknownGrantObjectSaveRefusal`). The rule is
+    > older than the ruling, and the install names the target's package. So where the target's set kept its grant on
+    > an object that has gone since, its App uninstalled for one, the grant on that object in the file's set of that
+    > name is accepted, with no platform set behind it and with the access the file gives. This is read in the rule
+    > and in its pin at the save door
+    > (`packages/metadata-protocol/src/protocol.unknown-grant-object-refusal.test.ts`), not run through the install.
+    > Any other grant on a missing object is still refused by the save door's rule, and listed.
+    >
+    > **Not chosen.** Skipping or refusing such sets at the export, and holding a grant dormant until an App arrives.
+    > The decision card's other two options were 「只做整体检查」 and 「先不改」.
+    >
+    > **What stays.** A passed check is no promise about the write. A write that fails after it, because the store
+    > failed or something changed in between, answers failure with the save's own code and lists what was written,
+    > which stays (`details.written`), and what was not (`details.notWritten`). An install still deletes nothing (merge
+    > question 22).
+    >
+    > **Still not decided.** The last sentence of the paragraph above stands: what a holder of a copied set sees
+    > after the App whose objects it grants on is uninstalled is still not run, and this ruling does not decide it.
+    > Nor does it decide whether an install over a set that kept a grant on an object gone since should be accepted:
+    > the analysis named the save door's allowance for a copy and not the one for a grant a set already holds, so
+    > the case was not in view at the ruling. That question has a card of its own,
+    > [#43814](https://github.com/objectstack-ai/objectstack/issues/43814).
+    >
+    > Built by PR [#43530](https://github.com/objectstack-ai/objectstack/pull/43530); this note lands after it. Pin:
+    > `packages/qa/dogfood/test/organization-customization-export-reinstall.dogfood.test.ts`, which now holds the ruled
+    > answer where the paragraph above reads "pinned as observed". It is an add-only note: no sentence of this record
+    > is rewritten.
+
+    > **Note (2026-12-23, card [#43814](https://github.com/objectstack-ai/objectstack/issues/43814),
+    > [comment 7989867356](https://github.com/objectstack-ai/objectstack/issues/43814#issuecomment-7989867356)) — an
+    > install over a set that kept a grant on an object gone since stays accepted, by the seat's answer and not by a
+    > ruling; this takes up the second question of "Still not decided" above.** The note above is left as written
+    > and is read with this one, and a pointer elsewhere in this record to "the note of 2026-12-23 under merge
+    > question 19" means that note. The behaviour is kept by the answer of the objectstack seat on the card, in the
+    > comment named here, which is not a ruling of the maintainer. Its reasons: the install answers as a save of the
+    > same set does, and an administrator of the target put the grant there. Where the note above says "not run
+    > through the install", the case is now run through it, on a booted server. The target's package held a
+    > published set that granted read on an App's object, and the App was uninstalled through the local install
+    > door: the object was gone, and the set kept its grant. The file's set of that name, granting read and edit on
+    > that object, installed with `200`, and the set has the grant the file gives. Two controls were refused with
+    > `422 INVALID_METADATA` and wrote nothing: a set the target did not hold, granting on the same object, was
+    > listed with that object, and the held set with a grant on a second missing object was listed with the second
+    > object only. The save door, asked the same questions directly, answered the same. While the object is absent
+    > the grant opens nothing: a read or an edit of the object by a holder of the set answers
+    > `404 OBJECT_NOT_FOUND`. When the App is installed again, the access the file gave is in force with no other
+    > step: the holder reads and edits the object's records, and what the file did not give stays refused. Pin:
+    > `packages/qa/dogfood/test/organization-customization-held-grant-43814.dogfood.test.ts`. The first question of
+    > "Still not decided" stands. It is an add-only note: no sentence of this record is rewritten.
 20. **The ensure door is the package's own** ([D3](#d3), amended 2026-12-09). The card asks for creation
     "by the ensure door on first use". The pairs' door, `POST /api/v1/packages/:id/ensure-customization`, is asked
     with a base, and this package has none. So it has a door of its own with the same contract: it creates the
@@ -1755,6 +1857,8 @@ of Q1's refusal and `action` — were ruled by the maintainer on 2026-10-31 (dec
     question 21); a body that carries another type is refused (merge question 18); and a position or a permission
     set whose name another holder holds is refused as ADR-0048's 2026-10-08 addendum refuses it for any package,
     the error naming both holders.
+    (Read "writes each item of its body" with the note of 2026-12-23 under merge question 19: every item is judged
+    before one is written, and a refused install writes none.)
 23. **Multi-organization deployments** ([D3](#d3), [D6](#d6), amended 2026-12-09). The package is the deployment's,
     as `.custom` is ([D6](#d6)'s first bullet): one for every organization, and neither its name nor its id adds a
     copy per organization. Under a wall, creating it and writing into it are the operator's, by the rule that
@@ -1852,6 +1956,15 @@ of Q1's refusal and `action` — were ruled by the maintainer on 2026-10-31 (dec
   [comment 7882491322](https://github.com/objectstack-ai/objectstack/issues/42338#issuecomment-7882491322) on
   [#42338](https://github.com/objectstack-ai/objectstack/issues/42338) for the census. The note takes over card
   [#42760](https://github.com/objectstack-ai/objectstack/issues/42760), closed for it.
+- Card [#42515](https://github.com/objectstack-ai/objectstack/issues/42515) (2026-12-23, the note under merge question 19 that an
+  install of the organization customization package is checked whole before it writes): ruling record
+  [`7968260606`](https://github.com/objectstack-ai/objectstack/issues/42515#issuecomment-7968260606) for the maintainer's tap of
+  2026-12-22, verbatim 「先整体检查,系统自带授权照收」; analysis
+  [7957655825](https://github.com/objectstack-ai/objectstack/issues/42515#issuecomment-7957655825) for the measurements and the
+  options not chosen; and PR [#43530](https://github.com/objectstack-ai/objectstack/pull/43530) for the install door. The
+  pointer of the same date in [D11](#d11): card [#42036](https://github.com/objectstack-ai/objectstack/issues/42036), PR
+  [#43381](https://github.com/objectstack-ai/objectstack/pull/43381) for the refusal's sentence, and PR
+  [#43610](https://github.com/objectstack-ai/objectstack/pull/43610) for the ADR-0150 D3 note of 2026-12-22.
 - [#27356](https://github.com/objectstack-ai/objectstack/issues/27356) rows 12, 13, 14, 19, 20, 21 and their landed
   PRs #27376, #27927, #28076.
 - ADR-0005, ADR-0009, ADR-0010, ADR-0029, ADR-0048 (and its 2026-10-08 addendum), ADR-0070, ADR-0126, ADR-0131,

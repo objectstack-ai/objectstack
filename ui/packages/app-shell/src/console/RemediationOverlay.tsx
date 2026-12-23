@@ -11,7 +11,7 @@ import { readPasswordLengthRule, refusalSentence, servedPasswordLengthProblem, u
 import { Button, Checkbox, Input, Label } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useImpersonationExit, type ImpersonationExit } from '../layout/useImpersonationExit.js';
-import { defaultPasswordChoiceMessages, passwordLengthRefusalMessages } from './auth/signInRefusalMessages.js';
+import { passwordPolicyRefusalMessages, passwordLengthRefusalMessages } from './auth/signInRefusalMessages.js';
 
 /**
  * ADR-0069 — full-screen remediation overlay.
@@ -199,7 +199,7 @@ function ChangePasswordForm({ forcedReset, message }: { forcedReset: boolean; me
         code === 'INVALID_PASSWORD'
           ? t('auth.remediation.password.wrongPassword')
           : lengthRefusal
-            ?? refusalSentence(err, defaultPasswordChoiceMessages(t))
+            ?? refusalSentence(err, passwordPolicyRefusalMessages(t))
             ?? (err instanceof Error ? err.message : t('auth.remediation.password.failed')),
       );
       setBusy(false);

@@ -120,6 +120,12 @@ const SAME_WORD_VARIABLES =
   'Spanish spells the word exactly as English (las variables); the authored description of this same object already says (asunto + contenido + variables).';
 const BUNDLE_LOANWORD =
   'The loanword this bundle already uses for the concept, so one term is not rendered two ways: Token de sesión and Token de acceso (token), Checksum anterior (checksum), Cambiar slug (slug).';
+const FILE_FORMAT =
+  'The name of the file format the dialog takes, written the same way in every language; the texts beside it on the same dialog are authored.';
+const TYPED_ATTRIBUTE =
+  'A placeholder shows the literal value the admin types: a claim or assertion attribute name the identity provider matches byte for byte, not prose.';
+const SAME_WORD_ADJECTIVE =
+  'Spanish spells the word exactly as English (un ámbito global, una entrada manual, un origen local), so the Spanish option and the English one are the same letters.';
 
 function echo(path: string, en: string, departure: string): Decision {
   return {
@@ -154,7 +160,7 @@ const DECISIONS: readonly Decision[] = [
     reason: 'The team record page field zh-CN reproduced as MEMBER COUNT: an ordinary field label an admin reads, an unauthored fill.',
   },
 
-  // ── Kept as written by design (47) ───────────────────────────────────────
+  // ── Kept as written by design ────────────────────────────────────────────
   echo('sys_oauth_application.fields.jwks.label', 'JWKS', JWKS),
   echo('sys_oauth_application.fields.jwks_uri.label', 'JWKS URI', JWKS),
   echo('sys_oauth_application._actions.create_oauth_application.params.type.options.web', 'Web', WEB_CLIENT_TYPE),
@@ -209,7 +215,59 @@ const DECISIONS: readonly Decision[] = [
     'sys_metadata_audit',
     'sys_secret',
     'sys_setting_audit',
+    'sys_idp_group_mapping',
+    'sys_metadata_commit',
+    'sys_platform_setting_audit',
+    'sys_exchange_rate',
+    'sys_unit',
+    'sys_standard_unit_setting',
+    'sys_work_calendar',
+    'sys_work_calendar_exception',
+    'sys_search_term',
+    'sys_migration_journal',
+    'sys_metadata_activation',
+    'sys_trusted_key',
   ].map((object) => echo(`${object}.fields.id.label`, 'ID', BARE_ID)),
+
+  // ── #43554: the leaves that arrived since the walk above ────────────────
+  echo('sys_user._actions.import_sso_users.params.csv.label', 'CSV', FILE_FORMAT),
+  echo('sys_sso_provider._actions.register_sso_provider.params.mapGroups.placeholder', 'groups', TYPED_ATTRIBUTE),
+  echo('sys_sso_provider._actions.register_saml_provider.params.mapEmail.placeholder', 'email', TYPED_ATTRIBUTE),
+  echo(
+    'sys_sso_provider._actions.register_saml_provider.params.mapFirstName.placeholder',
+    'givenName',
+    TYPED_ATTRIBUTE,
+  ),
+  echo('sys_sso_provider._actions.register_saml_provider.params.mapLastName.placeholder', 'surname', TYPED_ATTRIBUTE),
+  echo('sys_sso_provider._actions.register_saml_provider.params.mapName.placeholder', 'displayName', TYPED_ATTRIBUTE),
+  echo('sys_sso_provider._actions.register_saml_provider.params.mapGroups.placeholder', 'groups', TYPED_ATTRIBUTE),
+  echo('sys_sso_provider._actions.edit_oidc_provider.params.scopes.placeholder', 'openid email profile', TYPED_CLAIM),
+  echo('sys_sso_provider._actions.edit_sso_groups_claim.params.groupsClaim.placeholder', 'groups', TYPED_ATTRIBUTE),
+  echo('sys_sso_provider._actions.edit_sso_attribute_mapping.params.email.placeholder', 'email', TYPED_ATTRIBUTE),
+  echo(
+    'sys_sso_provider._actions.edit_sso_attribute_mapping.params.firstName.placeholder',
+    'givenName',
+    TYPED_ATTRIBUTE,
+  ),
+  echo('sys_sso_provider._actions.edit_sso_attribute_mapping.params.lastName.placeholder', 'surname', TYPED_ATTRIBUTE),
+  echo('sys_sso_provider._actions.edit_sso_attribute_mapping.params.name.placeholder', 'displayName', TYPED_ATTRIBUTE),
+  echo(
+    'sys_sso_provider._actions.register_saml_provider.params.mapAccountKey.placeholder',
+    'http://schemas.microsoft.com/identity/claims/objectidentifier',
+    TYPED_ATTRIBUTE,
+  ),
+  echo('sys_platform_setting_audit.fields.source.options.ui', 'UI', CHANNEL_INITIALISM),
+  echo('sys_platform_setting_audit.fields.source.options.api', 'API', CHANNEL_INITIALISM),
+  echo('sys_metadata_commit.fields.actor.label', 'Actor', SAME_WORD_ACTOR),
+  echo('sys_platform_setting_audit.fields.actor_id.label', 'Actor', SAME_WORD_ACTOR),
+  echo('sys_platform_setting_audit.fields.scope.options.global', 'Global', SAME_WORD_ADJECTIVE),
+  echo('sys_exchange_rate.fields.source.options.manual', 'Manual', SAME_WORD_ADJECTIVE),
+
+  // ── #43681: the objects no bundle carried before ────────────────────────
+  echo('sys_identity_email.fields.message_id.label', 'Message-ID', MESSAGE_ID),
+  echo('sys_identity_email.fields.cc_addresses.label', 'Cc', COPY_HEADER),
+  echo('sys_identity_email.fields.error.label', 'Error', SAME_WORD_ERROR),
+  echo('sys_trusted_key.fields.source.options.local', 'Local', SAME_WORD_ADJECTIVE),
 ];
 
 /** Every string leaf of a bundle, keyed by its dotted path. */
@@ -242,10 +300,15 @@ describe('#20493 es-ES — the ledger itself (controls before verdicts)', () => 
   // [18.x step 7] 45 → 44: `sys_setting_audit.scope` no longer declares the
   // `global` option either (the ceremony moved those rows to
   // `sys_platform_setting_audit`), so its leaf left the catalog too.
-  it('is the size it claims: 3 pinned translations and 44 declared echoes, no path twice', () => {
-    expect(DECISIONS.length).toBe(47);
+  // [#43554] 44 → 73: the leaves that arrived after the walk (the SAML and
+  // OIDC dialogs, the platform-setting audit, the unit, exchange-rate and
+  // work-calendar objects) were read, and those that stay English are recorded.
+  // [#43681] 73 → 80: the account mail log, the migration journal, the package
+  // switches and the trusted keys joined the bundles; these leaves stay English.
+  it('is the size it claims: 3 pinned translations and 80 declared echoes, no path twice', () => {
+    expect(DECISIONS.length).toBe(83);
     expect(DECISIONS.filter((d) => d.verdict === 'translate').length).toBe(3);
-    expect(DECISIONS.filter((d) => d.verdict === 'echo').length).toBe(44);
+    expect(DECISIONS.filter((d) => d.verdict === 'echo').length).toBe(80);
     expect(new Set(DECISIONS.map((d) => d.path)).size).toBe(DECISIONS.length);
   });
 

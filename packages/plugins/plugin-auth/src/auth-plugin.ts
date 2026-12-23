@@ -14,6 +14,7 @@ import {
   AUTHZ_STORE_UNAVAILABLE_MESSAGE,
   AUTHZ_STORE_UNAVAILABLE_STATUS,
   publicOriginService,
+  runAfterBoot,
   type RequestAuthService,
 } from '@objectstack/core';
 import { registerAuthBaseUrl } from './auth-public-origin.js';
@@ -1493,8 +1494,9 @@ export class AuthPlugin implements Plugin {
     // is not a bare host name may still hold one; it is not rewritten, and it
     // names no domain to the account rule or SCIM adoption. Said once per
     // boot, per provider, naming the entry and the fix
-    // (`sso-stored-domain-entries.ts`). Reads only; never throws into boot.
-    ctx.hook('kernel:ready', async () => {
+    // (`sso-stored-domain-entries.ts`). Reads only, so it waits for the boot to
+    // end instead of the other way round.
+    runAfterBoot(ctx, 'auth: SSO provider domain report', async () => {
       let ql: IDataEngine | undefined;
       try { ql = ctx.getService<IDataEngine>('objectql'); } catch { ql = undefined; }
       if (!ql) {
@@ -4184,6 +4186,7 @@ export class AuthPlugin implements Plugin {
       },
       getMetadata: () => optional<CalendarFeedMetadata>('metadata'),
       getSettings: () => optional<CalendarFeedSettings>('settings'),
+      getI18n: () => optional<unknown>('i18n'),
       // [ADR-0043, URL clause as amended] The link is built under the
       // deployment's ONE public origin, read per request from the kernel's
       // resolver: a configured, non-loopback `baseUrl` is a registrant there

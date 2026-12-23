@@ -8,7 +8,7 @@
  *   node scripts/pm/fleet-write-service/compare.mjs --records records.json --from ISO --to ISO --runs runs.json   # runs from a file
  *   … --save-runs runs.json   keep the runs it read, so the same comparison can be repeated after GitHub drops them
  *
- * `records.json` is what `wrangler d1 execute --json` prints (README.md), or a plain list of rows. Read the records from
+ * `records.json` is what `cloudflare.mjs records` writes, or what `wrangler d1 execute --json` prints. Read the records from
  * EDGE_MS before `--from` to EDGE_MS after `--to`: a request near an edge has its run on one side and its record on the
  * other. The report is Markdown on stdout, made to be posted on the card: request ids, logins and counts, no payload.
  *
@@ -54,7 +54,8 @@ import { RELAY_REPO } from '../fleet-write/ops.mjs';
 
 export const EDGE_MS = 10 * 60_000;
 export const LATE_AFTER_MS = 15_000;
-export const MIN_HOURS = 72;
+/** The maintainer's ruling of 2026-12-23 on #43325; it was 72. */
+export const MIN_HOURS = 12;
 export const PEAK_PER_HOUR = 600;
 
 export const EXIT_DIFFERENCES = 1;

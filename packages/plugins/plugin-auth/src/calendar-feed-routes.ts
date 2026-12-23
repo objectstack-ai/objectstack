@@ -53,6 +53,10 @@
  * cannot be read. The auth service's own computation answers a lookup
  * that failed with no hold, so step 5 then holds no one.
  *
+ * The words the feed writes itself (`calendar-feed-words.ts`) are in the
+ * owner's language (`sys_user.locale`, else the organization's language, else
+ * English): the calendar app that fetches the feed names no reader.
+ *
  * Each token has a budget of its own (`calendar-feed-rate-limit.ts`): past it
  * the door answers `429 RATE_LIMIT_EXCEEDED` with `Retry-After`. It is spent
  * once a link carries the token, before 2 to 6 are judged, so a token no link
@@ -68,6 +72,7 @@ import {
   evaluateAuthGate,
   isAuthzStoreUnavailableError,
   isUserBanInForce,
+  readOrganizationTextLocale,
   registerOwnRowDeleteRoute,
   resolveRequestExecutionContext,
   resolveUserSecurityContext,
@@ -90,6 +95,7 @@ import { resolveThrownHttpError, sendError, sendOk, sendServerFault } from '@obj
 
 import { CALENDAR_FEED_CONTENT_TYPE, renderCalendarFeed } from './calendar-feed-ics.js';
 import type { CalendarFeedRateLimiter } from './calendar-feed-rate-limit.js';
+import { calendarFeedOpenLabel } from './calendar-feed-words.js';
 import { serializePerKey } from './per-key-serial.js';
 import {
   readCalendarFeedEvents,
@@ -168,6 +174,8 @@ export interface CalendarFeedRoutesDeps {
   getMetadata(): CalendarFeedMetadata | undefined;
   /** `undefined` when no settings service is registered: subscriptions are on. */
   getSettings(): CalendarFeedSettings | undefined;
+  /** The `i18n` service, whose default language is the last one asked for the feed's own words; `undefined` when there is none. */
+  getI18n(): unknown;
   /**
    * The deployment's public origin, read when a link is built: what the
    * kernel's `public-origin` resolver answers (`publicOriginService`,
@@ -531,10 +539,10 @@ export async function readCalendarFeed(
   // ② The organization's switch.
   if (!(await subscriptionsEnabled(deps, organizationId))) return undefined;
 
-  // ③ The owner exists and is not banned.
+  // ③ The owner exists and is not banned. Their language comes with the row.
   const owners = rowsOf(await engine.find('sys_user', {
     where: { id: userId },
-    fields: [...USER_BAN_FIELDS],
+    fields: [...USER_BAN_FIELDS, 'locale'],
     limit: 1,
     context: SYSTEM_CONTEXT,
   }));
@@ -580,13 +588,18 @@ export async function readCalendarFeed(
 
   await stampLastUsed(engine, row, now);
 
+  const openLabel = await calendarFeedOpenLabel(owners[0].locale, () => readOrganizationTextLocale(
+    (name) => (name === 'settings' ? deps.getSettings() : name === 'i18n' ? deps.getI18n() : undefined),
+    organizationId,
+  ));
+
   return {
     label: view.label,
     body: renderCalendarFeed({
       name: view.label,
       objectName: view.objectName,
       uidHost: 'objectstack',
-      openLabel: 'Open in the platform:',
+      openLabel,
       generatedAt: now,
       events,
     }),

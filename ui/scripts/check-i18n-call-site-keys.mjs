@@ -1432,6 +1432,16 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
   // objectstack#39920: `calendarSubscription.*`, read only by
   // `views/CalendarSubscribeDialog.tsx`, under the dialog's own namespace frame.
   'packages/i18n/src/namespaces/calendar-subscription/': Object.freeze(['packages/app-shell/src/views/']),
+  // `grid.import.*`, read under `ImportWizard`'s own namespace frame.
+  'packages/i18n/src/namespaces/grid-import/': Object.freeze(['packages/plugin-grid/src/']),
+  // objectstack#43743: `linkedAccounts.*`, `connectorConnections.*` and `publicFormsSetup.*`, each
+  // read by one page, which renders under app-shell's `I18nNamespaceGate`. In
+  // `views/setup/` those are `ConnectorConnectionsPage.tsx` and
+  // `PublicFormsSetupPage.tsx`; the other pages there are not framed.
+  'packages/i18n/src/namespaces/settings-pages/': Object.freeze([
+    'packages/app-shell/src/console/linked-accounts/',
+    'packages/app-shell/src/views/setup/',
+  ]),
 });
 
 /** The pack-shaped namespace directories: the keys of {@link PACK_NAMESPACE_FRAMES}. */

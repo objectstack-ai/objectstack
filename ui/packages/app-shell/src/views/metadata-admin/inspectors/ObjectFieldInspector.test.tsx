@@ -3,7 +3,10 @@
 // The source loads these lazily; pay that load at collection, not inside a
 // case's clocked window.
 import '@objectstack/formula';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
@@ -36,6 +39,7 @@ vi.mock('../previews/useObjectFields', () => ({
 }));
 
 import { ObjectFieldInspector } from './ObjectFieldInspector';
+import { valueForOperator } from './lookupFilterRows';
 import { __setCelFormulaLoader } from '../celAuthoring';
 import { t } from '../i18n';
 
@@ -311,13 +315,6 @@ describe('ObjectFieldInspector — lookup picker config', () => {
   it('does NOT render picker config for a non-lookup field', () => {
     renderField({ amount: { type: 'number' } }, 'amount');
     expect(screen.queryByText('Picker config')).not.toBeInTheDocument();
-  });
-
-  it('adds a structured lookupFilters row via onPatch', () => {
-    const { onPatch } = renderField(lookupFields, 'account');
-    fireEvent.click(screen.getByText('Add filter'));
-    const patch = onPatch.mock.calls.at(-1)![0];
-    expect(patch.fields.account.lookupFilters).toEqual([{ field: '', operator: 'eq', value: '' }]);
   });
 
   it('reads an existing structured filter and renders its row', () => {
@@ -1098,5 +1095,211 @@ describe('ObjectFieldInspector — the required visibleWhen formula advisory nam
     const advisory = await screen.findByTestId(ADVISORY);
     expect(advisory.textContent).toContain('org_flag reads os');
     expect(advisory.textContent).toContain('can waive this field');
+  });
+});
+
+describe('ObjectFieldInspector — a lookup filter without a field is never stored', () => {
+  const done = { field: 'status', operator: 'eq', value: 'active' };
+  const lookup = (lookupFilters?: unknown[]) => ({
+    type: 'lookup',
+    label: 'Account',
+    reference: 'crm_account',
+    ...(lookupFilters ? { lookupFilters } : {}),
+  });
+
+  /** The inspector over a draft that takes every patch, as the designer's does. */
+  function renderLive(fields: Record<string, Record<string, unknown>>, selected: string) {
+    const live = { draft: { name: 'account', fields } as Record<string, any>, id: selected, patches: 0 };
+    const view = () => (
+      <ObjectFieldInspector
+        type="object"
+        name="account"
+        draft={live.draft}
+        selection={{ kind: 'field', id: live.id }}
+        onPatch={(patch) => {
+          live.patches += 1;
+          live.draft = { ...live.draft, ...patch };
+          rerender(view());
+        }}
+        onClearSelection={vi.fn()}
+        onSelectionChange={vi.fn()}
+        readOnly={false}
+        locale="en-US"
+      />
+    );
+    const { rerender } = render(view());
+    return {
+      live,
+      select: (id: string) => {
+        live.id = id;
+        rerender(view());
+      },
+      setDraft: (next: Record<string, unknown>) => {
+        live.draft = next;
+        rerender(view());
+      },
+      stored: (name = selected) => live.draft.fields[name].lookupFilters,
+    };
+  }
+
+  const rows = () => screen.queryAllByTestId('lookup-filter-row');
+  const add = () => fireEvent.click(screen.getByText('Add filter'));
+  const removeRow = (i: number) => fireEvent.click(within(rows()[i]).getByRole('button', { name: 'Remove filter' }));
+  const type = (i: number, value: string) =>
+    fireEvent.change(within(rows()[i]).getByLabelText('Value'), { target: { value } });
+  const pick = (i: number, name: RegExp) => {
+    fireEvent.click(within(rows()[i]).getByLabelText('Field'));
+    fireEvent.click(screen.getByRole('option', { name }));
+  };
+
+  it('shows the added row, says it is not saved, and leaves the draft alone', () => {
+    const { live } = renderLive({ account: lookup() }, 'account');
+    add();
+    expect(rows()).toHaveLength(1);
+    expect(within(rows()[0]).getByTestId('lookup-filter-no-field')).toHaveTextContent(
+      t('engine.studio.rules.notSavedField', 'en-US'),
+    );
+    type(0, 'active');
+    expect(live.patches).toBe(0);
+  });
+
+  it('stores the row, with the value typed before, once a field is picked', () => {
+    const { live, stored } = renderLive({ account: lookup() }, 'account');
+    add();
+    type(0, 'active');
+    pick(0, /Status/);
+    expect(stored()).toEqual([done]);
+    expect(FieldSchema.safeParse(live.draft.fields.account).success).toBe(true);
+    expect(screen.queryByTestId('lookup-filter-no-field')).toBeNull();
+  });
+
+  it('keeps each row its own while others are added, finished and removed', () => {
+    const { stored } = renderLive({ account: lookup([done]) }, 'account');
+    add();
+    type(1, 'second');
+    add();
+    type(2, 'third');
+    pick(2, /Amount/);
+    // A finished row after an unfinished one: only the unfinished one is held back.
+    expect(stored()).toEqual([done, { field: 'amount', operator: 'eq', value: 'third' }]);
+    const secondNode = rows()[1];
+    removeRow(0);
+    expect(rows()[0]).toBe(secondNode);
+    expect(within(rows()[0]).getByLabelText('Value')).toHaveValue('second');
+    expect(stored()).toEqual([{ field: 'amount', operator: 'eq', value: 'third' }]);
+    removeRow(1);
+    expect(stored()).toBeUndefined();
+    expect(rows()).toHaveLength(1);
+  });
+
+  it('does not carry a row to another field, nor back', () => {
+    const { select, live } = renderLive({ account: lookup(), partner: lookup() }, 'account');
+    add();
+    select('partner');
+    expect(rows()).toHaveLength(0);
+    add();
+    select('account');
+    expect(rows()).toHaveLength(0);
+    expect(live.patches).toBe(0);
+  });
+
+  it('flags an entry stored without a field and drops it with the next filter edit', () => {
+    const { stored } = renderLive({ account: lookup([{ field: '', operator: 'eq', value: '' }, done]) }, 'account');
+    expect(rows()).toHaveLength(2);
+    expect(within(rows()[0]).getByTestId('lookup-filter-no-field')).toHaveTextContent(
+      t('designer.field.lookup.filterStoredNoField', 'en-US'),
+    );
+    type(1, 'open');
+    expect(stored()).toEqual([{ ...done, value: 'open' }]);
+    // Still on screen, now as a row that is not saved.
+    expect(within(rows()[0]).getByTestId('lookup-filter-no-field')).toHaveTextContent(
+      t('engine.studio.rules.notSavedField', 'en-US'),
+    );
+  });
+
+  it('removes a sole stored entry without a field outright', () => {
+    const { stored } = renderLive({ account: lookup([{ field: '', operator: 'eq', value: '' }]) }, 'account');
+    removeRow(0);
+    expect(stored()).toBeUndefined();
+    expect(rows()).toHaveLength(0);
+  });
+
+  it('changes the value with the operator, so a list operator never stores one value', () => {
+    // The server refuses `$in` over a single value, the empty one included.
+    expect(valueForOperator('in', '')).toEqual([]);
+    expect(valueForOperator('notIn', 'a, b')).toEqual(['a', 'b']);
+    expect(valueForOperator('in', 5)).toEqual([5]);
+    expect(valueForOperator('eq', ['a', 'b'])).toBe('a, b');
+    expect(valueForOperator('ne', 5)).toBe(5);
+    const reference = { $record: 'team.refused' };
+    expect(valueForOperator('notIn', reference)).toBe(reference);
+  });
+
+  it('follows a definition changed from outside and keeps the open row', () => {
+    const { setDraft } = renderLive({ account: lookup() }, 'account');
+    add();
+    type(0, 'mine');
+    setDraft({ name: 'account', fields: { account: lookup([done]) } });
+    expect(rows()).toHaveLength(2);
+    expect(within(rows()[0]).getByLabelText('Value')).toHaveValue('active');
+    expect(within(rows()[1]).getByLabelText('Value')).toHaveValue('mine');
+  });
+
+  describe('a list value typed key by key', () => {
+    const listed = (value: unknown[], operator = 'in') => lookup([{ field: 'status', operator, value }]);
+    const box = (i = 0) => within(rows()[i]).getByLabelText('Value');
+
+    it.each(['in', 'notIn'])('keeps the typed text under "%s" and stores the list', async (operator) => {
+      const user = userEvent.setup();
+      const { live, stored } = renderLive({ account: listed([], operator) }, 'account');
+      await user.type(box(), 'a,');
+      await waitFor(() => expect(box()).toHaveValue('a,'));
+      expect(stored()[0].value).toEqual(['a']);
+      await user.type(box(), ' b');
+      await waitFor(() => expect(box()).toHaveValue('a, b'));
+      expect(stored()).toEqual([{ field: 'status', operator, value: ['a', 'b'] }]);
+      expect(FieldSchema.safeParse(live.draft.fields.account).success).toBe(true);
+    });
+
+    it('shows the stored list again once the box loses focus', async () => {
+      const user = userEvent.setup();
+      const { stored } = renderLive({ account: listed(['a']) }, 'account');
+      await user.type(box(), ',b,');
+      await waitFor(() => expect(box()).toHaveValue('a,b,'));
+      await user.tab();
+      await waitFor(() => expect(box()).toHaveValue('a, b'));
+      expect(stored()[0].value).toEqual(['a', 'b']);
+    });
+
+    it('gives way to a list changed from outside while the box is edited', async () => {
+      const user = userEvent.setup();
+      const { setDraft } = renderLive({ account: listed(['a']) }, 'account');
+      await user.type(box(), ',b,');
+      await waitFor(() => expect(box()).toHaveValue('a,b,'));
+      setDraft({ name: 'account', fields: { account: listed(['a']) } });
+      await waitFor(() => expect(box()).toHaveValue('a'));
+    });
+
+    it('does not carry the typed text to another field', async () => {
+      const user = userEvent.setup();
+      const { select } = renderLive({ account: listed(['a']), partner: listed(['a']) }, 'account');
+      await user.type(box(), ',');
+      await waitFor(() => expect(box()).toHaveValue('a,'));
+      select('partner');
+      await waitFor(() => expect(box()).toHaveValue('a'));
+    });
+
+    it('keeps the text of a row that names no field yet', async () => {
+      const user = userEvent.setup();
+      const { live } = renderLive({ account: lookup() }, 'account');
+      add();
+      await user.click(within(rows()[0]).getByLabelText('Operator'));
+      await user.click(await screen.findByRole('option', { name: t('engine.inspector.condition.op.inAnyOf', 'en-US') }));
+      await user.type(box(), 'a, b');
+      await waitFor(() => expect(box()).toHaveValue('a, b'));
+      expect(live.patches).toBe(0);
+      pick(0, /Status/);
+      expect(live.draft.fields.account.lookupFilters).toEqual([{ field: 'status', operator: 'in', value: ['a', 'b'] }]);
+    });
   });
 });

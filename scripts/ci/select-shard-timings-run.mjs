@@ -49,9 +49,9 @@
 //
 // This used to read `event=push&branch=main`, on the argument that a push run
 // was the FULL battery and therefore ground truth. Since #16467 it is not: a
-// push to `main` computes its package set with `--affected` against
-// `github.event.before`, so a push run measures the packages that merge
-// touched and NOTHING ELSE. Nothing in the eligibility test below would have
+// push to `main` computes its package set with `--affected` against the last
+// commit a push run tested, so a push run measures the packages the merges
+// since then touched and NOTHING ELSE. Nothing in the eligibility test below would have
 // noticed. Every shard job still concludes `success`, every run-summary artifact
 // is still uploaded, and every guard reads green -- over a measurement of a
 // slice of the workspace that nobody asked for.

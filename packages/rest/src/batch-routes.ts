@@ -181,6 +181,24 @@ function namesNoRow(action: 'update' | 'delete', address: unknown): boolean {
 }
 
 /**
+ * [#43693] Answers `400 VALIDATION_FAILED` for the first row of a per-object
+ * bulk request whose `expectedVersion` can never carry a version (empty or
+ * blank), as the single-record door refuses it (`versionTokenRefusal`), and
+ * says whether it did. Asked before any row runs, so a refused request wrote
+ * nothing. The spec has already refused a non-string. A create has no version
+ * to compare and ignores the key, so its rows are not asked.
+ */
+function refuseRowVersionToken(res: any, records: ReadonlyArray<{ expectedVersion?: string }>): boolean {
+    for (const [index, record] of records.entries()) {
+        const refusal = versionTokenRefusal(record.expectedVersion, `Record ${index}'s \`expectedVersion\``);
+        if (!refusal) continue;
+        sendError(res, 400, 'VALIDATION_FAILED', refusal, { details: { index } });
+        return true;
+    }
+    return false;
+}
+
+/**
  * The HTTP status of a per-object bulk door's answer: `207 Multi-Status` when
  * any row failed, `200` when none did. The three doors that answer a per-row
  * report (`POST /data/:object/batch`, `/updateMany`, `/deleteMany`) ask it,
@@ -728,6 +746,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     // [#3939] Cap AFTER the shape check, so a caller gets the
                     // more specific answer first.
                     if (this.enforceBatchSize(res, parsedBatch.data.records.length, maxBatch, req.params?.object)) return;
+                    if (parsedBatch.data.operation !== 'create' && refuseRowVersionToken(res, parsedBatch.data.records)) return;
                     const batchRequest: ServerScopedDataRequest<BatchDataRequest> = {
                         object: req.params.object,
                         request: req.body,
@@ -851,6 +870,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     // [#3939] Cap AFTER the shape check, so a caller gets the
                     // more specific answer first.
                     if (this.enforceBatchSize(res, parsedUpdate.data.records.length, maxBatch, req.params?.object)) return;
+                    if (refuseRowVersionToken(res, parsedUpdate.data.records)) return;
                     const updateManyRequest: ServerScopedDataRequest<UpdateManyDataRequest> = {
                         ...parsedUpdate.data,
                         ...(environmentId ? { environmentId } : {}),

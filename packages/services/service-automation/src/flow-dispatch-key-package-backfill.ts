@@ -28,6 +28,11 @@
  * triggers' transition read treats it as the same window's claim until it
  * ages out. A second run finds every copy present and writes nothing.
  *
+ * ⛔ Never one read per row. A trigger still claims the bare key beside the
+ * scoped one, so the walk meets a bare row for every window fired inside
+ * retention, on every boot, and the boot waits for this run. Which copies are
+ * present is one read per page.
+ *
  * WHICH flow a key names is D4 identity, so the package is the flow's one
  * holder, from {@link AutomationEngine.flowHolder} (the one D3 rule, asked
  * with no caller): an environment override of P's flow keys as P. ⛔ Not
@@ -117,6 +122,13 @@ const exists = async (engine: FlowDispatchRekeyEngine, id: string): Promise<bool
     return Array.isArray(rows) && rows.length > 0;
 };
 
+/** Which of `ids` the ledger holds: one read. */
+const presentAmong = async (engine: FlowDispatchRekeyEngine, ids: readonly string[]): Promise<Set<string>> => {
+    if (ids.length === 0) return new Set();
+    const rows = await engine.find(TABLE, { where: { id: { $in: [...ids] } }, limit: ids.length, fields: ['id'], context: SYSTEM_CTX });
+    return new Set(Array.isArray(rows) ? (rows as Row[]).map((row) => String(row.id)) : []);
+};
+
 /**
  * Give every bare-shape key inside retention whose flow one package holds its
  * scoped copy (module doc). Never moves or deletes a row; re-runnable.
@@ -145,6 +157,7 @@ export async function rekeyFlowDispatchesByPackage(
         { where: { created_at: { $gte: since } }, pageSize: PAGE_SIZE },
     );
     for await (const page of walk.pages()) {
+        const copies: Array<{ row: Row; flow: string; owner: string; scoped: string }> = [];
         for (const row of page) {
             if (typeof row.id !== 'string') continue;
             const bare = bareDispatchKeyFlow(row.id);
@@ -164,9 +177,12 @@ export async function rekeyFlowDispatchesByPackage(
                 continue;
             }
             const owner = holder.packageId;
-            const scoped = scopedDispatchKey(bare, owner);
-            if (await exists(engine, scoped)) {
-                tally(present, bare.flow, () => ({ flow: bare.flow, rows: 0, packageId: owner }));
+            copies.push({ row, flow: bare.flow, owner, scoped: scopedDispatchKey(bare, owner) });
+        }
+        const held = await presentAmong(engine, copies.map((copy) => copy.scoped));
+        for (const { row, flow, owner, scoped } of copies) {
+            if (held.has(scoped)) {
+                tally(present, flow, () => ({ flow, rows: 0, packageId: owner }));
                 continue;
             }
             try {
@@ -185,12 +201,12 @@ export async function rekeyFlowDispatchesByPackage(
                 // A concurrent claim (or another replica's re-key) may have
                 // taken the scoped key first: that IS the copy this run wanted.
                 if (await exists(engine, scoped)) {
-                    tally(present, bare.flow, () => ({ flow: bare.flow, rows: 0, packageId: owner }));
+                    tally(present, flow, () => ({ flow, rows: 0, packageId: owner }));
                     continue;
                 }
                 throw err;
             }
-            tally(rekeyed, bare.flow, () => ({ flow: bare.flow, rows: 0, packageId: owner }));
+            tally(rekeyed, flow, () => ({ flow, rows: 0, packageId: owner }));
         }
     }
     return {

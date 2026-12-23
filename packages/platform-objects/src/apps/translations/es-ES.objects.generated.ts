@@ -1765,86 +1765,86 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_calendar_feed: {
-    label: "Calendar Subscription",
-    pluralLabel: "Calendar Subscriptions",
-    description: "Private calendar subscription links. Each link shows one calendar view in a calendar app, with its owner's access.",
+    label: "Suscripción de calendario",
+    pluralLabel: "Suscripciones de calendario",
+    description: "Enlaces privados de suscripción de calendario. Cada enlace muestra una vista de calendario en una aplicación de calendario, con el acceso de su propietario.",
     fields: {
       id: {
-        label: "Calendar Subscription ID"
+        label: "ID de la suscripción de calendario"
       },
       created_at: {
-        label: "Created At"
+        label: "Creado el"
       },
       updated_at: {
-        label: "Updated At"
+        label: "Actualizado el"
       },
       user_id: {
-        label: "Owner",
-        help: "The person this link belongs to. The link reads with this person's access."
+        label: "Propietario",
+        help: "La persona a la que pertenece este enlace. El enlace lee con el acceso de esa persona."
       },
       label: {
-        label: "Name",
-        help: "The calendar view's name when the link was created; calendar apps show it as the calendar's name."
+        label: "Nombre",
+        help: "El nombre de la vista de calendario cuando se creó el enlace; las aplicaciones de calendario lo muestran como nombre del calendario."
       },
       object_name: {
-        label: "Object",
-        help: "The object the calendar view lists (its machine name)."
+        label: "Objeto",
+        help: "El objeto que muestra la vista de calendario (su nombre técnico)."
       },
       view_source: {
-        label: "View Source",
-        help: "Whether the link serves a calendar view of the object or one of the owner's own views.",
+        label: "Origen de la vista",
+        help: "Indica si el enlace muestra una vista de calendario del objeto o una de las vistas propias del propietario.",
         options: {
-          package: "Calendar view",
-          personal: "My view"
+          package: "Vista de calendario",
+          personal: "Mi vista"
         }
       },
       view_name: {
-        label: "View",
-        help: "The calendar view the link serves: the view's name for a calendar view, the view's id for one of My views."
+        label: "Vista",
+        help: "La vista de calendario que muestra el enlace: el nombre de la vista si es una vista de calendario, o el ID de la vista si es una de «Mis vistas»."
       },
       record_url_base: {
-        label: "Record Address",
-        help: "The console address each event's \"Open in the platform\" link starts from, captured when the link was made."
+        label: "Dirección del registro",
+        help: "La dirección de la consola con la que empieza el enlace «Abrir en la plataforma» de cada evento, guardada cuando se creó el enlace."
       },
       token_prefix: {
-        label: "Link Prefix",
-        help: "The start of the link's secret, to tell links apart. The rest of the secret is never stored."
+        label: "Prefijo del enlace",
+        help: "El principio del secreto del enlace, para distinguir unos enlaces de otros. El resto del secreto nunca se guarda."
       },
       token_hash: {
-        label: "Hashed Link Secret",
-        help: "Hash of the link's secret — never exposed to clients."
+        label: "Secreto del enlace con hash",
+        help: "Hash del secreto del enlace; nunca se expone a los clientes."
       },
       last_used_at: {
-        label: "Last Used At",
-        help: "When a calendar app last read this link, recorded at most once an hour."
+        label: "Último uso el",
+        help: "Cuándo leyó este enlace por última vez una aplicación de calendario; se registra como máximo una vez por hora."
       }
     },
     _views: {
       mine: {
-        label: "My Calendar Subscriptions",
+        label: "Mis suscripciones de calendario",
         emptyState: {
-          title: "You have no calendar subscriptions",
-          message: "Open a calendar view and choose Subscribe to calendar to get a private link for your calendar app."
+          title: "No tiene suscripciones de calendario",
+          message: "Abra una vista de calendario y elija «Suscribirse al calendario» para obtener un enlace privado para su aplicación de calendario."
         }
       }
     },
     _actions: {
       reset_calendar_feed: {
-        label: "Reset Link",
-        confirmText: "Reset this calendar link? The old link stops working at once, and every calendar app subscribed with it stops updating until you subscribe again with the new link.",
+        label: "Restablecer enlace",
+        confirmText: "¿Restablecer este enlace de calendario? El enlace anterior deja de funcionar de inmediato y todas las aplicaciones de calendario suscritas con él dejan de actualizarse hasta que vuelva a suscribirse con el enlace nuevo.",
         resultDialog: {
-          title: "New calendar link",
-          description: "Copy the new link now: it is shown only once. Anyone who has the link can see these events, so do not forward it.",
-          acknowledge: "I have copied the link",
+          title: "Nuevo enlace de calendario",
+          description: "Copie el enlace nuevo ahora: solo se muestra una vez. Cualquiera que tenga el enlace puede ver estos eventos, así que no lo reenvíe.",
+          acknowledge: "He copiado el enlace",
           fields: {
-            url: "Calendar link"
+            url: "Enlace de calendario"
           }
         }
       },
       delete_calendar_feed: {
-        label: "Delete Link",
-        confirmText: "Delete this calendar link? Calendar apps subscribed with it stop updating at once.",
-        successMessage: "Calendar link deleted"
+        label: "Eliminar enlace",
+        confirmText: "¿Eliminar este enlace de calendario? Las aplicaciones de calendario suscritas con él dejan de actualizarse de inmediato.",
+        successMessage: "Enlace de calendario eliminado"
       }
     }
   },
@@ -2448,8 +2448,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         help: "Solo OIDC. Lee el correo electrónico, el nombre y los grupos del token de ID verificado del proveedor de identidad y no llama a su endpoint userinfo. Actívalo para Microsoft Entra ID, cuya respuesta de userinfo no incluye grupos ni preferred_username. Desactivado de forma predeterminada: un proveedor con endpoint userinfo lee sus notificaciones de esa respuesta. Cámbialo con «Editar opciones de inicio de sesión»."
       },
       sign_out_of_idp: {
-        label: "Sign Out of the Company Sign-In Too",
-        help: "When someone signs out, also sign them out of the identity provider, so the next sign-in through it asks for their credentials again (for shared computers). SAML: single logout, which needs the IdP Logout URL; logout messages from the identity provider are accepted only when signed. OIDC: the identity provider’s end-session endpoint, read from its discovery document. Off by default: signing out ends only this system’s session. Change it with “Edit Sign-In Options”."
+        label: "Cerrar también la sesión de la empresa",
+        help: "Cuando alguien cierra la sesión, también se cierra su sesión en el proveedor de identidad, de modo que el siguiente inicio de sesión a través de él vuelve a pedir sus credenciales (para equipos compartidos). SAML: cierre de sesión único, que necesita la URL de cierre de sesión del IdP; los mensajes de cierre de sesión del proveedor de identidad solo se aceptan si están firmados. OIDC: el endpoint de fin de sesión del proveedor de identidad, leído de su documento de descubrimiento. Desactivado de forma predeterminada: al cerrar la sesión solo termina la sesión de este sistema. Cámbielo con «Editar opciones de inicio de sesión»."
       },
       user_id: {
         label: "Registrado por",
@@ -2504,16 +2504,16 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
             helpText: "Opcional. URL del documento de descubrimiento OIDC (https). Déjelo en blanco para derivar `<issuer>/.well-known/openid-configuration`. Un endpoint indicado aquí se considera de confianza para este proveedor."
           },
           authorizationEndpoint: {
-            label: "Authorization URL",
-            helpText: "Optional. OIDC authorization endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names an authorization host the server does not trust."
+            label: "URL de autorización",
+            helpText: "Opcional. URL del endpoint de autorización de OIDC (https), que se usa en lugar del que indica el documento de descubrimiento. Un endpoint indicado aquí se considera de confianza para este proveedor: indíquelo cuando el registro se rechace porque el documento de descubrimiento nombra un host de autorización en el que el servidor no confía."
           },
           tokenEndpoint: {
-            label: "Token URL",
-            helpText: "Optional. OIDC token endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a token host the server does not trust. Google: https://oauth2.googleapis.com/token"
+            label: "URL de token",
+            helpText: "Opcional. URL del endpoint de token de OIDC (https), que se usa en lugar del que indica el documento de descubrimiento. Un endpoint indicado aquí se considera de confianza para este proveedor: indíquelo cuando el registro se rechace porque el documento de descubrimiento nombra un host de token en el que el servidor no confía. Google: https://oauth2.googleapis.com/token"
           },
           jwksEndpoint: {
-            label: "JWKS URL",
-            helpText: "Optional. URL of the IdP’s signing-key set (JWKS, https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a key-set host the server does not trust. Google: https://www.googleapis.com/oauth2/v3/certs"
+            label: "URL de JWKS",
+            helpText: "Opcional. URL del conjunto de claves de firma del IdP (JWKS, https), que se usa en lugar de la que indica el documento de descubrimiento. Un endpoint indicado aquí se considera de confianza para este proveedor: indíquelo cuando el registro se rechace porque el documento de descubrimiento nombra un host del conjunto de claves en el que el servidor no confía. Google: https://www.googleapis.com/oauth2/v3/certs"
           },
           userInfoEndpoint: {
             label: "URL de userinfo",
@@ -2574,8 +2574,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
             placeholder: "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"
           },
           logoutUrl: {
-            label: "IdP Logout URL",
-            helpText: "Optional. The IdP’s SAML single logout (redirect) endpoint. Needed only to turn on “Sign Out of the Company Sign-In Too” in Edit Sign-In Options."
+            label: "URL de cierre de sesión del IdP",
+            helpText: "Opcional. El endpoint de cierre de sesión único (redirección) SAML del IdP. Solo es necesario para activar «Cerrar también la sesión de la empresa» en «Editar opciones de inicio de sesión»."
           },
           mapEmail: {
             label: "Mapeo: atributo de correo",
@@ -2603,8 +2603,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
             placeholder: "groups"
           },
           mapAccountKey: {
-            label: "Map: Account key attribute",
-            helpText: "Optional. Assertion attribute with one stable value per person that the IdP sets and the user cannot edit (Entra ID object id, Okta user id; never an email, name or other attribute a user can change), used as the account key instead of the NameID, so a sign-in from your sign-in page and one from the IdP’s app portal reach the same account, and an email change keeps it. Leave blank for the default: Microsoft Entra ID (IdP Entity ID on sts.windows.net or login.microsoftonline.com) uses http://schemas.microsoft.com/identity/claims/objectidentifier, every other IdP the NameID. Set it when the provider is registered: accounts already made keep the key they were made with.",
+            label: "Mapeo: atributo de clave de cuenta",
+            helpText: "Opcional. Atributo de la aserción con un valor estable por persona que establece el IdP y que el usuario no puede editar (el ID de objeto en Entra ID, el ID de usuario en Okta; nunca un correo, un nombre ni otro atributo que un usuario pueda cambiar). Se usa como clave de la cuenta en lugar del NameID, de modo que un inicio de sesión desde su página de inicio de sesión y otro desde el portal de aplicaciones del IdP llegan a la misma cuenta, y un cambio de correo la conserva. Déjelo en blanco para usar el valor predeterminado: Microsoft Entra ID (ID de entidad del IdP en sts.windows.net o login.microsoftonline.com) usa http://schemas.microsoft.com/identity/claims/objectidentifier; cualquier otro IdP, el NameID. Establézcalo al registrar el proveedor: las cuentas ya creadas conservan la clave con la que se crearon.",
             placeholder: "http://schemas.microsoft.com/identity/claims/objectidentifier"
           }
         }
@@ -2671,8 +2671,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
             helpText: "Mientras el IdP hace el cambio, aceptar aserciones firmadas con cualquiera de los dos certificados. Vuelva a editar sin esta opción para quitar el antiguo."
           },
           logoutUrl: {
-            label: "IdP Logout URL",
-            helpText: "The IdP’s SAML single logout (redirect) endpoint, used when “Sign Out of the Company Sign-In Too” is on. Leave blank to keep the stored one."
+            label: "URL de cierre de sesión del IdP",
+            helpText: "El endpoint de cierre de sesión único (redirección) SAML del IdP, que se usa cuando «Cerrar también la sesión de la empresa» está activado. Déjelo en blanco para conservar el valor guardado."
           }
         },
         resultDialog: {
@@ -3617,6 +3617,92 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_identity_email: {
+    label: "Correo de cuenta",
+    pluralLabel: "Correos de cuenta",
+    description: "Registro de correos de cuenta salientes: correos de verificación, restablecimiento de contraseña e inicio de sesión sobre una persona, no sobre una organización",
+    fields: {
+      id: {
+        label: "ID de correo"
+      },
+      message_id: {
+        label: "Message-ID",
+        help: "Message-ID RFC-5322 asignado por el transporte."
+      },
+      from_address: {
+        label: "De"
+      },
+      to_addresses: {
+        label: "Para",
+        help: "Direcciones de destinatarios separadas por comas."
+      },
+      cc_addresses: {
+        label: "Cc"
+      },
+      bcc_addresses: {
+        label: "Cco"
+      },
+      reply_to: {
+        label: "Responder a"
+      },
+      subject: {
+        label: "Asunto"
+      },
+      body_text: {
+        label: "Contenido (texto)"
+      },
+      body_html: {
+        label: "Contenido (HTML)"
+      },
+      headers_json: {
+        label: "Cabeceras (JSON)",
+        help: "Cabeceras personalizadas facilitadas con el mensaje al enviarlo, como un objeto JSON de nombre → valor. Se escriben en ambos modos de entrega (son tanto evidencia de auditoría como entrada de la entrega). Ausentes en las filas escritas antes de que existiera esta columna, que se leen como «sin cabeceras personalizadas»."
+      },
+      attachments_json: {
+        label: "Adjuntos (JSON)",
+        help: "Adjuntos como un array JSON de { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. El contenido que cabe en el presupuesto de plugin-email (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, 256 KiB brutos combinados — ~350 KB de base64 en el peor caso) va en base64 en `inline`; el contenido mayor se guarda en la capacidad file-storage y el elemento lleva `storageKey` en su lugar, de modo que la fila permanece acotada en ambos casos. filename/contentType/size/hash son evidencia de auditoría PERMANENTE; el contenido fuera de la fila es un artefacto de entrega y se elimina tras un periodo de gracia una vez que la fila alcanza un estado terminal, momento en el que `storageKey` se sustituye por `contentReclaimedAt`."
+      },
+      status: {
+        label: "Estado",
+        help: "Estado del ciclo de vida; queda en cola al solicitarse el envío del mensaje, antes del primer intento de entrega.",
+        options: {
+          queued: "En cola",
+          sent: "Enviado",
+          logged: "Solo registrado (no entregado)",
+          failed: "Fallido"
+        }
+      },
+      error: {
+        label: "Error",
+        help: "Mensaje de error del transporte cuando status=failed."
+      },
+      attempt_count: {
+        label: "Intentos",
+        help: "Número de intentos de entrega realizados por el servicio."
+      },
+      sent_at: {
+        label: "Enviado el",
+        help: "Se establece cuando el estado pasa a \"sent\"."
+      },
+      related_object: {
+        label: "Objeto relacionado",
+        help: "Nombre del objeto del registro relacionado (p. ej. lead, opportunity)."
+      },
+      related_id: {
+        label: "Registro relacionado",
+        help: "ID del registro dentro de related_object."
+      },
+      sent_by: {
+        label: "Enviado por"
+      },
+      created_at: {
+        label: "Creado el"
+      },
+      updated_at: {
+        label: "Actualizado el"
+      }
+    }
+  },
   sys_email_template: {
     label: "Plantilla de correo",
     pluralLabel: "Plantillas de correo",
@@ -3630,8 +3716,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         help: "Identificador snake_case con puntos (p. ej. auth.password_reset)."
       },
       package_id: {
-        label: "Package",
-        help: "The app the template comes from. Filled in by the platform; empty for templates created here."
+        label: "Paquete",
+        help: "La aplicación de la que procede la plantilla. La plataforma lo rellena; queda vacío en las plantillas creadas aquí."
       },
       label: {
         label: "Nombre visible",
@@ -4030,8 +4116,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       bundle_member: {
-        label: "Bundle Member",
-        help: "Bundle member (e.g. the locale of an email template) this overlay row customizes. Null = the canonical member."
+        label: "Miembro del conjunto",
+        help: "Miembro del conjunto (p. ej. el idioma de una plantilla de correo) que personaliza esta fila de superposición. Null = el miembro canónico."
       },
       metadata: {
         label: "Metadatos",
@@ -4133,7 +4219,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Versión"
       },
       package_id: {
-        label: "Package ID"
+        label: "ID del paquete"
       },
       operation_type: {
         label: "Tipo de operación",
@@ -4354,50 +4440,50 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_platform_setting: {
-    label: "Platform Setting",
-    pluralLabel: "Platform Settings",
-    description: "Deployment-wide settings values: the global rung of the settings cascade.",
+    label: "Ajuste de la plataforma",
+    pluralLabel: "Ajustes de la plataforma",
+    description: "Valores de los ajustes de todo el despliegue: el nivel global de la cascada de ajustes.",
     fields: {
       id: {
-        label: "Setting ID"
+        label: "ID de ajuste"
       },
       created_at: {
-        label: "Created At"
+        label: "Creado el"
       },
       updated_at: {
-        label: "Updated At"
+        label: "Actualizado el"
       },
       namespace: {
-        label: "Namespace",
-        help: "Manifest namespace (e.g. mail, storage, ai)."
+        label: "Espacio de nombres",
+        help: "Espacio de nombres del manifiesto (p. ej. mail, storage, ai)."
       },
       key: {
-        label: "Key",
-        help: "Specifier key inside the namespace (snake_case)."
+        label: "Clave",
+        help: "Clave del especificador dentro del espacio de nombres (snake_case)."
       },
       value: {
-        label: "Value",
-        help: "JSON-encoded value. Null when encrypted=true (see value_enc)."
+        label: "Valor",
+        help: "Valor codificado en JSON. Null cuando encrypted=true (véase value_enc)."
       },
       encrypted: {
-        label: "Encrypted",
-        help: "When true, the value is stored encrypted-at-rest in value_enc; value column is null."
+        label: "Cifrado",
+        help: "Si es verdadero, el valor se almacena cifrado en reposo en value_enc; la columna value es null."
       },
       locked: {
-        label: "Locked",
-        help: "When true, tenant and user rows cannot override this value; writes against those scopes return 409."
+        label: "Bloqueado",
+        help: "Si es verdadero, las filas de tenant y de usuario no pueden sobrescribir este valor; las escrituras contra esos ámbitos devuelven 409."
       },
       locked_reason: {
-        label: "Lock Reason",
-        help: "Human-readable explanation surfaced in the UI tooltip when locked=true."
+        label: "Motivo del bloqueo",
+        help: "Explicación legible que se muestra en el tooltip de la UI cuando locked=true."
       },
       value_enc: {
-        label: "Encrypted Value",
-        help: "Handle of the sys_secret row holding the ciphertext. Set only when encrypted=true."
+        label: "Valor cifrado",
+        help: "Identificador de la fila de sys_secret que contiene el texto cifrado. Se establece solo cuando encrypted=true."
       },
       updated_by: {
-        label: "Updated By",
-        help: "Last actor who wrote this row through the settings service."
+        label: "Actualizado por",
+        help: "Último actor que escribió esta fila mediante el servicio de ajustes."
       }
     }
   },
@@ -4529,80 +4615,80 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_platform_setting_audit: {
-    label: "Platform Setting Audit Entry",
-    pluralLabel: "Platform Setting Audit",
-    description: "Append-only audit trail for SettingsService mutations of global-scope keys.",
+    label: "Registro de auditoría de ajustes de la plataforma",
+    pluralLabel: "Auditoría de ajustes de la plataforma",
+    description: "Registro de auditoría append-only para mutaciones de SettingsService en claves de ámbito global.",
     fields: {
       id: {
         label: "ID"
       },
       created_at: {
-        label: "Created At",
-        help: "When the mutation was recorded."
+        label: "Creado el",
+        help: "Momento en que se registró la mutación."
       },
       namespace: {
-        label: "Namespace"
+        label: "Espacio de nombres"
       },
       key: {
-        label: "Key"
+        label: "Clave"
       },
       scope: {
-        label: "Scope",
-        help: "Cascade layer the row was written to — always the global rung here.",
+        label: "Ámbito",
+        help: "Capa de cascada en la que se escribió la fila; aquí siempre es el nivel global.",
         options: {
           global: "Global"
         }
       },
       action: {
-        label: "Action",
-        help: "Mutation kind.",
+        label: "Acción",
+        help: "Tipo de mutación.",
         options: {
-          set: "Set",
-          reset: "Reset",
-          lock: "Lock",
-          unlock: "Unlock",
-          rotate: "Rotate"
+          set: "Establecer",
+          reset: "Restablecer",
+          lock: "Bloquear",
+          unlock: "Desbloquear",
+          rotate: "Rotar"
         }
       },
       actor_id: {
         label: "Actor",
-        help: "User who performed the mutation; null for system jobs."
+        help: "Usuario que realizó la mutación; null para tareas del sistema."
       },
       source: {
-        label: "Source",
-        help: "Mutation entry-point.",
+        label: "Origen",
+        help: "Punto de entrada de la mutación.",
         options: {
           ui: "UI",
           api: "API",
-          migration: "Migration",
-          import: "Import",
-          system: "System"
+          migration: "Migración",
+          import: "Importar",
+          system: "Sistema"
         }
       },
       reason: {
-        label: "Reason",
-        help: "Free-text justification provided by the actor (optional)."
+        label: "Motivo",
+        help: "Justificación en texto libre proporcionada por el actor (opcional)."
       },
       old_hash: {
-        label: "Old Hash",
-        help: "Digest of the previous value, never the plaintext: sha256: hex for a plain value, the keyed hmac-sha256: digest for a secret. Null when previously unset, or for a secret with no keyed digest."
+        label: "Hash anterior",
+        help: "Resumen del valor anterior, nunca el texto plano: sha256: en hexadecimal para un valor normal, el resumen con clave hmac-sha256: para un valor secreto. Null cuando antes no estaba establecido, o para un valor secreto sin resumen con clave."
       },
       new_hash: {
-        label: "New Hash",
-        help: "Digest of the new value, never the plaintext: sha256: hex for a plain value, the keyed hmac-sha256: digest for a secret. Null on reset, or for a secret with no keyed digest."
+        label: "Hash nuevo",
+        help: "Resumen del valor nuevo, nunca el texto plano: sha256: en hexadecimal para un valor normal, el resumen con clave hmac-sha256: para un valor secreto. Null al restablecer, o para un valor secreto sin resumen con clave."
       },
       encrypted: {
-        label: "Encrypted",
-        help: "True when the field carries secret material (rotation is interesting)."
+        label: "Cifrado",
+        help: "Verdadero cuando el campo contiene material secreto (la rotación es relevante)."
       },
       request_id: {
-        label: "Request ID",
-        help: "Correlates with sys_audit_log / tracing."
+        label: "ID de solicitud",
+        help: "Se correlaciona con sys_audit_log / tracing."
       }
     },
     _views: {
       recent: {
-        label: "Recent"
+        label: "Recientes"
       }
     }
   },
@@ -4659,6 +4745,149 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_migration_journal: {
+    label: "Entrada del diario de migraciones",
+    pluralLabel: "Diario de migraciones",
+    description: "Registro de solo adición de las ejecuciones de migración: qué bloques se confirmaron, cuáles se compensaron y dónde se detuvo una ejecución interrumpida.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      run_id: {
+        label: "ID de ejecución",
+        help: "Identifica una ejecución de un plan. Cada fila es única por (run_id, seq)."
+      },
+      seq: {
+        label: "N.º de secuencia",
+        help: "Número creciente dentro de cada ejecución, desde 0. Es el que determina el orden: created_at puede coincidir si el reloj es poco preciso y puede desviarse, por lo que la recuperación nunca ordena por él."
+      },
+      kind: {
+        label: "Tipo",
+        help: "Clase de evento. Consulte MIGRATION_JOURNAL_KINDS en @objectstack/spec/system.",
+        options: {
+          run_started: "Ejecución iniciada",
+          chunk_started: "Bloque iniciado",
+          chunk_done: "Bloque completado",
+          compensated: "Compensado",
+          run_done: "Ejecución completada",
+          run_failed: "Ejecución fallida"
+        }
+      },
+      migration_id: {
+        label: "ID de migración",
+        help: "La migración con nombre a la que pertenece esta ejecución, si la tiene; enlaza con sys_migration.id."
+      },
+      plan_hash: {
+        label: "Hash del plan",
+        help: "En «Ejecución iniciada»: hash de la estructura del plan. Si el hash del plan es distinto, la reanudación se rechaza, porque reanudar un plan modificado con un diario antiguo aplicaría límites de bloque que el diario nunca describió."
+      },
+      chunk_index: {
+        label: "Índice de bloque",
+        help: "En «Bloque iniciado», «Bloque completado» y «Compensado»: el índice del bloque dentro de toda la ejecución."
+      },
+      attempt: {
+        label: "Intento",
+        help: "Intento que produjo este evento. Un valor mayor que 1 significa que se desconocía un resultado anterior y se pidió a la función de retorno que lo comprobara por la clave natural antes de volver a escribir."
+      },
+      detail: {
+        label: "Detalle (JSON)",
+        help: "Contenido JSON: el plan de bloques en «Ejecución iniciada», el error en «Ejecución fallida» o en una compensación fallida."
+      },
+      created_at: {
+        label: "Creado el",
+        help: "Hora del reloj, para quien lea el registro. Nunca determina el orden: eso lo hace seq."
+      }
+    },
+    _views: {
+      recent: {
+        label: "Recientes"
+      }
+    }
+  },
+  sys_metadata_activation: {
+    label: "Activación de metadatos",
+    pluralLabel: "Activaciones de metadatos",
+    description: "Registro de activación de los elementos de metadatos: una fila por cada elemento cuya activación se ha cambiado respecto al valor predeterminado. Sin fila se aplica el valor predeterminado, es decir, activo. Aquí se registran tanto los elementos de paquetes como los puestos y conjuntos de permisos creados en este sistema.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      metadata_type: {
+        label: "Tipo de metadatos",
+        help: "Tipo de registro del elemento ('flow', 'action', 'position', 'permission', 'sharing_rule', 'webhook', 'queue', 'assignment_rule', 'agent')."
+      },
+      name: {
+        label: "Nombre",
+        help: "El nombre técnico del elemento."
+      },
+      package_id: {
+        label: "Paquete",
+        help: "El paquete que incluye el elemento. Vacío si no lo incluye ningún paquete, es decir, si se creó en este sistema."
+      },
+      active: {
+        label: "Activo",
+        help: "Indica si el elemento está activo en este ámbito."
+      }
+    }
+  },
+  sys_trusted_key: {
+    label: "Clave de confianza",
+    pluralLabel: "Claves de confianza",
+    description: "Claves públicas de editores cuya firma acepta este entorno en los artefactos de plugin. Solo claves públicas; las escribe `os plugin trust`.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      key_id: {
+        label: "ID de clave",
+        help: "El ID de clave que indica una firma (`ed25519:KEYID:SIG`, establecido con `os plugin sign --key-id`). Único en el entorno y nunca reutilizado, incluidas las filas revocadas."
+      },
+      public_key: {
+        label: "Clave pública",
+        help: "La clave pública Ed25519, en SPKI PEM. Nunca una clave privada."
+      },
+      fingerprint: {
+        label: "Huella digital",
+        help: "sha256 de los bytes SPKI DER de la clave: `sha256:` y 64 dígitos hexadecimales en minúsculas."
+      },
+      source: {
+        label: "Origen",
+        help: "Procedencia de la clave. `local`: añadida en este host con `os plugin trust add`. `platform` y `cloud` están reservados para las claves que se guarden en caché desde la cadena de firma del marketplace; todavía nada las escribe.",
+        options: {
+          local: "Local",
+          platform: "Plataforma",
+          cloud: "Nube"
+        }
+      },
+      status: {
+        label: "Estado",
+        help: "Las claves activas (`active`) verifican las firmas de plugins; una clave revocada (`revoked`) se rechaza por su nombre y nunca se reactiva.",
+        options: {
+          active: "Activa",
+          revoked: "Revocada"
+        }
+      },
+      added_by: {
+        label: "Añadida por",
+        help: "Quién añadió la clave: en una clave `local`, la cuenta del sistema operativo que ejecutó `os plugin trust add`."
+      },
+      added_at: {
+        label: "Añadida el",
+        help: "Cuándo se añadió la clave a este entorno."
+      },
+      created_at: {
+        label: "Creado el"
+      },
+      updated_at: {
+        label: "Actualizado el"
+      }
+    },
+    _views: {
+      all: {
+        label: "Todas las claves de confianza"
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "Tipo de cambio",
     pluralLabel: "Tipos de cambio",
@@ -4701,111 +4930,111 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_unit: {
-    label: "Unit of Measure",
-    pluralLabel: "Units of Measure",
-    description: "The organization's own units of measure, beside the standard units every organization has — one row per unit, named by a code in the organization namespace.",
+    label: "Unidad de medida",
+    pluralLabel: "Unidades de medida",
+    description: "Las unidades de medida propias de la organización, junto a las unidades estándar que tiene toda organización: una fila por unidad, identificada por un código en el espacio de nombres de la organización.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
-        label: "Code",
-        help: "The code a quantity stores, in exact uppercase: letters, digits and underscores, at least 4 characters or containing an underscore (BOX_12, JIN1). Standard codes such as KGM and H87 are available to every organization and are not added here. The code cannot be changed after the unit is created."
+        label: "Código",
+        help: "El código que guarda una cantidad, exactamente en mayúsculas: letras, dígitos y guiones bajos, con al menos 4 caracteres o con un guion bajo (BOX_12, JIN1). Los códigos estándar, como KGM y H87, están disponibles para todas las organizaciones y no se añaden aquí. El código no se puede cambiar una vez creada la unidad."
       },
       label: {
-        label: "Label",
-        help: "The name shown beside a quantity in this unit, in the organization's own language."
+        label: "Nombre visible",
+        help: "El nombre que se muestra junto a una cantidad en esta unidad, en el idioma de la organización."
       },
       dimension: {
-        label: "Dimension",
-        help: "What the unit measures. A package unit (a box, a bag) has no fixed ratio. The dimension cannot be changed after the unit is created.",
+        label: "Magnitud",
+        help: "Lo que mide la unidad. Una unidad de embalaje (una caja, una bolsa) no tiene una proporción fija. La magnitud no se puede cambiar una vez creada la unidad.",
         options: {
-          mass: "Mass",
-          length: "Length",
-          area: "Area",
-          volume: "Volume",
-          time: "Time",
-          count: "Count",
-          package: "Package"
+          mass: "Masa",
+          length: "Longitud",
+          area: "Área",
+          volume: "Volumen",
+          time: "Tiempo",
+          count: "Recuento",
+          package: "Embalaje"
         }
       },
       ratio: {
-        label: "Ratio",
-        help: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio. Changing the ratio affects only records saved afterwards; records already saved keep the quantity and conversion they were saved with. A changed specification is a new unit, not an edited ratio."
+        label: "Proporción",
+        help: "1 de esta unidad = Proporción × la unidad base de su magnitud (masa KGM, longitud MTR, área MTK, volumen MTQ, tiempo SEC, recuento H87). Ejemplo: una unidad de medio kilogramo en la magnitud masa tiene una proporción de 0,5. Una unidad de embalaje no lleva proporción. Cambiar la proporción solo afecta a los registros que se guarden después; los ya guardados conservan la cantidad y la conversión con las que se guardaron. Una especificación distinta es una unidad nueva, no una proporción editada."
       },
       decimal_places: {
-        label: "Decimal Places",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored."
+        label: "Decimales",
+        help: "Con cuántos decimales se muestra de forma predeterminada una cantidad en esta unidad. Nunca redondea un valor guardado, y los decimales propios de un campo siguen limitando lo que se guarda."
       },
       retired: {
-        label: "Retired",
-        help: "A retired unit stays on file so its code can never be reused, and records that already use it keep showing it. New records cannot use a retired unit. Retiring cannot be undone."
+        label: "Retirada",
+        help: "Una unidad retirada se conserva para que su código nunca se pueda reutilizar, y los registros que ya la usan la siguen mostrando. Los registros nuevos no pueden usar una unidad retirada. La retirada no se puede deshacer."
       }
     },
     _views: {
       all_units: {
-        label: "All",
-        description: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio.",
+        label: "Todas",
+        description: "1 de esta unidad = Proporción × la unidad base de su magnitud (masa KGM, longitud MTR, área MTK, volumen MTQ, tiempo SEC, recuento H87). Ejemplo: una unidad de medio kilogramo en la magnitud masa tiene una proporción de 0,5. Una unidad de embalaje no lleva proporción.",
         emptyState: {
-          title: "No units of measure yet",
-          message: "Standard units such as kilogram (KGM) and piece (H87) are available already. Add a unit here only when your organization needs one they do not cover."
+          title: "Aún no hay unidades de medida",
+          message: "Las unidades estándar, como el kilogramo (KGM) y la pieza (H87), ya están disponibles. Añada aquí una unidad solo cuando su organización necesite una que no cubran."
         }
       }
     },
     _validations: {
       unit_code_organization_namespace: {
-        message: "A unit code is uppercase letters, digits and underscores, at least 4 characters long or containing an underscore (for example BOX_12 or JIN1). Shorter codes are reserved for the standard units."
+        message: "El código de una unidad se compone de letras mayúsculas, dígitos y guiones bajos, y tiene al menos 4 caracteres o contiene un guion bajo (por ejemplo, BOX_12 o JIN1). Los códigos más cortos están reservados para las unidades estándar."
       },
       unit_code_immutable: {
-        message: "A unit's code cannot be changed after it is created. Create a new unit with the new code instead."
+        message: "El código de una unidad no se puede cambiar una vez creada. En su lugar, cree una unidad nueva con el código nuevo."
       },
       unit_dimension_immutable: {
-        message: "A unit's dimension cannot be changed after it is created. Create a new unit with the new dimension instead."
+        message: "La magnitud de una unidad no se puede cambiar una vez creada. En su lugar, cree una unidad nueva con la magnitud nueva."
       },
       unit_ratio_required: {
-        message: "Enter the ratio to the base unit of this dimension."
+        message: "Introduzca la proporción respecto a la unidad base de esta magnitud."
       },
       unit_package_has_no_ratio: {
-        message: "A package unit has no ratio: how much a package holds belongs to the item, not to the unit. Clear the ratio."
+        message: "Una unidad de embalaje no tiene proporción: cuánto contiene un embalaje corresponde al artículo, no a la unidad. Borre la proporción."
       },
       unit_retired_one_way: {
-        message: "A retired unit cannot be brought back. Create a unit with a new code instead."
+        message: "Una unidad retirada no se puede recuperar. En su lugar, cree una unidad con un código nuevo."
       }
     }
   },
   sys_standard_unit_setting: {
-    label: "Standard Unit Setting",
-    pluralLabel: "Standard Unit Settings",
-    description: "How many decimal places a quantity in a standard unit of measure (KGM, H87, …) displays with in this organization — one row per standard unit the organization has set.",
+    label: "Ajuste de unidad estándar",
+    pluralLabel: "Ajustes de unidades estándar",
+    description: "Con cuántos decimales se muestra en esta organización una cantidad en una unidad de medida estándar (KGM, H87, …): una fila por cada unidad estándar que la organización ha ajustado.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
-        label: "Standard Unit",
-        help: "The standard unit code (UN/ECE Recommendation 20) in exact uppercase, for example KGM for kilogram, GRM for gram or H87 for piece. The organization's own units carry their decimal places on the unit itself, under Units of Measure. The code cannot be changed after the setting is created."
+        label: "Unidad estándar",
+        help: "El código de la unidad estándar (Recomendación 20 de UN/ECE), exactamente en mayúsculas; por ejemplo, KGM para kilogramo, GRM para gramo o H87 para pieza. Las unidades propias de la organización llevan sus decimales en la propia unidad, en «Unidades de medida». El código no se puede cambiar una vez creado el ajuste."
       },
       decimal_places: {
-        label: "Decimal Places",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored and shown. Delete the setting to clear it."
+        label: "Decimales",
+        help: "Con cuántos decimales se muestra de forma predeterminada una cantidad en esta unidad. Nunca redondea un valor guardado, y los decimales propios de un campo siguen limitando lo que se guarda y se muestra. Elimine el ajuste para quitarlo."
       }
     },
     _views: {
       all_settings: {
-        label: "All",
-        description: "Decimal places a quantity in a standard unit displays with in this organization. A field's own decimal places still limit what is stored and shown.",
+        label: "Todos",
+        description: "Decimales con los que se muestra en esta organización una cantidad en una unidad estándar. Los decimales propios de un campo siguen limitando lo que se guarda y se muestra.",
         emptyState: {
-          title: "No standard unit settings yet",
-          message: "Standard units display with the decimal places of the field that holds the quantity. Add a setting to give a standard unit, such as grams or kilograms, its own number of decimal places."
+          title: "Aún no hay ajustes de unidades estándar",
+          message: "Las unidades estándar se muestran con los decimales del campo que contiene la cantidad. Añada un ajuste para dar a una unidad estándar, como gramos o kilogramos, su propio número de decimales."
         }
       }
     },
     _validations: {
       standard_unit_setting_code_standard: {
-        message: "Enter a standard unit code in exact uppercase, for example KGM or H87. An organization's own unit carries its decimal places on the unit itself, under Units of Measure."
+        message: "Introduzca un código de unidad estándar exactamente en mayúsculas; por ejemplo, KGM o H87. Las unidades propias de una organización llevan sus decimales en la propia unidad, en «Unidades de medida»."
       },
       standard_unit_setting_code_immutable: {
-        message: "A setting's unit cannot be changed after it is created. Delete it and add a setting for the other unit instead."
+        message: "La unidad de un ajuste no se puede cambiar una vez creado. Elimínelo y añada un ajuste para la otra unidad."
       }
     }
   },

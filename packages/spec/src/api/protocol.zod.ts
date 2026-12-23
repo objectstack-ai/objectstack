@@ -82,6 +82,7 @@ import type {
 
 import { lazySchema } from '../shared/lazy-schema';
 import { strictObject } from '../shared/strict-object';
+import { ConversationWindowSchema } from '../ai/conversation-window.zod';
 import { TurnEndSchema } from '../ai/turn-end.zod';
 export const AutomationTriggerRequestSchema = lazySchema(() => z.object({
   trigger: z.string(),
@@ -2637,8 +2638,9 @@ export const DeleteMetaItemRequestSchema = lazySchema(() => z.object({
     + 'one package the item\'s active rows are bound to, is refused `409 '
     + 'RESOURCE_CONFLICT` when they are bound to two or more, and with none '
     + 'removes the env-local row (no package stamp). A disabled package\'s '
-    + 'row is not removed while an enabled package ships the item: the '
-    + 'env-local row beside it is. Bound to two or more, '
+    + 'row is never removed so: while an enabled package ships the item the '
+    + 'env-local row beside it is, and otherwise the delete is refused `409 '
+    + 'RESOURCE_CONFLICT` until that package is enabled or named. Bound to two or more, '
     + 'one exception: a bundled type\'s member of a name no package ships in '
     + 'code, whose active rows a base package and one or more packages '
     + 'declaring it hold, with no package-unbound row beside them, is the '
@@ -2871,7 +2873,7 @@ export const AuditMetaItemResponseSchema = lazySchema(() => z.object({
 const HISTORY_PACKAGE_SELECTOR_DESCRIPTION =
   'Optional package ID (`?package=` on the REST door, the `/layers` spelling) — '
   + 'for a type these doors address by package (every type stored per (package, name), and '
-  + 'dashboard, report, app, page, hook, book and analytics_cube), the holder whose versions to address: '
+  + 'dashboard, report, app, page, hook, book, analytics_cube and doc), the holder whose versions to address: '
   + 'the slot of the row a read naming the package serves (its own row, its `.custom` '
   + 'pair\'s declared override, or the package-less row that read falls back to), '
   + 'else the package\'s own empty slot when it ships the name; a package that neither '
@@ -2885,7 +2887,8 @@ const HISTORY_PACKAGE_SELECTOR_DESCRIPTION =
   + 'naming the base addresses it. Two '
   + 'packages neither of which declares the other are still refused. On dashboard, report, app, page, hook, '
   + 'book and analytics_cube a package holding the name only in code counts for the rollback alone, beside '
-  + 'another package\'s own stored item; the history and the diff count stored rows. Refused with 400 `VALIDATION_ERROR` '
+  + 'another package\'s own stored item; the history and the diff count stored rows. On doc all three count '
+  + 'stored rows alone. Refused with 400 `VALIDATION_ERROR` '
   + 'on any other type.';
 
 // [#40029] Declared in the zod-free `./package-slotted-meta-types`, so a browser's first load reads
@@ -4847,6 +4850,18 @@ export const AiConversationSchema = lazySchema(() => z.object({
     + '(`ListAiConversationsRequestSchema.packageId`); it grants no access and is not read as the app a '
     + 'chat turn runs in.',
   ),
+  // Absent, never null, like `packageId`. This schema is also the answer of
+  // the create, update and add-message routes and the row of the list; the
+  // field is declared for the read by id only.
+  conversationWindow: ConversationWindowSchema.optional().describe(
+    'From which message on the assistant sees this conversation directly (`ConversationWindowSchema`), as the '
+    + 'newest turn that ran left it: the same shape as the streamed `data-conversation-window` part, with the '
+    + 'id of the stored row in `messages`, so a reloaded conversation can still mark the start. A server that '
+    + 'sends it puts a string `id` on every row of `messages`. Absent when that turn cut nothing, and from a '
+    + 'server that does not report the window. Never null. A request that ran nothing does not change it. '
+    + 'Declared for the read by id (`GET /api/v1/ai/conversations/:id`) only: the other conversation routes '
+    + 'leave it out, and a missing key there says nothing about the window.',
+  ),
 }));
 
 /**
@@ -5195,6 +5210,9 @@ export const GetLocalesRequestSchema = lazySchema(() => z.object({}));
  * the declared spelling; two spellings of one table language are one locale
  * (#39867), so that request walks no chain when the source locale is declared
  * `zh-CN` or `zh-Hans`.
+ * A request for the source language in another script or region (`zh-Hant` for
+ * `zh-CN`) walks only the chain's locales of that language: the authored text
+ * is readable and comes before another language's translation (#43803).
  */
 export const GetLocalesResponseSchema = lazySchema(() => z.object({
   locales: z.array(z.object({
@@ -5215,7 +5233,13 @@ export const GetLocalesResponseSchema = lazySchema(() => z.object({
     'The locales the server consults, in order, after the requested one and before the authored text: the deployment\'s '
     + 'declared fallback (`i18n.fallbackLocale`, else `defaultLocale`). Absent when the i18n service reports none; the '
     + 'requested locale alone is then consulted. A request tag is negotiated against `locales[].code` first, and the chain '
-    + 'is not walked for a request that negotiates to `sourceLocale`\'s language (`zh-Hans` and `zh-CN` are one)',
+    + 'is not walked for a request that negotiates to `sourceLocale`\'s language (`zh-Hans` and `zh-CN` are one). A request '
+    + 'for that language in another script or region (`zh-Hant`, `fr-CA`) walks only the chain\'s locales of the same language',
+  ),
+  fallbackFlows: z.array(z.string()).optional().describe(
+    'The flows, by name, whose texts read `fallbackChain`: those the chain translates and whose package declares '
+    + '`i18n`. Any other flow reads the requested locale, then the authored text. Absent when the server cannot tell; '
+    + 'every flow then reads the chain',
   ),
 }));
 

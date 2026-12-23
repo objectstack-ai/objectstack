@@ -18,6 +18,7 @@
  * are true with one organization too, and "nobody uses it" is not true with two.
  */
 
+import * as React from 'react';
 import { useAuth } from '@object-ui/auth';
 import { useServedFeatures } from '../../../hooks/useOrgMenuPosture.js';
 
@@ -26,4 +27,28 @@ export function useOneOrganization(): boolean {
   const features = useServedFeatures();
   // A host without sign-in has no organizations to tell apart.
   return !isAuthEnabled || features?.multiOrgEnabled === false;
+}
+
+/**
+ * The organizations this session may remove an assignment from, or `null` when
+ * the organization of a row says nothing about it (objectstack#43763).
+ *
+ * A platform operator reads the assignments of every organization, and the
+ * server still refuses their delete outside the ones a write reaches: under the
+ * `isolated` posture the active organization, under `group` every organization
+ * the person belongs to (ADR-0105 D2). `null` under `single`, where no wall
+ * stands, and while the posture or the active organization is not known: the
+ * page then claims nothing, and the server answers each delete, as it does for
+ * every row in any case.
+ */
+export function useWritableOrganizations(): readonly string[] | null {
+  const { activeOrganization, organizations } = useAuth();
+  const features = useServedFeatures();
+  const active = activeOrganization?.id;
+  const posture = features?.tenancyPosture;
+  return React.useMemo(() => {
+    if (!active) return null;
+    if (posture === 'isolated') return [active];
+    return posture === 'group' ? [...new Set([active, ...(organizations ?? []).map((o) => o.id)])] : null;
+  }, [active, posture, organizations]);
 }

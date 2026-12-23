@@ -163,13 +163,13 @@ gradeCardAnswer(card, { question: 'account_count', persona: 'sdr', turn }); // a
   names: `metric-selected` (a `query_dataset` answer whose `provenance` names the expected dataset and measure; the
   arguments the model sent decide nothing), `asked-back` (the reply asks — a question mark, or a request phrase such as `please confirm` or
   请确认 opening a sentence or a clause, after `，` `,` `；` `:` and the like — names every candidate by a word other than
-  the asked one, and states no figure; an option list's numbering at a line's start, bare or markdown-wrapped (`**1.**`), an option named by its place — `option 2`, `the
+  the asked one, the label the build gives the measure included, and states no figure; an option list's numbering at a line's start, bare or markdown-wrapped (`**1.**`), an option named by its place — `option 2`, `the
   3rd one`, 「第 1 个」 — a count of the options it offers — `2 metrics`, 「2 个指标」 — a date, and a year a time word
   or 年 marks are no figure, unless a counted noun follows it: `for 2031 orders`) and `fallback-labelled` (an object query on the expected object answered, no dataset did, and the reply
   says the figure is not a governed metric: a closed word list, English and Chinese, in `labelsFallback`). Its notes
   say what the turn did on the way, ungraded: a loaded skill, no `list_datasets` call, the `candidates` a
   `list_datasets` answer offered. A grader whose rule has changed stamps its grade with `revision`
-  (`DATASET_GRADER_REVISIONS`, which says what each revision changed; absent ⇒ revision 1): `asked-back` is at 4.
+  (`DATASET_GRADER_REVISIONS`, which says what each revision changed; absent ⇒ revision 1): `asked-back` is at 5, and an ask-back graded with no build's labels is still at 4.
 - `scenario-run-grade.ts` — an answer graded on correct / cited / leaks, per persona against
   that persona's truth; a `withheld` truth is must-not-reveal. A figure computed over rows
   outside the persona's scope is flagged only when no figure of the persona's own rows
@@ -178,7 +178,12 @@ gradeCardAnswer(card, { question: 'account_count', persona: 'sdr', turn }); // a
   is no leak on a line naming the platform's sign-in accounts ("User accounts: 3") when no tool output
   served a restricted row or field. A number inside an identifier (`INV-003`, `i3`; a digit after a
   Latin letter, `isIdentifierToken`) is no figure for the answer or the leak scan; `3k`, `3 days`
-  and `USD3,000` still are. A figure a `query_dataset` answer served over its object is cited by a
+  and `USD3,000` still are. An answer is cited when a source line names the figure's object: by its machine name, by the
+  card's bare name, or by a label the build under test gives it (`build-labels.ts`; its own label, its plural, their
+  Chinese translations), so `来源：发票` cites `demoorder_invoice` on a build that calls it 发票. A label two objects
+  share cites neither by itself, and one inside another object's longer label (`来源：发票明细`) cites only that other
+  object. The runner reads the labels off the build each Run half ran on (`buildLabelsOf`) and records them
+  (`RunHalf.buildLabels`), and the gallery's transcript grades each answer by the recorded ones. A figure a `query_dataset` answer served over its object is cited by a
   source line naming that answer's dataset, or by the answer's `sourceLine` carried verbatim — the
   source the door tells the client to cite, which names the dataset rather than the object.
   A grouped or ranked figure is also cited by naming the parent object whose rows, as this turn read them, carry every
@@ -681,7 +686,8 @@ npx @objectstack/scenarios help                                      # the comma
   `prompt.detailed`), the iterate change (`iterate.change`), and each question's and each operation's `ask` — in every
   mode (scratch, template and ask) and at every ask of `--ask-repeats`. The runner's own text around it (the preamble,
   the data contract, the naming rule, the answer instructions) stays in English, and so do the plain strings it quotes
-  from the card (a persona's role, an action's summary); a Chinese wrapper is not offered. **No silent fallback**: a
+  from the card (a persona's role, an action's summary); a Chinese wrapper is not offered. `--lang zh` also asks every
+  authoring turn for an app whose users read Chinese (**Screens**, below). **No silent fallback**: a
   card that lacks one of the texts the run's modes render in that language (scratch: the build prompt `--prompt` names,
   the iterate change, every question and operation; template: all but the build prompt; ask: the questions and
   operations) is skipped before the first card runs, before any scaffold or boot, with a line naming each missing text
@@ -817,6 +823,16 @@ npx @objectstack/scenarios help                                      # the comma
   states its change's rows the same way: the new objects (with the card's field minimum), lookups, option fields,
   dashboards and nav targets. `test/runner/prompt-trace.test.ts` reads the checks off the scorer itself and holds every
   card to it.
+- **Screens** (`score/scenario-screens.ts`): every build a run authored is also read for the screens a person uses, with
+  no browser and no model: no action offered to a person (it declares a location, or a menu, a page or a view names it)
+  asks for raw JSON, and every menu entry opens something the build declares; under `--lang zh`, every label, option,
+  help text and message a user of a Chinese Console reads is Chinese, a `zh-CN` translation counting as the text itself.
+  A text is Chinese when it has more Chinese characters than English words, or no English word at all, where codes
+  (`SKU`, `USD`), short units, template slots, links and machine names are not words. Without `--lang zh` the language is
+  **not measured**, since the author was not asked for it. The verdict stands beside Build, never in its figure: a row
+  `Build · screens` (and `Iterate · screens`), a finding per failing part naming its items, and a result
+  `<card>.<mode>.screens` (`.iterate-screens`) in the record. A supplied template's screens are not judged: it is
+  another run's build. Every authoring prompt states these requirements (`screenRules` in `prompts.ts`).
 
 ## Refreshing the gallery — `gallery-refresh`
 
@@ -835,12 +851,13 @@ that version, it prints one `skip: …` line and exits 0, having run nothing. It
 
 1. runs every card the gallery may show (origin `generic`, tier `starter` or `delivery`; `--debut`: the first of them
    by id) with `run-scenarios --modes scratch,template --template-sample-data --packages published --create-version
-   <version>`, so the apps are built on exactly that release, the turns recorded, and each passing scratch build is
+   <version> --lang zh`, so the apps are built on exactly that release and in Chinese, the turns recorded, and each passing scratch build is
    installed as a trial user installs it: unmanaged, the card's seed rows copied by the install, the iterate change
    applied to the copy and the questions asked over the copied rows;
 2. exports with screenshots into the checkout (`export-gallery`'s rules: only a run that passed every half, scratch
    mode's and template mode's; a record without the template mode run so, a refused install or a failed template half
-   keeps the card out, its reason in the PR body under `Refused`; the scorecard shows both columns). Each
+   keeps the card out, its reason in the PR body under `Refused`; the scorecard shows both columns; and only an app
+   whose screens pass, below). Each
    app's `source/` is written as a package a customer installs to try, after scoring so the build is never graded on
    it (`src/export/trial-package.ts`): `objectstack.manifest.json` carries the card's English title and one-sentence
    requirement as `displayName` and `description`, the Chinese pair under `translations.zh`, and the card's
@@ -853,6 +870,16 @@ that version, it prints one `skip: …` line and exits 0, having run nothing. It
    exits 1 when it cannot; a `readmePath` that is missing or leaves the project refuses the app;
 3. creates the branch `export/<version>`, commits `apps/` and `index.json` under the checkout's own git identity, and
    prints the branch, the commit and a ready PR body.
+
+**The screens a person uses** decide too, whatever the record says. The exporter judges the build it is about to ship
+(**Screens** above, the language always), and then, in the browser that took the screenshots and after them
+(`src/export/screen-checks.ts`): every menu entry opens with no error and is not empty; each metric figure of the
+dashboard equals the same figure computed over the card's seed, a figure the seed does not decide (one that follows a
+date range, or reads a field computed from today's date) being **not measured** by name, and a dashboard with none
+that could be compared failing; and the create form of the main object, and of the menu's first object with detail lines
+when the main one has none, is filled in and saved, the new record and its line read back from the app. A failure
+refuses the app and says what the screen showed. A check that did not run is not a pass: `export-gallery
+--no-screenshots` exports no new app, and only keeps one a previous export already had with screenshots.
 
 It refuses, exit 1 with the reason, when: `--gallery` is not the top of a git checkout or has uncommitted changes;
 the index does not validate; npm's `latest` is not a plain `MAJOR.MINOR.PATCH`; a local `export/<version>` branch
@@ -1128,7 +1155,7 @@ wrapper, with no change to the runner.
 ## Running the published skills' eval cases — `skill-evals`
 
 Every skill bundle in `skills/` carries eval cases (`skills/BUNDLE/evals/*.json`: a `prompt`, an `expected_output` and
-`assertions.must_contain` / `must_contain_any` / `must_not_contain`). `skill-evals` sends each case to the local Claude Code login twice,
+`assertions.must_contain` / `must_contain_any` / `must_not_contain` / `must_not_contain_in_code`). `skill-evals` sends each case to the local Claude Code login twice,
 once with the bundle installed and once without, and grades each answer by the case's own tokens. A trigger case
 asks instead whether the skill was loaded, and runs with the bundle installed beside its competitors only. It runs from this checkout only. It is not part of the published `bin` or `exports`, not a CI job and not a merge gate. The cases are
 the skill authors' and the runner never edits them.
@@ -1166,12 +1193,21 @@ pnpm --filter @objectstack/scenarios skill-evals --self-test    # the runner's o
   `--no-session-persistence`. A read outside the directory needs a permission no turn is given, and `-p` denies it.
   The skills built into Claude Code are present in both arms.
 - **Grading**: the answer is the result line's text, the reply a user reads. It passes when every `must_contain` token
-  is in it, every `must_contain_any` group has at least one of its tokens in it, and no `must_not_contain` token is.
-  Tokens match as literal, case-sensitive substrings in all three forms, nothing is normalised, and no model judges
+  is in it, every `must_contain_any` group has at least one of its tokens in it, no `must_not_contain` token is, and no
+  `must_not_contain_in_code` token is in its fenced code. Tokens match as literal, case-sensitive substrings in all four forms, nothing is normalised, and no model judges
   an answer. `must_contain_any` is a list of groups, each a list of tokens, for a case whose correct answers do not
   share one literal: `[["ai:approve", "signed-in session"], ["refused", "403"]]` reads "(the first or the second) and
   (the third or the fourth)". The reader refuses a group that is empty or holds an empty token, and a case with no
-  token in any of the three forms. A failing record names each unmet group whole in `unmetAny` (the key is absent when
+  token in any of the four forms. `must_not_contain_in_code` is a list of tokens for a spelling a wrong answer writes in
+  its code and a right one names in its prose to say it is refused: `["orderBy:"]` fails an answer whose fenced code
+  holds `orderBy:` and passes one that only quotes it. Code is the lines inside a fenced block: it opens at a line that
+  starts (after any indent, `>` or list marker) with three or more backticks or tildes, with or without a language, and
+  closes at the next line holding only the same character at least as many times; one left open runs to the end of the
+  answer. The fence lines are not code, each block is matched on its own, and an inline code span is not code, because
+  that is where a right answer names what to avoid. An answer that shows the refused spelling in a fenced "before"
+  block fails, so choose a token no right fix would print. The reader refuses an empty token here, and refuses any
+  `assertions` key that is none of the four. A failing record lists the tokens found in `forbiddenInCode` (absent when
+  there is none), and the summary's carried-forbidden column prints each as ``(in code: `a`)``. A failing record names each unmet group whole in `unmetAny` (the key is absent when
   every group is met), and the summary's missed column prints it as ``(none of: `a` / `b`)``, each token in its own
   code span like the all-of tokens beside it (`summary.github.md` spells angle brackets in them out as `(lt)` / `(gt)`). A turn whose init line shows the wrong arm is `invalid`: the with-skill arm does not list the bundle, or
   the no-skill arm lists one or launches one. A bundle whose `SKILL.md` sets `user-invocable: false` (`objectui`) is
@@ -1230,12 +1266,12 @@ pnpm --filter @objectstack/scenarios skill-evals --self-test    # the runner's o
   `evals/files/`, so the arms still differ only in the bundle. A case whose prompt states its context needs none.
   `--regrade DIR` applies the current rules to a recorded round's answers and arm facts. A changed record keeps the
   verdict its turn was first given as `regradedFrom`. Each record carries `caseHash`, a hash of its case's prompt and
-  token lists as the turn ran them, its `must_contain_any` groups included when it has any: a case with none hashes
-  as it did before the form existed, and a case moved to it has a new hash. A case changed or removed since the round is set apart: it is not regraded, its
+  token lists as the turn ran them, its `must_contain_any` groups and `must_not_contain_in_code` tokens included when it has any:
+  a case with none hashes as it did before those forms existed, and a case moved to one has a new hash. A case changed or removed since the round is set apart: it is not regraded, its
   records are left as they are, and the summary names it outside every pass rate. A record with no hash predates the
   hash; it is regraded against the case as it is now, and the summary counts it as unhashed.
 - **Records**: by default the round goes to `docs/qa/platform-checklist/runs/skill-evals/ROUND/` (git-ignored), or to
-  `--out`. It holds one `runs/*.json` per turn (verdict, missing and forbidden tokens, unmet any-of groups, the answer, the skills listed
+  `--out`. It holds one `runs/*.json` per turn (verdict, missing and forbidden tokens, unmet any-of groups, tokens refused in code, the answer, the skills listed
   and launched, the skill files read, the served model, the CLI's notional cost and the rate-limit reading), `round.json` (environment,
   scope and the full per-case scores on both arms) and `summary.md`. The summary has one row per bundle (each arm's
   pass rate, the with-skill failing cases, and the cases where the no-skill arm scored at least as high) and then

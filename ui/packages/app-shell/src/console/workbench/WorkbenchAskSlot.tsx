@@ -42,7 +42,7 @@
  */
 
 import * as React from 'react';
-import { ArrowUp, MessageCircle, Paperclip, Sparkles, X } from 'lucide-react';
+import { ArrowUp, Paperclip, Sparkles, X } from 'lucide-react';
 import { useWorkspaceAdminStatus } from '@object-ui/auth';
 import { Button, cn } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
@@ -54,6 +54,7 @@ import {
   sortComposerFiles,
   useAttachmentRefusalNotice,
 } from '@object-ui/plugin-chatbot/core';
+import { AssistantIcon } from '../../layout/assistantIcon.js';
 import { useOpenAssistant } from '../../layout/chatDockControl.js';
 import type { BuilderHandoffState } from '../../layout/chatDockTarget.js';
 import { useMetadata } from '../../providers/MetadataProvider.js';
@@ -268,7 +269,7 @@ export function WorkbenchAskBox({
           </ul>
         )}
         <div className="flex items-end gap-2">
-          <MessageCircle className="mb-2.5 h-5 w-5 shrink-0 text-muted-foreground max-sm:mb-3" aria-hidden="true" />
+          <AssistantIcon className="mb-2.5 h-5 w-5 shrink-0 text-muted-foreground max-sm:mb-3" aria-hidden="true" />
           <textarea
             ref={boxRef}
             rows={1}

@@ -8,7 +8,7 @@ import { uiRoot } from '../scripts/ui-root.mjs';
 /**
  * GEOMETRY pin for objectstack#35548 (epic #35547), as redrawn by
  * objectstack#35878 (two rows) and objectstack#36113 (three rows again: a
- * 44px page bar above the view bar): the list page's frame.
+ * 48px page bar above the view bar): the list page's frame.
  *
  *   view bar 40 (the object's name as the page's heading, the switcher and
  *   View settings on the left; search, New and ⋮ on the right) · condition
@@ -49,7 +49,7 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * by hand (the checklist's records-forms.list-view-capabilities acceptance[10]).
  *
  * ## The live reading this was cut from
- * CRM 商机 at 1280×800 zh-CN, light and dark: top bar 48, page bar 44, view
+ * CRM 商机 at 1280×800 zh-CN, light and dark: top bar 48, page bar 44 (48 since objectstack#43758), view
  * bar 40, header 32, first data row top 164, rows 33, 13px throughout, totals
  * on their columns' right edges (before objectstack#36048 and objectstack#36047;
  * milestone acceptance objectstack#37020 read 12px on the header labels and
@@ -66,6 +66,7 @@ const read = (rel: string) => readFileSync(path.join(ROOT, rel), 'utf8');
 const FILES = {
   pageBar: 'packages/app-shell/src/views/objectViewPageHeader.tsx',
   pageHeader: 'packages/app-shell/src/layout/PageHeader.tsx',
+  pageBarHeight: 'packages/components/src/custom/page-bar-height.ts',
   viewSettings: 'packages/plugin-list/src/components/ViewSettingsPopover.tsx',
   chrome: 'packages/app-shell/src/views/objectViewHeaderChrome.tsx',
   row: 'packages/plugin-list/src/listToolbarRow.ts',
@@ -97,7 +98,11 @@ function carrying(cls: string, want: string[], where: string): string {
 
 // ── the page bar: the object's row (objectstack#36113) ──────────────────────
 const PAGE_BAR = carrying(pick('pageHeader', /className=\{cn\(\s*'(relative shrink-0 border-b[^']*)'/, 'the page header'), ['border-b'], 'page header');
-const PAGE_BAR_LIST = carrying(pick('pageHeader', /list && '([^']+)'/, "the page header's list height"), ['h-11'], 'list page header');
+const PAGE_BAR_LIST = [
+  carrying(pick('pageHeader', /list && '([^']+)'/, "the page header's list height"), ['h-11'], 'list page header'),
+  // objectstack#43758 — the one height every page bar reads from 768px up.
+  carrying(pick('pageBarHeight', /PAGE_BAR_HEIGHT = '([^']+)'/, 'the shared page bar height'), ['md:h-12'], 'page bar height'),
+].join(' ');
 const PAGE_BAR_ROW = carrying(pick('pageHeader', /\{list \? \(\s*<div className="([^"]+)"/, "the list page header's row"), ['h-full', 'items-center'], 'list page header row');
 const OBJECT_NAME = carrying(pick('pageHeader', /<(?:h1|PageTitle) className="(min-w-0 max-w-full shrink-0 truncate text-sm[^"]*)"/, "the list page header's object name"), ['text-sm', 'truncate'], 'object name');
 // ── the page's acts, at the view bar's end (objectstack#35878, objectstack#36113) ──
@@ -323,18 +328,18 @@ test.describe('the list page frame (objectstack#35548)', () => {
     expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
 
-  test('1280×800: page bar 44, view bar 40, condition row 40, header 36, rows 36, first row top ≤ 212', async ({ page }) => {
+  test('1280×800: page bar 48, view bar 40, condition row 40, header 36, rows 36, first row top ≤ 216', async ({ page }) => {
     const r = await measure(page);
     expect(r.page, 'no page bar above the view bar').not.toBeNull();
     expect(r.page!.top).toBeCloseTo(48, 0);
-    expect(r.page!.height, 'the object\'s row').toBeCloseTo(44, 0);
-    expect(r.viewbar.top).toBeCloseTo(92, 0);
+    expect(r.page!.height, 'the object\'s row').toBeCloseTo(48, 0);
+    expect(r.viewbar.top).toBeCloseTo(96, 0);
     expect(r.viewbar.height).toBeCloseTo(40, 0);
     expect(r.condition.height, 'the resident condition row').toBeCloseTo(40, 0);
-    expect(r.thead.top, 'the header under the three rows').toBeCloseTo(172, 0);
+    expect(r.thead.top, 'the header under the three rows').toBeCloseTo(176, 0);
     expect(r.thead.height).toBeCloseTo(36, 0);
     for (const h of r.rowHeights) expect(h, 'a data row is not 36px').toBeCloseTo(36, 0);
-    expect(r.firstRow.top).toBeLessThanOrEqual(212);
+    expect(r.firstRow.top).toBeLessThanOrEqual(216);
     expect(r.newButton.height).toBeGreaterThanOrEqual(24);
     expect(r.newButton.height).toBeLessThanOrEqual(28);
     for (const h of r.barButtons) {

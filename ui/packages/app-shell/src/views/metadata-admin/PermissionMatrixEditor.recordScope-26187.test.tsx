@@ -28,6 +28,8 @@
 // authoring code is paid during collection, not inside a test's clock.
 import '@objectstack/formula';
 import '@objectstack/lint';
+import '@objectstack/formula/formula-return';
+import '@objectstack/spec/kernel';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
@@ -96,7 +98,7 @@ function newServer(objects: Record<string, unknown>, objectNames?: string[]): Fa
   };
 }
 
-async function mount(server: FakeServer, site: Site, packageId?: string) {
+async function mount(server: FakeServer, site: Site, packageId?: string, onDirtyChange?: (dirty: boolean) => void) {
   clientImpl = makeClient(server);
   const utils = render(
     <MemoryRouter>
@@ -111,7 +113,7 @@ async function mount(server: FakeServer, site: Site, packageId?: string) {
           />
         </StudioSaveHarness>
       ) : (
-        <PermissionMatrixEditPage type="permission" name="sales_perms" packageId={packageId} />
+        <PermissionMatrixEditPage type="permission" name="sales_perms" packageId={packageId} onDirtyChange={onDirtyChange} />
       )}
     </MemoryRouter>,
   );
@@ -324,5 +326,89 @@ describe('save round-trip', () => {
     await mount(server, 'page', 'app.a');
     expect(writePicker('a_account').textContent).toBe('Whole org');
     expect(readPicker('a_account').textContent).toBe('Not set');
+  });
+});
+
+describe('unticking View All or Modify All puts back what its tick changed (objectstack#43643)', () => {
+  type Click = 'View All' | 'Modify All' | 'Read' | 'Edit' | 'Delete';
+  const click = (object: string, ...columns: Click[]) => {
+    for (const c of columns) fireEvent.click(columnBox(object, new RegExp(` ${c}`)));
+  };
+  async function open(objects: Record<string, unknown>, objectNames?: string[], packageId?: string) {
+    const server = newServer(objects, objectNames);
+    const dirty = vi.fn();
+    await mount(server, 'page', packageId, dirty);
+    return { server, dirty };
+  }
+
+  const SCOPED = { readScope: 'own', allowRead: true, writeScope: 'unit', allowDelete: true };
+  it.each<[string, Record<string, unknown>, Click[]]>([
+    ['Modify All, keys left out', SCOPED, ['Modify All', 'Modify All']],
+    ['Modify All, keys spelled false', { allowRead: true, allowEdit: false, viewAllRecords: false, modifyAllRecords: false, readScope: 'own' }, ['Modify All', 'Modify All']],
+    ['Modify All on an empty row', {}, ['Modify All', 'Modify All']],
+    ['View All', SCOPED, ['View All', 'View All']],
+    ['View All on a row without read', { allowCreate: true }, ['View All', 'View All']],
+    ['both, last ticked first', SCOPED, ['View All', 'Modify All', 'Modify All', 'View All']],
+    ['both, first ticked first', SCOPED, ['View All', 'Modify All', 'View All', 'Modify All']],
+    ['both the other way round', { allowCreate: true, readScope: 'own' }, ['Modify All', 'View All', 'Modify All', 'View All']],
+    ['twice', SCOPED, ['Modify All', 'Modify All', 'Modify All', 'Modify All']],
+  ])('the row is as it was and the page shows no unsaved change: %s', async (_name, start, clicks) => {
+    const { dirty } = await open({ a_account: start });
+    click('a_account', clicks[0]);
+    expect(dirty).toHaveBeenLastCalledWith(true);
+    click('a_account', ...clicks.slice(1));
+    // The unsaved mark compares the JSON of the whole draft, key order included.
+    expect(dirty).toHaveBeenLastCalledWith(false);
+  });
+
+  it('a scope the other box still covers waits for it', async () => {
+    const { server } = await open({ a_account: SCOPED });
+    click('a_account', 'View All', 'Modify All', 'Modify All');
+    const row = (await saveEnv(server)).objects.a_account;
+    expect(row).toEqual({ allowRead: true, allowDelete: true, viewAllRecords: true, writeScope: 'unit' });
+    expect(baseSchemaAccepts(row)).toBe('accepted');
+  });
+
+  it('what the admin ticks in between stays, with the read it needs', async () => {
+    const { server } = await open({ a_account: { allowCreate: true } });
+    click('a_account', 'Modify All', 'Delete', 'Modify All');
+    const row = (await saveEnv(server)).objects.a_account;
+    expect(row).toEqual({ allowCreate: true, allowDelete: true, allowRead: true });
+    expect(baseSchemaAccepts(row)).toBe('accepted');
+  });
+
+  it('a bulk button sets the row anew: a later untick takes back nothing it granted', async () => {
+    const { server } = await open({ a_account: { readScope: 'own' } });
+    click('a_account', 'Modify All');
+    const row = screen.getByText('a_account').closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'All' }));
+    click('a_account', 'Modify All');
+    expect((await saveEnv(server)).objects.a_account).toMatchObject({
+      allowRead: true, allowEdit: true, allowDelete: true, viewAllRecords: true, modifyAllRecords: false,
+    });
+  });
+
+  it('a Modify All read from the server unticks its own box alone', async () => {
+    const { server } = await open({ a_account: { allowRead: true, allowEdit: true, modifyAllRecords: true } });
+    click('a_account', 'Modify All');
+    expect((await saveEnv(server)).objects.a_account).toEqual({ allowRead: true, allowEdit: true, modifyAllRecords: false });
+  });
+
+  it('a row drawing the "*" entry does not take back what a tick on "*" changed', async () => {
+    const { server } = await open({ '*': { allowRead: true, readScope: 'own' } }, ['*', 'a_account']);
+    click('*', 'Modify All');
+    click('a_account', 'Modify All');
+    const { objects } = await saveEnv(server);
+    expect(objects.a_account).toEqual({ allowRead: true, allowEdit: true, modifyAllRecords: false });
+    expect(objects['*']).toEqual({ allowRead: true, allowEdit: true, modifyAllRecords: true });
+  });
+
+  it('the package door: an untick after the tick was autosaved as a draft still puts the row back', async () => {
+    const { server } = await open({ a_account: { allowRead: true, readScope: 'own' } }, undefined, 'app.a');
+    click('a_account', 'Modify All');
+    expect((await autosaved(server)).objects.a_account).toEqual({ allowRead: true, allowEdit: true, modifyAllRecords: true });
+    server.saved = null;
+    click('a_account', 'Modify All');
+    expect((await autosaved(server)).objects.a_account).toEqual({ allowRead: true, readScope: 'own' });
   });
 });

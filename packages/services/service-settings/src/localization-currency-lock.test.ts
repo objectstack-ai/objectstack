@@ -568,6 +568,16 @@ describe('the lock names its objects in the caller’s language', () => {
     expect(labels(i18n, registry)({ name: 'invoice', label: 'Invoice' }, 'zh-CN')).toBe('发票');
   });
 
+  it('[#43800] a caller of a third language reads the authored label unless the object’s package declares a source language', () => {
+    const OWNER = 'com.example.billing';
+    const invoice = { name: 'invoice', label: 'Rechnung' };
+    const registry = { getObject: (name: string) => ({ ...invoice, name, _packageId: OWNER }) };
+    const declaring = (packages: Record<string, string>) => ({ ...i18n, getPackageSourceLocale: (id: string) => packages[id] });
+    expect(labels(declaring({}), registry)(invoice, 'ja')).toBe('Rechnung');
+    expect(labels(declaring({}), registry)(invoice, 'zh-CN')).toBe('发票');
+    expect(labels(declaring({ [OWNER]: 'de' }), registry)(invoice, 'ja')).toBe('Invoice');
+  });
+
   it('CONTROL: with no i18n service, no locale, or a service that throws, the authored label stands', async () => {
     expect(labels(undefined)({ name: 'invoice', label: 'Invoice' }, 'zh-CN')).toBe('Invoice');
     expect(labels(i18n)({ name: 'invoice', label: 'Invoice' }, undefined)).toBe('Invoice');

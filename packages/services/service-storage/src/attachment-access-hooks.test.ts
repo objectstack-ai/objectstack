@@ -656,11 +656,11 @@ describe('unscoped multi-delete (no id, no where) — #4757 through the wired en
     expect(remaining()).toBe(2);
   });
 
-  it('refuses an explicitly null `where` the same way', async () => {
+  it('an explicitly null `where` is refused too, by the engine before this guard', async () => {
     const { ql, remaining } = await bootWired({ attachments: [wiredRow('a1', 'uploader')] });
     await expect(
       ql.delete('sys_attachment', { multi: true, where: null, context: { userId: 'uploader' } } as any),
-    ).rejects.toEqual(UNSCOPED_REFUSAL);
+    ).rejects.toMatchObject({ code: 'INVALID_FILTER', status: 400 });
     expect(remaining()).toBe(1);
   });
 
@@ -785,11 +785,11 @@ describe('unscoped multi-update (no id, no where) — #10091 through the wired e
     expect(store.get('a2')!.description).toBeUndefined();
   });
 
-  it('refuses an explicitly null `where` the same way', async () => {
+  it('an explicitly null `where` is refused too, by the engine before this guard', async () => {
     const { ql, driver } = await bootWired({ attachments: [wiredRow('a1', 'uploader')] });
     await expect(
       ql.update('sys_attachment', { description: 'swept' }, { multi: true, where: null, context: { userId: 'uploader' } } as any),
-    ).rejects.toEqual(UNSCOPED_UPDATE_REFUSAL);
+    ).rejects.toMatchObject({ code: 'INVALID_FILTER', status: 400 });
     expect(driver.stores.get('sys_attachment')!.get('a1')!.description).toBeUndefined();
   });
 

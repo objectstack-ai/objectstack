@@ -554,7 +554,7 @@ function ConversationRow({
         <button
           type="button"
           onClick={onSelect}
-          className="min-w-0 flex-1 text-left"
+          className="min-w-0 flex-1 text-start"
           data-testid={`ai-conversation-select-${conversation.id}`}
         >
           <span className="line-clamp-1 font-medium">{highlightQuery(title, query)}</span>

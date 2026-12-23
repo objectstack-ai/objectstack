@@ -315,13 +315,14 @@ describe('[#43302] the record route opens the same page from the bundle as from 
         }
     }
 
-    it('a bundle with no shared page name keeps its order: the navigation\'s pages, then the page list\'s', async () => {
+    // [#43602] Until then such a bundle kept the navigation's record page in front, so the record route opened it instead.
+    it('a bundle with no shared page name has the page list\'s order too', async () => {
         const host = await boot([
             base(),
             sales({ pages: [page(SALES, 'letter')] }),
             store({ apps: [app('store', [navPage('summary'), openInvoices])], pages: [page(STORE, 'detail'), page(STORE, 'summary')] }),
         ]);
-        expect(membersOf((await host.bundle('store')).body.pages)).toEqual([`summary@${STORE}`, `letter@${SALES}`, `detail@${STORE}`]);
+        expect(membersOf((await host.bundle('store')).body.pages)).toEqual([`letter@${SALES}`, `detail@${STORE}`, `summary@${STORE}`]);
     });
 
     /**
@@ -379,7 +380,8 @@ describe('[#43302] the record route opens the same page from the bundle as from 
             // CONTROL: both answers occur.
             expect(answered[200]).toBeGreaterThan(answered[409]);
             expect(answered[409]).toBeGreaterThan(0);
-        });
+        // 36 objects, two apps each and 72 bundles on one server: 5.3 s on a busy CI machine, over the 5 s default.
+        }, 20_000);
     }
 });
 

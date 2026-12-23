@@ -25,6 +25,7 @@ import type { AuthInvitation, AuthInvitationStatus } from '@object-ui/auth';
 import { formatDate } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { Loader2, Copy, Check, X, Mail } from 'lucide-react';
+import { notifyDataChanged } from '@object-ui/react';
 import { toast } from 'sonner';
 import { useOrgContext } from './orgContext.js';
 import { canCancelInvitations, canInviteMembers, canListInvitations } from './orgCapabilities.js';
@@ -176,6 +177,7 @@ function InvitationsPageBody() {
     if (!cancelingInvitation) return;
     try {
       await cancelInvitation(cancelingInvitation.id);
+      notifyDataChanged({ objectName: 'sys_invitation' });
       toast.success(t('organization.invitations.canceled', { defaultValue: 'Invitation canceled' }));
       setCancelingInvitation(null);
       fetchInvitations();

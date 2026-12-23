@@ -108,7 +108,7 @@
  */
 
 import React from 'react';
-import { Plus, Trash2, ShieldAlert, ChevronDown, ChevronRight } from 'lucide-react';
+import { Plus, Trash2, ShieldAlert, ChevronDown, ChevronRight, AlertCircle } from 'lucide-react';
 import {
   Popover,
   PopoverTrigger,
@@ -125,6 +125,13 @@ import {
 } from '@object-ui/components';
 import { ConditionBuilder, RECORD_CONDITION_SUBJECTS } from '../metadata-admin/inspectors/ConditionBuilder.js';
 import { expressionSource, writeExpressionSource } from '../metadata-admin/inspectors/expression-envelope.js';
+import {
+  DraftVerdictBodyContext,
+  DraftVerdictContext,
+  serverHoldAt,
+  valueAtPath,
+  type ServerDiagnosticEntry,
+} from '../metadata-admin/draftVerdict.js';
 import { readFields, toFieldNameOrEmpty } from '../metadata-admin/previews/object-fields-io.js';
 import { declaredFieldOptions } from '../metadata-admin/previews/useObjectFields.js';
 import { t, tFormat, useMetadataLocale } from '../metadata-admin/i18n.js';
@@ -134,8 +141,10 @@ import { VALIDATION_PRESETS, type PresetPlan, type ValidationPreset } from './va
 import { romanizeHan, useWhenRomanizerLands } from '../metadata-admin/romanizeHan.js';
 import { StudioEmptyState, StudioEmptyStateAction } from './StudioEmptyState.js';
 import { customerRuleSuffix } from './pairValidations.js';
+import { publishIssuePath } from './publishIssuePath.js';
 import { ruleTypeBadgeLabel } from './ruleTypeBadge.js';
 import { StartingStatesField } from './StartingStatesField.js';
+import { TransitionsField } from './TransitionsField.js';
 import { owesStartingStates, useHeldRuleEdits } from './stateMachineEntry.js';
 
 /** objectstack#39661 — the selection key of a package rule is its name behind this prefix, never a rule name's spelling. */
@@ -519,6 +528,82 @@ function missingPart(rule: ValidationRuleDraft): MissingPart | null {
   return missingGuard(rule);
 }
 
+/**
+ * objectstack#43492 — the served errors that name the input at `path` or
+ * something inside it (a branch's JSON holds a whole rule: `then.condition`,
+ * `otherwise.then.when`, `then.regex`), while `value` still reads there as the
+ * server judged it. The terms are the condition inputs' own (`serverHoldAt`);
+ * a judged object (a JSON schema, an expression's envelope) is compared by what
+ * it holds, since that reader compares text. A draft read spells some rules by
+ * name (`validations.outer.then.inner.condition`), so the path is read by
+ * `publishIssuePath`. Shown only: the pillar holds a refused Save by rule.
+ */
+function useServerErrorsIn(path: string | undefined, value: unknown): readonly ServerDiagnosticEntry[] {
+  const verdict = React.useContext(DraftVerdictContext);
+  const judged = React.useContext(DraftVerdictBodyContext);
+  if (!path || !judged || typeof judged !== 'object') return [];
+  const reading = (v: unknown) => expressionSource(v) || JSON.stringify(v);
+  return (verdict?.errors ?? []).flatMap((served) => {
+    const error = { ...served, path: publishIssuePath(served.path, '', judged as Record<string, unknown>).join('.') };
+    if (error.path !== path && !error.path.startsWith(`${path}.`)) return [];
+    const now = error.path === path ? value : valueAtPath(value, error.path.slice(path.length + 1));
+    const was = valueAtPath(judged, error.path);
+    if (was && typeof was === 'object') return reading(now) === reading(was) ? [error] : [];
+    return serverHoldAt({ valid: false, errors: [error] }, judged, error.path, expressionSource(now));
+  });
+}
+
+/** What the publish refuses in the input above it, as served and as the condition editor draws it. */
+function ServerErrors({ id, errors }: { id: string; errors: readonly ServerDiagnosticEntry[] }) {
+  if (errors.length === 0) return null;
+  return (
+    <ul id={id} className="mt-1 space-y-1" aria-live="polite">
+      {errors.map((e, i) => (
+        <li key={i} className="flex items-start gap-1.5 text-2xs text-destructive" data-testid="rule-server-error">
+          <AlertCircle className="mt-px h-3 w-3 shrink-0" />
+          <span>{e.message}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A `format` rule's pattern, with what the publish refuses in it. */
+function PatternField({
+  value,
+  onChange,
+  disabled,
+  locale,
+  verdictPath,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  disabled?: boolean;
+  locale: string;
+  /** Where the served verdict locates this pattern (`validations.1.regex`); omitted, none is read. */
+  verdictPath?: string;
+}) {
+  const errorsId = React.useId();
+  const errors = useServerErrorsIn(verdictPath, value);
+  return (
+    <div>
+      <label className="block">
+        <span className="mb-1 block text-[11px] text-muted-foreground">{t('engine.studio.rules.regex', locale)}</span>
+        <input
+          value={value}
+          disabled={disabled}
+          placeholder="^[A-Z]{2}\\d{4}$"
+          aria-invalid={errors.length > 0 || undefined}
+          aria-describedby={errors.length > 0 ? errorsId : undefined}
+          onChange={(e) => onChange(e.target.value)}
+          className={`w-full rounded border bg-background px-2 py-1 font-mono text-[12px] ${DISABLED_LOOK}`}
+        />
+      </label>
+      <ServerErrors id={errorsId} errors={errors} />
+    </div>
+  );
+}
+
 /** A JSON <textarea> that keeps invalid text local and only commits parsed objects. */
 function JsonField({
   label,
@@ -526,12 +611,15 @@ function JsonField({
   onCommit,
   disabled,
   locale,
+  verdictPath,
 }: {
   label: string;
   value: unknown;
   onCommit: (parsed: unknown) => void;
   disabled?: boolean;
   locale: string;
+  /** Where the served verdict locates this value (`validations.1.then`); omitted, none is read. */
+  verdictPath?: string;
 }) {
   const serialized = React.useMemo(() => {
     if (value == null) return '';
@@ -548,168 +636,41 @@ function JsonField({
     setText(serialized);
     setErr(null);
   }, [serialized]);
+  const errorsId = React.useId();
+  const served = useServerErrorsIn(verdictPath, value);
+  // The verdict judged the committed value, not text still being typed over it.
+  const errors = text === serialized ? served : [];
   return (
-    <label className="block">
-      <span className="mb-1 block text-[11px] text-muted-foreground">{label}</span>
-      <textarea
-        value={text}
-        disabled={disabled}
-        spellCheck={false}
-        rows={5}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() => {
-          const raw = text.trim();
-          if (!raw) {
-            setErr(null);
-            onCommit(undefined);
-            return;
-          }
-          try {
-            onCommit(JSON.parse(raw));
-            setErr(null);
-          } catch {
-            setErr(t('engine.studio.rules.invalidJson', locale));
-          }
-        }}
-        className={`w-full rounded border bg-background px-2 py-1 font-mono text-[11px] ${DISABLED_LOOK}`}
-      />
-      {err && <span className="mt-1 block text-[11px] text-destructive">{err}</span>}
-    </label>
-  );
-}
-
-/**
- * A row's targets: its named next states, then the `''` target (a clear of
- * the field, allowed from this state) when `clearable`. Targets are a set, so
- * `''` is always written last.
- */
-function rowTargets(named: string[], clearable: boolean): string[] {
-  return clearable ? [...named, ''] : named;
-}
-
-/**
- * State-machine `transitions` editor: from-state → allowed next states (CSV).
- *
- * The CSV box holds the named next states; the `''` target, which lets a user
- * clear the field while the record is in the row's state, is the row's
- * "May be cleared" checkbox, and editing the box keeps it.
- *
- * objectstack#26731 — the row "Add transition" opens is kept HERE until it has
- * a from-state. It used to be written as the key `""`, which is no transition:
- * the autosave stored it and Publish shipped it. The blank row renders at the
- * index, and so under the key, its row takes once written, so typing its first
- * letter keeps the focus in the input.
- *
- * objectstack#36733 — a row's "Next states" box keeps its own text while it
- * is being edited: each change writes the parsed targets, but the box is not
- * re-derived from them, so a typed `,` or space survives until the next key.
- * Once the box loses focus it shows the targets again.
- */
-function TransitionsField({
-  transitions,
-  onCommit,
-  disabled,
-  locale,
-}: {
-  transitions: Record<string, string[]>;
-  onCommit: (next: Record<string, string[]>) => void;
-  disabled?: boolean;
-  locale: string;
-}) {
-  const rows = Object.entries(transitions);
-  // The next states typed into the blank row, or `null` while there is none.
-  const [blank, setBlank] = React.useState<string[] | null>(null);
-  // The "Next states" box being edited: its row index and its typed text.
-  const [editing, setEditing] = React.useState<{ idx: number; text: string } | null>(null);
-  const shown: Array<[string, string[]]> = blank ? [...rows, ['', blank]] : rows;
-  const setRow = (idx: number, from: string, to: string[]) => {
-    if (idx === rows.length) {
-      // The blank row: written once it has a from-state, kept here until then.
-      if (!from) {
-        setBlank(to);
-        return;
-      }
-      setBlank(null);
-      onCommit({ ...transitions, [from]: to });
-      return;
-    }
-    const next: Record<string, string[]> = {};
-    rows.forEach(([k, v], i) => {
-      if (i === idx) {
-        if (from) next[from] = to;
-      } else {
-        next[k] = v;
-      }
-    });
-    onCommit(next);
-  };
-  return (
-    <div className="space-y-2">
-      <span className="block text-[11px] text-muted-foreground">{t('engine.studio.rules.transitions', locale)}</span>
-      {shown.map(([from, to], i) => (
-        <div key={i} className="flex items-center gap-1.5">
-          <input
-            value={from}
-            disabled={disabled}
-            placeholder={t('engine.studio.rules.transitionFrom', locale)}
-            onChange={(e) => setRow(i, e.target.value, to)}
-            className={`w-32 rounded border bg-background px-2 py-1 text-[12px] ${DISABLED_LOOK}`}
-          />
-          <span className="text-muted-foreground">→</span>
-          <input
-            value={editing?.idx === i ? editing.text : to.filter((s) => s !== '').join(', ')}
-            disabled={disabled}
-            placeholder={t('engine.studio.rules.transitionTo', locale)}
-            onChange={(e) => {
-              setEditing({ idx: i, text: e.target.value });
-              setRow(
-                i,
-                from,
-                rowTargets(e.target.value.split(',').map((s) => s.trim()).filter(Boolean), to.includes('')),
-              );
-            }}
-            onBlur={() => setEditing(null)}
-            className={`min-w-0 flex-1 rounded border bg-background px-2 py-1 text-[12px] ${DISABLED_LOOK}`}
-          />
-          <label
-            title={t('engine.studio.rules.transitionClearableHint', locale)}
-            className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground"
-          >
-            <input
-              type="checkbox"
-              checked={to.includes('')}
-              disabled={disabled}
-              onChange={(e) => setRow(i, from, rowTargets(to.filter((s) => s !== ''), e.target.checked))}
-            />
-            {t('engine.studio.rules.transitionClearable', locale)}
-          </label>
-          {!disabled && (
-            <button
-              type="button"
-              aria-label={t('engine.studio.rules.delete', locale)}
-              onClick={() => {
-                // The rows below move up an index: no box keeps a typed text.
-                setEditing(null);
-                if (i === rows.length) setBlank(null);
-                else setRow(i, '', []);
-              }}
-              className="rounded border border-destructive/40 p-1 text-destructive hover:bg-destructive/10"
-            >
-              <Trash2 className="h-3 w-3" />
-            </button>
-          )}
-        </div>
-      ))}
-      {!disabled && (
-        <button
-          type="button"
-          onClick={() => setBlank([])}
-          disabled={blank !== null || '' in transitions}
-          className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] hover:bg-muted disabled:opacity-50"
-        >
-          <Plus className="h-3 w-3" /> {t('engine.studio.rules.addTransition', locale)}
-        </button>
-      )}
+    <div>
+      <label className="block">
+        <span className="mb-1 block text-[11px] text-muted-foreground">{label}</span>
+        <textarea
+          value={text}
+          disabled={disabled}
+          spellCheck={false}
+          rows={5}
+          aria-invalid={err !== null || errors.length > 0 || undefined}
+          aria-describedby={errors.length > 0 ? errorsId : undefined}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={() => {
+            const raw = text.trim();
+            if (!raw) {
+              setErr(null);
+              onCommit(undefined);
+              return;
+            }
+            try {
+              onCommit(JSON.parse(raw));
+              setErr(null);
+            } catch {
+              setErr(t('engine.studio.rules.invalidJson', locale));
+            }
+          }}
+          className={`w-full rounded border bg-background px-2 py-1 font-mono text-[11px] ${DISABLED_LOOK}`}
+        />
+        {err && <span className="mt-1 block text-[11px] text-destructive">{err}</span>}
+      </label>
+      <ServerErrors id={errorsId} errors={errors} />
     </div>
   );
 }
@@ -737,6 +698,7 @@ function RuleTypeFields({
   missing,
   guardRef,
   ruleIndex,
+  editorKey,
 }: {
   rule: ValidationRuleDraft;
   fields: FieldOpt[];
@@ -761,8 +723,11 @@ function RuleTypeFields({
    * the draft yet, which no verdict has judged.
    */
   ruleIndex: number;
+  /** Which rule is open, for state the editor keeps: a rename keeps it, unlike the rule's name. */
+  editorKey: string;
 }) {
   const captionId = React.useId();
+  const verdictPathOf = (slot: string) => (ruleIndex >= 0 ? `validations.${ruleIndex}.${slot}` : undefined);
   const heldHint = <HeldHint locale={locale} />;
   const fieldSelect = (label: string, value: string | undefined, onSet: (v: string) => void) => (
     <div>
@@ -856,7 +821,7 @@ function RuleTypeFields({
         /* objectstack#27644 — where the draft's served verdict locates this
            guard (`validations.1.condition`, a conditional's `.when`): what the
            publish refuses there holds the Data pillar's autosave. */
-        verdictPath={ruleIndex >= 0 ? `validations.${ruleIndex}.${guard}` : undefined}
+        verdictPath={verdictPathOf(guard)}
       />
       {missing === 'rule' && heldHint}
     </div>
@@ -916,8 +881,9 @@ function RuleTypeFields({
             )}
           </StartingStatesField>
           <TransitionsField
-            /* Its blank row belongs to this rule, not to the next one opened. */
-            key={rule.name}
+            /* An unfinished row belongs to this rule, not to the next one opened. */
+            key={editorKey}
+            field={fields.find((f) => f.name === rule.field)}
             transitions={rule.transitions && typeof rule.transitions === 'object' ? rule.transitions : {}}
             onCommit={(next) => patch({ transitions: next })}
             disabled={disabled}
@@ -940,16 +906,13 @@ function RuleTypeFields({
               options={BUILTIN_FORMATS.map((f) => ({ value: f, label: f || t('engine.studio.rules.formatNone', locale) }))}
             />
           </label>
-          <label className="block">
-            <span className="mb-1 block text-[11px] text-muted-foreground">{t('engine.studio.rules.regex', locale)}</span>
-            <input
-              value={typeof rule.regex === 'string' ? rule.regex : ''}
-              disabled={disabled}
-              placeholder="^[A-Z]{2}\\d{4}$"
-              onChange={(e) => patch({ regex: e.target.value || undefined })}
-              className={`w-full rounded border bg-background px-2 py-1 font-mono text-[12px] ${DISABLED_LOOK}`}
-            />
-          </label>
+          <PatternField
+            value={typeof rule.regex === 'string' ? rule.regex : ''}
+            onChange={(next) => patch({ regex: next || undefined })}
+            disabled={disabled}
+            locale={locale}
+            verdictPath={verdictPathOf('regex')}
+          />
         </>
       );
     case 'json_schema':
@@ -962,6 +925,7 @@ function RuleTypeFields({
             onCommit={(parsed) => patch({ schema: (parsed as Record<string, unknown>) ?? {} })}
             disabled={disabled}
             locale={locale}
+            verdictPath={verdictPathOf('schema')}
           />
         </>
       );
@@ -976,6 +940,7 @@ function RuleTypeFields({
               onCommit={(parsed) => patch({ then: parsed })}
               disabled={disabled}
               locale={locale}
+              verdictPath={verdictPathOf('then')}
             />
             {missing === 'then' && heldHint}
           </div>
@@ -985,6 +950,7 @@ function RuleTypeFields({
             onCommit={(parsed) => patch({ otherwise: parsed })}
             disabled={disabled}
             locale={locale}
+            verdictPath={verdictPathOf('otherwise')}
           />
         </>
       );
@@ -1163,6 +1129,11 @@ export function ObjectValidationsPanel({
       return { ...rest, [to]: count };
     });
   }, []);
+  // Which rule the editor has open, by a key a rename keeps: a name that follows
+  // the rule's message must not drop what the author is part-way through
+  // (an unfinished transition row). A new rule never takes a key a rename left.
+  const [editorKeys, setEditorKeys] = React.useState<ReadonlyMap<string, string>>(() => new Map());
+  const newEditorKeys = React.useRef(0);
   const liveRuleNames = React.useMemo(
     () => new Set(rules.map((r) => r.name ?? '')),
     [rules],
@@ -1238,7 +1209,15 @@ export function ObjectValidationsPanel({
   };
 
   const patchRule = (name: string, patch: Partial<ValidationRuleDraft>) => {
-    if (typeof patch.name === 'string') renameCel(name, patch.name);
+    if (typeof patch.name === 'string' && patch.name !== name) {
+      const to = patch.name;
+      renameCel(name, to);
+      setEditorKeys((prev) => {
+        const next = new Map(prev);
+        next.delete(name);
+        return next.set(to, prev.get(name) ?? name);
+      });
+    }
     const pending = unsaved.find((r) => r.name === name);
     if (pending) {
       settleUnsaved(name, { ...pending, ...patch });
@@ -1266,6 +1245,8 @@ export function ObjectValidationsPanel({
     if (rule.name) renamedTo.current.delete(rule.name);
     if (rule.name) dropHeldEdit(rule.name);
     if (rule.name) derivedNames.current.add(rule.name);
+    const editorKey = `new:${++newEditorKeys.current}`;
+    setEditorKeys((prev) => new Map(prev).set(rule.name ?? '', editorKey));
     if (missingPart(rule) === null) commit([...rules, rule]);
     else setUnsaved((prev) => [...prev, rule]);
     setSelected(rule.name ?? null);
@@ -1677,6 +1658,7 @@ export function ObjectValidationsPanel({
               // The raw list, as the verdict indexes it: a non-rule member
               // `readRules` skips still takes its place.
               ruleIndex={Array.isArray(draft.validations) ? draft.validations.indexOf(sel) : -1}
+              editorKey={selLocked ? (keyOf(sel) ?? '') : (editorKeys.get(sel.name ?? '') ?? sel.name ?? '')}
             />
 
             {/* runs-on events: the spec's events, an absent key shown as its default (objectui#11923) */}

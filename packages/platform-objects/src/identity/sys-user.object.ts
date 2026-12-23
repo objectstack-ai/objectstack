@@ -1576,7 +1576,7 @@ export const SysUser = ObjectSchema.create({
       label: 'Ban Reason',
       required: false,
       readonly: true, // ADR-0092 — written by the Ban User action
-      maxLength: 255,
+      maxLength: 500, // the longest reason plugin-auth's service-account suspend door admits
       group: 'Admin',
     }),
 
