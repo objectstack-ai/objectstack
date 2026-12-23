@@ -360,10 +360,12 @@ behind the screen is not.
 
 ### Routing model — platform-level viewer, opt-in entry
 
-The viewer is **platform-level**: one global `/docs/<name>` route
-resolves any doc. The URL is
-**single-coordinate** — no package or app prefix: do **not** design
-per-app or per-package doc URLs.
+A bare `/docs/<name>` link opens the doc of the one enabled package that
+ships the name. When two or more do, the read is refused
+(`409 RESOURCE_CONFLICT`) and the console asks the reader to choose a
+package, unless the environment has its own doc of that name, which then
+opens. `/apps/<packageId>/docs/<name>` links to one package's doc however
+many ship the name.
 
 To surface a doc inside an app, add a `doc` navigation item (a `url` item is
 for an external or custom URL): `doc: '<name>'` opens that page,
@@ -381,9 +383,8 @@ const navigation: NavigationItem[] = [
 ];
 ```
 
-> **Live instances.** A *live, interactive
-> instance* (a dashboard, a report, a record table): **don't embed it**,
-> link to it by URL.
+> **Live instances** (a dashboard, a report, a record table): **don't
+> embed**, link by URL.
 
 ### Inline metadata views — the `metadata` fence (ADR-0051)
 
@@ -434,9 +435,4 @@ Manages accounts, contacts, and opportunities.
 
 > [!TIP]
 > New here? Start with the [user guide](./crm_user_guide.md).
-
-| Object | Purpose |
-| :--- | :--- |
-| `crm_account` | Companies and organizations |
-| `crm_contact` | People at an account |
 ```
