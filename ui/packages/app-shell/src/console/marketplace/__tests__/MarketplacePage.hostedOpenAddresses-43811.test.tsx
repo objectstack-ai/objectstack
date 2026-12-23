@@ -164,7 +164,7 @@ describe('an org install into a hosted environment lists the addresses the app o
     expect(installationReads).toEqual([]);
 
     await serveNow();
-    expect(await within(status).findByTestId('open-addresses')).toHaveTextContent('POST /api/v1/apps/psa/intake');
+    await waitFor(() => expect(within(status).getByTestId('open-addresses')).toHaveTextContent('POST /api/v1/apps/psa/intake'));
     expect(notes()).toHaveLength(1);
     expect(installationReads).toEqual(['pkg_psa']);
   });
@@ -198,14 +198,14 @@ describe('an org install into a hosted environment lists the addresses the app o
   ])('%s where the list belongs does not break the page', async (_name, openAddresses) => {
     await boot({ openAddresses });
     await installFromOrgCard();
-    expect(await screen.findByTestId('org-deploy-status')).toHaveTextContent('Deploying the app…');
+    await waitFor(() => expect(screen.getByTestId('org-deploy-status')).toHaveTextContent('Deploying the app…'));
     expect(screen.getByTestId(`org-card-${PKG}`)).toBeInTheDocument();
   });
 
   it('in Chinese, from the real pack', async () => {
     await boot({ openAddresses: [INTAKE] });
     await installFromOrgCard('zh', '安装');
-    expect(await screen.findByTestId('open-addresses')).toHaveTextContent('此应用开放了 1 个地址，任何人不用登录就能访问：');
+    await waitFor(() => expect(screen.getByTestId('open-addresses')).toHaveTextContent('此应用开放了 1 个地址，任何人不用登录就能访问：'));
   });
 });
 
@@ -213,7 +213,7 @@ describe('a self-hosted runtime\'s org install is unchanged (objectstack#43415)'
   it('its own answer\'s list, once, with no deploy status and no control-plane read', async () => {
     await boot({ openAddresses: [INTAKE] }, true);
     await installFromOrgCard();
-    expect(await screen.findByTestId('open-addresses')).toHaveTextContent('POST /api/v1/apps/psa/intake');
+    await waitFor(() => expect(screen.getByTestId('open-addresses')).toHaveTextContent('POST /api/v1/apps/psa/intake'));
     expect(screen.queryByTestId('org-deploy-status')).toBeNull();
     expect(notes()).toHaveLength(1);
     expect(installationReads).toEqual([]);

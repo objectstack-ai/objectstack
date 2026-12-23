@@ -174,7 +174,7 @@ describe('a hosted install says which addresses the app opens without a sign-in 
     await serveNow();
     fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[0]!);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(await screen.findByTestId('open-addresses')).toHaveTextContent('POST /api/v1/apps/psa/intake');
+    await waitFor(() => expect(screen.getByTestId('open-addresses')).toHaveTextContent('POST /api/v1/apps/psa/intake'));
     expect(notes()).toHaveLength(1);
   });
 
@@ -196,13 +196,13 @@ describe('a hosted install says which addresses the app opens without a sign-in 
     renderPage();
     const dialog = await installHosted();
 
-    expect(await within(dialog).findByTestId('open-addresses-unread')).toHaveTextContent(UNREAD);
+    await waitFor(() => expect(within(dialog).getByTestId('open-addresses-unread')).toHaveTextContent(UNREAD));
     expect(notes()).toHaveLength(1);
     const readsBefore = installationReads.length;
 
     server.installation = { openAddresses: [INTAKE] };
     await serveNow();
-    expect(await within(dialog).findByTestId('open-addresses')).toHaveTextContent('POST /api/v1/apps/psa/intake');
+    await waitFor(() => expect(within(dialog).getByTestId('open-addresses')).toHaveTextContent('POST /api/v1/apps/psa/intake'));
     expect(notes()).toHaveLength(1);
     expect(installationReads).toHaveLength(readsBefore + 1);
   });
@@ -215,7 +215,7 @@ describe('a hosted install says which addresses the app opens without a sign-in 
     renderPage();
     const dialog = await installHosted(/^Update/, 'Update');
 
-    expect(await within(dialog).findByTestId('open-addresses-unread')).toHaveTextContent(UNREAD);
+    await waitFor(() => expect(within(dialog).getByTestId('open-addresses-unread')).toHaveTextContent(UNREAD));
     expect(notes()).toHaveLength(1);
   });
 
@@ -251,12 +251,12 @@ describe('a hosted install says which addresses the app opens without a sign-in 
     renderPage('en', { getClient: () => ({}) });
     const dialog = await installHosted();
 
-    expect(await within(dialog).findByTestId('open-addresses-unread')).toHaveTextContent(UNREAD);
+    await waitFor(() => expect(within(dialog).getByTestId('open-addresses-unread')).toHaveTextContent(UNREAD));
     expect(within(dialog).getByTestId('install-served-status')).toHaveAttribute('data-phase', 'waiting');
     installationReads = [];
     server.installation = { openAddresses: [INTAKE] };
     await serveNow();
-    expect(await within(dialog).findByTestId('open-addresses')).toHaveTextContent('POST /api/v1/apps/psa/intake');
+    await waitFor(() => expect(within(dialog).getByTestId('open-addresses')).toHaveTextContent('POST /api/v1/apps/psa/intake'));
     expect(installationReads).toEqual(['/api/v1/cloud/environments/env_2/installations/pkg_psa']);
   });
 });
@@ -276,7 +276,7 @@ describe('an app installed in the hosted environment keeps its addresses on its 
     server.installation = { openAddresses: null };
     await boot('hosted');
     renderPage();
-    expect(await screen.findByTestId('open-addresses-unread')).toHaveTextContent(UNREAD);
+    await waitFor(() => expect(screen.getByTestId('open-addresses-unread')).toHaveTextContent(UNREAD));
     expect(notes()).toHaveLength(1);
   });
 
