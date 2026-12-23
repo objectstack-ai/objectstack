@@ -606,6 +606,16 @@ export interface ScriptResult {
    * record was present and untouched.
    */
   droppedRecordWrites?: string[];
+  /**
+   * Under {@link ScriptRunOptions.resultChange} `'carry'`: what the body did to
+   * `ctx.result`, worked out in full and not applied yet. `commit()` replays it
+   * onto the objects the context was built from, all of it or (by throwing) none
+   * of it, and answers the new `ctx.result`. `undefined` when the body changed
+   * nothing. A change that cannot be carried rejects the run instead.
+   */
+  resultChange?: { commit(): unknown };
+  /** Under {@link ScriptRunOptions.resultChange} `'detect'`: did the body change `ctx.result`? */
+  resultChanged?: boolean;
 }
 
 export interface ScriptRunOptions {
@@ -618,6 +628,12 @@ export interface ScriptRunOptions {
    * is the only explicit value and it decides the budget alone.
    */
   timeoutMs?: number;
+  /**
+   * How a change the script makes to `ctx.result` is treated: `'carry'` hands it
+   * back ({@link ScriptResult.resultChange}), `'detect'` only says whether there
+   * was one. Absent, `ctx.result` is a copy and a change to it goes nowhere.
+   */
+  resultChange?: 'carry' | 'detect';
   /** Optional abort signal from the surrounding kernel. */
   signal?: AbortSignal;
 }

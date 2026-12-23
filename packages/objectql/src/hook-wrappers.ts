@@ -262,6 +262,26 @@ export function declaredHookCondition(meta: Pick<Hook, 'condition'>): (Expressio
 }
 
 /**
+ * The mark a hook body's run leaves on its error when the body finished and its
+ * change to `ctx.result` cannot be carried back
+ * (`packages/runtime/src/sandbox/body-runner.ts`, which spells the same
+ * registered symbol). It holds the context of that run.
+ */
+const HOOK_RESULT_NOT_CARRIED = Symbol.for('objectstack.hookResultNotCarried');
+
+/**
+ * Did THIS run end that way? `onError` governs a handler that failed; here the
+ * handler finished and changed the answer, so logging and going on would give
+ * the caller an answer without the change. It is not retried either: the body's
+ * other effects have already happened. Asked against `ctx`, so an error a nested
+ * operation's hook raised stays an ordinary failure of the outer handler.
+ */
+function isResultNotCarried(err: unknown, ctx: HookContext): boolean {
+  return typeof err === 'object' && err !== null
+    && (err as Record<symbol, unknown>)[HOOK_RESULT_NOT_CARRIED] === ctx;
+}
+
+/**
  * Wrap a hook handler so it honours the declarative fields defined on
  * `HookSchema`. The wrapping order, from outermost to innermost, is:
  *
@@ -271,7 +291,8 @@ export function declaredHookCondition(meta: Pick<Hook, 'condition'>): (Expressio
  *                   the unit it fires in, never on its rollback (#33760)
  *   3. retry      → repeat on throw with backoff
  *   4. timeout    → abort if handler runs too long
- *   5. onError    → swallow when set to 'log'
+ *   5. onError    → swallow when set to 'log', except a change to `ctx.result`
+ *                   that could not be carried back ({@link isResultNotCarried})
  *
  * Step 1 sits OUTSIDE steps 2–5 on purpose. `async`, `retryPolicy`, `timeout`
  * and `onError` are all about running the HANDLER; the condition decides
@@ -420,6 +441,7 @@ export function wrapDeclarativeHook(
         await runWithTimeout(ctx);
         return;
       } catch (err) {
+        if (isResultNotCarried(err, ctx)) throw err;
         lastErr = err;
         attempt += 1;
         if (attempt > retryMax) break;
@@ -442,7 +464,7 @@ export function wrapDeclarativeHook(
     try {
       await runWithRetry(ctx);
     } catch (err) {
-      if (onError === 'log') {
+      if (onError === 'log' && !isResultNotCarried(err, ctx)) {
         // Contract arg order (#5637). `err` is `unknown` — a hook handler may
         // throw anything — so it is not put in the `Error` slot; its message
         // is already carried in the meta bag, which is the third parameter.

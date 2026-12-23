@@ -84,6 +84,7 @@ import {
   type HookRefusalI18nSource,
 } from './hook-refusal-catalogue.js';
 import { isRelayedSandboxRefusal } from './quickjs-runner.js';
+import { isHookResultNotCarried } from './hook-result-carry.js';
 import { buildActionTextSurface, buildHookTextSurface } from './hook-text.js';
 import { buildBodyDoors, callerScopeOf, type BodyDoorCaller } from './body-doors.js';
 import { deriveHookApi, openTransactionKind, seedHookUnreadMembership, seedHookUserGrants } from '@objectstack/objectql';
@@ -452,6 +453,14 @@ function executionContextFromHook(engineCtx: any): any {
 }
 
 /**
+ * The mark on the error a hook's run ends with when its change to `ctx.result`
+ * cannot be carried back, holding the hook context of that run. Read by
+ * `wrapDeclarativeHook` (`packages/objectql/src/hook-wrappers.ts`), which spells
+ * the same registered symbol.
+ */
+const HOOK_RESULT_NOT_CARRIED = Symbol.for('objectstack.hookResultNotCarried');
+
+/**
  * [#26153] The one log line for a sandboxed hook's or action's throw, written
  * by both catches below before they rethrow.
  *
@@ -544,6 +553,8 @@ export function hookBodyRunnerFactory(
       );
     }
 
+    let toldUnusedResultChange = false;
+
     return async function boundBodyHandler(engineCtx: any): Promise<void> {
       // [#21520] The dispatch-side half of the binding refusal above: whatever
       // admitted this event (a wildcard, a global registration), a body does not
@@ -564,6 +575,13 @@ export function hookBodyRunnerFactory(
         hookDoorCaller(engineCtx, hook.name, opts.logger),
         engineCtx?.transaction,
       );
+      // On an `after*` event the body's change to `ctx.result` is carried back,
+      // as an in-process handler's change reaches the engine. An `async` hook
+      // runs beside the answer, so its change has nothing left to reach: it is
+      // only detected, and said once. On a `before*` event there is no result
+      // yet, and the engine sets its own over whatever a handler assigned.
+      const isAfterEvent = typeof engineCtx?.event === 'string' && engineCtx.event.startsWith('after');
+      const resultChange = !isAfterEvent ? undefined : hook.async === true ? 'detect' : 'carry';
       try {
         opts.logger?.debug?.('[BodyRunner] hook fired', { appId: opts.appId, hook: hook.name });
         const result = await runner.run(body, sandboxCtx, {
@@ -577,9 +595,26 @@ export function hookBodyRunnerFactory(
           // defaults to 250ms). Hardcoding the fallback here would make that
           // constructor option dead for hooks.
           timeoutMs: (body as any).timeoutMs,
+          resultChange,
         });
+        if (result.resultChange) {
+          engineCtx.result = result.resultChange.commit();
+        } else if (result.resultChanged && !toldUnusedResultChange) {
+          toldUnusedResultChange = true;
+          opts.logger?.warn?.(
+            `[BodyRunner] hook '${hook.name}' is declared 'async: true' and changed ctx.result, but the caller does not wait `
+              + 'for an async hook, so the change was not used. Drop \'async: true\' to let the hook change the result.',
+            { appId: opts.appId, hook: hook.name, event: engineCtx.event },
+          );
+        }
         applyMutationsToInput(engineCtx, result, sandboxCtx.input);
       } catch (err: any) {
+        // The body ran, and what it did to `ctx.result` cannot be handed on. The
+        // operation fails whatever the hook's `onError` says, and the body is
+        // not run again: the policy wrapper reads this mark (`hook-wrappers.ts`).
+        if (isHookResultNotCarried(err)) {
+          Object.defineProperty(err, HOOK_RESULT_NOT_CARRIED, { value: engineCtx, configurable: true });
+        }
         // [#26170] A hook that declares `refusals` refuses by code only: the
         // body's throw is answered with the declared entry in the caller's
         // locale, or refused loudly when the catalogue cannot answer it.
