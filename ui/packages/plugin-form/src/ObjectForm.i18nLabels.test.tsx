@@ -266,7 +266,7 @@ describe('object-form — the seven I18nLabel members resolve against the UI lan
     });
     await waitFor(() => expect(ds.create).toHaveBeenCalledTimes(1));
     // A create form in a page says it in its own line, not in a toast (objectstack#43805).
-    expect((await screen.findByTestId('created-record-line')).textContent).toContain('已创建');
+    await waitFor(() => expect(screen.getByTestId('created-record-line').textContent).toContain('已创建'));
     expect(toasts.filter((t) => t.type === 'success')).toEqual([]);
     expect(buttonTexts()).not.toContain('[object Object]');
   });
