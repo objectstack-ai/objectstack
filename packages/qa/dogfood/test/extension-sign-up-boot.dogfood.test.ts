@@ -211,8 +211,8 @@ describe('a rule or a limit that refuses only some people: it is kept, with a wa
     };
     const onStart: ServerOptions['onStart'] = (ql) => {
       ql.registerHook('beforeInsert', async (h: any) => {
-        const { email } = h.input.data;
-        if (typeof email === 'string') h.input.data.invite_status = email.startsWith('stranger') ? 'none' : 'accepted';
+        if (h.object !== 'sys_user') return;
+        h.input.data.invite_status = h.input.data.email.startsWith('stranger') ? 'none' : 'accepted';
       }, { object, packageId });
     };
     await on({ packages, onStart }, async (server) => {
