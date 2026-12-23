@@ -163,10 +163,12 @@ import {
 import {
   ReportCompareToggle,
   ReportDateRangeControl,
+  isOpenEndedPeriod,
   initialReportPeriod,
   readDateRangeDeclaration,
   reportChartComparable,
   reportCompareTo,
+  reportOpenEndedFilter,
   reportTimeWindow,
   useReportDateDimension,
   type ReportCompareTo,
@@ -2824,9 +2826,19 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
       : initialReportPeriod(dateRangeDecl)
     : undefined;
   const reportPackageId = React.useContext(ReportPackageContext);
-  const dateDimension = useReportDateDimension(String(report.dataset ?? ''), dateRangeDecl, reportPackageId);
+  const dateDimension = useReportDateDimension(
+    String(report.dataset ?? ''), dateRangeDecl, reportPackageId, isOpenEndedPeriod(period),
+  );
   const timeWindow =
     period && dateDimension.status === 'ready' ? reportTimeWindow(dateDimension.dimension, period) : undefined;
+  // A custom pick naming one end is a filter, not a window. It joins the
+  // report's own filter here, once, so every query (the rows, their totals, the
+  // chart) and every drill, which composes that same filter, stays inside it.
+  const periodFilter =
+    period && dateDimension.status === 'ready' && dateDimension.field
+      ? reportOpenEndedFilter(dateDimension.field, period)
+      : undefined;
+  const scopeFilter = mergeFilters(outerFilter, periodFilter);
   // 「Compare with previous period」 (objectstack#36645) — the viewer's, like
   // the period itself, and keyed on the same declaration.
   const [comparePicked, setComparePicked] = React.useState<{ key: string; on: boolean } | null>(null);
@@ -2927,13 +2939,13 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
   // back from.
   const compareOffered =
     !!dateRangeDecl &&
-    reportChartComparable(chartCfg, dateDimension.status === 'ready' ? dateDimension.dimension : undefined);
+    reportChartComparable(chartCfg, 'dimension' in dateDimension ? dateDimension.dimension : undefined);
   const compareTo = compareOffered ? reportCompareTo(compareOn, timeWindow) : undefined;
   const chart = chartCfg ? (
     <DatasetReportChart
       dataset={String(report.dataset ?? '')}
       chart={chartCfg}
-      runtimeFilter={outerFilter}
+      runtimeFilter={scopeFilter}
       dataSource={dataSource}
       order={reportOrder}
       timeWindow={timeWindow}
@@ -2952,7 +2964,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
       rows={readNames(report.rows)}
       columnsAcross={across}
       values={readNames(report.values)}
-      runtimeFilter={outerFilter}
+      runtimeFilter={scopeFilter}
       dataSource={dataSource}
       onDrill={drillSink}
       order={reportOrder}
@@ -2963,7 +2975,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
       dataset={String(report.dataset ?? '')}
       rows={readNames(report.rows)}
       values={readNames(report.values)}
-      runtimeFilter={outerFilter}
+      runtimeFilter={scopeFilter}
       dataSource={dataSource}
       onDrill={drillSink}
       order={reportOrder}

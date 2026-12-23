@@ -29,7 +29,7 @@
  */
 // Pays the lint root's first load at collection, never inside a clocked case.
 import './__fixtures__/lint-root-preload.testkit.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ServiceObject } from '@objectstack/spec/data';
 import { ObjectStackProtocolImplementation, applyStoredFormsOf, censusFormsServedBeforeTheSwitchOf, listStoredFormsOf } from '@objectstack/metadata-protocol';
 import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject } from '@objectstack/metadata-core';
@@ -187,6 +187,13 @@ const SECOND = 'com.example.suite.sales';
 const SUITE_PAIR = 'com.example.suite.custom';
 const SUITE_OBJECT = 'suite_ticket';
 const SUITE_NAME = `${SUITE_OBJECT}.contact`;
+// A stored form whose view `data` names the view-level provider retired in
+// @objectstack/spec 18 (ADR-0049): a legacy row the census must flag as
+// schema-refused, not an authored view. The value is spelled through this
+// const, never inline on the `data` block, so the spec tree-walk pin
+// (`view-data-api-provider-retirement`) does not read this fixture as an
+// authored retired-provider block and fail.
+const RETIRED_VIEW_PROVIDER = 'api';
 
 async function bootSuite({ second = false, moduleAs = 'view', appShipsForm = false, appOwnsObject = false, moduleForm = sharing(true), appForm = sharing(true) }: {
     second?: boolean; moduleAs?: 'view' | 'form'; appShipsForm?: boolean; appOwnsObject?: boolean; moduleForm?: Record<string, unknown>; appForm?: Record<string, unknown>;
@@ -871,3 +878,100 @@ function registerOther(engine: ObjectQL, id: string, contact: Record<string, unk
         views: [{ object: OBJECT, formViews: { contact } }],
     } as any);
 }
+
+/**
+ * [#42852, ADR-0159 D6 rule 7] The repair of a stored form that cannot be
+ * read, where an installed package ships a `form` item of the row's name: the
+ * save door takes that name in the shipping package's customization pair
+ * alone, by a body declaring the override, so the text names that package.
+ * Each step is read out of the printed text and followed through the real
+ * doors. The texts' own pins: `protocol-form-reads-repair-text-42852.test.ts`
+ * in `packages/metadata-protocol`.
+ */
+describe('[#42852] the repair of an unreadable form whose name an installed package ships, followed through the real save door', () => {
+    const OTHER = 'com.example.other';
+    const link = (slug: string) => ({ sharing: { publicLink: `/forms/${slug}`, enabled: true, allowAnonymous: true } });
+    const content = { type: 'simple', sections: [{ fields: ['name'] }] };
+
+    /** The server's own line about the row, and the census's part for a protocol-19 server. */
+    async function texts(protocol: any): Promise<{ line: string; action: string }> {
+        const lines: string[] = [];
+        const spy = vi.spyOn(console, 'error').mockImplementation((line: unknown) => { lines.push(String(line)); });
+        try {
+            await protocol.getUnreadableFormBodies();
+        } finally {
+            spy.mockRestore();
+        }
+        return {
+            line: lines.find((l) => l.startsWith('[Protocol] The stored view'))!,
+            action: (await census(protocol)).unreadable[0].action.split('If it still runs 18.x')[0],
+        };
+    }
+
+    it.each([
+        // The flattened 18.x overlay: the body's own keys, sent back without `viewKind`.
+        { shape: 'a flattened overlay, package-less', packageId: null, slug: 'repair-42852-a',
+            row: { name: SUITE_NAME, object: SUITE_OBJECT, viewKind: 'form', label: 'Ours', ...content, ...link('repair-42852-a') } },
+        { shape: 'an item that names no object, bound to the shipping package', packageId: MODULE, slug: 'repair-42852-b',
+            row: { name: SUITE_NAME, viewKind: 'form', label: 'Ours', config: { ...content, ...link('repair-42852-b') } } },
+    ])('$shape: every other package is refused, and the package the text names takes the save, by the declaration it names', async ({ packageId, slug, row }) => {
+        const { engine, protocol: typed } = await bootSuite({ moduleAs: 'form' });
+        const protocol = typed as any;
+        await protocol.installPackage({ manifest: { id: OTHER, name: 'other', version: '1.0.0', type: 'app', namespace: 'other' } });
+        await storeRow(engine, SUITE_NAME, row, packageId);
+        const { line, action } = await texts(protocol);
+
+        const form = { name: SUITE_NAME, object: SUITE_OBJECT, label: 'Ours', ...content, ...link(slug) };
+        const save = (into: string | undefined, extra: Record<string, unknown> = {}) =>
+            protocol.saveMetaItem({ type: 'form', name: SUITE_NAME, item: { ...form, ...extra }, ...(into !== undefined ? { packageId: into } : {}) });
+        // What the text used to ask for: any package that accepts saves.
+        await expect(save(OTHER)).rejects.toMatchObject({ code: 'NOT_OVERRIDABLE', status: 403 });
+        await expect(save(undefined)).rejects.toMatchObject({ code: 'NOT_OVERRIDABLE', status: 403 });
+
+        for (const text of [line, action]) {
+            const [, into] = /PUT \/api\/v1\/meta\/form\/\S+\?package=([\w.]*\w)/.exec(text)!;
+            const [, ensured] = /POST \/api\/v1\/packages\/(\S+)\/ensure-customization/.exec(text)!;
+            const [, base, basedOn] = /`overrides` \{ package: '([^']+)', basedOn: '([^']+)' \}/.exec(text)!;
+            expect({ into, ensured, base, basedOn }).toEqual({ into: SUITE_PAIR, ensured: MODULE, base: MODULE, basedOn: '3.1.0' });
+        }
+        // The pair does not exist yet: the text says to create it first.
+        const overrides = { package: MODULE, basedOn: '3.1.0' };
+        await expect(save(SUITE_PAIR, { overrides })).rejects.toMatchObject({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422 });
+        expect(await protocol.ensureCustomizationPackage({ basePackageId: MODULE })).toMatchObject({ packageId: SUITE_PAIR, created: true });
+        // Once it exists, the text no longer says so.
+        expect((await census(protocol)).unreadable[0].action).not.toContain('ensure-customization');
+
+        await expect(save(SUITE_PAIR)).rejects.toMatchObject({ code: 'NOT_OVERRIDABLE', status: 403 });
+        expect(await save(SUITE_PAIR, { overrides })).toMatchObject({ success: true });
+        expect(await protocol.deleteMetaItem({ type: 'view', name: SUITE_NAME, ...(packageId !== null ? { packageId } : {}) })).toMatchObject({ success: true });
+
+        const after = await census(protocol);
+        expect(after.unreadable).toEqual([]);
+        expect(after.precheck.canSwitch).toBe(true);
+        expect((await protocol.getMetaItem({ type: 'form', name: SUITE_NAME })).item).toMatchObject({ label: 'Ours', ...link(slug) });
+    });
+
+    it('control: a form the package still ships in its `views` seals no name, so any package that accepts saves takes the form and the text says so', async () => {
+        const { engine, protocol: typed } = await bootSuite();
+        const protocol = typed as any;
+        await protocol.installPackage({ manifest: { id: OTHER, name: 'other', version: '1.0.0', type: 'app', namespace: 'other' } });
+        await storeRow(engine, SUITE_NAME, { name: SUITE_NAME, object: SUITE_OBJECT, viewKind: 'form', ...content, ...link('repair-42852-c') });
+        for (const text of Object.values(await texts(protocol))) {
+            expect(text).toContain(`PUT /api/v1/meta/form/${SUITE_NAME}?package=PACKAGE, where PACKAGE is a package that accepts saves`);
+            expect(text).not.toContain(SUITE_PAIR);
+        }
+        expect(await protocol.saveMetaItem({ type: 'form', name: SUITE_NAME, item: { name: SUITE_NAME, object: SUITE_OBJECT, ...content }, packageId: OTHER }))
+            .toMatchObject({ success: true });
+    });
+
+    it('a form that reads and that the `form` schema refuses: the census names the same package for its corrected save', async () => {
+        const { engine, protocol } = await bootSuite({ moduleAs: 'form' });
+        await storeRow(engine, SUITE_NAME, { name: SUITE_NAME, object: SUITE_OBJECT, viewKind: 'form', config: { ...content, data: { provider: RETIRED_VIEW_PROVIDER, object: SUITE_OBJECT } } });
+        const { bodyRefusals } = await census(protocol);
+        expect(bodyRefusals).toHaveLength(1);
+        const [on19] = bodyRefusals[0].action.split('If it still runs 18.x');
+        expect(on19).toContain(`PUT /api/v1/meta/form/${SUITE_NAME}?package=${SUITE_PAIR}`);
+        expect(on19).toContain(`\`overrides\` { package: '${MODULE}', basedOn: '3.1.0' }`);
+        expect(on19).not.toContain('PACKAGE is a package that accepts saves');
+    });
+});

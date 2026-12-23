@@ -23,7 +23,7 @@ import { RELAY_EVENT_TYPE, RELAY_REPO } from '../fleet-write/ops.mjs';
 import { ANSWER_APP, STATUS_NAME, statusId } from '../fleet-write/service-route.mjs';
 import { fixturePayload } from '../fleet-write/validate.mjs';
 import { OUTFILE, buildService, digestOf, lagOf } from './build.mjs';
-import { DATABASE, ROWS, addressOf, configFor, main as cloudflare, parseArgs as cloudflareArgs } from './cloudflare.mjs';
+import { DATABASE, ROWS, addressOf, configFor, main as cloudflare, parseArgs as cloudflareArgs, wranglerEnv } from './cloudflare.mjs';
 import { EXIT_DIFFERENCES, EXIT_NOT_ENOUGH, LATE_AFTER_MS, compare, exitFor, parseArgs, readRuns, recordsOf, reportOf } from './compare.mjs';
 import { MAX_BODY_BYTES, handle } from './receive.mjs';
 import * as entry from './worker.mjs';
@@ -38,7 +38,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the bundle: the relay sources themselves, stamped': 8,
   'the comparison: missed, doubled, extra, late, sender, verdict': 10,
   'the comparison: coverage, input and the run list': 8,
-  'Cloudflare: the deploy, its order and its silence, and the records read back': 21,
+  'Cloudflare: the deploy, its order and its silence, and the records read back': 25,
   ...WRITER_BATTERIES,
 });
 const SELF_TEST_BATTERY_FLOOR = 16;
@@ -281,15 +281,23 @@ async function cloudflareBattery(t) {
   t('without a mode the service records, and carries the writer it does not use', [JSON.parse(first.seen.config).vars, JSON.parse(first.seen.config).durable_objects.bindings], [{ FLEET_WRITE_SERVICE_MODE: 'record', OS_FLEET_APP_ID: '' }, [{ name: 'WRITER', class_name: 'FleetWriter' }]]);
   const modes = { FLEET_WRITE_SERVICE_MODE: 'write', OS_FLEET_APP_ID: '123' };
   t('the mode and the App id come from the settings', JSON.parse((await onCloudflare(['deploy'], { env: { ...SETTINGS, ...modes } })).seen.config).vars, modes);
+  const workflow = readFileSync(new URL('../../../.github/workflows/fleet-write-service-deploy.yml', import.meta.url), 'utf8');
+  const step = workflow.slice(workflow.indexOf('- name: Deploy, and check'), workflow.indexOf('cloudflare.mjs deploy'));
+  t('the deploy workflow hands over every setting, the mode and the App id included', Object.keys({ ...SETTINGS, ...modes, GH_TOKEN: '' }).filter((name) => !step.includes(`          ${name}: \${{ `)), []);
+  t('a mode variable nobody set arrives empty, and records', JSON.parse((await onCloudflare(['deploy'], { env: { ...SETTINGS, FLEET_WRITE_SERVICE_MODE: '', OS_FLEET_APP_ID: '123' } })).seen.config).vars.FLEET_WRITE_SERVICE_MODE, 'record');
+  t('wrangler gets neither the webhook secret nor the GitHub token', Object.keys(wranglerEnv({ ...SETTINGS, GH_TOKEN: 'PLANTED-token' })), ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID']);
   const wrong = [await onCloudflare(['deploy'], { env: { ...SETTINGS, FLEET_WRITE_SERVICE_MODE: 'wrote' } }), await onCloudflare(['deploy'], { env: { ...SETTINGS, FLEET_WRITE_SERVICE_MODE: 'write' } })];
   t('an unknown mode, and "write" without the App id, send nothing', wrong.map(({ code, asked }) => [code, asked]), [[3, []], [3, []]]);
   const drains = [];
+  const asks = [];
   const liveService = async (url, init) => {
+    asks.push([new URL(url).host, init.headers.authorization]);
     if (!String(url).endsWith('/drain')) return Response.json({ check_runs: [{ name: STATUS_NAME, app: { slug: ANSWER_APP }, external_id: statusId(true, NOW - 60_000), details_url: 'https://live.test/version' }] });
     drains.push([String(url), JSON.parse(init.body).until > NOW, init.headers['x-hub-signature-256'] === sign(init.body, SETTINGS.OS_FLEET_WEBHOOK_SECRET)]);
     return Response.json({ idle: drains.length === 1 });
   };
-  const drained = await onCloudflare(['deploy'], { fetchImpl: liveService });
+  const drained = await onCloudflare(['deploy'], { env: { ...SETTINGS, GH_TOKEN: 'PLANTED-token' }, fetchImpl: liveService });
+  t('the status is read from GitHub with the token, and the service never gets it', asks, [['api.github.com', 'Bearer PLANTED-token'], ['live.test', undefined]]);
   t('a live service that writes is asked, signed, to finish first, and only then replaced', [drained.code, drained.asked.slice(-3), drains], [0, ['check-runs', 'drain', 'deploy'], [['https://live.test/drain', true, true]]]);
   t('one that is not idle, and one that cannot be reached, are said and deployed over', [(await onCloudflare(['deploy'], { fetchImpl: liveService })).said.includes('NOT idle'), await onCloudflare(['deploy'], { fetchImpl: async () => { throw new Error('unreachable'); } }).then(({ code, said }) => [code, said.includes('was not asked to finish first')])], [true, [0, true]]);
   t('the committed configuration still has every place the deploy fills in', (() => { try { configFor('{}', 'id'); return 'filled'; } catch { return 'refused'; } })(), 'refused');
