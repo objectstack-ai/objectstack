@@ -79,7 +79,8 @@ vi.mock('./MetadataInspector', () => ({
 }));
 
 import { toast } from 'sonner';
-import { I18nProvider } from '@object-ui/i18n';
+import { I18nProvider, interpolateNames } from '@object-ui/i18n';
+import '@objectstack/formula/eval-permissions';
 import { MetadataCtx, useMutationInvalidationBridge } from '@object-ui/react';
 import { RecordDetailView } from './RecordDetailView';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
@@ -107,7 +108,7 @@ const EN = builtInLocales.en as unknown as Pack;
 const ZH = builtInLocales['zh-Hans'] as unknown as Pack;
 
 const fill = (template: string, vars: Record<string, string>) =>
-  template.replace(/\{\{(\w+)\}\}/g, (_m, k: string) => vars[k]);
+  interpolateNames(template, vars);
 
 const OBJECTS = [
   {

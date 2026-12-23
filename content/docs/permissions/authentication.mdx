@@ -488,9 +488,9 @@ the account's registrations:
   a deactivation, the directory connection (`actor` `svc:scim:CONNECTION_ID`,
   no `user_id`).
 - **AI service accounts it is accountable for** stop: a ban suspends each one
-  with the reason `Accountable owner banned by an administrator`, a
-  deactivation with `Accountable owner deactivated by the directory`. One
-  already suspended keeps its own reason; if that suspension has an expiry,
+  with the cause `owner_banned`, a deactivation with `owner_deactivated`
+  ([Why an account is banned](#why-an-account-is-banned)). One already
+  suspended keeps its own cause and reason; if that suspension has an expiry,
   the expiry is removed, so it lasts until the account is resumed. An
   administrator's delete of a person who is still accountable for an AI
   service account is refused (`400 VALIDATION_FAILED`, the account needs an
@@ -502,6 +502,27 @@ administrator enables an application again, a new credential is minted for a
 connection, and an administrator resumes an AI service account once its owner
 is active again or a new owner is named. A timed ban leaves the AI service
 accounts suspended after the ban expires.
+
+##### Why an account is banned
+
+Two fields on the user (`sys_user`) say why. `ban_cause` is a code the platform
+writes when it places the ban itself. `ban_reason` holds only the words a person
+typed, and is empty when nobody typed any. The **Account Status** section of the
+user's record and the **Banned** list show both, the cause as a label in the
+reader's language:
+
+| `ban_cause` | Label in English | Written when |
+| :--- | :--- | :--- |
+| `service_account_suspended` | AI service account suspended | An AI service account is suspended through `suspend`; `ban_reason` holds the words sent with it, if any |
+| `owner_left` | Accountable owner left the organization | An AI service account's accountable owner leaves its organization |
+| `owner_deactivated` | Accountable owner deactivated by the directory | The identity provider deactivates or deletes the accountable owner |
+| `owner_banned` | Accountable owner banned by an administrator | A platform administrator bans the accountable owner |
+| `scim_deactivated` | Deactivated by the directory | The identity provider deactivates or deletes the person |
+
+An administrator's ban has an empty `ban_cause`. An account the platform banned
+before `ban_cause` existed has none either, and keeps the English sentence that
+was stored in `ban_reason` then; the platform still recognises its own ban by
+that sentence.
 
 How each door answers:
 
@@ -1935,10 +1956,11 @@ like any banned account's, with one field added:
 - `scim_deactivated` marks exactly the bans the identity provider lifts when it
   sends `active: true` again. An administrator's ban that a deactivation
   arrived on top of keeps the administrator's reason, and answers as an
-  administrator's ban. A ban whose reason reads `Deactivated via SCIM`, the
-  reason the directory's ban records, is the directory's whoever wrote it: the
-  directory's next active write lifts it and removes the user's local
-  password.
+  administrator's ban. The directory's ban is stored with `ban_cause`
+  `scim_deactivated` and no `ban_reason`. Before `ban_cause` existed it was
+  stored with the reason `Deactivated via SCIM`, so a ban with exactly that
+  reason is still read as the directory's, whoever wrote it: the directory's
+  next active write lifts it and removes the user's local password.
 - A deactivation, or a `DELETE /Users/{id}`, also revokes every API key the
   user owns (`revoked_reason: scim_deactivated`). A re-activation re-arms none
   of them, and no one can restore them: the owner's Restore and a platform
@@ -1949,7 +1971,7 @@ like any banned account's, with one field added:
   user made, in every organization. A re-activation restores none of them: the
   person makes a new link from the view and subscribes with it again.
 - It also suspends every AI service account the user is accountable for, with
-  the reason that the directory deactivated its owner. Nothing is revoked: the
+  the cause `owner_deactivated` and no reason. Nothing is revoked: the
   account's keys are refused while it is suspended. A re-activation does not
   resume it, and `resume` refuses while the owner is still deactivated; once the
   owner is re-activated, or a new owner is named, an administrator resumes it

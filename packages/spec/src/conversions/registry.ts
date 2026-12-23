@@ -153,6 +153,7 @@ import { knowledgeSourceInertKeysRemoved } from './entries/19/knowledge-source-i
 import { masterDetailAmountFieldDefaulted } from './entries/19/master-detail-amount-field-defaulted.js';
 import { objectGridSingleClickEditRemoved } from './entries/19/object-grid-single-click-edit-removed.js';
 import { permissionViewAllFieldsBesideRecordBypass } from './entries/19/permission-view-all-fields-beside-record-bypass.js';
+import { screenFieldTypeOutsideSetRemoved } from './entries/19/screen-field-type-outside-set-removed.js';
 import { translationViewFormTailsToForms } from './entries/19/translation-view-form-tails-to-forms.js';
 import { viewBulkActionsToActionSelection } from './entries/19/view-bulk-actions-to-action-selection.js';
 import { viewColumnStateRemoved } from './entries/19/view-column-state-removed.js';
@@ -419,6 +420,9 @@ const MAJOR_19_CONVERSIONS: readonly OrderedConversion[] = [
   { conversion: masterDetailAmountFieldDefaulted, order: 7 },
   { conversion: objectGridSingleClickEditRemoved, order: 0.1 },
   { conversion: permissionViewAllFieldsBesideRecordBypass, order: 1 },
+  // It rewrites a `screen` node's `config.fields[].type`, and no other entry of
+  // this major reads or writes a flow, so the order is for reading.
+  { conversion: screenFieldTypeOutsideSetRemoved, order: 2 },
   // ADR-0159 D8: the form tails of a translation bundle follow the forms
   // `viewFormsToFormItems` moves. It touches `translations` only, which no
   // other entry of this major writes, so the order is for reading.
