@@ -118,10 +118,11 @@ export const APP_ROUTE_METADATA_READS: ReadonlyArray<{ path: string; reads: read
   { path: 'component/metadata/resource/*', reads: NONE },
   // SearchResultsPage: record-search targets, and nav labels for dashboards.
   { path: 'search', reads: ['object', 'dashboard'] },
-  // InboxPage (objectstack#36741): the right pane embeds RecordDetailView, and
-  // the rows name each item's object and app.
-  { path: 'inbox', reads: ['object', 'page'] },
-  { path: 'inbox/:inboxTab', reads: ['object', 'page'] },
+  // InboxPage (objectstack#36741): no list. The rows name each item's app off
+  // the app list, and the record the right pane embeds reads its own objects
+  // and pages (`useEmbeddedRecordObjects`, objectstack#42692).
+  { path: 'inbox', reads: NONE },
+  { path: 'inbox/:inboxTab', reads: NONE },
   // The app designer's object pickers.
   { path: 'create-app', reads: OBJECT },
   { path: 'edit-app/:editAppName', reads: OBJECT },
@@ -212,6 +213,22 @@ export function hostRouteReadsNoObjects(subPath: string, hostRoutes: readonly Ho
   const matches = matchRoutes(routes, `/${subPath.replace(/^\/+/, '')}`);
   const host = matches?.[matches.length - 1].route.host;
   return !!host && !host.reads.includes('object');
+}
+
+/** objectstack#42692 — the console's own routes whose element reads the objects it draws itself. */
+const OWN_OBJECT_ROUTES: readonly string[] = ['inbox', 'inbox/:inboxTab'];
+
+/**
+ * objectstack#42692 — whether the element of the route at `subPath` reads the
+ * objects it draws itself, by name. `AppContent` then reads the object scope of
+ * the app's root, as on a host route that reads none
+ * ({@link hostRouteReadsNoObjects}).
+ */
+export function routeReadsOwnObjects(subPath: string, hostPaths: readonly string[] = []): boolean {
+  const routes = [...APP_ROUTE_METADATA_READS.map(({ path }) => ({ path })), ...hostPaths.map((path) => ({ path, host: true }))];
+  const matches = matchRoutes(routes, `/${subPath.replace(/^\/+/, '')}`);
+  const route = matches?.[matches.length - 1].route as { path: string; host?: boolean } | undefined;
+  return !!route && !route.host && OWN_OBJECT_ROUTES.includes(route.path);
 }
 
 /** objectstack#41788 — the routes whose element is a record's page (`RecordDetailView`). */

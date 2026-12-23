@@ -48,15 +48,17 @@ export function AssistantPicker({
 }) {
   const { t } = useObjectTranslation();
   // objectstack#42693 — the columns follow the card's own width (container
-  // queries), not the window's. A tile needs ~84px to hold its longest
-  // unbreakable name (WorkBuddy, 66px at text-xs) plus padding: six fit from
-  // 34rem, three from 18rem, two below — never a name split into letters.
+  // queries), not the window's. A tile holds its longest name on ONE line —
+  // Doubao Work, 76px at text-xs in every non-Chinese locale — plus 18px of
+  // padding and border, so ~95px: six fit from 38rem, three from 19rem, two
+  // below. A smaller step lets "Doubao Work" break onto two lines while the
+  // other five names sit on one (objectstack#42601).
   return (
     <div className="@container" data-testid="assistant-picker">
       <div
         role="radiogroup"
         aria-label={t('connectAgent.client.title')}
-        className="grid grid-cols-2 gap-2 @2xs:grid-cols-3 @min-[34rem]:grid-cols-6"
+        className="grid grid-cols-2 gap-2 @min-[19rem]:grid-cols-3 @min-[38rem]:grid-cols-6"
       >
         {CONNECT_CLIENT_IDS.map((id) => {
           const selected = id === value;

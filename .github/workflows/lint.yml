@@ -3393,6 +3393,7 @@ jobs:
             return 0
           }
           run_self_test node scripts/ci/scheduled-full-run-card.mjs --self-test
+          run_self_test node scripts/ci/main-push-red.mjs --self-test
           run_self_test node scripts/ci/nightly-tiers-card.mjs --self-test
           run_self_test node scripts/ci/docker-rolling-tags.mjs --self-test
           run_self_test node scripts/ci/publish-starter-marketplace.mjs --self-test

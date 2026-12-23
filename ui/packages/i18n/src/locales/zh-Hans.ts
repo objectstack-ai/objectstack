@@ -2513,6 +2513,7 @@ const zh = {
     savedViewsRefused: "服务器拒绝了此请求，因此该列表为空是因为读取失败，而不是因为该对象没有已保存的视图。请重新登录，或联系管理员申请访问权限。",
     savedViewsUnreadable: "该列表为空是因为读取失败，而不是因为该对象没有已保存的视图。请重试；如果反复出现，请反馈此问题。",
     initializing: '正在打开你的控制台…',
+    wakingEnvironment: '环境正在唤醒，首次打开可能需要半分钟…',
     skipToContent: '跳到主要内容',
     search: '搜索…',
     breadcrumb: {
@@ -2710,6 +2711,10 @@ const zh = {
     error: {
       connectionFailed: '无法连接到服务器',
       checkServer: '请检查网络连接，或确认后端服务正在运行。',
+      notAnswering: '已等待 {{seconds}} 秒，环境仍没有响应。',
+      notAnsweringStatus: '已等待 {{seconds}} 秒，环境仍没有响应（HTTP {{status}}）。',
+      refusedStatus: '服务器拒绝了请求（HTTP {{status}}）。',
+      unreadable: '无法读取服务器的响应。',
     },
     actions: {
       retry: '重试',
@@ -3116,6 +3121,17 @@ const zh = {
         sms: '短信邀请',
         temporary: '一次性密码',
       },
+      notSavedTitle: '用户已导入，但该行有内容没有保存',
+      notSaved: {
+        fields: '字段',
+        positions: '岗位',
+        manager: '上级',
+        notAllowed: '你无权修改',
+        duplicate: '该值已被占用',
+        notFound: '不存在',
+        unreadable: '单元格内容无法识别',
+      },
+      ignoredTitle: '没有保存的列，以及有值的行数',
     },
     // objectstack#30205 — the ban dialog's account of a user's open work (app-shell UserAssignedWorkPanel).
     assignedWork: {
@@ -3526,6 +3542,7 @@ const zh = {
       forcedPasswordChangeDescription: '管理员为您设置了临时密码。请设置您自己的新密码后继续。',
       forcedPasswordChangeNewPasswordLabel: '新密码',
       forcedPasswordChangeConfirmPasswordLabel: '确认新密码',
+      forcedPasswordChangeSignOutOthersLabel: '退出其他设备',
       forcedPasswordChangeRuleText: '至少使用 {min} 个字符。',
       forcedPasswordChangeSubmitButton: '修改密码并继续',
       forcedPasswordChangeSubmittingButton: '正在更新…',
@@ -3573,6 +3590,9 @@ const zh = {
       atLeast: '至少使用 {{min}} 个字符。',
       tooShort: '密码太短，请至少使用 {{min}} 个字符。',
       tooLong: '密码太长，最多可使用 {{max}} 个字符。',
+    },
+    passwordChange: {
+      signOutOthers: '退出其他设备',
     },
     register: {
       title: '创建账户',
@@ -5302,6 +5322,7 @@ const zh = {
       dataset: '数据集',
       metrics: '指标',
       noAddedFilter: '未在数据集定义之外添加筛选条件',
+      nonMetricReading: '非指标口径',
     },
     recordCitations: {
       title: '引自记录',
