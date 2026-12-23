@@ -25,9 +25,11 @@ vi.mock('../useMetadata', async (importOriginal) => ({
   useMetadataClient: () => h.client,
 }));
 
-// The source under test reaches a dynamic `import('@objectstack/lint')`: pay its
+// The source under test reaches these through a dynamic `import()`: pay their
 // load at collection, never inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { PageDefaultInspector } from './PageDefaultInspector';
 
 const OBJECTS: Record<string, Record<string, unknown>> = {
