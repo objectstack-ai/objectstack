@@ -39,7 +39,7 @@ export interface RunReadScope {
 /** A run entry beside the organization of the run, read only when a scope asks. */
 export interface ScopedRunEntry {
     readonly entry: ExecutionLogEntry;
-    readonly organization: () => string | null | undefined;
+    readonly organization: () => string | null | undefined | Promise<string | null | undefined>;
 }
 
 /**
@@ -67,12 +67,40 @@ export function readRunOrganization(
     }
 }
 
+/**
+ * The organization the stored row of `runId` names, for a run whose own
+ * context names none: a deployment that keeps one organization files such a
+ * row under it (ADR-0131 D9). `null` where the row names none or there is no
+ * row, `undefined` where the store cannot be read.
+ */
+export async function storedRunOrganization(store: SuspendedRunStore, runId: string): Promise<string | null | undefined> {
+    try {
+        const ended = await store.loadTerminal?.(runId);
+        if (ended) return ended.organizationId || null;
+        const parked = await store.load(runId);
+        return parked ? runOrganizationOf(store, parked) : null;
+    } catch {
+        return undefined;
+    }
+}
+
 /** Whether `scope` serves the run; an unscoped read serves every run and reads no organization. */
-export function servedWithin(scope: RunReadScope | undefined, run: Pick<ScopedRunEntry, 'organization'>): boolean {
+export async function servedWithin(scope: RunReadScope | undefined, run: Pick<ScopedRunEntry, 'organization'>): Promise<boolean> {
     const organizations = scope?.organizations;
     if (organizations === undefined) return true;
-    const organization = run.organization();
+    const organization = await run.organization();
     return organization !== undefined && organizationsAdmit(organizations, organization);
+}
+
+/** The first `want` of `runs` that `scope` serves, judged in order and no further than that. */
+export async function firstServedWithin<T extends ScopedRunEntry>(scope: RunReadScope | undefined, runs: readonly T[], want: number): Promise<T[]> {
+    if (scope?.organizations === undefined) return [...runs];
+    const kept: T[] = [];
+    for (const run of runs) {
+        if (kept.length >= want) break;
+        if (await servedWithin(scope, run)) kept.push(run);
+    }
+    return kept;
 }
 
 /**
@@ -118,8 +146,10 @@ export async function pausedWithin(
     want: number,
     organizations: readonly string[],
 ): Promise<SuspendedRun[]> {
-    const admits = (run: SuspendedRun): boolean =>
-        servedWithin({ organizations }, { organization: () => readRunOrganization(store, run) });
+    const admits = (run: SuspendedRun): boolean => {
+        const organization = readRunOrganization(store, run);
+        return organization !== undefined && organizationsAdmit(organizations, organization);
+    };
     if (store.listPausedWithin) {
         return newestWithin(want, (window) => store.listPausedWithin!(flowName, window, organizations), admits);
     }

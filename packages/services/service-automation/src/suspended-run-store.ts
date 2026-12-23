@@ -256,7 +256,7 @@ export class InMemorySuspendedRunStore implements SuspendedRunStore {
 
   async listPausedWithin(flowName: string, limit: number, organizations: readonly string[]): Promise<SuspendedRun[]> {
     return [...this.runs.values()]
-      .filter((r) => r.flowName === flowName && organizationsAdmit(organizations, runOrganizationOf(this, r)))
+      .filter((r) => r.flowName === flowName && organizationsAdmit(organizations, runOrganizationOf(this as SuspendedRunStore, r)))
       .sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? ''))
       .slice(0, limit)
       .map(jsonClone);

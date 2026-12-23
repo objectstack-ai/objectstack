@@ -11,15 +11,16 @@ import { vetOrganizationClaim } from './resolve-authz-context.js';
  * it reads and writes ({@link computeTenantLayer0Verdict}). A SERVICE door,
  * which reads its own store as the system and then decides for a person, asks
  * the rule here: an approval request's doors (who decides on a request is a
- * member of its organization), a paused run's (who continues it) and the
- * in-app inbox's (whose notices it serves).
+ * member of its organization), a paused run's (who continues it), the run
+ * reads (who reads a flow's runs) and the in-app inbox's (whose notices it
+ * serves).
  *
  * One rule in four shapes, because a door asks it of a row, of a list, or
  * hands it to a service that takes no context: {@link admitsOrganizationRecord},
  * {@link memberOrganizationsOf}, {@link memberOrganizationsWhere} and
- * {@link organizationsAdmit}. None of them reads anything: the membership set is the resolver's
- * (`accessible_org_ids`), read once per request and carried on the execution
- * context.
+ * {@link organizationsAdmit}. None of them reads anything: the membership set
+ * is the resolver's (`accessible_org_ids`), read once per request and carried
+ * on the execution context.
  */
 
 /** The fields of an execution context this module reads. */
@@ -39,8 +40,8 @@ interface MembershipFacts {
  *    deployment's, not a membership (ADR-0131 D5, ADR-0095 D3);
  *  - a context that names no user, or carries no membership set
  *    (`accessible_org_ids`): it is not judged here, the reading
- *    `isOutsideEveryOrganization` (`tenant-layer0-verdict.ts`) documents. Every person context the
- *    platform builds carries the set.
+ *    `isOutsideEveryOrganization` (`tenant-layer0-verdict.ts`) documents.
+ *    Every person context the platform builds carries the set.
  *
  * An EMPTY array is an answer, not an absence: a person who is a member of no
  * organization is served no organization's records.

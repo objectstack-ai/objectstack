@@ -46,7 +46,7 @@ import type { ExecutionStatus, FlowNodeParsed, FlowParsed, FlowRegionParsed, Flo
 import type { AutomationContext, AutomationResult, IAutomationService, Logger, RunListResult } from '@objectstack/spec/contracts';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 import { getRunFlowChecksum, runRecordFlowChecksum, stampRunFlowChecksum } from './run-flow-checksum.js';
-import { readRunOrganization, type RunReadScope } from './run-organization-scope.js';
+import { readRunOrganization, storedRunOrganization, type RunReadScope } from './run-organization-scope.js';
 import { HeldValueCycleError } from './scope-key-segments.js';
 import { carriedRefusalOfResult, readCarriedRefusal, type CarriedRefusal } from './inner-refusal.js';
 import { summarizeRun } from './run-summary.js';
@@ -1308,9 +1308,17 @@ export class RunModule {
         return readRunOrganization(this.store, run);
     }
 
-    /** The organization a ring entry's run is of, `undefined` where it was not recorded. */
-    organizationOfEntry(entry: ExecutionLogEntry): string | null | undefined {
-        return this.entryOrganizations.get(entry);
+    /**
+     * The organization a ring entry's run is of, `undefined` where it was not
+     * recorded. A run whose context names none is asked of its stored row,
+     * which may have been filed under one ({@link storedRunOrganization}).
+     */
+    async organizationOfEntry(entry: ExecutionLogEntry): Promise<string | null | undefined> {
+        const recorded = this.entryOrganizations.get(entry);
+        if (recorded !== null || !this.store) return recorded;
+        const stored = await storedRunOrganization(this.store, entry.id);
+        if (typeof stored === 'string') this.entryOrganizations.set(entry, stored);
+        return stored;
     }
 
     /** Rehydrate a durable {@link RunRecord} into an {@link ExecutionLogEntry}

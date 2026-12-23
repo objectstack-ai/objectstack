@@ -40,7 +40,7 @@ import type { SuspendedRunsModule } from './engine-suspended-runs.js';
 import type { ConsumedSuspensionModule } from './engine-consumed-suspension.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 import { sharedAdvancingRunToLogEntry } from './advancing-run-registry.js';
-import { historyWithin, pausedWithin, servedWithin, type RunReadScope, type ScopedRunEntry } from './run-organization-scope.js';
+import { firstServedWithin, historyWithin, pausedWithin, servedWithin, type RunReadScope, type ScopedRunEntry } from './run-organization-scope.js';
 
 /**
  * The members the moved bodies read. Each is typed off the class that owns it,
@@ -256,9 +256,6 @@ export async function listRunsPage(
     for (const r of durablePaused) byId.set(r.entry.id, r);
     for (const r of durable) byId.set(r.entry.id, r);
     for (const e of inMem) byId.set(e.id, { entry: e, organization: () => this.organizationOfEntry(e) }); // freshest wins
-    // Judged after the merge: the entry that answers for a run is the one whose
-    // organization decides, so no older entry of it is served in its place.
-    const served = [...byId.values()].filter(r => servedWithin(options, r)).map(r => r.entry);
 
     // [#7359] The wire has always declared `?status=`, but it reached
     // neither the contract nor this method, so the filter was dropped at
@@ -295,10 +292,13 @@ export async function listRunsPage(
     // card's. What it never does is return a run of another status.
     const status = options?.status;
     const merged = status === undefined
-        ? served
-        : served.filter(e => e.status === status);
-    const ordered = merged
-        .sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? ''));
+        ? [...byId.values()]
+        : [...byId.values()].filter(r => r.entry.status === status);
+    const newestFirst = merged
+        .sort((a, b) => (b.entry.startedAt ?? '').localeCompare(a.entry.startedAt ?? ''));
+    // Judged after the merge: the entry that answers for a run is the one whose
+    // organization decides, so no older entry of it is served in its place.
+    const ordered = (await firstServedWithin(options, newestFirst, limit + 1)).map(r => r.entry);
     // [#19543] The comparison is against the ORDERED, FILTERED set, not
     // against what any single source returned: a row can reach `ordered`
     // from the ring or the paused arm without the history arm knowing, and
@@ -406,7 +406,7 @@ export async function getRun(this: GetRunHost, runId: string, options?: { strict
     // A member of no organization is served no run, and nothing is read.
     if (options?.organizations?.length === 0) return null;
     const run = await answeringRun.call(this, runId, options);
-    return run && servedWithin(options, run) ? run.entry : null;
+    return run && await servedWithin(options, run) ? run.entry : null;
 }
 
 /** The members {@link getRun} and the reads it makes use. */
