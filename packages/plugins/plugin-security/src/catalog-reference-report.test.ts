@@ -5,8 +5,8 @@
  * whose name the security catalog does not resolve, per organization.
  *
  * Measured on a REAL `ObjectQL` engine over the SQL driver with the REAL
- * `SecurityPlugin` started on it (so the `kernel:bootstrapped` handler that
- * runs the report is the real one), and the REAL metadata door
+ * `SecurityPlugin` started on it (so the boot handlers that hand the report to
+ * the after-boot queue are the real ones), and the REAL metadata door
  * (`ObjectStackProtocolImplementation`) for the definition saves. The catalog
  * is S1's read (`createSecurityCatalogReader`) over the engine registry and a
  * metadata service whose declarations a test can remove and re-add — the way
@@ -34,6 +34,7 @@ import {
   resetPlatformAdminEmailMemo,
   resolveUserAuthzGrants,
   type SecurityCatalogReader,
+  afterBootSettled,
 } from '@objectstack/core';
 import type { PermissionSet } from '@objectstack/spec/security';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
@@ -103,6 +104,7 @@ interface Booted {
   declared: { position: Map<string, Record<string, unknown>>; permission: Map<string, Record<string, unknown>> };
   report(): Promise<CatalogReferenceReport>;
   bootstrapped(): Promise<void>;
+  afterBoot(): Promise<void>;
 }
 
 async function boot(opts: { posture?: 'single' | 'isolated' } = {}): Promise<Booted> {
@@ -204,6 +206,11 @@ async function boot(opts: { posture?: 'single' | 'isolated' } = {}): Promise<Boo
     report: () => collectCatalogReferences(engine as any, { catalog }),
     async bootstrapped() {
       for (const handler of hooks.get('kernel:bootstrapped') ?? []) await handler();
+    },
+    /** Open the after-boot queue, where the report waits, and let it finish. */
+    async afterBoot() {
+      for (const handler of hooks.get('kernel:listening') ?? []) await handler();
+      await afterBootSettled(ctx);
     },
   };
 }
@@ -623,29 +630,21 @@ describe('[ADR-0131 D4] a read that did not happen is never "resolves nowhere"',
   });
 });
 
-describe('[ADR-0131 D3/D4] SecurityPlugin runs the report at kernel:bootstrapped', () => {
-  it('as the last kernel:bootstrapped handler, and the report writes nothing', async () => {
+describe('[ADR-0131 D3/D4] SecurityPlugin runs the report after the boot', () => {
+  it('after every kernel:bootstrapped handler, holding none of them, and the report writes nothing', async () => {
     const b = await boot();
-    // (The grant-name backfill ran ahead of it until the v18 ceremony's
-    // rewrite replaced it, ADR-0131 D10; the row-only position backfill until
-    // C3 stage 8 unwired it.)
     await insertRows(b, 'sys_user_position', [
       { id: 'up_ghost', user_id: 'usr_a', position: 'ghost_lead', organization_id: ORG },
     ]);
 
-    const handlers = b.hooks.get('kernel:bootstrapped') ?? [];
-    // The sharing floor (a kernel that composes SecurityPlugin boots only with
-    // an enforcing sharing service), the platform baseline seam's window close (it
-    // re-derives the everyone anchor only when a set joined after the
-    // derivation began — none here), then this report, last. The grant-name
-    // backfill that ran ahead of it is retired (ADR-0131 D10).
-    expect(handlers).toHaveLength(3);
-    for (const handler of handlers.slice(0, -1)) await handler();
+    const errorsBefore = b.logger.error.mock.calls.length;
+    await b.bootstrapped();
+    expect(b.logger.error.mock.calls.slice(errorsBefore), 'the boot does not wait for the report').toEqual([]);
+
     const writes = [
       vi.spyOn(b.engine, 'insert'), vi.spyOn(b.engine, 'update'), vi.spyOn(b.engine, 'delete'),
     ];
-    const errorsBefore = b.logger.error.mock.calls.length;
-    await handlers[handlers.length - 1]();
+    await b.afterBoot();
 
     expect(writes.map((w) => w.mock.calls.length), 'the report writes nothing').toEqual([0, 0, 0]);
     const lines = b.logger.error.mock.calls.slice(errorsBefore).map(([, , meta]: any[]) => meta);

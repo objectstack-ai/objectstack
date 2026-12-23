@@ -1726,13 +1726,19 @@ opens the object's create page (`/apps/APP/OBJECT/new`), the second with the
 words in its title field. An object is offered exactly where its list offers
 New. A footer names what Enter does to the selected entry.
 
-With nothing typed, the palette leads with a "Current page" group: on an
-object's list, the list's favorites entry and "Add view"; on a record page, the
-record's star and "Edit". Each row runs the page's own control and is listed
-only while the page draws that control. "Add view" and "Edit" are published by
-the page beside the control (`usePublishPageCommand`, `chrome/paletteCommands.ts`)
-with the control's own handler and verdict, so an Edit the header draws off is
-listed off, with the header's reason.
+The palette leads with a "Current page" group: on an object's list, the list's
+favorites entry and "Add view"; on a record page, every action the record's
+header draws, its ⋯ menu included, then the record's star. Typing filters these
+rows by their labels, ahead of the record hits. Each row runs the page's own
+control and is listed only while the page draws that control. "Add view" is
+published by the page beside the control (`usePublishPageCommand`,
+`chrome/paletteCommands.ts`). The record's actions are reported by its header
+(`RecordHeaderState.drawnActions` of `@object-ui/components`, read through
+`chrome/palettePageActions.ts`) with the order, label, icon, verdict and handler
+of its own control. So an action the header draws off is listed off, with the
+header's reason, and one that asks for a confirmation or for values asks the
+same way. A page with no record header lists no actions, and a record open in a
+drawer or a pane lists none either.
 
 ```tsx
 import { useCommandPalette } from '@object-ui/app-shell';

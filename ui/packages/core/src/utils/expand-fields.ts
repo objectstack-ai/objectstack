@@ -7,6 +7,7 @@
  */
 
 import { columnIdentity } from './column-identity.js';
+import { columnRequestField } from './related-column.js';
 
 /**
  * Relational ("reference-bearing") field types whose stored value is a foreign
@@ -223,7 +224,8 @@ export function isExpandableFieldType(fieldDef: unknown): boolean {
  *   reference fields that appear in `columns` are expanded — list/grid/kanban
  *   views pass their VISIBLE columns here so wide objects don't pay to expand
  *   relations no cell will show. Accepts `string[]` or `ListColumn[]` (objects
- *   with a `field` property).
+ *   with a `field` property). A column of the related record
+ *   (`<lookup>.<field>`) expands its lookup.
  * @returns Array of field names to pass as `$expand` (empty → omit `$expand`).
  *
  * @example
@@ -269,7 +271,8 @@ export function buildExpandFields(
       // `{field}`, legacy `{name}`/`{fieldName}`) and resolves canonical-first
       // — the same precedence every renderer now uses, so what gets expanded
       // and what gets rendered can no longer name two different fields (#3104).
-      const name = columnIdentity(col);
+      // A related column then answers its lookup, which brings its record.
+      const name = columnRequestField(columnIdentity(col), schemaFields);
       if (name) columnFieldNames.add(name);
     }
     return referenceFieldNames.filter((f) => columnFieldNames.has(f));
