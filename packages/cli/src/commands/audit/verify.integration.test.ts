@@ -116,7 +116,7 @@ if (!ql.getDriverByName('archive')) {
 }
 await audit.sealer.stop(); // the passes run here, not on the loop's clock
 const H = 3600000;
-const settled = Math.floor(Date.now() / H) * H - 3 * H;
+const settled = Math.floor(Date.now() / H) * H - 5 * H;
 const iso = (ms) => new Date(ms).toISOString();
 const k = ql.getDriverForObject(process.env.LEDGER).knex;
 await k(process.env.LEDGER).insert([
@@ -239,12 +239,13 @@ beforeAll(async () => {
     cold.close();
   }
 
-  // A row of a window that is due and not yet sealed: a sealer armed on this
-  // one-shot boot, with a crypto provider, would seal it into a checkpoint.
+  // A row of the window after the sealed one, due for hours and not sealed: a
+  // sealer armed on this one-shot boot, with a crypto provider, would seal it
+  // into a checkpoint, and the report counts it as one sealing is behind on.
   const due = new Database(mainDb);
   try {
     const H = 3600000;
-    const at = new Date(Math.floor(Date.now() / H) * H - 2 * H + 60000).toISOString();
+    const at = new Date(Math.floor(Date.now() / H) * H - 4 * H + 60000).toISOString();
     due.prepare(`INSERT INTO ${LEDGER} (id, created_at, tenant_id, action, payload) VALUES ('due', ?, 'org_a', 'update', 'unsealed')`).run(at);
   } finally {
     due.close();
@@ -270,6 +271,9 @@ beforeAll(async () => {
   try {
     hot.prepare(`UPDATE ${LEDGER} SET payload = ? WHERE id = 'v1'`).run('{"from":2}');
     hot.prepare(`DELETE FROM ${LEDGER} WHERE id = 'v2'`).run();
+    // And one row past the sealed windows, first in the store's order, whose time does not parse.
+    const { created_at: due } = hot.prepare(`SELECT created_at FROM ${LEDGER} WHERE id = 'due'`).get() as { created_at: string };
+    hot.prepare(`INSERT INTO ${LEDGER} (id, created_at, tenant_id, action, payload) VALUES ('unread', ?, 'org_a', 'update', 'x')`).run(`${due.slice(0, 14)}00:0x`);
   } finally {
     hot.close();
   }
@@ -352,6 +356,17 @@ describe('os audit verify over a sealed ledger and its archive (ADR-0154 D9)', (
     expect(report.keys.untrusted).toEqual([]);
   });
 
+  it('1a. a row past its sealing time that no checkpoint covers is counted, with its chain and hour, and changes no verdict', () => {
+    const [behind, ...others] = doc(runs.clean).report.uncovered;
+    expect(behind).toMatchObject({ object: LEDGER, chain: 'org:org_a', rows: 1 });
+    expect(others).toEqual([]);
+    expect(runs.cleanHuman.stdout).toContain('Sealing is behind: 1 row(s)');
+    expect(runs.cleanHuman.stdout).toContain(`${LEDGER} org:org_a: 1 row(s), the oldest in the hour of ${behind.oldest_window}`);
+    expect(doc(runs.nothing).report.uncovered).toEqual([]);
+    expect(doc(bundleRuns.right).report.uncovered).toBeNull(); // a bundle does not carry them
+    expect(bundleRuns.rightHuman.stdout).not.toContain('Sealing is behind');
+  });
+
   it('1b. the human report prints the trusted fingerprint to publish, and says the ledger verifies', () => {
     const run = runs.cleanHuman;
     expect(run.code, run.stderr.slice(-2000)).toBe(0);
@@ -366,6 +381,12 @@ describe('os audit verify over a sealed ledger and its archive (ADR-0154 D9)', (
     const orgA = doc(run).report.chains.find((c: { chain: string }) => c.chain === 'org:org_a');
     expect(orgA.counts).toMatchObject({ unmodified: 2, modified: 1, missing: 1 });
     expect(doc(run).report.ok).toBe(false);
+  });
+
+  it('2b. a row past the sealed windows whose time does not parse stops the count, not the verdict: the report says where and why', () => {
+    const { report } = doc(runs.tampered);
+    expect(report.uncovered_incomplete).toEqual([{ object: LEDGER, from: expect.any(String), message: expect.stringContaining('unread.created_at') }]);
+    expect(doc(runs.clean).report.uncovered_incomplete).toEqual([]);
   });
 
   it('3. a usage error exits 2 before anything boots', () => {
@@ -390,7 +411,7 @@ describe('os audit verify over a sealed ledger and its archive (ADR-0154 D9)', (
     expect(doc(run).message).toMatch(/^The ledger holds checkpoints, and this run cannot open their seeds or signing keys/);
   });
 
-  it('3d. no run starts the sealer: a due, unsealed row stays unsealed, and no run says a word about sealing (ADR-0154 D3)', () => {
+  it('3d. no run starts the sealer: a due, unsealed row stays unsealed, and no run speaks as the sealer (ADR-0154 D3)', () => {
     // The command boots plugin-audit with `armSealer: false`: a read-only check
     // is not a second server, and writes no checkpoint (nor, on a first run, a key).
     expect(checkpointsAfterRuns).toBe(sealed.checkpoints);
