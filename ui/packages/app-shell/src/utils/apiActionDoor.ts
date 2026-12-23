@@ -71,7 +71,12 @@
 
 import { createServerActionHandler, interpretActionResponse, readBrowserTimeZone } from '@object-ui/core';
 import type { ActionDef, ActionResult, ServerActionFetch } from '@object-ui/core';
-import { movesActiveOrganization, notifyActiveOrganizationMayHaveMoved } from '@object-ui/auth';
+import {
+  changesOrganizationDetails,
+  movesActiveOrganization,
+  notifyActiveOrganizationMayHaveMoved,
+  notifyOrganizationDetailsMayHaveChanged,
+} from '@object-ui/auth';
 
 /**
  * `true` for a `target` the action door forwards to: a path on this origin.
@@ -377,8 +382,13 @@ export async function sendApiActionThroughDoor(input: ApiActionDoorInput): Promi
   // forwarded with the same method the server uses (`method`, default `POST`).
   // The hint is never the verdict: `AuthProvider` reads the session and adopts
   // what the server now names.
-  if (answered?.res.ok && movesActiveOrganization(String(input.action.target ?? ''), input.action.method ?? 'POST')) {
-    notifyActiveOrganizationMayHaveMoved();
+  // objectstack#43980 — a target that changes an organization's name, slug or
+  // logo raises its own hint, on which the provider reads the list alone.
+  if (answered?.res.ok) {
+    const target = String(input.action.target ?? '');
+    const method = input.action.method ?? 'POST';
+    if (movesActiveOrganization(target, method)) notifyActiveOrganizationMayHaveMoved();
+    else if (changesOrganizationDetails(target, method)) notifyOrganizationDetailsMayHaveChanged();
   }
   return answered ? { answered: true, ...answered } : { answered: false, result };
 }

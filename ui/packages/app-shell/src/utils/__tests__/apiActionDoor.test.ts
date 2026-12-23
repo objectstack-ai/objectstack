@@ -32,6 +32,7 @@ import '@object-ui/auth';
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@object-ui/auth')>()),
   notifyActiveOrganizationMayHaveMoved: vi.fn(),
+  notifyOrganizationDetailsMayHaveChanged: vi.fn(),
 }));
 
 describe('isSameOriginApiTarget — the server\'s predicate, restated', () => {
@@ -95,6 +96,7 @@ describe('sendApiActionThroughDoor — a declared organization move raises the o
 
   let sendApiActionThroughDoor: typeof import('../apiActionDoor').sendApiActionThroughDoor;
   let notify: MockedFunction<() => void>;
+  let notifyDetails: MockedFunction<() => void>;
 
   beforeAll(async () => {
     vi.resetModules();
@@ -103,10 +105,13 @@ describe('sendApiActionThroughDoor — a declared organization move raises the o
     const auth = await import('@object-ui/auth');
     expect(vi.isMockFunction(auth.notifyActiveOrganizationMayHaveMoved)).toBe(true);
     notify = vi.mocked(auth.notifyActiveOrganizationMayHaveMoved);
+    expect(vi.isMockFunction(auth.notifyOrganizationDetailsMayHaveChanged)).toBe(true);
+    notifyDetails = vi.mocked(auth.notifyOrganizationDetailsMayHaveChanged);
   });
 
   async function hintsFor(action: Record<string, unknown>, fetch: unknown = okFetch): Promise<number> {
     notify.mockClear();
+    notifyDetails.mockClear();
     await sendApiActionThroughDoor({
       fetch: fetch as never,
       baseUrl: '',
@@ -129,6 +134,19 @@ describe('sendApiActionThroughDoor — a declared organization move raises the o
   it('an unrelated declared target raises nothing', async () => {
     expect(await hintsFor({ name: 'update_organization', type: 'api', target: '/api/v1/auth/organization/update' })).toBe(0);
     expect(await hintsFor({ name: 'ban_user', type: 'api', target: '/api/v1/auth/admin/ban-user' })).toBe(0);
+  });
+
+  it('a successful Rename Organization raises the details hint once and not the move hint (objectstack#43980)', async () => {
+    const rename = { name: 'rename_organization', type: 'api', target: '/api/v1/auth/organization/update' };
+    expect(await hintsFor(rename)).toBe(0);
+    expect(notifyDetails).toHaveBeenCalledTimes(1);
+
+    await hintsFor(rename, refusedFetch);
+    expect(notifyDetails).not.toHaveBeenCalled();
+    await hintsFor({ name: 'leave_organization', type: 'api', target: '/api/v1/auth/organization/leave' });
+    expect(notifyDetails).not.toHaveBeenCalled();
+    await hintsFor({ name: 'ban_user', type: 'api', target: '/api/v1/auth/admin/ban-user' });
+    expect(notifyDetails).not.toHaveBeenCalled();
   });
 
   it('a refused door call raises nothing, and a declared GET never does', async () => {
