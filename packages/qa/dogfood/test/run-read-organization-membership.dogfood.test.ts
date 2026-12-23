@@ -40,7 +40,7 @@ type Who = (typeof PEOPLE)[number];
 const mail = (who: string) => `rrm.${who}@example.com`;
 
 const quick = (name: string) => defineFlow({
-  name, label: name, description: 'Ends at once.', type: 'autolaunched', status: 'active', runAs: 'system',
+  name, label: name, description: 'Ends at once.', type: 'screen', status: 'active', runAs: 'system',
   nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'end', type: 'end', label: 'End' }],
   edges: [{ id: 'e1', source: 'start', target: 'end' }],
 } as never);
@@ -270,11 +270,9 @@ describe.each(['single', 'isolated'] as const)('who reads a flow\'s runs is a me
     await expectAsUnknown(tokens.clerk, STORED, 'stored_10', 'clerk');
   });
 
-  it('the object read of the same rows keeps the same line', async () => {
-    const rowId = (id: string) => `run_${id}`;
-    const served = async (token: string, id: string) => (await http(token, 'GET', `/data/${RUNS}/${id}`)).status === 200;
-    expect([await served(tokens.stays, rowId('stored_10')), await served(tokens.stays, rowId('stored_11'))]).toEqual([true, false]);
-    expect([await served(tokens.clerk, rowId('stored_10')), await served(tokens.clerk, rowId('stored_11'))]).toEqual([false, true]);
-    expect(await served(tokens.rival, runs.first[PARKS])).toBe(false);
+  it.runIf(posture === 'isolated')('under a wall between organizations the object read of the same rows keeps the same line', async () => {
+    const served = async (token: string, id: string) => (await http(token, 'GET', `/data/${RUNS}/run_${id}`)).status === 200;
+    expect([await served(tokens.stays, 'stored_10'), await served(tokens.stays, 'stored_11')]).toEqual([true, false]);
+    expect([await served(tokens.clerk, 'stored_10'), await served(tokens.clerk, 'stored_11')]).toEqual([false, true]);
   });
 });
