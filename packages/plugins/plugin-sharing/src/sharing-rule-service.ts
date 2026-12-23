@@ -1184,14 +1184,10 @@ export class SharingRuleService implements ISharingRuleService {
     if (rules.length === 0) return [];
 
     const single = this.declaredScopes?.includes(DEPLOYMENT_WIDE_SCOPE) === true;
-    const holders = await this.engine.find('sys_sharing_rule', {
-      where: { name: { $in: rules.map((r) => r.name) } },
-      fields: ['name', 'organization_id'],
-      limit: 100000,
-      context: SYSTEM_CTX,
-    });
+    // Every holder: one this read misses leaves the declaration granting beside its row.
+    const holders = await this.readEveryRow('sys_sharing_rule', { name: { $in: rules.map((r) => r.name) } }, ['id', 'name', 'organization_id']);
     const held = new Set<string>();
-    for (const row of (Array.isArray(holders) ? holders : []) as any[]) {
+    for (const row of holders) {
       held.add(single ? String(row.name) : `${String(row.name)}::${String(row.organization_id)}`);
     }
     const out: SharingRuleRow[] = [];

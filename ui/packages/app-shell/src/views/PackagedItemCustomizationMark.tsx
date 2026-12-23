@@ -36,6 +36,7 @@ import {
   type ListedPackageSummary,
 } from './studio-design/packages-io.js';
 import { fetchListedPackageSummaries } from './studio-design/packageSummaryRead.js';
+import { removeItemTexts } from './itemTextTranslation.js';
 import { StudioOverrideChip, StudioRestoreOriginalDialog } from './studio-design/StudioCustomizeControls.js';
 
 /** The packaged item a served document is this deployment's customization of. */
@@ -120,21 +121,24 @@ async function pendingDraftOf(
 export const PAGE_HEADER_MARK = 'hidden min-w-0 shrink md:inline-flex';
 
 /** The metadata client calls Restore makes. */
-export type RestoreClient = Pick<MetadataClient, 'getDraft' | 'reset'>;
+export type RestoreClient = Pick<MetadataClient, 'getDraft' | 'reset' | 'list'>;
 
 /**
  * Bring the shipped item back: the customization's pending draft is deleted,
  * then its row, both naming the customization package the ensure door
  * answers. A delete naming no package is refused (`403 NOT_OVERRIDABLE`,
- * ADR-0146 D11), and the pair's id is never spelled here.
+ * ADR-0146 D11), and the pair's id is never spelled here. The names typed for
+ * it in other languages (`itemTextTranslation.ts`, objectstack#43802) go
+ * first: with the customization gone, no mark is left to remove them from.
  */
 export async function restoreShippedItem(
-  client: Pick<RestoreClient, 'reset'>,
+  client: Pick<RestoreClient, 'reset' | 'list'>,
   item: { type: string; name: string; member?: string },
   base: string,
 ): Promise<void> {
   const pair = await ensureCustomizationPackage(base);
   const scope = { packageId: pair.packageId, ...(item.member ? { member: item.member } : {}) };
+  await removeItemTexts(client, item, pair.packageId);
   await client.reset(item.type, item.name, { state: 'draft', ...scope });
   await client.reset(item.type, item.name, scope);
 }

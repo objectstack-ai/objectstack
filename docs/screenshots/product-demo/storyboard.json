@@ -1,0 +1,255 @@
+{
+  "app": "/_console/apps/app.objectstack.hotcrm",
+  "persona": { "email": "sales.manager@objectos.ai", "password": "demo1234" },
+  "sourceFacts": [
+    { "says": "the demo persona and its dev-only password", "file": "src/sales/sharing/demo-staffing.ts", "text": ["sales.manager@objectos.ai", "demo1234"] },
+    { "says": "deals of 100,000 or more go for approval", "file": "src/sales/objects/_thresholds.ts", "text": ["export const LARGE_DEAL_AMOUNT = 100_000;"] }
+  ],
+  "bpm": 120,
+  "wall": ["overview", "pipeline", "account", "payments", "request", "contracts", "inbox", "approved", "invoices"],
+  "languages": {
+    "en": {
+      "browserLocale": "en-US",
+      "labels": {
+        "revenue": "Total Revenue (YTD)",
+        "accounts": "Active Accounts",
+        "leads": "Open Leads",
+        "trend": "Revenue Trend",
+        "industry": "Revenue by Industry",
+        "stage": "Proposal",
+        "deal": "Acme Platform Upgrade",
+        "dealAmount": "150,000.00",
+        "account": "Acme Corporation",
+        "profileHeading": "Basic Information",
+        "storyHeading": "Relationship",
+        "risksHeading": "Red flags",
+        "contracts": "Contracts",
+        "orders": "Orders",
+        "quotes": "Quotes",
+        "invoices": "Invoices",
+        "approvalFlow": "Large Deal Approval",
+        "openNext": "Open next after deciding",
+        "amount": "Amount",
+        "stageField": "Stage",
+        "pending": "Pending",
+        "approve": "Approve",
+        "confirm": "Confirm",
+        "approved": "Approved",
+        "approvedEntry": "Approved",
+        "approver": "Marta Quinn",
+        "planned": "Planned Amount",
+        "received": "Received",
+        "open": "Open"
+      }
+    }
+  },
+  "scenes": [
+    {
+      "id": "opening",
+      "kind": "title",
+      "text": {
+        "en": { "say": "HotCRM. From the first lead to the final payment, all in one system.", "brand": "HotCRM", "line": "From the first lead to the **final payment**" }
+      }
+    },
+    {
+      "id": "overview",
+      "kind": "screen",
+      "enter": "dive",
+      "text": {
+        "en": {
+          "say": "Start with the overview. This year's revenue, your accounts and your open leads, right on the home page, with trends and industry mix below.",
+          "headline": "Your business, **at a glance**",
+          "line": "Revenue, accounts, leads and trends on one page"
+        }
+      },
+      "states": [[0, "overview"]],
+      "camera": [
+        [0, { "on": "full", "ry": -5, "rx": 3 }],
+        [0.12, { "on": "full", "ry": -5, "rx": 3 }],
+        [0.3, { "on": "full", "dy": -110, "zoom": 1.16, "ry": -9, "rx": 6 }],
+        [0.62, { "on": "full", "dy": -110, "zoom": 1.16, "ry": 7, "rx": 6 }],
+        [0.78, { "on": "full", "dy": 70, "zoom": 1.14, "ry": 6, "rx": 4 }],
+        [1, { "on": "full", "dy": 80, "zoom": 1.14, "ry": -3, "rx": 4 }]
+      ],
+      "lifts": [
+        { "box": "overview.revenue", "from": 0.2, "to": 0.36, "scale": 1.75, "dx": 160, "dy": 110 },
+        { "box": "overview.accounts", "from": 0.355, "to": 0.48, "scale": 1.75, "dx": 90, "dy": 110 },
+        { "box": "overview.leads", "from": 0.475, "to": 0.64, "scale": 1.75, "dx": -170, "dy": 110 },
+        { "box": "overview.trend", "from": 0.72, "to": 0.87, "scale": 1.1, "dx": 40, "dy": -20 },
+        { "box": "overview.industry", "from": 0.865, "to": 0.985, "scale": 1.35, "dx": -170, "dy": -20 }
+      ]
+    },
+    {
+      "id": "pipeline",
+      "kind": "screen",
+      "enter": "whip",
+      "text": {
+        "en": {
+          "say": "This is the sales pipeline. Every card is a deal, lined up by stage, and each column adds up its own total.",
+          "headline": "Every deal, **in its stage**",
+          "line": "Each column adds up its own total"
+        }
+      },
+      "states": [[0, "pipeline"]],
+      "camera": [
+        [0, { "on": "full", "ry": 12, "rx": 5 }],
+        [0.45, { "on": "full", "ry": -6, "rx": 5, "zoom": 1.05 }],
+        [0.75, { "on": "full", "dy": -150, "dx": 60, "zoom": 1.22, "ry": -4, "rx": 8 }],
+        [1, { "on": "full", "dy": -150, "dx": 60, "zoom": 1.22, "ry": 3, "rx": 8 }]
+      ],
+      "lifts": [{ "box": "pipeline.columns", "from": 0.66, "to": 0.97, "scale": 1.12, "dx": -20, "dy": 60 }]
+    },
+    {
+      "id": "deal",
+      "kind": "screen",
+      "enter": "cut",
+      "text": {
+        "en": {
+          "say": "Take this one. Acme Platform Upgrade, a hundred and fifty thousand, already at the proposal stage.",
+          "headline": "Follow **one deal**",
+          "line": "Acme Platform Upgrade: 150,000, at the proposal stage"
+        }
+      },
+      "states": [[0, "pipeline"]],
+      "camera": [
+        [0, { "on": "full", "dy": -150, "dx": 60, "zoom": 1.22, "ry": 3, "rx": 8 }],
+        [0.24, { "on": "pipeline.deal", "dx": -210, "dy": 40, "zoom": 1.6, "ry": -12, "rx": 6 }],
+        [0.8, { "on": "pipeline.deal", "dx": -200, "dy": 40, "zoom": 1.68, "ry": -8, "rx": 5 }],
+        [1, { "on": "pipeline.account", "dx": -60, "dy": 20, "zoom": 2.1, "ry": -3, "rx": 3 }]
+      ],
+      "lifts": [{ "box": "pipeline.deal", "from": 0.2, "to": 0.8, "scale": 1.7, "dx": -200, "dy": 20 }],
+      "cursor": [[0.72, [1240, 640]], [0.9, "pipeline.account"], [1, "pipeline.account"]],
+      "clicks": [0.94]
+    },
+    {
+      "id": "account",
+      "kind": "screen",
+      "enter": "cut",
+      "text": {
+        "en": {
+          "say": "Open the customer. The basics are on the left. On the right, the background, the current state, and the risks.",
+          "headline": "The whole customer, **one page**",
+          "line": "Basics, background, current state and risks"
+        }
+      },
+      "states": [[0, "account"]],
+      "camera": [
+        [0, { "on": "full", "zoom": 1.5, "ry": 8, "rx": 4 }],
+        [0.16, { "on": "full", "ry": 8, "rx": 5 }],
+        [0.4, { "on": "full", "dx": -60, "dy": -60, "zoom": 1.12, "ry": 9, "rx": 5 }],
+        [1, { "on": "full", "dx": 90, "dy": 0, "zoom": 1.1, "ry": -8, "rx": 5 }]
+      ],
+      "lifts": [
+        { "box": "account.profile", "pad": [6, 10, 0, 10], "from": 0.2, "to": 0.5, "scale": 1.45, "dx": 130, "dy": 90 },
+        { "box": "account.story", "pad": [16, 6, 10, 24], "from": 0.49, "to": 0.96, "scale": 1.04, "dx": -130, "dy": -70 }
+      ]
+    },
+    {
+      "id": "related",
+      "kind": "screen",
+      "enter": "cut",
+      "text": {
+        "en": {
+          "say": "Contracts, orders, quotes and invoices are on the same page too. No hunting around.",
+          "headline": "Contracts to invoices, **right here**",
+          "line": "Orders and quotes too, in the same place"
+        }
+      },
+      "states": [[0, "account"], [0.2, "contracts"], [0.6, "invoices"]],
+      "camera": [
+        [0, { "on": "full", "dx": 90, "zoom": 1.1, "ry": -8, "rx": 5 }],
+        [0.18, { "on": "contracts.panel", "dx": -40, "dy": 60, "zoom": 1.42, "ry": -7, "rx": 7 }],
+        [1, { "on": "invoices.panel", "dx": -20, "dy": 60, "zoom": 1.46, "ry": 7, "rx": 7 }]
+      ],
+      "lifts": [
+        { "box": "contracts.panel", "pad": [8, 6, 4, 10], "from": 0.26, "to": 0.54, "scale": 1.12, "dx": -10, "dy": 60 },
+        { "box": "invoices.panel", "pad": [8, 6, 4, 10], "from": 0.66, "to": 0.97, "scale": 1.12, "dx": -10, "dy": 60 }
+      ],
+      "cursor": [[0, [1180, 420]], [0.16, "account.contracts"], [0.36, "account.contracts"], [0.55, "contracts.invoices"], [0.7, "contracts.invoices"], [1, [1330, 420]]],
+      "clicks": [0.19, 0.58]
+    },
+    {
+      "id": "inbox",
+      "kind": "screen",
+      "enter": "whip",
+      "text": {
+        "en": {
+          "say": "Any deal of a hundred thousand or more goes for approval automatically. The sales manager finds it in the inbox.",
+          "headline": "Big deals, **sent for approval**",
+          "line": "Automatically, at 100,000 and above"
+        }
+      },
+      "states": [[0, "inbox"]],
+      "camera": [
+        [0, { "on": "full", "ry": -12, "rx": 5 }],
+        [0.35, { "on": "full", "ry": 5, "rx": 5 }],
+        [0.6, { "on": "inbox.row", "dy": 90, "dx": -20, "zoom": 1.34, "ry": 6, "rx": 8 }],
+        [1, { "on": "inbox.row", "dy": 90, "dx": -40, "zoom": 1.36, "ry": -4, "rx": 8 }]
+      ],
+      "lifts": [{ "box": "inbox.row", "from": 0.44, "to": 0.84, "scale": 1.16, "dy": 40 }],
+      "cursor": [[0.74, [820, 460]], [0.9, "inbox.request"], [1, "inbox.request"]],
+      "clicks": [0.94]
+    },
+    {
+      "id": "approve",
+      "kind": "screen",
+      "enter": "cut",
+      "text": {
+        "en": {
+          "say": "Check the amount and the stage, approve, confirm, and it's done. Who approved it, and when, is on record.",
+          "headline": "Approved in **two clicks**",
+          "line": "Who approved it, and when, stays on record"
+        }
+      },
+      "states": [[0, "request"], [0.38, "confirm"], [0.56, "approved"]],
+      "camera": [
+        [0, { "on": "full", "zoom": 1.4, "ry": -8, "rx": 4 }],
+        [0.1, { "on": "full", "dy": 40, "dx": -60, "zoom": 1.12, "ry": -8, "rx": 5 }],
+        [0.27, { "on": "full", "dy": 40, "dx": -60, "zoom": 1.12, "ry": -6, "rx": 5 }],
+        [0.37, { "on": "full", "zoom": 1.1, "ry": 5, "rx": 4 }],
+        [0.54, { "on": "full", "zoom": 1.14, "ry": 5, "rx": 4 }],
+        [0.68, { "on": "approved.activity", "dx": -160, "dy": -10, "zoom": 1.55, "ry": -9, "rx": 5 }],
+        [1, { "on": "approved.activity", "dx": -160, "dy": -10, "zoom": 1.6, "ry": -4, "rx": 5 }]
+      ],
+      "lifts": [
+        { "box": "request.amount", "pad": [12, -110, 12, 16], "from": 0.07, "to": 0.165, "scale": 2.2, "dx": 170, "dy": -30 },
+        { "box": "request.stage", "pad": [12, -110, 10, 16], "from": 0.16, "to": 0.265, "scale": 2.2, "dx": 170, "dy": -30 },
+        { "box": "approved.activity", "from": 0.68, "to": 0.97, "scale": 1.5, "dx": -160, "dy": 0 }
+      ],
+      "cursor": [[0.2, [980, 430]], [0.32, "request.approve"], [0.4, "request.approve"], [0.49, "confirm.confirm"], [0.58, "confirm.confirm"], [0.66, [1180, 640]]],
+      "clicks": [0.35, 0.53]
+    },
+    {
+      "id": "payments",
+      "kind": "screen",
+      "enter": "whip",
+      "text": {
+        "en": {
+          "say": "After the deal closes, follow the money. What's planned, what's received, and what's still open, for every payment.",
+          "headline": "Then **follow the money**",
+          "line": "Planned, received and still open, payment by payment"
+        }
+      },
+      "states": [[0, "payments"]],
+      "camera": [
+        [0, { "on": "full", "ry": 13, "rx": 5 }],
+        [0.3, { "on": "full", "ry": -5, "rx": 5 }],
+        [0.45, { "on": "payments.money", "dx": -260, "dy": 40, "zoom": 1.32, "ry": -9, "rx": 6 }],
+        [0.85, { "on": "payments.money", "dx": -240, "dy": 40, "zoom": 1.34, "ry": -5, "rx": 6 }],
+        [1, { "on": "full", "ry": 0, "rx": 3 }]
+      ],
+      "lifts": [
+        { "box": "payments.planned", "from": 0.4, "to": 0.88, "scale": 1.3, "dx": -385, "dy": 20 },
+        { "box": "payments.received", "from": 0.54, "to": 0.88, "scale": 1.3, "dx": -334, "dy": 20 },
+        { "box": "payments.open", "from": 0.675, "to": 0.88, "scale": 1.3, "dx": -285, "dy": 20 }
+      ]
+    },
+    {
+      "id": "closing",
+      "kind": "title",
+      "text": {
+        "en": { "say": "HotCRM. Know where your business stands, starting today.", "brand": "HotCRM", "line": "Know where your business **stands**" }
+      }
+    }
+  ]
+}

@@ -141,6 +141,23 @@ describe('the activation door answers a refused declared name 409 with every can
     });
 });
 
+describe('[#42847] the 409 names a way out this door has', () => {
+    for (const type of ['sharing_rule', 'queue', 'assignment_rule'] as const) {
+        it(`${type}: it does not send the caller to a package address, which the door refuses`, async () => {
+            const h = boot();
+            const message = (await flip(h, type, SHARED))?.response?.body?.error?.message;
+            expect(message).not.toContain('address it by its package');
+            expect(message).toContain('rename one of them, or disable a package that declares it');
+
+            const qualified = await h.dispatcher.handleSecurity(
+                `/_activation/${type}/${SHARED}`, 'POST', { enabled: false }, { package: A }, OPERATOR(),
+            ) as { response?: { status?: number } };
+            expect(qualified?.response?.status).toBe(400);
+            expect(h.writes).toEqual([]);
+        });
+    }
+});
+
 describe('CONTROL — one holder and no holder answer as before', () => {
     for (const type of ['sharing_rule', 'queue', 'assignment_rule'] as const) {
         it(`${type}: one declaring package flips 200`, async () => {
