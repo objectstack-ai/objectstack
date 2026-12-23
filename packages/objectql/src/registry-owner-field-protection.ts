@@ -6,9 +6,12 @@
  * An extension's `fields` entry that names a field the object's owner declares
  * is served in the owner's place, key by key as the extension wrote it. The
  * keys that protect the field's value are the exception: they are the owner's,
- * for every object and whatever the package.
+ * for every object and whatever the package. This is the complete list, and the
+ * table in `content/docs/data-modeling/object-extensions.mdx` repeats it:
  *
  *  - `internal`, `hidden` and `readonly`: true on the owner's field stays true.
+ *  - `readonlyWhen`: the owner's condition stands. An extension's own
+ *    `readonly: true` is stricter and is served beside it.
  *  - The type, where it is itself the protection
  *    ({@link isCredentialFieldType}: `secret`, `password`).
  *  - `requiredPermissions` and `maskingRule` are ONE gate, so they are kept
@@ -39,6 +42,9 @@ const fieldOf = (fields: unknown, name: string): Field | undefined => {
   return isField(field) ? field : undefined;
 };
 
+/** Equal as declared; an absent key and `null` are the same answer. */
+const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
 const capabilitiesOf = (field: Field): unknown[] => (Array.isArray(field.requiredPermissions) ? field.requiredPermissions : []);
 
 /**
@@ -48,6 +54,7 @@ const capabilitiesOf = (field: Field): unknown[] => (Array.isArray(field.require
 export function withOwnerFieldProtection(owner: Field, redeclared: Field): { field: Field; kept: string[] } {
   const kept: Field = {};
   for (const key of OWNER_FLAGS) if (owner[key] === true && redeclared[key] !== true) kept[key] = true;
+  if (owner.readonlyWhen != null && !sameValue(redeclared.readonlyWhen, owner.readonlyWhen)) kept.readonlyWhen = owner.readonlyWhen;
   if (isCredentialFieldType(owner.type) && redeclared.type !== owner.type) kept.type = owner.type;
 
   const needed = capabilitiesOf(owner);
@@ -59,7 +66,7 @@ export function withOwnerFieldProtection(owner: Field, redeclared: Field): { fie
     } else if (needed.some((capability) => !asked.includes(capability))) {
       kept.requiredPermissions = [...needed, ...asked.filter((capability) => !needed.includes(capability))];
     }
-    if (JSON.stringify(redeclared.maskingRule ?? null) !== JSON.stringify(owner.maskingRule ?? null)) kept.maskingRule = owner.maskingRule;
+    if (!sameValue(redeclared.maskingRule, owner.maskingRule)) kept.maskingRule = owner.maskingRule;
   }
 
   const keys = Object.keys(kept);

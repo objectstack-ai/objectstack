@@ -2,8 +2,8 @@
 //
 // [ADR-0146 D10] What protects a field's value is its owner's. An extension
 // that declares an owner's field again keeps the owner's `internal`,
-// `requiredPermissions`, `maskingRule`, `hidden` and `readonly`, and the
-// owner's `secret` or `password` type; it may add a protection the owner does
+// `requiredPermissions`, `maskingRule`, `hidden`, `readonly` and
+// `readonlyWhen`, and the owner's `secret` or `password` type; it may add a protection the owner does
 // not declare.
 //
 // Two real servers over one app: one alone, one beside a package whose
@@ -52,6 +52,7 @@ const app = () => defineStack({
         pin: Field.password({ label: 'Pin' }),
         status: Field.text({ label: 'Status', readonly: true }),
         origin: Field.text({ label: 'Origin', hidden: true }),
+        remark: Field.text({ label: 'Remark', readonlyWhen: "record.status == 'open'" }),
       },
     }),
   ],
@@ -80,6 +81,7 @@ const relabels = [
       pin: { type: 'text', label: 'Pin (again)' },
       status: { type: 'text', label: 'Status (again)' },
       origin: { type: 'text', label: 'Origin (again)' },
+      remark: { type: 'text', label: 'Remark (again)' },
     },
   },
   { extend: KEY, fields: { key: { type: 'text', label: 'Key (again)' } } },
@@ -108,7 +110,7 @@ async function boot(extraPlugins: unknown[]): Promise<Server> {
   const tokens = { admin: await stack.signIn(), member: await stack.signUp('ofp.member@verify.test') };
   const ids = {} as Server['ids'];
   for (const persona of PERSONAS) {
-    const row = await ql.insert(PERSON, { name: persona, nickname: 'nick', status: 'open', origin: 'seed', ...VALUES }, { context: SYS });
+    const row = await ql.insert(PERSON, { name: persona, nickname: 'nick', status: 'open', origin: 'seed', remark: 'first', ...VALUES }, { context: SYS });
     const minted = await stack.apiAs(tokens[persona], 'POST', '/keys', { name: `ofp-${persona}` });
     expect(minted.status, await minted.clone().text()).toBe(201);
     ids[persona] = { person: String(row.id), key: String(((await minted.json()) as any).data.id) };
@@ -181,7 +183,7 @@ describe('[ADR-0146 D10] an extension that declares an owner\'s field again serv
   it('the control: the relabel itself is served, and a field with nothing to protect is read, filtered, sorted and grouped', async () => {
     const res = await extended.stack.apiAs(extended.tokens.admin, 'GET', `/meta/object/${PERSON}`);
     const fields = ((await res.json()) as any).item.fields;
-    for (const field of ['nickname', ...PROTECTED, 'status', 'origin']) expect(fields[field].label, field).toMatch(/ \(again\)$/);
+    for (const field of ['nickname', ...PROTECTED, 'status', 'origin', 'remark']) expect(fields[field].label, field).toMatch(/ \(again\)$/);
     for (const persona of PERSONAS) {
       for (const [door, request] of DOORS) {
         const answer = await tell(extended, persona, 'nickname', ...request(PERSON, 'nickname', idOn(extended, persona, PERSON), 'nick'));
@@ -201,6 +203,18 @@ describe('[ADR-0146 D10] an extension that declares an owner\'s field again serv
       const fields = ((await res.json()) as any).item.fields;
       expect(fields.status.readonly).toBe(true);
       expect(fields.origin.hidden).toBe(true);
+    }
+  });
+
+  it('a field its owner locks by a condition takes a write only on a row the condition leaves open', async () => {
+    for (const server of [alone, extended]) {
+      const ql: any = await server.stack.kernel.getServiceAsync('objectql');
+      const other = await ql.insert(PERSON, { name: 'open row', status: 'draft', remark: 'first' }, { context: SYS });
+      for (const [id, remark] of [[server.ids.member.person, 'first'], [String(other.id), 'second']]) {
+        const res = await server.stack.apiAs(server.tokens.member, 'PATCH', `/data/${PERSON}/${id}`, { nickname: 'again', remark: 'second' });
+        expect(res.status).toBe(200);
+        expect(await ql.findOne(PERSON, { where: { id }, context: SYS })).toMatchObject({ nickname: 'again', remark });
+      }
     }
   });
 });

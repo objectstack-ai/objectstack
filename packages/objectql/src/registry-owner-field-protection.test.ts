@@ -48,6 +48,8 @@ describe('[ADR-0146 D10] an extension that declares an owner\'s field again keep
     ['internal', { internal: true }],
     ['hidden', { hidden: true }],
     ['readonly', { readonly: true }],
+    ['readonlyWhen', { readonlyWhen: "record.name == 'done'" }],
+    ['readonlyWhen', { readonlyWhen: { dialect: 'cel', source: "record.name == 'done'" } }],
     ['requiredPermissions', { requiredPermissions: ['read_value'] }],
     ['maskingRule', { maskingRule: 'phone' }],
     ['type', { type: 'secret' }],
@@ -99,6 +101,18 @@ describe('[ADR-0146 D10] an extension that declares an owner\'s field again keep
   });
 });
 
+describe('[ADR-0146 D10] the owner\'s `readonlyWhen` stands', () => {
+  const OWNERS = "record.name == 'done'";
+
+  it('over a condition of the extension\'s own', () => {
+    expect(served({ readonlyWhen: OWNERS }, { ...RELABEL, readonlyWhen: 'false' })).toEqual({ ...RELABEL, readonlyWhen: OWNERS });
+  });
+
+  it('beside `readonly: true` of the extension\'s own, which is stricter', () => {
+    expect(served({ readonlyWhen: OWNERS }, { ...RELABEL, readonly: true })).toEqual({ ...RELABEL, readonly: true, readonlyWhen: OWNERS });
+  });
+});
+
 describe('[ADR-0146 D10] `requiredPermissions` and `maskingRule` are one gate, and the owner\'s', () => {
   it('capabilities an extension asks for are added to the owner\'s, never in their place', () => {
     expect(served({ requiredPermissions: ['a', 'b'] }, { ...RELABEL, requiredPermissions: ['b', 'c'] }).requiredPermissions).toEqual(['a', 'b', 'c']);
@@ -122,6 +136,12 @@ describe('[ADR-0146 D10] what an extension still decides', () => {
   it('it may add any protection the owner does not declare', () => {
     const added = { type: 'secret', label: 'Relabelled', internal: true, hidden: true, readonly: true, requiredPermissions: ['a'], maskingRule: 'phone' };
     expect(served({}, added)).toEqual(added);
+  });
+
+  it('it may add a read-only condition to a field its owner leaves writable', () => {
+    const added = { ...RELABEL, readonlyWhen: "record.name == 'done'" };
+    expect(served({}, added)).toEqual(added);
+    expect(served({ readonly: false }, added)).toEqual(added);
   });
 
   it('every other key is served as it declares it, the type of an unprotected field among them', () => {

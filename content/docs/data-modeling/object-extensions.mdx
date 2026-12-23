@@ -258,11 +258,13 @@ reason.
 ### What stays the owner's when you replace a field
 
 What protects a field's value is the owner's, on every object. A `fields` entry that names
-one of the owner's fields keeps these, whether it leaves them out or says otherwise:
+one of the owner's fields keeps these keys, whether it leaves them out or says otherwise.
+The list is complete: every other key is served as your entry declares it.
 
 | The owner's field declares | What is served |
 |:---|:---|
 | `internal`, `hidden` or `readonly` set to `true` | Still `true`. |
+| `readonlyWhen` | The owner's condition. `readonly: true` of your own is served beside it. |
 | `type: 'secret'` or `type: 'password'` | The owner's type. |
 | `requiredPermissions` | Every capability the owner names, and any your entry adds: a caller needs them all. Where the owner declares no `maskingRule`, one of your own is not taken. |
 | `maskingRule` | The owner's rule. Where the owner names no capability that lifts the mask, `requiredPermissions` of your own is not taken. |
