@@ -300,8 +300,10 @@ requests it covers:
   Some requests that name no package are not refused this way and can still
   change a stored row, so check that the package is enabled before you send one:
   - A rollback of an `object`, `view`, `action`, `position`, `translation`,
-    `form`, `capability` or `doc`. A rollback of an `app`, `page`, `dashboard`,
-    `report`, `skill`, `permission` or `email_template` is refused `409`.
+    `form`, `capability` or `doc` (a known defect,
+    [#44182](https://github.com/objectstack-ai/objectstack/issues/44182)). A
+    rollback of an `app`, `page`, `dashboard`, `report`, `skill`, `permission`
+    or `email_template` is refused `409`.
   - A write that reaches a row or draft in the disabled package's paired
     `.custom` package.
   - Some writes to a row or draft stored under no package, where the disabled
