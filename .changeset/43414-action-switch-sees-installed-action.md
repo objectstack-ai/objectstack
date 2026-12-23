@@ -2,7 +2,7 @@
 '@objectstack/runtime': patch
 ---
 
-fix(runtime)!: the action switch sees another owner's action of the same name, and a switched-off action can always be switched on again
+fix(runtime)!: the action switch sees another owner's action of the same name, and a switched-off action can be switched on again
 
 Clause-②: no (narrowing)
 Metadata-protocol: none
@@ -18,6 +18,8 @@ The switch stores one row per action name, so it refuses a name that would stop 
 - a package installed on the running server that binds it to another package's object, or to no object;
 - a package that a plugin registers during the boot, or the platform, whose packages are registered that way;
 - the environment itself, for an action authored there and not shipped by a package.
+
+The same holds for `{ "enabled": true }` on such a name when its row is already on or it has none: FROM `200`, TO the `409`, because there is nothing to switch on.
 
 To switch one of them alone, give the actions distinct names.
 
