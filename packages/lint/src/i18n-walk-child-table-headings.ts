@@ -31,8 +31,9 @@
  *  - no form of the object is offered (`resolveCrudAffordances` and
  *    `canServeApiOperation` admit neither create nor edit, and no flow of the
  *    stack opens its form in a `screen` node), unless a master-detail block
- *    of a page draws the group's label, or the group leads a field tab. The tab needs a record page, so an object whose API answers no `get`
- *    has none; and a group whose child has its API closed
+ *    of a page draws the group's label, or the group leads a field tab. The
+ *    tab needs a record page, so an object whose API answers no `get` has
+ *    none; and a group whose child has its API closed
  *    (`enable.apiEnabled: false`) leads none, because the record page derives
  *    no list of such a child (`deriveRelatedLists`).
  *
