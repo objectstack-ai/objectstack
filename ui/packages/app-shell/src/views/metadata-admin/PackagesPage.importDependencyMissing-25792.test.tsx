@@ -85,7 +85,7 @@ describe('Packages → Import draws DEPENDENCY_MISSING from its facts (objectsta
 
     const note = await screen.findByText(/安装被拒绝/);
     expect(note.textContent!.split('\n')).toEqual([
-      '安装被拒绝：此软件包声明的依赖在当前环境中未满足，未安装任何内容。',
+      '安装被拒绝：此软件包声明的依赖在本系统中未满足，未安装任何内容。',
       '• 请先安装 app.objectstack.hotcrm 6.x。',
       '• 请先安装 com.acme.billing ^2.1.0（当前安装的是 1.4.0）。',
     ]);
