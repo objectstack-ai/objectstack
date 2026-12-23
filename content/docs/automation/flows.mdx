@@ -3646,8 +3646,8 @@ newest flows of the chain are … → on_order → on_invoice → on_order → o
 
 **The exception.** A row the platform writes itself (a run's history, an audit
 row, an inbox message, a delivery's status) is always stored, so no notification
-is lost to the limit. Only the run it would start is refused, and that run is in its own flow's history with status `failed` and no
-steps.
+is lost to the limit. Only the run it would start is refused, and that run is in
+its own flow's history with status `failed` and no steps.
 
 **How to fix it.** A name that repeats shows the loop. Give one of the repeated
 flows a start condition that is false once its work is done, so the chain ends
