@@ -7,6 +7,9 @@
  * flag) is the measured extension story a union collapse would have broken, so
  * each negative case names the face it protects.
  */
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
 import {
   hasReservedComponentNamespace,
@@ -16,8 +19,11 @@ import {
   validateComponentTypes as validateComponentTypesUnrecorded,
   retiredTypeHead,
   retiredTypeRemedy,
+  isNearMiss,
   COMPONENT_TYPE_UNKNOWN,
 } from './validate-component-types.js';
+import { runAuthoringRules } from './authoring-rules.js';
+import { runRuntimeAuthoringRules } from './runtime-gate.js';
 import { explainRule } from './rule-explanations.js';
 
 // [#22161] Each finding is one verdict sentence; the reasoning it used to carry
@@ -314,6 +320,132 @@ describe('retired types are never proposed as typo suggestions (#15110)', () => 
   });
 });
 
+// #43572: a name without a namespace is the open arm's, so it is never refused;
+// one that is a slip of a known name is warned about.
+const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = resolve(HERE, '../../..');
+/** The SDUI component manifest the console ships, the list both doors hand the rule. */
+const MANIFEST = JSON.parse(readFileSync(resolve(REPO_ROOT, 'sdui.manifest.json'), 'utf8')) as {
+  components: Record<string, unknown>;
+};
+/** Every type this repository registers, namespaced or not (the generated list `objectui check` reads). */
+const REGISTERED = [
+  ...readFileSync(resolve(REPO_ROOT, 'ui/packages/cli/src/utils/known-schema-types.ts'), 'utf8').matchAll(/^ {2}'([^']+)',$/gm),
+].map((m) => m[1]!);
+
+describe('warns on a near miss of a known name without a namespace (#43572)', () => {
+  it('names the wrong type, the page, the block and the nearest known type, as a warning', () => {
+    const findings = validateComponentTypes(
+      page([{ type: 'object-metirc', id: 'kpi_1', properties: { title: 'Open deals' } }], 'sales', { label: 'Sales' }),
+      MANIFEST,
+    );
+    expect(findings).toEqual([
+      {
+        severity: 'warning',
+        rule: COMPONENT_TYPE_UNKNOWN,
+        where: 'page "sales" · block "Open deals" · object-metirc',
+        path: 'pages[0].regions[0].components[0].type',
+        message: expect.stringMatching(/`object-metirc`.*'object-metric'/),
+        hint: expect.stringContaining('`object-metirc` → `object-metric`'),
+        userTextParams: { page: 'Sales', block: 'Open deals', type: 'object-metirc', suggestion: 'object-metric' },
+      },
+    ]);
+  });
+
+  it('names a block by its id when it has no title, and no block when it has neither', () => {
+    const [byId, bare] = validateComponentTypes(
+      page([{ type: 'object-metirc', id: 'kpi_1' }, { type: 'object-metirc', properties: { title: { en: 'Open' } } }]),
+      MANIFEST,
+    );
+    expect(byId!.userTextParams).toMatchObject({ page: 'p1', block: 'kpi_1' });
+    expect(bare!.where).toBe('page "p1" · object-metirc');
+    expect(bare!.userTextParams).toMatchObject({ block: '' });
+  });
+
+  it('reads a nested block too', () => {
+    const findings = validateComponentTypes(
+      page([{ type: 'page:card', properties: { children: [{ type: 'object-gird' }] } }]),
+      MANIFEST,
+    );
+    expect(findings.map((f) => [f.severity, f.userTextParams?.suggestion])).toEqual([['warning', 'object-grid']]);
+  });
+
+  it.each([
+    ['object-metirc', 'object-metric'],
+    ['ojbect-chart', 'object-chart'],
+    ['object_metric', 'object-metric'],
+    ['Object-Metric', 'object-metric'],
+    ['objectmetric', 'object-metric'],
+    ['dashbord', 'dashboard'],
+    ['gird', 'grid'],
+  ])('%s is offered %s', (type, suggestion) => {
+    expect(validateComponentTypes(page([{ type }]), MANIFEST).map((f) => f.userTextParams?.suggestion)).toEqual([suggestion]);
+  });
+
+  it.each([
+    ['a custom name', 'acme-weather'],
+    ['a dot shape', 'custom.widget'],
+    ['another plugin\'s namespace', 'mcp:connect-agnet'],
+    ['a short word two edits from another', 'mark2'],
+    ['a short word one edit from another', 'cards'],
+    ['a two-letter swap', 'td'],
+    ['a short word behind a family prefix', 'object-tile'],
+    ['a registered name the manifest does not carry', 'object-view'],
+    ['a known name', 'object-metric'],
+  ])('%s says nothing: %s', (_what, type) => {
+    expect(validateComponentTypes(page([{ type }]), MANIFEST)).toEqual([]);
+  });
+
+  it('says nothing without a usable manifest', () => {
+    for (const manifest of [undefined, null, {}, { components: [] }, 'x']) {
+      expect(validateComponentTypes(page([{ type: 'object-metirc' }]), manifest)).toEqual([]);
+    }
+  });
+
+  it('a name the project\'s own manifest declares is known', () => {
+    const own = { components: { ...MANIFEST.components, 'object-metrix': {} } };
+    expect(validateComponentTypes(page([{ type: 'object-metrix' }]), MANIFEST)).toHaveLength(1);
+    expect(validateComponentTypes(page([{ type: 'object-metrix' }]), own)).toEqual([]);
+  });
+
+  it('no name the repository registers reads as a slip of another one', () => {
+    const open = REGISTERED.filter((name) => !name.includes(':'));
+    // The lit control: the list was read, and it holds names the manifest lacks.
+    expect(open).toContain('object-view');
+    expect(open).toContain('mark');
+    const pairs = open.flatMap((a) => open.filter((b) => b !== a && isNearMiss(a, b)).map((b) => `${a} ~ ${b}`));
+    expect(pairs).toEqual([]);
+    // …and the rule itself, over all of them, namespaced names included.
+    expect(
+      validateComponentTypes(page(REGISTERED.map((type) => ({ type }))), MANIFEST).filter((f) => f.severity === 'warning'),
+    ).toEqual([]);
+  });
+
+  it('the save door returns it as an advisory and does not refuse the page', () => {
+    const save = (type: string) =>
+      runRuntimeAuthoringRules({
+        type: 'page',
+        item: { name: 'sales', label: 'Sales', type: 'app', regions: [{ name: 'main', components: [{ type }] }] },
+        sduiManifest: MANIFEST,
+      });
+    const near = save('object-metirc');
+    expect(near.errors).toEqual([]);
+    expect(near.advisories.filter((f) => f.rule === COMPONENT_TYPE_UNKNOWN).map((f) => f.message)).toEqual([
+      expect.stringContaining("'object-metric'"),
+    ]);
+    const custom = save('acme-weather');
+    expect(custom.errors).toEqual([]);
+    expect(custom.advisories.filter((f) => f.rule === COMPONENT_TYPE_UNKNOWN)).toEqual([]);
+  });
+
+  it.each(['validate', 'lint', 'build'] as const)('`os %s` gets it from the same manifest', (command) => {
+    const stack = page([{ type: 'object-metirc' }, { type: 'acme-weather' }]);
+    const found = runAuthoringRules(command, { normalized: stack, parsed: stack, sduiManifest: MANIFEST })
+      .filter((f) => f.rule === COMPONENT_TYPE_UNKNOWN);
+    expect(found.map((f) => [f.severity, f.path])).toEqual([['warning', 'pages[0].regions[0].components[0].type']]);
+  });
+});
+
 describe('[#22161] one-line verdicts — component-type-unknown', () => {
   it('every verdict the cases above fired is one line of at most 200 characters', () => {
     // The coverage control first: the id fired, and the retired arm fired for
@@ -355,6 +487,8 @@ describe('[#22161] one-line verdicts — component-type-unknown', () => {
       '`RETIRED_PAGE_COMPONENT_TYPES`',
       '`user:profile`',
       '`os validate`',
+      '`object-metirc`',
+      '`sdui.manifest.json`',
     ]) {
       expect(text, `explanation names ${fact}`).toContain(fact);
     }
