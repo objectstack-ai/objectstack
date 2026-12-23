@@ -205,9 +205,11 @@ concurrency:
 # aggregates do two things on a draft, and each needs the other:
 #
 #   the job skips        (its `if:`), so it takes no runner;
-#   its `name:` differs  GitHub publishes a skipped job's name unexpanded, and
-#                        an expanded one reads `Test Core (not run on a draft)`.
-#                        Neither is the required name, so a merge waits for it.
+#   its `name:` differs  GitHub publishes a skipped job's name as the bare
+#                        expression (measured on PR #43796, run 51269464603),
+#                        and an evaluated one would read `Test Core (not run
+#                        on a draft)`. Neither is the required name, so a
+#                        merge waits for it.
 #
 # ⛔ And a CANCELLED pull-request run is never a pass of `Test Core` when the
 # diff owes these tests (`OS_TESTS_OWED` below). Before `ready_for_review` a

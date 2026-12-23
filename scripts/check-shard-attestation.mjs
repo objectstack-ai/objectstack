@@ -298,8 +298,8 @@ export const BORROWED_PUSH_GATE_IF = `always() && ${SEED_ONLY_CREDENTIAL_IF}`;
  * The aggregates that stay out of a DRAFT pull request (#43281, ci.yml's "A
  * DRAFT DOES NOT RUN TEST CORE OR TEST UI"), by the required context each one
  * publishes on every other run. The `if:` skips the job; the `name:` keeps the
- * skipped check run off the required name, whether GitHub expands it (the
- * parenthesised name) or, as it does for a skipped job, publishes it raw.
+ * skipped check run off the required name: GitHub publishes the bare expression
+ * for a skipped job (measured on PR #43796, run 51269464603).
  * Neither half is admitted without the other: `scanWorkflow` holds the pair,
  * and check:required-contexts holds the name to the same spelling.
  */

@@ -46,7 +46,7 @@
  * 'false'`, or a parenthesised `||` of those) whose output carries the
  * `|| 'true'` widening, a per-PR event excluded (`github.event_name !=
  * 'pull_request'` or `'merge_group'`), a draft excluded, a pull_request action
- * excluded, or a PR label read — under the name its skipped check-run carries (the raw `name:`,
+ * excluded, or a PR label read — under the name its skipped check-run carries (raw `name:`,
  * matrix template and all); `deriveNonPrEventSkips` admits one more shape. A
  * gated job added to or renamed in a workflow is in the roster on its first
  * run with no edit here, where a hand roster read it as exit 4 on every PR its
@@ -352,7 +352,7 @@ export function scanWorkflowJobs(files, readWorkflow) {
   const bearers = new Map();
   for (const j of jobs) {
     if (!('name' in j.named)) continue;
-    for (const name of [j.named.name, ...(j.named.also ?? [])]) bearers.set(name, (bearers.get(name) ?? 0) + 1);
+    bearers.set(j.named.name, (bearers.get(j.named.name) ?? 0) + 1);
   }
   return { jobs, unreadable, bearers, scanned: files.length };
 }
@@ -360,9 +360,8 @@ export function scanWorkflowJobs(files, readWorkflow) {
 /** The refusal a candidate earns before its gate is read, or null: an untellable or a shared name. */
 function nameRefusal({ named }, bearers) {
   if (!('name' in named)) return named.refused;
-  const shared = [named.name, ...(named.also ?? [])].find((name) => bearers.get(name) > 1) ?? named.name;
-  const n = bearers.get(shared);
-  return n > 1 ? `${n} jobs in the tree carry the check-run name ${JSON.stringify(shared)} — a skip of the other would read expected` : null;
+  const n = bearers.get(named.name);
+  return n > 1 ? `${n} jobs in the tree carry the check-run name ${JSON.stringify(named.name)} — a skip of the other would read expected` : null;
 }
 
 /**
@@ -627,19 +626,17 @@ export function deriveGatedSkips(files, readWorkflow, scan = scanWorkflowJobs(fi
       refused.push({ workflow, job: key, reason: problem });
       continue;
     }
-    for (const name of [named.name, ...(named.also ?? [])]) {
-      rows.push(
-        Object.freeze({
-          name,
-          workflow,
-          job: key,
-          gate: Object.freeze({ kind: 'job-gate', terms: Object.freeze(gate.terms.map((t) => Object.freeze(t))), other: gate.other }),
-          derived: true,
-          ...(context === null ? {} : { context }),
-          reason: gatedReason(workflow, wf, gate, job.strategy?.matrix !== undefined, context),
-        }),
-      );
-    }
+    rows.push(
+      Object.freeze({
+        name: named.name,
+        workflow,
+        job: key,
+        gate: Object.freeze({ kind: 'job-gate', terms: Object.freeze(gate.terms.map((t) => Object.freeze(t))), other: gate.other }),
+        derived: true,
+        ...(context === null ? {} : { context }),
+        reason: gatedReason(workflow, wf, gate, job.strategy?.matrix !== undefined, context),
+      }),
+    );
   }
   return { rows, refused, scanned: scan.scanned };
 }
@@ -702,20 +699,19 @@ export function nonPrEventGate(cond) {
 }
 
 /** The whole of a name that gives up a required name on a draft: `${{ …draft && '<draft name>' || '<required name>' }}`. */
-const HELD_NAME = /^\$\{\{ github\.event\.pull_request\.draft && '([^']+)' \|\| '([^']+)' \}\}$/;
+const HELD_NAME = /^\$\{\{ (github\.event\.pull_request\.draft && '([^']+)' \|\| '([^']+)') \}\}$/;
 
 /**
  * Read a `name:` that gives up its required name on a draft, or answer null.
- * The skipped check-run carries the raw expression or its draft arm — never the
- * required name, because the job is skipped only while the draft arm is chosen.
- * Which of the two GitHub prints is measured for `needs.*` (raw, release.yml's
- * publish and snapshot jobs) and not for `github.event.*`, so both are names.
+ * The skipped check-run carries the expression itself, unevaluated and without
+ * its `${{ }}` (measured on the draft PR #43796, ci.yml run 51269464603), never
+ * the required name.
  *
- * @returns {{ name: string, also: string[], context: string }|null}
+ * @returns {{ name: string, context: string }|null}
  */
 export function heldName(name) {
   const m = HELD_NAME.exec(String(name ?? ''));
-  return m && m[1] !== m[2] ? { name: m[0], also: [m[1]], context: m[2] } : null;
+  return m && m[2] !== m[3] ? { name: m[1], context: m[3] } : null;
 }
 
 /**
@@ -734,7 +730,7 @@ export function heldName(name) {
  * spelling, so it is refused rather than guessed. The one other shape read is a
  * name that gives up its required name on a draft (`heldName`).
  *
- * @returns {{ name: string, also?: string[], context?: string } | { refused: string }}
+ * @returns {{ name: string, context?: string } | { refused: string }}
  */
 export function skippedCheckRunName(key, job) {
   if (job?.name !== undefined && typeof job.name !== 'string') {
@@ -1703,7 +1699,7 @@ export function selfTest() {
 
   // ---- a draft: the two suites have not run, and the report says so ------------
   const HELD = "${{ github.event.pull_request.draft && 'Test Core (not run on a draft)' || 'Test Core' }}";
-  const HELD_ARM = 'Test Core (not run on a draft)';
+  const HELD_SKIPPED = "github.event.pull_request.draft && 'Test Core (not run on a draft)' || 'Test Core'";
   const HELD_IF = 'always() && !github.event.pull_request.draft';
   t('term: the draft exclusion is read', term('!github.event.pull_request.draft'), JSON.stringify({ kind: 'pr-draft' }));
   t(
@@ -1713,7 +1709,7 @@ export function selfTest() {
   );
   t('jobGate: a repeated draft term is one term', JSON.stringify(jg('!github.event.pull_request.draft && !github.event.pull_request.draft')?.terms), JSON.stringify([{ kind: 'pr-draft' }]));
   t('spelling: the draft term renders as one word', gateTermsSpelling(jg(HELD_IF).terms), 'pr-draft');
-  t('held name: the draft-switched name gives both spellings of its skip and the required name it stands in for', JSON.stringify(heldName(HELD)), JSON.stringify({ name: HELD, also: [HELD_ARM], context: 'Test Core' }));
+  t('held name: the skip carries the bare expression (measured on PR #43796), and it names the required name it stands in for', JSON.stringify(heldName(HELD)), JSON.stringify({ name: HELD_SKIPPED, context: 'Test Core' }));
   t(
     'held name: NARROWNESS — the arms swapped, equal, negated or beside other text are not read',
     [
@@ -1730,19 +1726,18 @@ export function selfTest() {
   };
   const draftFx = fixtureRoster(holdDraft);
   t('draft tree: nothing refused', JSON.stringify(draftFx.derivation.refused), '[]');
-  t('draft tree: the aggregate is admitted under its two draft names and never under the required one', JSON.stringify(draftFx.roster.filter((r) => r.job === 'test-gate').map((r) => r.name)), JSON.stringify([HELD, HELD_ARM]));
+  t('draft tree: the aggregate is admitted under its skipped name and never under the required one', JSON.stringify(draftFx.roster.filter((r) => r.job === 'test-gate').map((r) => r.name)), JSON.stringify([HELD_SKIPPED]));
   t('draft tree: …and the required name, skipped, still reds', skipExit('Test Core', draftFx.roster), EXIT_UNEXPECTED_SKIP);
-  t("reason: a draft's skip says the suite has NOT RUN", draftFx.roster.find((r) => r.name === HELD)?.reason.includes('`Test Core` has NOT RUN there'), true);
+  t("reason: a draft's skip says the suite has NOT RUN", draftFx.roster.find((r) => r.name === HELD_SKIPPED)?.reason.includes('`Test Core` has NOT RUN there'), true);
   const ungated = fixtureRoster((d) => (holdDraft(d), (d['ci.yml'].jobs['test-gate'].if = "always() && github.event_name != 'merge_group'")));
   t('draft tree: a draft-switched name on a job that does not skip a draft is refused', ungated.derivation.refused.some((r) => r.job === 'test-gate' && r.reason.includes('does not skip a draft')), true);
-  const twice = fixtureRoster((d) => (holdDraft(d), (d['lint.yml'].jobs.copy = { name: HELD_ARM })));
-  t('draft tree: its draft name on a second job is refused', twice.derivation.refused.some((r) => r.job === 'test-gate' && r.reason.includes('2 jobs in the tree carry')), true);
-  for (const spelling of [HELD, HELD_ARM]) {
-    const head = judgeCheckRuns({ total_count: 2, check_runs: [fixtureRun('Lint & Repo Gates', 'success'), fixtureRun(spelling, 'skipped')] }, draftFx.roster);
-    t(`draft head (${spelling === HELD ? 'raw' : 'draft arm'}): the skip is expected and the suite is NOT RUN`, JSON.stringify([verdictExit(head), head.notRun]), JSON.stringify([EXIT_OK, ['Test Core']]));
-    t('draft head: …said on its own line and again on the verdict line', renderReport(head).some((l) => l.includes('NOT RUN on this head: Test Core')) && renderReport(head).at(-1) === 'VERDICT check-expected-skips: OK — 1 skipped check-run(s), every one in the roster; NOT RUN: Test Core (exit 0)', true);
-  }
-  const readyHead = judgeCheckRuns({ total_count: 2, check_runs: [fixtureRun(HELD, 'skipped'), fixtureRun('Test Core', 'success')] }, draftFx.roster);
+  const twice = fixtureRoster((d) => (holdDraft(d), (d['lint.yml'].jobs.copy = { name: HELD_SKIPPED })));
+  t('draft tree: its skipped name on a second job is refused', twice.derivation.refused.some((r) => r.job === 'test-gate' && r.reason.includes('2 jobs in the tree carry')), true);
+  const draftHead = judgeCheckRuns({ total_count: 2, check_runs: [fixtureRun('Lint & Repo Gates', 'success'), fixtureRun(HELD_SKIPPED, 'skipped')] }, draftFx.roster);
+  t('draft head: the skip is expected and the suite is NOT RUN', JSON.stringify([verdictExit(draftHead), draftHead.notRun]), JSON.stringify([EXIT_OK, ['Test Core']]));
+  t('draft head: …said on its own line', renderReport(draftHead).some((l) => l.includes('NOT RUN on this head: Test Core')), true);
+  t('draft head: …and again on the verdict line', renderReport(draftHead).at(-1), 'VERDICT check-expected-skips: OK — 1 skipped check-run(s), every one in the roster; NOT RUN: Test Core (exit 0)');
+  const readyHead = judgeCheckRuns({ total_count: 2, check_runs: [fixtureRun(HELD_SKIPPED, 'skipped'), fixtureRun('Test Core', 'success')] }, draftFx.roster);
   t('ready head: a check-run under the required name ends the NOT RUN line', readyHead.notRun.length === 0 && renderReport(readyHead).every((l) => !l.includes('NOT RUN on this head') && !l.includes('; NOT RUN:')), true);
   const pendingDraft = judgeCheckRuns({ total_count: 1, check_runs: [{ ...fixtureRun('Build Core', null), status: 'in_progress' }] }, draftFx.roster);
   t('pending draft head: the NOT RUN line is printed before the runs are final too', renderReport(pendingDraft).some((l) => l.includes('NOT RUN on this head: Test Core')), true);
