@@ -397,6 +397,7 @@ const fr = {
       remove: 'Supprimer {{name}}',
       exceedsMaxSize: '« {{name}} » dépasse la taille maximale ({{max}} Mo)',
       typeNotAccepted: '« {{name}} » n’est pas un type de fichier accepté ({{accept}})',
+      acceptImages: 'images',
       uploadFailed: 'Échec du téléversement de « {{name}} » : {{error}}',
       uploadIncomplete: 'Le téléversement de « {{name}} » n’a pas abouti : aucun identifiant de fichier n’a été renvoyé, rien n’a été enregistré',
       restricted: 'Fichier restreint',
@@ -3494,6 +3495,7 @@ const fr = {
       forcedPasswordChangeDescription: "Un administrateur vous a attribué un mot de passe temporaire. Choisissez votre propre nouveau mot de passe pour continuer.",
       forcedPasswordChangeNewPasswordLabel: "Nouveau mot de passe",
       forcedPasswordChangeConfirmPasswordLabel: "Confirmer le nouveau mot de passe",
+      forcedPasswordChangeSignOutOthersLabel: "Déconnecter les autres appareils",
       forcedPasswordChangeRuleText: "Utilisez au moins {min} caractères.",
       forcedPasswordChangeSubmitButton: "Changer le mot de passe et continuer",
       forcedPasswordChangeSubmittingButton: "Mise à jour…",
@@ -3541,6 +3543,9 @@ const fr = {
       atLeast: "Utilisez au moins {{min}} caractères.",
       tooShort: "Ce mot de passe est trop court. Utilisez au moins {{min}} caractères.",
       tooLong: "Ce mot de passe est trop long. Utilisez au plus {{max}} caractères.",
+    },
+    passwordChange: {
+      signOutOthers: "Déconnecter les autres appareils",
     },
     register: {
       title: "Créer un compte",

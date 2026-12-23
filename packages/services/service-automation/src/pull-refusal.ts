@@ -64,6 +64,11 @@ export type ConnectorPullRefusalReason =
      * before the read position moves.
      */
     | 'source_watermark_missing'
+    /**
+     * [ADR-0153 D6] A source field the mapping reads is gone from the source
+     * (`./source-drift.ts`). The whole pull is refused before its first write.
+     */
+    | 'source_column_missing'
     // [ADR-0153 D2] The datasource source's windowed read (`./datasource-window-read.ts`).
     | 'sync_window_unsplittable'
     | 'sync_bounds_not_pushed'

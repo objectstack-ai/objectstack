@@ -348,6 +348,7 @@ const zh = {
       remove: '移除 {{name}}',
       exceedsMaxSize: '“{{name}}” 超过大小上限（{{max}} MB）',
       typeNotAccepted: '“{{name}}” 不是允许的文件类型（{{accept}}）',
+      acceptImages: '图片',
       uploadFailed: '上传 “{{name}}” 失败：{{error}}',
       uploadIncomplete: '“{{name}}” 上传未完成：未返回文件 ID，未保存任何内容',
       restricted: '受限文件',
@@ -3542,6 +3543,7 @@ const zh = {
       forcedPasswordChangeDescription: '管理员为您设置了临时密码。请设置您自己的新密码后继续。',
       forcedPasswordChangeNewPasswordLabel: '新密码',
       forcedPasswordChangeConfirmPasswordLabel: '确认新密码',
+      forcedPasswordChangeSignOutOthersLabel: '退出其他设备',
       forcedPasswordChangeRuleText: '至少使用 {min} 个字符。',
       forcedPasswordChangeSubmitButton: '修改密码并继续',
       forcedPasswordChangeSubmittingButton: '正在更新…',
@@ -3589,6 +3591,9 @@ const zh = {
       atLeast: '至少使用 {{min}} 个字符。',
       tooShort: '密码太短，请至少使用 {{min}} 个字符。',
       tooLong: '密码太长，最多可使用 {{max}} 个字符。',
+    },
+    passwordChange: {
+      signOutOthers: '退出其他设备',
     },
     register: {
       title: '创建账户',

@@ -532,6 +532,7 @@ const en = {
       remove: 'Remove {{name}}',
       exceedsMaxSize: '"{{name}}" exceeds max size ({{max}} MB)',
       typeNotAccepted: '"{{name}}" is not an accepted file type ({{accept}})',
+      acceptImages: 'images',
       uploadFailed: 'Failed to upload "{{name}}": {{error}}',
       uploadIncomplete: 'Upload of "{{name}}" did not complete: no file id was returned, so nothing was saved',
       restricted: 'Restricted file',
@@ -4036,6 +4037,7 @@ const en = {
       forcedPasswordChangeDescription: 'An administrator set a temporary password for you. Choose a new password of your own to continue.',
       forcedPasswordChangeNewPasswordLabel: 'New password',
       forcedPasswordChangeConfirmPasswordLabel: 'Confirm new password',
+      forcedPasswordChangeSignOutOthersLabel: 'Sign out other devices',
       forcedPasswordChangeRuleText: 'Use at least {min} characters.',
       forcedPasswordChangeSubmitButton: 'Change password & continue',
       forcedPasswordChangeSubmittingButton: 'Updating…',
@@ -4167,6 +4169,10 @@ const en = {
       atLeast: 'Use at least {{min}} characters.',
       tooShort: 'This password is too short. Use at least {{min}} characters.',
       tooLong: 'This password is too long. Use at most {{max}} characters.',
+    },
+    // The checkbox on the console's change-password forms, ticked to start with.
+    passwordChange: {
+      signOutOthers: 'Sign out other devices',
     },
     register: {
       title: 'Create an account',

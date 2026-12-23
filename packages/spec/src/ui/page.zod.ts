@@ -797,7 +797,7 @@ export const PageComponentSchema = lazySchema(() => strictObject({
  *
  * `face` says what a page element draws in its own place before the binding
  * answers. A navigation entry draws nothing for its binding: it is hidden until
- * the read answers, and its `visible` then reads the value. Accepting the key
+ * the read answers, and its `visible` and `recordId` then read the value. Accepting the key
  * there would be a declaration nothing enforces (ADR-0049), so this door refuses
  * it, with the reason.
  *
@@ -816,7 +816,7 @@ export const NavItemApiDataSourceSchema = lazySchema(() => strictObject({
       + 'entry draws nothing for its binding: it stays hidden until the read answers. Delete `face`.',
   },
 }, ElementApiDataSourceSchema.omit({ face: true }).shape)
-  .describe('API binding of a navigation entry: `{ provider: \'api\', read: { url }, path? }` reads one same-origin endpoint with the console\'s signed-in fetch and binds the selected value, which the entry\'s `visible` reads as `data`. The page element\'s API binding without `face`: the entry is hidden while the read is pending, after it fails, or when `path` selects nothing, so it draws no face.'));
+  .describe('API binding of a navigation entry: `{ provider: \'api\', read: { url }, path? }` reads one same-origin endpoint with the console\'s signed-in fetch and binds the selected value, which the entry\'s `visible` reads as `data` and an `object` entry\'s `recordId` reads as `{data}`. The page element\'s API binding without `face`: the entry is hidden while the read is pending, after it fails, or when `path` selects nothing, so it draws no face.'));
 
 /**
  * The ONE row an app page is about — {@link PageSchema}'s `record` key.

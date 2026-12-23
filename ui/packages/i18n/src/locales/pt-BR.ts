@@ -397,6 +397,7 @@ const pt = {
       remove: 'Remover {{name}}',
       exceedsMaxSize: '"{{name}}" excede o tamanho máximo ({{max}} MB)',
       typeNotAccepted: '"{{name}}" não é um tipo de arquivo aceito ({{accept}})',
+      acceptImages: 'imagens',
       uploadFailed: 'Falha ao enviar "{{name}}": {{error}}',
       uploadIncomplete: 'O envio de "{{name}}" não foi concluído: nenhum ID de arquivo foi retornado, então nada foi salvo',
       restricted: 'Arquivo restrito',
@@ -3493,6 +3494,7 @@ const pt = {
       forcedPasswordChangeDescription: "Um administrador definiu uma senha temporária para você. Escolha uma nova senha sua para continuar.",
       forcedPasswordChangeNewPasswordLabel: "Nova senha",
       forcedPasswordChangeConfirmPasswordLabel: "Confirmar nova senha",
+      forcedPasswordChangeSignOutOthersLabel: "Desconectar outros dispositivos",
       forcedPasswordChangeRuleText: "Use pelo menos {min} caracteres.",
       forcedPasswordChangeSubmitButton: "Alterar senha e continuar",
       forcedPasswordChangeSubmittingButton: "Atualizando…",
@@ -3540,6 +3542,9 @@ const pt = {
       atLeast: "Use pelo menos {{min}} caracteres.",
       tooShort: "Esta senha é muito curta. Use pelo menos {{min}} caracteres.",
       tooLong: "Esta senha é muito longa. Use no máximo {{max}} caracteres.",
+    },
+    passwordChange: {
+      signOutOthers: "Desconectar outros dispositivos",
     },
     register: {
       title: "Criar uma conta",
