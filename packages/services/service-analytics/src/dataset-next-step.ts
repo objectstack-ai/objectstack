@@ -30,9 +30,9 @@ import type { DatasetTermNamedField } from './dataset-term-matcher.js';
  * Both sentences are composed from the answer the caller is served and from
  * nothing else: `nextStep` from that answer's catalogue entries (their
  * `matches`, and the labels of the members they list) and its `candidates`,
- * `sourceLine` from the answer's `provenance` (and, for the fields its filter
- * names, the labels of the dimensions the caller may use), whose `scope` says
- * that a row restriction applied, never which one. A withheld member, an
+ * `sourceLine` from the answer's `provenance`, whose `filterFields` holds only
+ * labels of dimensions the caller may use, and whose `scope` says that a row
+ * restriction applied, never which one. A withheld member, an
  * `internal`-field member and a dataset the caller may not query are not in
  * that answer, so no sentence can name them (ADR-0149 D2, ADR-0100). The
  * caller's own terms are quoted back as sent.
@@ -808,14 +808,14 @@ const FILTERED_SOURCE_LINE_MAX = 280;
  * `provenance` as one line to cite — each measure's label and the dataset's
  * label, then each grouping's label, then the date windows, then the caller's
  * own runtime filter, then the row restriction — in the caller's language.
- * Composed after the query ran, from `provenance`, which names only the members
- * the selection asked for and the service answered, and from `fieldLabels`: the
- * label each field the runtime filter names may be shown by.
+ * Composed after the query ran, from `provenance` alone, which names only the
+ * members the selection asked for and the service answered, and the labels the
+ * fields of the runtime filter may be shown by (`filterFields`).
  *
  * [#42678] The filter is the caller's own condition as compact JSON, the form
  * the object tools' source line writes: operators, values and relative-date
  * tokens exactly as sent, so the clause says the same thing in every language.
- * Only a field name is shown differently, by its label in `fieldLabels`. No
+ * Only a field name is shown differently, by its label in `filterFields`. No
  * filter, or an empty one, leaves the line as it was. A filter too long for
  * the line is cut and ends in `…`; `provenance.runtimeFilter` carries it whole.
  *
@@ -824,13 +824,12 @@ const FILTERED_SOURCE_LINE_MAX = 280;
  * when one applied to this caller's answer or cannot be ruled out
  * (`dataset-row-restriction.ts`): two callers with different totals are then
  * cited by two lines, and a caller known to be unrestricted is not told the
- * figure is partial. Both are read off `provenance` (`dateRanges`, `scope`), the
- * block the in-product chat draws, so the line and the block state one thing.
+ * figure is partial. Both, and the filter's labels, are read off `provenance`,
+ * the block the in-product chat draws, so the line and the block state one thing.
  */
 export function composeDatasetSourceLine(
   provenance: DatasetProvenance,
   locales: readonly (string | undefined)[],
-  fieldLabels: ReadonlyMap<string, string> = new Map(),
 ): string {
   const copy = COPY[datasetToolSentenceLocale(locales)];
   const windows = (provenance.dateRanges ?? []).map(({ label, dateRange }) => (
@@ -844,7 +843,8 @@ export function composeDatasetSourceLine(
   const close = provenance.scope === 'visible_to_you' ? copy.sourceRestricted : '';
   const filter = provenance.runtimeFilter;
   if (!isPlainRecord(filter) || Object.keys(filter).length === 0) return line + close;
-  const text = JSON.stringify(withFieldLabels(filter, unambiguousLabels(filter, fieldLabels)));
+  const labels = new Map((provenance.filterFields ?? []).map(({ name, label }) => [name, label]));
+  const text = JSON.stringify(withFieldLabels(filter, labels));
   const room = FILTERED_SOURCE_LINE_MAX - Array.from(line + copy.sourceFilter('') + close).length;
   return line + copy.sourceFilter(cutText(text, room)) + close;
 }
@@ -860,20 +860,10 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** The field names a filter's conditions are keyed by, through `$and` / `$or` / `$not`. */
-function filterFieldNames(filter: unknown): string[] {
+export function filterFieldNames(filter: unknown): string[] {
   if (Array.isArray(filter)) return filter.flatMap(filterFieldNames);
   if (!isPlainRecord(filter)) return [];
   return Object.entries(filter).flatMap(([key, value]) => (key.startsWith('$') ? filterFieldNames(value) : [key]));
-}
-
-/**
- * The labels this filter may be written with: none when two of the fields it
- * names would read the same, so a line never merges two conditions into one.
- */
-function unambiguousLabels(filter: unknown, labels: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
-  const names = new Set(filterFieldNames(filter));
-  const shown = new Set([...names].map((name) => labels.get(name) ?? name));
-  return shown.size === names.size ? labels : new Map();
 }
 
 /**

@@ -12,6 +12,9 @@
  * ({@link useStudioSaveCoordinator}) and draws {@link StudioSaveControls}.
  *
  * Invariants:
+ *  - A buffer's draft write can carry advisory findings. They are told only
+ *    once its publish has landed, never as "Saved" beside a refusal
+ *    (objectstack#43060).
  *  - The pair is drawn only while some registered buffer is dirty.
  *  - Save sends every dirty buffer of the page, in `order`, one after another,
  *    and each buffer's own `save` writes its item and makes it live (the
@@ -44,6 +47,7 @@ import type { MetadataClient } from '@object-ui/data-objectstack';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 import { t, tFormat } from '../metadata-admin/i18n.js';
 import { LINT_DEBOUNCE_MS } from '../metadata-admin/celLintDebounce.js';
+import { settleHeldAdvisories, withAdvisoriesHeldPerItem } from '../../providers/saveAdvisoryToast.js';
 import {
   isDraftVersionConflict,
   isPublishDraftMoved,
@@ -226,7 +230,7 @@ export function useStudioSaveCoordinator(locale: string): StudioSaveCoordinator 
       for (const entry of entries) {
         let result: StudioSaveResult;
         try {
-          result = await entry.save();
+          result = await withAdvisoriesHeldPerItem(() => entry.save());
         } catch (e) {
           result = { kind: 'refused', reason: e instanceof Error ? e.message : String(e) };
         }
@@ -372,6 +376,11 @@ export const publishCreated: PinnedPublish = async (client, type, name, options 
  * Every discard of the Save's own draft is pinned to the same version
  * (`If-Match`), so the server removes only that draft, never one that moved.
  * Absent (a receipt without a version), both go unpinned, as before.
+ *
+ * objectstack#43060 — the advisory findings of the draft write are held by the
+ * caller's save (`withAdvisoriesHeldPerItem`, which the coordinator's Save
+ * runs in, or `withHeldSaveAdvisories`), since that write came first; this
+ * publish's answer tells or drops them.
  */
 export async function publishSavedItem(
   client: Pick<MetadataClient, 'publish' | 'reset'>,
@@ -438,6 +447,7 @@ export async function publishSavedItem(
         discardBeforeReload,
       );
       if (outcome === 'reloaded') {
+        settleHeldAdvisories(item, false);
         emitMetadataRefresh();
         return { ok: false, reloaded: true, draftDiscarded };
       }
@@ -447,9 +457,11 @@ export async function publishSavedItem(
   } catch (error) {
     // objectstack#37440 — another writer's change is in the draft now: kept.
     if (!draftMoved(error)) await discardSavedDraft();
+    settleHeldAdvisories(item, false);
     emitMetadataRefresh();
     return { ok: false, error, draftDiscarded };
   }
+  settleHeldAdvisories(item, true);
   emitMetadataRefresh();
   return { ok: true };
 }

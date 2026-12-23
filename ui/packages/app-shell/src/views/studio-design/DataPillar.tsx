@@ -192,6 +192,7 @@ import {
   BaseFieldDisplayPatchContext,
 } from './StudioCustomizeControls.js';
 import { SavedToCustomizationNote } from '../../preview/savedToCustomization.js';
+import { withAdvisoriesHeldPerItem } from '../../providers/saveAdvisoryToast.js';
 import {
   FieldDisplayTranslationContext,
   useFieldDisplayTranslationBuffer,
@@ -2067,7 +2068,7 @@ export function DataPillar({
                 if (!destructive) return;
                 setDestructive(null);
                 const label = current?.label || destructive.name;
-                void doSave(destructive).then((result) => {
+                void withAdvisoriesHeldPerItem(() => doSave(destructive)).then((result) => {
                   if (result.kind === 'saved') toast.success(tFormat('engine.studio.save.done', locale, { items: label }));
                 });
               }}
