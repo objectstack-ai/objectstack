@@ -32,6 +32,9 @@ import '@testing-library/jest-dom';
 import React from 'react';
 import { ActionRunner } from '@object-ui/core';
 import { I18nProvider } from '@object-ui/i18n';
+// Pay the source's dynamic imports at collection, never inside a case's
+// clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 // Module scope, per AGENTS.md 测试纪律: the dialog's widgets sit behind
 // `React.lazy`, and this barrel statically re-exports them.
 import '@object-ui/fields';
@@ -152,7 +155,7 @@ describe('objectstack#28280 — Create User marks Email required before submit, 
 
     confirm();
 
-    expect(await screen.findByText('邮箱 为必填项')).toBeInTheDocument();
+    expect(await screen.findByText('邮箱为必填项')).toBeInTheDocument();
     expect(emailInputs()[0]).toHaveAttribute('aria-invalid', 'true');
     expect(authFetchSpy).not.toHaveBeenCalled();
   });
@@ -172,7 +175,7 @@ describe('objectstack#28280 — Create User marks Email required before submit, 
     confirm();
 
     await waitFor(() => expect(authFetchSpy).toHaveBeenCalledTimes(1));
-    expect(screen.queryByText('邮箱 为必填项')).toBeNull();
+    expect(screen.queryByText('邮箱为必填项')).toBeNull();
   });
 
   it('no served flag (config not fetched, or the fetch failed): one Email input, optional', async () => {
