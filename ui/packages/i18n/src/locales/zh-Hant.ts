@@ -1673,6 +1673,8 @@ const zhHant = {
     impersonatedActor: '{{admin}}代{{user}}操作',
     agentActor: 'AI 員工 {{agent}}（以{{user}}身份）',
     agentRun: '執行 {{run}}',
+    connectedAppActor: '{{app}}（以{{user}}身份）',
+    connectedApp: '已連線的應用',
     unknownUser: '未知使用者',
     // Record meta footer (audit provenance)。createdBy/updatedBy 後面跟的是
     // 操作者("建立人 Dev Admin · 5 分鐘前");created/updated 是無操作者時的
@@ -5823,6 +5825,9 @@ const zhHant = {
       hidden: '隱藏的欄位',
       empty: '沒有匹配的欄位',
       addable: '尚未加入檢視',
+      related: '關聯物件的欄位',
+      openRelated: '「{{label}}」的欄位',
+      relatedLoading: '正在載入欄位…',
       add: '新增{{label}}',
       show: '顯示{{label}}',
       hide: '隱藏{{label}}',

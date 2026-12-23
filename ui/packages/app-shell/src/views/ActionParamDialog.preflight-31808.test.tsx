@@ -399,3 +399,103 @@ describe('a read that may not be sent is not sent (objectstack#31808)', () => {
     expect(apiFetch.mock.calls[0][0]).toBe('/api/v1/cloud/packages/plan?name=crm&version=2.0.0');
   });
 });
+
+describe('a param\'s `visible` reads the preflight answer (objectstack#44049)', () => {
+  const cel = (source: string) => ({ dialect: 'cel', source });
+  const NEW_PERMISSIONS = cel('has(preflight.newPermissions) && size(preflight.newPermissions) > 0');
+
+  /** The install action with a checkbox-like param the answer decides on. */
+  function gatedAction(params: Partial<Record<string, Record<string, unknown>>> = {}) {
+    return {
+      ...installAction(),
+      params: [
+        ...PARAMS.map((p) => ({ ...p, ...params[p.name] })),
+        { name: 'accept_permissions', label: 'Accept new permissions', type: 'text', defaultValue: 'no', visible: NEW_PERMISSIONS },
+      ],
+    };
+  }
+  const withPermissions = (newPermissions: string[], findingSet = 'fs_abc') => {
+    const body = plan(findingSet);
+    return { ...body, data: { ...body.data, newPermissions } };
+  };
+  const pick = (version: string) => {
+    type('environment_id', env);
+    type('version', version);
+  };
+  const ready = () => waitFor(() => expect(panel().getAttribute('data-status')).toBe('ready'));
+  const accept = () => screen.queryByTestId('widget-accept_permissions') as HTMLInputElement | null;
+  const submitted = (api: ReturnType<typeof vi.fn>) =>
+    (api.mock.calls[0] as unknown as [{ params: Record<string, unknown> }])[0].params;
+
+  it('is hidden until the answer arrives, then shown with its default, and submitted', async () => {
+    const read = deferred<Response>();
+    apiFetch = vi.fn(() => read.promise);
+    const { api, outcome } = await openDialog(gatedAction());
+    pick('2.0.0');
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(1));
+    expect(accept()).toBeNull();
+    await act(async () => { read.resolve(answer(withPermissions(['crm.delete']))); });
+    await waitFor(() => expect(accept()?.value).toBe('no'));
+    type('accept_permissions', 'yes');
+    fireEvent.click(confirm());
+    await outcome;
+    expect(submitted(api)).toMatchObject({ accept_permissions: 'yes', confirm_schema_upgrade: 'fs_abc' });
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays hidden when the answer gives no reason to ask, and is not submitted', async () => {
+    apiFetch = vi.fn(async () => answer(withPermissions([])));
+    const { api, outcome } = await openDialog(gatedAction());
+    pick('2.0.0');
+    await ready();
+    expect(accept()).toBeNull();
+    fireEvent.click(confirm());
+    await outcome;
+    expect(submitted(api)).not.toHaveProperty('accept_permissions');
+  });
+
+  it('a refused read leaves `preflight` null: the param stays hidden', async () => {
+    apiFetch = vi.fn(async () => answer({ error: 'boom' }, 500));
+    await openDialog(gatedAction());
+    pick('2.0.0');
+    await waitFor(() => expect(panel().getAttribute('data-status')).toBe('failed'));
+    expect(accept()).toBeNull();
+  });
+
+  it('what was accepted for one answer is not carried to the next one', async () => {
+    apiFetch = vi.fn(async (url: string) => answer(withPermissions([url.endsWith('3.0.0') ? 'crm.export' : 'crm.delete'])));
+    await openDialog(gatedAction());
+    pick('2.0.0');
+    await waitFor(() => expect(accept()).toBeTruthy());
+    type('accept_permissions', 'yes');
+    type('version', '3.0.0');
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(accept()?.value).toBe('no'));
+  });
+
+  it('a seeded param the answer hides is not submitted', async () => {
+    const { api, outcome } = await openDialog(gatedAction({
+      confirm_schema_upgrade: { visible: cel('has(preflight.findings) && size(preflight.findings) > 1') },
+    }));
+    pick('2.0.0');
+    await ready();
+    expect(screen.queryByTestId('param-carry-over-confirm_schema_upgrade')).toBeNull();
+    fireEvent.click(confirm());
+    await outcome;
+    expect(submitted(api)).not.toHaveProperty('confirm_schema_upgrade');
+  });
+
+  it('a param the read URL uses is not hidden by the answer: it stays, is reported, and one read is sent', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await openDialog(gatedAction({ version: { visible: cel('preflight == null'), defaultValue: '2.0.0' } }));
+      type('environment_id', env);
+      await ready();
+      expect(screen.getByTestId('widget-version')).toBeTruthy();
+      expect(apiFetch).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls.some(([line]) => /param "version"/.test(String(line)) && /preflight == null/.test(String(line)))).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});

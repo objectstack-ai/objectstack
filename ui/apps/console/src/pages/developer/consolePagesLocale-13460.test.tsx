@@ -26,7 +26,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { I18nProvider } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
@@ -140,7 +140,9 @@ describe('console pages under zh (objectui#13460)', () => {
   it('AI Approvals: the header and the queue card', async () => {
     page(<AiPendingActionsPage />, 'zh');
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(zhSys.aiApprovals.title);
-    expect(screen.getByText(zhSys.aiApprovals.subtitle)).toBeTruthy();
+    // Behind the info icon beside the title (objectstack#43766).
+    fireEvent.click(screen.getByTestId('page-header-info'));
+    expect(screen.getByTestId('page-header-description')).toHaveTextContent(zhSys.aiApprovals.subtitle);
     expect(screen.getByText(zhSys.aiApprovals.queueTitle)).toBeTruthy();
     expect(screen.getByText(zhSys.aiApprovals.queueDescription)).toBeTruthy();
   });
