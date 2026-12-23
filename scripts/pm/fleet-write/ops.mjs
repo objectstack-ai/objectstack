@@ -125,7 +125,9 @@
  * human is asked to look is the owning seat's act, never the relay's: a pull
  * reaches an approver only once the seat's `## 席位核对` ACCEPT and a
  * `## Contract review` PASS on the pull's CURRENT head are both on its thread,
- * the pull is READY, and `Test Core` and `Test UI` are both green on that head
+ * and — in a repository that carries the two suites (`handoff-suites.mjs`,
+ * `HANDOFF_SUITES_REPOS`; elsewhere the two records alone time it) — the pull
+ * is READY, and `Test Core` and `Test UI` are both green on that head
  * — and then as the seat's own hand-off stroke (`label-write.mjs --handoff`):
  * `pr_request_reviewers` below, naming the approvers it owes, and `assign` for
  * an approver who is the pull's author (pm-dispatch SKILL.md, ACCEPT

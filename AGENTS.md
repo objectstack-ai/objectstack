@@ -293,7 +293,7 @@ See `ui/AGENTS.md` for the app-id / localStorage / auth gotchas.
     — judged on the PR's **file list**, not its description; a **mixed diff is not a
     proportion question**, one path hit is enough; to land the rest, split off the governed files. **One Tier H path
     makes the whole PR Tier H.** **Tier H** (人合: every row outside Tier S): the flip lifts on a recorded ACCEPT and same-head
-    review PASS, only to run `Test Core` and `Test UI`, which a draft skips; the rest only for an authorized
+    contract review PASS, only to run `Test Core` and `Test UI`, which drafts skip; the rest only for an authorized
     APPROVED review by an account in `GOVERNED_APPROVERS`, on ANY commit and not dismissed; that word is spent once per
     PR — the OWNING seat then lands it, later pushes included; the click stays the maintainer's. **Tier S**
     (席内达档 L2 审核落地: `.claude/**`, objectstack workflow edits (`readWorkflowDiff`), skills-only wording
@@ -519,7 +519,7 @@ Even inside your own worktree, operate defensively:
    `Dogfood Regression Gate` and `Temporal Conformance (live PG + MySQL)`; any other check is advisory
    ([why](docs/agents/multi-agent-discipline.md#advisory-checks-ride-through)). A required context is matched by
    check-run name, so a rename detaches its gate silently — treat those names as contract. **Two speeds** —
-   PR runs carry the fast set (a draft's, and so its green at arming, without `Test Core` and `Test UI`: marking it ready starts both, an armed
+   PR runs carry the fast set (a draft's, so its green at arming, without `Test Core` and `Test UI`: marking it ready starts both, an armed
    PR waits), queue runs add the dogfood shards and skip both suites; `main`'s scheduled runs carry the full
    battery, a push run both suites and the main-only jobs
    ([detail](docs/agents/multi-agent-discipline.md#two-speeds-which-runs-carry-which-battery)). **Main-red:** a

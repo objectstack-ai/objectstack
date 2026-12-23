@@ -24,7 +24,7 @@ PM 的工作是循环:选卡 → 认领 → 派发 → 收集 → L1 审核 → 
 - ⛔ PM 永不写代码、不写文件;唯一例外是维护者逐 PR 明示授权的 `.claude/` 内部工具 PR。
 - 该例外的 PR 授权原话引在正文。
 - ⛔ 永不以任一账号对受管面 PR 提交批准 review,永不合并受管面 PR。
-- ⛔ 受管面 PR 无授权批准时永不入队或挂 auto-merge;Tier H 翻 ready 须 ACCEPT 与现 head 同形 PASS 在案,只为起跑 draft 不跑的 `Test Core`/`Test UI`;批准在案后席位落地。
+- ⛔ 受管面 PR 无授权批准时永不入队或挂 auto-merge;Tier H 翻 ready 须 ACCEPT 与现 head 同形 PASS 在案,只为起跑 objectstack 上 draft 不跑的 `Test Core`/`Test UI`,他仓不翻;批准在案后席位落地。
 - ⛔ 永不合自己的 PR,永不合红的或未过 L1/L2 审核的 PR,永不绕过合并队列。
 - ⛔ 永不派发 assignee 是别人的卡;⛔ 永不派发带 `needs-user-decision` 或 `pm:retriage` 的卡。
 - ⛔ 永不代维护者答产品或架构问题,⛔ 无代裁通道:席位只分析与推荐,裁决恒出自人工。
@@ -196,19 +196,19 @@ PM 的工作是循环:选卡 → 认领 → 派发 → 收集 → L1 审核 → 
 - 单 PR >3000 行(`landing-operations.md`)⛔ 不拆;它与申报收窄同交人审:换四件套含③,⛔ 无 Tier S 例外。
 - 例外:已裁收窄席位落地,正文申报+`Ruling-ref:`,无受管面,卡无 `security`,现 head PASS 记 `Ruling-ref-verified: yes`+`Security-touching: no`。
 - ① 席位记录落 PR 先于 `pr_ready`/入队且钉 head:速读四行+席位意见,其下 `## 席位核对`。
-- ② PR 悬着等人批,同笔挂 `pm:awaiting-merge`;人工直合即审核记录。
+- ② PR 悬着等人批,同笔挂 `pm:awaiting-merge`。
 - 指针 `ACCEPT → PR #n comment <id>`;受管/spec 面欠 ①–④,席只达档补审现 head 记录未盖处。
 - 核对六项:形态/前提实测/门禁 check-runs/接受的偏差/范围外去向+`Skills-docs:`/落地条款。
 - 终稿 = 席位照自读 diff 校正 dev 草稿、加席位意见行,置顶席位记录;维护者只读评论。
 - `pm:awaiting-merge` 只挂 PR、不入六态,与请审同为等人批清单,随获批、撤回判决或退回离开。
 - 席位落地 = 过落地前检、清标、ready、auto-merge,踢出/变基同法。
-- ③ 请审 = 交棒:照红线翻 ready,两套在现 head 皆绿才同轮一笔 `label-write.mjs --handoff` 交②③,否则它拒。
-- 作者是审批人 ⇒ `assign` 它、请其余(请它必 422);⛔ 永不请席位自身账号;Tier S 不交人。
+- ③ 请审 = 交棒:objectstack 照红线翻 ready、两套现 head 皆绿,他仓凭红线两记录,才同轮一笔 `label-write.mjs --handoff` 交②③。
+- 作者是审批人 ⇒ `assign` 它、请其余;⛔ 永不请席位自身账号;Tier S 不交人。
 - `pr_create` 派不请;`pr_ready` 不请,翻 ready 时 GitHub 仍自行通知 `.github/CODEOWNERS` 各行的 code owner;非例外 head 移即退回;脱中继 PR 自读请/派。
 - 速读「要你做什么」求批点名 PASS 评论 id+`Head-sha`,请点「Merge when ready」,⛔ 不提管理员绕过;无 PASS ⇒ 写 contract review owed 不求批。
 - ④ 轮报单列 awaiting a human merge 并现读请审人;⛔ 未请审不在 chat 报「等你批」,先补请。
 - `domain:skills` 卡的 PR:纯代码面如 `scripts/pm/` 由接卡席自读(清单不减)后落地,守卫仪器除外。
-- Tier S 照 AGENTS.md 指令 14,余皆 H。
+- Tier S 照 AGENTS.md 指令 14。
 - 入队资格:每 check 绿或预期 skip(draft 缺红线两套),⛔ 非必查子集;名单 check-expected-skips.mjs 只判 objectstack。
 - 非必查红是真缺陷或坏门,归 PM 入队前处置;第三种按设计而红,三条全立才可带红入队:
 - 源码自述 pushed 分支上按设计而红、不跑 `merge_group`、PR 评论记明门与因,缺一即否。

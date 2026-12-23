@@ -8,12 +8,14 @@
  * ## Why the door asks
  *
  * `--land` sends `pr_ready`, then `automerge_enable`. On a draft, auto-merge stores nothing, and a Tier H pull used to
- * wait as a draft, so a `--land` sent too early armed nothing. A Tier H pull now waits READY for its approval (ready is
- * what makes `Test Core` and `Test UI` run, and a person is handed only a pull on which both are green), and on a
+ * wait as a draft, so a `--land` sent too early armed nothing. Where the two suites are carried (`handoff-suites.mjs`,
+ * `HANDOFF_SUITES_REPOS`) a Tier H pull now waits READY for its approval (ready is what makes `Test Core` and
+ * `Test UI` run, and a person is handed only a pull on which both are green), and on a
  * ready pull `automerge_enable` IS stored: the pull would enter the merge queue the moment its required checks turn
  * green. The queue guard still refuses that entry (`check-governed-queue-guard.mjs`, the `merge_group` leg: no
  * authorized approval, no standing authorized enqueue ⇒ red), so nothing lands, but the entry is ejected and every
- * entry behind it is rebuilt. This gate refuses the stroke before anything is sent.
+ * entry behind it is rebuilt. This gate refuses the stroke before anything is sent, in every repository: a pull that
+ * waits as a draft elsewhere is refused the same way, since the stroke would ready and arm it.
  *
  * ## What it reads
  *
@@ -89,7 +91,7 @@ export async function landApprovalGate({ repo, issue, headSha = null, tierReadin
     ok: false,
     tier: tier.why,
     why: `no authorized approval is on record (${approval?.reviewsRead ?? reviews.rows.length} review(s) read${others}) and no authorized enqueue stands (${standing?.reason ?? 'none read'})`,
-    clear: 'hand it over with `label-write.mjs --handoff` once `Test Core` and `Test UI` are green on its head, and land it after the authorized approval',
+    clear: 'hand it over with `label-write.mjs --handoff` (in a repository that carries `Test Core` and `Test UI`, once both are green on its head) and land it after the authorized approval',
   };
 }
 

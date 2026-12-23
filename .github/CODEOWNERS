@@ -40,7 +40,7 @@
 # (AGENTS.md Prime Directive #14). At that flip GitHub itself still notifies
 # the code owner of every row below that the pull touches — before the two
 # suites are green, and whatever the fleet does: that notice is the
-# platform's, it is not the hand-off. The fleet relay requests nobody
+# platform's, it is not the hand-off. The relay's `pr_ready` requests nobody
 # (scripts/pm/fleet-write/ops.mjs, "`pr_ready` requests nobody"); the one
 # request a seat makes is the hand-off stroke (`label-write.mjs --handoff`),
 # sent only for a ready pull with both suites green on its head. This file is

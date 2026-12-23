@@ -4023,8 +4023,8 @@ export function h12OrphanLanding(pr, nowMs = Date.now()) {
     `The owning lane PM's landing window should re-read the queue-triage comment and gate-job ` +
     `conclusions, then re-queue, fix, or park it as a draft with a stated reason. ⛔ Except a Tier H diff ` +
     `(\`check-governed-merges.mjs --pr N\` says which): it is never queued or armed before its authorized ` +
-    `approval. One that waits for that approval is handed over with \`label-write.mjs --handoff\` once ` +
-    `\`Test Core\` and \`Test UI\` are green on its head, and one whose approval is on record is landed by its owning seat.`
+    `approval. One that waits for that approval is handed over with \`label-write.mjs --handoff\` (where ` +
+    `\`Test Core\` and \`Test UI\` are carried, once both are green on its head), and one whose approval is on record is landed by its owning seat.`
   );
 }
 
@@ -10836,7 +10836,9 @@ export function renderDanglingReferences(report, { markdown = false } = {}) {
 // ---------------------------------------------------------------------------
 // H43 — an open GOVERNED-SURFACE PR past the seat's hand-off point (its
 // `## 席位核对` ACCEPT and a same-head `## Contract review` PASS are on the
-// thread) that has asked NEITHER approver to look (#14967; the timing below).
+// thread) that has asked NEITHER approver to look (#14967; the timing below) —
+// and, where `Test Core` and `Test UI` are carried, one past that point that is
+// still a DRAFT (the draft clause, below: nobody marked it ready).
 //
 // ## The state nothing could read, and the question that found it
 //
@@ -26097,8 +26099,9 @@ async function sweepInto(findings, seen, seenPrs, seenMerged, seenUnscoped, seen
       bounceByPr.set(pr.number, bounce);
     }
     // …and for a DUE draft, which is never in `handoffOwed` where the suites are carried: ONE submitted-review page
-    // each (`prReviewRowsFor`, the cache H48 reads), so a draft sent back for changes is not told to flip.
-    for (const pr of handoffDraft) {
+    // each (`prReviewRowsFor`, the cache H48 reads), so a draft sent back for changes is not told to flip. Under the
+    // row's probe cap; a draft past it has no bounce reading, and its sentence says the leg was not read.
+    for (const pr of handoffDraft.slice(0, H43_REVIEW_PROBE_CAP)) {
       bounceByPr.set(pr.number, h48BounceReading({ rows: await prCommentRowsFor(pr.number), reviews: await prReviewRowsFor(pr.number), headSha: String(pr.head?.sha ?? ''), authors: recordAuthors }));
     }
 
