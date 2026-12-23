@@ -437,6 +437,7 @@ export async function pullDatasourceSource(
     const drift = new DatasourceDriftJudge({
         mapping, object: sourceObject, source, external, datasource, readPath,
         fields: mappedSourceFields(artifact),
+        ...(deletePolicy.policy === 'mark' && deletePolicy.deletedField !== undefined ? { deletedField: deletePolicy.deletedField } : {}),
         readOne: (where) => {
             const parts = [scope, where].filter((p): p is SyncWindowQuery['where'] => p !== undefined);
             return find({ where: (parts.length === 1 ? parts[0] : { $and: parts }) as SyncWindowQuery['where'], limit: 1 });
@@ -446,6 +447,9 @@ export async function pullDatasourceSource(
     });
     const write = async (rows: Rec[]): Promise<boolean[]> => {
         await drift.judge(rows);
+        // A gone column is read as empty, so only a value, or the judgment, shows the field is there.
+        const flag = deletePolicy.deletedField;
+        if (flag !== undefined && (drift.hasDeletedField || rows.some((row) => row[flag] !== null && row[flag] !== undefined))) marker.sawDeletedField();
         const applied = applyMappingToRows(rows, artifact, { objectSchema: target, trimWhitespace });
         if (!applied.ok) {
             return refuse(applied.code, applied.status, 'mapping_apply_refused', `Mapping "${mapping}": ${applied.error}`);
@@ -493,6 +497,7 @@ export async function pullDatasourceSource(
             } finally {
                 // Counted also where the marking stopped part-way: those rows stay marked.
                 run.progress.marked = marker.marked;
+                run.progress.cleared = marker.cleared;
             }
             return written;
         });
@@ -530,9 +535,11 @@ export async function pullDatasourceSource(
         } finally {
             // Counted also where the marking stopped part-way: those rows stay marked.
             run.progress.marked = marker.marked;
+            run.progress.cleared = marker.cleared;
         }
         note = 'judged';
     }
+    note = marker.noteOf(note);
 
     return {
         source: 'datasource',

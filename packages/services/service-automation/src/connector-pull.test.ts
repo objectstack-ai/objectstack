@@ -1158,6 +1158,41 @@ describe('[ADR-0153 D3] delete marking on a connector source, on a real engine',
         expect(await e.marks()).toEqual({ c1: false, c2: false });
     });
 
+    describe('no record carries deletedField', () => {
+        const NOT_SEEN = 'unjudged, deletedField not seen';
+        const INCREMENTAL = { watermark: { field: 'updated_at', param: 'since' }, deletedField: 'archived' };
+        const FULL_READ = { paging: { style: 'none' }, deletedField: 'archived' };
+        const flag = (id: string, archived: boolean | null, updated_at = '2026-01-01') => rec(id, { archived, updated_at });
+
+        it.each([['incremental', INCREMENTAL], ['full', FULL_READ]])('%s: a row that came back is cleared as before, and the run says that no record carried the field', async (_kind, source) => {
+            // A source that sends the flag on deleted records only: this is its ordinary run.
+            const e = await onEngine(source, [[rec('c1'), flag('c2', true)], [rec('c1', { updated_at: '2026-01-05' }), rec('c2', { updated_at: '2026-01-05' })]]);
+            await e.pull();
+            expect(await e.marks()).toEqual({ c1: false, c2: true });
+            const second = await e.pull();
+            expect(second.source === 'connector' && second.deletes).toEqual({ note: NOT_SEEN, marked: 0, cleared: 1 });
+            expect(await e.marks()).toEqual({ c1: false, c2: false });
+        });
+
+        it('one record that carries it, null included, is enough for the run to say what it did', async () => {
+            const e = await onEngine(INCREMENTAL, [[flag('c1', false), flag('c2', true)], [flag('c1', null, '2026-01-05'), rec('c2', { updated_at: '2026-01-05' })]]);
+            await e.pull();
+            const second = await e.pull();
+            expect(second.source === 'connector' && second.deletes).toEqual({ note: 'by deletedField', marked: 0, cleared: 1 });
+        });
+
+        it.each([
+            ['the run read nothing', INCREMENTAL, [], 'by deletedField'],
+            ['deletePolicy ignore reads no flag', { ...INCREMENTAL, deletePolicy: 'ignore' }, [rec('c1', { updated_at: '2026-01-05' })], 'ignored'],
+            ['no deletedField is declared', { paging: { style: 'none' } }, [rec('c1')], 'judged'],
+        ])('CONTROL: %s: the note is what it was', async (_name, source, answer, note) => {
+            const e = await onEngine(source, [[flag('c1', false)], answer]);
+            await e.pull();
+            const second = await e.pull();
+            expect(second.source === 'connector' && second.deletes?.note).toBe(note);
+        });
+    });
+
     it('an incremental source under mark with no deletedField is refused delete_policy_unhonourable (400) before the action is called', async () => {
         const e = await onEngine({ watermark: { field: 'updated_at', param: 'since' } }, [[rec('c1')]]);
         const err = await e.pull().then(() => undefined, (x: unknown) => x);
