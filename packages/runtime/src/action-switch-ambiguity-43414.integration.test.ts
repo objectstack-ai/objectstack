@@ -80,8 +80,8 @@ const sharedBy = (who: string, object: string) => (Object.keys(BINDINGS) as Arra
 const alphaNames = ['booted', 'plugin', 'installed', 'late'].flatMap((who) => ['own', 'other', 'none'].map((b) => `${who}_${b}`));
 
 const alpha = () => pack(ALPHA,
-    [objectOf(ORDER, ['two_own_booted']), objectOf(NOTE, ['two_own_booted'])],
-    [...[...alphaNames, 'late_same', 'armed', 'solo', 'customized', 'hosted', 'launching'].map((n) => script(n, ORDER)), script('late_same_none', NONE)]);
+    [objectOf(ORDER, ['two_own_booted', 'hosted']), objectOf(NOTE, ['two_own_booted'])],
+    [...[...alphaNames, 'late_same', 'armed', 'solo', 'customized', 'launching'].map((n) => script(n, ORDER)), script('late_same_none', NONE)]);
 const gamma = () => pack(GAMMA, [objectOf('gamma_x')], [
     ...sharedBy('booted', 'gamma_x'),
     // Withheld from the listings once BETA is disabled: it reads one of BETA's objects.
@@ -222,7 +222,7 @@ describe('[#43414] the action switch and a name several declarations share', () 
                 await save(rig, { type: 'action', name, item: script(name, object) });
             }
             // Host code registers an action and names no package for it.
-            (rig.engine.registry as any).registerItem('action', script('hosted', NOTE), 'name');
+            (rig.engine.registry as any).registerItem('action', script('hosted', NONE), 'name');
             // The environment customizes two packages' own actions, and an object that carries one.
             expect((await http(rig, 'POST', `/packages/${ALPHA}/ensure-customization`, {})).data).toMatchObject({ packageId: PAIR });
             for (const [name, object, base] of [['customized', ORDER, ALPHA], ['customized_two', 'delta_y', DELTA]] as const) {
@@ -311,7 +311,7 @@ describe('[#43414] the action switch and a name several declarations share', () 
             }, 60_000);
 
             it('an action host code registered with no package has no owner to tell, so it does not count', async () => {
-                expect(await served(rig, 'action', 'hosted')).toBeDefined();
+                expect((await served(rig, 'action', 'hosted'))._packageId).toBeUndefined();
                 await expectSwitched(rig, 'hosted', ORDER, ALPHA);
             }, 60_000);
         });
