@@ -530,9 +530,9 @@ result: { id: '1', ... }
 
 ## Common Patterns
 
-Masking a value belongs in field-level configuration: `maskingRule` serves the partial value, and the
-full one only to a caller holding all of the field's `requiredPermissions`; `type: 'secret'` is a
-credential; `internal: true` omits the value from every `find` / `findOne` result
+Masking a value belongs in field-level configuration: `maskingRule` serves every non-system caller the
+partial value; add `requiredPermissions` to serve the full one to a caller holding all of them;
+`type: 'secret'` is a credential; `internal: true` omits the value from every `find` / `findOne` result
 ([`rules/security.md` § Sensitive fields](../rules/security.md#sensitive-fields--secret-type--requiredpermissions)).
 
 ### 1. Preventing Deletion (sandboxed `body`)
