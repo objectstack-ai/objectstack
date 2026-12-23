@@ -144,7 +144,7 @@ A check outside the required set is advisory and rides through, and an advisory 
 **The queue does not run `Test Core` or `Test UI`** (#43502, a one-week trial). Both checks report success on a
 queue run with every shard skipped. The PR run tests the head before it enters the queue, and the push run on `main`
 is the first one that tests the merge. When either suite is red there, `scheduled-full-run-card.yml` runs the failed
-jobs once more; a second red files one card with the pull requests of that push and the failing files. Fix or revert
+jobs once more; a second red files one card with the pull requests of every merge that run covers and the failing files. Fix or revert
 it within 2 hours. Rules and self-test: `scripts/ci/main-push-red.mjs`.
 
 **A draft runs neither suite** (#43281, ruling record 7979753281). On a draft the shards of `Test Core` and `Test UI`
@@ -160,6 +160,15 @@ every commit has one that is green and built on its first parent, the push runs 
 the queue runs in its `Borrowed queue verdict` job. `Test Core` and `Test UI` are never borrowed: the queue does not
 run them. A missing, red, running or differently based queue run, or any read failure, runs the whole battery. The
 release gate re-reads the head's queue run when a borrowed push decides, and the 4-hourly schedule is unchanged.
+
+**Push runs on `main` run one at a time** (the maintainer's order of 2026-12-23). The first attempt of every push run
+of `CI` and of `Lint & Type Check` shares one concurrency group. The run in progress is never cancelled, the newest
+push waits, and a push that arrives while another is waiting replaces it, so the replaced push's run ends `cancelled`
+without starting a job. That run is not a missing test: the run that does start diffs from the nearest commit whose
+push run reached a verdict (`scheduled-full-run.mjs --push-base`), so its paths filter, its `Test Core` set and its
+queue probe cover every merge since then. A re-run keeps a group of its own. Two things follow for a reader: a
+`cancelled` push run on a commit of `main` is normal, and the newest merge's verdict can be one run behind, up to
+about 45 minutes.
 Rules and pins: `scripts/ci/scheduled-full-run.mjs` HALF 4.
 
 ## Re-arm awareness

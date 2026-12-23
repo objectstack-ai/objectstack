@@ -369,7 +369,7 @@ Field-level failures carry a `fields` array.
 
 ### Concurrent Update — `409 Conflict`
 
-Returned when an `If-Match` / `expectedVersion` token no longer matches the stored record. `PATCH` and `DELETE` of one record answer it alike.
+Returned when an `If-Match` / `expectedVersion` token no longer matches the stored record. `PATCH` and `DELETE` of one record answer it alike. In a per-object batch (`/batch`, `/updateMany`) the row carries `expectedVersion`, and the conflict is that row's error: see [Batch Operations](#8-batch-operations).
 
 ```json
 {
@@ -543,6 +543,19 @@ Send `options.atomic: true` to run the whole batch inside one database transacti
   }
 }
 ```
+
+An `update`, `upsert` or `delete` record may also carry `expectedVersion`, the `updated_at` the client read. When the stored record has moved on, that record is not written and its entry in `results` fails with:
+
+```json
+{
+  "code": "CONCURRENT_UPDATE",
+  "message": "Record was modified by another user",
+  "httpStatus": 409,
+  "details": { "currentVersion": "2025-01-20T14:15:00.000Z" }
+}
+```
+
+`/updateMany` records take the same key.
 
 ### Response — `200 OK`
 

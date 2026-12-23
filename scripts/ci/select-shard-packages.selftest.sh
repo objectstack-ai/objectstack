@@ -331,7 +331,7 @@ expect_packages '3:a,b,c'
 reset_controls; at "$M"
 run_case 'push: no before sha in the payload' "$REPO" push '' '' '' ''
 expect_rc 0
-expect_warnings 'no before + resolve' "::warning::This push event carries no before sha, so the affected-set diff base cannot be computed.
+expect_warnings 'no before + resolve' "::warning::This push run was handed no push base (ci.yml's push-base step resolved none), so the affected-set diff base cannot be computed.
 ::warning::Could not resolve this push's previous commit '' in this checkout; falling back to the full package list for this shard rather than selecting nothing (#16467)."
 expect_turbo 'full only' "$full_call"
 expect_union 'not invoked' ''

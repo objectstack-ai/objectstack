@@ -16,7 +16,9 @@
  * - `isSameApp(a, b)` / `appIdentityKey(apps, app)` — which app is which: an
  *   app is its name AND its package, so two packages' same-named apps are two
  *   apps (objectstack#43614). A reader that asks "is this the current app?" or
- *   keeps something per app asks here, never `app.name` alone.
+ *   keeps something per app asks here, never `app.name` alone. A request that
+ *   names an app asks `sharesAppName(apps, app)` whether it must name the
+ *   package too (objectstack#43777).
  * - `resolveHostAppSegment(apps, preferred)` — which app should HOST a
  *   framework-owned, app-independent page for this user (see below).
  */
@@ -122,9 +124,20 @@ export function appIdentityKey<T extends AppRouteLike>(
   app: T | null | undefined,
 ): string | undefined {
   if (!app) return undefined;
-  const shared = (apps ?? []).some((a) => a != null && a.name === app.name && !isSameApp(a, app));
-  if (!shared && typeof app.name === 'string') return app.name;
+  if (!sharesAppName(apps, app) && typeof app.name === 'string') return app.name;
   return appAddressSegment(apps, app);
+}
+
+/**
+ * Whether another app among `apps` has `app`'s name, so the name alone does
+ * not say which app a request is about and the request must name the package
+ * too (objectstack#43777).
+ */
+export function sharesAppName(
+  apps: readonly (AppRouteLike | null | undefined)[] | null | undefined,
+  app: AppRouteLike | null | undefined,
+): boolean {
+  return app != null && (apps ?? []).some((a) => a != null && a.name === app.name && !isSameApp(a, app));
 }
 
 /**

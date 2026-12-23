@@ -30,6 +30,11 @@
  * A filter that declares no `type` needs the same facts: its control and its
  * lowering follow the type of the field it is bound to
  * ({@link settleUntypedFilters}).
+ *
+ * A declared `select` with no options of its own offers the bound field's. When
+ * it is bound to a dotted path (`account.region`), that field belongs to a
+ * related object, so the definitions along the path are read as well
+ * ({@link relatedOptionPaths}).
  */
 
 import { useEffect, useState } from 'react';
@@ -43,7 +48,9 @@ import {
   BOOLEAN_VALUE_TYPES,
   CALENDAR_DATE_TYPES,
   INSTANT_TYPES,
+  MULTI_OPTION_TYPES,
   NUMERIC_VALUE_TYPES,
+  SINGLE_OPTION_TYPES,
   isDateRangePresetName,
 } from '@objectstack/spec/browser-safe';
 import { jsonColumnFilterOperators, type FilterFieldStorageFacts } from '@object-ui/components';
@@ -57,10 +64,25 @@ export interface FilterFieldSource {
   name: string;
 }
 
+/** What the filters read of one field: how it is stored, and the choices it declares. */
+export interface FilterFieldFact extends FilterFieldStorageFacts {
+  options?: ReadonlyArray<{ value: string; label: string }>;
+}
+
 /** What the dashboard knows about one source's field definitions. */
 export type FilterFieldFacts =
   | { status: 'pending' }
-  | { status: 'ready'; object: string; fields: Readonly<Record<string, FilterFieldStorageFacts>> }
+  | {
+      status: 'ready';
+      object: string;
+      fields: Readonly<Record<string, FilterFieldFact>>;
+      /**
+       * The fields the asked dotted paths end at, by path. Kept apart from
+       * `fields`: a filter that declares no `type` stays a text input on a
+       * dotted path, whether or not another filter had the path read.
+       */
+      related?: Readonly<Record<string, FilterFieldFact>>;
+    }
   | { status: 'unavailable'; reason: string };
 
 /**
@@ -83,26 +105,33 @@ export function filterFieldSource(widget: unknown): FilterFieldSource | undefine
   return undefined;
 }
 
-/** The storage facts of every field an object schema declares. */
-function readFieldFacts(objectSchema: unknown): Record<string, FilterFieldStorageFacts> {
+/** The definition of every field an object schema declares, by name. */
+function fieldDefinitions(objectSchema: unknown): Map<string, unknown> {
   const fields = (objectSchema as { fields?: unknown } | null | undefined)?.fields;
-  const out: Record<string, FilterFieldStorageFacts> = {};
   if (Array.isArray(fields)) {
-    for (const f of fields) {
+    return new Map(fields.flatMap((f): Array<[string, unknown]> => {
       const name = (f as { name?: unknown })?.name;
-      if (typeof name === 'string' && name) out[name] = storageFacts(f);
-    }
-  } else if (fields && typeof fields === 'object') {
-    for (const [name, f] of Object.entries(fields as Record<string, unknown>)) out[name] = storageFacts(f);
+      return typeof name === 'string' && name ? [[name, f]] : [];
+    }));
   }
-  return out;
+  return new Map(fields && typeof fields === 'object' ? Object.entries(fields as Record<string, unknown>) : []);
 }
 
-function storageFacts(field: unknown): FilterFieldStorageFacts {
-  const f = (field ?? {}) as { type?: unknown; multiple?: unknown };
+/** The facts of every field an object schema declares. */
+function readFieldFacts(objectSchema: unknown): Record<string, FilterFieldFact> {
+  return Object.fromEntries([...fieldDefinitions(objectSchema)].map(([name, f]) => [name, fieldFact(f)]));
+}
+
+function fieldFact(field: unknown): FilterFieldFact {
+  const f = (field ?? {}) as { type?: unknown; multiple?: unknown; options?: unknown };
+  const options = (Array.isArray(f.options) ? f.options : []).flatMap((o) => {
+    const { value, label } = (o ?? {}) as { value?: unknown; label?: unknown };
+    return typeof value === 'string' && value !== '' && typeof label === 'string' ? [{ value, label }] : [];
+  });
   return {
     ...(typeof f.type === 'string' ? { type: f.type } : {}),
     ...(f.multiple === true ? { multiple: true } : {}),
+    ...(options.length > 0 ? { options } : {}),
   };
 }
 
@@ -111,10 +140,45 @@ function describeError(error: unknown): string {
   return String(error);
 }
 
+/**
+ * The facts of the field each dotted path ends at, walked from `schema` through
+ * the relations the path names. A path that names no relation or no declared
+ * field is left out; so is one whose related definition cannot be read, which
+ * the console says.
+ */
+async function readRelatedFacts(
+  getObjectSchema: (object: string) => Promise<unknown>,
+  schema: unknown,
+  paths: readonly string[],
+): Promise<Record<string, FilterFieldFact>> {
+  const out: Record<string, FilterFieldFact> = {};
+  await Promise.all(paths.map(async (path) => {
+    const relations = path.split('.');
+    const last = relations.pop() as string;
+    let fields = fieldDefinitions(schema);
+    for (const relation of relations) {
+      const target = (fields.get(relation) as { reference?: unknown } | undefined)?.reference;
+      if (typeof target !== 'string' || !target) return;
+      try {
+        fields = fieldDefinitions(await getObjectSchema(target));
+      } catch (error) {
+        console.warn(
+          `[dashboard-filters] the options of "${path}" are not offered: reading object "${target}" failed: ` +
+            `${describeError(error)}. Declare the filter's options, or optionsFrom.`,
+        );
+        return;
+      }
+    }
+    if (fields.has(last)) out[path] = fieldFact(fields.get(last));
+  }));
+  return out;
+}
+
 async function resolveFacts(
   dataSource: DataSource | undefined,
   source: FilterFieldSource,
   callerPackage: string | undefined,
+  relatedPaths: readonly string[],
 ): Promise<FilterFieldFacts> {
   let object = source.name;
   if (source.kind === 'dataset') {
@@ -137,7 +201,9 @@ async function resolveFacts(
   }
   try {
     const schema = await dataSource.getObjectSchema(object);
-    return { status: 'ready', object, fields: readFieldFacts(schema) };
+    const facts = { status: 'ready', object, fields: readFieldFacts(schema) } as const;
+    if (relatedPaths.length === 0) return facts;
+    return { ...facts, related: await readRelatedFacts((name) => dataSource.getObjectSchema(name), schema, relatedPaths) };
   } catch (error) {
     return { status: 'unavailable', reason: `reading object "${object}" failed: ${describeError(error)}` };
   }
@@ -157,8 +223,8 @@ function unreadableReason(dataSource: DataSource | undefined, source: FilterFiel
   return undefined;
 }
 
-function factsKey(callerPackage: string | undefined, sourceKey: string): string {
-  return `${callerPackage ?? ''}\n${sourceKey}`;
+function factsKey(callerPackage: string | undefined, sourceKey: string, pathSignature: string): string {
+  return `${callerPackage ?? ''}\n${sourceKey}\n${pathSignature}`;
 }
 
 /**
@@ -166,6 +232,9 @@ function factsKey(callerPackage: string | undefined, sourceKey: string): string 
  * source and reader package, and answer them through the returned lookup. A
  * source the data source cannot be asked about answers `unavailable` at once;
  * one asked and not yet answered reads `pending`.
+ *
+ * `relatedPaths` are the dotted paths to follow from those sources
+ * ({@link relatedOptionPaths}).
  *
  * The effect is keyed on the sources' KEYS joined to one string, never on an
  * array identity (`ui/AGENTS.md` #10), so a re-render with the same widgets
@@ -175,31 +244,34 @@ export function useFilterFieldFacts(
   dataSource: DataSource | undefined,
   sources: readonly FilterFieldSource[],
   callerPackage: string | undefined,
+  relatedPaths: readonly string[] = [],
 ): (source: FilterFieldSource) => FilterFieldFacts {
   const [answers, setAnswers] = useState<ReadonlyMap<string, FilterFieldFacts>>(() => new Map());
   const signature = Array.from(new Set(sources.map((s) => s.key))).sort().join('\n');
+  const pathSignature = Array.from(new Set(relatedPaths)).sort().join('\n');
 
   useEffect(() => {
     if (!signature) return;
     let cancelled = false;
+    const paths = pathSignature ? pathSignature.split('\n') : [];
     for (const key of signature.split('\n')) {
       const kind = key.startsWith('dataset:') ? 'dataset' : 'object';
       const source: FilterFieldSource = { key, kind, name: key.slice(kind.length + 1) };
       if (unreadableReason(dataSource, source)) continue;
-      void resolveFacts(dataSource, source, callerPackage).then((answer) => {
+      void resolveFacts(dataSource, source, callerPackage, paths).then((answer) => {
         if (cancelled) return;
-        setAnswers((prev) => new Map(prev).set(factsKey(callerPackage, key), answer));
+        setAnswers((prev) => new Map(prev).set(factsKey(callerPackage, key, pathSignature), answer));
       });
     }
     return () => {
       cancelled = true;
     };
-  }, [dataSource, signature, callerPackage]);
+  }, [dataSource, signature, callerPackage, pathSignature]);
 
   return (source) => {
     const reason = unreadableReason(dataSource, source);
     if (reason) return { status: 'unavailable', reason };
-    return answers.get(factsKey(callerPackage, source.key)) ?? PENDING;
+    return answers.get(factsKey(callerPackage, source.key, pathSignature)) ?? PENDING;
   };
 }
 
@@ -213,9 +285,10 @@ export function jsonColumnOperatorsFor(
   facts: FilterFieldFacts | undefined,
 ): DashboardFilterJsonColumnOperators | undefined {
   if (facts?.status !== 'ready') return undefined;
-  return (field) => (Object.prototype.hasOwnProperty.call(facts.fields, field)
-    ? jsonColumnFilterOperators(facts.fields[field])
-    : undefined);
+  return (field) => {
+    const fact = selectFactIn(facts, field);
+    return fact && jsonColumnFilterOperators(fact);
+  };
 }
 
 /** The slice of a widget its filter bindings are read from. */
@@ -235,15 +308,19 @@ export interface FilterFieldSite {
  *    dataset query over a numeric or boolean field, answers it with no rows).
  *    The filter compares the field instead: a number input, the date-range
  *    control, a Yes / No select.
- *  - `text`: every other field, exactly as before. That is a field that holds
- *    text (`select`, `lookup` and `multiselect` included, where `$contains`
- *    matches the stored value), a field no filter type compares (`time`,
- *    `json`, `formula`), and a field whose definition is not known.
+ *  - `option`: a choice field that declares its options. The filter is a select
+ *    over them: the field stores an option's value, so the label a viewer would
+ *    type matches no record.
+ *  - `text`: every other field. That is a field that holds text (a `lookup`, a
+ *    free-form `tags` and a choice field with no options in its definition
+ *    included, where `$contains` matches the stored value), a field no filter
+ *    type compares (`time`, `json`, `formula`), and a field whose definition is
+ *    not known.
  *
  * The classes are the spec's own sets, the ones its filter doors read a field
  * by, so this names no field type.
  */
-export type UntypedFilterReading = 'text' | 'number' | 'date' | 'boolean';
+export type UntypedFilterReading = 'text' | 'number' | 'date' | 'boolean' | 'option';
 
 export function untypedFilterReading(fieldType: string | undefined): UntypedFilterReading {
   if (fieldType === undefined) return 'text';
@@ -253,12 +330,25 @@ export function untypedFilterReading(fieldType: string | undefined): UntypedFilt
   return 'text';
 }
 
+/** The options of a field picked from a closed list; `undefined` when it is not one, or declares none. */
+function choicesOf(fact: FilterFieldFact | undefined): FilterFieldFact['options'] {
+  const type = fact?.type;
+  if (type === undefined || type === 'tags') return undefined;
+  return SINGLE_OPTION_TYPES.has(type) || MULTI_OPTION_TYPES.has(type) ? fact?.options : undefined;
+}
+
+/** {@link untypedFilterReading} for a field whose definition was read, or for none. */
+function readingOf(fact: FilterFieldFact | undefined): UntypedFilterReading {
+  return choicesOf(fact) ? 'option' : untypedFilterReading(fact?.type);
+}
+
 /** The declared filter type each reading draws and lowers as. */
 const FILTER_TYPE_OF_READING = {
   text: 'text',
   number: 'number',
   date: 'date',
   boolean: 'select',
+  option: 'select',
 } as const satisfies Record<UntypedFilterReading, DashboardFilterDef['type']>;
 
 /** The two stored values a boolean reading offers, spelled as a select holds them. */
@@ -286,7 +376,9 @@ function isUnset(value: unknown): boolean {
  * date-range control shows.
  */
 function readUntypedValue(reading: UntypedFilterReading, value: unknown): unknown {
-  if (reading === 'text' || isUnset(value)) return isUnset(value) ? undefined : value;
+  // An option is the stored string. A value no option carries is kept, so the
+  // control shows it.
+  if (reading === 'text' || reading === 'option' || isUnset(value)) return isUnset(value) ? undefined : value;
   switch (reading) {
     case 'number': {
       if (typeof value === 'string' && value.trim() === '') return undefined;
@@ -310,10 +402,64 @@ function boundFieldOf(widget: FilterBoundWidget, def: DashboardFilterDef): strin
   return typeof binding === 'string' && binding ? binding : def.field;
 }
 
-/** The declared type of `field`; `undefined` when the facts do not say. */
-function fieldTypeIn(facts: FilterFieldFacts | undefined, field: string): string | undefined {
+/** What the facts say about `field`; `undefined` when they do not name it. */
+function factIn(facts: FilterFieldFacts | undefined, field: string): FilterFieldFact | undefined {
   if (facts?.status !== 'ready') return undefined;
-  return Object.prototype.hasOwnProperty.call(facts.fields, field) ? facts.fields[field].type : undefined;
+  return Object.prototype.hasOwnProperty.call(facts.fields, field) ? facts.fields[field] : undefined;
+}
+
+/** {@link factIn}, or what was read at the end of a dotted path: what a declared select reads. */
+function selectFactIn(facts: FilterFieldFacts | undefined, field: string): FilterFieldFact | undefined {
+  const own = factIn(facts, field);
+  if (own || facts?.status !== 'ready' || !facts.related) return own;
+  return Object.prototype.hasOwnProperty.call(facts.related, field) ? facts.related[field] : undefined;
+}
+
+/** A declared `select` that names no option source of its own, so it offers the bound field's. */
+function borrowsOptions(def: DashboardFilterDef): boolean {
+  return def.type === 'select' && !def.options?.length && !def.optionsFrom;
+}
+
+/**
+ * The dotted paths whose options the filters need: every one a declared
+ * `select` with no option source is bound to. No other filter reads a related
+ * object's definition, so a dashboard without such a filter asks for none.
+ */
+export function relatedOptionPaths(defs: DashboardFilterDef[], sites: readonly FilterFieldSite[]): string[] {
+  return defs.filter(borrowsOptions).flatMap((def) =>
+    sites.flatMap(({ widget }) => {
+      const field = boundFieldOf(widget, def);
+      return field?.includes('.') ? [field] : [];
+    }));
+}
+
+/** The options of every choice field `def` is bound to, each value once, in declared order. */
+function boundOptions(
+  def: DashboardFilterDef,
+  sites: readonly FilterFieldSite[],
+  factsFor: (source: FilterFieldSource) => FilterFieldFacts,
+): DashboardFilterDef['options'] {
+  const out = new Map<string, { value: string; label: string }>();
+  for (const { widget, source } of sites) {
+    const field = boundFieldOf(widget, def);
+    for (const o of (field !== undefined && choicesOf(selectFactIn(factsFor(source), field))) || []) {
+      if (!out.has(o.value)) out.set(o.value, o);
+    }
+  }
+  return out.size > 0 ? [...out.values()] : undefined;
+}
+
+/** Whether every field `def` is bound to is known to hold a yes/no value. */
+function boundToBooleansOnly(
+  def: DashboardFilterDef,
+  sites: readonly FilterFieldSite[],
+  factsFor: (source: FilterFieldSource) => FilterFieldFacts,
+): boolean {
+  const readings = sites.flatMap(({ widget, source }) => {
+    const field = boundFieldOf(widget, def);
+    return field === undefined ? [] : [readingOf(selectFactIn(factsFor(source), field))];
+  });
+  return readings.length > 0 && readings.every((reading) => reading === 'boolean');
 }
 
 /**
@@ -337,7 +483,7 @@ function controlReading(
       pending = true;
       continue;
     }
-    const own = untypedFilterReading(fieldTypeIn(facts, field));
+    const own = readingOf(factIn(facts, field));
     if (own === 'text' || (reading !== undefined && reading !== own)) return 'text';
     reading = own;
   }
@@ -357,7 +503,9 @@ export interface SettledFilters {
 /**
  * Give every filter that declares no `type` the type of the field it is bound
  * to, for the filter bar and for the values both the bar and the widgets'
- * queries read. A filter that declares a type passes through untouched.
+ * queries read. A filter that declares a type keeps it; a declared `select` with
+ * no option source of its own is given the bound field's options, or Yes / No
+ * when it is bound to yes/no fields.
  *
  * The filter variables are seeded before any definition is read, so a default
  * reaches this as authored; it is read here, once, so the control shows the
@@ -374,6 +522,19 @@ export function settleUntypedFilters(
   const settling = new Set<string>();
   const readValues: Record<string, unknown> = {};
   const settled = defs.map((def): DashboardFilterDef => {
+    if (borrowsOptions(def)) {
+      // A declared select that names no option source would offer nothing.
+      const options = boundOptions(def, sites, factsFor);
+      if (options) return { ...def, options };
+      if (!boundToBooleansOnly(def, sites, factsFor)) return def;
+      // An authored `true` is the option 'true'. A value that is neither is kept.
+      readValues[def.name] = readUntypedValue('boolean', values[def.name]) ?? values[def.name];
+      return {
+        ...def,
+        options: booleanOptions(undefined, booleanLabels),
+        defaultValue: readUntypedValue('boolean', def.defaultValue) ?? def.defaultValue,
+      };
+    }
     if (!def.untyped || def.awaitingSession) return def;
     const reading = controlReading(def, sites, factsFor);
     if (reading === undefined) {
@@ -391,6 +552,7 @@ export function settleUntypedFilters(
       type: FILTER_TYPE_OF_READING[reading],
       defaultValue,
       ...(reading === 'boolean' ? { options: booleanOptions(def.options, booleanLabels), optionsFrom: undefined } : {}),
+      ...(reading === 'option' && !def.options?.length && !def.optionsFrom ? { options: boundOptions(def, sites, factsFor) } : {}),
     };
   });
   return { defs: settled, values: { ...values, ...readValues }, settling };
@@ -427,10 +589,13 @@ export function settleUntypedFiltersForWidget(
   const settled = defs.map((def): DashboardFilterDef => {
     if (!def.untyped) return def;
     const field = boundFieldOf(widget, def);
-    const reading = field === undefined ? 'text' : untypedFilterReading(fieldTypeIn(facts, field));
+    const reading = field === undefined ? 'text' : readingOf(factIn(facts, field));
     if (reading === 'text') return def;
     const value = readUntypedValue(reading, values[def.name]);
     if (value === undefined) return def;
+    // A value written for the text reading that is no option of this field keeps
+    // the text lowering too.
+    if (reading === 'option' && !choicesOf(factIn(facts, field as string))?.some((o) => o.value === value)) return def;
     readValues[def.name] = value;
     return { ...def, type: FILTER_TYPE_OF_READING[reading] };
   });
