@@ -75,7 +75,7 @@ import {
 } from '../../studio-design/datasetCreate.js';
 import type { ObjectFieldInfo } from '../previews/useObjectFields.js';
 import { widgetMissingInputs } from '../../studio-design/metadataError.js';
-import { widgetTypeChoices } from '../previews/widget-types.js';
+import { WIDGET_TYPE_META, widgetTypeChoices } from '../previews/widget-types.js';
 
 // ADR-0021: dashboard widgets author the semantic-layer dataset shape only
 // (dataset + dimensions + values). The pre-ADR-0021 inline single-object query

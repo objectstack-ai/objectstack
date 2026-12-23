@@ -340,7 +340,10 @@ describe('DashboardWidgetInspector — a dataset made with New dataset keeps the
 
   it('prefers a field the author chose to total, gives a single-number card no group-by, and keeps picks that stand', () => {
     const TOTALLED = { ...CREATED, measures: [...CREATED.measures, { name: 'hours', aggregate: 'sum', field: 'hours' }] };
-    expect(createdDatasetPatch('repair_orders', { type: 'metric' }, [TOTALLED])).toEqual({ dataset: 'repair_orders', values: ['hours'] });
+    // One number, no group-by: the types only a stored card still has (objectstack#43810) included.
+    for (const type of ['metric', 'gauge', 'solid-gauge', 'bullet']) {
+      expect(createdDatasetPatch('repair_orders', { type }, [TOTALLED]), type).toEqual({ dataset: 'repair_orders', values: ['hours'] });
+    }
     expect(createdDatasetPatch('repair_orders', { type: 'bar', values: ['record_count'], dimensions: ['owner'] }, [TOTALLED])).toEqual({
       dataset: 'repair_orders',
       dimensions: ['owner'],
