@@ -12,7 +12,7 @@ import { BusinessUnitGraphService } from './business-unit-graph.js';
 import { bindBusinessUnitTreeRecompute, writeCanChangeExpansion } from './bu-tree-recompute.js';
 import { backfillPrimaryBu, bindPrimaryBuHooks, reprojectPrimaryBu } from './primary-bu-projection.js';
 import { ruleRegrantQueue } from './rule-hooks.js';
-import { bootDatedUnits, DAY, ORG, SYSTEM, type DatedUnits } from './unit-membership-dates.testkit.js';
+import { bootDatedUnits, DAY, ORG, SYSTEM, type DatedUnits } from './__tests__/unit-membership-dates.testkit.js';
 
 const at = (delta: number) => new Date(Date.now() + delta).toISOString();
 const ENDED = () => ({ effective_from: at(-30 * DAY), effective_to: at(-DAY) });

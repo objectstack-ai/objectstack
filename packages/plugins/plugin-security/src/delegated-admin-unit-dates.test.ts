@@ -58,8 +58,10 @@ function harness(target: Dates | null, primary: string | null = null) {
     ],
     sys_user_permission_set: [{ id: 'g_target', user_id: 'u_target', permission_set: 'sales_user' }],
   };
-  const matches = (row: any, where: any) => Object.entries(where ?? {}).every(([key, value]) =>
-    Array.isArray((value as any)?.$in) ? (value as any).$in.includes(row[key]) : row[key] === value);
+  const matches = (row: any, where: any) => Object.entries(where ?? {}).every(([key, value]) => {
+    if (key.startsWith('$')) throw new Error(`fake driver: unsupported operator ${key}`);
+    return Array.isArray((value as any)?.$in) ? (value as any).$in.includes(row[key]) : row[key] === value;
+  });
   const ql: any = {
     async find(object: string, opts: any) {
       const rows = (tables[object] ?? []).filter((row) => matches(row, opts?.where));

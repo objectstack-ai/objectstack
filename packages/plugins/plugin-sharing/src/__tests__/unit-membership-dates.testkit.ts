@@ -23,10 +23,10 @@
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { SysRecordShare } from './objects/index.js';
-import { OwnershipQueueService } from './ownership-queue-service.js';
-import { SharingService } from './sharing-service.js';
-import { SharingRuleService } from './sharing-rule-service.js';
+import { SysRecordShare } from '../objects/index.js';
+import { OwnershipQueueService } from '../ownership-queue-service.js';
+import { SharingService } from '../sharing-service.js';
+import { SharingRuleService } from '../sharing-rule-service.js';
 
 export const SYSTEM: ExecutionContext = { isSystem: true, positions: [], permissions: [] };
 export const ORG = 'org_a';

@@ -21,7 +21,7 @@ import {
   type PassedDateRecomputeDeps,
 } from './passed-date-recompute.js';
 import { SharingServicePlugin } from './sharing-plugin.js';
-import { bootDatedUnits, DAY, SYSTEM, type DatedUnits } from './unit-membership-dates.testkit.js';
+import { bootDatedUnits, DAY, SYSTEM, type DatedUnits } from './__tests__/unit-membership-dates.testkit.js';
 
 const START = Date.parse('2026-03-02T08:00:00.000Z');
 const HOUR = 3_600_000;
