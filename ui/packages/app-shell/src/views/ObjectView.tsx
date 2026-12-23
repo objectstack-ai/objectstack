@@ -1713,7 +1713,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                      // writable-field filter below would drop phone_number
                      // (readonly for CRUD; identity writes go through
                      // better-auth, framework#2782).
-                     ? identityImportFields(objectDef.fields)
+                     ? identityImportFields(objectDef.fields, perms)
                      // Writable fields as WRITE targets + storage-backed
                      // readonly/autonumber fields as MATCH-ONLY targets (so
                      // update/upsert can match on the record number, #020) —
@@ -1731,7 +1731,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                        />
                      ),
                      renderResultExtra: (res: any) => (
-                       <IdentityImportResultExtra serverResult={res?.serverResult} />
+                       <IdentityImportResultExtra serverResult={res?.serverResult} objectFields={objectDef.fields} />
                      ),
                    } : {})}
                    {...sharedMappingDoors({
@@ -1787,8 +1787,8 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                />
              )}
 
-             {/* objectui#13330 — where people are invited on a managed environment. */}
-             {managedUsers && <ManagedUsersInviteLine t={t} />}
+             {/* objectui#13330 — where people are added on a managed environment. */}
+             {managedUsers && <ManagedUsersInviteLine t={t} actions={listActions} />}
 
              {/* objectstack#36395 — where bulk Change Owner is, on a layout that selects no rows. */}
              {bulkChangeOwnerGridOnly && (

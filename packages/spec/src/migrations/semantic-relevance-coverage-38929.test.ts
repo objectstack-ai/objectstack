@@ -329,6 +329,7 @@ const BARE_MANIFEST = { id: 'com.example.site', name: 'Site', version: '1.0.0', 
 const ACTION_BODY = [
   'action-body-regexp-literal-token-refused',
   'body-regexp-pattern-refused',
+  'body-update-fields-as-options-refused',
   'hook-action-body-system-identity-assignment-update-by-id-refused',
   'hook-and-action-bodies-calling-an-ungranted-gate-refused',
   'lowered-hook-and-action-bodies-capabilities-judged',
@@ -434,6 +435,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     entries: [
       ...FIELD, ...ARRANGEMENT, 'object-extension-field-rules-judged', 'injected-lookup-hop-judged',
       'object-extension-placing-group-judged-at-save', 'object-extension-placing-group-not-body-refused',
+      'object-extension-stops-sign-up-refused',
     ],
   },
   {
@@ -458,6 +460,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     entries: [
       'before-insert-hook-stamped-column-ordering-by-priority',
       'body-regexp-pattern-refused',
+      'body-update-fields-as-options-refused',
       'flow-hook-condition-stamped-column-null-guard-at-build',
       'hook-action-body-system-identity-assignment-update-by-id-refused',
       'hook-and-action-bodies-calling-an-ungranted-gate-refused',
@@ -511,7 +514,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     stack: { translations: [{ en: {} }] },
     entries: ['translation-form-tails-move-to-forms', 'translation-related-list-key-under-arrangement-refused', 'validation-rule-message-template-holes'],
   },
-  { site: 'mappings[]', stack: { mappings: [{ name: 'm' }] }, entries: ['incremental-source-delete-policy-stated'] },
+  { site: 'mappings[]', stack: { mappings: [{ name: 'm' }] }, entries: ['incremental-source-delete-policy-stated', 'mapping-source-field-gone-refuses-pull'] },
   { site: 'books[]', stack: { books: [{ name: 'b' }] }, entries: ['book-audience-two-gates-and-catch-all-claim-refused', 'book-include-question-mark-refused', 'book-public-reaches-own-docs-or-names', 'doc-audience-decided-by-governing-books'] },
   { site: 'requires (a knowledge capability)', stack: { requires: ['knowledge'] }, entries: ['knowledge-service-held-without-embedder-or-store'] },
   {

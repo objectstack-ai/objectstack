@@ -532,6 +532,7 @@ const en = {
       remove: 'Remove {{name}}',
       exceedsMaxSize: '"{{name}}" exceeds max size ({{max}} MB)',
       typeNotAccepted: '"{{name}}" is not an accepted file type ({{accept}})',
+      acceptImages: 'images',
       uploadFailed: 'Failed to upload "{{name}}": {{error}}',
       uploadIncomplete: 'Upload of "{{name}}" did not complete: no file id was returned, so nothing was saved',
       restricted: 'Restricted file',
@@ -2912,6 +2913,7 @@ const en = {
     savedViewsRefused: 'The server refused this request, so this list is empty because it could not be read — not because this object has no saved views. Sign in again, or ask an administrator for access.',
     savedViewsUnreadable: 'This list is empty because it could not be read, not because this object has no saved views. Try again, and report this if it keeps happening.',
     initializing: 'Opening your console…',
+    wakingEnvironment: 'Waking up your environment — the first open can take about half a minute…',
     skipToContent: 'Skip to content',
     search: 'Search…',
     breadcrumb: {
@@ -3196,6 +3198,10 @@ const en = {
     error: {
       connectionFailed: 'Cannot connect to server',
       checkServer: 'Please check your network connection or that the backend is running.',
+      notAnswering: 'Waited {{seconds}} seconds, and the environment is still not answering.',
+      notAnsweringStatus: 'Waited {{seconds}} seconds, and the environment is still not answering (HTTP {{status}}).',
+      refusedStatus: 'The server refused the request (HTTP {{status}}).',
+      unreadable: 'The server’s answer could not be read.',
     },
     actions: {
       retry: 'Retry',
@@ -3639,6 +3645,17 @@ const en = {
         sms: 'SMS invitation',
         temporary: 'One-time password',
       },
+      notSavedTitle: 'Imported, but part of the row was not saved',
+      notSaved: {
+        fields: 'Fields',
+        positions: 'Positions',
+        manager: 'Manager',
+        notAllowed: 'you may not change it',
+        duplicate: 'the value is already in use',
+        notFound: 'not found',
+        unreadable: 'the cell could not be read',
+      },
+      ignoredTitle: 'Columns the import did not save, and how many rows had a value',
     },
     // objectstack#30205 — the ban dialog's account of a user's open work (app-shell UserAssignedWorkPanel).
     assignedWork: {
@@ -3701,7 +3718,8 @@ const en = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: 'Managed from the cloud: invite people in your cloud organization. Users marked “Not authorized” have only basic access; give them a permission set or a position.',
+        inviteLine: 'Managed from the cloud: add people here, on this page. Users marked “Not authorized” have only basic access; give them a permission set or a position.',
+        inviteLineNoAdd: 'Managed from the cloud: a platform administrator adds people on this page. Users marked “Not authorized” have only basic access; give them a permission set or a position.',
         unauthorized: 'Not authorized',
         unauthorizedHint: 'Holds no permission set beyond the baseline every signed-in member has. Give them a permission set or a position.',
         // objectstack#41302 — the roster state the hosting cloud reports for a row.
@@ -4020,6 +4038,7 @@ const en = {
       forcedPasswordChangeDescription: 'An administrator set a temporary password for you. Choose a new password of your own to continue.',
       forcedPasswordChangeNewPasswordLabel: 'New password',
       forcedPasswordChangeConfirmPasswordLabel: 'Confirm new password',
+      forcedPasswordChangeSignOutOthersLabel: 'Sign out other devices',
       forcedPasswordChangeRuleText: 'Use at least {min} characters.',
       forcedPasswordChangeSubmitButton: 'Change password & continue',
       forcedPasswordChangeSubmittingButton: 'Updating…',
@@ -4151,6 +4170,10 @@ const en = {
       atLeast: 'Use at least {{min}} characters.',
       tooShort: 'This password is too short. Use at least {{min}} characters.',
       tooLong: 'This password is too long. Use at most {{max}} characters.',
+    },
+    // The checkbox on the console's change-password forms, ticked to start with.
+    passwordChange: {
+      signOutOthers: 'Sign out other devices',
     },
     register: {
       title: 'Create an account',
@@ -6042,6 +6065,7 @@ const en = {
       dataset: 'Dataset',
       metrics: 'Metrics',
       noAddedFilter: 'No filter added to the dataset definition',
+      nonMetricReading: 'Non-metric reading',
     },
     recordCitations: {
       title: 'Cited from records',

@@ -233,7 +233,8 @@ describe('objectui#3811 — console routes DefaultAcceptInvitationPage', () => {
       expect(screen.getByText('Admin')).toBeInTheDocument();
       expect(screen.getByText('Expires')).toBeInTheDocument();
       expect(
-        screen.getByText(new Date(INVITATION.expiresAt).toLocaleDateString()),
+        // The face a list's `date` column writes a day with (objectstack#43356).
+        screen.getByText('Dec 24, 2026'),
       ).toBeInTheDocument();
     });
 

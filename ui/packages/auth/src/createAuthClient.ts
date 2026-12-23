@@ -464,12 +464,44 @@ function providerLogoutURL(data: { url?: unknown; redirect?: unknown } | null | 
 const inconclusiveSessionReads = new WeakSet<AuthClient>();
 
 /**
+ * Of those, the ones the server did not judge at all: a transport error, no
+ * answer in time, or a status {@link isServerFault} names. Asking again can
+ * still find the session (see `bootSession.ts`).
+ */
+const unjudgedSessionReads = new WeakSet<AuthClient>();
+
+/**
+ * A status by which the server says it could not answer now. The console's
+ * pre-React check spells it again (`apps/console/src/lib/auth-preflight.ts`).
+ */
+function isServerFault(status: number): boolean {
+  return status >= 500 || status === 408 || status === 429;
+}
+
+/**
  * Whether `client`'s last `getSession()` answered `null` without the server
  * saying "no session". `false` for any client this module did not build: for
  * an injected client, `null` is its own statement that there is no session.
  */
 export function sessionReadWasInconclusive(client: AuthClient): boolean {
   return inconclusiveSessionReads.has(client);
+}
+
+/**
+ * Whether `client`'s last `getSession()` answered `null` because the server
+ * could not answer, so the stored token is still unjudged. `false` for any
+ * client this module did not build.
+ */
+export function sessionReadWasUnjudged(client: AuthClient): boolean {
+  return unjudgedSessionReads.has(client);
+}
+
+/**
+ * `client.getSession()`, given up when `signal` aborts. Only a client this
+ * module built listens to the signal; any other is asked as it always was.
+ */
+export function getSessionWithin(client: AuthClient, signal: AbortSignal): ReturnType<AuthClient['getSession']> {
+  return (client as { getSession: (signal?: AbortSignal) => ReturnType<AuthClient['getSession']> }).getSession(signal);
 }
 
 /**
@@ -910,7 +942,8 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       }
     },
 
-    async getSession() {
+    // `signal` is this module's own, for `getSessionWithin`; not in the contract.
+    async getSession(signal?: AbortSignal) {
       // better-fetch RETHROWS transport errors (it does not wrap them in
       // `{ error }`); a network hiccup must read as "signed out for now",
       // not an exception in every AuthProvider boot.
@@ -919,14 +952,21 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       // false, and a `null` answer then is not a statement that there is no
       // session (see `sessionReadWasInconclusive`).
       let answered = true;
+      // Whether one of them met a server that could not answer now.
+      let faulted = false;
       inconclusiveSessionReads.delete(client);
+      unjudgedSessionReads.delete(client);
       let data: unknown = null;
       try {
-        const res = await betterAuth.getSession();
+        const res = await betterAuth.getSession(signal ? { fetchOptions: { signal } } : undefined);
         if (!res.error) data = res.data;
-        else if (res.error.status !== 401) answered = false;
+        else if (res.error.status !== 401) {
+          answered = false;
+          faulted = isServerFault(res.error.status);
+        }
       } catch {
-        answered = false; /* transport error — fall through to the retry/null path */
+        answered = false; /* transport error — fall through to the null path */
+        faulted = true;
       }
       if (data) {
         const payload = data as unknown as { user: AuthUser; session: AuthClientSession };
@@ -945,18 +985,25 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       // bounces a freshly signed-in user back to the login page forever.
       // Retry once WITHOUT the bearer: a cookie session means the stored
       // token was stale — adopt the live session (and its token) instead.
-      if (TokenStorage.get()) {
+      // Only once the server has judged the bearer: after a fault the cookie's
+      // "no session" says nothing about the token, and must not remove it
+      // (objectstack#43338).
+      if (TokenStorage.get() && !faulted) {
         try {
           const rawFetch = fetchFn || globalThis.fetch.bind(globalThis);
           const resp = await rawFetch(`${origin}${basePath}/get-session`, {
             method: 'GET',
             credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
+            ...(signal ? { signal } : {}),
           });
           if (resp.ok) {
-            const body = (await resp.json().catch(() => null)) as
-              | { user?: AuthUser; session?: AuthClientSession }
-              | null;
+            const body = (await resp.json().catch((err: Error) => {
+              // Not JSON names no user; a body cut off on the way is a network
+              // error, and must not read as "no session".
+              if (err.name === 'SyntaxError') return null;
+              throw err;
+            })) as { user?: AuthUser; session?: AuthClientSession } | null;
             if (body?.user && body?.session) {
               if (body.session.token) TokenStorage.set(body.session.token);
               else TokenStorage.clear();
@@ -967,14 +1014,20 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
             // sign-in starts clean. (Transport errors keep the token: they
             // prove nothing about its validity.)
             TokenStorage.clear();
-          } else if (resp.status !== 401) {
+          } else if (resp.status === 401) {
+            // The same answer in the other form (ADR-0112 UNAUTHENTICATED).
+            TokenStorage.clear();
+          } else {
             answered = false;
+            faulted = isServerFault(resp.status);
           }
         } catch {
           answered = false; /* network hiccup — treat as signed out, keep the token */
+          faulted = true;
         }
       }
       if (!answered) inconclusiveSessionReads.add(client);
+      if (faulted) unjudgedSessionReads.add(client);
       // No session: whatever reads the config next is the sign-in page (a
       // session that expired lands there without a sign-out), so it reads it
       // fresh rather than the copy cached while signed in.

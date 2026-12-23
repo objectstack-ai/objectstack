@@ -1,7 +1,8 @@
 /**
  * objectstack#39928 — the cold-start frame React draws: the product's mark,
- * no text in sight, and a progress bar that is absent for the frame's first
- * 300 ms on screen and moves only on real boot steps.
+ * no text in sight for its first 5 s, and a progress bar that is absent for the
+ * frame's first 300 ms on screen and moves only on real boot steps. A boot
+ * still at step 0 after 5 s draws the waking line (objectstack#42717).
  *
  * jsdom draws nothing, so what is pinned here is the tree that decides the
  * pixels: which mark, which bar state, which fill. The pixels themselves, and
@@ -13,6 +14,7 @@ import { render, act } from '@testing-library/react';
 
 // Heavy barrel at module scope, not mid-assertion (AGENTS.md, the test-discipline section).
 import '@object-ui/components';
+import { en } from '@object-ui/i18n';
 
 const authState = vi.hoisted(() => ({
   current: { user: null as null | { id: string }, isLoading: false, isMembershipResolved: true },
@@ -27,6 +29,7 @@ import {
   BOOT_PROGRESS_SLOT,
   BOOT_PROGRESS_REVEAL_MS,
   BOOT_STEP,
+  BOOT_WAKING_LINE_MS,
   bootProgressSlot,
   markBootProgress,
 } from './LoadingScreen.js';
@@ -56,6 +59,116 @@ afterEach(() => {
   authState.current = { user: null, isLoading: false, isMembershipResolved: true };
 });
 
+/** What the frame's waking line says, `''` while it says nothing. */
+function wakingText(container: HTMLElement) {
+  return container.querySelector('[data-boot-waking]')?.textContent ?? '';
+}
+
+/** Page time and the timers together. */
+function pass(ms: number) {
+  act(() => {
+    clock += ms;
+    vi.advanceTimersByTime(ms);
+  });
+}
+
+function withStaticFrame(run: () => void) {
+  const staticFrame = document.createElement('div');
+  staticFrame.id = 'boot-splash';
+  document.body.appendChild(staticFrame);
+  try {
+    run();
+  } finally {
+    staticFrame.remove();
+  }
+}
+
+describe('the waking line (objectstack#42717)', () => {
+  const LINE = en.console.wakingEnvironment;
+
+  it('appears once a boot is still at step 0 after 5 s, announced, and out of the layout', () => {
+    vi.useFakeTimers();
+    pageAgeIs(1_000);
+    const { container } = render(<LoadingScreen />);
+    pass(BOOT_WAKING_LINE_MS - 1);
+    expect(wakingText(container)).toBe('');
+    pass(1);
+    expect(wakingText(container)).toBe(LINE);
+    const line = container.querySelector('[data-boot-waking]')!;
+    expect(line.getAttribute('role')).toBe('status');
+    expect(line.className).toContain('opacity-100');
+    expect(line.parentElement?.className, 'the line would push the mark up').toBe('h-0');
+  });
+
+  it('never appears on a boot that moved within 5 s, however long the later steps take', () => {
+    vi.useFakeTimers();
+    pageAgeIs(1_000);
+    const { container } = render(<LoadingScreen />);
+    pass(4_000);
+    act(() => markBootProgress(BOOT_STEP.session));
+    pass(60_000);
+    expect(wakingText(container)).toBe('');
+  });
+
+  it('stays when a step lands after it', () => {
+    vi.useFakeTimers();
+    pageAgeIs(1_000);
+    const { container } = render(<LoadingScreen />);
+    pass(BOOT_WAKING_LINE_MS);
+    act(() => markBootProgress(BOOT_STEP.session));
+    act(() => markBootProgress(BOOT_STEP.organizations));
+    expect(wakingText(container)).toBe(LINE);
+  });
+
+  it("counts from the pre-React frame's first paint: mounted at 3 s, the line comes 2 s later", () => {
+    withStaticFrame(() => {
+      vi.useFakeTimers();
+      bootProgressSlot().shownAt = 1_000;
+      pageAgeIs(4_000);
+      const { container } = render(<LoadingScreen />);
+      pass(1_999);
+      expect(wakingText(container)).toBe('');
+      pass(1);
+      expect(wakingText(container)).toBe(LINE);
+    });
+  });
+
+  it('is drawn on the first commit when the pre-React frame shows it, even if a step has landed since', () => {
+    withStaticFrame(() => {
+      const slot = bootProgressSlot();
+      slot.shownAt = 50;
+      slot.waking = true;
+      slot.mark(BOOT_STEP.session);
+      pageAgeIs(8_000);
+      expect(wakingText(render(<LoadingScreen />).container)).toBe(LINE);
+    });
+  });
+
+  it('survives a re-mount under a new parent, and a screen drawn later starts without it', () => {
+    vi.useFakeTimers();
+    pageAgeIs(1_000);
+    const { container, rerender } = render(<section><LoadingScreen key="a" /></section>);
+    pass(BOOT_WAKING_LINE_MS);
+    act(() => markBootProgress(BOOT_STEP.session));
+    rerender(<article><LoadingScreen key="b" /></article>);
+    expect(wakingText(container)).toBe(LINE);
+
+    rerender(<main>destination</main>);
+    pass(1_000);
+    rerender(<LoadingScreen />);
+    expect(wakingText(container)).toBe('');
+  });
+
+  it('gives way to the error block', () => {
+    vi.useFakeTimers();
+    pageAgeIs(1_000);
+    const { container, rerender } = render(<LoadingScreen />);
+    pass(BOOT_WAKING_LINE_MS);
+    rerender(<LoadingScreen error="boom" />);
+    expect(container.textContent).not.toContain(LINE);
+  });
+});
+
 describe('LoadingScreen cold-start frame (objectstack#39928)', () => {
   it('draws the ObjectOS mark when no deployment logo is configured, and no database glyph', () => {
     const { container } = render(<LoadingScreen />);
@@ -75,7 +188,7 @@ describe('LoadingScreen cold-start frame (objectstack#39928)', () => {
     expect(container.querySelector('[data-boot-mark="objectos"]')).toBeNull();
   });
 
-  it('shows no text: the product name and the line exist only for a screen reader', () => {
+  it('shows no text on its first frame: the product name and the line exist only for a screen reader', () => {
     const { container } = render(<LoadingScreen />);
     const visible = [...container.querySelectorAll<HTMLElement>('*')].filter(
       (el) => el.children.length === 0 && (el.textContent ?? '').trim() !== '' && !el.closest('.sr-only'),
