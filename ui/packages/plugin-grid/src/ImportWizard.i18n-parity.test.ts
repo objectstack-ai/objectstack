@@ -14,7 +14,7 @@
  * one without the other fails here.
  */
 import { describe, it, expect } from 'vitest';
-import en from '@object-ui/i18n/namespaces/grid-import/en';
+import { builtInLocales } from '@object-ui/i18n/locales';
 import { IMPORT_DEFAULT_TRANSLATIONS } from './ImportWizard';
 
 /** Flatten a nested translation node into dot-paths. */
@@ -30,8 +30,7 @@ function flatten(node: unknown, prefix: string, out: Record<string, string>): vo
 
 const packEntries = (): Record<string, string> => {
   const out: Record<string, string> = {};
-  const grid = (en as Record<string, unknown>).grid as Record<string, unknown> | undefined;
-  flatten(grid?.import, 'grid.import', out);
+  flatten(builtInLocales.en.grid.import, 'grid.import', out);
   return out;
 };
 

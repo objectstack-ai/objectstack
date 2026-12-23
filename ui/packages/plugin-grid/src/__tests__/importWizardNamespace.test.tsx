@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const zhChunk = vi.hoisted(() => {
@@ -56,10 +56,9 @@ registerBuiltInLocale('fr', fr);
 const RAW_KEY = /\bgrid\.import\b/;
 const ENGLISH = Object.values(IMPORT_DEFAULT_TRANSLATIONS).filter((text) => text.length > 12 && !text.includes('{{'));
 
-let switchTo: (language: string) => Promise<void>;
-function LanguageSwitch() {
-  switchTo = useObjectTranslation().changeLanguage;
-  return null;
+function SwitchToGerman() {
+  const { changeLanguage } = useObjectTranslation();
+  return <button data-testid="switch-to-german" onClick={() => void changeLanguage('de')} />;
 }
 
 let observer: MutationObserver | undefined;
@@ -75,7 +74,7 @@ function openWizard(language: string, onOpenChange: (open: boolean) => void = ()
   observer.observe(document.body, { childList: true, subtree: true, characterData: true });
   render(
     <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }} persistLanguage={false}>
-      <LanguageSwitch />
+      <SwitchToGerman />
       <ImportWizard
         objectName="crm_lead"
         objectLabel="Lead-X"
@@ -134,7 +133,7 @@ describe('the import wizard waits for its strings', () => {
   it('a language switch keeps the open wizard and what it holds', async () => {
     openWizard('zh-CN');
     const drawn = await screen.findByText(importStrings('zh-Hans').uploadDescription);
-    await act(async () => void (await switchTo('de')));
+    fireEvent.click(screen.getByTestId('switch-to-german'));
     expect(await screen.findByText(importStrings('de').uploadDescription)).toBe(drawn);
   });
 });
