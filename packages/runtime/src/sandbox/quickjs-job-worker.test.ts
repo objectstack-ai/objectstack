@@ -73,10 +73,10 @@ describe('a job body runs on a worker thread of its own', { timeout: 60_000 }, (
     const runs = await Promise.all([job(compute), job(compute)]);
     clearInterval(timer);
     longestGap = Math.max(longestGap, performance.now() - last);
-    expect(runs.map((r) => r.value)).toEqual([{ fresh: true }, { fresh: true }]);
-    expect(jobWorkersStarted()).toBe(2);
     // In process the gap is at least one body's 1500 ms: the VM never yields inside the loop.
     expect(longestGap).toBeLessThan(750);
+    expect(runs.map((r) => r.value)).toEqual([{ fresh: true }, { fresh: true }]);
+    expect(jobWorkersStarted()).toBe(2);
   });
 
   it('host calls are answered on the server thread, in the async context the run started in, and waiting for one is not charged to the CPU budget', async () => {
