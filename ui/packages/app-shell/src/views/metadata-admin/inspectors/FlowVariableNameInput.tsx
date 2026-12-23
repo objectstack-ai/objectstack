@@ -130,7 +130,7 @@ export function FlowVariableNameNote({ id, name, dotted, locale, className }: { 
       id={id}
       role={issue ? 'alert' : undefined}
       data-testid={issue ? 'flow-variable-name-issue' : 'flow-variable-name-hint'}
-      className={cn('text-[11px] leading-snug', issue ? 'text-destructive' : 'text-muted-foreground', className)}
+      className={cn('text-2xs leading-snug', issue ? 'text-destructive' : 'text-muted-foreground', className)}
     >
       {issue ?? t(dotted ? 'engine.flowVariableName.hintDotted' : 'engine.flowVariableName.hint', locale)}
     </p>
