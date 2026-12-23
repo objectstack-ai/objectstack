@@ -121,12 +121,36 @@ Member** row (`sys_business_unit_member` — user + business unit, one marked
 *primary*). Depth-based visibility and `unit_and_subordinates` sharing resolve
 through this membership, so don't skip it.
 
-For depth-based visibility a membership counts from its **Effective From** until
-its **Effective To**, an empty date being open, and in both directions: what the
-person reaches through the unit, and whether their records are the unit's. A
-person's records count in the units they belong to today and in no other. So
-[hand the records over](#handing-over-a-banned-users-work) first, then end or
-remove the membership.
+#### A membership counts within its dates
+
+A membership counts from its **Effective From** until its **Effective To**, an
+empty date being open. Outside its dates it counts nowhere, as if the row were
+removed: not for depth-based visibility, a sharing rule or a queue that names the
+unit or one above it, the approvers of a `department` step, the people a
+delegated administrator may give a position or a permission set to, or the
+person's primary unit.
+
+| When a date passes | What follows |
+|:--|:--|
+| Depth-based visibility, queues, approvers of a request opened from then on, delegated administration | At once: each reads the dates when it is asked |
+| The records a sharing rule gave through the unit, and the person's primary unit | A background pass follows the date within about five minutes. While the server is down nothing passes; the first pass after a start catches up |
+
+Changing a date yourself, for example to one in the past, does not wait for that
+pass: access it ends is taken away before the save returns, as when you remove
+the row. A sharing rule that starts to apply gives its records shortly after the
+save. The pass needs the job service; a server without one says so in its log
+once, and follows the dates at each start only.
+
+The same pass follows **Valid From** and **Valid Until** on a position
+assignment, for the records a sharing rule gave through the position.
+
+What a membership decided while it counted stays. An approval request that was
+opened with the person among its approvers stays with them: reassign it if
+somebody else should decide.
+
+It holds in both directions: a person's records count in the units they belong to
+today and in no other. So [hand the records over](#handing-over-a-banned-users-work)
+first, then end or remove the membership.
 
 Endpoint-level detail (payloads, password policies, phone-only accounts):
 [Authentication → Admin User Management](/docs/permissions/authentication#admin-user-management).

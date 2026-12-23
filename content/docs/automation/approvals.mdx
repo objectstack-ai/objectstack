@@ -561,11 +561,16 @@ Approver entries resolve by kind — `position`, `user`, `field`, `manager`,
 [Dynamic approvers](#dynamic-approvers-3447), and `platform_admin` in
 [Routing to the platform administrators](#platform-admin-approvers)); `org_membership_level` is the
 one that silently resolves to nobody when it's mistaken for a business
-hierarchy. Whatever the kind, only a current member of the request's
-organization (or a platform administrator) takes a slot; anyone else it resolves
-to is left out with a warning in the server log. A deployment that keeps no
-membership rows at all leaves nobody out, and lets its action links decide; an organization with no members left, in a deployment that
-keeps them, has nobody to route to. A `queue` entry names an ownership queue by its machine name — one
+hierarchy. A `department` entry resolves to the people whose membership in the
+business unit, or in one below it, counts when the step is entered, [within its
+dates](/docs/permissions/administrator-guide#a-membership-counts-within-its-dates).
+A membership that ends later takes nobody off a request that is open. Whatever
+the kind, only a current member of the request's organization (or a platform
+administrator) takes a slot; anyone else it resolves to is left out with a
+warning in the server log. A deployment that keeps no membership rows at all
+leaves nobody out, and lets its action links decide; an organization with no
+members left, in a deployment that keeps them, has nobody to route to. A `queue`
+entry names an ownership queue by its machine name — one
 an installed app declares, or one of the organization's own — and resolves to
 the queue's members at node entry, through the same expansion that decides who
 may claim the queue's records (ADR-0142 D6) — how to declare a queue, and what

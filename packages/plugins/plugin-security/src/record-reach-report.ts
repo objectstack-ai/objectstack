@@ -221,6 +221,7 @@ export const RECORD_REACH_NOT_COVERED: readonly string[] = [
   'The number of records is counted on every object a record depth decides on, for the owner of the record: for a person in several organizations it includes the others. Whoever reaches such a record through a share, a sharing rule or the manager chain keeps it.',
   'It takes a hierarchy resolver that counts a membership within its dates, gives the people of a unit that is switched off nothing from it, and applies the legs it is handed. With one that does not apply the legs, the reach changes only for a person who holds a write depth that no write grant of the same post, of a direct grant or of the defaults every member holds stands beside.',
   'Record shares, sharing rules, row-level rules and queues are not compared: they do not depend on a post.',
+  'A membership outside its dates does not count either for a sharing rule, a queue or an approval step that names the unit or one above it, or for whom a delegated administrator may give a position or a permission set. The list counts these memberships and does not name who loses what by it: look at the memberships that have ended or not begun, and correct a date that is wrong before the upgrade.',
   'An object whose access follows its parent record is not listed: its parent is.',
   'A person\'s own requests are compared. An agent or a connected app acting for them reaches at most what they do.',
   'A request made with no active organization is not compared: an assignment applies in its own organization.',
