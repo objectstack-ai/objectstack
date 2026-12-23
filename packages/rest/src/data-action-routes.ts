@@ -68,6 +68,7 @@ import {
     withReferenceTitleFields,
     type ExportCellMeta,
 } from './export-format.js';
+import { planRelatedColumns, relatedColumnRefusal } from './export-related-columns.js';
 import { importControlOptOutRefusal, prepareImportRequest } from './import-prepare.js';
 import { readTemplateMode, templateFieldDefs, templateText } from './import-template.js';
 import { refuseRepeatedQueryParams } from './query-multiplicity.js';
@@ -1207,6 +1208,9 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
     //   fields=a,b,c        (every format. csv / xlsx write exactly these columns and
     //                        json rows carry exactly these keys, in list order; a key
     //                        the read did not return is absent from a json row.
+    //                        `<lookup>.<field>` is one field of the related record,
+    //                        see `./export-related-columns.ts`; a dotted name that is
+    //                        no such column is a 400.
     //                        Default for csv / xlsx: the object schema's fields minus
     //                        those declared `hidden`; falls back to keys of the first
     //                        row. Without it json writes each row as the read returns it.)
@@ -1548,7 +1552,20 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
 
                 // Expand reference fields so lookup/user ids resolve to their record
                 // (and thus a name). Batched $in inside findData — no N+1.
-                const expandFields = referenceFieldNames(metaMap);
+                let expand: Record<string, { object: string; fields?: string[] }> =
+                    Object.fromEntries(referenceFieldNames(metaMap).map((rel) => [rel, { object: rel }]));
+
+                // [#43831] The caller's `<lookup>.<field>` columns. A list that
+                // names none leaves everything below as it was.
+                const related = fieldsExplicit
+                    ? await planRelatedColumns(fields!, metaMap, async (target) =>
+                        this.translateMetaItem(req, 'object', environmentId, await readObjectSchema(target), i18n))
+                    : undefined;
+                if (related && 'refused' in related) {
+                    sendEnvelopeError(res, 400, 'INVALID_FIELD', relatedColumnRefusal(related.refused));
+                    return;
+                }
+                if (related) ({ metaMap, expand } = related);
 
                 // [#8373] The clock every `datetime` cell below renders in.
                 // The business timezone is ALREADY on the context resolved
@@ -1652,13 +1669,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                             ...(search ? { search } : {}),
                             ...(search && searchFields ? { searchFields } : {}),
                             ...(orderby ? { orderBy: orderby } : {}),
-                            ...(expandFields.length > 0
-                                ? {
-                                    expand: Object.fromEntries(
-                                        expandFields.map((rel): [string, { object: string }] => [rel, { object: rel }]),
-                                    ),
-                                }
-                                : {}),
+                            ...(Object.keys(expand).length > 0 ? { expand } : {}),
                             limit: take,
                             offset: skip,
                         },
@@ -1672,10 +1683,11 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     // `findData` returns `{ object, records, total, hasMore }`;
                     // accept the legacy `data` / `rows` aliases and a bare array
                     // so test doubles and alternate protocols keep working.
-                    const rows: any[] = Array.isArray(result?.records) ? result.records
+                    const read: any[] = Array.isArray(result?.records) ? result.records
                         : Array.isArray(result?.data) ? result.data
                             : Array.isArray(result?.rows) ? result.rows
                                 : Array.isArray(result) ? result : [];
+                    const rows = related ? read.map(related.row) : read;
 
                     // [#27682] json's opening bracket follows the FIRST read, as
                     // csv's first byte does: the first `res.write` commits the
