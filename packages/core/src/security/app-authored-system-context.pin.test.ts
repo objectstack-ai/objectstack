@@ -22,11 +22,8 @@
  * reason a new place that starts app code may give is that it builds the
  * context through the constructor, or takes one that was.
  *
- * ## What it does not see
- *
- * It reads source text, not flow of values: a context built in a file on no
- * list and handed to one that is on it is not followed. The real path of every
- * form is driven end to end in runtime
+ * It reads source text, not the flow of values. The real path of every form is
+ * driven end to end in runtime
  * (`app-automation-identity-write-refusal.integration.test.ts`), which also
  * holds the sandbox's body kinds and the mark's kinds equal.
  *

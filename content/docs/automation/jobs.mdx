@@ -577,7 +577,7 @@ or a person started the run. Two kinds of write are refused with
 | The write | Do this instead |
 |:---|:---|
 | An insert, update, delete, transfer, restore or purge of `sys_user_position` or `sys_user_permission_set` | A job acts for no user, so have a person make the grant. For example, use a flow with `runAs: 'user'` that an action of `type: 'flow'` runs as the invoking user: the [delegated-administration](/docs/permissions/delegated-administration) check then judges that user and records them as `granted_by`. |
-| The same on `sys_invitation` or `sys_member` | Change invitations and memberships through the organization endpoints (`POST /api/v1/auth/organization/invite-member`, `cancel-invitation`, `update-member-role`, `remove-member`). |
+| The same on `sys_invitation` or `sys_member` | Change invitations and memberships through the organization endpoints (`POST /api/v1/auth/organization/invite-member` and its siblings; the refusal names each one). |
 | An update, delete, transfer, restore or purge of an object declared `managedBy: 'append-only'`, such as `sys_audit_log`, and a delete of a record that a row of one references | Keep a value the job has to change on an object of your own, and retire a referenced record (mark it inactive) instead of deleting it. From a `body`, send mail with `ctx.email.send` (capability `email.send`) and add a timeline entry with `ctx.activity.append` (capability `activity.append`). |
 
 A refused write throws, so unless the job catches it the run is recorded `failed`,
