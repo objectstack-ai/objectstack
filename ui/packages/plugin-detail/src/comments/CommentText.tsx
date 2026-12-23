@@ -26,7 +26,8 @@ import { splitCommentMentions } from './commentMentions';
 type InlineNode =
   | { kind: 'text'; text: string }
   | { kind: 'code'; text: string }
-  | { kind: 'bold' | 'italic'; children: InlineNode[] };
+  | { kind: 'bold'; children: InlineNode[] }
+  | { kind: 'italic'; children: InlineNode[] };
 
 /** A block of a comment, top to bottom. */
 type CommentBlock =
