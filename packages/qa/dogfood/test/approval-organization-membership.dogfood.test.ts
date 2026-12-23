@@ -90,7 +90,7 @@ const screenFlow = defineFlow({
   nodes: [
     { id: 'start', type: 'start', label: 'Start' },
     { id: 'ask', type: 'screen', label: 'Ask', config: { title: 'Ask', fields: [{ name: 'comment', label: 'Comment', type: 'text' }] } },
-    { id: 'land', type: 'create_record', label: 'Land', config: { objectName: LANDED, fields: { name: '{comment}' } } },
+    { id: 'land', type: 'create_record', label: 'Land', config: { objectName: LANDED, fields: { name: { dialect: 'cel', source: 'comment' } } } },
     { id: 'end', type: 'end', label: 'End' },
   ],
   edges: [{ id: 'e1', source: 'start', target: 'ask' }, { id: 'e2', source: 'ask', target: 'land' }, { id: 'e3', source: 'land', target: 'end' }],
@@ -186,7 +186,7 @@ describe.each(['single', 'isolated'] as const)(
         read: (await http(token, 'GET', `/approvals/requests/${request}`)).status,
         history: rowsOf((await http(token, 'GET', `/approvals/requests/${request}/actions`)).body).length > 0,
         listed: rowsOf((await http(token, 'GET', '/approvals/requests')).body).length > 0,
-        searched: rowsOf((await http(token, 'GET', `/approvals/requests?q=${request}`)).body).length > 0,
+        searched: rowsOf((await http(token, 'GET', `/approvals/requests?q=${encodeURIComponent(`held by ${who}`)}`)).body).length > 0,
         waiting: Number(mine.body?.total ?? 0) > 0,
         file: (await http(token, 'GET', `/storage/files/${file}/url`)).status === 200,
         dataRequest: (await http(token, 'GET', `/data/sys_approval_request/${request}`)).status === 200,
@@ -318,11 +318,11 @@ describe.each(['single', 'isolated'] as const)(
           });
           expect(answer.status, `${action}: ${answer.text}`).toBeGreaterThanOrEqual(400);
         }
-        const followed = await stack.raw('/api/v1/approvals/act', {
+        await stack.raw('/api/v1/approvals/act', {
           method: 'POST', body: `token=${encodeURIComponent(link)}`,
           headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'http://localhost:3000' },
         });
-        expect(followed.status).toBeGreaterThanOrEqual(400);
+        expect(await approvals.peekActionToken(link)).toMatchObject({ ok: false, reason: 'not_approver' });
         expect(await state()).toBe(before);
       });
 
