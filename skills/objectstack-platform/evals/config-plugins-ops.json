@@ -33,8 +33,11 @@
           "init("
         ],
         "must_not_contain": [
-          "data:beforeInsert",
           "onInstall"
+        ],
+        "must_not_contain_in_code": [
+          "hook('data:",
+          "hook(\"data:"
         ]
       }
     },
