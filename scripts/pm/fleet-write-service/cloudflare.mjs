@@ -24,7 +24,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -79,6 +79,7 @@ async function deploy({ env, wrangler, buildBundle, sleep }) {
     if (!databaseId) throw new Error(`the account lists no database named ${DATABASE} after creating it`);
 
     const config = join(dirname(OUTFILE), 'wrangler.jsonc');
+    mkdirSync(dirname(config), { recursive: true });
     writeFileSync(config, configFor(readFileSync(join(HERE, 'wrangler.jsonc'), 'utf8'), databaseId));
     wrangler(['d1', 'execute', DATABASE, '--remote', '--yes', '--config', config, '--file', join(HERE, 'schema.sql')], { cwd: scratch, env });
 
