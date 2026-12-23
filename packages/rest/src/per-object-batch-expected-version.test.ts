@@ -204,4 +204,12 @@ describe('[#43693] /batch: the other operations', () => {
     expect(answer.status).toBe(200);
     expect((await ctx.read(answer.body.results[0].id)).title).toBe('new');
   });
+
+  it('a create carrying a value that is not a string is refused 400 by the schema, and creates nothing', async () => {
+    const ctx = await boot();
+    const answer = await ctx.post('batch', { operation: 'create', records: [{ data: { ref: 'c1', title: 'new' }, expectedVersion: null }] });
+    expect(answer.status).toBe(400);
+    expect(answer.body.code).toBe('VALIDATION_FAILED');
+    expect(await ctx.engine.findOne(TASK.name, { where: { ref: 'c1' } })).toBeNull();
+  });
 });

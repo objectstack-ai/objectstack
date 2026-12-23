@@ -53,7 +53,8 @@ const ROW_VERSION_DESCRIPTION =
   + 'of the same request made to that record. A token that does not match fails the row with `errors[0].code` '
   + 'CONCURRENT_UPDATE (`httpStatus` 409, the version it met in `details.currentVersion` where it is known) and '
   + 'the record is not written; the other rows follow `options.atomic` and `options.continueOnError` as for any '
-  + 'failed row. An empty or blank token, or a JSON null, is refused 400 before any row runs. ';
+  + 'failed row. An empty or blank token, or a value that is not a string (a JSON null included), is refused 400 before '
+  + 'any row runs. ';
 
 /**
  * Batch Record Schema
@@ -80,7 +81,7 @@ export const BatchRecordSchema = lazySchema(() => z.object({
   expectedVersion: z.string().optional().describe(
     ROW_VERSION_DESCRIPTION
     + 'On an upsert it is compared when the row matches a record; a row that matches none is created, with '
-    + 'nothing to compare. A create ignores it. Optional: omit to write without the check.'),
+    + 'nothing to compare. A create ignores the token, an empty one included, but a value that is not a string is refused there too. Optional: omit to write without the check.'),
 }));
 
 export type BatchRecord = z.input<typeof BatchRecordSchema>;

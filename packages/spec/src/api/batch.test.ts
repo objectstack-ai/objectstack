@@ -478,7 +478,7 @@ describe('[#43693] a row\'s expectedVersion on the per-object bulk doors', () =>
   });
 
   it('is optional, and a value that is not a string is refused naming the row', () => {
-    for (const door of [(v: unknown) => batch('update', v), updateMany]) {
+    for (const door of [(v: unknown) => batch('update', v), (v: unknown) => batch('create', v), updateMany]) {
       expect(door(undefined).success).toBe(true);
       for (const value of [null, 7, { v: token }]) {
         const parsed = door(value);
