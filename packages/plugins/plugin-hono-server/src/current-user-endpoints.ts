@@ -70,6 +70,8 @@ import {
 } from '@objectstack/spec/contracts';
 import { allowPerfDisclosure, isPerfDisclosurePrincipal } from '@objectstack/observability';
 import { ifNoneMatchHits, representationEtag, REVALIDATE_PRIVATE_CACHE_CONTROL } from '@objectstack/types';
+import { withIdentityRoundLocale, type HeldUserLocale } from './identity-round-locale';
+import { appsWithoutProtocol, namedApps } from './me-apps-fallback';
 
 /** API prefix these endpoints mount under unless the host overrides it. */
 export const DEFAULT_CURRENT_USER_PREFIX = '/api/v1';
@@ -360,7 +362,8 @@ interface ServedAppLister {
  * [#29613, ADR-0146 D8 item 2] The apps the protocol SERVES — the list
  * `GET /meta/app` answers, a `.custom` pair's published override over the
  * base's app — or `undefined` when no protocol service is registered (or it
- * has no list read), and `/me/apps` reads the registry as it always has.
+ * has no list read), and `/me/apps` answers without one
+ * ({@link appsWithoutProtocol}).
  *
  * A protocol list read that fails is warned once per request and answered
  * from the registry, the degraded source this endpoint already falls back on;
@@ -828,11 +831,17 @@ function sysUserLocaleShapeRules(ql: unknown): RegExp[] {
  * the `org_user_ids` RLS wall for the one column the caller is entitled to see
  * about themselves. Never throws — a failed read is logged and falls through;
  * the language is a courtesy, the answer is not.
+ *
+ * [#42403] `held` is the column as this request's own identity round read it
+ * ({@link withIdentityRoundLocale}). It is judged by the same rule and stands in
+ * for the read; without it (`undefined`: the round read no such row) the row is
+ * read here.
  */
 async function storedSignedInUserLocale(
     ql: unknown,
     userId: string,
     logger: CurrentUserEndpointsContext['logger'],
+    held?: HeldUserLocale,
 ): Promise<string | undefined> {
     const find = (ql as { find?: (object: string, opts: unknown) => Promise<unknown> } | undefined)?.find;
     if (typeof find !== 'function') return undefined;
@@ -841,20 +850,22 @@ async function storedSignedInUserLocale(
         logger?.debug?.('[hono] /auth/me/localization: sys_user declares no locale shape rule — stored locale not read', { userId });
         return undefined;
     }
-    let row: { locale?: unknown } | undefined;
-    try {
-        let rows = await find.call(ql, 'sys_user', {
-            where: { id: userId },
-            limit: 1,
-            context: { isSystem: true },
-        });
-        if (rows && typeof rows === 'object' && 'value' in rows) rows = (rows as { value: unknown }).value;
-        row = Array.isArray(rows) ? (rows[0] as typeof row) : undefined;
-    } catch (err: any) {
-        logger?.warn?.('[hono] /auth/me/localization: sys_user read failed — stored locale skipped', { err: err?.message, userId });
-        return undefined;
+    let raw = held?.value;
+    if (!held) {
+        try {
+            let rows = await find.call(ql, 'sys_user', {
+                where: { id: userId },
+                limit: 1,
+                context: { isSystem: true },
+            });
+            if (rows && typeof rows === 'object' && 'value' in rows) rows = (rows as { value: unknown }).value;
+            const row = Array.isArray(rows) ? (rows[0] as { locale?: unknown } | undefined) : undefined;
+            raw = row?.[SYS_USER_LOCALE_FIELD];
+        } catch (err: any) {
+            logger?.warn?.('[hono] /auth/me/localization: sys_user read failed — stored locale skipped', { err: err?.message, userId });
+            return undefined;
+        }
     }
-    const raw = row?.[SYS_USER_LOCALE_FIELD];
     if (typeof raw !== 'string') return undefined;
     const value = raw.trim();
     if (!value) return undefined;
@@ -942,15 +953,18 @@ interface CurrentUserLocalization {
  * is one `sys_setting` read added to the requests where the caller's own
  * column or header already decided the locale, and it replaces the second
  * reading the obvious alternative (resolve again for the other two values)
- * would have cost on every request. The two reads it does issue are
+ * would have cost on every request. The two answers it needs are
  * INDEPENDENT — the caller's identity row and the deployment's settings — and
- * run concurrently: the console races this endpoint against a 500 ms budget on
- * a device's first visit (objectui `seedTenantLanguage`), so a needless serial
- * round-trip here is a language flash there. Neither read throws by its own
+ * the reads it issues for them run concurrently: the console races this
+ * endpoint against a 500 ms budget on a device's first visit (objectui
+ * `seedTenantLanguage`), so a needless serial round-trip here is a language
+ * flash there. [#42403] For the same reason the row is read here only when
+ * this request's identity round did not already read it (`held`). Neither read throws by its own
  * documented contract, which is what makes the concurrent form safe.
  */
 async function resolveCurrentUserLocalization(
     input: ResolveSignedInUserLocaleInput,
+    held?: HeldUserLocale,
 ): Promise<CurrentUserLocalization> {
     const { ctx, userId, tenantId } = input;
     const ql = (() => {
@@ -968,7 +982,7 @@ async function resolveCurrentUserLocalization(
     // them (the console races this endpoint on a first visit).
     const requested = requestedServedLocale(input.acceptLanguage, i18n);
     const [stored, deployment, organization] = await Promise.all([
-        storedSignedInUserLocale(ql, userId, ctx.logger),
+        storedSignedInUserLocale(ql, userId, ctx.logger, held),
         resolveLocalizationContext({ ql, settings, organizationId: tenantId, userId }),
         requested ? undefined : organizationDefaultLocale(settings, i18n, tenantId, ctx.logger),
     ]);
@@ -1322,8 +1336,15 @@ export function registerCurrentUserEndpoints(
     // what the deployment had configured. The `?? null` on `currency` is not
     // that fallback returning: it is the cascade's own shape, which gives
     // `timezone` a floor and `currency` none.
+    //
+    // [#42403] The identity round usually reads the caller's `sys_user` row
+    // itself; the route answers rung 1 from that reading instead of asking the
+    // store for the same row one round later ({@link withIdentityRoundLocale}).
     rawApp.get(`${prefix}/auth/me/localization`, withRequestContext(async (c, ctx, resolveCtx) => {
-        const execCtx = await resolveCtx(c);
+        const engine = (() => {
+            try { return ctx.getService<IDataEngine>('objectql'); } catch { return undefined; }
+        })();
+        const { result: execCtx, localeOf } = await withIdentityRoundLocale(engine, () => resolveCtx(c));
         if (!execCtx?.userId) {
             return c.json({ authenticated: false });
         }
@@ -1332,7 +1353,7 @@ export function registerCurrentUserEndpoints(
             userId: execCtx.userId,
             tenantId: execCtx.tenantId ?? undefined,
             acceptLanguage: c.req.raw?.headers?.get?.('accept-language') ?? undefined,
-        });
+        }, localeOf(execCtx.userId));
         const body = {
             authenticated: true,
             currency: localization.currency ?? null,
@@ -1356,15 +1377,16 @@ export function registerCurrentUserEndpoints(
     }));
 
     // GET /me/apps — list apps the current user is allowed to enter.
-    // Apps live in the ENGINE REGISTRY (runtime AppPlugin registerApp()),
-    // not the metadata service — reading `metadata.list('app')` returned
-    // [] for every principal (#2752), leaving tabPermissions and
-    // AppSchema.requiredPermissions with no enforced consumer. Source
-    // from `registry.getAllApps()` (the same authority the meta routes
-    // use, nav contributions merged), with the metadata service kept as
-    // an additive fallback for runtime-draft-published apps. [#29613] With
-    // the protocol service present, its served list stands in for the
-    // registry's ({@link servedAppsOf}). Filters:
+    // The candidates are the protocol's SERVED list (`getMetaItems`, what
+    // `GET /meta/app` serves, nav contributions merged, a `.custom` package's
+    // published override in its base's place) whenever a protocol service
+    // answers ({@link servedAppsOf}). Where none does, they are the engine
+    // registry's apps — runtime `registerApp()` puts them there, and reading
+    // `metadata.list('app')` alone returned [] for every principal (#2752) —
+    // and then the metadata service's for what the registry does not hold
+    // ({@link appsWithoutProtocol}). An app is its name AND its package, so
+    // two packages that hold one name are two entries, each naming its
+    // package in `_packageId` as `GET /meta/app` does. Filters, on each entry:
     //   1. AppSchema.requiredPermissions ⊆ ctx.systemPermissions
     //   2. ctx.tabPermissions[app.name] !== 'hidden'
     // Anonymous users get an empty array. When SecurityPlugin is absent
@@ -1373,34 +1395,13 @@ export function registerCurrentUserEndpoints(
         const execCtx = await resolveCtx(c);
         if (!execCtx?.userId) return c.json({ apps: [] });
         try {
-            const byName = new Map<string, any>();
-            // [#29613, ADR-0146 D8 item 2] With the protocol service present,
-            // the apps are the protocol's SERVED list (`getMetaItems`, what
-            // `GET /meta/app` serves, nav contributions merged), so a `.custom`
-            // pair's published override of a base's app is listed over the
-            // base's app. The registry's list holds the base's app alone under
-            // the name since the override no longer takes its bare slot.
+            // [#43337] The served list is the whole answer: the metadata
+            // service holds what the booted artifact shipped, a disabled
+            // package's app included, so nothing is merged over it. Only
+            // where no protocol answers are the registry and the metadata
+            // service read ({@link appsWithoutProtocol}).
             const served = await servedAppsOf(ctx);
-            if (served !== undefined) {
-                for (const app of served) {
-                    if ((app as { name?: unknown })?.name) byName.set(String((app as { name: unknown }).name), app);
-                }
-            } else try {
-                // The PUBLIC accessor. This read used to reach ObjectQL's
-                // private `_registry` while `/auth/me/permissions` read the
-                // `registry` getter over the same field, on the same object,
-                // in the same file — visible only once both were typed.
-                const registry = ctx.getService<IObjectQLEngine>('objectql')?.registry;
-                for (const app of registry?.getAllApps?.() ?? []) {
-                    if ((app as { name?: unknown })?.name) byName.set(String((app as { name: unknown }).name), app);
-                }
-            } catch { /* registry unavailable — fall through to metadata */ }
-            try {
-                const metadata = ctx.getService<IMetadataService>('metadata');
-                for (const app of ((await metadata?.list?.('app')) ?? []) as any[]) {
-                    if (app?.name && !byName.has(String(app.name))) byName.set(String(app.name), app);
-                }
-            } catch { /* metadata service optional */ }
+            const candidates = served !== undefined ? namedApps(served) : await appsWithoutProtocol(ctx);
             // Resolve the caller's effective capability/tab surface the
             // same way /auth/me/permissions does — resolveCtx() carries
             // neither systemPermissions nor tabPermissions, so filtering
@@ -1441,7 +1442,11 @@ export function registerCurrentUserEndpoints(
                     }
                 }
             } catch { failOpen = true; }
-            const apps = [...byName.values()].filter((app: any) => {
+            // [#43362] Each app is judged on its own, never folded by name
+            // first: an app the caller may not open hides no other one.
+            // `tabPermissions` names apps, so a `hidden` tab hides every app
+            // of its name.
+            const apps = candidates.filter((app) => {
                 if (tabs[app.name] === 'hidden') return false;
                 if (failOpen) return true;
                 const req: string[] = Array.isArray(app.requiredPermissions) ? app.requiredPermissions : [];

@@ -32,6 +32,7 @@ import {
   isFilterValueComplete,
   type FilterBuilderRow,
 } from '@object-ui/components';
+import { fromDateTimeInputValue, toDateTimeInputValue, zonelessDateTimeAsUtc } from '@object-ui/core';
 import { getBadgeColorClasses, getBadgeHexAppearance } from '@object-ui/fields';
 import { ChevronLeft } from 'lucide-react';
 import { DATE_RANGE_PRESET_MACRO_WINDOWS } from '@objectstack/spec/browser-safe';
@@ -376,12 +377,18 @@ function DateValues({
 }) {
   const { t } = useListConditionTranslation();
   const inputType = field.type === 'datetime' ? 'datetime-local' : field.type === 'time' ? 'time' : 'date';
+  // A datetime bound is an instant, and the input a clock with no zone: it is
+  // shown and read on the display zone's clock (objectstack#43017). The clock
+  // itself used to be stored, and the server read it as UTC.
+  const toInput = (value: unknown): string =>
+    field.type === 'datetime' ? toDateTimeInputValue(zonelessDateTimeAsUtc(value)) : String(value ?? '');
+  const fromInput = (text: string): string => (field.type === 'datetime' ? fromDateTimeInputValue(text) : text);
   if (row.operator !== 'between') {
     return (
       <Input
         type={inputType}
-        value={typeof row.value === 'string' ? row.value : ''}
-        onChange={(e) => setValue(e.target.value)}
+        value={typeof row.value === 'string' ? toInput(row.value) : ''}
+        onChange={(e) => setValue(fromInput(e.target.value))}
         className="h-8 text-sm"
         aria-label={field.label}
         data-testid={`${testId}-date`}
@@ -411,21 +418,24 @@ function DateValues({
       ))}
       <div className="mt-1 border-t pt-1.5" data-testid={`${testId}-custom`}>
         <div className="px-2 pb-1 text-xs text-muted-foreground">{t('listConditions.filter.customRange')}</div>
-        <div className="flex items-center gap-1.5">
+        {/* A native date input does not shrink below the text it shows, so the
+            two bounds share a line only when both fit; else each takes its own
+            (objectstack#43465). */}
+        <div className="flex flex-wrap items-center gap-1.5">
           <Input
             type={inputType}
-            value={custom ? String(pair[0] ?? '') : ''}
-            onChange={(e) => setValue([e.target.value, String(pair[1] ?? '')])}
+            value={custom ? toInput(pair[0]) : ''}
+            onChange={(e) => setValue([fromInput(e.target.value), String(pair[1] ?? '')])}
             aria-label={t('listConditions.filter.from')}
-            className="h-8 text-sm"
+            className="h-8 w-auto min-w-0 flex-auto text-sm"
             data-testid={`${testId}-date-from`}
           />
           <Input
             type={inputType}
-            value={custom ? String(pair[1] ?? '') : ''}
-            onChange={(e) => setValue([String(pair[0] ?? ''), e.target.value])}
+            value={custom ? toInput(pair[1]) : ''}
+            onChange={(e) => setValue([String(pair[0] ?? ''), fromInput(e.target.value)])}
             aria-label={t('listConditions.filter.to')}
-            className="h-8 text-sm"
+            className="h-8 w-auto min-w-0 flex-auto text-sm"
             data-testid={`${testId}-date-to`}
           />
         </div>

@@ -80,6 +80,9 @@ export * from './ai-agent-run.zod';
 // The background routes of a customer-built agent (ADR-0165 D3, D4, D6): the
 // bound AI service account, the background switch, and why it is not running (#40917).
 export * from './ai-agent-background.zod';
+// The batch routes of a customer-built agent (#42990): an administrator runs it
+// over records that already exist, with a preview, the progress and a stop.
+export * from './ai-agent-batch.zod';
 // A host's refusal to save or publish a customer-built agent for its plan:
 // a named reason the console words in the user's language.
 export * from './ai-agent-save-refusal.zod';
@@ -137,6 +140,8 @@ export * from './package-api.zod';
 export * from './package-lifecycle.zod';
 // #42129 — the slim package list an entry gate reads (`GET /packages/summary`).
 export * from './package-summary.zod';
+// #42690 — how many items belong to no package (`GET /meta/_loose-counts`), and the reading of one item it counts by.
+export * from './loose-item-counts.zod';
 // Ruling 5A (#12038): the book-tree response contract is declared beside its
 // resolver in `../system/book.zod` — re-exported here (never a second copy)
 // so the route-ledger resolver, which searches only the API protocol's two

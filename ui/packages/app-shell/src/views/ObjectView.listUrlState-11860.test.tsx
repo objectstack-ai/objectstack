@@ -39,7 +39,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, act, fireEvent, screen, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useNavigate, useLocation, useNavigationType } from 'react-router-dom';
 
-const { perms } = vi.hoisted(() => ({
+const { perms, schemasAsked } = vi.hoisted(() => ({
+  /** What each render told `useSpecUiRenderSchemasWhen`, oldest first (objectstack#42813). */
+  schemasAsked: [] as boolean[],
   // ⚠️ ONE stable object: `ListView` names `perms` in its fetch dependency
   // list, so a fresh object per call loops the fetch (see objectui#10046's pin).
   perms: {
@@ -56,6 +58,16 @@ const { perms } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock('@object-ui/react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@object-ui/react')>();
+  return {
+    ...actual,
+    useSpecUiRenderSchemasWhen: (needed: boolean) => {
+      schemasAsked.push(needed);
+      return actual.useSpecUiRenderSchemasWhen(needed);
+    },
+  };
+});
 vi.mock('@object-ui/permissions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@object-ui/permissions')>();
   const fieldPerms = { canRead: () => true, canWrite: () => true, permissions: [] };
@@ -89,10 +101,12 @@ vi.mock('./MetadataInspector', () => ({
 vi.mock('./RecordDetailView', () => ({ RecordDetailView: () => null }));
 
 import { ObjectView } from './ObjectView';
-// The page reaches `celAuthoring`'s dynamic `@objectstack/lint` import; its
-// first load is paid here, at collection, never inside a case's clock
-// (`check:test-source-alias`).
+// The page reaches dynamic imports of these; their first load is paid here,
+// at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 // The grid registers `object-grid` on import. A grouped grid asks the server
 // for its groups itself, and that header query is where the grouping the list
 // opened with is read (objectui#11860's grouping pins below).
@@ -249,6 +263,7 @@ beforeEach(() => {
   resetListDraftStoreForTests();
   listQueries = [];
   groupQueries = [];
+  schemasAsked.length = 0;
   rows = [];
   failWith = undefined;
   savedViews = undefined;
@@ -265,6 +280,28 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+});
+
+describe('a list waits for the spec schemas only when its address has a piece they judge (objectstack#42813)', () => {
+  // The suite's setup file has the schemas loaded before any case runs, so what
+  // is read here is whether the page ASKED for them: a page that asks waits for
+  // the download in the console, and that wait is on the first paint.
+  it('a bare address and a search ask for none', async () => {
+    await mountHost([`${VIEW}/all`]);
+    expect(listQueries.length).toBeGreaterThan(0);
+    cleanup();
+    await mountHost([link(`${VIEW}/all`, { search: 'acme' })]);
+    expect(lastQuery().$search).toBe('acme');
+
+    expect(schemasAsked.length).toBeGreaterThan(0);
+    expect(schemasAsked).not.toContain(true);
+  });
+
+  it('a link with a filter asks for them', async () => {
+    await mountHost([link(`${VIEW}/all`, { filter: URGENT })]);
+    expect(filterOf(lastQuery())).toContain('"priority","=","urgent"');
+    expect(schemasAsked).toContain(true);
+  });
 });
 
 describe('a list is a link (objectui#11860)', () => {

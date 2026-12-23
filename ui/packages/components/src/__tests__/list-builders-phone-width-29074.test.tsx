@@ -21,7 +21,7 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import React from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { SortBuilder } from '../custom/sort-builder';
 import { FilterBuilder } from '../custom/filter-builder';
@@ -86,6 +86,28 @@ describe('FilterBuilder below sm (objectstack#29074)', () => {
     );
     expect(tokens(screen.getByRole('button', { name: /Add filter/ }))).toEqual(expect.arrayContaining(['h-8', 'max-sm:h-11']));
     expect(tokens(screen.getByRole('button', { name: /Clear all/ }))).toEqual(expect.arrayContaining(['h-7', 'max-sm:h-11']));
+  });
+});
+
+/** `ui/e2e/form-controls-phone-touch.spec.ts` measures these sizes. */
+describe('FilterBuilder list of values below sm (objectstack#42965)', () => {
+  it('each remove button takes a 44 px tap inside its own value, and the input is 44 px', () => {
+    const onChange = vi.fn();
+    render(
+      <FilterBuilder
+        fields={[{ value: 'city', label: 'City', type: 'text' }] as never}
+        value={{ id: 'g', logic: 'and', conditions: [{ id: 'c1', field: 'city', operator: 'in', value: ['Oslo', 'Lyon'] }] } as never}
+        onChange={onChange}
+      />,
+    );
+    const remove = screen.getByRole('button', { name: 'Remove Oslo' });
+    expect(tokens(remove)).toEqual(expect.arrayContaining(['max-sm:relative', 'max-sm:w-11', 'max-sm:after:absolute', 'max-sm:after:size-11']));
+    // The margins that hold what the tap area adds above and below the value.
+    expect(tokens(remove.parentElement!)).toEqual(expect.arrayContaining(['max-sm:my-1.5', 'max-sm:min-h-8', 'max-sm:pe-0']));
+    const input = screen.getByRole('textbox');
+    expect(tokens(input)).toEqual(expect.arrayContaining(['h-7', 'text-sm', 'max-sm:h-11', 'max-sm:text-base']));
+    fireEvent.click(remove);
+    expect(onChange.mock.calls.at(-1)![0].conditions[0].value).toEqual(['Lyon']);
   });
 });
 

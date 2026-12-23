@@ -44,6 +44,7 @@ import { isInlineLocaleMap, mapLocaleMapMembers } from './utils/localeMap.js';
 import { reportUnevaluatedExpressions } from './utils/unevaluatedExpression.js';
 import { reportDroppedPropsBag, reportRefusedPropsPredicate } from './utils/propsBagDiagnostic.js';
 import { reportRefusedDataPropSpread } from './utils/refusedDataPropDiagnostic.js';
+import { isChunkFetchError } from './chunkFetchError.js';
 import { expressionBindableTextKeysFor } from '@objectstack/spec/browser-safe';
 import {
   reportUnresolvableVisibilityPredicate,
@@ -1018,12 +1019,24 @@ export class SchemaErrorBoundary extends Component<
               ) : null}
             </p>
           )}
-          <button type="button"
-            onClick={this.handleRetry}
-            className="mt-2 text-sm underline hover:no-underline"
-          >
-            Retry
-          </button>
+          {/* A chunk that failed to load keeps its rejection for the page's
+              life, so Retry would throw the same error at once: offer a page
+              reload, on click only (objectstack#43262). */}
+          {isChunkFetchError(error) ? (
+            <button type="button"
+              onClick={() => window.location.reload()}
+              className="mt-2 text-sm underline hover:no-underline"
+            >
+              Refresh
+            </button>
+          ) : (
+            <button type="button"
+              onClick={this.handleRetry}
+              className="mt-2 text-sm underline hover:no-underline"
+            >
+              Retry
+            </button>
+          )}
         </div>
       );
     }

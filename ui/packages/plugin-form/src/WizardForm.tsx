@@ -43,7 +43,7 @@ import {
   useSubmitRedirectNavigation,
   type PendingSubmitRedirect,
 } from './submitRedirectNavigation';
-import { useOccSave } from './occSave';
+import { OCC_SAVE_KEPT_EDITING, useOccSave } from './occSave';
 import {
   NO_LOAD_FAILURES,
   RecordNotFoundError,
@@ -1097,6 +1097,8 @@ export const WizardForm: React.FC<WizardFormProps> = ({
           // host-owned write silently becomes an independent one
           // (objectui#6176).
           result = await schema.submitHandler(writePayload);
+          // The host's conflict dialog ended in "Keep editing" (objectstack#42729).
+          if (result === OCC_SAVE_KEPT_EDITING) return;
         } else if (!dataSource) {
           // No route left: no host seam and no adapter. Refuse instead of reporting
           // success — the `catch` below hands this to `schema.onError` and rethrows.
@@ -1144,7 +1146,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
               // ABSOLUTE url the contract refuses at the authoring door, and
               // dropped everything else in SILENCE after a successful write
               // (objectui#4989 defects 2, 3 and 5).
-              const verdict = resolveSubmitRedirect(
+              const verdict = await resolveSubmitRedirect(
                 behavior.url,
                 submitRedirectScope(mergedData, result),
               );
@@ -1533,6 +1535,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
             <Button
               variant="ghost"
               onClick={handleCancel}
+              className="min-h-[44px] sm:min-h-0"
             >
               {schema.cancelText || t('common.cancel')}
             </Button>
@@ -1549,6 +1552,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
             <Button
               variant="outline"
               onClick={handlePrev}
+              className="min-h-[44px] sm:min-h-0"
             >
               <ChevronLeft className="h-4 w-4 mr-1" />
               {schema.prevText || t('wizard.back')}
@@ -1560,6 +1564,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
               type="submit"
               form={stepFormId}
               disabled={submitting || schema.mode === 'view' || uploadGate.uploading || !!closedAffordance}
+              className="min-h-[44px] sm:min-h-0"
             >
               {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
               {uploadGate.uploading
@@ -1573,6 +1578,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
               type="submit"
               form={stepFormId}
               disabled={!!closedAffordance}
+              className="min-h-[44px] sm:min-h-0"
             >
               {schema.nextText || t('common.next')}
               <ChevronRight className="h-4 w-4 ml-1" />

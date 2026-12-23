@@ -11,7 +11,6 @@ import type { BulkActionDef, BulkWriteResult, DataSource } from '@object-ui/type
 import { RelatedCountStore } from '@object-ui/components';
 import { executeBulkBatch } from '@object-ui/core';
 import { declaredUserMessage } from '@object-ui/react';
-import { BulkActionResultSchema } from '@objectstack/spec/ui';
 import { normalizeMultiValuePatch, type MultiValueFieldDef } from './multiValueFields';
 
 export interface BulkRowError {
@@ -151,7 +150,7 @@ export type AggregateResultReading =
     unconfirmed: string[];
   };
 
-export function readAggregateResult(value: unknown, selectedIds: readonly string[]): AggregateResultReading {
+export async function readAggregateResult(value: unknown, selectedIds: readonly string[]): Promise<AggregateResultReading> {
   const carriesMember = value !== null
     && typeof value === 'object'
     && !Array.isArray(value)
@@ -159,8 +158,12 @@ export function readAggregateResult(value: unknown, selectedIds: readonly string
       || Object.prototype.hasOwnProperty.call(value, 'failed'));
   if (!carriesMember) return { kind: 'none' };
 
-  const parsed = BulkActionResultSchema.safeParse(value);
-  if (!parsed.success) return { kind: 'unreadable' };
+  // Loaded here, after the handler's own await, so a list page draws without the
+  // schema graph (objectstack#42813). A schema that cannot load leaves the answer
+  // unread, and an unread answer is reported as one, never as full success.
+  const schemas = await import('../specUiSchemas').catch(() => null);
+  const parsed = schemas?.BulkActionResultSchema.safeParse(value);
+  if (!parsed?.success) return { kind: 'unreadable' };
 
   const selected = new Set(selectedIds);
   const failedById = new Map<string, string>();
@@ -494,7 +497,7 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
                 throw new Error(`Aggregate action ${def.name} has no dispatcher wired`);
               }
               const resolved = await runAggregate(def, validIds.map((id) => rowById.get(id) ?? { id }), { ...params });
-              const reading = readAggregateResult(resolved, validIds);
+              const reading = await readAggregateResult(resolved, validIds);
               if (reading.kind === 'none') {
                 succeeded += validIds.length;
               } else if (reading.kind === 'unreadable') {

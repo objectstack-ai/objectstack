@@ -175,6 +175,7 @@ import { StorageNameMapping } from '@objectstack/spec/system';
 import { readMysqlColumnCatalog, restatedMysqlColumnSql, type MysqlColumnCatalog } from './mysql-column-restatement.js';
 import { detectTextCollationDriftEntries } from './mysql-text-collation-drift.js';
 import { carriesNullSafeTenantKeyPart, ceremonyOwnedDropFinding, describeMissingIndexColumns, diffManagedIndexes, diffManagedTable, diffUnbuildableIndexes, driftKey, expectedIndexes, fieldHasColumn, GLOBAL_TENANT, hashShadowColumnFor, indexedKeyColumns, isCeremonyOwnedColumnDrop, isIndexDriftOp, isManagedIndexName, isTextFamilyColumn, legacyUniqueReplacements, normalizeDeclaredIndex, type DeclaredIndexInput, type DriftOp, type ManagedDriftEntry, type PendingSchemaWork, type PhysicalColumn } from './schema-drift.js';
+import { notRestoredMessage, readSqliteTableIndexes, restoreUndeclaredIndexes, type IndexNotRestored } from './sqlite-rebuild-indexes.js';
 import { activeConcurrentIndexDeferral, attachUniqueConstraintSql, clearConcurrentIndexDeferral, concurrentIndexSql, type ConcurrentIndexSpec, dropInvalidIndexSql, invalidIndexNames, isPostgresLockTimeout, openConcurrentIndexDeferral, withAutocommitSession, withLockTimeout } from './pg-concurrent-index.js';
 import { applyTextToVarcharPreflight, convertMysqlTextColumnToVarchar } from './mysql-text-to-varchar.js';
 import { declaresPgNowTextDefault } from './pg-now-text-default.js';
@@ -891,6 +892,17 @@ export async function rebuildSqliteTablePatched(this: Pick<SchemaSyncHost, 'appl
   const keptNames = kept.map((c) => c.name);
   const fields = this.managedObjectFields.get(table) ?? {};
   const tmp = `__os_mig_${table}`;
+  // [#43351] The swap drops the table's indexes. The ones metadata declares
+  // come back from the sync at the end; these are for the others.
+  const indexesBefore = await readSqliteTableIndexes(this.knex, table);
+  const declaredIndexNames = expectedIndexes({
+    table,
+    fields,
+    tenantField: this.resolveTenantField(table),
+    declaredIndexes: this.managedObjectIndexes.get(table),
+    physicalColumns: new Set(keptNames),
+  }).map((i) => i.name);
+  let notRestored: IndexNotRestored[] = [];
 
   // FK enforcement must be toggled OUTSIDE the transaction (SQLite ignores
   // the PRAGMA inside one). Off during the swap so the rename doesn't trip
@@ -931,13 +943,23 @@ export async function rebuildSqliteTablePatched(this: Pick<SchemaSyncHost, 'appl
       await trx.raw(`INSERT INTO "${tmp}" (${colList}) SELECT ${colList} FROM "${table}"`);
       await trx.schema.dropTable(table);
       await trx.schema.renameTable(tmp, table);
+      notRestored = await restoreUndeclaredIndexes(trx, indexesBefore, { dropped: drop, declared: declaredIndexNames });
     });
   } finally {
     await this.knex.raw('PRAGMA foreign_keys = ON');
   }
 
+  for (const n of notRestored) {
+    // A UNIQUE lost without its column being dropped is a guarantee the
+    // operator still expects: the durability channel (AGENTS.md "Degradation
+    // log levels"). ⛔ Through the property, so the logger keeps its receiver.
+    const message = notRestoredMessage(table, n);
+    if (n.index.unique && n.droppedColumns.length === 0 && this.logger.error) this.logger.error(message);
+    else this.logger.warn(message);
+  }
+
   // Recreate unique constraints + declared indexes from metadata. The rebuild
-  // dropped the original table, so every index went with it — this is a fresh
+  // dropped the original table, so every declared index went with it — this is a fresh
   // materialization, and it must produce the SAME constraints as
   // `initObjects` would. It used to inline its own `uniq_<table>_<col>`
   // single-column DDL, which is how a tenant-scoped field could silently
@@ -1442,8 +1464,8 @@ export async function createNullSafeUniqueIndex(this: Pick<SchemaSyncHost, 'isMy
 }
 
 /** The body of `SqlDriver#detectTableDrift`; the method's docblock there is its contract. */
-export async function detectTableDrift(this: Pick<SchemaSyncHost, 'detectTableIndexDrift' | 'dialectName' | 'fileColumnsMoved' | 'introspectColumns' | 'resolveTenantField' | 'varcharColumnChars'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[]): Promise<ManagedDriftEntry[]> {
-  const cols = await this.introspectColumns(tableName);
+export async function detectTableDrift(this: Pick<SchemaSyncHost, 'detectTableIndexDrift' | 'dialectName' | 'fileColumnsMoved' | 'introspectColumns' | 'resolveTenantField' | 'varcharColumnChars'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[], columns?: IntrospectedColumn[]): Promise<ManagedDriftEntry[]> {
+  const cols = columns ?? (await this.introspectColumns(tableName));
   const physical: PhysicalColumn[] = cols.map((c) => ({
     name: c.name,
     type: c.type,
@@ -1647,10 +1669,10 @@ export async function planMediaColumnMove(this: Pick<SchemaSyncHost, 'dialectNam
 }
 
 /** The body of `SqlDriver#reconcileAndWarnDrift`; the method's docblock there is its contract. */
-export async function reconcileAndWarnDrift(this: Pick<SchemaSyncHost, 'applyMigrationEntries' | 'autoMigrate' | 'detectTableDrift' | 'driftWarned' | 'isProductionEnv' | 'isTenantKeyCertified' | 'logger' | 'schemaMode'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[]): Promise<void> {
+export async function reconcileAndWarnDrift(this: Pick<SchemaSyncHost, 'applyMigrationEntries' | 'autoMigrate' | 'detectTableDrift' | 'driftWarned' | 'isProductionEnv' | 'isTenantKeyCertified' | 'logger' | 'schemaMode'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[], columns?: IntrospectedColumn[]): Promise<void> {
   let drift: ManagedDriftEntry[];
   try {
-    drift = await this.detectTableDrift(tableName, fields, declaredIndexes);
+    drift = await this.detectTableDrift(tableName, fields, declaredIndexes, columns);
   } catch (e: any) {
     this.logger.warn(`[schema-drift] could not introspect '${tableName}' for drift detection`, e?.message ?? e);
     return;

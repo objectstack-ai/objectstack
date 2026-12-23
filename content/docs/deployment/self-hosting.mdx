@@ -449,9 +449,12 @@ headless Chromium that you supply. A `--preset minimal` boot composes no print
 service at all.
 
 **Without an engine the app still prints, from the browser.** With no browser
-configured, or one that did not answer at startup, a print button opens the
+configured, or one that did not answer at startup or has gone away since (a
+restart, an image update, a crash), a print button opens the
 record's print page and tells the user, in their language, to print it from
 the browser ([When nothing can print to a file](/docs/ui/print-pages#when-nothing-can-print-to-a-file)).
+A browser that did not answer is tried again on the next print, so the PDF
+comes back, with no restart, once the browser answers again.
 Supply an engine when you want one click, a file named after the record, the
 same output whatever the user's browser, and a PDF for callers that have no
 browser.
@@ -901,6 +904,11 @@ Nor can anyone choose that password there. Sign-up (the first administrator's
 included), a password change, a reset, an invitation accepted with a new
 password and the passwords an administrator sets all refuse it with
 `400 PASSWORD_POLICY_VIOLATION` and ask for a different one.
+
+Both refusals of that password, at sign-in (`403 PERMISSION_DENIED`) and when it
+is chosen, carry `details: { "cause": "dev_seed_password" }`. Each code also
+answers other refusals, so a client that words this one branches on `code` and
+`details.cause`, never on the message.
 
 Nothing the development seed issued keeps acting once the deployment leaves
 development mode. At every boot outside development mode, before the server

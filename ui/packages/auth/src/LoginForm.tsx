@@ -18,6 +18,7 @@ import {
   type LoginFormSignInStep,
 } from './ForcedPasswordChangeStep.js';
 import { refusalText } from './refusal-text.js';
+import { isInAppPath } from './signOutRoundTrip.js';
 import type { AuthLinkComponentProps } from './types.js';
 import {
   AUTH_FIELD_LABEL_CLASS,
@@ -133,6 +134,7 @@ export interface LoginFormLabels {
   forcedPasswordChangeDescription?: string;
   forcedPasswordChangeNewPasswordLabel?: string;
   forcedPasswordChangeConfirmPasswordLabel?: string;
+  forcedPasswordChangeSignOutOthersLabel?: string;
   forcedPasswordChangeRuleText?: string;
   forcedPasswordChangeSubmitButton?: string;
   forcedPasswordChangeSubmittingButton?: string;
@@ -233,14 +235,13 @@ const SSO_SIGN_IN_TIMEOUT_TEXT = 'Sign-in timed out — the server did not respo
  * person where any sign-in does: the last-used app, the declared default, the
  * first app (objectstack#36732).
  *
- * "Safe" is the console sign-in page's own post-login rule, unchanged: a
- * same-origin path, never an absolute or protocol-relative (`//host`) URL.
+ * "Safe" is `isInAppPath`, the console sign-in page's own post-login rule.
  * That page applies it again on the final hop.
  */
 function ssoCallbackURL(): string {
   const { pathname, search } = window.location;
   const redirect = new URLSearchParams(search).get('redirect');
-  if (redirect && redirect.startsWith('/') && !redirect.startsWith('//')) {
+  if (isInAppPath(redirect)) {
     return `${pathname}?redirect=${encodeURIComponent(redirect)}`;
   }
   return pathname.replace(/\/login(?:\/.*)?$/, '') + '/';
@@ -666,6 +667,7 @@ export function LoginForm({
       <ForcedPasswordChangeStep
         temporaryPassword={handOff.stepPassword}
         strings={forcedPasswordChangeStrings(labels)}
+        errorMessages={errorMessages}
         hideHeader={hideHeader}
         hideIcon={hideIcon}
         onChanged={() => void handOff.changed()}

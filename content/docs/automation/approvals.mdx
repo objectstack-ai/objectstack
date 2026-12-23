@@ -14,7 +14,7 @@ An approval is a **flow** with an **approval node**. Two access decisions matter
 
 ### 1. Who can configure it
 
-Authoring flows/automations is a builder capability — it needs `manage_metadata` (typically Studio users). End users **submit** records and **act on** approval requests, but they do not edit the automation. Keep the automation surfaces out of consumer apps (see [audience-based interfaces](/docs/ui/audience-based-interfaces)).
+Authoring flows/automations is an administrator's task — it needs `manage_metadata`, whose holder [counts as an administrator](/docs/permissions/permission-sets#who-may-build-apps-is-an-administrator). End users **submit** records and **act on** approval requests, but they do not edit the automation. Keep the automation surfaces out of consumer apps (see [audience-based interfaces](/docs/ui/audience-based-interfaces)).
 
 ### 2. As whom does it run — the safety decision
 
@@ -1092,8 +1092,9 @@ on changed code. When the run's flow cannot be read, send-back answers
 of its object's [closed states](/docs/data-modeling/closed-states) through
 another field stays closed in the revise window, and the submitter cannot rework
 it ([An approval that does not mirror onto the closing field](#an-approval-that-does-not-mirror-onto-the-closing-field)). A recall from the revise
-window cancels the run; when that run is an item of a batch sign-off (a `map`
-over approval items), the recall also wakes the batch, which records the item's
+window cancels the run, with the `subflow` runs waiting on it. When the topmost
+of them is an item of a batch sign-off (a `map` over approval items), the
+recall also wakes the batch, which records the item's
 slot as the cancelled marker `{ $status: 'cancelled', $itemRunId }` and moves on
 to its next item or its end.
 
@@ -1783,10 +1784,16 @@ on the record, declare `recalled` among the field's options and do not close on
 it.
 
 A returned request does not hold its record, so another approval can open on the
-record before the old request ends. Where the old request is then closed because
-its run ended, the record's values stay as they are, and the old request writes
-its mirror field, as above, only where no newer approval mirrors onto the same
-field.
+record before the first one ends. When one of them ends without its approval, by
+any of these writers or by a rejection, each field it changed goes back to the
+value of the last approval that was approved, or, where none was, to the earliest
+value. While another approval that opened since is still open, nothing is put
+back: the one that ends last puts back the fields of all of them. Where its own
+node switches the restore off, its own changes stay and the others' still go
+back. A change made in a revise window during which another approval was approved
+stays, unless the request was submitted again. A returned request that is closed writes its mirror
+field, as above, only where no newer approval mirrors onto the same field; a
+pending one always writes its own.
 
 Where the platform cannot tell whether the approval wrote the closed value the
 field holds, because the abandoned request, or one opened on the record since the
@@ -2010,7 +2017,7 @@ Separating *who configures* from *who approves* from *as whom it runs* is the sa
 ## Anti-patterns
 
 - **`runAs: 'system'` everywhere** "to make it work". Default to `user`; elevate a single step only when it genuinely needs to bypass RLS.
-- **Exposing automation config to approvers/submitters.** Configuring the flow is a `manage_metadata` (builder) concern; acting on a request is not.
+- **Exposing automation config to approvers/submitters.** Configuring the flow is a `manage_metadata` (administrator) concern; acting on a request is not.
 - **Gating "Approve" only in the UI.** Make `approve_*` a capability and gate the action so the server enforces it too.
 
 ## See also

@@ -51,7 +51,9 @@
  * without refusing) is recorded as not landed.
  *
  * What it reads: the approval's set as stored, with the system read
- * (`carriedPriorValues` over every request of the approval), never the shape
+ * (`carriedPriorValues` over every request of the approval), and, where other
+ * approvals overlap it on the record, theirs (`overlapping-approvals.ts`),
+ * never the shape
  * a reader is served. A set that is not recorded restores nothing, from no
  * guess, and the outcome says why (N8).
  *
@@ -81,6 +83,7 @@ import {
 } from './held-readings-store.js';
 import { uid } from './ids.js';
 import type { ApprovalEngine, ApprovalServiceOptions } from './options.js';
+import { overlappingApprovals, type OverlappingApprovals } from './overlapping-approvals.js';
 import { parseJson } from './parse-json.js';
 import { fieldTypesOf, sameFieldValue, type FieldValueDef } from './stored-value-equality.js';
 
@@ -393,8 +396,8 @@ function markedAsOwnWrite(context: ExecutionContext, requestId: string, ownFlow:
 /**
  * Restore the record of `at.request` (see the header). Answers the outcome,
  * or `undefined` where the transition restores nothing: the node switches the
- * restore off, the request holds no prior values or an empty set, or a
- * `restore` row is already on its trail.
+ * restore off, or the request holds no prior values or an empty set, and no
+ * other approval left it a field; or a `restore` row is already on its trail.
  */
 export async function restorePriorValues(
   host: PriorValuesRestoreHost,
@@ -405,34 +408,45 @@ export async function restorePriorValues(
   const object = String(request.object_name ?? '');
   const recordId = String(request.record_id ?? '');
   const log = { request: requestId, object, record: recordId };
-  if (!requestId || !object || !recordId || restoreSwitchedOff(request)) return undefined;
+  if (!requestId || !object || !recordId) return undefined;
 
   let prior: Record<string, unknown> | null | undefined;
+  let overlap: OverlappingApprovals | undefined;
+  /** The answer where the approval's own set is not recorded and nothing else is put back. */
+  let unrecorded: ApprovalRestoreOutcome | undefined;
   try {
     if (await hasRestoreRow(host, requestId)) return undefined;
-    const carry = carriedPriorValues(await approvalRequests(host, request));
-    if (!carry || carry.carried === undefined) {
-      const notRecorded = carry?.unrecorded ?? 'opened_before_recording';
-      host.logger?.warn?.('[approvals] the request ended without its approval and its prior values are not recorded: the record was not put back', {
-        ...log, reason: notRecorded,
-      });
-      return { status: 'not_recorded', restored: [], skipped: [], notRecorded };
+    overlap = await overlappingApprovals(host, request);
+    // The switch is the node's own (R6): the fields of an approval that left
+    // them to this one are put back all the same.
+    if (!restoreSwitchedOff(request)) {
+      const carry = carriedPriorValues(await approvalRequests(host, request));
+      if (!carry || carry.carried === undefined) {
+        const notRecorded = carry?.unrecorded ?? 'opened_before_recording';
+        host.logger?.warn?.('[approvals] the request ended without its approval and its prior values are not recorded: its own changes were not put back', {
+          ...log, reason: notRecorded,
+        });
+        unrecorded = { status: 'not_recorded', restored: [], skipped: [], notRecorded };
+      }
+      prior = carry?.carried;
     }
-    prior = carry.carried;
   } catch (err: any) {
     host.logger?.warn?.('[approvals] the request ended without its approval and its prior values could not be read: the record was not put back', {
       ...log, error: err?.message ?? String(err),
     });
     return { status: 'not_recorded', restored: [], skipped: [], notRecorded: 'unreadable' };
   }
-  if (!isPlainObject(prior)) return undefined;
+  if (!isPlainObject(prior)) {
+    if (!overlap) return unrecorded;
+    prior = {};
+  }
 
   const held = storedHeldReadings(request) ?? {};
   // [N7] Only a request that ends in its revise window can grow its set (R8
   // ▲9). Any other request with an empty set restores nothing, known before
   // the record is read: no row, no outcome, no notice.
   const inWindow = request.status === 'returned' && !!held.send_back_reading;
-  if (!inWindow && Object.keys(prior).length === 0) return undefined;
+  if (!overlap && !inWindow && Object.keys(prior).length === 0) return undefined;
   const config = parseJson<Record<string, unknown>>(request.node_config_json, {});
   const statusField = typeof config?.approvalStatusField === 'string' ? config.approvalStatusField : null;
   const types = fieldTypesOf(host.engine, object);
@@ -467,13 +481,15 @@ export async function restorePriorValues(
       set = prior;
       // [R8 ▲9] A request that ends in its revise window grows the set by the
       // window's first changes, as a recall from the window grew it.
-      if (inWindow && held.send_back_reading) {
+      if (overlap) {
+        set = overlap.valuesFor(live);
+      } else if (inWindow && held.send_back_reading) {
         const kind = heldFieldKindOf(host.engine, object, statusField) ?? Object.keys(live);
         set = (grownPriorValues(prior, held.send_back_reading, live, kind) as Record<string, unknown>) ?? prior;
       }
       // [R5] An empty set (the save changed only the status mirror field or
       // stamped fields) restores nothing: no row, no outcome.
-      if (Object.keys(set).length === 0) return undefined;
+      if (Object.keys(set).length === 0) return unrecorded;
       const decided = decide(set, live, held.opening_reading, at.movedTest, types, closed);
       fields = decided.fields;
       if (Object.keys(decided.write).length === 0) break;

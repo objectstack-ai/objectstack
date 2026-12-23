@@ -517,7 +517,8 @@ describe('MasterDetailForm — a new line starts on the child\'s defaults and wa
       await addSeededLine(container, 1);
       fireEvent.click(screen.getByTestId('md-form-submit'));
       await waitFor(() => expect(toastInfo).toHaveBeenCalledTimes(1));
-      expect(createOps(batchTransaction)).toEqual([]);
+      // The untouched line was the only thing on the form a save could write.
+      expect(batchTransaction).not.toHaveBeenCalled();
       await waitFor(() => expect(lineCount(container)).toBe(1));
       expect(cell(container, 0, 0)!.value).toBe('Nuts');
     });

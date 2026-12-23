@@ -170,6 +170,7 @@ describe('AiAgentRunResponseSchema / AiAgentRunsResponseSchema', () => {
     expect(AiAgentRunsQuerySchema.parse({ trigger: 'background', status: 'skipped' })).toEqual({ trigger: 'background', status: 'skipped' });
     expect(AiAgentRunsQuerySchema.parse({ trigger: 'test_panel', writeBack: 'written' })).toEqual({ trigger: 'test_panel', writeBack: 'written' });
     expect(AiAgentRunsQuerySchema.parse({ chainRootRunId: 'run_8f2c' })).toEqual({ chainRootRunId: 'run_8f2c' });
+    expect(AiAgentRunsQuerySchema.parse({ trigger: 'batch', status: 'failed' })).toEqual({ trigger: 'batch', status: 'failed' });
     expect(AiAgentRunsQuerySchema.safeParse({ trigger: 'record_create' }).success).toBe(false);
     expect(AiAgentRunsQuerySchema.safeParse({ status: 'cancelled' }).success).toBe(false);
     expect(AiAgentRunsQuerySchema.safeParse({ writeBack: 'partial' }).success).toBe(false);
@@ -234,6 +235,12 @@ describe('AiAgentRunSchema — a background run (ADR-0165, #40917)', () => {
     expect(parsed.chainRootRunId).toBe('run_9a01');
   });
 
+  it('parses a run a batch started: a background run, its account the subject (#42990)', () => {
+    const parsed = AiAgentRunSchema.parse({ ...background, trigger: 'batch' });
+    expect(parsed.trigger).toBe('batch');
+    expect(parsed.startedBy?.id).toBe('usr_ai_1');
+  });
+
   it('parses a run with no trigger kind: a producer that predates background runs records test-panel runs only', () => {
     expect(AiAgentRunSchema.safeParse(run).success).toBe(true);
     expect(AiAgentRunSchema.parse(run).trigger).toBeUndefined();
@@ -244,7 +251,7 @@ describe('AiAgentRunSchema — a background run (ADR-0165, #40917)', () => {
       'no_account', 'account_suspended', 'account_retired', 'agent_disabled', 'agent_inactive', 'agent_changed',
       'paused', 'record_not_readable', 'condition_not_met', 'field_locked', 'expired', 'same_agent', 'chain_cap',
       'rate', 'free_plan', 'no_seat', 'budget_exhausted', 'agent_run_cap', 'web_search_unavailable',
-      'check_unavailable',
+      'check_unavailable', 'not_configured',
     ]) {
       const skipped = { ...background, status: 'skipped', writeBack: 'none', skipReason };
       expect(AiAgentRunSchema.safeParse(skipped).success, skipReason).toBe(true);

@@ -204,7 +204,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         description: "Banir este usuário? Ele será desconectado e não poderá entrar, e suas chaves de API, tokens de acesso OAuth e renovações de token serão recusados enquanto durar o banimento. O banimento também suspende as contas de serviço de IA pelas quais ele é responsável, desativa os aplicativos OAuth que ele registrou e revoga as credenciais SCIM que ele emitiu; nada disso volta quando o banimento termina.",
         successMessage: "Usuário banido",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "Usuário desativado neste sistema. A organização na nuvem será atualizada quando for possível acessá-la."
         },
         params: {
           banReason: {
@@ -221,7 +221,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         description: "Desativar este usuário? Ele é desconectado e removido da organização de hospedagem, o que libera a vaga; ao reativá-lo, um novo convite é enviado. As contas de serviço de IA, apps OAuth e credenciais SCIM dele também são desativadas e não são restauradas.",
         successMessage: "Usuário desativado",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "Usuário desativado neste sistema. A organização na nuvem será atualizada quando for possível acessá-la."
         },
         params: {
           banReason: {
@@ -730,7 +730,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Título",
-        help: "Título do registro: um rótulo fixo (as colunas de identificador e token são internas e nunca viram título)"
+        help: "Título do registro: quando a verificação expira (as colunas de identificador e token são internas e nunca viram título)"
       },
       created_at: {
         label: "Criado em"

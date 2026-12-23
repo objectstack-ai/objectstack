@@ -17,11 +17,13 @@ import { Button, Input, Label } from '@object-ui/components';
 import {
   SocialSignInButtons,
   readPasswordLengthRule,
+  refusalSentence,
   servedPasswordLengthProblem,
   useAuth,
   usePasswordLengthRule,
 } from '@object-ui/auth';
 import type { AuthInvitation, AuthInvitationPreview } from '@object-ui/auth';
+import { formatDate } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { Loader2, Building2, CheckCircle, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
@@ -35,7 +37,7 @@ import {
   type JoinedOrganization,
 } from '../orgErrorMessage.js';
 import { resolveRootUrl } from '../resolveHomeUrl.js';
-import { passwordLengthRefusalMessages } from '../../auth/signInRefusalMessages.js';
+import { defaultPasswordChoiceMessages, passwordLengthRefusalMessages } from '../../auth/signInRefusalMessages.js';
 import { servedAuthBrandPrimaryProps } from '../../auth/authBrandPrimary.js';
 import { useOrganizationNamespace } from '@object-ui/i18n/namespaces/organization';
 import { I18nNamespaceGate } from '../../../components/I18nNamespaceGate.js';
@@ -650,7 +652,8 @@ function AcceptInvitationPageBody() {
                     {t('organization.accept.expiresAt', { defaultValue: 'Expires' })}
                   </span>
                   <span className="font-medium">
-                    {new Date(invitation.expiresAt).toLocaleDateString(displayLocale)}
+                    {/* No workspace is known yet, so this is the browser's day (objectstack#43356). */}
+                    {formatDate(invitation.expiresAt, undefined, { locale: displayLocale, alwaysShowYear: true })}
                   </span>
                 </div>
               )}
@@ -761,7 +764,7 @@ function OneStepJoinForm({ invitationId, proof, acceptInvitationOneStep, onJoine
       setFailure(
         code === 'INVALID_TOKEN'
           ? invalidMessage
-          : lengthRefusal ?? resolveOrgErrorMessage(err, t, {
+          : lengthRefusal ?? refusalSentence(err, defaultPasswordChoiceMessages(t)) ?? resolveOrgErrorMessage(err, t, {
               key: 'organization.accept.acceptFailed',
               defaultValue: 'Failed to accept invitation',
             }),

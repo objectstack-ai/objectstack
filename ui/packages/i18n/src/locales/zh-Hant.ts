@@ -24,6 +24,7 @@ const zhHant = {
   // objectui#2600 B5 — 能力選擇器的作用域分組標題(能力標籤本身來自
   // capability 登錄檔,這裡只本地化分組標題這類 UI 字串)。
   capability: {
+    administratorNotice: '包含「{{capability}}」：持有人可以更改任何權限集和職位授予的權限。請只授予您願意設為管理員的人。',
     group: {
       platform: '平台',
       org: '組織',
@@ -47,7 +48,7 @@ const zhHant = {
     description: {
       manage_users: '在整個平台建立、編輯和停用使用者。',
       manage_org_users: '管理呼叫者所在組織內的成員。',
-      manage_metadata: '編寫並發布物件、檢視、流程及其他中繼資料。',
+      manage_metadata: '編寫並發布物件、檢視、流程及其他中繼資料。持有人可以更改任何權限集和職位授予的權限，請只授予您願意設為管理員的人。',
       manage_platform_settings: '配置平台全域設定(郵件、儲存、AI、許可等)以及僅平台可用的 Setup 頁面。',
       setup_access: '進入 Setup 應用。',
       setup_write: '儲存租戶及 Setup 設定頁面的更改。',
@@ -347,6 +348,7 @@ const zhHant = {
       remove: '移除 {{name}}',
       exceedsMaxSize: '“{{name}}” 超過大小上限（{{max}} MB）',
       typeNotAccepted: '“{{name}}” 不是允許的檔案型別（{{accept}}）',
+      acceptImages: '圖片',
       uploadFailed: '上傳 “{{name}}” 失敗：{{error}}',
       uploadIncomplete: '“{{name}}” 上傳未完成：未返回檔案 ID，未儲存任何內容',
       restricted: '受限檔案',
@@ -2512,6 +2514,7 @@ const zhHant = {
     savedViewsRefused: "伺服器拒絕了此請求，因此該列表為空是因為讀取失敗，而不是因為該物件沒有已儲存的檢視。請重新登入，或聯絡管理員申請訪問權限。",
     savedViewsUnreadable: "該列表為空是因為讀取失敗，而不是因為該物件沒有已儲存的檢視。請重試；如果反覆出現，請反饋此問題。",
     initializing: '正在開啟你的控制台…',
+    wakingEnvironment: '環境正在喚醒，首次開啟可能需要半分鐘…',
     skipToContent: '跳到主要內容',
     search: '搜尋…',
     breadcrumb: {
@@ -2709,6 +2712,10 @@ const zhHant = {
     error: {
       connectionFailed: '無法連線到伺服器',
       checkServer: '請檢查網路連線，或確認後端服務正在執行。',
+      notAnswering: '已等待 {{seconds}} 秒，環境仍沒有響應。',
+      notAnsweringStatus: '已等待 {{seconds}} 秒，環境仍沒有響應（HTTP {{status}}）。',
+      refusedStatus: '伺服器拒絕了請求（HTTP {{status}}）。',
+      unreadable: '無法讀取伺服器的響應。',
     },
     actions: {
       retry: '重試',
@@ -3115,6 +3122,17 @@ const zhHant = {
         sms: '簡訊邀請',
         temporary: '一次性密碼',
       },
+      notSavedTitle: '使用者已匯入，但該行有內容沒有儲存',
+      notSaved: {
+        fields: '欄位',
+        positions: '職位',
+        manager: '上級',
+        notAllowed: '你無權修改',
+        duplicate: '該值已被佔用',
+        notFound: '不存在',
+        unreadable: '單元格內容無法識別',
+      },
+      ignoredTitle: '沒有儲存的列，以及有值的行數',
     },
     // objectstack#30205 — the ban dialog's account of a user's open work (app-shell UserAssignedWorkPanel).
     assignedWork: {
@@ -3177,7 +3195,8 @@ const zhHant = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: '此環境由雲端託管，請在雲端組織中邀請成員。「未授權」的使用者只有基礎權限，請為其分配權限集或職位。',
+        inviteLine: '此環境由雲端託管，請直接在本頁新增成員。「未授權」的使用者只有基礎權限，請為其分配權限集或職位。',
+        inviteLineNoAdd: '此環境由雲端託管，成員由平台管理員在本頁新增。「未授權」的使用者只有基礎權限，請為其分配權限集或職位。',
         unauthorized: '未授權',
         unauthorizedHint: '除每位已登入成員都有的基礎權限外，未持有任何權限集。請為其分配權限集或職位。',
         // objectstack#41302 — the roster state the hosting cloud reports for a row.
@@ -3484,6 +3503,8 @@ const zhHant = {
         serviceUnavailable: "伺服器出現問題，暫時無法登入。請稍後再試；如果問題持續，請聯絡管理員。",
         passwordTooShort: "該密碼短於本系統要求的最小長度。請設定更長的密碼，或向管理員詢問最小長度要求。",
         passwordTooLong: "該密碼超過了本系統允許的長度。請設定更短的密碼。",
+        defaultPasswordChoice: "這是僅供開發使用的預設密碼，本系統不接受。請設定其他密碼。",
+        defaultPasswordSignIn: "這是僅供開發使用的預設密碼，不能用於登入本系統。請伺服器的維護人員執行命令“os user set-password”設定新密碼。",
       },
       // objectui#3546 slice three — phone/OTP sign-in. `{seconds}` is LoginForm's own
       // literal `.replace()` hole, not i18next interpolation: keep the single braces.
@@ -3523,6 +3544,7 @@ const zhHant = {
       forcedPasswordChangeDescription: '管理員為您設定了臨時密碼。請設定您自己的新密碼後繼續。',
       forcedPasswordChangeNewPasswordLabel: '新密碼',
       forcedPasswordChangeConfirmPasswordLabel: '確認新密碼',
+      forcedPasswordChangeSignOutOthersLabel: '退出其他裝置',
       forcedPasswordChangeRuleText: '至少使用 {min} 個字元。',
       forcedPasswordChangeSubmitButton: '修改密碼並繼續',
       forcedPasswordChangeSubmittingButton: '正在更新…',
@@ -3570,6 +3592,9 @@ const zhHant = {
       atLeast: '至少使用 {{min}} 個字元。',
       tooShort: '密碼太短，請至少使用 {{min}} 個字元。',
       tooLong: '密碼太長，最多可使用 {{max}} 個字元。',
+    },
+    passwordChange: {
+      signOutOthers: '退出其他裝置',
     },
     register: {
       title: '建立賬戶',
@@ -4760,7 +4785,7 @@ const zhHant = {
     title: '操作引數',
     description: '請填寫以下資訊以繼續操作。',
     selectPlaceholder: '請選擇 {{label}}',
-    requiredError: '{{label}} 為必填項',
+    requiredError: '{{label}}為必填項',
     placementIncomplete: '還需選擇{{label}}：安置需要同時選業務單元和至少一個職位，或者都不選。',
     lookupPlaceholder: '{{label}} 的記錄 ID',
     lookupHelpText: '該引數未配置引用物件，無法使用記錄選擇器。請直接填寫記錄 ID，或聯絡管理員修正該動作引數。',
@@ -5299,6 +5324,7 @@ const zhHant = {
       dataset: '資料集',
       metrics: '指標',
       noAddedFilter: '未在資料集定義之外新增篩選條件',
+      nonMetricReading: '非指標口徑',
     },
     recordCitations: {
       title: '引自記錄',

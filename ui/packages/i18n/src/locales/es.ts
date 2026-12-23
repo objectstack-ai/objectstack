@@ -16,6 +16,7 @@ const es = {
   },
   // objectui#2600 B5 — capability picker scope group headers (labels come from the capability registry).
   capability: {
+    administratorNotice: "Incluye «{{capability}}»: quien lo tiene puede cambiar lo que concede cada conjunto de permisos y cada puesto. Asígnelo solo a personas a las que nombraría administradores.",
     label: {
       manage_users: "Gestionar usuarios",
       manage_org_users: "Gestionar usuarios de la organización",
@@ -33,7 +34,7 @@ const es = {
     description: {
       manage_users: "Crear, editar y desactivar usuarios en toda la plataforma.",
       manage_org_users: "Gestionar los miembros de la organización de quien realiza la llamada.",
-      manage_metadata: "Crear y publicar objetos, vistas, flujos y otros metadatos.",
+      manage_metadata: "Crear y publicar objetos, vistas, flujos y otros metadatos. Quien lo tiene puede cambiar lo que concede cada conjunto de permisos y cada puesto, así que asígnelo solo a personas a las que nombraría administradores.",
       manage_platform_settings: "Configurar los ajustes globales de la plataforma (correo, almacenamiento, IA, licencias, …) y las páginas de configuración exclusivas de la plataforma.",
       setup_access: "Entrar en la aplicación de configuración.",
       setup_write: "Guardar cambios en las páginas de configuración del inquilino.",
@@ -401,6 +402,7 @@ const es = {
       remove: 'Quitar {{name}}',
       exceedsMaxSize: '«{{name}}» supera el tamaño máximo ({{max}} MB)',
       typeNotAccepted: '«{{name}}» no es un tipo de archivo admitido ({{accept}})',
+      acceptImages: 'imágenes',
       uploadFailed: 'Error al subir «{{name}}»: {{error}}',
       uploadIncomplete: 'La subida de «{{name}}» no se completó: no se devolvió ningún identificador de archivo, así que no se guardó nada',
       restricted: 'Archivo restringido',
@@ -2491,6 +2493,17 @@ const es = {
         sms: "Invitación por SMS",
         temporary: "Contraseña de un solo uso",
       },
+      notSavedTitle: "Importado, pero parte de la fila no se guardó",
+      notSaved: {
+        fields: "Campos",
+        positions: "Puestos",
+        manager: "Responsable",
+        notAllowed: "no puede modificarlo",
+        duplicate: "el valor ya está en uso",
+        notFound: "no encontrado",
+        unreadable: "no se pudo leer la celda",
+      },
+      ignoredTitle: "Columnas que la importación no guardó y cuántas filas tenían un valor",
     },
     ai: {
       pendingDrafts: {
@@ -2754,6 +2767,7 @@ const es = {
       },
     },
     initializing: "Abriendo su consola…",
+    wakingEnvironment: "Activando su entorno… La primera apertura puede tardar alrededor de medio minuto.",
     skipToContent: "Saltar al contenido",
     breadcrumb: {
       system: "Sistema",
@@ -2913,6 +2927,10 @@ const es = {
     error: {
       connectionFailed: "No se puede conectar al servidor",
       checkServer: "Compruebe su conexión de red o que el backend esté en ejecución.",
+      notAnswering: "Tras {{seconds}} segundos de espera, el entorno sigue sin responder.",
+      notAnsweringStatus: "Tras {{seconds}} segundos de espera, el entorno sigue sin responder (HTTP {{status}}).",
+      refusedStatus: "El servidor rechazó la solicitud (HTTP {{status}}).",
+      unreadable: "No se pudo leer la respuesta del servidor.",
     },
     actions: {
       retry: "Reintentar",
@@ -3094,7 +3112,8 @@ const es = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: "Gestionado desde la nube: invite a las personas en su organización de la nube. Los usuarios marcados como «No autorizado» solo tienen acceso básico; asígneles un conjunto de permisos o un puesto.",
+        inviteLine: "Gestionado desde la nube: añada a las personas aquí, en esta página. Los usuarios marcados como «No autorizado» solo tienen acceso básico; asígneles un conjunto de permisos o un puesto.",
+        inviteLineNoAdd: "Gestionado desde la nube: un administrador de la plataforma añade a las personas en esta página. Los usuarios marcados como «No autorizado» solo tienen acceso básico; asígneles un conjunto de permisos o un puesto.",
         unauthorized: "No autorizado",
         unauthorizedHint: "No tiene ningún conjunto de permisos más allá del básico que tiene todo miembro con sesión iniciada. Asígnele un conjunto de permisos o un puesto.",
         // objectstack#41302 — the roster state the hosting cloud reports for a row.
@@ -3436,6 +3455,8 @@ const es = {
         serviceUnavailable: "No se puede iniciar sesión en este momento por un problema en el servidor. Espera un momento e inténtalo de nuevo. Si el problema continúa, contacta con tu administrador.",
         passwordTooShort: "Esta contraseña es más corta que la longitud mínima de este sistema. Elige una contraseña más larga o pregunta a tu administrador cuál es el mínimo.",
         passwordTooLong: "Esta contraseña es más larga de lo que permite este sistema. Elige una contraseña más corta.",
+        defaultPasswordChoice: "Esta es una contraseña predeterminada solo para desarrollo, por lo que este sistema no la acepta. Elige otra contraseña.",
+        defaultPasswordSignIn: "Esta es una contraseña predeterminada solo para desarrollo, por lo que no sirve para iniciar sesión aquí. La persona que administra este servidor puede establecer una nueva con el comando «os user set-password».",
         invalidCredentials: "Correo o contraseña inválidos. Tras varios intentos fallidos, el inicio de sesión se pausa durante un tiempo. ¿Olvidaste tu contraseña? Restablécela para iniciar sesión de inmediato.",
         invalidCredentialsNoMail: 'Correo o contraseña inválidos. Tras varios intentos fallidos, el inicio de sesión se pausa durante un tiempo. ¿Olvidaste tu contraseña? Pide a tu administrador que la restablezca.',
         emailNotVerified: "Verifique su correo electrónico antes de iniciar sesión.",
@@ -3479,6 +3500,7 @@ const es = {
       forcedPasswordChangeDescription: "Un administrador le asignó una contraseña temporal. Elija una contraseña nueva propia para continuar.",
       forcedPasswordChangeNewPasswordLabel: "Nueva contraseña",
       forcedPasswordChangeConfirmPasswordLabel: "Confirmar nueva contraseña",
+      forcedPasswordChangeSignOutOthersLabel: "Cerrar sesión en los demás dispositivos",
       forcedPasswordChangeRuleText: "Usa al menos {min} caracteres.",
       forcedPasswordChangeSubmitButton: "Cambiar contraseña y continuar",
       forcedPasswordChangeSubmittingButton: "Actualizando…",
@@ -3526,6 +3548,9 @@ const es = {
       atLeast: "Usa al menos {{min}} caracteres.",
       tooShort: "Esta contraseña es demasiado corta. Usa al menos {{min}} caracteres.",
       tooLong: "Esta contraseña es demasiado larga. Usa como máximo {{max}} caracteres.",
+    },
+    passwordChange: {
+      signOutOthers: "Cerrar sesión en los demás dispositivos",
     },
     register: {
       title: "Crear una cuenta",
@@ -5136,6 +5161,7 @@ const es = {
       dataset: 'Conjunto de datos',
       metrics: 'Métricas',
       noAddedFilter: 'Sin filtro añadido a la definición del conjunto de datos',
+      nonMetricReading: 'No es una métrica definida',
     },
     recordCitations: {
       title: 'Citado de registros',

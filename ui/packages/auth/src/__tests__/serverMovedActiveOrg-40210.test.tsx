@@ -414,3 +414,83 @@ describe('movesActiveOrganization — which calls report', () => {
     expect(heard).toHaveBeenCalledOnce();
   });
 });
+
+describe('a password change that ends the other sessions keeps the organization in use', () => {
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+    TokenStorage.clear();
+  });
+
+  /**
+   * A server whose account defaults to FIRST and works in CREATED. A change
+   * that ends the other sessions opens a new session, in FIRST, and hands its
+   * token back on the way, as the bearer plugin does.
+   */
+  async function workingInTheOther() {
+    const server = createServer();
+    server.create(CREATED, true);
+    const plainSetActive = server.client.setActiveOrganization.getMockImplementation()!;
+    const changePassword = vi.fn(async (_current: string, _next: string, options?: { revokeOtherSessions?: boolean }) => {
+      if (!options?.revokeOtherSessions) return;
+      await plainSetActive(FIRST.id);
+      TokenStorage.set('tok-new-session');
+    });
+    Object.assign(server.client, { changePassword });
+    await boot(server.client);
+    await act(async () => { await authRef.current!.switchOrganization(CREATED.id); });
+    expect(screen.getByTestId('org').textContent).toBe(CREATED.name);
+    TokenStorage.set('tok-old-session');
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    server.client.setActiveOrganization.mockClear();
+    server.client.getSession.mockClear();
+    return { ...server, changePassword };
+  }
+
+  it('the new session works in the same organization, read once', async () => {
+    const server = await workingInTheOther();
+    const held = authRef.current!.user;
+    server.client.listOrganizations.mockClear();
+    // The change moves the account's own stamps, so the server answers another user object.
+    server.client.getSession.mockImplementation(async () => ({
+      user: { id: USER, name: 'Owner', email: 'owner@test.com', updatedAt: 'later' },
+      session: { token: 'tok-new-session', activeOrganizationId: server.serverActive()?.id ?? null },
+    }));
+    await act(async () => { await authRef.current!.changePassword('old', 'new', { revokeOtherSessions: true }); });
+    // The page is not mounted again: same user object, no second organization list.
+    expect(authRef.current!.user).toBe(held);
+    expect(server.client.listOrganizations).not.toHaveBeenCalled();
+    expect(server.serverActive()?.id).toBe(CREATED.id);
+    expect(screen.getByTestId('org').textContent).toBe(CREATED.name);
+    expect(ActiveOrganizationStorage.get()).toBe(CREATED.id);
+    expect(server.client.getSession).toHaveBeenCalledTimes(1);
+    expect(authRef.current!.session?.activeOrganizationId).toBe(CREATED.id);
+  });
+
+  it('when that organization is refused, the change still stands and the console follows the server', async () => {
+    const server = await workingInTheOther();
+    server.client.setActiveOrganization.mockRejectedValueOnce(new Error('refused'));
+    await act(async () => { await authRef.current!.changePassword('old', 'new', { revokeOtherSessions: true }); });
+    await waitFor(() => expect(screen.getByTestId('org').textContent).toBe(FIRST.name));
+    expect(ActiveOrganizationStorage.get()).toBe(FIRST.id);
+    expect(authRef.current!.error).toBeNull();
+  });
+
+  it('a change that keeps the other sessions sets nothing active and reads nothing', async () => {
+    const server = await workingInTheOther();
+    await act(async () => { await authRef.current!.changePassword('old', 'new', { revokeOtherSessions: false }); });
+    expect(server.client.setActiveOrganization).not.toHaveBeenCalled();
+    expect(server.client.getSession).not.toHaveBeenCalled();
+  });
+
+  it('a refused change is thrown, and a later renewed token is read again', async () => {
+    const server = await workingInTheOther();
+    server.changePassword.mockRejectedValueOnce(new Error('Invalid password'));
+    await act(async () => {
+      await expect(authRef.current!.changePassword('bad', 'new', { revokeOtherSessions: true })).rejects.toThrow('Invalid password');
+    });
+    expect(server.client.setActiveOrganization).not.toHaveBeenCalled();
+    act(() => { TokenStorage.set('tok-renewed'); });
+    await waitFor(() => expect(server.client.getSession).toHaveBeenCalledTimes(1));
+  });
+});

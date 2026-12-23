@@ -153,6 +153,15 @@ import '@object-ui/plugin-grid';
 // ui/AGENTS.md lazy-boundary rule: the modules kanban's and markdown's React.lazy import() loads, so a tile never asserts on its Suspense fallback (objectstack#35407).
 import '../../../packages/plugin-kanban/src/KanbanImpl';
 import '../../../packages/plugin-markdown/src/MarkdownImpl';
+// The same rule for every other module that holds a tile's first paint (objectstack#43477). Not loaded here, the first tile of its kind either pays for
+// the load inside `renderEntry`'s 1000 ms waits (the date and time pickers) or is read while it still shows its placeholder (the rest).
+import '../../../packages/fields/src/widgets/date-picker/DatePickerField';
+import '../../../packages/fields/src/widgets/date-picker/TimePickerField';
+import '../../../packages/fields/src/widgets/grid-field/GridFieldWidget';
+import '../../../packages/fields/src/widgets/rich-text-editor/RichTextEditor';
+import '../../../packages/fields/src/widgets/rich-text-editor/MarkdownEditor';
+import '../../../packages/plugin-charts/src/ChartImpl';
+import '../../../packages/plugin-charts/src/AdvancedChartImpl';
 import { SidebarProvider } from '@object-ui/components';
 import { registerLayout } from '@object-ui/layout';
 import { ComponentRegistry } from '@object-ui/core';

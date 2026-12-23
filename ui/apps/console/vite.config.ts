@@ -702,6 +702,9 @@ const OPTIMIZE_DEPS_INCLUDE = [
 const WORKSPACE_CHUNK_TESTS = workspaceChunkTests(frameworkPackagesDir(import.meta.dirname));
 const VENDOR_OBJECTSTACK_TEST = WORKSPACE_CHUNK_TESTS.vendor;
 
+/** A package's lazily loaded spec schema module, `packages/<pkg>/src/spec*Schemas.ts` (objectstack#40029). */
+const SPEC_SCHEMAS_MODULE_RE = /[\\/]packages[\\/]([a-z-]+)[\\/]src[\\/](spec[A-Za-z]*Schemas)\.ts$/;
+
 // "This module id IS `@objectstack/spec`" — the subject of the counter-probe in
 // `assertLazyLinterStaysLazy` above, kept separate from the group test on
 // purpose. `VENDOR_OBJECTSTACK_TEST` is the whole vendor scope minus the linter,
@@ -1465,7 +1468,23 @@ export default defineConfig({
             // #40029): 1,923,290 gzipped bytes with the module in `data-adapter`.
             // This group, one tier above, gives the module a chunk of its own,
             // so the `import()` stays a real load.
-            { name: 'data-adapter-spec-schemas', test: /[\\/]packages[\\/]data-objectstack[\\/]src[\\/]specApiSchemas\.ts$/, priority: 85, includeDependenciesRecursively: false },
+            //
+            // It covers every `packages/<pkg>/src/spec*Schemas.ts`, the name each
+            // package gives its one lazily loaded schema module, because the same
+            // thing happened to the others one layer down (objectstack#42813):
+            // `plugins-views` claimed `plugin-detail/src/specApiSchemas.ts` by its
+            // directory, so every list page loaded the api schemas (137 KB,
+            // brotli) before it drew. Each module gets its own chunk: one shared
+            // chunk would load every package's schemas for any one of them.
+            {
+              name: (id: string) => {
+                const m = SPEC_SCHEMAS_MODULE_RE.exec(id);
+                return m ? `spec-schemas-${m[1]}-${m[2]}` : null;
+              },
+              test: SPEC_SCHEMAS_MODULE_RE,
+              priority: 85,
+              includeDependenciesRecursively: false,
+            },
             { name: 'data-adapter', test: /[\\/]packages[\\/]data-objectstack[\\/]/, priority: 84, includeDependenciesRecursively: false },
             //
             // ## The zod validators leave the eager line (objectui#10065)
@@ -1700,7 +1719,30 @@ export default defineConfig({
             // on `vendor-react` above: with `includeDependenciesRecursively:
             // false` a tail module's own npm dependencies fall back to a
             // `plugin-*` group's capture, and the cycle returns one layer down.
-            { name: 'framework-lazy', test: /[\\/]packages[\\/](core|react|types)[\\/]/, priority: 79 },
+            //
+            // ## The protocol packages have a lazy tail too (objectstack#42813)
+            //
+            // `vendor-objectstack` is tagged `$initial`, so a schema the first
+            // screen does not reach is unclaimed as well. While that chunk held
+            // the whole schema graph nothing was left over; once objectstack#40029
+            // took the graph off the first load, the recursive capture of the
+            // groups below picked it up, whole, by whichever of its modules each
+            // reached: 366 KB (brotli) of schemas in `framework-lazy` and 175 KB
+            // in `ui-components-lazy`, two chunks every list and record page
+            // loads before it draws.
+            //
+            // `vendor-objectstack-lazy` claims those modules first (priority 81,
+            // over every lazy tail), and `entriesAware` splits them by the
+            // `import()`s that reach them, so a page loads the schemas its own
+            // code reaches and no others. `framework-lazy` is split the same way,
+            // because one of its modules (`types/src/spec-report.ts`) imports a
+            // report schema, and as one chunk it handed that to every page.
+            //
+            // ⛔ No `entriesAwareMergeThreshold`: merging the small pieces by size
+            // (40,000) put a module the entry chunk imports beside one that
+            // imports the entry chunk, a new chunk cycle.
+            { name: 'vendor-objectstack-lazy', test: VENDOR_OBJECTSTACK_TEST, priority: 81, entriesAware: true },
+            { name: 'framework-lazy', test: /[\\/]packages[\\/](core|react|types)[\\/]/, priority: 79, entriesAware: true },
             { name: 'ui-components-lazy', test: /[\\/]packages[\\/](components|fields)[\\/]/, priority: 79 },
             { name: 'infrastructure-lazy', test: /[\\/]packages[\\/](auth|permissions|tenant)[\\/]/, priority: 79 },
             // Plugins — one chunk per plugin so dynamic imports cleave cleanly.

@@ -893,11 +893,11 @@ export interface MetadataHistoryOptions {
   limit?: number;
   /**
    * The package whose versions to read (`?package=`, the `layered()`
-   * spelling). For a type stored per `(package, name)` the server numbers a
+   * spelling). For a type these doors address by package the server numbers a
    * name's versions across every holder; naming the package reads only that
    * holder's, and a bare read of a name two holders hold is refused `409`
    * naming every holder. On every other type both doors refuse it `400`:
-   * send it only for a type `isPackageSlottedMetaType` (`@objectstack/spec/api`)
+   * send it only for a type `isPackageAddressedHistoryMetaType` (`@objectstack/spec/api`)
    * answers true for.
    */
   packageId?: string;
@@ -2206,7 +2206,7 @@ export class MetadataClient {
    * restored into, as `history()`'s does: the version must be that holder's
    * (`404` otherwise), and a bare rollback of a name two holders hold is
    * refused `409` naming every holder, with no row written. As with
-   * `history()`, only for a type `isPackageSlottedMetaType` answers true for:
+   * `history()`, only for a type `isPackageAddressedHistoryMetaType` answers true for:
    * every other type refuses it `400`.
    */
   async rollback<T = unknown>(

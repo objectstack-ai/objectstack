@@ -486,8 +486,8 @@ export function AccessImpactPanel({ change, labels, omitNotices, read = readAcce
   const l = labelsWithDefaults(labels);
   const seenMore = countedAsMore(people);
   return (
-    // Scrolls inside the dialog it sits in, so a long answer never pushes the dialog's buttons off the screen.
-    <section className="max-h-[40vh] space-y-1.5 overflow-y-auto text-sm" data-testid="access-impact" data-state="ready">
+    // No height limit of its own: the host dialog scrolls everything between its title and its buttons.
+    <section className="space-y-1.5 text-sm" data-testid="access-impact" data-state="ready">
       <h3 className="text-xs font-medium text-muted-foreground">{c('impact.title')}</h3>
       <p data-testid="access-impact-total" data-total={answer.total} data-holders={holders}>
         {answer.total === 0 ? c('impact.none', { holders }) : c('impact.total', { total: answer.total, holders })}

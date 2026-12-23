@@ -557,7 +557,7 @@ viewer's language.
 | `usage-bar` | how much of a limit is used | `label`, `used`, `limit?` (absent or `0` = unlimited: no bar), `unit?` |
 | `checklist` | steps that tick as they are done | `items: [{ label, done, action? }]`, `collapsedWhenDone?` (draw nothing once every step is done) |
 | `tile-grid` | the console home's launcher tiles | `items: [{ label, href, icon?, caption? }]` (a list, or a `${…}` hole naming one), `addTile?: { label, href }`, `columns?` (1–6, or counts by breakpoint), `fallback?` (`icon` · `letter`), `empty?` (a node or a string, drawn for an empty list) |
-| `row-table` | the rows a bound list holds, as a table | `rows` (a list, or a `${…}` hole naming one), `columns: [{ path, label, format?, enum?, tones?, secondary? }]`, `emptyLabel?`, `rowActions?: [{ name, label, visible?, type, target, values?, confirmText?, successMessage?, variant?, params? }]`, `rowActionsFallback?` |
+| `row-table` | the rows a bound list holds, as a table | `rows` (a list, or a `${…}` hole naming one), `columns: [{ path, label, format?, enum?, tones?, secondary? }]`, `emptyLabel?`, `rowActions?: [{ name, label, visible?, type, target, values?, bodyExtra?, confirmText?, successMessage?, resultMessage?, variant?, params? }]`, `rowActionsFallback?` |
 | `avatar-stack` | overlapping avatars, then a count of the rest | `items: [{ name, src? }]` (a list, or a `${…}` hole naming one), `maxVisible?` (5 when omitted), `total?`, `label?` (the stack's accessible name) |
 
 Any of them can carry the spec's API binding, and then read values from the
@@ -603,20 +603,29 @@ block cannot draw, draws the binding's error panel instead of an empty table:
 A `row-table` may declare `rowActions` (objectstack#40180): each row draws a
 trailing "⋮" menu of the actions it admits, the list view row menu's trigger
 and dropdown. An action is `{ name, label, visible?, type, target, values?,
-confirmText?, successMessage?, variant? }`: `name` a snake_case id, `visible` a
+bodyExtra?, confirmText?, successMessage?, resultMessage?, variant? }`: `name` a snake_case id, `visible` a
 CEL predicate over the row as `record` (a row it rejects does not offer the action), and `type` / `target`
 / `confirmText` the page button's `url` and `api` vocabulary, run through the
 page's action runner — `target` may carry `${ctx.record.FIELD}` tokens from the
 row (a `url` target is judged as a page button's url target is; an `api` target
 starts with `/` or `http(s)://`), and an `api` action `POST`s `values`
 (`{ key: dotted row path }`, read from the row; a key opening with `_` and
-`recordId` are the runner's own and refused) after its confirmation. On success the page's bound lists read
+`recordId` are the runner's own and refused) after its confirmation. Its
+`bodyExtra` (objectstack#41479), the object action's own key, is constant body
+fields sent beside them (`{ "status": "paused" }`); a key that is also a
+`values` key or an input's `name` is refused, and so is a `${…}` token, since a
+row value goes in `values`. On success the page's bound lists read
 again; a refusal shows the server's sentence. An `api` action's `successMessage`
 (objectstack#41403), a string or an inline translation map, is what the success
 toast says in place of the line naming the action's `label`. Its
 `{{ record.FIELD }}` holes are filled from the row (a dotted path, such as
 `{{ record.owner.email }}`) and its `{{ result.FIELD }}` holes from the answer;
-a `${…}` token, `target`'s spelling, is refused there. A row that admits no
+a `${…}` token, `target`'s spelling, is refused there. When the answer itself may
+carry a sentence for the person, `resultMessage` (objectstack#41478) names its
+dotted path, rooted where `{{ result.FIELD }}` is (`adminAccessNote` reads
+`{ "success": true, "data": { "adminAccessNote": "…" } }`): a string there is
+the toast's text, shown as plain text exactly as sent; without one the toast
+says `successMessage`, else the line naming the `label`. A row that admits no
 action draws `rowActionsFallback`, or nothing. An action that destroys or revokes something
 declares `variant: 'danger'` (objectstack#41480), the object action's own key
 and value: its menu entry is drawn in the destructive colour and its
@@ -648,7 +657,7 @@ fills in before it runs, drawn by the page's action runner in one dialog that
 `confirmText` heads (no yes/no question is asked first). An input is `{ name,
 label, type, required?, placeholder?, helpText?, defaultFrom? }`: `type` is `text` (one line),
 `textarea` (several lines) or `tags` (a list of strings, sent as a list);
-`name` is the request key, sent beside `values` and never one of its keys;
+`name` is the request key, sent beside `values` and `bodyExtra` and never a key of either;
 `label`, `placeholder` and `helpText` are strings or inline translation maps;
 `defaultFrom` is a dotted path into the row the input starts from (a `tags`
 input takes the strings of a list there, a text input a string or number).
@@ -1920,6 +1929,19 @@ const declaration: Pick<AppShellRuntimeConfig, 'viewerTimeZone'> = {
   its own tokens in the served zone. `{now}` is an instant and does not change.
 - ⛔ Not for a workspace or environment console, where everybody shares one
   `today`.
+
+## Customer agents and the plan (host flag)
+
+A host whose plan has no customer agents serves `features.customerAgents: false`
+in its runtime config. The console then says so before the form is filled in:
+
+- The agent list draws a 「Paid feature」 chip, and an 「Upgrade plan」 button
+  where New would be; an empty list draws it once, under its hint. The button opens the served `upgradeUrl` in a new tab; a
+  host that serves none gets no button. Existing agents still open.
+- The create address, opened directly, shows the same above the form and holds
+  Save.
+- Only the literal `false` withholds. A runtime that serves no key has no plan to
+  ask, and its agent pages do not change. The write doors decide either way.
 
 ## Links
 

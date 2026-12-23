@@ -33,7 +33,7 @@
 import React, { startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
-import { fieldReadOnlyByHand, resolveAffordance, runBatchTransaction } from '@object-ui/core';
+import { fieldReadOnlyByHand, resolveAffordance, type runBatchTransaction } from '@object-ui/core';
 import { isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LookupAutofillByField } from '@object-ui/fields';
 import { Button, Card, CardContent, CardHeader, CardTitle, cn, toast } from '@object-ui/components';
 import {
@@ -45,7 +45,7 @@ import {
   useObjectTranslation,
 } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
-import { dataChangeMatches, extractFieldErrors, subscribeDataChanges, usePredicateScope, useSafeFieldLabel } from '@object-ui/react';
+import { dataChangeMatches, extractFieldErrors, notifyDataChanged, subscribeDataChanges, usePredicateScope, useSafeFieldLabel } from '@object-ui/react';
 import { ObjectForm } from './ObjectForm';
 import { collectionHeading } from './collectionHeading';
 import { applyColumnPermissions } from './fieldWriteGate';
@@ -65,6 +65,9 @@ import {
   type ChildSchema,
 } from './masterDetailTx';
 import { isSameStoredValue } from './sanitize';
+import { OCC_SAVE_KEPT_EDITING, useOccSave, type OccBatchOutcome } from './occSave';
+import { masterDetailBaseRecords } from './masterDetailVersions';
+import { editHeaderWrite, storedHeaderTotals, type WrittenTotals } from './masterDetailHeader';
 import { resolveInitialRecord } from './initialRecord';
 import { sectionEntryName } from './sectionFields';
 import { deriveDetail, lockColumnsByParentHandLock } from './deriveMasterDetail';
@@ -72,7 +75,7 @@ import { schemaDefaultValues } from './schemaDefaults';
 import { initialRowsFor } from './initialRows';
 import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies } from './parentCurrencyColumns';
 // objectui#11428 — the per-row form's offer test is the spec's rule.
-import { isInlineRowFormOffered } from '@objectstack/spec/data';
+import { isInlineRowFormOffered } from '@objectstack/spec/browser-safe';
 // objectui#11396 — one `details` entry, by reference: the spec's own type for
 // `ComponentPropsMap['object-master-detail-form'].details[]`. Type-only.
 import type { ObjectMasterDetailFormProps } from '@objectstack/spec/ui';
@@ -982,6 +985,9 @@ interface MasterDetailLinesProps {
  */
 const preventSubmit = (event: React.FormEvent) => event.preventDefault();
 
+/** The outcome of an edit save that changed neither the header nor any line. */
+const NOTHING_TO_WRITE: OccBatchOutcome = { status: 'saved', result: { results: [] } };
+
 /**
  * The child objects a refused batch was refused on, presented from the
  * refusal and never re-derived (the record page's `attributeRecordEditRefusal`
@@ -1868,6 +1874,8 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
   // skips because Add started them on their defaults and nobody edited them.
   // A save that lands says so; such a line is never written.
   const untouchedSkippedRef = useRef(0);
+  // The roll-up totals this form's own edit saves wrote over the header it read.
+  const writtenTotalsRef = useRef<WrittenTotals | null>(null);
 
   // Bumped after a successful CREATE to remount the parent <ObjectForm> (which
   // owns react-hook-form state) so its fields clear for the next entry.
@@ -1951,6 +1959,9 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
     setSaving(false);
     clearSaveGuardTimer();
   }, [clearSaveGuardTimer]);
+  // objectstack#42729 — the batch carries each record's version, and a stale
+  // one opens the same conflict dialog the single-record forms open.
+  const { saveBatchWithOcc, conflictDialog } = useOccSave();
   /**
    * A batch is about to go out: hold the guard until its outcome. Also reached
    * by a submit that did not come through the Save button (an implicit
@@ -2346,7 +2357,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
   const sendBatch = useCallback(
     async (parentValues: Record<string, any>) => {
       if (!dataSource) throw new Error('MasterDetailForm: dataSource is required');
-      const parentData: Record<string, any> = { ...parentValues };
+      const totals: Record<string, number> = {};
       untouchedSkippedRef.current = entries
         .filter((e) => e.config.relationshipField)
         .reduce((n, e) => n + (rowStateRef.current[e.id]?.rows ?? []).filter(isUntouchedNewRow).length, 0);
@@ -2366,7 +2377,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
           );
           return;
         }
-        parentData[d.totalField] = sumRows(rowStateRef.current[e.id]?.rows ?? [], d.amountField);
+        totals[d.totalField] = sumRows(rowStateRef.current[e.id]?.rows ?? [], d.amountField);
       });
       // ⚠️ Read by ENTRY ID. This was
       // `.filter(…).map((d, i) => stateRef.current[i])`, where `i` indexes
@@ -2389,6 +2400,13 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
             },
           }))
         : null;
+      // objectstack#43205 — an edit writes to the header only the fields the
+      // user changed and the roll-ups that moved. `null`: it writes nothing
+      // there, and the batch carries no header operation.
+      const headerRead = headerReadRef.current?.feed.record;
+      const headerWrite = editDetails
+        ? editHeaderWrite(parentValues, totals, storedHeaderTotals(headerRead, writtenTotalsRef.current))
+        : null;
       // [ADR-0162 D4] A header write that closes the record goes after the
       // line writes, judged against the header object's `closedStates` as the
       // header's own schema read served it.
@@ -2396,13 +2414,13 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
         ? buildMasterDetailEditBatch(
             schema.objectName,
             String(schema.recordId),
-            parentData,
+            headerWrite,
             editDetails.map((d) => d.input),
             { closedStates: headerReadRef.current?.feed.objectClosedStates },
           )
         : buildMasterDetailBatch(
             schema.objectName,
-            parentData,
+            { ...parentValues, ...totals },
             // Same identity read as the edit branch above, for the same reason.
             entries.filter((e) => e.config.relationshipField).map((e) => ({
               childObject: e.config.childObject,
@@ -2412,11 +2430,35 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
             })),
           );
       const parentIndex = editDetails
-        ? Math.max(0, editBatchParentIndex(ops, schema.objectName, String(schema.recordId)))
+        ? editBatchParentIndex(ops, schema.objectName, String(schema.recordId))
         : 0;
       let res: Awaited<ReturnType<typeof runBatchTransaction>>;
       try {
-        res = await runBatchTransaction(dataSource, ops);
+        // objectstack#42729 — every update and delete carries the version of
+        // the record it addresses, as this form read it: a stale save is
+        // refused whole (409 CONCURRENT_UPDATE) instead of overwriting a newer
+        // one, and the conflict dialog decides. A create form reads nothing.
+        // An edit with nothing to write anywhere sends no request.
+        const outcome = ops.length === 0 ? NOTHING_TO_WRITE : await saveBatchWithOcc({
+          dataSource,
+          operations: ops,
+          baseRecords: editDetails
+            ? masterDetailBaseRecords(
+                ops,
+                parentIndex,
+                headerRead,
+                editDetails.map((d) => ({ childObject: d.input.childObject, original: d.input.original })),
+              )
+            : [],
+        });
+        // "Keep editing": nothing was written. The draft and every baseline
+        // stay as they were, the guard is released, and the header form skips
+        // its success path.
+        if (outcome.status === 'cancelled') {
+          releaseSave();
+          return OCC_SAVE_KEPT_EDITING;
+        }
+        res = outcome.result;
       } catch (err) {
         // A refusal on a placed collection marks the tab that holds it.
         const refused = refusedChildObjects(err, ops, parentIndex);
@@ -2461,10 +2503,23 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
           return next;
         });
       }
-      // create → parent is op 0; edit → echo the parent values back.
-      return res?.results?.[0] ?? { ...parentData, id: schema.recordId };
+      if (editDetails) {
+        // Written now or already stored, these are the header's totals: the
+        // next save from this form compares against them.
+        writtenTotalsRef.current = { read: headerRead, totals };
+        // The lines alone were written. Their header may still have moved on
+        // the server (a roll-up), and no operation names it, so its readers
+        // are told here, as the header operation's own echo tells them.
+        if (parentIndex < 0 && ops.length > 0) {
+          notifyDataChanged({ objectName: schema.objectName, recordId: String(schema.recordId) });
+        }
+      }
+      // The header as the server returned it. With no header operation (or no
+      // echo of it), the header as this form holds it.
+      return res?.results?.[parentIndex]
+        ?? { ...(editDetails ? headerRead : {}), ...parentValues, ...totals, id: schema.recordId };
     },
-    [dataSource, entries, schema.objectName, schema.recordId, isEdit, slotStore],
+    [dataSource, entries, schema.objectName, schema.recordId, isEdit, slotStore, saveBatchWithOcc, releaseSave],
   );
 
   /**
@@ -2795,6 +2850,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
           </div>
         </div>
       )}
+      {conflictDialog}
     </div>
     </UploadGateProvider>
   );

@@ -109,6 +109,7 @@ import { AUDIENCE_REQUIRED_PERMISSIONS_DESCRIPTION } from './audience-required-p
 import { navigationTargetRefusal } from './navigation-target';
 // The `columns` mix refusal, shared with the page and related-list declarations of the same key.
 import { listViewColumnsUnionError } from './list-columns-mix';
+import { LIST_VIEW_DEFAULT_PAGE_SIZE } from './list-view-default-page-size';
 import {
   VIEW_FILTER_OPERATORS,
   VIEW_FILTER_LIST_VALUE_OPERATORS,
@@ -1338,15 +1339,15 @@ export const SelectionConfigSchema = lazySchema(() => strictObject({
  * List View Pagination Configuration
  *
  * `pageSize` defaults to 50 — the platform's display page size, set by the
- * maintainer's ruling on objectui#9853 (「9853 默认页大小改为50」). This
- * declaration is the one place that number lives: a renderer reads the spec
- * default, it never keeps a page size of its own.
+ * maintainer's ruling on objectui#9853 (「9853 默认页大小改为50」). The
+ * number lives in one place, `LIST_VIEW_DEFAULT_PAGE_SIZE`: a renderer reads
+ * that spec default, it never keeps a page size of its own.
  */
 export const PaginationConfigSchema = lazySchema(() => strictObject({
   surface: 'this pagination configuration',
   history: VIEW_HISTORY,
 }, {
-  pageSize: z.number().int().positive().default(50).describe(
+  pageSize: z.number().int().positive().default(LIST_VIEW_DEFAULT_PAGE_SIZE).describe(
     'Number of records per page. On a view with no pager (kanban, gallery, timeline) it is the fetch '
     + 'ceiling, and the renderer owes two things: bound its fetch at this number, and, when the filtered '
     + 'set is larger than it, show a visible truncation signal saying what is on screen is not the whole set',
@@ -1570,8 +1571,8 @@ const groupByFieldCheck = (view: GroupByFieldView) => (raw: string, ctx: z.Refin
  * that defaults to the field label. `nullLabel` names the empty group; it
  * follows `DatasetDimensionSchema.nullLabel`, the display name of a dimension's
  * null bucket. Neither enters the group header query: the groups, their keys
- * and their counts are the same with or without them. Only the grid draws
- * either today; a kanban or gallery view ignores both.
+ * and their counts are the same with or without them. The grid's group headers,
+ * the gallery's section headers and the kanban's swimlanes draw both.
  */
 export const GroupingFieldSchema = lazySchema(() => strictObject({
   surface: 'this grouping field',
@@ -1609,14 +1610,16 @@ export const GroupingFieldSchema = lazySchema(() => strictObject({
   label: I18nLabelSchema.optional().describe(
     'Heading for this grouping level, shown beside each group\'s value (presentation only) — for when '
     + 'the field means something narrower in this view than its own label says. Default: the field\'s '
-    + 'label. A string, or an inline locale map resolved in the reader\'s language. Drawn by the grid '
-    + 'only: a kanban or gallery view ignores it',
+    + 'label in the grid, no heading in a kanban or gallery view. A string, or an inline locale map '
+    + 'resolved in the reader\'s language. Drawn by the grid, the gallery and the kanban, where only '
+    + 'the entry that names the swimlane field is drawn, beside each swimlane\'s title',
   ),
   nullLabel: I18nLabelSchema.optional().describe(
     'Heading of this level\'s empty group — the rows with no value in the grouping field (presentation '
     + 'only: which rows fall in the group is unchanged). Default: the consumer\'s own empty word. A string, '
-    + 'or an inline locale map resolved in the reader\'s language. Drawn by the grid only: a kanban or '
-    + 'gallery view ignores it',
+    + 'or an inline locale map resolved in the reader\'s language. Drawn by the grid, the gallery and '
+    + 'the kanban, where the entry that names the swimlane field titles the swimlane of cards with no '
+    + 'value',
   ),
 }));
 

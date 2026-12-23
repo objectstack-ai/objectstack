@@ -20,6 +20,8 @@ const en = {
   // objectui#2600 B5 — capability picker scope group headers (labels come from
   // the capability registry; only these group titles are UI strings).
   capability: {
+    // Shown before a grant that carries the metadata-authoring capability is saved.
+    administratorNotice: 'Includes “{{capability}}”: a holder can change what every permission set and position grants. Give it only to people you would make administrators.',
     group: {
       platform: 'Platform',
       org: 'Organization',
@@ -47,7 +49,7 @@ const en = {
     description: {
       manage_users: 'Create, edit, and deactivate users across the platform.',
       manage_org_users: 'Manage members within the caller’s organization.',
-      manage_metadata: 'Author and publish object/view/flow and other metadata.',
+      manage_metadata: 'Author and publish object/view/flow and other metadata. A holder can change what every permission set and position grants, so give it only to people you would make administrators.',
       manage_platform_settings: 'Configure global platform settings (mail, storage, AI, licensing, …) and platform-only Setup pages.',
       setup_access: 'Enter the Setup app shell.',
       setup_write: 'Save changes to tenant/Setup settings pages.',
@@ -530,6 +532,7 @@ const en = {
       remove: 'Remove {{name}}',
       exceedsMaxSize: '"{{name}}" exceeds max size ({{max}} MB)',
       typeNotAccepted: '"{{name}}" is not an accepted file type ({{accept}})',
+      acceptImages: 'images',
       uploadFailed: 'Failed to upload "{{name}}": {{error}}',
       uploadIncomplete: 'Upload of "{{name}}" did not complete: no file id was returned, so nothing was saved',
       restricted: 'Restricted file',
@@ -2910,6 +2913,7 @@ const en = {
     savedViewsRefused: 'The server refused this request, so this list is empty because it could not be read — not because this object has no saved views. Sign in again, or ask an administrator for access.',
     savedViewsUnreadable: 'This list is empty because it could not be read, not because this object has no saved views. Try again, and report this if it keeps happening.',
     initializing: 'Opening your console…',
+    wakingEnvironment: 'Waking up your environment — the first open can take about half a minute…',
     skipToContent: 'Skip to content',
     search: 'Search…',
     breadcrumb: {
@@ -3194,6 +3198,10 @@ const en = {
     error: {
       connectionFailed: 'Cannot connect to server',
       checkServer: 'Please check your network connection or that the backend is running.',
+      notAnswering: 'Waited {{seconds}} seconds, and the environment is still not answering.',
+      notAnsweringStatus: 'Waited {{seconds}} seconds, and the environment is still not answering (HTTP {{status}}).',
+      refusedStatus: 'The server refused the request (HTTP {{status}}).',
+      unreadable: 'The server’s answer could not be read.',
     },
     actions: {
       retry: 'Retry',
@@ -3637,6 +3645,17 @@ const en = {
         sms: 'SMS invitation',
         temporary: 'One-time password',
       },
+      notSavedTitle: 'Imported, but part of the row was not saved',
+      notSaved: {
+        fields: 'Fields',
+        positions: 'Positions',
+        manager: 'Manager',
+        notAllowed: 'you may not change it',
+        duplicate: 'the value is already in use',
+        notFound: 'not found',
+        unreadable: 'the cell could not be read',
+      },
+      ignoredTitle: 'Columns the import did not save, and how many rows had a value',
     },
     // objectstack#30205 — the ban dialog's account of a user's open work (app-shell UserAssignedWorkPanel).
     assignedWork: {
@@ -3699,7 +3718,8 @@ const en = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: 'Managed from the cloud: invite people in your cloud organization. Users marked “Not authorized” have only basic access; give them a permission set or a position.',
+        inviteLine: 'Managed from the cloud: add people here, on this page. Users marked “Not authorized” have only basic access; give them a permission set or a position.',
+        inviteLineNoAdd: 'Managed from the cloud: a platform administrator adds people on this page. Users marked “Not authorized” have only basic access; give them a permission set or a position.',
         unauthorized: 'Not authorized',
         unauthorizedHint: 'Holds no permission set beyond the baseline every signed-in member has. Give them a permission set or a position.',
         // objectstack#41302 — the roster state the hosting cloud reports for a row.
@@ -4018,6 +4038,7 @@ const en = {
       forcedPasswordChangeDescription: 'An administrator set a temporary password for you. Choose a new password of your own to continue.',
       forcedPasswordChangeNewPasswordLabel: 'New password',
       forcedPasswordChangeConfirmPasswordLabel: 'Confirm new password',
+      forcedPasswordChangeSignOutOthersLabel: 'Sign out other devices',
       forcedPasswordChangeRuleText: 'Use at least {min} characters.',
       forcedPasswordChangeSubmitButton: 'Change password & continue',
       forcedPasswordChangeSubmittingButton: 'Updating…',
@@ -4137,6 +4158,9 @@ const en = {
         serviceUnavailable: "Sign-in is temporarily unavailable because of a problem on the server. Wait a moment and try again. If it keeps happening, contact your administrator.",
         passwordTooShort: "This password is shorter than this system's minimum length. Choose a longer password, or ask your administrator what the minimum is.",
         passwordTooLong: "This password is longer than this system allows. Choose a shorter password.",
+        // objectstack#43177 — a default (development seed) password, chosen for an account or used to sign in.
+        defaultPasswordChoice: "This is a default password meant for development only, so this system does not accept it. Choose a different password.",
+        defaultPasswordSignIn: "This is a default password meant for development only, so it cannot be used to sign in here. The person who runs this server can set a new password with the command \"os user set-password\".",
       },
     },
     // objectstack#40443 — the password length rule the server serves
@@ -4146,6 +4170,10 @@ const en = {
       atLeast: 'Use at least {{min}} characters.',
       tooShort: 'This password is too short. Use at least {{min}} characters.',
       tooLong: 'This password is too long. Use at most {{max}} characters.',
+    },
+    // The checkbox on the console's change-password forms, ticked to start with.
+    passwordChange: {
+      signOutOthers: 'Sign out other devices',
     },
     register: {
       title: 'Create an account',
@@ -6037,6 +6065,7 @@ const en = {
       dataset: 'Dataset',
       metrics: 'Metrics',
       noAddedFilter: 'No filter added to the dataset definition',
+      nonMetricReading: 'Non-metric reading',
     },
     recordCitations: {
       title: 'Cited from records',

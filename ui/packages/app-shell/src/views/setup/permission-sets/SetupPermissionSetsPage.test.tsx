@@ -707,6 +707,47 @@ describe('[#42658] an own set offers only the record scopes the deployment enfor
   });
 });
 
+describe('deleting a set people are given directly', () => {
+  const HELD = Object.assign(new Error('仍有分配'), { status: 409, code: 'RESOURCE_CONFLICT' });
+  const rows = { find: vi.fn(async () => [{ id: 'g1', permission_set: 'direct_too', user_id: 'u1' }]), delete: vi.fn(async () => ({})) };
+  const direct = { ...SETS[0], name: 'direct_too', label: '直接授予', _directHolderCount: 1 };
+
+  async function refusedDelete(set: ServedPermissionSetUsage, positions: ServedPosition[]) {
+    rows.delete.mockClear();
+    data = served({ sets: [set], positions, positionsByName: new Map(positions.map((p) => [p.name, p])) });
+    writes.deleteSet.mockResolvedValue({ kind: 'refused', error: HELD } as never);
+    render(
+      <AdapterCtx.Provider value={rows as never}>
+        <MemoryRouter initialEntries={[`${BASE}/direct_too`]}>
+          <Routes>
+            <Route path={`${BASE}/*`} element={<SetupPermissionSetsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AdapterCtx.Provider>,
+    );
+    fireEvent.keyDown(screen.getByTestId('permission-set-more'), { key: 'Enter' });
+    fireEvent.click(await screen.findByTestId('permission-set-delete'));
+    fireEvent.click(await screen.findByTestId('position-confirm-ok'));
+    expect(await screen.findByTestId('position-confirm-error')).toHaveTextContent('仍有分配');
+    return screen.getByTestId('position-confirm-ok');
+  }
+
+  it.each<[string, ServedPermissionSetUsage, ServedPosition[]]>([
+    ['a position hands out', { ...direct, _usedByPositions: ['region_mgr'] }, POSITIONS],
+    ['a switched-off position names', { ...direct, _usedByPositions: [] }, [{ name: 'off', active: false, permissionSets: ['direct_too'] }]],
+    ['a position was given by the customer', { ...direct, _usedByPositions: [] },
+      [{ name: 'off', active: false, _adjustment: { status: 'adjusted', addedSets: [{ name: 'direct_too' }] } }]],
+    ['is served with no usage', { ...direct, _usedByPositions: undefined }, POSITIONS],
+  ])('a set %s offers no removal: the refusal stands alone and nobody loses it', async (_title, set, positions) => {
+    expect(await refusedDelete(set, positions)).toHaveTextContent(ZH['delete.confirm']);
+    expect(rows.delete).not.toHaveBeenCalled();
+  });
+
+  it('a set only people hold offers the removal', async () => {
+    expect(await refusedDelete({ ...direct, _usedByPositions: [] }, POSITIONS)).toHaveTextContent('移除这 1 条并删除');
+  });
+});
+
 describe('[#42617] the set page says its cells in the served catalog\'s words', () => {
   let tables: ServedVocabulary;
   beforeAll(async () => {
@@ -766,6 +807,42 @@ describe('[#42617] the set page says its cells in the served catalog\'s words', 
   });
 });
 
+describe('turning on the capability whose holder counts as an administrator', () => {
+  const CAPS = [
+    { name: 'manage_metadata', label: 'Manage Metadata' },
+    { name: 'manage_users', label: 'Manage Users' },
+  ] as SetupPermissionSetsData['capabilities'];
+  const flip = (name: string) =>
+    fireEvent.click(
+      within(document.querySelector<HTMLElement>(`[data-capability="${name}"]`)!).getByTestId('permission-set-capability-switch'),
+    );
+
+  it('says so in the save bar, and the save stays offered', () => {
+    data = served({ capabilities: CAPS });
+    mount('/south_export/system');
+    expect(screen.queryByTestId('administrator-capability-notice')).toBeNull();
+    flip('manage_metadata');
+    expect(within(screen.getByTestId('permission-set-save-bar')).getByTestId('administrator-capability-notice')).toBeInTheDocument();
+    expect(screen.getByTestId('permission-set-save')).toBeEnabled();
+    flip('manage_metadata');
+    expect(screen.queryByTestId('administrator-capability-notice')).toBeNull();
+  });
+
+  it('CONTROL: another system function says nothing, and neither does an edit of a set that already carries it', () => {
+    data = served({ capabilities: CAPS });
+    mount('/south_export/system');
+    flip('manage_users');
+    expect(screen.getByTestId('permission-set-save-bar')).toBeInTheDocument();
+    expect(screen.queryByTestId('administrator-capability-notice')).toBeNull();
+    cleanup();
+    data = served({ capabilities: CAPS, sets: [{ ...SETS[0], systemPermissions: ['manage_metadata'] }, ...SETS.slice(1)] });
+    mount('/south_export/system');
+    flip('manage_users');
+    expect(screen.getByTestId('permission-set-save-bar')).toBeInTheDocument();
+    expect(screen.queryByTestId('administrator-capability-notice')).toBeNull();
+  });
+});
+
 describe('[#42386] the delete confirmation', () => {
   async function confirmText(locale: string, over: Partial<ServedPermissionSetUsage> = {}) {
     held.locale = locale;
@@ -778,7 +855,7 @@ describe('[#42386] the delete confirmation', () => {
 
   it('en: a space between the sentences', async () => {
     expect(await confirmText('en')).toContain(
-      'It is used by “华东区域经理”, 3 people in all. After deleting they lose these permissions at once. This cannot be undone.',
+      'It is used by “华东区域经理”. Take it out of them first; it cannot be deleted while a position uses it. This cannot be undone.',
     );
     cleanup();
     expect(await confirmText('en', { _usedByPositions: [], _holderCount: 0 })).toContain(
@@ -786,9 +863,39 @@ describe('[#42386] the delete confirmation', () => {
     );
   });
 
+  it('en: one position and one person read in the singular', async () => {
+    expect(await confirmText('en', { _holderCount: 1 })).toContain('It is used by “华东区域经理”. Take it out of them first;');
+    expect(screen.getByTestId('permission-set-page-intro')).toHaveTextContent('Used by 1 position, 1 person');
+  });
+
   it('zh-CN: reads as before, nothing between the sentences', async () => {
     expect(await confirmText('zh-CN')).toContain(
-      '正在被 「华东区域经理」 使用，共 3 人。删除后他们立即失去这些权限。删除后无法恢复。',
+      '正在被「华东区域经理」使用，要先从这些岗位中移出，才能删除。删除后无法恢复。',
     );
+  });
+
+  it.each([
+    ['en', 1, 'No position uses it. 1 person holds it directly. After deleting they lose these permissions at once. This cannot be undone.'],
+    ['en', 2, 'No position uses it. 2 people hold it directly. After deleting they lose these permissions at once. This cannot be undone.'],
+    ['zh-CN', 2, '没有岗位使用。有 2 人直接持有。删除后他们立即失去这些权限。删除后无法恢复。'],
+  ])('%s: a set %i hold directly and no position uses is never said to be unused', async (locale, n, sentence) => {
+    const text = await confirmText(locale, { _usedByPositions: [], _holderCount: n, _directHolderCount: n });
+    expect(text).toContain(sentence);
+    expect(text).not.toContain(permissionSetsCopy(locale)['delete.unused']);
+  });
+
+  it.each([
+    ['en', 'No position uses it. Whether anyone holds it could not be read. After deleting, anyone who does loses these permissions at once. This cannot be undone.'],
+    ['zh-CN', '没有岗位使用。没能读取是否有人持有它。如果有，删除后他们立即失去这些权限。删除后无法恢复。'],
+  ])('%s: holders the server did not count are said as unknown, not as nobody', async (locale, sentence) => {
+    const text = await confirmText(locale, { _usedByPositions: [], _holderCount: null, _directHolderCount: null });
+    expect(text).toContain(sentence);
+    expect(text).not.toContain(permissionSetsCopy(locale)['delete.unused']);
+  });
+
+  it('a set served with no usage at all claims nothing about positions or people', async () => {
+    const text = await confirmText('en', { _usedByPositions: undefined, _holderCount: undefined, _directHolderCount: undefined });
+    expect(text).toContain('Whether anyone holds it could not be read.');
+    expect(text).not.toContain('No position');
   });
 });
