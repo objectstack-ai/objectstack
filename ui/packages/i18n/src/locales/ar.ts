@@ -6788,6 +6788,7 @@ const ar = {
       noDataSource: "لم يُحدَّد أي مصدر بيانات",
       apiRefused: "تم رفض مصدر بيانات API لهذا المكوّن",
       apiUnreadable: "تعذّرت قراءة مصدر بيانات API لهذا المكوّن",
+      unavailable: "يتعذّر عرض هذا الجزء من الصفحة.",
     },
     metadataViewer: {
       missingKey: "{{key}} مفقود لهذا العرض.",

@@ -6161,6 +6161,7 @@ const de = {
       noDataSource: "Keine Datenquelle aufgelöst",
       apiRefused: "Die API-Datenquelle dieser Komponente wurde abgelehnt",
       apiUnreadable: "Die API-Datenquelle dieser Komponente konnte nicht gelesen werden",
+      unavailable: "Dieser Teil der Seite kann nicht angezeigt werden.",
     },
     metadataViewer: {
       missingKey: "{{key}} fehlt für diese Ansicht.",

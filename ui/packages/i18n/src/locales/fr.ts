@@ -6313,6 +6313,7 @@ const fr = {
       noDataSource: "Aucune source de données résolue",
       apiRefused: "La source de données API de ce composant est refusée",
       apiUnreadable: "La source de données API de ce composant n’a pas pu être lue",
+      unavailable: "Cette partie de la page ne peut pas être affichée.",
     },
     metadataViewer: {
       missingKey: "{{key}} manquant pour cette vue.",

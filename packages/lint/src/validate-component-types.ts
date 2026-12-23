@@ -223,7 +223,7 @@ function isAdjacentSwap(a: string, b: string): boolean {
 function differingParts(a: string, b: string): [string, string] {
   const [x, y] = [a.split('-'), b.split('-')];
   while (x.length > 1 && y.length > 1 && x[0] === y[0]) { x.shift(); y.shift(); }
-  while (x.length > 1 && y.length > 1 && x.at(-1) === y.at(-1)) { x.pop(); y.pop(); }
+  while (x.length > 1 && y.length > 1 && x[x.length - 1] === y[y.length - 1]) { x.pop(); y.pop(); }
   return [x.join('-'), y.join('-')];
 }
 

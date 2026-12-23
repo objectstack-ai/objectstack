@@ -6162,6 +6162,7 @@ const ja = {
       noDataSource: "データソースが解決されていません",
       apiRefused: "このコンポーネントの API データソースは拒否されました",
       apiUnreadable: "このコンポーネントの API データソースを読み取れませんでした",
+      unavailable: "ページのこの部分は表示できません。",
     },
     metadataViewer: {
       missingKey: "このビューには {{key}} がありません。",
