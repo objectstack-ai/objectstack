@@ -24,9 +24,6 @@
 # request's code. ⛔ Never `merge_group` or `push`: it is there to answer before
 # the queue. `paths:` keeps a pull request without a touched test file (one in
 # six) from starting a runner at all.
-#
-# The steps set up, build and run; none is a named local check:
-# dispatch-gates: no-check-families -- setup + build + repeated test runs of whatever files the pull request touches, no named local check family exists for it
 
 name: Touched Tests Under Load
 
