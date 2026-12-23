@@ -134,15 +134,17 @@ describe('the default object canvas — renders the entry it is open on (objectu
   });
   afterEach(cleanup);
 
+  const drawn = (entry: StudioCanvasNavEntry | null, metadata: MetadataContextValue = METADATA) => (
+    <MetadataCtx.Provider value={metadata}>
+      <StudioCanvasNavEntryContext.Provider value={entry}>
+        <ObjectRecordsCanvas type="object" name="showcase_task" draft={{}} />
+      </StudioCanvasNavEntryContext.Provider>
+    </MetadataCtx.Provider>
+  );
+  const shown = () => JSON.parse(screen.getByTestId('object-view-schema').textContent ?? 'null');
   function renderedSchema(entry: StudioCanvasNavEntry | null): Record<string, unknown> {
-    render(
-      <MetadataCtx.Provider value={METADATA}>
-        <StudioCanvasNavEntryContext.Provider value={entry}>
-          <ObjectRecordsCanvas type="object" name="showcase_task" draft={{}} />
-        </StudioCanvasNavEntryContext.Provider>
-      </MetadataCtx.Provider>,
-    );
-    return JSON.parse(screen.getByTestId('object-view-schema').textContent ?? 'null');
+    render(drawn(entry));
+    return shown();
   }
 
   it('a data-slice entry hands the renderer its conditions as the list filter', () => {
@@ -151,6 +153,17 @@ describe('the default object canvas — renders the entry it is open on (objectu
       objectName: 'showcase_task',
       table: { filter: [['priority', '=', 'urgent']] },
     });
+  });
+
+  it('a slice on a field that holds several values asks as the running app does, once the object is known (objectstack#43869)', () => {
+    const entry = { navId: 'nav_ui', filters: { labels: 'ui', priority: 'urgent' } };
+    const { rerender } = render(drawn(entry, { ...METADATA, objects: [], getTypeStatus: () => 'loading' }));
+    expect(screen.getByTestId('studio-canvas-object-pending')).toBeInTheDocument();
+    expect(screen.queryByTestId('object-view-schema')).toBeNull();
+
+    const fields = { labels: { type: 'tags' }, priority: { type: 'select' } };
+    rerender(drawn(entry, { ...METADATA, objects: [{ name: 'showcase_task', fields }], getTypeStatus: () => 'ready' }));
+    expect(shown().table).toEqual({ filter: [['labels', 'contains', 'ui'], ['priority', '=', 'urgent']] });
   });
 
   it('a named-view entry hands the renderer that view of the object, opened', () => {
