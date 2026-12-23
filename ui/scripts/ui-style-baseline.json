@@ -160,7 +160,7 @@
       "packages/app-shell/src/views/studio-design/ObjectGroupInspector.tsx": 4,
       "packages/app-shell/src/views/studio-design/ObjectHooksPanel.tsx": 14,
       "packages/app-shell/src/views/studio-design/ObjectSettingsPanel.tsx": 19,
-      "packages/app-shell/src/views/studio-design/ObjectValidationsPanel.tsx": 52,
+      "packages/app-shell/src/views/studio-design/ObjectValidationsPanel.tsx": 47,
       "packages/app-shell/src/views/studio-design/OrderedRowList.tsx": 2,
       "packages/app-shell/src/views/studio-design/PackageCustomizationsPanel.tsx": 6,
       "packages/app-shell/src/views/studio-design/PackageIdInput.tsx": 3,

@@ -437,7 +437,9 @@ export const SEED_RECORD_KEY_REPEATED_EXPLANATION: RuleExplanation = {
       'masked field to two values or blanking it in one, still rewrite the row on every load.',
     'To fix it, remove one of the two records, or give the later one a key value of its own. When the records ' +
       'are meant to be different rows, key the dataset on a field, or a list of fields, whose values differ. ' +
-      'When two datasets clash, keep the column in one of them only, or give it the same value in both.',
+      'When two datasets clash, keep the column in one of them only, or give it the same value in both. The same ' +
+      'value does not settle a masked column (`secret`, `password`) that two packages both set, which is refused ' +
+      'whatever the two values are: one of the two packages stops setting it, or makes its dataset `ignore`.',
   ],
 };
 

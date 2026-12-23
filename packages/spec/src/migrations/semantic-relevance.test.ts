@@ -167,6 +167,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:refusal-reasons-list-literal-judged': ['hooks', 'actions', 'objects'],
   '19:related-lists-declared-is-tab-list': ['objects', 'objectExtensions'],
+  '19:screen-field-type-closed': ['flows'],
   '19:seal-default-chain-column-refused': ['objects'],
   '19:seed-key-blank-record-refused': ['data'],
   '19:seed-key-repeated-record-refused': ['data'],

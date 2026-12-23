@@ -503,6 +503,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'flow-value-envelope-macro-date-read-date-text-fault-refused',
       'injected-column-field-type-judged',
       'publish-refuses-flows-that-save-and-do-not-run',
+      'screen-field-type-closed',
       'publish-refuses-metadata-the-runtime-ignores',
       'publish-refuses-seeds-and-actions-that-save-and-do-not-work',
       'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused',

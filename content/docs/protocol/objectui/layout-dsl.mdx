@@ -695,6 +695,45 @@ Note the spellings: `objectName` and `relationshipField` (not `object` /
   [Master-Detail Forms](#master-detail-forms) below.
 </Callout>
 
+### Lines on the record page, edited in the dialog
+
+The record page's Edit picks its surface from where the lines' table stands. A
+`record:related_list` that is a direct child of the Details tab is a body table:
+Edit turns the page into a form in place, and one Save writes the record and its
+lines. A page with no body table opens the record form dialog instead.
+
+To keep the lines on the page below the header fields **and** have Edit open the
+dialog, use a slotted page whose `details` slot wraps the table in a
+`page:section`. Only direct children of the Details tab count as body tables, so
+the wrapped table does not, and Edit opens the dialog. The dialog draws the line
+grid when a field group of the parent names the child
+(`fieldGroups[].relatedList`), and one Save writes the header and the lines.
+This layout is supported and pinned by tests.
+
+{/* os:check-yaml page */}
+```yaml
+name: sales_order_record
+label: Sales Order
+type: record
+object: sales_order
+kind: slotted
+slots:
+  details:
+    - type: record:details
+      properties:
+        fields: [order_number, customer, order_date]
+    - type: page:section
+      properties:
+        children:
+          - type: record:related_list
+            properties:
+              objectName: sales_order_line
+              relationshipField: order
+```
+
+Put the table directly under `details`, without the `page:section`, to edit the
+record and its lines in place on the page instead.
+
 ## Widgets: Embedding Rich Components
 
 Widgets are pre-built UI components that display data or provide functionality.

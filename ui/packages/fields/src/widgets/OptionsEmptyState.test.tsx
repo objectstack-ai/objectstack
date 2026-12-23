@@ -149,7 +149,7 @@ describe('option widgets — the fallback copy is translated, never a hardcoded 
     renderWidget(widget, gatedField(widget.type), {}, 'zh');
 
     const box = screen.getByTestId(widget.testId);
-    expect(box).toHaveTextContent('请先选择country');
+    expect(box).toHaveTextContent('请先选择 country');
     expect(box.textContent).not.toMatch(/select .* first/i);
   });
 
