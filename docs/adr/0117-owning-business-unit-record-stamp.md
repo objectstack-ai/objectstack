@@ -7,11 +7,12 @@
   Proposed**，见文末「未决问题」——合并本 ADR **不**构成对这四项的裁定，它们需各自单独评审。
   · **Amended**（2026-12-23，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)
   的裁决记录 [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452)、
-  [`7994842944`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7994842944)
-  与 [`7998156414`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7998156414)）——
+  [`7994842944`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7994842944)、
+  [`7998156414`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7998156414)
+  与 [`7999258387`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7999258387)）——
   上面列为 Proposed 的四项已由该裁决回答，答案与下文的 Proposed 文字不同；D7 要解决的问题改由规则 3、6
-  回答；D9 的开源与企业版分界按裁决的 D6 读；D6 没有裁定。见 D1 至 D9、「落地状态」与「未决问题」下带日期
-  的注记。集团版十条规则里的 1、2、3、6、7、8 写在这些注记里，其余四条写在 ADR-0057 与 ADR-0090 的同日
+  回答；D9 的开源与企业版分界按裁决的 D6 读；D6 没有裁定。见 D1 至 D9、「后果」、「落地状态」与「未决问题」
+  下带日期的注记。集团版十条规则里的 1、2、3、6、7、8 写在这些注记里，其余四条写在 ADR-0057 与 ADR-0090 的同日
   注记里。下文原文不改。
 - **日期**: 2026-07-31（提案）/ 2026-08-05（scoped 接受）
 - **裁定依据**: #4611（ADR-0105 D13 的「scoping field」无元数据落点）维护者 2026-08-05
@@ -89,7 +90,9 @@
 > "View All" ends at the companies a person serves."
 >
 > 裁决里的 the mark 就是 `owning_business_unit_id`，company 指 `kind` 为 `company` 的业务单元，the group 指
-> 树顶的单元。所以在 `ownership: 'user'` 的对象上，这一列写的是公司，不是部门。写入时怎样取值见 D2 下的
+> 树顶的单元。树顶下面一有公司，树顶就是集团，不论它自己是什么类型；树顶下面没有公司、它自己的类型是公司时，
+> 它是普通公司（裁决记录 [`7999258387`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7999258387)，
+> 原文见 D2 下的注记）。所以在 `ownership: 'user'` 的对象上，这一列写的是公司，不是部门。写入时怎样取值见 D2 下的
 > 注记，谁能改见 D4 下的注记，「查看全部」到哪里为止见
 > [ADR-0057](./0057-erp-authorization-core-business-units-and-scope-depth.md) D1 下的同日注记。
 >
@@ -150,6 +153,39 @@
 > entry; a choice at create, where the company field offers the companies the person reaches and the group; an import
 > row that names the group in its company column; an assignment from the unmarked list."
 >
+> 规则 1 的三处读法：
+>
+> - **"above" 包含单元自己。** 裁决记录 [`7998156414`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7998156414)
+>   说规则 4 的向上查找 "is the same walk rule 1 uses for the mark"，规则 4 写的是 "the nearest company at or above
+>   the unit it is held at"。专题第 1-2a 行的卡 [#44081](https://github.com/objectstack-ai/objectstack/issues/44081) 写的也是 "the nearest unit of kind company at or
+>   above a unit, else none"。所以写入人的单元自己就是公司时，归属是这家公司，不是它上面的那一家。树顶是例外，见
+>   下面第三条。
+> - **"the writer's unit" 是写入人的主部门。** 上文第 ② 步里换掉的是两样：负责人换成写入人；写进这一列的不再是
+>   主部门这个单元本身，而是从它往上找到的公司。起点没有换，仍是主部门。三份裁决记录里没有 "primary" 这个词，
+>   出处是 #44081 的验收："张三 (primary department under 华东) creates an opportunity: marked 华东"。
+> - **向上查找不返回集团，树顶的类型设成 `company` 也一样。** 裁决记录
+>   [`7999258387`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7999258387) 的原文：
+>   "The top unit of the tree is the group as soon as a company exists below it, whatever its own type. The walk
+>   of rule 1 (the mark) and of rule 4 (the post) then never returns it: the mark stays empty, and a post held
+>   at a head-office department covers no company. A post held at the top unit itself still covers every company
+>   below it. When no company exists below the top unit and it is typed as a company, it is an ordinary company
+>   and both walks return it."
+>   维护者在决策卡 「定组织树顶设成「公司」时，怎么算归属」 上选的是 「下面有公司，树顶就当集团」。同一份记录接着写：
+>   "The first company below a top unit typed as a company changes what the marks already written at the top
+>   mean: they become the group mark, shared by every company. It goes through the preview of row 1-5, like a
+>   change of a unit's type."
+>   第 1-5 行是转公司的那张卡（#44086）。规则 9 写在
+>   [ADR-0057](./0057-erp-authorization-core-business-units-and-scope-depth.md) D2 下的同日注记里。
+>
+> 规则 2 的两处读法：
+>
+> - 上面说不采用的键是策略（`owningBusinessUnit.policy`）。规则 2 的 "as declared on the object" 是另一个声明：
+>   对象指明哪个查找字段是它的来源单据。这个键的名字和写法由 #44081 定，那张卡写的是 "This is a new key; it lands
+>   here with this reader"，本注记不定。
+> - 规则 2 没有回答下面三种情形。它们未裁定，随 #44081 和 [#44086](https://github.com/objectstack-ai/objectstack/issues/44086) 提问，本注记不裁定：
+>   主记录没有归属时，明细取什么；明细有两个主记录时跟哪一个（规则 2 写的是 "its master"，规则 3 写的是
+>   "top master"）；主记录从一家公司移到另一家公司时，已有的明细怎么办（规则 2 只写了 "made shared" 这一种）。
+>
 > 对上文其余两步的读法：
 >
 > - 第 ① 步（调用方显式传入）：裁决记录列出的新建时的显式选择，是上面四个入口里的 "a choice at create, where the
@@ -196,6 +232,14 @@
 >   改写的理由："D4 says "inside the caller's write scope", and that scope does not exist for `own` depth or
 >   without the enterprise resolver, so we say "both companies served"."
 > - 上文第三条说的 `pinned` 策略不采用（D2 下的注记），所以「策略优先于权限位」这一句没有适用的对象。
+>
+> 「有移交权限」里的移交权限按公司算。裁决记录 [`7999258387`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7999258387)
+> 把移交（`allowTransfer`）和增删改查、导出、还原、回收站管理列在一起：这些权限只在带来它的岗位所覆盖的公司生效。
+> 原文写在 [ADR-0090](./0090-permission-model-v2-concept-convergence.md) 增补下的同日注记里，这里不重复。同一份
+> 记录写明有一处没有裁定，本注记也不裁定：
+> "What a transfer from one company to another needs in the target company. D4 says that the person reaches both
+> companies; whether the transfer right itself has to come from a post covering both, or only from one covering
+> the source, is asked with #44086."
 >
 > 转为共用以后已有明细怎样处理，见 D2 下的规则 2。归属写在集团的记录由谁删除、移交和移动，见 D7 下的规则 6。
 
@@ -334,6 +378,10 @@ unit 档用户眼前抹掉。因此：
 >
 > > An unmarked record, once any company is isolated, is open to its owner, its queue and the group only.
 >
+> 规则 7 是公司层的一部分。它和上面那句 "hides unmarked records in the whole organization" 说的都是公司层适用的
+> 对象上的记录，哪些对象适用由规则 3 定（D7 下的注记）。公司层不适用的对象，例如开放目录下的明细，不受这两句
+> 影响。
+>
 > 与上文的差别：
 >
 > - **粒度。** 既不按对象启用，也不按部署一次性启用，而是按公司逐家隔离。裁决记录给这个开关在界面上定的
@@ -399,6 +447,20 @@ unit 档用户眼前抹掉。因此：
 - 新增一个对象级声明（`owningBusinessUnit`）与一档 `ownership` 值，元数据面变宽；
 - D7 豁免清单需长期维护，遗漏的故障形态（子公司看不到集团主数据）在测试里不显眼，
   需要专门的 conformance 用例守住。
+
+> **注记（2026-12-23，集团版专题 [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)）。**
+> 这一节是照上文 D1 至 D9 的原文写的。下面六句按同日注记读，原文不改：
+>
+> - 「部门/法人归属成为**结构事实**」：在 `ownership: 'user'` 的对象上，这一列写的是公司，不是部门（D1 下的
+>   注记）。
+> - 「确需跟随的对象仍可声明 `follow_owner`——两种业务语义都能表达」：三种策略都不采用，所有对象是同一种行为
+>   （D2 下的注记）。同一条的前半句说所有者调动不再改变归属，这与裁决一致，裁决的说法是
+>   "it does not change by itself"。
+> - 「层级档位从 `owner_id IN (数千用户)` 变为 `owning_business_unit_id IN (几十个 BU)`」：D6 没有裁定。这一列
+>   写的是公司以后，照这句话实现会得到什么，见 D6 下的注记。
+> - 「回填作业 + 启用门 + 无法推导行的人工处理」：启用门按 D8 下的注记读。
+> - 「新增一个对象级声明（`owningBusinessUnit`）」：不采用（D2 下的注记）。
+> - 「D7 豁免清单需长期维护」，以及为它准备的 conformance 用例：清单不采用，改由规则 3、6 回答（D7 下的注记）。
 
 ## 落地状态（2026-08-05，scoped 接受时）
 

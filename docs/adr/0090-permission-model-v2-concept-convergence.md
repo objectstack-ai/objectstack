@@ -14,7 +14,7 @@
 · **Amended** (2026-11-24, [#36086](https://github.com/objectstack-ai/objectstack/issues/36086)) — dated notes under D5 (`viewAllFields` joins the high-privilege bits refused on an anchor binding) and under D12 (condition (a) of the organization boundary also refuses `viewAllFields` on `'*'`), both built by [#36085](https://github.com/objectstack-ai/objectstack/pull/36085). D5 and D12 are left as written.
 · **Superseded in part by [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)** (2026-12-17, card [#41793](https://github.com/objectstack-ai/objectstack/issues/41793), maintainer, verbatim: 「不应该存在 合并规则取『较窄者』，客户自定义的，就应该以客户为准」) — the Consequences' "Admins" bullet: an administrator also restricts by adjusting an installed app's permission set or position in place; across the sets a principal holds, access is still added up. The bullet carries the amended sentence.
 · **Amended** (2026-12-22, maintainer's ruling of 2026-12-21, built by [#42914](https://github.com/objectstack-ai/objectstack/pull/42914)) — dated note under D12: a position that carries no permission set is outside every delegated scope, so the main administrator or an organization administrator staffs it, never a delegate; and a delegate's edit that changes an assignment's position is judged on the stored position as well as the new one. D12 is left as written.
-· **Amended** (2026-12-23, group edition [#43915](https://github.com/objectstack-ai/objectstack/issues/43915), ruling records [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452), [`7994842944`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7994842944) and [`7998156414`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7998156414)) — dated note under the addendum of 2026-07-09: the unit on a position assignment gains a fourth consumer, the companies that assignment covers; record reach and create, read, edit, delete are read company by company, and the union of permission sets in Consequences with them; the benchmark's premise of one organization per legal entity no longer holds for a group, and the benchmark is estimated again. The addendum is left as written.
+· **Amended** (2026-12-23, group edition [#43915](https://github.com/objectstack-ai/objectstack/issues/43915), ruling records [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452), [`7994842944`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7994842944), [`7998156414`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7998156414) and [`7999258387`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7999258387)) — dated note under the addendum of 2026-07-09: the unit on a position assignment gains a fourth consumer, the companies that assignment covers; record reach and the rights an object entry gives on records are read company by company, and the union of permission sets in Consequences with them; the benchmark's premise of one organization per legal entity no longer holds for a group, and the benchmark is estimated again. The addendum is left as written.
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0049](./0049-no-unenforced-security-properties.md) (enforce-or-remove),
 [ADR-0056](./0056-permission-model-landing-verification.md) (permission-model landing verification),
@@ -1125,8 +1125,9 @@ Two clarifications from review discussion, recorded here rather than as a new AD
 
 > **Amendment note (2026-12-23, group edition [#43915](https://github.com/objectstack-ai/objectstack/issues/43915),
 > ruling records [`7993197452`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7993197452),
-> [`7994842944`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7994842944)
-> and [`7998156414`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7998156414)).**
+> [`7994842944`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7994842944),
+> [`7998156414`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7998156414)
+> and [`7999258387`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7999258387)).**
 > The group edition is one organization whose companies are business units of `kind` `company`. Under its ruling
 > both items of this addendum are read differently. The addendum is left as written.
 >
@@ -1140,9 +1141,12 @@ Two clarifications from review discussion, recorded here rather than as a new AD
 > > directly to the person, count as if held at each unit the person belongs to. Only record reach and create, read,
 > > edit, delete are per company.
 >
+> The last sentence of the rule as quoted has since been replaced, and the walk upward has gained one case. Both
+> are in ruling record `7999258387`, quoted further down.
+>
 > The maintainer ruled the two halves of the rule on two decision cards, and the record keeps his words. On the
 > question 「定岗位任职在部门时，算不算覆盖部门所在的公司」 he chose 「算，覆盖部门所在的那家公司」. On the question
-> 「定没选部门的岗位，算覆盖哪些公司」 he chose 「按本人所在部门的公司算」. The same record says three more things
+> 「定没选部门的岗位，算覆盖哪些公司」 he chose 「按本人所在部门的公司算」. The same record says two more things
 > about the rule:
 >
 > - "This is the same walk rule 1 uses for the mark, so a person's post covers the records that person creates in
@@ -1150,9 +1154,25 @@ Two clarifications from review discussion, recorded here rather than as a new AD
 >   [ADR-0117](./0117-owning-business-unit-record-stamp.md).
 > - "It does not widen record depth. A department depth still reads the unit of its own post; the company layer is
 >   one more condition on top."
-> - "It leans on rule 9. If the top node itself is typed as a company, a head-office department walks up to it and
->   covers everything; the preparation lists (#44089) have to show that case." Rule 9 is stated in the note under
->   D2 of [ADR-0057](./0057-erp-authorization-core-business-units-and-scope-depth.md).
+>
+> Ruling record [`7999258387`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-7999258387)
+> then changed two things in the rule, again on two decision cards. On the question
+> 「定导出、移交、回收站权限，按公司算还是按人算」 the maintainer chose 「按公司算」. On the question
+> 「定组织树顶设成「公司」时，怎么算归属」 he chose 「下面有公司，树顶就当集团」.
+>
+> - **The last sentence of rule 4**, and with it the cut of D2 in `7993197452`, now reads: "Per company are record
+>   reach and every right an object entry of a permission set gives on records: create, read, edit, delete, export
+>   (`allowExport`), transfer (`allowTransfer`), restore (`allowRestoreOwnDeleted`) and recycle-bin management
+>   (`manageRecycleBin`). Such a right acts only in the companies that the post bringing it covers. Field
+>   visibility, capabilities and menus stay merged per person."
+> - **The walk upward**, for rule 4 and for rule 1 alike: "The top unit of the tree is the group as soon as a
+>   company exists below it, whatever its own type. The walk of rule 1 (the mark) and of rule 4 (the post) then
+>   never returns it: the mark stays empty, and a post held at a head-office department covers no company. A post
+>   held at the top unit itself still covers every company below it. When no company exists below the top unit and
+>   it is typed as a company, it is an ordinary company and both walks return it."
+>   This takes the place of a third remark of `7998156414`, which began "It leans on rule 9" and is not carried
+>   here. Rule 9 is stated in the note under D2 of
+>   [ADR-0057](./0057-erp-authorization-core-business-units-and-scope-depth.md).
 >
 > A post is one held position: an assignment, with the unit it is held at. How to read item 1 with rule 4:
 >
@@ -1164,11 +1184,11 @@ Two clarifications from review discussion, recorded here rather than as a new AD
 >   units."
 > - The first sentence of item 1 stands. A position's definition never binds to a business unit, and only the
 >   assignment carries one.
-> - Item 1 says "Capability bits are never BU-scoped." The ruling's D2 states the cut: "A post counts in the
->   company where it is held; a post held at the group counts in all." and "Stated cut: per company are record
->   reach and create, read, edit, delete. Field visibility, capabilities and menus stay merged per person." So the
->   sentence no longer holds for create, read, edit and delete on an object, which a post brings only in the
->   companies it covers. It still holds for field visibility, capabilities and menus.
+> - Item 1 says "Capability bits are never BU-scoped." The ruling's D2 reads "A post counts in the company where it
+>   is held; a post held at the group counts in all.", and its cut is the sentence of record `7999258387` quoted
+>   above. So the sentence of item 1 no longer holds for the eight rights that the cut names: a post brings them
+>   only in the companies it covers. It still holds for field visibility, capabilities and menus. The ruling's
+>   word "capabilities" is narrower than this record's "capability bits": it does not take in those eight rights.
 > - Two things the rule does not say are in the recommendation that D2 keeps, in comment `7989768321`: "Inside
 >   one company, rights add up as today." and "A stand-in's post counts where the replaced person's post counts".
 > - This reading acts for a company once that company is isolated. Until the first company is isolated nothing
@@ -1182,7 +1202,7 @@ Two clarifications from review discussion, recorded here rather than as a new AD
 >   company. For field grants the sentence stands. That file's own dated pointer follows separately.
 > - This record says the same in its own Consequences, twice: "permissions are unions of permission sets", and, as
 >   amended on 2026-12-17, "The union stands: across the sets a principal holds, access is still added up, and no
->   set subtracts from another." Both are read as the ADR-0066 sentence is: for create, read, edit and delete on a
+>   set subtracts from another." Both are read as the ADR-0066 sentence is: for the rights that the cut names, on a
 >   record of an isolated company, the union is taken over the sets that count in that company. Nothing else in
 >   them changes.
 >
