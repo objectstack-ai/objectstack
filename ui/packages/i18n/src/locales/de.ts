@@ -2694,6 +2694,7 @@ const de = {
       },
     },
     initializing: "Ihre Konsole wird geöffnet…",
+    wakingEnvironment: "Ihre Umgebung wird aufgeweckt – das erste Öffnen kann etwa eine halbe Minute dauern…",
     skipToContent: "Zum Inhalt springen",
     breadcrumb: {
       system: "System",
@@ -2851,6 +2852,10 @@ const de = {
     error: {
       connectionFailed: "Verbindung zum Server nicht möglich",
       checkServer: "Bitte prüfen Sie Ihre Netzwerkverbindung oder ob das Backend läuft.",
+      notAnswering: "Nach {{seconds}} Sekunden Wartezeit antwortet die Umgebung noch immer nicht.",
+      notAnsweringStatus: "Nach {{seconds}} Sekunden Wartezeit antwortet die Umgebung noch immer nicht (HTTP {{status}}).",
+      refusedStatus: "Der Server hat die Anfrage abgelehnt (HTTP {{status}}).",
+      unreadable: "Die Antwort des Servers konnte nicht gelesen werden.",
     },
     actions: {
       retry: "Erneut versuchen",
@@ -3413,6 +3418,7 @@ const de = {
       forcedPasswordChangeDescription: "Ein Administrator hat ein temporäres Passwort für Sie festgelegt. Wählen Sie ein eigenes neues Passwort, um fortzufahren.",
       forcedPasswordChangeNewPasswordLabel: "Neues Passwort",
       forcedPasswordChangeConfirmPasswordLabel: "Neues Passwort bestätigen",
+      forcedPasswordChangeSignOutOthersLabel: "Andere Geräte abmelden",
       forcedPasswordChangeRuleText: "Verwenden Sie mindestens {min} Zeichen.",
       forcedPasswordChangeSubmitButton: "Passwort ändern & fortfahren",
       forcedPasswordChangeSubmittingButton: "Wird aktualisiert…",
@@ -3460,6 +3466,9 @@ const de = {
       atLeast: "Verwenden Sie mindestens {{min}} Zeichen.",
       tooShort: "Dieses Passwort ist zu kurz. Verwenden Sie mindestens {{min}} Zeichen.",
       tooLong: "Dieses Passwort ist zu lang. Verwenden Sie höchstens {{max}} Zeichen.",
+    },
+    passwordChange: {
+      signOutOthers: "Andere Geräte abmelden",
     },
     register: {
       title: "Konto erstellen",
