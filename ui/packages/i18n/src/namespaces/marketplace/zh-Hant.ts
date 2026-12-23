@@ -263,6 +263,7 @@ const zhHant = {
           opens_one: '此應用開放了 {{count}} 個地址，任何人不用登入就能訪問：',
           opens_other: '此應用開放了 {{count}} 個地址，任何人不用登入就能訪問：',
           new: '新增',
+          unread: '應用已安裝，但沒能讀取它開放了哪些不用登入就能訪問的地址，它可能開放了一些。能讀取後，應用的市場頁面會列出這些地址；原因見伺服器日誌。',
         },
       },
       // objectui#12146 — the install dialog opened as an UPDATE of the copy

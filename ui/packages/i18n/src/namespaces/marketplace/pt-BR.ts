@@ -316,6 +316,7 @@ const pt = {
         opens_many: "Este aplicativo abre {{count}} de endereços que qualquer pessoa pode chamar sem fazer login:",
         opens_other: "Este aplicativo abre {{count}} endereços que qualquer pessoa pode chamar sem fazer login:",
         new: "Novo",
+        unread: "O aplicativo está instalado, mas não foi possível ler quais dos seus endereços qualquer pessoa pode chamar sem fazer login. Ele pode abrir alguns. A página do aplicativo no marketplace os listará quando puderem ser lidos; o log do servidor informa o motivo.",
       },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy

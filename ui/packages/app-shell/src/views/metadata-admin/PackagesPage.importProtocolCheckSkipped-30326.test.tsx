@@ -148,6 +148,16 @@ describe('Packages → Import lists the addresses the package opens without a si
     expect(await screen.findByTestId('open-addresses')).toHaveTextContent('此应用开放了 1 个地址，任何人不用登录就能访问：');
   });
 
+  it.each([
+    ['en', 'The app is installed, but which of its addresses anyone can call without signing in could not be read.'],
+    ['zh', '应用已安装，但没能读取它开放了哪些不用登录就能访问的地址，它可能开放了一些。'],
+  ] as const)('%s: a list the runtime could not read is a caution, not silence', async (locale, sentence) => {
+    await serve({ ...MANAGED, openAddresses: null });
+    await importFile(locale);
+    expect(await screen.findByTestId('open-addresses-unread')).toHaveTextContent(sentence);
+    expect(screen.queryByTestId('open-addresses')).not.toBeInTheDocument();
+  });
+
   it('words that cannot be fetched say so, and asking again draws the list', async () => {
     words.fail = true;
     try {

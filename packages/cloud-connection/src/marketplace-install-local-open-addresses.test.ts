@@ -1,8 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Which addresses an install answer and a ledger entry list as open to callers
- * who are not signed in. The endpoint matcher is a stand-in here, so each of
+ * Which addresses an install answer, a ledger entry and the installed-apps
+ * listing name as open to callers who are not signed in. The endpoint matcher is a stand-in here, so each of
  * its answers can be given; the real one, asked through a real install, a
  * restart and an upgrade, is `installed-app-endpoints.dogfood.test.ts`.
  */
@@ -10,7 +10,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PluginContext } from '@objectstack/core';
 import type { InstalledManifestEntry } from './local-manifest-source.js';
-import { openAddressesAtInstall, recordOpenAddresses, type InstalledOpenAddress } from './marketplace-install-local-open-addresses.js';
+import { listOpenAddresses, openAddressesAtInstall, recordOpenAddresses, type InstalledOpenAddress } from './marketplace-install-local-open-addresses.js';
 
 const APP = 'com.qa.gamma';
 const at = (path: string) => `/api/v1/apps/gamma/${path}`;
@@ -86,6 +86,8 @@ describe('what an install lists', () => {
         });
         // A version that opened none: all of them are new.
         expect((await atInstall({})).answer.openAddresses?.map((address) => address.new)).toEqual([true, true]);
+        // A version whose own list could not be read: nothing to compare with, so none is marked.
+        expect((await atInstall({ openAddresses: null })).answer.openAddresses).toEqual(open);
     });
 
     it.each([
@@ -101,18 +103,18 @@ describe('what an install lists', () => {
         expect(logger.warn).not.toHaveBeenCalled();
     });
 
-    it('a matcher that cannot be read: no key, and the log says that the list is missing and why', async () => {
+    it('a matcher that cannot be read: `null` on both, which no other answer is, and the log says why', async () => {
         packages = [{ manifest: { id: APP, apis: [api('gamma_open', 'open', false)] } }];
         services.metadata = { matchEndpoint: async () => { throw new Error('store down'); } };
-        expect(await atInstall()).toEqual({ record: {}, answer: {} });
+        expect(await atInstall()).toEqual({ record: { openAddresses: null }, answer: { openAddresses: null } });
         expect(logger.warn).toHaveBeenCalledTimes(1);
         expect(String(logger.warn.mock.calls[0][0])).toMatch(/com\.qa\.gamma.*store down/);
     });
 });
 
 describe('what a boot keeps in the install record', () => {
-    const entry = (openAddresses?: InstalledOpenAddress[]) =>
-        ({ manifestId: APP, ...(openAddresses ? { openAddresses } : {}) }) as InstalledManifestEntry;
+    const entry = (openAddresses?: InstalledOpenAddress[] | null) =>
+        ({ manifestId: APP, ...(openAddresses !== undefined ? { openAddresses } : {}) }) as InstalledManifestEntry;
     const write = vi.fn();
     const boot = (kept: InstalledManifestEntry) => recordOpenAddresses(ctx, { write }, [{ entry: kept, unit: [APP] }]);
 
@@ -126,6 +128,17 @@ describe('what a boot keeps in the install record', () => {
         expect(write).toHaveBeenCalledExactlyOnceWith(kept);
         expect(kept.openAddresses).toEqual([listed('gamma_open', 'open')]);
         expect(logger.info.mock.calls.map(String).join()).toContain(`GET ${at('open')}`);
+    });
+
+    it.each([
+        ['the list it opens', undefined, [listed('gamma_open', 'open')]],
+        ['nothing, when it opens none', { [at('open')]: undefined }, undefined],
+    ])('one whose list the install could not read keeps %s', async (_, answered, expected) => {
+        answers = answered ?? {};
+        const kept = entry(null);
+        await boot(kept);
+        expect(write).toHaveBeenCalledExactlyOnceWith(kept);
+        expect(kept.openAddresses).toEqual(expected);
     });
 
     it('a list that still holds is not written again', async () => {
@@ -152,5 +165,48 @@ describe('what a boot keeps in the install record', () => {
         expect(write).not.toHaveBeenCalled();
         expect(kept.openAddresses).toEqual([listed('gamma_gone', 'gone')]);
         expect(logger.warn).toHaveBeenCalledTimes(warned);
+    });
+});
+
+describe('what the installed-apps listing serves', () => {
+    const MEMBER = 'com.qa.member';
+    const loaded = (manifestId: string, openAddresses?: InstalledOpenAddress[] | null, unit = [manifestId]) =>
+        ({ entry: { manifestId, ...(openAddresses !== undefined ? { openAddresses } : {}) } as InstalledManifestEntry, unit });
+    const down = () => { services.metadata = { matchEndpoint: async () => { throw new Error('store down'); } }; };
+
+    beforeEach(() => {
+        packages = [
+            { manifest: { id: APP, apis: [api('gamma_open', 'open', false)] } },
+            { manifest: { id: MEMBER, apis: [api('member_open', 'member', false)] } },
+            { manifest: { id: 'com.qa.closed', apis: [api('closed_items', 'closed')] } },
+            { manifest: { id: 'com.qa.booted', apis: [api('booted_open', 'booted', false)] } },
+        ];
+    });
+
+    it('what each app opens now, whatever its record keeps, and no app that opens none', async () => {
+        const served = await listOpenAddresses(ctx, [
+            loaded(APP, [listed('gamma_gone', 'gone')], [MEMBER, APP]), loaded('com.qa.closed', [listed('closed_items', 'closed')]),
+        ]);
+        expect([...served]).toEqual([[APP, [listed('member_open', 'member', MEMBER), listed('gamma_open', 'open')]]]);
+    });
+
+    it.each([
+        ['cannot be read', down, 1],
+        ['is not there to ask', () => { delete services.metadata; }, 0],
+    ])('the kept list when the matcher %s, and `null` for a list the install could not read either', async (_, arrange, warned) => {
+        arrange();
+        const kept = [listed('gamma_kept', 'kept')];
+        const served = await listOpenAddresses(ctx, [loaded(APP, kept), loaded(MEMBER, null), loaded('com.qa.closed')]);
+        expect([...served]).toEqual([[APP, kept], [MEMBER, null]]);
+        // Once for the listing, not once per app.
+        expect(logger.warn).toHaveBeenCalledTimes(warned);
+    });
+
+    it('one question per declared endpoint of the listed apps, and one walk of the package records', async () => {
+        const matchEndpoint = vi.spyOn(services.metadata as any, 'matchEndpoint');
+        const getAllPackages = vi.spyOn((services.objectql as any).registry, 'getAllPackages');
+        await listOpenAddresses(ctx, [loaded(APP), loaded(MEMBER), loaded('com.qa.closed')]);
+        expect(matchEndpoint).toHaveBeenCalledTimes(3);
+        expect(getAllPackages).toHaveBeenCalledTimes(1);
     });
 });

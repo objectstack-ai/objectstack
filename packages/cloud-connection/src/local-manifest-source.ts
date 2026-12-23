@@ -144,9 +144,9 @@ export interface InstalledManifestEntry {
      * in, as the endpoint matcher served them at the install, brought up to
      * date at each boot (`marketplace-install-local-open-addresses.ts`). The
      * next install marks what it adds against this list. Absent when the
-     * package opens none.
+     * package opens none; `null` when the install could not read them.
      */
-    openAddresses?: Array<{ kind: 'endpoint'; method: string; path: string; name: string; packageId: string }>;
+    openAddresses?: Array<{ kind: 'endpoint'; method: string; path: string; name: string; packageId: string }> | null;
 }
 
 /**

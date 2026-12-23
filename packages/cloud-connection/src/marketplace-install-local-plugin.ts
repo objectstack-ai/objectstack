@@ -373,7 +373,7 @@ import { ConnectionCredentialStore } from './connection-credential-store.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import { unchangedAdjustmentsIn, unchangedAdjustmentsOf } from './marketplace-install-local-adjustment-record.js';
 import { InstallProgressBoard, installProgressPhasesFor, INSTALL_PROGRESS_QUERY_PARAMS } from './marketplace-install-local-progress.js';
-import { openAddressesAtInstall, recordOpenAddresses } from './marketplace-install-local-open-addresses.js';
+import { listOpenAddresses, openAddressesAtInstall, recordOpenAddresses } from './marketplace-install-local-open-addresses.js';
 import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, type KeptSampleRows, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
 import { noSampleDataInstallError } from './marketplace-install-local-config-app-refusal.js';
 import {
@@ -4755,8 +4755,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 ...(pendingSuggestions.length > 0 ? { pendingSuggestions } : {}),
                 // [#43415] Each address the package opens to callers who are not
                 // signed in; over an installed version, `new` marks the added
-                // ones. Omitted when there is none, so that answer's key set is
-                // unchanged.
+                // ones; `null` when they could not be read. Omitted when there
+                // is none, so that answer's key set is unchanged.
                 ...openAddresses.answer,
                 translationsLoaded: seededSummary.translationsLoaded,
                 seeded: seededSummary.seeded,
@@ -4881,7 +4881,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             const marker = this.notLoadedMarker(e);
             if (marker) notLoaded.set(e.manifestId, marker);
         }
-        const withSampleData = await this.sampleDataInScope(c, ctx, entries.filter((e) => !notLoaded.has(e.manifestId)));
+        const loaded = entries.filter((e) => !notLoaded.has(e.manifestId));
+        const withSampleData = await this.sampleDataInScope(c, ctx, loaded);
+        const openAddresses = await listOpenAddresses(ctx, loaded.map((entry) => (
+            { entry, unit: installedUnitPackageIds(entry.manifestId, entry.manifest) }
+        )));
         return c.json({
             success: true,
             data: {
@@ -4902,10 +4906,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                             ? { sampleDataNotLoaded: e.sampleDataNotLoaded }
                             : {}),
                         ...(operator ? { installedBy: e.installedBy } : {}),
-                        // [#43415] The addresses the package opens to callers who
-                        // are not signed in, to every caller like the marker:
-                        // `/openapi.json` lists the same ones.
-                        ...(!marker && e.openAddresses ? { openAddresses: e.openAddresses } : {}),
+                        // [#43415] The addresses the package opens now to callers
+                        // who are not signed in, to every caller like the marker:
+                        // `/openapi.json` lists the same ones. `null`: they could
+                        // not be read, now or at the install.
+                        ...(openAddresses.has(e.manifestId) ? { openAddresses: openAddresses.get(e.manifestId) } : {}),
                     };
                 }),
                 total: entries.length,

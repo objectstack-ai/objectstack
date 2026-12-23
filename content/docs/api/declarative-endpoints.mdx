@@ -289,9 +289,12 @@ An app **installed on a running server** is served without a restart, its
 uninstalled. Whoever installs it is told. The install answer lists each such address in
 `openAddresses` (`method`, `path`, the endpoint's `name` and its `packageId`), and
 `os package install`, the package's marketplace page and the package import in Setup show the
-list. An upgrade lists them again and marks the added ones `new`. The install record keeps
-the list, and the app's marketplace page shows it for as long as the app is installed. An
-endpoint the server leaves out, or whose route another package keeps, is not on it.
+list. An upgrade lists them again and marks the added ones `new`. For as long as the app is
+installed, `GET /api/v1/marketplace/install-local` and the app's marketplace page list the
+addresses it opens now. An endpoint the server leaves out, or whose route another package
+keeps, is not on the list. An app that opens none has no `openAddresses` key.
+`openAddresses: null` means that the server could not read the list, so the app may open
+some: the same surfaces say so, and the server log gives the reason.
 
 ## `api` is code-only
 

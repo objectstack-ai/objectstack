@@ -149,6 +149,14 @@ describe('the catalog page\'s org install lists the addresses the app opens with
     expect(screen.getByText('«marketplace.org.installed»')).toBeInTheDocument();
   });
 
+  it('a list the server could not read: a caution under the installed sentence, not silence', async () => {
+    await boot({ ...MANAGED, hotLoaded: true, openAddresses: null });
+    await installFromOrgCard();
+
+    expect(await screen.findByTestId('open-addresses-unread')).toHaveTextContent('«marketplace.install.openAddresses.unread»');
+    expect(screen.getByText('«marketplace.org.installed»')).toBeInTheDocument();
+  });
+
   it('CONTROL: an app that opens none draws no list', async () => {
     await boot({ ...MANAGED, hotLoaded: true });
     await installFromOrgCard();

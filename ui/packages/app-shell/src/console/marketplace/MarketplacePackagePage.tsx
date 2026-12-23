@@ -404,8 +404,8 @@ function MarketplacePackagePageBody() {
     // installed, but its platform protocol range was not checked.
     protocolNote?: string;
     // objectstack#43415 — the addresses the answer says the app opens to
-    // callers who are not signed in.
-    openAddresses?: OpenAddress[];
+    // callers who are not signed in; `null` when it could not read them.
+    openAddresses?: OpenAddress[] | null;
     // objectstack#30323 — what the install answer's `seeded` says its sample
     // data run did: what it wrote, what it left as it was and what did not
     // load (`outcome`); the sample records the app holds after it (`count`,
@@ -1522,9 +1522,12 @@ function MarketplacePackagePageBody() {
     />
   ) : null;
   // objectstack#43415 — the addresses the installed app opens to callers who
-  // are not signed in, from its install record; the result of an install just
-  // made lists its own.
-  const openAddressesKept = localInstall && !localInstall.notLoaded && !localResult?.openAddresses
+  // are not signed in, from the installed-apps listing. The result of an
+  // install just made says its own: a list, or that it could not be read, in
+  // which case a list read since is still drawn.
+  const openAddressesTold = localResult?.openAddresses;
+  const openAddressesNow = localInstall && !localInstall.notLoaded
+    && (openAddressesTold === undefined || (openAddressesTold === null && localInstall.openAddresses))
     ? <OpenAddressesNote source={localInstall} framed />
     : null;
   const earlierSampleDataDialog = (
@@ -1794,7 +1797,7 @@ function MarketplacePackagePageBody() {
           </div>
         )}
         {notLoadedNotice}
-        {openAddressesKept}
+        {openAddressesNow}
         {sampleDataNote}
         {installedSuggestions(localInstall?.manifestId ?? null, false)}
         {localResultNote(null)}
@@ -2244,7 +2247,7 @@ function MarketplacePackagePageBody() {
       </div>
 
       {notLoadedNotice}
-      {openAddressesKept}
+      {openAddressesNow}
       {sampleDataNote}
 
       {!installOpen && deployNote}

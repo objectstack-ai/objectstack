@@ -302,6 +302,7 @@ const de = {
         opens_one: "Diese App öffnet {{count}} Adresse, die jeder ohne Anmeldung aufrufen kann:",
         opens_other: "Diese App öffnet {{count}} Adressen, die jeder ohne Anmeldung aufrufen kann:",
         new: "Neu",
+        unread: "Die App ist installiert, aber es konnte nicht gelesen werden, welche ihrer Adressen jeder ohne Anmeldung aufrufen kann. Möglicherweise öffnet sie einige. Die Marktplatz-Seite der App führt sie auf, sobald sie gelesen werden können; den Grund nennt das Serverprotokoll.",
       },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy

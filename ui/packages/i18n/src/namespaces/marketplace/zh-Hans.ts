@@ -268,6 +268,7 @@ const zh = {
           opens_one: '此应用开放了 {{count}} 个地址，任何人不用登录就能访问：',
           opens_other: '此应用开放了 {{count}} 个地址，任何人不用登录就能访问：',
           new: '新增',
+          unread: '应用已安装，但没能读取它开放了哪些不用登录就能访问的地址，它可能开放了一些。能读取后，应用的市场页面会列出这些地址；原因见服务器日志。',
         },
       },
       // objectui#12146 — the install dialog opened as an UPDATE of the copy

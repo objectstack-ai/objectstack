@@ -302,6 +302,7 @@ const ko = {
         opens_one: "이 앱은 로그인하지 않아도 누구나 호출할 수 있는 주소 {{count}}개를 엽니다:",
         opens_other: "이 앱은 로그인하지 않아도 누구나 호출할 수 있는 주소 {{count}}개를 엽니다:",
         new: "신규",
+        unread: "앱이 설치되었지만, 로그인하지 않아도 누구나 호출할 수 있는 주소를 읽지 못했습니다. 이 앱이 그런 주소를 열었을 수 있습니다. 읽을 수 있게 되면 앱의 마켓플레이스 페이지에 표시됩니다. 원인은 서버 로그에서 확인하세요.",
       },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy

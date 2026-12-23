@@ -171,12 +171,20 @@ function printPendingSuggestions(pendingSuggestions: unknown): void {
 /**
  * [#43415] The addresses the installed app opens to callers who are not signed
  * in, as the managed install-local answer names them (`openAddresses`): one
- * notice, one line per address, and `new` on each an upgrade added.
+ * notice, one line per address, and `new` on each an upgrade added. `null` is
+ * the runtime saying that it could not read them: one warning, because the app
+ * may open some.
  *
- * Printed from the answer only: an answer without the list (the app opens none,
- * or a runtime that predates the key) prints nothing.
+ * Printed from the answer only: an answer without the key (the app opens none,
+ * or a runtime that predates it) prints nothing.
  */
 function printOpenAddresses(openAddresses: unknown): void {
+  if (openAddresses === null) {
+    console.log('');
+    printWarning('The app is installed, but which of its addresses anyone can call without signing in could not be read. It may open some.');
+    console.log("      The app's marketplace page lists them once they can be read. The server log gives the reason.");
+    return;
+  }
   const open: Array<{ method?: unknown; path?: unknown; new?: unknown }> = Array.isArray(openAddresses) ? openAddresses : [];
   if (open.length === 0) return;
   console.log('');

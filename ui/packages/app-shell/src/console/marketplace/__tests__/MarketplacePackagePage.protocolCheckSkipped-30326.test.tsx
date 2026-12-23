@@ -174,7 +174,26 @@ describe('the package page lists the addresses the app opens without a sign-in',
     expect(note.closest('[role="status"]')).toHaveTextContent('«marketplace.install.localSuccess»');
   });
 
-  it('an installed app: the list its install record keeps', async () => {
+  it('a list the server could not read: a caution inside the result, not silence', async () => {
+    await boot({ ...MANAGED, hotLoaded: true, openAddresses: null });
+    await install();
+
+    const note = await screen.findByTestId('open-addresses-unread');
+    expect(note).toHaveTextContent('«marketplace.install.openAddresses.unread»');
+    expect(note.closest('[role="status"]')).toHaveTextContent('«marketplace.install.localSuccess»');
+    expect(screen.queryByTestId('open-addresses')).not.toBeInTheDocument();
+  });
+
+  it('an installed app whose list could not be read: the same caution, in a frame of its own', async () => {
+    await boot(MANAGED, undefined, [{ ...INSTALLED, openAddresses: null }]);
+    render(<MarketplacePackagePage />);
+
+    const note = await screen.findByTestId('open-addresses-unread');
+    expect(note).toHaveClass('border');
+    expect(note.closest('[role="status"]')).toBeNull();
+  });
+
+  it('an installed app: the list the listing serves', async () => {
     await boot(MANAGED, undefined, [{ ...INSTALLED, openAddresses: [INTAKE] }]);
     render(<MarketplacePackagePage />);
 
@@ -188,11 +207,13 @@ describe('the package page lists the addresses the app opens without a sign-in',
     render(<MarketplacePackagePage />);
     await screen.findAllByText('«marketplace.detail.installedV»');
     expect(screen.queryByTestId('open-addresses')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('open-addresses-unread')).not.toBeInTheDocument();
     cleanup();
 
     await boot({ ...MANAGED, hotLoaded: true });
     await install();
     expect(await screen.findByText('«marketplace.install.localSuccess»')).toBeInTheDocument();
     expect(screen.queryByTestId('open-addresses')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('open-addresses-unread')).not.toBeInTheDocument();
   });
 });

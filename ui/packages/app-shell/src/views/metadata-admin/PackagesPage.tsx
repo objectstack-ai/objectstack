@@ -484,12 +484,12 @@ async function readUpdateTargets(candidates: readonly UpdateCandidate[], appBase
 }
 
 /**
- * The addresses an imported package opens to callers who are not signed in
- * (objectstack#43415). The note's words are the lazy `marketplace` namespace's,
+ * The addresses an imported package opens to callers who are not signed in, or
+ * `null` when the runtime could not read them (objectstack#43415). The note's words are the lazy `marketplace` namespace's,
  * so it draws once that is ready. One that cannot be fetched says so and offers
  * to try again: the note is never dropped in silence.
  */
-function ImportedOpenAddresses({ openAddresses }: { openAddresses: OpenAddress[] }) {
+function ImportedOpenAddresses({ openAddresses }: { openAddresses: OpenAddress[] | null }) {
   const { t: translate } = useObjectTranslation();
   const namespace = useMarketplaceNamespace();
   if (namespace.status === 'ready') return <OpenAddressesNote source={{ openAddresses }} />;
@@ -991,9 +991,9 @@ export function PackagesPage() {
   // `protocolNote`: the import answer's `protocolCheckSkipped`, drawn
   // (objectstack#30326) — imported, its platform protocol range unchecked.
   // `openAddresses`: the addresses the answer says the package opens to callers
-  // who are not signed in (objectstack#43415).
+  // who are not signed in, `null` when it could not read them (objectstack#43415).
   const [importMsg, setImportMsg] = React.useState<{
-    kind: 'ok' | 'err'; text: string; protocolNote?: string; openAddresses?: OpenAddress[];
+    kind: 'ok' | 'err'; text: string; protocolNote?: string; openAddresses?: OpenAddress[] | null;
   } | null>(null);
   // objectui#12675 — every row with its Source; objectui#12790 — that Source is
   // the row's served `source`, and the marketplace slice's list only supplies
@@ -1389,7 +1389,7 @@ export function PackagesPage() {
         >
           {importMsg.text}
           {importMsg.protocolNote ? <ProtocolCheckSkippedNote text={importMsg.protocolNote} /> : null}
-          {importMsg.openAddresses ? <ImportedOpenAddresses openAddresses={importMsg.openAddresses} /> : null}
+          {importMsg.openAddresses !== undefined ? <ImportedOpenAddresses openAddresses={importMsg.openAddresses} /> : null}
         </div>
       )}
 

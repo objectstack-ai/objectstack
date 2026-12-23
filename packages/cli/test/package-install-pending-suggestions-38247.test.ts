@@ -202,6 +202,16 @@ describe('os package install — prints the addresses the app opens without a si
     expect(lines.filter((line) => line.includes('/api/v1/apps/'))).toEqual(printed);
   });
 
+  it('a list the runtime could not read: a warning that the app is installed and may open some, and where to look', async () => {
+    stubRuntime({ ...MANAGED, openAddresses: null });
+    const { out, exit } = await runInstall(['com.example.helpdesk']);
+    expect(exit).toBeUndefined();
+    const said = out.slice(out.indexOf('⚠ The app is installed'));
+    expect(said).toMatch(/^⚠ The app is installed, but which of its addresses anyone can call without signing in could not be read\. It may open some\.\n/);
+    expect(said).toContain("The app's marketplace page lists them once they can be read. The server log gives the reason.");
+    expect(out).not.toContain('This app opens');
+  });
+
   it.each([['absent', {}], ['empty', { openAddresses: [] }]])('prints nothing of it when the list is %s', async (_which, more) => {
     stubRuntime({ ...MANAGED, ...more });
     const { out, exit } = await runInstall(['com.example.helpdesk']);

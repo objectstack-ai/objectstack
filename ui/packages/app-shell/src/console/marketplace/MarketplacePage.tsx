@@ -460,8 +460,8 @@ function MarketplacePageBody() {
     // objectstack#30326 — the answer's `protocolCheckSkipped`, drawn.
     protocolNote?: string;
     // objectstack#43415 — the addresses the answer says the app opens to
-    // callers who are not signed in.
-    openAddresses?: OpenAddress[];
+    // callers who are not signed in; `null` when it could not read them.
+    openAddresses?: OpenAddress[] | null;
   } | null>(null);
   const [orgDeploy, setOrgDeploy] = useState<OrgDeployState | null>(null);
   // objectstack#39183 — an org card install the door stopped for a

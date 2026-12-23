@@ -140,8 +140,8 @@ async function install({ server, admin }: Session, manifest: unknown): Promise<u
 }
 const opens = (name: string, path: string) =>
   ({ kind: 'endpoint', method: 'GET', path: `/api/v1/apps/${path}`, name, packageId: 'com.qa.gamma' });
-/** The list the install record keeps, as the installed-apps listing answers it. */
-async function kept({ server, admin }: Session, manifestId: string): Promise<unknown> {
+/** What the installed-apps listing says an app opens now to callers without a sign-in. */
+async function listed({ server, admin }: Session, manifestId: string): Promise<unknown> {
   const { data } = await (await server.apiAs(admin, 'GET', INSTALL)).json() as { data: { items: Array<{ manifestId: string; openAddresses?: unknown }> } };
   return data.items.find((item) => item.manifestId === manifestId)?.openAddresses;
 }
@@ -162,10 +162,10 @@ describe('endpoints of an app installed on a running server', () => {
     expect(await callers(session, 'gamma/items')).toEqual(NOWHERE);
     expect(await announced(session, 'gamma')).toEqual(both());
 
-    // The answer lists the one that needs no sign-in, and the record keeps it.
+    // The answer lists the one that needs no sign-in, and so does the installed app.
     const open = [opens('gamma_open', 'gamma/open')];
     expect(await install(session, GAMMA_1)).toEqual(open);
-    expect(await kept(session, 'com.qa.gamma')).toEqual(open);
+    expect(await listed(session, 'com.qa.gamma')).toEqual(open);
     expect(await callers(session, 'gamma/items')).toEqual(SERVED);
     // One that starts the app's own flow, too.
     expect(await answer(await session.server.apiAs(session.admin, 'POST', '/apps/gamma/run', {}))).toBe('200');
@@ -176,14 +176,14 @@ describe('endpoints of an app installed on a running server', () => {
     session = await boot(dir, 'm2@example.com');
     expect(await callers(session, 'gamma/items')).toEqual(SERVED);
     expect(await callers(session, 'gamma/open')).toEqual(SERVED_OPEN);
-    expect(await kept(session, 'com.qa.gamma')).toEqual(open);
+    expect(await listed(session, 'com.qa.gamma')).toEqual(open);
     expect(await announced(session, 'gamma')).toEqual(both('gamma_items', 'gamma_old', 'gamma_open', 'gamma_run'));
 
     // The upgrade adds one, and only the answer that adds it marks it.
     const added = opens('gamma_status', 'gamma/status');
     for (const [step, answered] of [['the upgrade', { ...added, new: true }], ['the same version again', added]] as const) {
       expect(await install(session, GAMMA_2), step).toEqual([...open, answered]);
-      expect(await kept(session, 'com.qa.gamma'), step).toEqual([...open, added]);
+      expect(await listed(session, 'com.qa.gamma'), step).toEqual([...open, added]);
       expect(await callers(session, 'gamma/status'), step).toEqual(SERVED_OPEN);
       expect(await callers(session, 'gamma/moved'), step).toEqual(SERVED);
       expect(await callers(session, 'gamma/new'), step).toEqual(SERVED);
@@ -226,7 +226,7 @@ describe('endpoints of a module the server boots with', () => {
     expect((await session.server.apiAs(session.admin, 'POST', '/data/beta_item', { name: 'from beta' })).status).toBe(201);
     // Neither of its two that need no sign-in is served, so the install lists none.
     expect(await install(session, ADDON)).toBeUndefined();
-    expect(await kept(session, ADDON.id)).toBeUndefined();
+    expect(await listed(session, ADDON.id)).toBeUndefined();
     const contested = async () => {
       expect(await (await session.server.apiAs(session.admin, 'GET', '/apps/beta/items')).text()).toContain('from beta');
       expect(await asAdmin(session, 'beta/extras')).toBe('200');
@@ -234,6 +234,17 @@ describe('endpoints of a module the server boots with', () => {
       expect(await announced(session, 'beta')).toEqual(both('beta_extras', ...names));
     };
     await contested();
+
+    // Switched off, beta gives its routes up: the app's own endpoint takes the open one, and the app is listed with it.
+    await toggle(session, 'disable');
+    expect(await anonymous(session, 'beta/open')).toBe('403 PERMISSION_DENIED');
+    expect(await listed(session, ADDON.id)).toEqual([
+      { kind: 'endpoint', method: 'GET', path: '/api/v1/apps/beta/open', name: 'aaa_open', packageId: ADDON.id },
+    ]);
+    await toggle(session, 'enable');
+    expect(await listed(session, ADDON.id)).toBeUndefined();
+    await contested();
+
     await session.server.stop();
     session = await boot(dir, 'm4@example.com');
     expect((await session.server.apiAs(session.admin, 'POST', '/data/beta_item', { name: 'from beta' })).status).toBe(201);

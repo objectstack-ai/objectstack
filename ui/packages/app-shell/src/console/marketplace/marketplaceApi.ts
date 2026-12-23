@@ -1098,8 +1098,8 @@ export interface LocalInstallEntry {
    * install's rows. The page says so and offers the load.
    */
   sampleDataNotLoaded?: LocalSampleDataNotLoaded;
-  /** objectstack#43415 — the addresses the app opens to callers who are not signed in, as its install record keeps them. */
-  openAddresses?: OpenAddress[];
+  /** objectstack#43415 — the addresses the app opens now to callers who are not signed in. Omitted when there is none; `null` when they could not be read. */
+  openAddresses?: OpenAddress[] | null;
   /** Present only on a control-plane row ({@link listInstalledPackages}) that
    *  was uninstalled: the control plane's uninstall is a soft disable that
    *  keeps the installation row (its consent record and sample-data state)
@@ -1154,8 +1154,8 @@ export interface LocalManagedInstallResult {
    * `engines.protocol`, or one the runtime cannot read. Omitted when checked.
    */
   protocolCheckSkipped?: ProtocolCheckSkipped;
-  /** objectstack#43415 — the addresses the app opens to callers who are not signed in. Omitted when there is none. */
-  openAddresses?: OpenAddress[];
+  /** objectstack#43415 — the addresses the app opens to callers who are not signed in. Omitted when there is none; `null` when they could not be read. */
+  openAddresses?: OpenAddress[] | null;
   /** The install's sample-data report ({@link LocalInstallSeeded}). */
   seeded?: LocalInstallSeeded;
 }
