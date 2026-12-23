@@ -12,6 +12,12 @@
  * is `AppContent.recentOnPackageRoute-11818.test.tsx`'s.
  */
 
+// Pays the source's first dynamic loads at collection, never inside a clocked case.
+import '@object-ui/components';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import React from 'react';

@@ -6,6 +6,8 @@
  * under the name and so was one time for both.
  */
 
+// Pays the source's first dynamic loads at collection, never inside a clocked case.
+import '@objectstack/formula/eval-permissions';
 import '@testing-library/jest-dom/vitest';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';

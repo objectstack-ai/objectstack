@@ -9,6 +9,9 @@
  * The harness is `CommandPalette.packageAppAddress-29024.test.tsx`'s.
  */
 
+// Pays the source's first dynamic loads at collection, never inside a clocked case.
+import '@object-ui/plugin-detail';
+import '@objectstack/formula/eval-permissions';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, waitFor, cleanup, fireEvent } from '@testing-library/react';

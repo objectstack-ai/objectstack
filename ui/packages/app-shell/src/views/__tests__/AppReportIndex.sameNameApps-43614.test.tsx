@@ -9,6 +9,8 @@
  * The harness is `AppReportIndex.otherAppsAddress-29024.test.tsx`'s.
  */
 
+// Pays the source's first dynamic loads at collection, never inside a clocked case.
+import '@objectstack/formula/eval-permissions';
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
