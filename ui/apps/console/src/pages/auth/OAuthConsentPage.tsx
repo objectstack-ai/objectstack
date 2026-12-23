@@ -71,6 +71,7 @@ import {
 } from '@objectstack/spec/ai';
 import { useAuth } from '@object-ui/auth';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { notifyDataChanged } from '@object-ui/react';
 import {
   Alert,
   AlertDescription,
@@ -253,6 +254,8 @@ export function OAuthConsentPage() {
           (data as { message?: string })?.message || `Consent failed: ${res.status}`,
         );
       }
+      // Before the redirect leaves the page: what it granted is a new record.
+      if (accept) notifyDataChanged({ objectName: 'sys_oauth_consent' });
       const redirect =
         (data as { redirect_uri?: string; redirectURI?: string; url?: string })
           .redirect_uri ??

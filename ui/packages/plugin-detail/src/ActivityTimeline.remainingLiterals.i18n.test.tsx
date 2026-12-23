@@ -157,7 +157,7 @@ describe('objectui#7149 — formatFieldChange sentences resolve, holes and all',
       entry({ type: 'field_change', field: 'status_code', oldValue: 'open', newValue: 'closed' }),
     ]);
 
-    expect(screen.getByText('将Status code从“open”改为“closed”')).toBeTruthy();
+    expect(screen.getByText('将 Status code 从“open”改为“closed”')).toBeTruthy();
     expect(screen.queryByText('Changed Status code from "open" to "closed"')).toBeNull();
   });
 
@@ -168,7 +168,7 @@ describe('objectui#7149 — formatFieldChange sentences resolve, holes and all',
 
     // `(empty)` was a literal too, and it is INSIDE the sentence — a lookup that
     // translated the sentence but not the placeholder would read "从(empty)".
-    expect(screen.getByText('将Owner从“(空)”改为“Ada”')).toBeTruthy();
+    expect(screen.getByText('将 Owner 从“(空)”改为“Ada”')).toBeTruthy();
   });
 
   it('renders the create / delete / status / fallback sentences in zh', () => {

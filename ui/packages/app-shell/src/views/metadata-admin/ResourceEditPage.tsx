@@ -526,6 +526,26 @@ export interface MetadataResourceEditPageProps {
   embedded?: boolean;
 }
 
+/**
+ * A served verdict without its load-time findings on the fields the type's
+ * `requiredRows` names (objectstack#43588): the page judges those from the
+ * draft on screen (`requiredRowIssues`), so the served finding would repeat
+ * the reason and outlive the edit that answers it. It is an error on the
+ * published item and a warning on a pending draft, so both lists are read.
+ */
+function withoutRequiredRowFindings<
+  D extends { errors?: ReadonlyArray<{ path: string }>; warnings?: ReadonlyArray<{ path: string }> },
+>(type: string, diagnostics: D | undefined): D | undefined {
+  const judgedHere = getMetadataResource(type)?.requiredRows?.({});
+  if (!judgedHere || !diagnostics) return diagnostics;
+  const others = (entries: ReadonlyArray<{ path: string }>) => entries.filter((e) => !(e.path in judgedHere));
+  return {
+    ...diagnostics,
+    ...(diagnostics.errors ? { errors: others(diagnostics.errors) } : {}),
+    ...(diagnostics.warnings ? { warnings: others(diagnostics.warnings) } : {}),
+  };
+}
+
 export function MetadataResourceEditPage({
   type: typeProp,
   name: nameProp,
@@ -1057,14 +1077,22 @@ function MetadataResourceEditPageImpl({
     const unset = (v: unknown) =>
       v === undefined || v === null || (typeof v === 'string' && v.trim() === '') || (Array.isArray(v) && v.length === 0);
     const out: SchemaFormIssue[] = [];
+    // objectstack#43588 — a field the type cannot work without says why.
+    const reasons = config.requiredRows?.(draft as Record<string, unknown>) ?? {};
+    for (const [field, reasonKey] of Object.entries(reasons)) {
+      if (unset(readItemPath(draft as Record<string, unknown>, field))) {
+        out.push({ path: field, message: t(reasonKey, locale) });
+      }
+    }
     for (const field of requiredRowFields) {
+      if (field in reasons) continue;
       if (schemaRequired.includes(field) || props[field]?.default !== undefined) continue;
       if (unset(readItemPath(draft as Record<string, unknown>, field))) {
         out.push({ path: field, message: t('engine.validation.fieldRequired', locale) });
       }
     }
     return out;
-  }, [requiredRowFields, draft, schema, locale]);
+  }, [requiredRowFields, config.requiredRows, draft, schema, locale]);
   // Issues to DISPLAY (banner + inline). Suppressed on a pristine create form
   // so a blank new item doesn't open covered in required-field errors.
   const displayIssues = React.useMemo(
@@ -1084,8 +1112,8 @@ function MetadataResourceEditPageImpl({
   const [draftDiagnostics, setDraftDiagnostics] = React.useState<ServerDiagnostics | undefined>(undefined);
   // The server verdict on the body on screen (see `draftVerdict.ts`).
   const serverDiagnostics = React.useMemo(
-    () => editedItemDiagnostics({ hasDraft, draftDiagnostics, layered }),
-    [hasDraft, draftDiagnostics, layered],
+    () => withoutRequiredRowFindings(type, editedItemDiagnostics({ hasDraft, draftDiagnostics, layered })),
+    [type, hasDraft, draftDiagnostics, layered],
   );
   // Server-computed diagnostics handed to a canvas Preview (e.g. the flow
   // Problems panel + on-canvas badges). Errors prefer the live client-side Zod
@@ -1689,9 +1717,9 @@ function MetadataResourceEditPageImpl({
         // Surface server-computed load-time validation errors as inline
         // SchemaForm issues — operators see what's wrong with the
         // saved metadata immediately, not just on the next Save round-trip.
-        const loadDiag = loadDraftDiagnostics ?? (lay as any)?._diagnostics as
+        const loadDiag = withoutRequiredRowFindings(type, loadDraftDiagnostics ?? (lay as any)?._diagnostics as
           | { valid: boolean; errors?: Array<{ path: string; message: string }> }
-          | undefined;
+          | undefined);
         if (loadDiag && loadDiag.valid === false && Array.isArray(loadDiag.errors)) {
           setIssues(
             loadDiag.errors.map((e) => ({

@@ -80,7 +80,7 @@ import {
   TooltipTrigger,
   cn,
 } from '@object-ui/components';
-import { MessageSquareText, Hammer, Store } from 'lucide-react';
+import { Hammer, Store } from 'lucide-react';
 import { usePendingDrafts } from '../../preview/usePendingDrafts.js';
 import { usePublishAllDrafts } from '../../preview/usePublishAllDrafts.js';
 import { fetchPackageSummaries } from '../../views/studio-design/packageSummaryRead.js';
@@ -88,6 +88,7 @@ import { resolveAiApiBase } from '../../hooks/useAiSurface.js';
 import { isAiStudioEnabled, isMarketplaceEnabled } from '../../runtime-config.js';
 import { useNewPackageDoor } from '../../hooks/useNewPackageDoorPath.js';
 import { useAskAiEntry } from '../../layout/AssistantTopBarButton.js';
+import { AssistantIcon } from '../../layout/assistantIcon.js';
 import { isProductApp } from '../../utils/homePath.js';
 import { addAppEntryClick, useAddAppEntries, useMayAddApp } from '../../hooks/useAddAppEntries.js';
 import { catalogServesBuild } from '../../hooks/surfaceAgent.js';
@@ -327,7 +328,7 @@ export function HomeAiActions({
         className={buttonClass}
         data-testid="home-ask-ai"
       >
-        <MessageSquareText className="mr-2 h-4 w-4" />
+        <AssistantIcon className="mr-2 h-4 w-4" />
         {t('home.askAI', { defaultValue: 'Ask AI' })}
       </Button>
     </div>

@@ -99,12 +99,14 @@ import {
   type CloudInstallationInfo,
   type CloudUnmanagedCopyInfo,
   type EarlierSampleData,
+  type OpenAddress,
 } from './marketplaceApi.js';
 import { EarlierSampleDataPrompt, SampleDataNotLoadedNotice, type EarlierSampleDataChoice } from './EarlierSampleDataPrompt.js';
 import { UnmanagedCopyAction, UnmanagedCopyBadge } from './UnmanagedCopyInstalled.js';
 import { useDependencyMissingText } from './dependencyMissing.js';
 import { useProtocolCheckSkippedText } from './protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from './ProtocolCheckSkippedNote.js';
+import { OpenAddressesNote } from './OpenAddressesNote.js';
 import { extensionsBeyondPackage, installPreviewOf, sampleRecordsForLocale, suggestedGrantLabel, type InstallPreview } from './installPreview.js';
 import { languageName, seedLanguageDiffers, useInstallConfirmReadings } from './installConfirmReadings.js';
 import {
@@ -401,6 +403,9 @@ function MarketplacePackagePageBody() {
     // objectstack#30326 — the install answer's `protocolCheckSkipped`, drawn:
     // installed, but its platform protocol range was not checked.
     protocolNote?: string;
+    // objectstack#43415 — the addresses the answer says the app opens to
+    // callers who are not signed in; `null` when it could not read them.
+    openAddresses?: OpenAddress[] | null;
     // objectstack#30323 — what the install answer's `seeded` says its sample
     // data run did: what it wrote, what it left as it was and what did not
     // load (`outcome`); the sample records the app holds after it (`count`,
@@ -1082,11 +1087,12 @@ function MarketplacePackagePageBody() {
         // Non-fatal: the install succeeded; the app list will refresh on next navigation.
       }
       setLocalResult(ignoredCopy
-        ? { ok: false, message: t('marketplace.install.unmanagedIgnored', { name }), ...withProtocolNote, ...withSampleData }
+        ? { ok: false, message: t('marketplace.install.unmanagedIgnored', { name }), openAddresses: result.openAddresses, ...withProtocolNote, ...withSampleData }
         : {
             ok: true,
             message: t('marketplace.install.localSuccess', { version: result.version, name }),
             credentials: { packageId: result.manifestId, note: result.credentialNote },
+            openAddresses: result.openAddresses,
             ...withProtocolNote,
             ...withSampleData,
           });
@@ -1515,6 +1521,15 @@ function MarketplacePackagePageBody() {
       onLoad={() => { void doReseedLocalSampleData(); }}
     />
   ) : null;
+  // objectstack#43415 — the addresses the installed app opens to callers who
+  // are not signed in, from the installed-apps listing. The result of an
+  // install just made says its own: a list, or that it could not be read, in
+  // which case a list read since is still drawn.
+  const openAddressesTold = localResult?.openAddresses;
+  const openAddressesNow = localInstall && !localInstall.notLoaded
+    && (openAddressesTold === undefined || (openAddressesTold === null && localInstall.openAddresses))
+    ? <OpenAddressesNote source={localInstall} framed />
+    : null;
   const earlierSampleDataDialog = (
     <EarlierSampleDataPrompt
       open={earlierPrompt !== null}
@@ -1625,6 +1640,7 @@ function MarketplacePackagePageBody() {
       <div className="flex-1">
         {localResult.message}
         {localResult.protocolNote ? <ProtocolCheckSkippedNote text={localResult.protocolNote} /> : null}
+        <OpenAddressesNote source={localResult} />
         {/* objectstack#30323 — what the install's sample-data run did, and
             the clear, right where the installer reads that it is installed:
             the records it wrote, the ones it left as they were, and every
@@ -1781,6 +1797,7 @@ function MarketplacePackagePageBody() {
           </div>
         )}
         {notLoadedNotice}
+        {openAddressesNow}
         {sampleDataNote}
         {installedSuggestions(localInstall?.manifestId ?? null, false)}
         {localResultNote(null)}
@@ -2230,6 +2247,7 @@ function MarketplacePackagePageBody() {
       </div>
 
       {notLoadedNotice}
+      {openAddressesNow}
       {sampleDataNote}
 
       {!installOpen && deployNote}

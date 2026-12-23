@@ -310,6 +310,14 @@ const fr = {
         languageMismatch: 'Les données d\'exemple seront chargées en {{seed}}, et non en {{console}}, la langue dans laquelle vous lisez. Pour les charger dans votre langue, définissez d\'abord la langue de l\'organisation, puis installez.',
         languageSettings: 'Ouvrir Langue et région',
       },
+      openAddresses: {
+        opens: "Cette application ouvre {{count}} adresse(s) que tout le monde peut appeler sans se connecter :",
+        opens_one: "Cette application ouvre {{count}} adresse que tout le monde peut appeler sans se connecter :",
+        opens_many: "Cette application ouvre {{count}} d’adresses que tout le monde peut appeler sans se connecter :",
+        opens_other: "Cette application ouvre {{count}} adresses que tout le monde peut appeler sans se connecter :",
+        new: "Nouveau",
+        unread: "L’application est installée, mais il n’a pas été possible de lire lesquelles de ses adresses tout le monde peut appeler sans se connecter. Elle en ouvre peut-être. La page de l’application dans la marketplace les affichera dès qu’elles pourront être lues ; le journal du serveur en donne la raison.",
+      },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy
     // this environment holds (MarketplacePackagePage).

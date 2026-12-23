@@ -1,0 +1,224 @@
+/**
+ * ObjectUI
+ * Copyright (c) 2024-present ObjectStack Inc.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+/**
+ * objectstack#43804: what a record page's Duplicate opens the create form
+ * with. The last block pins it against the server's own copy (`cloneData`),
+ * read from the checkout's source: a type or column that copy starts leaving
+ * out must leave the form too, or this turns red.
+ */
+
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, it, expect } from 'vitest';
+import { FIELD_TYPES } from '@objectstack/spec/browser-safe';
+import { buildRecordDuplicate, type DuplicableObject } from '../recordDuplicate';
+// The source's own dynamic imports, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+
+const TRANSITIONS = { pending: ['assigned'], assigned: ['done'] };
+
+const ORDER: DuplicableObject = {
+  name: 'repair_order',
+  fields: {
+    order_no: { type: 'autonumber', label: 'No.' },
+    name: { type: 'text', label: 'Subject' },
+    asset_code: { type: 'text', unique: true },
+    shop_code: { type: 'text', unique: 'organization' },
+    serial: { type: 'text', unique: 'global' },
+    repeatable: { type: 'text', unique: false },
+    status: {
+      type: 'select',
+      options: [
+        { value: 'pending', label: 'Pending', default: true },
+        { value: 'assigned', label: 'Assigned' },
+        { value: 'done', label: 'Done' },
+      ],
+    },
+    assignee: { type: 'user' },
+    due_date: { type: 'date' },
+    customer: { type: 'lookup', reference: 'customer' },
+    watchers: { type: 'lookup', reference: 'sys_user', multiple: true },
+    urgent: { type: 'boolean' },
+    hours: { type: 'number' },
+    tags: { type: 'multiselect', options: [] },
+    address: { type: 'address' },
+    photo: { type: 'image' },
+    files: { type: 'file', multiple: true },
+    api_key: { type: 'secret' },
+    pin: { type: 'password' },
+    phone: { type: 'phone', maskingRule: 'phone' },
+    total: { type: 'summary' },
+    score: { type: 'formula' },
+    approved_by: { type: 'text', readonly: true },
+    internal_note: { type: 'text', hidden: true },
+    closing_note: { type: 'text', showOnCreate: false },
+    locked_later: { type: 'text', readonlyWhen: { language: 'cel', expression: 'record.status == "done"' } },
+    owner_id: { type: 'lookup', reference: 'sys_user', system: true },
+    created_at: { type: 'datetime', system: true, readonly: true },
+  },
+  validations: [
+    { type: 'state_machine', field: 'status', transitions: TRANSITIONS, initialStates: ['pending'] },
+  ],
+};
+
+const SOURCE = {
+  id: 'r22',
+  order_no: 'WO-0022',
+  name: 'Light is stuck',
+  asset_code: 'A-1',
+  shop_code: 'S-1',
+  serial: 'X-1',
+  repeatable: 'again',
+  status: 'assigned',
+  assignee: 'u7',
+  due_date: '2026-12-30',
+  customer: 'c1',
+  watchers: ['u1', 'u2'],
+  urgent: false,
+  hours: 0,
+  tags: ['a'],
+  address: { city: 'Suzhou' },
+  photo: { id: 'file_photo_1', name: 'p.png', url: '/x', size: 1, mimeType: 'image/png' },
+  files: [{ id: 'file_doc_1', name: 'a.pdf' }, 'file_doc_2', { id: 'file_doc_3', metadataRefused: true }],
+  api_key: '••••••••',
+  pin: '••••••••',
+  phone: '138****5678',
+  total: 12,
+  score: 3,
+  approved_by: 'boss',
+  internal_note: 'secret plan',
+  closing_note: 'done well',
+  locked_later: 'kept',
+  owner_id: 'u9',
+  created_at: '2026-01-01T00:00:00Z',
+};
+
+const build = (over: Partial<Parameters<typeof buildRecordDuplicate>[0]> = {}) =>
+  buildRecordDuplicate({ object: ORDER, source: SOURCE, perms: null, ...over });
+
+describe('buildRecordDuplicate', () => {
+  it('carries what the create form would save, in the stored form', () => {
+    expect(build().values).toEqual({
+      name: 'Light is stuck',
+      repeatable: 'again',
+      assignee: 'u7',
+      due_date: '2026-12-30',
+      customer: 'c1',
+      watchers: ['u1', 'u2'],
+      urgent: false,
+      hours: 0,
+      tags: ['a'],
+      address: { city: 'Suzhou' },
+      photo: 'file_photo_1',
+      files: ['file_doc_1', 'file_doc_2'],
+      locked_later: 'kept',
+    });
+  });
+
+  it('names the source and the state that started over', () => {
+    expect(build().notice).toEqual({
+      source: 'Light is stuck',
+      restarted: [{ field: 'status', value: 'pending' }],
+    });
+    expect(build({ source: { ...SOURCE, status: 'pending' } }).notice.restarted).toEqual([]);
+    expect(build({ source: { id: 'r22' } }).notice.source).toContain('r22');
+  });
+
+  it('leaves a state field to its default, and fills the one state the machine opens in when there is none', () => {
+    const status = { type: 'select', options: [{ value: 'pending' }, { value: 'assigned' }] };
+    const object = { ...ORDER, fields: { status } };
+    const only = build({ object });
+    expect(only.values).toEqual({ status: 'pending' });
+    expect(only.notice.restarted).toEqual([{ field: 'status', value: 'pending' }]);
+    // Two ways to open: the person picks, so nothing is claimed about it.
+    const two = build({
+      object: { ...object, validations: [{ type: 'state_machine', field: 'status', transitions: {}, initialStates: ['pending', 'assigned'] }] },
+    });
+    expect(two).toMatchObject({ values: {}, notice: { restarted: [] } });
+  });
+
+  it('does not carry the state of a machine that only warns', () => {
+    const [rule] = ORDER.validations as object[];
+    expect(build({ object: { ...ORDER, validations: [{ ...rule, severity: 'warning' }] } }).values).not.toHaveProperty('status');
+  });
+
+  it('leaves a field with a unique index of its own empty, and keeps the parts of a joint one', () => {
+    const indexes = [
+      { fields: ['name'], unique: 'organization' },
+      { fields: ['repeatable', 'due_date'], unique: 'global' },
+      { fields: ['hours'] },
+    ];
+    const { values } = build({ object: { ...ORDER, indexes } });
+    expect(values).not.toHaveProperty('name');
+    expect(values).toMatchObject({ repeatable: 'again', due_date: '2026-12-30', hours: 0 });
+  });
+
+  it('carries a masked-type value that was served whole, and reduces an expanded reference to its id', () => {
+    const { values } = build({
+      source: { ...SOURCE, phone: '13800005678', customer: { id: 'c1', name: 'ACME' }, watchers: [{ id: 'u1' }, 'u2'] },
+    });
+    expect(values).toMatchObject({ phone: '13800005678', customer: 'c1', watchers: ['u1', 'u2'] });
+  });
+
+  it('carries neither a field this caller may not read nor one they may not write on create', () => {
+    const refused: Record<string, string> = { hours: 'read', due_date: 'create' };
+    const perms = {
+      isLoaded: true,
+      checkField: (_object: string, field: string, action: string) => refused[field] !== action,
+    } as unknown as Parameters<typeof buildRecordDuplicate>[0]['perms'];
+    const { values } = build({ perms });
+    expect(values).not.toHaveProperty('hours');
+    expect(values).not.toHaveProperty('due_date');
+    expect(values).toHaveProperty('name');
+  });
+
+  it('reads fields served as an array', () => {
+    const fields = Object.entries(ORDER.fields as Record<string, object>).map(([name, def]) => ({ name, ...def }));
+    expect(build({ object: { ...ORDER, fields } })).toEqual(build());
+  });
+});
+
+describe('parity with the server copy (cloneData)', () => {
+  const HERE = dirname(fileURLToPath(import.meta.url));
+  const read = (file: string) =>
+    readFileSync(resolve(HERE, '../../../../../../packages/metadata-protocol/src', file), 'utf8');
+  const body = /static async cloneData\([\s\S]*?Object\.assign\(data, request\.overrides\)/.exec(read('protocol-data-crud.ts'))?.[0] ?? '';
+  const strippedTypes = [...body.matchAll(/\.type === '(\w+)'/g)].map((m) => m[1]);
+  const strippedColumns = [
+    ...(/CLONE_STRIP_FIELDS[^=]*= \[([^\]]*)\]/.exec(read('protocol-write-constants.ts'))?.[1] ?? '').matchAll(/'(\w+)'/g),
+  ].map((m) => m[1]);
+
+  /** A plain value every type can hold for the question 「is it carried」. */
+  const carries = (name: string, def: object) =>
+    name in buildRecordDuplicate({
+      object: { name: 'o', fields: { [name]: def } },
+      source: { id: 's1', [name]: 'value_1' },
+      perms: null,
+    }).values;
+
+  it('reads the server rule from its source', () => {
+    expect(strippedTypes).toEqual(expect.arrayContaining(['autonumber', 'formula', 'summary']));
+    expect(strippedColumns).toEqual(expect.arrayContaining(['id', 'created_at', 'updated_by']));
+    expect(body).toContain('.system === true');
+    expect(body).toContain('.readonly && data[name] == null');
+  });
+
+  it('leaves out every column and type the server copy leaves out', () => {
+    expect(strippedColumns.filter((name) => carries(name, { type: 'text' }))).toEqual([]);
+    expect(strippedTypes.filter((type) => carries('f', { type }))).toEqual([]);
+    expect(carries('f', { type: 'text', system: true })).toBe(false);
+    expect(carries('f', { type: 'text', readonly: true })).toBe(false);
+  });
+
+  it('and, of the other field types, only the ones a read answers with a placeholder', () => {
+    const left = [...FIELD_TYPES].filter((type) => !strippedTypes.includes(type) && !carries('f', { type }));
+    expect(left.sort()).toEqual(['password', 'secret']);
+  });
+});

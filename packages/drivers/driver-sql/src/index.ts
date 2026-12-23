@@ -23,6 +23,12 @@ export { recoverUnencodedJsonText } from './unencoded-json-text.js';
 // face compiles SQL text with its own compiler, and must regroup by the same
 // rule the knex path does.
 export { FLAT_GROUP_MAX_MEMBERS, joinBalancedGroup } from './sql-driver-balanced-group.js';
+// [#43784] The rule for a key text the database would round, and the form a
+// 64-bit integer is read in. Exported because the Turso remote face compiles
+// and runs its own statements, and must refuse and answer what the knex path does.
+export { assertExactKeyText, assertExactKeys, primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
+export type { KeyCatalog, KeyColumnHost, KeyTextFilterHost } from './sql-driver-federated-key-text.js';
+export { integerTextAsRead } from './exact-integer-read.js';
 // [#37345] Which declared fields get a column DEFAULT, and that DEFAULT's SQLite
 // text. Exported because the Turso remote face writes its DDL as text, and must
 // give a column the DEFAULT the knex path gives it from the same rule.

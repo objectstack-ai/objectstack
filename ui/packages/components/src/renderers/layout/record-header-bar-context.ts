@@ -7,6 +7,7 @@
  */
 
 import React from 'react';
+import type { RecordHeaderDrawnActions } from './record-header-drawn-actions';
 
 /**
  * The record's one-row header (objectstack#35593): the bar a host draws at the
@@ -109,6 +110,13 @@ export interface RecordHeaderState {
    * object's own.
    */
   actionLayout?: { readonly pinned: readonly string[]; readonly more?: readonly string[] };
+  /**
+   * Told which entries the header draws, in its order (objectstack#43809):
+   * the buttons, the `⋯` with the host's refresh, and a state's levers where
+   * the state reports them. The console's command palette lists them. Absent:
+   * nobody is told.
+   */
+  drawnActions?: RecordHeaderDrawnActions;
 }
 
 /**

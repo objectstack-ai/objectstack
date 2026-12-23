@@ -120,8 +120,9 @@ export const SysMetadataHistoryObject = ObjectSchema.create({
      * `dashboard`, `report`, `app`, `page`, `hook`, `book` or `analytics_cube`
      * row written by `SysMetadataRepository` since that change carries the
      * row's package, or the mark, as a by-package type's does
-     * (`PACKAGE_ADDRESSED_HISTORY_META_TYPES`, `@objectstack/spec/api`). NULL
-     * means "not attributed",
+     * (`PACKAGE_ADDRESSED_HISTORY_META_TYPES`, `@objectstack/spec/api`), and
+     * [#43568] so does a snapshot of a `doc` row since `doc` joined that list.
+     * NULL means "not attributed",
      * never the environment: every other type's row, and such a type's row
      * written before the column existed, or before [#32905]
      * `SysMetadataRepository` (the `/meta` doors) recorded it as

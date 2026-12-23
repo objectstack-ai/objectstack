@@ -209,7 +209,7 @@ message names the key's prefix, the date, and the remedy:
 |:---|:---|
 | `API_KEY_EXPIRED` | Past its `expires_at` (or past the grace of a key created with none). |
 | `API_KEY_INACTIVE` | No recorded use for longer than the inactivity window. The key is **not** revoked. |
-| `API_KEY_REVOKED` | Revoked by its owner or an administrator. A key a platform administrator revoked for someone else is suspended: only a platform administrator can restore it. |
+| `API_KEY_REVOKED` | Revoked by its owner or an administrator. A key a platform administrator revoked for someone else is suspended: only a platform administrator can restore it. A key is also revoked when its owner is removed from its organization or leaves it, and nobody can restore that one. |
 
 The remedy is the same for all three: **create a new key and replace the old
 one wherever it is configured** — keys do not renew. To rotate without a gap,

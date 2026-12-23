@@ -98,11 +98,12 @@ import { useOauthPromptLogin, withoutPromptLogin } from './oauthPromptLogin';
 import { handoffMarkQuery, useHandoffRedirect } from './handoffRedirect';
 import {
   accessDeniedExits,
+  holdsSignedInPerson,
   REFUSAL_REASON_PARAM,
   ssoCallbackRefusalMessage,
-  ssoCallbackTechnicalDetail,
   type AccessDeniedExits,
 } from './ssoCallbackRefusal';
+import { REFUSED_SIGN_IN_WAY_ON, RefusalTechnicalDetails, RefusedSignInNotice } from './RefusedSignInNotice';
 import {
   decideDirectSignIn,
   directSignInStartUrl,
@@ -303,6 +304,25 @@ export function LoginPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // objectstack#43537, #43697 — a sign-in was refused, and the person who comes
+  // back from it is already signed in. They are held here with the reason until
+  // they press the way on, whatever the code (`holdsSignedInPerson`). Someone
+  // who signs in on this page read the reason above the form and goes on as
+  // after any sign-in; an OAuth or mobile hand-off on the address goes first,
+  // `error` or not.
+  const [signedOutArrival, setSignedOutArrival] = useState(false);
+  useLayoutEffect(() => {
+    if (!isLoading && !user) setSignedOutArrival(true);
+  }, [isLoading, user]);
+  const [refusalLeft, setRefusalLeft] = useState(false);
+  const holdRefusal =
+    callbackError !== null
+    && holdsSignedInPerson(callbackError)
+    && !signedOutArrival
+    && !refusalLeft
+    && !handoff.target
+    && !(params.has('client_id') && params.has('redirect_uri'));
+
   // Read public auth config to know whether sign-up is offered and whether
   // the dev-seeded admin credentials should be surfaced — once on mount, and
   // again on each Retry after a failed read.
@@ -434,15 +454,20 @@ export function LoginPage() {
       return;
     }
 
+    // A refused sign-in holds the page until the person goes on (above).
+    if (holdRefusal) return;
+
     // Every exit below lands in the console. A signed-in person who came back
     // from linking another sign-in with a refusal (`?error=`) is never shown
     // this page's form, so the reason goes with them to where they land
-    // (`../../components/LinkRefusalNotice`); a code without a sentence of its
-    // own is not carried.
+    // (`../../components/LinkRefusalNotice`).
     holdLinkRefusalForLanding(callbackError?.code);
     // A `signup_disabled` arrival goes on to Linked Accounts to link the refused method.
-    const landing = signupDisabledLanding(callbackError?.code, callbackError?.link)
-      ?? (isInAppPath(redirect) ? redirect : '/');
+    // A held refusal goes on to a page that cannot start that sign-in again.
+    const landing = refusalLeft
+      ? REFUSED_SIGN_IN_WAY_ON
+      : signupDisabledLanding(callbackError?.code, callbackError?.link)
+        ?? (isInAppPath(redirect) ? redirect : '/');
 
     // 3. Auto-select a single org so post-login redirect doesn't bounce
     //    off `RequireOrganization`.
@@ -483,8 +508,18 @@ export function LoginPage() {
     promptLogin.holdForSignIn,
     signInPickSaved,
     callbackError,
+    holdRefusal,
+    refusalLeft,
     formSignInStep,
   ]);
+
+  if (holdRefusal && hasBootstrapped && !signInNeeded) {
+    return (
+      <AuthLayout formWidth="base">
+        <RefusedSignInNotice error={callbackError} onContinue={() => setRefusalLeft(true)} />
+      </AuthLayout>
+    );
+  }
 
   if ((isLoading && !hasBootstrapped) || !signInNeeded || directSignIn === 'start' || directSignIn === 'restart') {
     return (
@@ -544,17 +579,10 @@ export function LoginPage() {
             <AuthErrorBanner
               message={callbackError.code === SIGNUP_DISABLED
                 ? signupDisabledMessage(t, callbackError.link, authConfig)
-                : ssoCallbackRefusalMessage(t, callbackError.code, callbackError.reason)}
+                : ssoCallbackRefusalMessage(t, callbackError)}
             />
             {refusalExits ? <AccessDeniedActions exits={refusalExits} /> : null}
-            <details className="px-1 text-xs text-muted-foreground">
-              <summary className="cursor-pointer select-none">
-                {t('auth.login.errors.ssoTechnicalDetails', { defaultValue: 'Technical details' })}
-              </summary>
-              <p className="mt-1 break-words font-mono" data-testid="sso-callback-refusal-detail">
-                {ssoCallbackTechnicalDetail(callbackError)}
-              </p>
-            </details>
+            <RefusalTechnicalDetails error={callbackError} />
           </div>
         ) : null}
         {directSignIn === 'incomplete' && !callbackError ? (

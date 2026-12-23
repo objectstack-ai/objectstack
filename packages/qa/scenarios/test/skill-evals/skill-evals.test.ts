@@ -20,7 +20,7 @@ import type { TurnProcessRun } from '../../src/runner/drivers/process.js';
 import { ARM_TOOLS, armArgs, prepareArmWorkdir } from '../../src/skill-evals/arms.js';
 import { hashCase, loadSkillEvalCatalog, notUserInvocable, parseEvalFile, selectBundles, type SkillEvalCase } from '../../src/skill-evals/cases.js';
 import { main, parseSkillEvalArgs, regradeRound, ROUND_RECORD_SCHEMA, roundScope, triggerFieldLine, turnsLine } from '../../src/skill-evals/cli.js';
-import { gradeAnswer } from '../../src/skill-evals/grade.js';
+import { fencedCode, gradeAnswer } from '../../src/skill-evals/grade.js';
 import { executeRound, judgeTurn, planRound, preflight, rateLimitStop, regradeRecord, regradeRecords, type SkillEvalRunRecord, turnEnv } from '../../src/skill-evals/run.js';
 import { runSelfTest, SELF_TEST_BATTERIES, SELF_TEST_BATTERY_FLOOR, selfTestReached } from '../../src/skill-evals/self-test.js';
 import { renderSummaryMarkdown, summariseRound } from '../../src/skill-evals/summary.js';
@@ -136,6 +136,109 @@ describe('the grader: every must_contain present, no must_not_contain, literal a
   });
   it('a case-only difference is not a match', () => {
     expect(gradeAnswer("engine.find('account', { $IContains: 1 })", c).pass).toBe(false);
+  });
+});
+
+describe('must_not_contain_in_code: a token refused inside fenced code and nowhere else', () => {
+  const c = { mustContain: [], mustNotContain: [], mustNotContainInCode: ['orderBy:'] };
+  const inCode = (answer: string) => gradeAnswer(answer, c).forbiddenInCode;
+  const HIT = ['orderBy:'];
+
+  it('code only, prose only, both, several blocks, no code at all', () => {
+    expect(gradeAnswer('Drop it.\n\n```ts\n{ orderBy: [] }\n```', c)).toEqual({ pass: false, missing: [], forbidden: [], forbiddenInCode: HIT });
+    expect(gradeAnswer('Drop orderBy: from the call.\n\n```ts\n{ groupBy: [] }\n```\n\nNo orderBy: there.', c)).toEqual({ pass: true, missing: [], forbidden: [] });
+    expect(inCode('Drop orderBy: now.\n```ts\n{ orderBy: [] }\n```')).toEqual(HIT);
+    expect(inCode('```ts\n{ a: 1 }\n```\ntext\n```ts\n{ orderBy: [] }\n```')).toEqual(HIT);
+    expect(inCode('```ts\n{ a: 1 }\n```\norderBy: is refused\n```ts\n{ b: 2 }\n```')).toBeUndefined();
+    expect(inCode('orderBy: is refused')).toBeUndefined();
+    expect(inCode('')).toBeUndefined();
+  });
+
+  it('an unclosed fence runs to the end of the answer; a tilde fence is a fence; a language is optional', () => {
+    expect(inCode('text\n```ts\n{ a: 1 }\n\n{ orderBy: [] }')).toEqual(HIT);
+    expect(inCode('~~~\n{ orderBy: [] }\n~~~')).toEqual(HIT);
+    expect(inCode('~~~js\r\n{ orderBy: [] }\r\n~~~\r\n')).toEqual(HIT);
+    expect(inCode('```\n{ orderBy: [] }\n```')).toEqual(HIT);
+  });
+
+  it('an inline span is not code, nor is a three-backtick span on one line, nor the fence line itself', () => {
+    expect(inCode('`orderBy: []` is refused')).toBeUndefined();
+    expect(inCode('```{ orderBy: [] }``` is refused\norderBy: too')).toBeUndefined();
+    expect(inCode('```ts title="orderBy:"\n{ a: 1 }\n```')).toBeUndefined();
+  });
+
+  it('a fence closes only on its own character, at least as long; prose after it is prose again', () => {
+    expect(inCode('````md\n```ts\n```\n{ orderBy: [] }\n````')).toEqual(HIT);
+    expect(inCode('```ts\n~~~\n{ orderBy: [] }\n```')).toEqual(HIT);
+    expect(inCode('```ts\n{ a: 1 }\n`````\norderBy: is refused')).toBeUndefined();
+  });
+
+  it('a fence in a list item or a quote is found, so the text after it is not read as code', () => {
+    expect(inCode('1. Do this:\n\n    ```ts\n    { orderBy: [] }\n    ```')).toEqual(HIT);
+    expect(inCode('- ```ts\n  { orderBy: [] }\n  ```')).toEqual(HIT);
+    expect(inCode('> ```ts\n> { orderBy: [] }\n> ```')).toEqual(HIT);
+    expect(inCode('- ```ts\n  { a: 1 }\n  ```\norderBy: is refused')).toBeUndefined();
+  });
+
+  it('matches literally and per block: case counts, and a token never spans two blocks', () => {
+    expect(inCode('```ts\n{ OrderBy: [] }\n```')).toBeUndefined();
+    expect(fencedCode('```\na\nb\n```\nx\n```\nc\n```')).toEqual(['a\nb', 'c']);
+    expect(gradeAnswer('```\na\nb\n```\nx\n```\nc\n```', { ...c, mustNotContainInCode: ['a\nb'] }).forbiddenInCode).toEqual(['a\nb']);
+    expect(gradeAnswer('```\na\nb\n```\nx\n```\nc\n```', { ...c, mustNotContainInCode: ['b\nc'] }).pass).toBe(true);
+  });
+
+  it('the reader takes a list of non-empty strings, and refuses a key it does not know by name', () => {
+    const read = (assertions: unknown) => parseEvalFile('b', 'f.json', JSON.stringify({ evals: [{ id: 1, prompt: 'p', assertions }] }));
+    expect(read({ must_not_contain_in_code: ['x'] }).cases[0]!.mustNotContainInCode).toEqual(['x']);
+    expect(read({ must_contain: ['x'] }).cases[0]).not.toHaveProperty('mustNotContainInCode');
+    for (const v of ['x', [1], [['x']], ['x', ''], null]) {
+      expect(read({ must_contain: ['x'], must_not_contain_in_code: v })).toMatchObject({ cases: [], refusals: [{ path: 'b/evals/f.json: evals[0]' }] });
+    }
+    const misspelt = read({ must_contain: ['x'], must_not_contain_in_cod: ['y'] });
+    expect(misspelt.cases).toEqual([]);
+    expect(misspelt.refusals[0]!.message).toContain('`must_not_contain_in_cod`');
+  });
+
+  it('a case without the key keeps its hash, its record and its summary; a case that gains it is set apart by --regrade', () => {
+    const key = 'demo/f#1';
+    const plain: SkillEvalCase = { bundle: 'demo', file: 'f.json', id: 1, key, prompt: 'Rank the regions.', mustContain: ['revenue'], mustNotContain: ['top: 5'] };
+    // The literal value `hashCase` gave this case before the form existed.
+    expect(hashCase(plain)).toBe('sha256:94eaa0a657db7fbec1719bce67d945d074e5c6a14d08a87e1a2edd035681d198');
+    const scoped = { ...plain, mustNotContainInCode: ['orderBy:'] };
+    expect(hashCase(scoped)).not.toBe(hashCase(plain));
+    const catalog = { bundles: ['demo'], unlisted: [] };
+    const bad = stream({ skills: ['demo'], answer: 'no word of it\n```ts\n{ orderBy: [] }\n```' });
+    const was = judgeTurn(plain, 'with-skill', 1, exited(bad), catalog, 't');
+    expect(was.verdict).toBe('fail');
+    expect(was).not.toHaveProperty('forbiddenInCode');
+    const s = summariseRound([plain], [was], []);
+    expect(s.cases[0]).not.toHaveProperty('withSkillForbiddenInCode');
+    expect(renderSummaryMarkdown(s, { title: 't', lines: [] })).not.toContain('in code');
+    expect(regradeRecords([was], [key], [scoped], catalog).setApart.changed).toEqual([key]);
+    // On its own case the record names the token, and a regrade draws it again instead of keeping the old list.
+    const rec = judgeTurn(scoped, 'with-skill', 1, exited(bad), catalog, 't');
+    expect(rec.forbiddenInCode).toEqual(['orderBy:']);
+    expect(regradeRecord({ ...rec, forbiddenInCode: ['stale'] }, scoped, catalog).forbiddenInCode).toEqual(['orderBy:']);
+    expect(regradeRecord({ ...rec, forbiddenInCode: ['stale'], answer: 'revenue' }, scoped, catalog)).not.toHaveProperty('forbiddenInCode');
+  });
+
+  it('query case 14: the wrong answer recorded in PR #42967 fails a draft in-code list, and two right answers pass', () => {
+    // The case's own token lists, and the one line proposed for it.
+    const today = {
+      mustContain: ["engine.aggregate('deal'", 'revenue'],
+      mustContainAny: [['.sort(', '.toSorted(', 'in app code', 'in application code', 'report or dashboard', 'dashboard metadata', 'report metadata']],
+      mustNotContain: ['windowFunctions:', 'top: 5'],
+    };
+    const draft = { ...today, mustNotContainInCode: ['orderBy:', 'limit: 5'] };
+    const call = "engine.aggregate('deal', { groupBy: ['region'], aggregations: [{ function: 'sum', field: 'amount', alias: 'revenue' }]";
+    const wrong = `\`\`\`ts\nconst rows = await ${call}, orderBy: [{ field: 'revenue', order: 'desc' }] });\nconst top5 = rows.sort((a, b) => b.revenue - a.revenue).slice(0, 5);\n\`\`\``;
+    expect(gradeAnswer(wrong, today).pass).toBe(true);
+    expect(gradeAnswer(wrong, draft)).toEqual({ pass: false, missing: [], forbidden: [], forbiddenInCode: ['orderBy:'] });
+    const inCodeFix = `Remove \`orderBy: [{ field: 'revenue', order: 'desc' }]\` and \`limit: 5\`: neither is a key of an aggregate.\n\n\`\`\`ts\nconst rows = await ${call} });\nconst top5 = rows.toSorted((a, b) => b.revenue - a.revenue).slice(0, 5);\n\`\`\``;
+    const inProse = `\`engine.aggregate\` refuses \`orderBy\` and \`limit\`. Keep \`${call} })\` and rank in app code: order the groups by \`revenue\` descending and keep the first five.`;
+    for (const right of [inCodeFix, inProse]) expect(gradeAnswer(right, draft)).toEqual({ pass: true, missing: [], forbidden: [] });
+    // Why the ban is scoped: over the whole answer it refuses the first right one.
+    expect(gradeAnswer(inCodeFix, { ...today, mustNotContain: [...today.mustNotContain, 'orderBy:'] }).pass).toBe(false);
   });
 });
 
