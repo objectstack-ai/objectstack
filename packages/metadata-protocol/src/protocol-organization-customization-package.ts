@@ -174,9 +174,16 @@ async function ensureOnce(
  * it is asked beside, whose consumer branch ("name another writable
  * package") is the way out. Registry reads only, so a door asks it before
  * any store read or write. Asked by the save door (a package named, or the
- * binding a save inherits), the publish promotion and the local install's
- * items branch; every author write — Studio, Setup, the CLI, MCP, the
- * in-app AI, move-in — reaches one of them.
+ * binding a save inherits), the publish promotion, the move-in door, an item
+ * rollback and a commit revert, each on what it is about to write; and by the
+ * list of writable packages a package-less create is refused with, which
+ * leaves this package out for a type it does not take. The local install of
+ * its export says the same sentence itself
+ * (`organizationCustomizationTypeRefusalMessage`). Every author write
+ * (Studio, Setup, the CLI, MCP, the in-app AI) reaches one of them, the
+ * permission-set copy door included: a copy landing in this package asks no
+ * closure question (ADR-0146 D4, the note of 2026-12-21), so its save, and
+ * this gate in it, judges the copy as the plain create.
  */
 export function organizationCustomizationTypeRefusal(
     engine: unknown,

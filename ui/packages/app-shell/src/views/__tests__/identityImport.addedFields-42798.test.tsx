@@ -1,0 +1,101 @@
+/**
+ * ObjectUI
+ * Copyright (c) 2024-present ObjectStack Inc.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+/**
+ * The identity import's result step names what was not saved (objectstack#42798):
+ * an added field, a position or the manager refused on a user who was imported,
+ * and the columns the endpoint did not take. The wizard's own error list holds
+ * failed rows only, so without this a refusal on an imported user was silent.
+ */
+import { describe, it, expect, afterEach } from 'vitest';
+import { render, screen, cleanup } from '@testing-library/react';
+import React from 'react';
+import type { ImportRecordsResult } from '@object-ui/types';
+import { IdentityImportResultExtra } from '../IdentityImportPanels';
+import { collectNotSaved, mergeIdentityBatchResults } from '../identityImport';
+
+afterEach(() => cleanup());
+
+type Batch = Parameters<typeof mergeIdentityBatchResults>[0][number];
+
+const batch = (rows: Array<Record<string, unknown>>, ignoredColumns?: Array<{ column: string; rows: number }>): Batch => ({
+  summary: { total: rows.length, created: rows.length, updated: 0, skipped: 0, errors: 0, dryRun: false, ...(ignoredColumns ? { ignoredColumns } : {}) },
+  rows: rows as unknown as Batch['rows'],
+});
+const merge = (batches: Batch[]) => mergeIdentityBatchResults(
+  batches,
+  batches.map((b) => b.rows.map((r) => ({ email: `p${r.row}@acme.test` }))),
+  { dryRun: false, writeMode: 'upsert' },
+);
+const created = { ok: true, action: 'created' };
+
+describe('mergeIdentityBatchResults: what was not saved survives the merge', () => {
+  it('keeps each row\'s outcomes under its renumbered row, and adds the ignored columns up', () => {
+    const merged = merge([
+      batch([{ row: 1, ...created, addedFields: [{ field: 'acme_badge', outcome: 'saved' }] }], [{ column: 'bogus', rows: 1 }]),
+      batch([{ row: 1, ...created, positions: 'unreadable', manager: 'unresolved' }], [{ column: 'bogus', rows: 1 }, { column: 'banned', rows: 1 }]),
+    ]);
+    expect(merged.results).toEqual([
+      expect.objectContaining({ row: 1, addedFields: [{ field: 'acme_badge', outcome: 'saved' }] }),
+      expect.objectContaining({ row: 2, positions: 'unreadable', manager: 'unresolved' }),
+    ]);
+    expect(merged.ignoredColumns).toEqual([{ column: 'bogus', rows: 2 }, { column: 'banned', rows: 1 }]);
+  });
+
+  it('a server that reports none leaves the result without the key', () => {
+    expect(merge([batch([{ row: 1, ...created }])])).not.toHaveProperty('ignoredColumns');
+  });
+});
+
+describe('IdentityImportResultExtra: what the import did not save', () => {
+  const result = merge([batch([
+    { row: 1, ...created, addedFields: [
+      { field: 'acme_badge', outcome: 'saved' },
+      { field: 'acme_lock', outcome: 'refused', code: 'PERMISSION_DENIED' },
+      { field: 'acme_code', outcome: 'refused', code: 'DUPLICATE_RECORD' },
+      { field: 'acme_age', outcome: 'refused', code: 'VALIDATION_FAILED' },
+    ] },
+    { row: 2, ...created, manager: 'unresolved', positions: [
+      { position: 'sales', outcome: 'assigned' },
+      { position: 'ghost', outcome: 'unresolved' },
+      { position: 'boss', outcome: 'refused', code: 'PERMISSION_DENIED' },
+    ] },
+    { row: 3, ...created, manager: 'linked', positions: [{ position: 'sales', outcome: 'already_assigned' }] },
+    { row: 4, ...created, positions: 'unreadable' },
+  ], [{ column: 'zz_stored', rows: 3 }])]);
+
+  it('lists the imported users with a refused field, position or manager, and no other', () => {
+    expect(collectNotSaved(result).map((e) => [e.row, e.identity, e.parts.map((p) => p.kind)])).toEqual([
+      [1, 'p1@acme.test', ['fields']],
+      [2, 'p2@acme.test', ['positions', 'manager']],
+      [4, 'p4@acme.test', ['positions']],
+    ]);
+    render(<IdentityImportResultExtra serverResult={result} objectFields={{ acme_lock: { label: 'Lock' } }} />);
+    const text = (row: number) => screen.getByTestId(`identity-import-not-saved-row-${row}`).textContent;
+    // The label where the served object has one, and why; never a saved field.
+    expect(text(1)).toContain(
+      'Fields: Lock (you may not change it), acme_code (the value is already in use), acme_age (VALIDATION_FAILED)',
+    );
+    expect(text(1)).not.toContain('acme_badge');
+    expect(text(2)).toContain('Positions: ghost (not found), boss (you may not change it)');
+    expect(text(2)).toContain('Manager');
+    expect(screen.queryByTestId('identity-import-not-saved-row-3')).toBeNull();
+    expect(text(4)).toContain('Positions: the cell could not be read');
+  });
+
+  it('names each column nothing took, with its rows, by its label where the object serves one', () => {
+    render(<IdentityImportResultExtra serverResult={result} objectFields={{ zz_stored: { label: 'Stored' } }} />);
+    expect(screen.getByTestId('identity-import-ignored-column-zz_stored').textContent).toBe('Stored3');
+  });
+
+  it('nothing to say renders nothing', () => {
+    const quiet = merge([batch([{ row: 1, ...created }])]) as ImportRecordsResult;
+    const { container } = render(<IdentityImportResultExtra serverResult={quiet} />);
+    expect(container.innerHTML).toBe('');
+  });
+});
