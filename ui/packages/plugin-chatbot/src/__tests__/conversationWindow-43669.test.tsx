@@ -352,8 +352,10 @@ describe('a read whose store is behind the stream (objectstack#43669)', () => {
     expect(under()).toBe('First answer');
     update({ history, conversationRead: read('r1', { messages: rowsOf(turnId, refused) }) });
     expect(under()).toBe('First answer');
-    update({ history, conversationRead: read('r1', { messages: rowsOf(turnId, {}) }) });
-    expect(under()).toBe('First question');
+    for (const later of ['r1', 'r2', 'r1']) {
+      update({ history, conversationRead: read(later, { messages: rowsOf(turnId, {}) }) });
+      expect(under()).toBe(later === 'r1' ? 'First question' : 'First answer');
+    }
   });
 
   it('a resumed turn has an end from before: only a new one lets the read decide', async () => {
