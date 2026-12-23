@@ -31,6 +31,8 @@
 // it.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
 import { ObjectKernel, Plugin, PluginContext } from '@objectstack/core';
 import { HonoServerPlugin } from '@objectstack/plugin-hono-server';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
