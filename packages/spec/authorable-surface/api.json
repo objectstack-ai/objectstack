@@ -1053,6 +1053,7 @@
     "api/GetInstalledPackageResponse:meta",
     "api/GetInstalledPackageResponse:success",
     "api/GetLocalesResponse:fallbackChain",
+    "api/GetLocalesResponse:fallbackFlows",
     "api/GetLocalesResponse:locales",
     "api/GetLocalesResponse:sourceLocale",
     "api/GetLooseItemCountsResponse:counts",

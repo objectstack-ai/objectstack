@@ -4367,14 +4367,21 @@ export class RestServer {
      * the contract question this docblock once refused to answer on its own
      * (#14882 left it to #15711, which ruled it).
      *
-     * [#20320] `metaTranslateOptions` in `./meta-item-read-gate.ts`, which the
-     * runtime dispatcher's list translation spreads too.
+     * [#43800] All of that is for an item whose own package declares `i18n`.
+     * An item whose package declares none gets the request's locale alone:
+     * nobody said which language it is authored in, so no fallback may stand
+     * in front of its authored text. Hence the packaged base and the item.
+     *
+     * [#20320] `metaItemTranslateOptions` in `./meta-item-read-gate.ts`, which
+     * the runtime dispatcher's list translation spreads too.
      */
     private static translateOptionsFor(
         i18n: any,
         locale: string,
-    ): { locale: string; fallbackChain?: string[]; defaultLocale?: string } {
-        return metaReadGate.metaTranslateOptions(i18n, locale);
+        packagedBase: unknown,
+        item: unknown,
+    ): { locale?: string; fallbackChain?: string[]; defaultLocale?: string } {
+        return metaReadGate.metaItemTranslateOptions(i18n, locale, packagedBase, item);
     }
 
     /**

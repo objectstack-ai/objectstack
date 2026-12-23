@@ -89,7 +89,13 @@ import {
   unreadableHookRefusalListAtRun,
   type RefusalListProblem,
 } from '@objectstack/spec/data';
-import { actionRefusalMessageKey, hookRefusalMessageKey, resolveBundleLocale } from '@objectstack/spec/system';
+import {
+  actionRefusalMessageKey,
+  hookRefusalMessageKey,
+  itemOwnerPackageId,
+  readItemTranslation,
+  resolveBundleLocale,
+} from '@objectstack/spec/system';
 import { templateEngine } from '@objectstack/formula';
 import { isObjectLessActionKey, standaloneActionOwnerKey } from '@objectstack/objectql';
 import { sandboxBusinessMessage } from '@objectstack/types';
@@ -114,6 +120,10 @@ export const DEFAULT_HOOK_REFUSAL_STATUS = 400;
 export interface HookRefusalI18nService {
   t(key: string, locale: string, params?: Record<string, unknown>): string;
   getLocales?(): string[];
+  /** [#43800] Read with {@link getPackageSourceLocale}: the requested locale's own bundle. */
+  getTranslations?(locale: string): Record<string, unknown>;
+  /** [#43800] Whether the package that ships a declaration declared its language. */
+  getPackageSourceLocale?(packageId: string): string | undefined;
 }
 
 /**
@@ -121,15 +131,21 @@ export interface HookRefusalI18nService {
  * time, never at bind, so a service registered after the hook bound is still
  * found (the `i18nServiceReader` posture of the automation engine).
  */
-export type HookRefusalI18nSource = () => HookRefusalI18nService | undefined;
+export type HookRefusalI18nSource = (() => HookRefusalI18nService | undefined) & {
+  /**
+   * [#43800] The package whose bundle these bodies came from, for a hook or an
+   * action that names no package of its own (`_packageId`).
+   */
+  readonly packageId?: string;
+};
 
 /**
  * The `i18n` service as a {@link HookRefusalI18nSource}: read from the kernel
  * at refusal time, `undefined` while none is registered or when the one
  * registered cannot look a key up.
  */
-export function hookRefusalI18nReader(ctx: { getService<T>(name: string): T }): HookRefusalI18nSource {
-  return () => {
+export function hookRefusalI18nReader(ctx: { getService<T>(name: string): T }, packageId?: string): HookRefusalI18nSource {
+  const read = (): HookRefusalI18nService | undefined => {
     let service: HookRefusalI18nService | undefined;
     try {
       service = ctx.getService<HookRefusalI18nService>('i18n');
@@ -138,6 +154,7 @@ export function hookRefusalI18nReader(ctx: { getService<T>(name: string): T }): 
     }
     return typeof service?.t === 'function' ? service : undefined;
   };
+  return packageId === undefined ? read : Object.assign(read, { packageId });
 }
 
 /** One declared entry, as the catalogue holds it. */
@@ -163,6 +180,8 @@ export type HookRefusalAddress = SandboxRefusalAddress;
 interface RefusalOwner {
   /** `hook 'NAME'` / `action 'NAME'`, for the log lines. */
   label: string;
+  /** [#43800] The package that owns the declaration, when it names one. */
+  packageId?: string;
   messageKey(code: string, reason?: string): string;
   undeclaredAtRun(code: string | undefined, declared: readonly string[]): string;
   undeclaredReasonAtRun(code: string, reason: string, declared: readonly string[]): string;
@@ -170,9 +189,10 @@ interface RefusalOwner {
   unreadableListAtRun(code: string, problem: RefusalListProblem): string;
 }
 
-function hookOwner(hookName: string): RefusalOwner {
+function hookOwner(hookName: string, packageId?: string): RefusalOwner {
   return {
     label: `hook '${hookName}'`,
+    packageId,
     messageKey: (code, reason) => hookRefusalMessageKey(hookName, code, reason),
     undeclaredAtRun: (code, declared) => undeclaredHookRefusalAtRun(hookName, code, declared),
     undeclaredReasonAtRun: (code, reason, declared) => undeclaredHookRefusalReasonAtRun(hookName, code, reason, declared),
@@ -206,6 +226,7 @@ function actionOwner(action: ActionRefusalDeclaration): RefusalOwner {
   const object = actionOwnObject(action);
   return {
     label: `action '${name}'`,
+    packageId: itemOwnerPackageId(action),
     messageKey: (code, reason) => actionRefusalMessageKey(object, name, code, reason),
     undeclaredAtRun: (code, declared) => undeclaredActionRefusalAtRun(name, code, declared),
     undeclaredReasonAtRun: (code, reason, declared) => undeclaredActionRefusalReasonAtRun(name, code, reason, declared),
@@ -379,9 +400,8 @@ function pickTranslatedSentence(
   if (!service || typeof service.t !== 'function') return declared;
   const key = owner.messageKey(code, reason);
   try {
-    const translated = service.t(key, negotiatedLocale(service, locale));
-    // II18nService echoes the key back on a miss.
-    if (typeof translated === 'string' && translated.trim().length > 0 && translated !== key) return translated;
+    const translated = readItemTranslation(service, key, negotiatedLocale(service, locale), owner.packageId ?? i18n.packageId);
+    if (translated !== undefined && translated.trim().length > 0) return translated;
   } catch (err: unknown) {
     logger?.warn?.(
       `[BodyRunner] ${owner.label}: the i18n service threw reading '${key}' `
@@ -482,7 +502,7 @@ export function resolveHookRefusal(
 ): unknown {
   const catalogue = catalogueOf(hook);
   if (!catalogue) return err;
-  return resolveSandboxedRefusal(hookOwner(String(hook.name)), catalogue, err, engineCtx?.session?.locale, opts);
+  return resolveSandboxedRefusal(hookOwner(String(hook.name), itemOwnerPackageId(hook)), catalogue, err, engineCtx?.session?.locale, opts);
 }
 
 /**
@@ -721,7 +741,7 @@ export function resolveInProcessHookRefusal(
   };
   const code = typeof thrown.code === 'string' && thrown.code.length > 0 ? thrown.code : undefined;
   const entry = code !== undefined && Object.prototype.hasOwnProperty.call(catalogue, code) ? catalogue[code] : undefined;
-  const owner = hookOwner(String(hook.name));
+  const owner = hookOwner(String(hook.name), itemOwnerPackageId(hook));
   if (code === undefined || !entry) {
     return new SandboxError(owner.undeclaredAtRun(code, Object.keys(catalogue)));
   }
