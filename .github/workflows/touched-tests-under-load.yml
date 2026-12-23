@@ -13,8 +13,9 @@
 # The answer is the job summary, with the raw data in an artifact. No test
 # result reds the job: every step that depends on the pull request's code is
 # `continue-on-error` and has a time limit of its own, and the last step says at
-# the top of the summary which of them did not finish. Only the reporter's own
-# self-test can red it, and only a change to the reporter can red that. ⛔ Not a
+# the top of the summary which of them did not finish. Beside the checkout, only
+# the reporter's own self-test can red it: on a change to the script, to a module
+# it imports, or to the runner image's Node. ⛔ Not a
 # required context (`scripts/check-required-contexts.mjs`): with `paths:` it
 # does not report on every pull request.
 #
@@ -144,4 +145,5 @@ jobs:
           name: touched-tests-under-load
           path: ${{ runner.temp }}/touched-tests/
           if-no-files-found: ignore
+          overwrite: true
           retention-days: 10

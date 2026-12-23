@@ -36,7 +36,9 @@
  *
  * NOT RUN, and named in the summary with the reason:
  *   - Playwright files: they need a browser and a running server, which the
- *     e2e jobs start and this one does not;
+ *     e2e jobs start and this one does not. The nightly-tier files of an
+ *     `OWN_SHARD_PACKAGES` package (the showcase) are among them: vitest files
+ *     that start Playwright, on a shard that first installs Chromium;
  *   - a file in no workspace package, or that its vitest config leaves out;
  *   - a file whose every test skipped itself, which is what a test that needs a
  *     live Postgres, MySQL or Redis does without its URL. One run shows it, and
@@ -53,8 +55,9 @@
  * times the same busy loop alone and slowed, and the summary prints the factor.
  *
  * One lane per processor. The files of one package stay in one lane, one after
- * another: two vitest processes in one package directory could trip over each
- * other's leftovers, and that red would be this script's, not the test's.
+ * another: two runs of one package's tests could trip over each other's
+ * leftovers, and that red would be this script's, not the test's. Two packages
+ * under `ui/` do run side by side from `ui/`, as they do inside one Test UI run.
  *
  * ## The cost limit
  *
@@ -66,10 +69,13 @@
  *
  * ## What it trusts
  *
- * Nothing in the pull request. File names and test output reach the summary
- * only through `cell()`, never a shell (`spawn` takes an argv), and never
- * stdout, where a line can be a workflow command. The runner's command files
- * (`GITHUB_ENV` and the rest) are taken out of every test's environment.
+ * No file name and no test output. They reach the summary only through
+ * `cell()`, never a shell (`spawn` takes an argv), and never stdout, where a
+ * line can be a workflow command. The runner's command files (`GITHUB_ENV` and
+ * the rest) are taken out of every test's environment. The install and the
+ * build are not fenced like that, and need not be: the pull request supplies
+ * this script and its workflow too. What bounds all of it is the workflow: the
+ * `pull_request` trigger, a read-only token, no secret and no cache write.
  */
 
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
@@ -89,6 +95,7 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { isEntrypoint } from '../invoked-as.mjs';
+import { OWN_SHARD_PACKAGES, isNightlyTierFile } from '../nightly-tiers.mjs';
 import { workspacePackages } from '../workspace-enumerator.mjs';
 
 // dispatch-gates: no-path-population -- the --self-test drives in-memory plans, reports and temp files and reads no tracked file; the other modes read whatever test files one pull request touches, in a workflow that is report-only and no named local check
@@ -117,7 +124,7 @@ export const REASON = Object.freeze({
   unowned: 'it sits in no workspace package, so no package test script runs it',
   noVitest: 'its package has no vitest',
   unselected: 'its vitest config selects no test in it, in the queue tier or the nightly tier',
-  selfSkipped: 'every test in it skipped itself here, as a test does that needs a service this job does not start',
+  selfSkipped: 'no test in it ran: every one skipped itself, as a test does that needs a service this job does not start',
 });
 
 // ---------------------------------------------------------------------------
@@ -165,6 +172,16 @@ export default class TouchedTestsReporter {
 // plan
 // ---------------------------------------------------------------------------
 
+/** An import statement of Playwright's test runner, not a mention of its name. */
+const IMPORTS_PLAYWRIGHT = /^import\s(?!type\s)[^'"`;]*['"]@playwright\/test['"]/m;
+
+/** Does running this file start a browser? */
+function needsBrowser(path, owner, text) {
+  return /(?:^|\/)e2e\//.test(path)
+    || IMPORTS_PLAYWRIGHT.test(text)
+    || (OWN_SHARD_PACKAGES.includes(owner?.name) && isNightlyTierFile(path));
+}
+
 /** The added and edited paths of the diff from the merge base of `base` to HEAD. */
 function changedPaths(root, base) {
   const out = execFileSync(
@@ -189,7 +206,7 @@ export function planFiles(paths, packages, read) {
     const owner = packages
       .filter((p) => under(path, p.dir))
       .sort((a, b) => b.dir.length - a.dir.length)[0];
-    if (/(?:^|\/)e2e\//.test(path) || /['"]@playwright\/test['"]/.test(read(path))) {
+    if (needsBrowser(path, owner, read(path))) {
       skipped.push({ path, reason: REASON.browser });
     } else if (!owner) {
       skipped.push({ path, reason: REASON.unowned });
@@ -226,15 +243,18 @@ export function buildTargets(files, manifests) {
   return [...targets].sort();
 }
 
+const DECLARATION_READERS = ['@objectstack/cli', '@objectstack/metadata', '@objectstack/dogfood'];
+
 /**
  * Whether the build must write `.d.ts` files. They are most of a cold build
  * (ci.yml measured 5m59s with them and 1m24s without), so the build skips them
  * as Test Core does, and keeps them for the same two packages, whose tests read
- * them (`DTS_READERS` in ci.yml). Test UI always has them, so a ui file that
- * names the TypeScript compiler or a declaration file keeps them too.
+ * them (`DTS_READERS` in ci.yml). The Dogfood job and Test UI always have them,
+ * so a dogfood file keeps them, and so does a ui file that names the TypeScript
+ * compiler or a declaration file.
  */
 export function needsDeclarations(files, read) {
-  return files.some((f) => ['@objectstack/cli', '@objectstack/metadata'].includes(f.pkg)
+  return files.some((f) => DECLARATION_READERS.includes(f.pkg)
     || (f.cwd === UI && /['"]typescript['"]|\.d\.ts/.test(read(f.path))));
 }
 
@@ -353,7 +373,8 @@ export function readRun({ target, code, report, log, ms, timedOut }) {
       ?? { test: null, message: `vitest exited ${code} without a result: ${lastLine(text)}` };
     return { ...base, state: 'failed', error, slowest: slowest(tests) };
   }
-  if (tests.length > 0 && base.skipped === tests.length) return { ...base, state: 'self-skipped' };
+  // A file with no test at all is no pass either: nothing in it ran.
+  if (base.skipped === tests.length) return { ...base, state: 'self-skipped' };
   return { ...base, state: 'passed', slowest: slowest(tests) };
 }
 
@@ -495,13 +516,14 @@ async function run({ out, runs, budgetMinutes }) {
 /**
  * Untrusted text as one line of a summary table. Everything outside a small
  * safe set becomes a numeric character reference, so nothing in it can be
- * markup, a table cell, a link or a mention.
+ * markup, a table cell or a mention. GitHub links a bare `http:` or `www.` as
+ * it reads the source, so the colon and the dot of those are references too.
  */
 export function cell(text, max = 300) {
   const line = String(text).replace(ANSI, '').replace(/[\u0000-\u001f\u007f-\u009f\s]+/g, ' ').trim();
   const chars = [...line];
   const cut = chars.length > max ? [...chars.slice(0, max), '…'] : chars;
-  return cut.map((c) => (/[A-Za-z0-9 /,.()-]/.test(c) ? c : `&#${c.codePointAt(0)};`)).join('');
+  return cut.map((c) => (/[A-Za-z0-9 /,.()-]/.test(c) ? c : `&#${c.codePointAt(0)};`)).join('').replace(/www\./gi, (w) => `${w.slice(0, 3)}&#46;`);
 }
 
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
@@ -640,11 +662,11 @@ export function parseArgs(argv) {
 // ---------------------------------------------------------------------------
 
 const SELF_TEST_BATTERIES = Object.freeze({
-  '1. The list: which touched files run, and where': 9,
-  '2. One run: what vitest reported, read as one result': 12,
+  '1. The list: which touched files run, and where': 12,
+  '2. One run: what vitest reported, read as one result': 13,
   '3. Five runs: tiers, skips and the cost limit': 7,
   '4. The report: a flaky file is named and a steady one is not': 12,
-  '5. The report: untrusted text stays text': 4,
+  '5. The report: untrusted text stays text': 5,
   '6. The reporter: a vitest module as plain data': 4,
 });
 const SELF_TEST_BATTERY_FLOOR = 6;
@@ -690,13 +712,24 @@ async function selfTest() {
   same('the rest are named with a reason', planned.skipped.map((s) => s.reason), [REASON.browser, REASON.browser, REASON.unowned]);
   same('a package builds itself, ui builds what it depends on here', buildTargets(planned.files, packages), ['@objectstack/core', '@objectstack/spec']);
   same('a package file alone builds nothing of ui', buildTargets([planned.files[0]], packages), ['@objectstack/core']);
+  const showcase = [{ name: '@objectstack/example-showcase', dir: 'examples/app-showcase', manifest: {} }];
+  const tier = planFiles(['examples/app-showcase/test/smoke.live.test.ts', 'examples/app-showcase/test/plain.test.ts'], showcase, () => '');
+  same('a showcase tier file starts a browser and is named, its other tests run', [tier.skipped, tier.files.map((x) => x.rel)], [
+    [{ path: 'examples/app-showcase/test/smoke.live.test.ts', reason: REASON.browser }],
+    ['test/plain.test.ts'],
+  ]);
+  // The shape of ui/scripts/__tests__/check-skill-examples.test.ts.
+  const mention = "import { it } from 'vitest';\n      [refusal('x.md', 7, ['@playwright/test', 'vitest'])],\n";
+  same('a file that only names Playwright runs', planFiles(['ui/scripts/a.test.ts'], packages, () => mention).files.length, 1);
+  same('an import over several lines is an import', planFiles(['ui/scripts/a.test.ts'], packages, () => "import {\n  expect,\n  test,\n} from '@playwright/test';").skipped.length, 1);
   const declares = (pkg, cwd, text) => needsDeclarations([{ path: 'x', pkg, cwd }], () => text);
   same('declarations are built only for a test that reads them', [
     declares('@objectstack/core', 'packages/core', "import ts from 'typescript'"),
     declares('@objectstack/cli', 'packages/cli', ''),
+    declares('@objectstack/dogfood', 'packages/qa/dogfood', ''),
     declares('@object-ui/types', UI, "import ts from 'typescript'"),
     declares('@object-ui/types', UI, "import { it } from 'vitest'"),
-  ], [false, true, true, false]);
+  ], [false, true, true, true, false]);
   const f = (pkg, path) => ({ pkg, path });
   same('one package keeps to one lane', laneOut([f('x', 1), f('y', 2), f('x', 3), f('z', 4)], 2).map((l) => l.map((e) => e.path)), [[1, 3], [2, 4]]);
   same('a processor list is read', parseCpuList('0-2,5\n'), [0, 1, 2, 5]);
@@ -718,6 +751,7 @@ async function selfTest() {
   same('a hang fails', read({ timedOut: true, code: null, report: null }).error.message, 'the run did not finish within 5 minutes');
   same('no file selected is not a failure', read({ code: 1, report: null, log: 'No test files found, exiting with code 1' }).state, 'unselected');
   same('nor is a green run without the file', read({ report: { modules: [], unhandled: [] } }).state, 'unselected');
+  same('a file with no test in it is not a pass', read({ report: { modules: [mod({ state: 'skipped', tests: [] })], unhandled: [] } }).state, 'self-skipped');
   same('every test skipped', read({ report: { modules: [mod({ tests: [test('pg', 'skipped', 0)] })], unhandled: [] } }).state, 'self-skipped');
   same('the slowest test is the one closest to its own limit', slowest([test('long', 'passed', 9000, 60_000), test('near', 'passed', 4000)]).name, 'near');
   same('without limits it is the longest', slowest([test('s', 'passed', 1, null), test('l', 'passed', 2, null)]).name, 'l');
@@ -789,6 +823,7 @@ async function selfTest() {
   open('5. The report: untrusted text stays text');
   const hostile = cell('</td>|<script>*x*`y`[l](http://h)@me __t__\n::error::n');
   check('no markup, table, link, mention or command character survives', !/[<>|*`[\]@_:]/.test(hostile));
+  same('a bare address is not a link', cell('www.example.com/x http://example.com'), 'www&#46;example.com/x http&#58;//example.com');
   check('one line', !hostile.includes('\n'));
   same('control characters and colours are dropped', cell('\u001b[31mred\u001b[0m\u0007 x'), 'red x');
   same('long text is cut', cell('a'.repeat(400), 5), 'aaaaa&#8230;');
