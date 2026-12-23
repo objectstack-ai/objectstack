@@ -1591,7 +1591,7 @@ const DATETIME_INPUT_TYPE = FILTER_INPUT_TYPE_BY_FAMILY.datetime
  * the platform's date boxes showed icons and no text, and two native time
  * inputs ran over the remove button. On their own line they stand side by side
  * where both fit, else one under the other. A number box shrinks and stays in
- * its cell.
+ * its cell from `sm` up, see {@link valueCellClass}.
  */
 function takesOwnLine(inputType: string): boolean {
   return (
@@ -1599,6 +1599,21 @@ function takesOwnLine(inputType: string): boolean {
     inputType === DATETIME_INPUT_TYPE ||
     inputType === FILTER_INPUT_TYPE_BY_FAMILY.time
   )
+}
+
+/**
+ * The cell of the filter row a value editor sits in; `span` is the width the
+ * row gives each of its other controls.
+ *
+ * One date or date-time takes the row's whole width too (objectstack#43707):
+ * its box needs about 225px for the longest text and its two buttons, and a
+ * cell is half of a phone's row, or a third of a panel or a Studio popover. One
+ * time fits its cell. Two number boxes fit theirs from `sm` up; on a phone each
+ * had room for three digits, so there the pair takes the whole width.
+ */
+function valueCellClass(inputType: string, pair: boolean, span: string): string {
+  if (takesOwnLine(inputType) && (pair || inputType !== FILTER_INPUT_TYPE_BY_FAMILY.time)) return "col-span-12"
+  return pair ? cn(span, "max-sm:col-span-12") : span
 }
 
 function nativeInputText(value: FilterBuilderRow["value"], inputType: string): string {
@@ -2013,7 +2028,7 @@ function FilterBuilder({
           {outsideOptions.map((entry) => (
             <label
               key={`outside-${entry}`}
-              className="flex items-center gap-2 text-sm py-1 px-1.5 rounded cursor-pointer bg-primary/5 text-primary"
+              className="flex items-center gap-2 text-sm py-1 px-1.5 rounded cursor-pointer bg-primary/5 text-primary max-sm:min-h-11"
               data-testid={`filter-value-outside-options-${condition.field}`}
             >
               <Checkbox
@@ -2033,7 +2048,7 @@ function FilterBuilder({
               <label
                 key={opt.value}
                 className={cn(
-                  "flex items-center gap-2 text-sm py-1 px-1.5 rounded cursor-pointer",
+                  "flex items-center gap-2 text-sm py-1 px-1.5 rounded cursor-pointer max-sm:min-h-11",
                   isChecked ? "bg-primary/5 text-primary" : "hover:bg-muted",
                 )}
               >
@@ -2358,23 +2373,24 @@ function FilterBuilder({
   }
 
   /**
-   * A relative date choice above a `date` / `datetime` row's value editor, on
+   * A relative date choice before a `date` / `datetime` row's value editor, on
    * the operators {@link relativeDateKind} names. The choice reads the stored
    * value: a window or point it recognises shows its label and hides the date
    * editor; any other placeholder value (`['{7_days_ago}', '{tomorrow}']`) is
    * kept, shown as its own text and still filters; a date, or nothing yet, is
-   * `Custom…` with today's date editor under it.
+   * `Custom…` with today's date editor on the line under it.
    *
-   * The cell it returns is `span` wide. A range of dates or times is the
-   * exception, see {@link takesOwnLine}.
+   * The choice's cell is `span` wide; for the editor's see
+   * {@link valueCellClass}.
    */
   const renderValueInput = (condition: FilterBuilderRow, span: string) => {
     const field = fields.find((f) => f.value === condition.field)
     const kind = relativeDateKind(field?.type, condition.operator)
-    if (kind === undefined) {
-      const wide = filterValueArity(condition.operator) === "pair" && takesOwnLine(getInputType(condition.field))
-      return <div className={wide ? "col-span-12" : span}>{renderValueEditor(condition)}</div>
-    }
+    const pair = filterValueArity(condition.operator) === "pair"
+    const editor = (
+      <div className={valueCellClass(getInputType(condition.field), pair, span)}>{renderValueEditor(condition)}</div>
+    )
+    if (kind === undefined) return editor
 
     const choices: ReadonlyArray<{ value: string; label: string }> =
       kind === "window"
@@ -2401,13 +2417,12 @@ function FilterBuilder({
       })
     }
 
-    const custom = selected === CUSTOM_RELATIVE_DATE
     return (
       <>
-        <div className={cn(span, "flex flex-col gap-1")}>
+        <div className={span}>
           <Select value={selected} onValueChange={choose}>
             <SelectTrigger
-              className="h-9 text-sm"
+              className="h-9 text-sm max-sm:h-11"
               aria-label={t('filterBuilder.value')}
               data-testid={`filter-relative-date-${condition.field}`}
             >
@@ -2427,9 +2442,8 @@ function FilterBuilder({
               <SelectItem value={CUSTOM_RELATIVE_DATE}>{t('dashboard.filters.custom')}</SelectItem>
             </SelectContent>
           </Select>
-          {custom && kind !== "window" && renderValueEditor(condition)}
         </div>
-        {custom && kind === "window" && <div className="col-span-12">{renderValueEditor(condition)}</div>}
+        {selected === CUSTOM_RELATIVE_DATE && editor}
       </>
     )
   }
@@ -2538,7 +2552,7 @@ function FilterBuilder({
               {pairsWith && (
                 <div className={span}>
                   <CurrencyCodePicker
-                    className="h-9 text-sm"
+                    className="h-9 text-sm max-sm:h-11"
                     value={typeof code === "string" ? code : undefined}
                     onChange={(next) => changeCurrency(condition.id, next)}
                     home={homeCurrency}
@@ -2716,7 +2730,7 @@ function TemporalValueEditor({
           <div
             aria-busy="true"
             data-testid="filter-value-loading"
-            className="h-9 w-full rounded-md border border-input bg-muted/40"
+            className="h-9 w-full rounded-md border border-input bg-muted/40 max-sm:h-11"
           />
         }
       >
@@ -2878,6 +2892,14 @@ interface LookupOption {
   value: string | number
   label: string
 }
+
+/**
+ * The icon that clears a picked record. It is drawn inside the picker's button,
+ * so below `sm` (objectstack#43709) an invisible `::after` takes the tap 44 px
+ * square, over the end of the button; the rest of the button opens the list.
+ */
+const LOOKUP_CLEAR_CLASS =
+  "max-sm:relative max-sm:after:absolute max-sm:after:left-1/2 max-sm:after:top-1/2 max-sm:after:size-11 max-sm:after:-translate-x-1/2 max-sm:after:-translate-y-1/2 max-sm:after:content-['']"
 
 interface LookupValuePickerProps {
   field: {
@@ -3096,7 +3118,7 @@ function LookupValuePicker({ field, value, multiple, onChange }: LookupValuePick
     }
     return (
       <Input
-        className="h-9 text-sm"
+        className="h-9 text-sm max-sm:h-11 max-sm:text-base"
         placeholder={t('filterBuilder.enterId', { label: field.label })}
         value={selectedIds[0] ?? ""}
         onChange={(e) => onChange(e.target.value)}
@@ -3110,7 +3132,7 @@ function LookupValuePicker({ field, value, multiple, onChange }: LookupValuePick
         <button
           type="button"
           className={cn(
-            "inline-flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-background px-3 text-sm",
+            "inline-flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-background px-3 text-sm max-sm:h-11",
             "hover:bg-accent hover:text-accent-foreground",
             "focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1",
           )}
@@ -3119,10 +3141,9 @@ function LookupValuePicker({ field, value, multiple, onChange }: LookupValuePick
           {renderTrigger()}
           <span className="flex items-center gap-1 shrink-0">
             {selectedIds.length > 0 && (
-              <X
-                className="h-3.5 w-3.5 opacity-60 hover:opacity-100"
-                onClick={clearAll}
-              />
+              <span className={LOOKUP_CLEAR_CLASS} onClick={clearAll}>
+                <X className="h-3.5 w-3.5 opacity-60 hover:opacity-100" />
+              </span>
             )}
             <ChevronDown className="h-3.5 w-3.5 opacity-60" />
           </span>
