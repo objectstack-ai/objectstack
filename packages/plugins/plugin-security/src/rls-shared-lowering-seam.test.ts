@@ -85,6 +85,14 @@ describe('[ADR-0053 D-D1 items 13-18] a policy\'s bare day is the day of the con
         ] });
     });
 
+    it(`${clause}: a padded day compiles to the day it spells, never a fault`, () => {
+      expect(inZone(clause, "record.signed_on >= ' 2026-01-05' && record.signed_on < '2026-01-06 '", 'Asia/Shanghai'))
+        .toEqual({ $and: [
+          { signed_on: { $gte: '2026-01-04T16:00:00.000Z' } },
+          { signed_on: { $lt: '2026-01-05T16:00:00.000Z' } },
+        ] });
+    });
+
     it(`${clause}: UTC, and a guard with no types, keep the bare day`, () => {
       expect(inZone(clause, "record.signed_on <= '2026-01-05'", 'UTC')).toEqual({ signed_on: { $lt: '2026-01-06' } });
       expect(inZone(clause, "record.signed_on <= '2026-01-05'", 'Asia/Shanghai', { declared: DECLARED }))
@@ -95,6 +103,8 @@ describe('[ADR-0053 D-D1 items 13-18] a policy\'s bare day is the day of the con
   it('compileRowPredicate (a field entry\'s `when`) reads the same day', () => {
     const { filter } = new RLSCompiler().compileRowPredicate("record.signed_on >= '2026-01-05'", { ...CTX, timezone: 'America/New_York' }, TYPED_GUARD);
     expect(filter).toEqual({ signed_on: { $gte: '2026-01-05T05:00:00.000Z' } });
+    const padded = new RLSCompiler().compileRowPredicate("record.signed_on >= ' 2026-01-05 '", { ...CTX, timezone: 'America/New_York' }, TYPED_GUARD);
+    expect(padded.filter).toEqual({ signed_on: { $gte: '2026-01-05T05:00:00.000Z' } });
   });
 });
 

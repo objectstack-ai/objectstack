@@ -409,14 +409,16 @@ const ANCHORED_OPERATORS: ReadonlySet<string> = new Set(['$gte', '$gt', '$lt', '
  */
 function dayStartInstant(comparand: unknown, timezone: string): string | null {
   if (!timezone || timezone === 'UTC') return null;
-  // `nextUtcCalendarDay` is the one test of "a real bare day".
+  // `nextUtcCalendarDay` is the one test of "a real bare day". It judges the
+  // trimmed text, as the comparand door and the storage form do, so the day
+  // that is anchored is the trimmed one too.
   if (typeof comparand !== 'string' || nextUtcCalendarDay(comparand) === null) return null;
   try {
     calendarPartsInTz(new Date(0), timezone);
   } catch {
     return null;
   }
-  return new Date(zonedDateStartToUtcMs(comparand, timezone)).toISOString();
+  return new Date(zonedDateStartToUtcMs(comparand.trim(), timezone)).toISOString();
 }
 
 /**
