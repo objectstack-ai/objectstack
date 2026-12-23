@@ -96,7 +96,8 @@ function withQuery(caller: any, query: Record<string, unknown>): any {
  * it. Never answers the request itself: names the export does not know stay in
  * `req.query` for the handler's own recognition gate, and every other fault is
  * the returned `refusal`. A body the transport refuses to hand over throws from
- * the read, and the throw is the handler's to pass on.
+ * the read, and the transport then answers its own refusal whatever the handler
+ * does, so the handler calls this only once the caller is authenticated.
  */
 export function readExportRequestBody(caller: any): ExportRequestRead {
     // A request with no body asks for the export's defaults, as a GET with no

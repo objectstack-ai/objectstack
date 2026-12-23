@@ -676,7 +676,7 @@ permission, see [permission sets](/docs/permissions/permission-sets).
 | `limit` | The most rows to write. Default 10,000, at most 50,000 |
 | `page` | How many rows the server reads at a time. It never changes the file |
 | `header` | `false` leaves out the header row (`csv` and `xlsx`) |
-| `locale` | The language of the header row and of yes / no values |
+| `locale` | The language of the header row and of yes / no values, when the request has no `Accept-Language` header |
 | `template` | `true` answers an `xlsx` import template instead of the data |
 
 A parameter outside this list is refused with `400 VALIDATION_ERROR`.
@@ -695,7 +695,7 @@ Content-Type: application/json
 
 {
   "format": "xlsx",
-  "filter": ["id", "not in", ["acc_1", "acc_2"]],
+  "filter": ["id", "nin", ["acc_1", "acc_2"]],
   "orderby": { "name": "asc" },
   "fields": ["name", "industry"],
   "limit": 5000

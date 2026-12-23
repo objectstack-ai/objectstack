@@ -16,6 +16,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { HonoHttpServer } from '@objectstack/plugin-hono-server';
 import { RestServer, DATA_EXPORT_PARAMS } from './rest-server.js';
 import { DATA_EXPORT_POST_PARAMS } from './export-request-body.js';
 // Pays `@objectstack/objectql`'s first load at collection, never inside a clocked case.
@@ -39,15 +40,17 @@ interface BootOptions {
     requireAuth?: boolean;
     /** `null` is an anonymous caller. */
     context?: Record<string, unknown> | null;
+    /** The transport the routes are mounted on. Without one they are driven directly. */
+    server?: unknown;
 }
 
-function boot({ enable, canExport = true, requireAuth = false, context = { userId: 'u1' } }: BootOptions = {}) {
+function boot({ enable, canExport = true, requireAuth = false, context = { userId: 'u1' }, server: transport }: BootOptions = {}) {
     const noop = () => { /* routes are driven directly, never through the adapter */ };
     const object = enable ? { ...TASK, enable } : TASK;
     const findData = vi.fn(async (_request: any) => ({ object: 'task', records: ROWS, total: ROWS.length }));
     const recordDataExport = vi.fn(async (_event: any) => { /* the audit slot */ });
     const rest = new RestServer(
-        { get: noop, post: noop, put: noop, delete: noop, patch: noop, use: noop, listen: async () => {}, close: async () => {} } as any,
+        (transport ?? { get: noop, post: noop, put: noop, delete: noop, patch: noop, use: noop, listen: async () => {}, close: async () => {} }) as any,
         {
             getMetaItems: vi.fn().mockResolvedValue({ items: [object] }),
             getMetaItem: vi.fn().mockResolvedValue({ type: 'object', name: 'task', item: object }),
@@ -241,6 +244,22 @@ describe('[#44103] a JSON value the GET could not carry is refused, never droppe
         expect(answer.status).toBe(400);
         expect(answer.reads).toEqual([]);
         expect(answer.audit).toEqual([]);
+    });
+
+    // The adapter answers its own refusal once a handler has touched a body it
+    // refused, whatever the handler answered. So only the real one can show
+    // that the door settles who is asking before it reads the body.
+    it.each([
+        ['an anonymous caller', null, 401, 'UNAUTHENTICATED'],
+        ['a signed-in caller', { userId: 'u1' }, 400, 'INVALID_REQUEST'],
+    ])('malformed JSON from %s, through the real adapter', async (_who, context, status, code) => {
+        const server = new HonoHttpServer(0);
+        boot({ requireAuth: true, context, server });
+        const answer = await (server.getRawApp() as any).fetch(new Request('http://local/api/v1/data/task/export', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{',
+        }));
+        expect(answer.status).toBe(status);
+        expect(JSON.stringify(await answer.json())).toContain(code);
     });
 
     it('every parameter the export knows has a JSON form', async () => {
