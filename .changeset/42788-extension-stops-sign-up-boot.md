@@ -9,7 +9,7 @@ feat(objectql)!: a server that starts with an extension that would stop people f
 Clause-②: no (narrowing)
 Metadata-protocol: narrowed
 
-<!-- adr-0087: registered object-extension-stops-sign-up-refused -->
+<!-- adr-0087: not-required (already-registered object-extension-stops-sign-up-refused) the entry already tells the author what to change in the extension; this change makes a server that starts with one leave the setting out, and adds that sentence to the entry -->
 
 **BREAKING** for `objectExtensions` of the objects the sign-in library writes (`managedBy: 'better-auth'`: `sys_user`, `sys_account`, `sys_session`, `sys_member` and the rest). `os validate`, `os build` and install refuse such an extension; a server can still start with one that was built or installed earlier. It used to start clean, and then nobody could sign up or be created. Now it always starts, people sign up, and an `error` line on every start names the package, the object, the setting and the fix, until the package is fixed.
 
