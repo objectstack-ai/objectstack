@@ -260,7 +260,8 @@ function AcceptInvitationPageBody() {
     };
   }, [invitationId, invitation, notRecipient, getInvitationPreview]);
 
-  // Fetch invitation details
+  // Fetch invitation details. After a provider return this waits for the
+  // redemption above, and runs when that did not settle the page (objectstack#43301).
   useEffect(() => {
     if (!invitationId || !isAuthenticated || providerReturn) return;
     let cancelled = false;
@@ -292,7 +293,7 @@ function AcceptInvitationPageBody() {
     return () => {
       cancelled = true;
     };
-  }, [invitationId, isAuthenticated, getInvitation, t]);
+  }, [invitationId, isAuthenticated, providerReturn, getInvitation, t]);
 
   // The verification-mail screen for this account's address, whose link
   // brings the person back to this page to answer the invitation.
