@@ -278,11 +278,11 @@ describe('filterOptionMatcher — the condition follows how the field is shown',
       },
     },
     sys_user: { nameField: 'name', fields: { name: { type: 'text' } } },
-    // As app-crm's contact: a formula title and no conventional name.
+    // As app-crm's contact: the list shows the full name, which has no column to match.
     contact: { nameField: 'full_name', fields: { email: { type: 'email' }, first_name: { type: 'text' }, full_name: { type: 'formula' } } },
     score: { nameField: 'points', fields: { points: { type: 'number' } } },
     account: { nameField: 'company', fields: { company: { type: 'text' }, name: { type: 'text' } } },
-    // A formula title has no column to match, so the convention name is the one shown.
+    // …also beside a stored `title`: the list shows what the record is called.
     ticket: { nameField: 'heading', fields: { heading: { type: 'formula' }, title: { type: 'text' } } },
   };
   const dataSource = { getObjectSchema: async (name: string) => schemas[name] } as unknown as DataSource;
@@ -292,20 +292,31 @@ describe('filterOptionMatcher — the condition follows how the field is shown',
 
   it('matches a reference by the related record\'s stored name', async () => {
     expect(await search('account', 'acme')).toEqual({ account: { company: { $icontains: 'acme' } } });
-    expect(await search('ticket', 'acme')).toEqual({ ticket: { title: { $icontains: 'acme' } } });
   });
 
   it('matches a user field that leaves its target out by the user\'s name', async () => {
     expect(await search('owner', 'ada')).toEqual({ owner: { name: { $icontains: 'ada' } } });
   });
 
-  it('matches a reference to a record with a formula title by the text field the server labels it with, or the id shown when that is empty', async () => {
-    expect(await search('contact', 'ada')).toEqual({
-      $or: [{ contact: { first_name: { $icontains: 'ada' } } }, { contact: { $icontains: 'ada' } }],
-    });
+  // The list's text is made by the analytics service's `pickDisplayField`. Both
+  // take the title by the spec's one rule; its test holds this same table
+  // (`packages/services/service-analytics/src/__tests__/dimension-labels.test.ts`).
+  it.each([
+    ['the declared title', { nameField: 'code', fields: { name: { type: 'text' }, code: { type: 'text' } } }, 'code'],
+    ['a declared title the field map lacks', { nameField: 'ghost', fields: { amount: { type: 'number' }, code: { type: 'text' } } }, 'code'],
+    ['a name-ish field before the first text field', { fields: { code: { type: 'text' }, last_name: { type: 'text' } } }, 'last_name'],
+    ['never the injected queue column', { fields: { queue: { type: 'text', system: true }, code: { type: 'text' } } }, 'code'],
+    ['an author\'s own queue field', { fields: { queue: { type: 'text' }, amount: { type: 'number' } } }, 'queue'],
+    ['a conventional name no title is derived from', { fields: { amount: { type: 'number' }, name: { type: 'autonumber' } } }, 'name'],
+  ])('matches a reference by the field the server labels it with: %s', async (_case, target, title) => {
+    const source = {
+      getObjectSchema: async (name: string) => (name === 'order' ? { fields: { ref: { type: 'lookup', reference: 'target' } } } : target),
+    } as unknown as DataSource;
+    const matcher = await filterOptionMatcher(source, { object: 'order', valueField: 'ref' });
+    expect(matcher!('x')).toEqual({ ref: { [title]: { $icontains: 'x' } } });
   });
 
-  it.each(['summary_text', 'starts_at', 'place', 'watchers', 'score', 'hidden'])(
+  it.each(['summary_text', 'starts_at', 'place', 'watchers', 'score', 'hidden', 'contact', 'ticket'])(
     'has no condition for %s, whose text the server cannot match',
     async (field) => {
       expect(await matcherOf(field)).toBeNull();
