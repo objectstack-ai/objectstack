@@ -82,6 +82,9 @@ vi.mock('sonner', () => {
 });
 
 import { toast } from 'sonner';
+// Paid during collection, not inside a clocked case: the runtime reaches the
+// permissions evaluator through a dynamic import (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { useConsoleActionRuntime } from '../hooks/useConsoleActionRuntime';
 
 type Runtime = ReturnType<typeof useConsoleActionRuntime>;
