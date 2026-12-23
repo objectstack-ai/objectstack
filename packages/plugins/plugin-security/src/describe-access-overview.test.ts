@@ -21,10 +21,11 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { PerfTiming, runWithPerfTiming } from '@objectstack/observability';
 import { SecurityPlugin } from './security-plugin.js';
 import type { PermissionSet } from '@objectstack/spec/security';
 import type { ISecurityService } from '@objectstack/spec/contracts';
-import { ACCESS_OVERVIEW_GRANT_ROW_LIMIT } from './security-plugin-position-access.js';
+import { ACCESS_OVERVIEW_GRANT_ROW_LIMIT, ACCESS_OVERVIEW_TIMING } from './security-plugin-position-access.js';
 
 const ORG = 'org_a';
 
@@ -99,11 +100,12 @@ function matches(row: Record<string, unknown>, where: Record<string, any> | unde
   return true;
 }
 
-async function boot(data = tables(), opts: { failOn?: string; extraSets?: PermissionSet[]; extraObjects?: string[] } = {}) {
+async function boot(data = tables(), opts: { failOn?: string; extraSets?: PermissionSet[]; extraObjects?: string[]; extraPositions?: Array<{ name: string; permissionSets: string[] }> } = {}) {
   const sets = [...SETS, ...(opts.extraSets ?? [])];
   const objects = [...OBJECTS, ...(opts.extraObjects ?? []).map((name) => ({ name, fields: {} }))];
+  const positions = [...POSITIONS, ...(opts.extraPositions ?? [])];
   const definitions = (type: string) =>
-    type === 'position' ? POSITIONS : type === 'permission' ? sets.map((s) => ({ ...s })) : [];
+    type === 'position' ? positions : type === 'permission' ? sets.map((s) => ({ ...s })) : [];
   const ql: any = {
     registerMiddleware: () => {},
     getSchema: (name: string) => objects.find((o) => o.name === name) ?? null,
@@ -119,7 +121,7 @@ async function boot(data = tables(), opts: { failOn?: string; extraSets?: Permis
       return (data[object] ?? []).filter((r) => matches(r, query?.where)).slice(0, query?.limit ?? Infinity);
     },
   };
-  const metadata: any = { get: async () => null, list: async (type: string) => (type === 'position' ? POSITIONS : sets) };
+  const metadata: any = { get: async () => null, list: async (type: string) => (type === 'position' ? positions : sets) };
   const services: Record<string, any> = { manifest: { register: vi.fn() }, objectql: ql, metadata };
   const ctx: any = {
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -137,6 +139,34 @@ async function boot(data = tables(), opts: { failOn?: string; extraSets?: Permis
 }
 
 const ADMIN = { isSystem: true, tenantId: ORG } as any;
+
+/**
+ * [#42697] Positions that share sets, one switched off among them, and a set
+ * (`region_lead`) named like a switched-off position: a ledger row of one type
+ * must not reach the other's item when all are read together.
+ */
+const SHARING_POSITIONS = [
+  { name: 'account_exec', permissionSets: ['crm_sales_user', 'opportunity_creator'] },
+  { name: 'analyst', permissionSets: ['forecasting', 'everyone_reader'] },
+  { name: 'deal_desk', permissionSets: ['opportunity_creator', 'crm_sales_user', 'forecasting'] },
+  { name: 'region_lead', permissionSets: ['crm_sales_user'] },
+  { name: 'biller', permissionSets: ['region_lead', 'retired_reader'] },
+];
+const SHARING = {
+  extraPositions: SHARING_POSITIONS,
+  extraSets: [set('region_lead', { invoice: { allowRead: true } }), set('retired_reader', { note: { allowRead: true } })],
+};
+function sharingTables() {
+  const data = tables();
+  data.sys_metadata_activation.push(
+    { metadata_type: 'position', name: 'region_lead', package_id: null, active: false },
+    { metadata_type: 'permission', name: 'retired_reader', package_id: null, active: false },
+    // A permission row named like a position switches off no position.
+    { metadata_type: 'permission', name: 'analyst', package_id: null, active: false },
+  );
+  return data;
+}
+const ledgerReads = (find: { mock: { calls: any[][] } }) => find.mock.calls.filter(([object]) => object === 'sys_metadata_activation').length;
 
 describe('[#41282] describeAccessOverview — per object, who reads it', () => {
   it('lists the positions but guest and platform_admin, and every registered object', async () => {
@@ -231,6 +261,56 @@ describe('[#41282] describeAccessOverview — per object, who reads it', () => {
     expect(await reads(300)).toBe(await reads(3));
   });
 
+  it('[#42697] positions that share sets are each answered as they are alone', async () => {
+    const { svc } = await boot(sharingTables(), SHARING);
+    const out = await svc.describeAccessOverview!(ADMIN);
+    const chips = Object.fromEntries(out.objects.map((o) => [o.object, o.positions]));
+    expect(chips).toEqual({
+      account: ['account_exec', 'analyst', 'deal_desk', 'everyone', 'sales_manager', 'sales_rep'],
+      forecast: ['analyst', 'deal_desk', 'sales_manager'],
+      // The set `region_lead` grants; the switched-off position of that name does not.
+      invoice: ['biller'],
+      // Never `biller`: its other set is switched off.
+      note: ['everyone'],
+      opportunity: ['account_exec', 'deal_desk', 'sales_manager', 'sales_rep'],
+    });
+    for (const { position } of out.positions) {
+      const tab = await svc.describePositionObjectAccess!(position, {}, ADMIN);
+      expect(out.objects.filter((o) => o.positions.includes(position)).map((o) => o.object), position)
+        .toEqual(tab.objects.filter((o) => o.allowRead).map((o) => o.object).sort());
+    }
+  });
+
+  it('[#42697] the store reads do not grow with the positions', async () => {
+    const reads = async (extraPositions: Array<{ name: string; permissionSets: string[] }>) => {
+      const { svc, ql } = await boot(tables(), { extraPositions });
+      const find = vi.spyOn(ql, 'find');
+      const out = await svc.describeAccessOverview!(ADMIN);
+      expect(out.positions).toHaveLength(4 + extraPositions.length);
+      return { all: find.mock.calls.length, ledger: ledgerReads(find) };
+    };
+    const few = await reads([]);
+    const many = await reads(Array.from({ length: 40 }, (_, i) => ({ name: `extra_${i}`, permissionSets: ['crm_sales_user'] })));
+    expect(many).toEqual(few);
+    // The positions' sets once, the exceptions' reach twice (its positions, then its grants).
+    expect(few.ledger).toBe(3);
+  });
+
+  it('[#42697] a ledger read that fails refuses the whole overview — never one with a position missing', async () => {
+    const { svc } = await boot(tables(), { failOn: 'sys_metadata_activation' });
+    await expect(svc.describeAccessOverview!(ADMIN)).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+    // Not the exception read's failure: with no organization only the positions' sets are read.
+    await expect(svc.describeAccessOverview!({ isSystem: true } as any)).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+  });
+
+  it('[#42697] each step is one Server-Timing member; the answer is the same with none collected', async () => {
+    const { svc } = await boot();
+    const timing = new PerfTiming();
+    const timed = await runWithPerfTiming(timing, () => svc.describeAccessOverview!(ADMIN));
+    expect(timing.marks().map((m) => m.name)).toEqual(Object.values(ACCESS_OVERVIEW_TIMING).map((m) => m.name));
+    expect(timed).toEqual(await svc.describeAccessOverview!(ADMIN));
+  });
+
   it('a caller who may not read the rows is told null, never 0; a truncated read is null', async () => {
     const { svc } = await boot();
     const out = await svc.describeAccessOverview!({
@@ -323,6 +403,20 @@ describe('describeObjectAccess — who may do what on one object', () => {
       }
       expect(out.positions.map((p) => [p.position, { ...pick(p as any), grantedBy: p.grantedBy }]), object).toEqual(expected);
     }
+  });
+
+  it('[#42697] positions that share sets answer as each does alone, in one ledger read for all of them', async () => {
+    const { svc, ql } = await boot(sharingTables(), SHARING);
+    const find = vi.spyOn(ql, 'find');
+    const out = await svc.describeObjectAccess!('opportunity', ADMIN);
+    // The sets once, their reach twice, the positions' sets once.
+    expect(ledgerReads(find)).toBe(4);
+    expect(out.positions.map((p) => [p.position, p.allowRead, p.allowCreate, p.grantedBy])).toEqual([
+      ['account_exec', true, true, ['crm_sales_user', 'opportunity_creator']],
+      ['deal_desk', true, true, ['crm_sales_user', 'opportunity_creator']],
+      ['sales_manager', true, false, ['crm_sales_user']],
+      ['sales_rep', true, false, ['crm_sales_user']],
+    ]);
   });
 
   it('lists every set that grants a verb on its own, with the positions and people describePermissionSetUsage reads', async () => {

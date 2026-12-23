@@ -68,7 +68,7 @@ const EN = {
   'confirm.moveTitle': 'Move the adjustment to “{name}”?',
   'confirm.moveBody': 'The adjustment of “{old}” is written under “{name}”, and the row under the old name is deleted. The position’s sets stay what they were before the upgrade.',
   'confirm.keepTitle': 'Keep your settings on {subject}?',
-  'confirm.keepBody': 'All {n} adjustment(s) of {subject} stay as they are, recorded as checked against app {version}. They leave this page; the boot report and the next upgrade plan still list them.',
+  'confirm.keepBody': '{n|The|All} {n} {n|adjustment|adjustments} of {subject} {n|stays as it is|stay as they are}, recorded as checked against app {version}. {n|It leaves|They leave} this page; the boot report and the next upgrade plan still list {n|it|them}.',
   'confirm.ok': 'Confirm',
   'confirm.cancel': 'Cancel',
 
@@ -81,9 +81,9 @@ const EN = {
   'refusedFallback': 'the server refused the change (HTTP {status})',
   'readBeforeFailed': 'the current adjustment could not be read',
 
-  'banner.set': 'The app’s upgrade touched this set’s adjustment: {n} notice(s).',
-  'banner.position': 'The app’s upgrade touched this position’s adjustment: {n} notice(s).',
-  'banner.object': '{n} upgrade notice(s)',
+  'banner.set': 'The app’s upgrade touched this set’s adjustment: {n} {n|notice|notices}.',
+  'banner.position': 'The app’s upgrade touched this position’s adjustment: {n} {n|notice|notices}.',
+  'banner.object': '{n} upgrade {n|notice|notices}',
   'banner.open': 'Open upgrade notices',
 };
 

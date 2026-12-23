@@ -220,6 +220,17 @@ async function mount({ url, path = '*', element, reveal }: Mount, active: string
 const settlesOn = (expected: string) =>
   waitFor(() => expect(screen.getByTestId('probe')).toHaveTextContent(expected));
 
+/**
+ * Waits until `auth` is the signed-in session with this organization active.
+ * `AuthHandle` hands it over in an effect, which can run after the probe is
+ * already on screen with the new answers, so the probe does not vouch for it.
+ */
+const handsOver = (organizationId: string | null) =>
+  waitFor(() => {
+    expect(auth.user?.id).toBe('u1');
+    expect(auth.session?.activeOrganizationId).toBe(organizationId);
+  });
+
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
@@ -244,10 +255,12 @@ describe.each(Object.entries(MOUNTS))('%s (objectstack#42330)', (_name, site) =>
   it('answers as the server does for the active organization, and follows a switch', async () => {
     await mount(site, 'org_a');
     await settlesOn(serverAnswers('org_a'));
+    await handsOver('org_a');
     const person = auth.user;
 
     await act(() => auth.switchOrganization('org_b'));
     await settlesOn(serverAnswers('org_b'));
+    await handsOver('org_b');
     // The switch moved the session alone: a memo keyed on the user would not see it.
     expect(auth.user).toBe(person);
   });
@@ -255,7 +268,7 @@ describe.each(Object.entries(MOUNTS))('%s (objectstack#42330)', (_name, site) =>
   it('answers as the server does when no organization is active', async () => {
     await mount(site, null);
     // Before the session lands nobody is signed in, and that answers `null` too.
-    await waitFor(() => expect(auth.user?.id).toBe('u1'));
+    await handsOver(null);
     await settlesOn(serverAnswers(null));
   });
 });

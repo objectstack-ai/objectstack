@@ -20,9 +20,10 @@
  *  - the PAGED view (the flat grid) falls back to the display default
  *    `@objectstack/spec` declares for `pagination.pageSize`, read from the
  *    spec at test time here, never spelled;
- *  - every UNPAGED view (kanban, calendar, gallery, timeline, a grouped grid's
- *    window) keeps its fetch batch, value 100, so no view silently loses
- *    reachable records when the page size moves.
+ *  - every UNPAGED view (kanban, calendar, gallery, timeline) keeps its fetch
+ *    batch, value 100, so no view silently loses reachable records when the
+ *    page size moves. A grouped grid has no window here: it asks for its own
+ *    groups and rows (objectstack#42687; its row below).
  *
  * A declared `pagination.pageSize` still sizes the window on every view but a
  * windowed calendar, as it always has (the CONTROL rows). A calendar with a
@@ -158,7 +159,6 @@ const UNPAGED_VIEWS: Array<[string, Record<string, unknown>]> = [
   ['kanban', { viewType: 'kanban', kanban: { groupByField: 'status' } }],
   ['gallery', { viewType: 'gallery' }],
   ['timeline', { viewType: 'timeline', timeline: { startDateField: 'due' } }],
-  ['grouped grid', { viewType: 'grid', grouping: { fields: [{ field: 'status' }] } }],
 ];
 
 describe('ListView — the paged grid reads the spec display default, every unpaged view keeps its fetch batch (objectui#9853)', () => {
@@ -184,6 +184,16 @@ describe('ListView — the paged grid reads the spec display default, every unpa
     await waitFor(() => expect(ds.find).toHaveBeenCalled());
     expect(tops(ds)).toEqual([FETCH_BATCH]);
     expect(tops(ds)).not.toContain(SPEC_DISPLAY_DEFAULT);
+  });
+
+  it('a grouped grid is asked for no window at all (objectstack#42687)', async () => {
+    const ds = makeDataSource();
+    renderList({ viewType: 'grid', grouping: { fields: [{ field: 'status' }] } }, ds);
+
+    await waitFor(() => expect(screen.getByTestId('object-grid-stub')).toBeInTheDocument());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(lastGridProps.data).toBeUndefined();
+    expect(tops(ds)).toEqual([]);
   });
 
   it('the unpaged calendar walks its date window in fetch-batch steps, never the page size (objectui#12081)', async () => {
