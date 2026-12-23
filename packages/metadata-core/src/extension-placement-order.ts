@@ -25,7 +25,7 @@ function stringOrUndefined(value: unknown): string | undefined {
 }
 
 /** One ordered item a pass splices into: its name, and the anchor that placed it there. */
-export interface Slot<T> {
+export interface PlacementSlot<T> {
   readonly name: string;
   readonly value: T;
   readonly placedAfter?: string;
@@ -35,8 +35,11 @@ export interface Slot<T> {
  * Splice `slot` into `slots` after / before its anchor, or at `endIndex()`
  * when it names none. Returns false when it names an anchor `slots` does not
  * hold (the item then goes to the end).
+ *
+ * Module-internal: `placeInRounds` and this package's unit test use it; it is
+ * deliberately NOT re-exported from the package entry (`index.ts`).
  */
-export function splice<T>(slots: Slot<T>[], name: string, value: T, after: string | undefined, before: string | undefined, endIndex: () => number): boolean {
+export function splice<T>(slots: PlacementSlot<T>[], name: string, value: T, after: string | undefined, before: string | undefined, endIndex: () => number): boolean {
   if (after !== undefined) {
     const at = slots.findIndex((slot) => slot.name === after);
     if (at !== -1) {
@@ -58,7 +61,7 @@ export function splice<T>(slots: Slot<T>[], name: string, value: T, after: strin
 
 /** One splice a pass queues: where it goes, and what to do once it is placed. */
 export interface PlacementJob<T> {
-  readonly slots: Slot<T>[];
+  readonly slots: PlacementSlot<T>[];
   readonly name: string;
   readonly value: T;
   readonly after: string | undefined;
@@ -122,11 +125,6 @@ export function inPlacementOrder<T extends { readonly priority: number; readonly
 }
 
 /** The `after` / `before` anchor a `place` entry names (empty strings dropped). */
-export function anchorOf(entry: Record<string, unknown>): { after?: string; before?: string } {
+export function placementAnchorOf(entry: Record<string, unknown>): { after?: string; before?: string } {
   return { after: stringOrUndefined(entry.after), before: stringOrUndefined(entry.before) };
-}
-
-/** The anchor, in prose, for a note that names a placement: `after 'x'` / `before 'y'`. */
-export function anchorText(after: string | undefined, before: string | undefined): string {
-  return after !== undefined ? `after '${after}'` : `before '${before}'`;
 }

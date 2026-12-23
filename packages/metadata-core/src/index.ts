@@ -243,4 +243,8 @@ export * from './agent-skill-resolution.js';
 // runtime) reproduces which of two groups or lists with the same anchor a page
 // takes by the one rule the registry folds it with, instead of a copy.
 // `objectql` imports these and keeps the registry/engine-touching wrapper.
-export * from './extension-placement-order.js';
+// By-name: only the ordering entry points and the anchor/types consumers need
+// are public. `splice` (used by `placeInRounds` and the package's own unit
+// test) and the note-prose helper stay module-internal.
+export { inPlacementOrder, placeInRounds, placementAnchorOf } from './extension-placement-order.js';
+export type { PlacementJob, PlacementSlot } from './extension-placement-order.js';

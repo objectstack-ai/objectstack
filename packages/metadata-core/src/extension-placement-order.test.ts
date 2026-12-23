@@ -13,11 +13,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   type PlacementJob,
-  type Slot,
-  anchorOf,
-  anchorText,
+  type PlacementSlot,
   inPlacementOrder,
   placeInRounds,
+  placementAnchorOf,
   splice,
 } from './extension-placement-order.js';
 
@@ -29,7 +28,7 @@ interface JobSpec {
 
 /** Run a set of placement jobs over one shared slot list, as the fold does. */
 function run(initial: readonly string[], specs: readonly JobSpec[]): { order: string[]; anchored: Record<string, boolean> } {
-  const slots: Slot<string>[] = initial.map((name) => ({ name, value: name }));
+  const slots: PlacementSlot<string>[] = initial.map((name) => ({ name, value: name }));
   const anchored: Record<string, boolean> = {};
   const jobs: PlacementJob<string>[] = specs.map((spec) => ({
     slots,
@@ -75,34 +74,34 @@ describe('inPlacementOrder', () => {
 });
 
 describe('splice', () => {
-  const end = (slots: Slot<string>[]) => () => slots.length;
+  const end = (slots: PlacementSlot<string>[]) => () => slots.length;
 
   it('places after an existing anchor and reports it anchored', () => {
-    const slots: Slot<string>[] = [{ name: 'main', value: 'main' }, { name: 'lines', value: 'lines' }];
+    const slots: PlacementSlot<string>[] = [{ name: 'main', value: 'main' }, { name: 'lines', value: 'lines' }];
     expect(splice(slots, 'x', 'x', 'main', undefined, end(slots))).toBe(true);
     expect(slots.map((s) => s.name)).toEqual(['main', 'x', 'lines']);
   });
 
   it('places before an existing anchor and reports it anchored', () => {
-    const slots: Slot<string>[] = [{ name: 'main', value: 'main' }, { name: 'lines', value: 'lines' }];
+    const slots: PlacementSlot<string>[] = [{ name: 'main', value: 'main' }, { name: 'lines', value: 'lines' }];
     expect(splice(slots, 'x', 'x', undefined, 'lines', end(slots))).toBe(true);
     expect(slots.map((s) => s.name)).toEqual(['main', 'x', 'lines']);
   });
 
   it('falls through to the end and reports NOT anchored when a named anchor is absent', () => {
-    const slots: Slot<string>[] = [{ name: 'main', value: 'main' }];
+    const slots: PlacementSlot<string>[] = [{ name: 'main', value: 'main' }];
     expect(splice(slots, 'x', 'x', 'ghost', undefined, end(slots))).toBe(false);
     expect(slots.map((s) => s.name)).toEqual(['main', 'x']);
   });
 
   it('places at the end and reports anchored when no anchor is named', () => {
-    const slots: Slot<string>[] = [{ name: 'main', value: 'main' }];
+    const slots: PlacementSlot<string>[] = [{ name: 'main', value: 'main' }];
     expect(splice(slots, 'x', 'x', undefined, undefined, end(slots))).toBe(true);
     expect(slots.map((s) => s.name)).toEqual(['main', 'x']);
   });
 
   it('stacks two items after the same anchor in insertion order', () => {
-    const slots: Slot<string>[] = [{ name: 'main', value: 'main' }, { name: 'lines', value: 'lines' }];
+    const slots: PlacementSlot<string>[] = [{ name: 'main', value: 'main' }, { name: 'lines', value: 'lines' }];
     splice(slots, 'a', 'a', 'main', undefined, end(slots));
     splice(slots, 'b', 'b', 'main', undefined, end(slots));
     expect(slots.map((s) => s.name)).toEqual(['main', 'a', 'b', 'lines']);
@@ -155,26 +154,16 @@ describe('placeInRounds', () => {
   });
 });
 
-describe('anchorOf', () => {
+describe('placementAnchorOf', () => {
   it('reads `after`', () => {
-    expect(anchorOf({ after: 'main' })).toEqual({ after: 'main', before: undefined });
+    expect(placementAnchorOf({ after: 'main' })).toEqual({ after: 'main', before: undefined });
   });
 
   it('reads `before`', () => {
-    expect(anchorOf({ before: 'lines' })).toEqual({ after: undefined, before: 'lines' });
+    expect(placementAnchorOf({ before: 'lines' })).toEqual({ after: undefined, before: 'lines' });
   });
 
   it('drops an empty-string anchor', () => {
-    expect(anchorOf({ after: '', before: '' })).toEqual({ after: undefined, before: undefined });
-  });
-});
-
-describe('anchorText', () => {
-  it('prefers `after` and quotes it', () => {
-    expect(anchorText('main', undefined)).toBe("after 'main'");
-  });
-
-  it('falls back to `before`', () => {
-    expect(anchorText(undefined, 'lines')).toBe("before 'lines'");
+    expect(placementAnchorOf({ after: '', before: '' })).toEqual({ after: undefined, before: undefined });
   });
 });
