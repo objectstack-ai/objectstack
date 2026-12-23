@@ -63,7 +63,7 @@ export function isPhoneTabRoute(pathname: string): boolean {
 export interface PhoneAppNavBarProps {
   /** The app's address, `/apps/SEGMENT`: where Home goes. */
   basePath: string;
-  /** The app's `name` (what `ConsoleLayout` publishes), for the inboxes' host. */
+  /** The app's key (what `ConsoleLayout` publishes), for the inboxes' host. */
   activeAppName: string;
 }
 

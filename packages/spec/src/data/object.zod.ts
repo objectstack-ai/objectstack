@@ -67,18 +67,17 @@ import { aiReadExposureRefusal } from './ai-read-exposure';
 // imports only zod, `shared/` and the resolver contract's constants.
 import { DefaultRowScopeSchema, MembershipKeysSchema } from '../security/rls.zod';
 // [ADR-0154 D10] The registry's injected-column plan, read by the
-// `lifecycle.seal.chainField` refusal. A deliberate cycle: that module imports
-// `isTenancyDisabled` from here, and each side calls the other only at parse
-// time (see `refuseUnknownSealChainField`).
+// `lifecycle.seal.chainField` refusal. It imports nothing from here:
+// `isTenancyDisabled`, the one name both read, is in the zod-free
+// `./tenancy-disabled`.
 import { resolveInjectedSystemColumns } from './injected-system-columns';
 // [ADR-0154 D10] The injected columns' definitions, so a chain column the
-// registry injects is judged by its type as a declared one is. The same cycle
-// as above, one module further: nothing here is called while a module evaluates.
+// registry injects is judged by its type as a declared one is.
 import { injectedSystemColumnDefs } from './injected-system-column-provenance';
 // [ruling 7000907189 point 1] Change Owner's structural test, read by the
-// `userActions.transfer` refusal. The same cycle as above, one module further
-// (it reads `resolveInjectedSystemColumns`): called only at parse time.
+// `userActions.transfer` refusal.
 import { transferCascadeIneligibilityReason, transferIneligibilityReason } from './user-action-transfer';
+import { LEGACY_API_METHODS, type LegacyApiMethod } from './api-operation-vocabulary';
 import { MANAGED_BY_WRITE_LOCKED_BUCKETS, resolveCrudAffordances } from './crud-affordances';
 import {
   BOOLEAN_VALUE_TYPES,
@@ -94,20 +93,6 @@ export const ApiMethod = z.enum([
   'bulk',                       // Batch operations
 ]);
 export type ApiMethod = z.input<typeof ApiMethod>;
-
-/**
- * The eight RETIRED legacy `apiMethods` values (#3543, P2 of #3391). Each is
- * DERIVED from the six primitives by the spec's single derivation table
- * (`API_METHOD_DERIVATION` in `api-derivation.ts`) — an author never declares
- * them. A stored/authored legacy value is stripped at parse by
- * {@link stripLegacyApiMethods} (canonicalize-and-warn, never a hard parse
- * failure): real metadata does not upgrade in lockstep with the spec, so this
- * tolerance is a PERMANENT compatibility layer, not a one-release transition.
- */
-export const LEGACY_API_METHODS = [
-  'upsert', 'aggregate', 'history', 'search', 'restore', 'purge', 'import', 'export',
-] as const;
-export type LegacyApiMethod = (typeof LEGACY_API_METHODS)[number];
 
 /**
  * Tombstones for the retired legacy values — same doctrine as
@@ -126,30 +111,14 @@ export const LEGACY_API_METHOD_GUIDANCE: Record<LegacyApiMethod, string> = {
   export: "declare ['list'] — `export` derives from list",
 };
 
-/**
- * The canonical serialization order of the EFFECTIVE operation vocabulary —
- * the declaration order of the pre-#3543 fourteen-value enum, preserved
- * verbatim so the wire contract (405 `allowed` array, `/me/permissions`
- * `apiOperations`) is byte-stable across the shrink.
- */
-export const API_OPERATION_ORDER = [
-  'get', 'list', 'create', 'update', 'delete', 'upsert', 'bulk',
-  'aggregate', 'history', 'search', 'restore', 'purge', 'import', 'export',
-] as const;
+// [#40029] The effective operation vocabulary and the retired values, declared in
+// the zod-free `./api-operation-vocabulary`, so a browser reads the derivation
+// (`./api-derivation`) without the object schema.
+export { API_OPERATION_ORDER, LEGACY_API_METHODS, type ApiOperation, type LegacyApiMethod } from './api-operation-vocabulary';
 
-/**
- * An effective API operation — the vocabulary of gates and wire serialization:
- * the six authored primitives plus the eight derived verbs. Authors declare
- * {@link ApiMethod}; servers derive and speak THIS (see `api-derivation.ts`).
- */
-export type ApiOperation = (typeof API_OPERATION_ORDER)[number];
-
-/**
- * Zod schema for {@link ApiOperation} — response-side surfaces that carry an
- * effective operation set (e.g. `EffectiveObjectPermissionSchema.apiOperations`)
- * validate against THIS, never against the authored {@link ApiMethod} enum.
- */
-export const ApiOperationSchema = z.enum(API_OPERATION_ORDER);
+// [#42813] In a module of its own, so the permission schemas, which read only this
+// schema from here, do not carry the object schema graph with them.
+export { ApiOperationSchema } from './api-operation.zod';
 
 const LEGACY_API_METHOD_SET: ReadonlySet<string> = new Set(LEGACY_API_METHODS);
 
@@ -868,18 +837,9 @@ export const TenancyConfigSchema = lazySchema(() => strictObject({
   // `PLATFORM_STAMP_ORGANIZATION_COLUMNS`, which no author writes.
 }));
 
-/**
- * [ADR-0066] Platform-global posture: `tenancy.enabled === false` explicitly
- * opts the object out of row-level org scoping, even when it carries an
- * `organization_id` column (e.g. `sys_license` keeps an optional owner FK).
- * Single source of truth for the registry (tenant-column injection), the
- * ObjectQL engine (tenantId propagation into driver options), and drivers
- * (native scoping) — previously each re-derived `tenancy?.enabled === false`
- * independently and could drift (#3249).
- */
-export function isTenancyDisabled(schema: unknown): boolean {
-  return (schema as { tenancy?: { enabled?: boolean } } | null | undefined)?.tenancy?.enabled === false;
-}
+// [#40029] Declared in the zod-free `./tenancy-disabled`, so the injected-column plan
+// reads it without this schema.
+export { isTenancyDisabled } from './tenancy-disabled';
 
 /**
  * [ADR-0066 D2] Secure-by-default object posture.
@@ -3764,11 +3724,6 @@ function defaultSealChainColumnMessage(fault: SealChainColumnFault, injectsTenan
  * The injected plan is read with no deployment, as every author-time caller
  * reads it; a deployment that declares the object platform-global withholds
  * the tenant column, and the sealer reports that object the same way.
- *
- * `injected-system-columns` imports this module (for `isTenancyDisabled`), so
- * the two form an import cycle. Each side calls the other only from inside a
- * function — here, at parse time — never while a module evaluates, so both
- * bindings are initialized by the time either is called.
  */
 function refuseUnknownSealChainField(object: { lifecycle?: unknown; fields?: unknown }, ctx: z.RefinementCtx): void {
   const lifecycle = object.lifecycle;

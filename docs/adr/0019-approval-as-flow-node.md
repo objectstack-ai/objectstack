@@ -430,6 +430,11 @@ of the card's words.
   parent, or any record the same user action changed in another write is not put back. A line's
   edit is its own save with its own pre-image, and this run holds only the record's.
 
+> **Note (2026-12-22, PR [#43386](https://github.com/objectstack-ai/objectstack/pull/43386)).** What
+> an approval's own save replaced stays its set. Where another approval overlapped it on the
+> record, its restore is decided over both: see the Note at the end of
+> [R8](#r8--beside-adr-0044-the-revise-window).
+
 ### R3 — What a request holds: the prior values
 
 The card's item 2. **When a request opens, it stores the prior values of the set**: for each field
@@ -655,6 +660,72 @@ around the window.
   recall cancels the run, as today, and the restore is written before it does.
 - **The revision limit's automatic reject is a reject**
   ([R1](#r1--the-rule-and-the-transitions-it-acts-on)).
+
+> **Note (2026-12-22, PR [#43386](https://github.com/objectstack-ai/objectstack/pull/43386)) —
+> approvals that overlap on one record.** The rules above speak of one approval. A returned request
+> does not hold its record, and neither does an approval that stands between two steps, so another
+> approval can open on the record before the first one ends. This Note adds what the restore does
+> then. It rewrites no sentence above, and where no other approval overlaps, every rule stands as
+> written. *Another approval* is one of another root run.
+>
+> **The rule.** When an approval ends without approving, each field it changed goes back to the
+> value of the last approval on the record that was approved, or, where none was, to the earliest
+> value. A value that somebody else changed meanwhile, outside any approval, stays.
+>
+> 1. **The approval that ends last puts the fields back.** While another approval that opened a
+>    request on the record after this one's first request still has a request open, `pending` or
+>    `returned`, no value is put back. When that one ends without approving too, its restore puts
+>    back what both changed, and so on over every approval that overlapped. The rule holds for a
+>    reject, the revision limit's reject, a recall, and the close of a request whose run ended.
+> 2. **The value of an approved approval** is what the record held as its last request opened: its
+>    `opening_reading` ([R3](#r3--what-a-request-holds-the-prior-values)). Changes made before it
+>    was approved are not undone. An approval that stands between two steps counts with the step
+>    that was approved. If it ends without approving later, it no longer counts, and point 1
+>    applies. One that was rejected, recalled or abandoned between two steps approved nothing.
+> 3. **The earliest value** goes by the time a value was read, not by which approval opened first:
+>    a prior value of the triggering save was read as the approval opened, one that joined the set
+>    in a revise window as the request was sent back.
+> 4. **What an approval changed** is what R2 and this section say: the fields of its triggering
+>    save, and those that hold another value as one of its revise windows closes than as it opened,
+>    whoever changed them. A window during which another approval was approved counts from the
+>    approved values, and only once the request was submitted again: until then nothing in it was
+>    put to an approver, and it stays.
+> 5. **Nothing more is stored.** The restore reads the readings that every request on the record
+>    already holds, each with its time. The set of a request never changes for another approval's
+>    sake, and the approver's view shows what that approval's own save replaced, as before.
+>    [R4](#r4--the-restore-write)'s moved-value test and the closed values of
+>    [R7](#r7--beside-adr-0162-a-restore-never-writes-a-closed-value) apply to the request that
+>    ends last.
+> 6. **The switch and the unrecorded set are an approval's own.** A node that switches the restore
+>    off ([R6](#r6--the-node-key-and-what-validate-says)) keeps the changes of its own approval on
+>    the record, and an approval whose set is not recorded has none to put back. Where such an
+>    approval ends last, the fields that others left are put back all the same. The answer and the
+>    trail row then name those fields; that the approval's own set is not recorded is in the server
+>    log. Where no other approval left a field, both stay as R5 and R6 say.
+> 7. **The status field.** A `returned` request that is closed writes it only where no approval
+>    opened after it mirrors onto the same field, an abandoned one not counted. A `pending`
+>    request writes its own. No restore puts back a field that one of the overlapping approvals
+>    mirrors onto.
+>
+> [What this amendment does not reach](#what-this-amendment-does-not-reach) says of a second
+> approval started from inside the revise window that its prior values are the first submission's
+> and not the originals. That stays true of its prior values. By the rule above the record goes
+> back to the originals all the same where neither approval approves. ADR-0044's advice, to gate
+> the start condition on the mirrored status field, stands.
+>
+> **Limits.** Point 4 takes every change in a revise window as the approval's own, as this section
+> does for one approval. So a value that somebody else, or the other approval's flow, writes after
+> that approval was approved goes back to the approved value if the returned request is then
+> submitted again and rejected. The readings do not say who wrote it. An approval that opens
+> between the reading and the writes that follow it is not seen. A request opened before requests
+> recorded their readings adds nothing to the restore of another approval.
+>
+> **Where the code is.**
+> `packages/plugins/plugin-approvals/src/approval-service/overlapping-approvals.ts#overlappingApprovals`,
+> `packages/plugins/plugin-approvals/src/approval-service.ts#leftToOtherApprovals`,
+> and the pins in
+> `packages/plugins/plugin-approvals/src/approval-overlapping-restore.integration.test.ts`, which
+> run random orders of up to three approvals against the rule.
 
 ### The card's five defaults
 

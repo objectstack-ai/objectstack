@@ -1582,6 +1582,25 @@ function displayScalarValue(value: FilterBuilderRow["value"]): string {
  */
 const DATETIME_INPUT_TYPE = FILTER_INPUT_TYPE_BY_FAMILY.datetime
 
+/**
+ * Does a RANGE edited with this input type take a line of its own, as wide as
+ * the filter row (objectstack#43559)?
+ *
+ * A date or time box holds its text plus one or two icon buttons and does not
+ * get readable below that, so two of them do not fit in one cell of the row:
+ * the platform's date boxes showed icons and no text, and two native time
+ * inputs ran over the remove button. On their own line they stand side by side
+ * where both fit, else one under the other. A number box shrinks and stays in
+ * its cell.
+ */
+function takesOwnLine(inputType: string): boolean {
+  return (
+    inputType === FILTER_INPUT_TYPE_BY_FAMILY.date ||
+    inputType === DATETIME_INPUT_TYPE ||
+    inputType === FILTER_INPUT_TYPE_BY_FAMILY.time
+  )
+}
+
 function nativeInputText(value: FilterBuilderRow["value"], inputType: string): string {
   return inputType === DATETIME_INPUT_TYPE
     ? toDateTimeInputValue(zonelessDateTimeAsUtc(value))
@@ -2155,13 +2174,18 @@ function FilterBuilder({
               error={missingBound === index ? t('validation.required', { field: incompleteLabel }) : undefined}
               className={missingBound === index ? "border-destructive" : undefined}
               testId={`filter-range-${condition.field}-${index === 0 ? 'start' : 'end'}`}
+              wrap
             />
           )
         }
         return (
           <Input
             type={inputType}
-            className={cn("h-9 text-sm max-sm:h-11 max-sm:text-base", missingBound === index && "border-destructive")}
+            className={cn(
+              "h-9 text-sm max-sm:h-11 max-sm:text-base",
+              takesOwnLine(inputType) && "w-auto min-w-0 flex-auto",
+              missingBound === index && "border-destructive",
+            )}
             placeholder={boundLabel}
             aria-label={boundLabel}
             aria-invalid={boundInvalid(index)}
@@ -2173,7 +2197,10 @@ function FilterBuilder({
       }
       return (
         <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-1.5" data-testid={`filter-range-${condition.field}`}>
+          <div
+            className={cn("flex items-center gap-1.5", takesOwnLine(inputType) && "flex-wrap")}
+            data-testid={`filter-range-${condition.field}`}
+          >
             {renderBound(0)}
             <span className="text-xs text-muted-foreground shrink-0">-</span>
             {renderBound(1)}
@@ -2337,11 +2364,17 @@ function FilterBuilder({
    * editor; any other placeholder value (`['{7_days_ago}', '{tomorrow}']`) is
    * kept, shown as its own text and still filters; a date, or nothing yet, is
    * `Custom…` with today's date editor under it.
+   *
+   * The cell it returns is `span` wide. A range of dates or times is the
+   * exception, see {@link takesOwnLine}.
    */
-  const renderValueInput = (condition: FilterBuilderRow) => {
+  const renderValueInput = (condition: FilterBuilderRow, span: string) => {
     const field = fields.find((f) => f.value === condition.field)
     const kind = relativeDateKind(field?.type, condition.operator)
-    if (kind === undefined) return renderValueEditor(condition)
+    if (kind === undefined) {
+      const wide = filterValueArity(condition.operator) === "pair" && takesOwnLine(getInputType(condition.field))
+      return <div className={wide ? "col-span-12" : span}>{renderValueEditor(condition)}</div>
+    }
 
     const choices: ReadonlyArray<{ value: string; label: string }> =
       kind === "window"
@@ -2368,32 +2401,36 @@ function FilterBuilder({
       })
     }
 
+    const custom = selected === CUSTOM_RELATIVE_DATE
     return (
-      <div className="flex flex-col gap-1">
-        <Select value={selected} onValueChange={choose}>
-          <SelectTrigger
-            className="h-9 text-sm"
-            aria-label={t('filterBuilder.value')}
-            data-testid={`filter-relative-date-${condition.field}`}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {choices.map((choice) => (
-              <SelectItem key={choice.value} value={choice.value}>
-                {choice.label}
-              </SelectItem>
-            ))}
-            {stored && (
-              <SelectItem value={STORED_RELATIVE_DATE} data-testid={`filter-relative-date-stored-${condition.field}`}>
-                {storedText}
-              </SelectItem>
-            )}
-            <SelectItem value={CUSTOM_RELATIVE_DATE}>{t('dashboard.filters.custom')}</SelectItem>
-          </SelectContent>
-        </Select>
-        {selected === CUSTOM_RELATIVE_DATE && renderValueEditor(condition)}
-      </div>
+      <>
+        <div className={cn(span, "flex flex-col gap-1")}>
+          <Select value={selected} onValueChange={choose}>
+            <SelectTrigger
+              className="h-9 text-sm"
+              aria-label={t('filterBuilder.value')}
+              data-testid={`filter-relative-date-${condition.field}`}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {choices.map((choice) => (
+                <SelectItem key={choice.value} value={choice.value}>
+                  {choice.label}
+                </SelectItem>
+              ))}
+              {stored && (
+                <SelectItem value={STORED_RELATIVE_DATE} data-testid={`filter-relative-date-stored-${condition.field}`}>
+                  {storedText}
+                </SelectItem>
+              )}
+              <SelectItem value={CUSTOM_RELATIVE_DATE}>{t('dashboard.filters.custom')}</SelectItem>
+            </SelectContent>
+          </Select>
+          {custom && kind !== "window" && renderValueEditor(condition)}
+        </div>
+        {custom && kind === "window" && <div className="col-span-12">{renderValueEditor(condition)}</div>}
+      </>
     )
   }
 
@@ -2496,11 +2533,7 @@ function FilterBuilder({
                 </Select>
               </div>
 
-              {needsValueInput(condition.operator) && (
-                <div className={span}>
-                  {renderValueInput(condition)}
-                </div>
-              )}
+              {needsValueInput(condition.operator) && renderValueInput(condition, span)}
 
               {pairsWith && (
                 <div className={span}>
@@ -2607,6 +2640,12 @@ interface TemporalValueEditorProps {
   error?: string
   className?: string
   testId?: string
+  /**
+   * One bound of a range. The widget's text box has no width of its own, so
+   * this asks for the room the longest date and time needs beside its two icon
+   * buttons, and the range's line wraps when two do not fit.
+   */
+  wrap?: boolean
 }
 
 /**
@@ -2644,6 +2683,7 @@ function TemporalValueEditor({
   error,
   className,
   testId,
+  wrap,
 }: TemporalValueEditorProps) {
   const rootRef = React.useRef<HTMLDivElement | null>(null)
   const inputId = React.useId()
@@ -2667,7 +2707,7 @@ function TemporalValueEditor({
   }
 
   return (
-    <div ref={rootRef} className="min-w-0 flex-1" data-testid={testId}>
+    <div ref={rootRef} className={cn("min-w-0 flex-1", wrap && "basis-60")} data-testid={testId}>
       <label htmlFor={inputId} className="sr-only">
         {label}
       </label>

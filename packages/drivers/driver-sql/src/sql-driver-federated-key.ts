@@ -28,12 +28,22 @@
  * a table the login cannot see), answers `'nanoid'` and records nothing, so the
  * next insert asks again.
  *
+ * # A number nothing fills in
+ *
+ * [#43139] A key column that is not declared a key may be NULL. When nothing
+ * fills such a number, SQL Server and Oracle store the row with no key, where
+ * no id reaches it again, so the insert is refused before it is sent
+ * ({@link missingKeyError}). Two cases are left to the database as before,
+ * because the catalog does not say what the row gets: a view, and a table with
+ * a trigger that may set the key.
+ *
  * The module imports `sql-driver.ts` for types only, so the two modules form no
  * evaluation cycle. `index.ts` re-exports nothing from this module.
  */
 
 import { randomUUID } from 'node:crypto';
 import type { DriverOptions } from '@objectstack/spec/data';
+import { validationFailure, VALIDATION_FAILED_STATUS } from '@objectstack/types';
 import type { Knex } from 'knex';
 import { nanoid } from 'nanoid';
 import { DEFAULT_ID_LENGTH } from './sql-driver-top-level.js';
@@ -47,8 +57,9 @@ import type { SqlDriver } from './sql-driver.js';
  *   default of its own: a uuid written is the one form it always accepts.
  * - `'database'`: the database. A numeric key column can hold neither form, so
  *   the INSERT names no key at all, and the identity, default or trigger that
- *   fills it does. Where nothing fills it, the database's own refusal says the
- *   key is missing.
+ *   fills it does. Where nothing fills a NOT NULL column, the database's own
+ *   refusal says the key is missing; where nothing fills one that may be NULL,
+ *   {@link insertKeySource} refuses.
  */
 export type InsertKeySource = 'nanoid' | 'uuid' | 'database';
 
@@ -60,7 +71,9 @@ export interface InsertKeyHost {
   remoteColumn: SqlDriver['remoteColumn'];
 }
 
-type KeyReader = (runner: Pick<Knex, 'raw'>, path: string[], column: string) => Promise<InsertKeySource | undefined>;
+/** A catalog's answer: a source, or a number that may be NULL and that nothing fills in. */
+type KeyReading = InsertKeySource | 'unfilled';
+type KeyReader = (runner: Pick<Knex, 'raw'>, path: string[], column: string) => Promise<KeyReading | undefined>;
 
 /** By the dialect knex compiles for; one that is not listed keeps the nanoid. */
 const KEY_READERS: Readonly<Record<string, KeyReader>> = {
@@ -106,15 +119,29 @@ export async function insertKeySource(host: InsertKeyHost, object: string, optio
   // On the caller's own connection inside its transaction: a second one could
   // wait on a pool the transaction holds.
   const runner = (options?.transaction ?? builder.client) as Pick<Knex, 'raw'>;
-  let read: InsertKeySource | undefined;
+  let read: KeyReading | undefined;
   try {
     read = await readKey(runner, path, column);
   } catch {
     return 'nanoid';
   }
   if (read === undefined) return 'nanoid';
+  // Not held: a default or an identity added later is seen by the next insert.
+  if (read === 'unfilled') throw missingKeyError(object, column);
   known.set(key, read);
   return read;
+}
+
+/** The refusal of a row whose numeric key neither the caller nor the database supplies. */
+function missingKeyError(object: string, column: string): Error {
+  const message =
+    `id is required to create a '${object}' record: its key column "${column}" is a number that may be empty, and ` +
+    'the database fills it with nothing (no identity, no default, no trigger), so the record would be stored without ' +
+    'a key. Send an id, or have the database generate one for that column.';
+  const err = validationFailure(message, [{ field: 'id', code: 'required', message }]) as Error & { status?: number; object?: string };
+  err.status = VALIDATION_FAILED_STATUS;
+  err.object = object;
+  return err;
 }
 
 /**
@@ -177,32 +204,59 @@ async function sqliteKeySource(runner: Pick<Knex, 'raw'>, path: string[], column
   return found.type === 'INTEGER' && found.pk === 1 && found.keys === 1 && found.indexes === 0 ? 'database' : 'nanoid';
 }
 
-/** `OBJECT_ID` resolves the name as the INSERT does; an alias type answers as the type it is made of. */
-async function mssqlKeySource(runner: Pick<Knex, 'raw'>, path: string[], column: string): Promise<InsertKeySource | undefined> {
+/**
+ * `OBJECT_ID` resolves the name as the INSERT does; an alias type answers as the type it is made of.
+ *
+ * `DEFAULT NULL` fills nothing. Its text is hidden from a login without VIEW
+ * DEFINITION, for which the column counts as one with a default.
+ */
+async function mssqlKeySource(runner: Pick<Knex, 'raw'>, path: string[], column: string): Promise<KeyReading | undefined> {
   const relation = path.map((part) => `[${part.replace(/]/g, ']]')}]`).join('.');
   const rows = (await runner.raw(
-    'SELECT TYPE_NAME(system_type_id) AS type FROM sys.columns WHERE object_id = OBJECT_ID(?) AND name = ?',
+    `SELECT TYPE_NAME(c.system_type_id) AS type,
+            CASE WHEN c.is_nullable = 1 AND c.is_identity = 0 AND c.is_computed = 0
+                  AND (c.default_object_id = 0 OR OBJECT_DEFINITION(c.default_object_id) = '(NULL)')
+                  AND OBJECTPROPERTY(c.object_id, 'IsUserTable') = 1
+                  AND NOT EXISTS (SELECT 1 FROM sys.triggers t JOIN sys.trigger_events e ON e.object_id = t.object_id
+                                   WHERE t.parent_id = c.object_id AND t.is_disabled = 0 AND e.type_desc = 'INSERT')
+                 THEN 1 ELSE 0 END AS unfilled
+       FROM sys.columns c WHERE c.object_id = OBJECT_ID(?) AND c.name = ?`,
     [relation, column],
-  )) as unknown as Array<{ type: string }>;
-  const type = rows[0]?.type;
-  if (type === undefined) return undefined;
-  if (type === 'uniqueidentifier') return 'uuid';
-  return MSSQL_NUMERIC.has(type) ? 'database' : 'nanoid';
+  )) as unknown as Array<{ type: string; unfilled: number }>;
+  const found = rows[0];
+  if (found === undefined) return undefined;
+  if (found.type === 'uniqueidentifier') return 'uuid';
+  if (!MSSQL_NUMERIC.has(found.type)) return 'nanoid';
+  return found.unfilled === 1 ? 'unfilled' : 'database';
 }
 
-/** The owner is resolved as `oracleRawUuidColumns` resolves it. */
-async function oracleKeySource(runner: Pick<Knex, 'raw'>, path: string[], column: string): Promise<InsertKeySource | undefined> {
+/**
+ * The owner is resolved as `oracleRawUuidColumns` resolves it.
+ *
+ * Only a trigger that runs before the row is stored can set its key. A default
+ * once given can only be taken back as `DEFAULT NULL`, which fills nothing.
+ */
+async function oracleKeySource(runner: Pick<Knex, 'raw'>, path: string[], column: string): Promise<KeyReading | undefined> {
   const table = path[path.length - 1]!;
   const owner = path.length > 1 ? path[path.length - 2]! : undefined;
   const rows = (await runner.raw(
-    `SELECT DATA_TYPE, DATA_LENGTH FROM ALL_TAB_COLUMNS WHERE OWNER = ${owner === undefined ? `SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')` : '?'} ` +
-      'AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+    `SELECT c.DATA_TYPE, c.DATA_LENGTH, c.DATA_DEFAULT,
+            CASE WHEN c.NULLABLE = 'Y'
+                  AND EXISTS (SELECT 1 FROM ALL_TABLES t WHERE t.OWNER = c.OWNER AND t.TABLE_NAME = c.TABLE_NAME)
+                  AND NOT EXISTS (SELECT 1 FROM ALL_TRIGGERS g
+                                   WHERE g.TABLE_OWNER = c.OWNER AND g.TABLE_NAME = c.TABLE_NAME AND g.STATUS = 'ENABLED'
+                                     AND g.TRIGGERING_EVENT LIKE '%INSERT%' AND g.TRIGGER_TYPE IN ('BEFORE EACH ROW', 'COMPOUND'))
+                 THEN 1 ELSE 0 END AS UNFILLED
+       FROM ALL_TAB_COLUMNS c WHERE c.OWNER = ${owner === undefined ? `SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')` : '?'} ` +
+      'AND c.TABLE_NAME = ? AND c.COLUMN_NAME = ?',
     [...(owner === undefined ? [] : [owner]), table, column],
-  )) as unknown as Array<{ DATA_TYPE: string; DATA_LENGTH: number }>;
+  )) as unknown as Array<{ DATA_TYPE: string; DATA_LENGTH: number; DATA_DEFAULT?: string | null; UNFILLED?: number }>;
   const found = rows[0];
   if (found === undefined) return undefined;
   if (found.DATA_TYPE === 'RAW' && found.DATA_LENGTH === 16) return 'uuid';
-  return ORACLE_NUMERIC.has(found.DATA_TYPE) ? 'database' : 'nanoid';
+  if (!ORACLE_NUMERIC.has(found.DATA_TYPE)) return 'nanoid';
+  const noDefault = /^\s*(?:null\s*)?$/i.test(found.DATA_DEFAULT ?? '');
+  return found.UNFILLED === 1 && noDefault ? 'unfilled' : 'database';
 }
 
 /** Give `row` the key `source` makes, or none at all where the database makes it. */

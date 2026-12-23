@@ -59,7 +59,10 @@ export const LIST_MEMO_PORTS: {
     },
     resolveAudienceSystemPermissions: { kinds: ['declines'], by: 'no counter; RestServer provides none, and a source that does declines' },
     resolveMessageTranslator: { kinds: ['not-read'], by: 'refusal text only' },
-    listMetaItems: { kinds: ['stamp'], by: 'the protocol readings (readServedAnswerStamp)' },
+    listMetaItems: {
+        kinds: ['stamp', 'declines'],
+        by: 'the protocol readings (readServedAnswerStamp); the flow list declines, because the automation engine\'s registrations beside its items have no counter',
+    },
     getObjectItem: { kinds: ['stamp'], by: 'the protocol readings (readServedAnswerStamp)' },
     serviceProbe: { kinds: ['witness'], by: 'no counter; each probed service name is asked again on a hit' },
     navPruneLogged: { kinds: ['not-read'], by: 'a log de-duplication set' },
@@ -81,11 +84,13 @@ export const LIST_MEMO_PORTS: {
 /**
  * Whether the list memo declines this request before any reading is taken:
  * an admitted `?preview=draft` (pending drafts are stored rows with no
- * counter this door reads), and the two `?include=` arms whose counts are
- * read from stored records (`position` grants, `permission` usage).
+ * counter this door reads), the `flow` list (its `registrations` are the
+ * automation service's live state, in the served body and in no reading, as
+ * `itemMemoDeclines` says of one flow), and the two `?include=` arms whose
+ * counts are read from stored records (`position` grants, `permission` usage).
  */
 export function listMemoDeclines(listType: string, query: unknown, previewDrafts: boolean): boolean {
-    if (previewDrafts) return true;
+    if (previewDrafts || listType === 'flow') return true;
     const include = (query as { include?: unknown } | null | undefined)?.include;
     if (listType === 'position' && include === 'grants') return true;
     if (listType === 'permission' && include === 'usage') return true;

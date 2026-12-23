@@ -3101,7 +3101,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Title",
-        help: "Record title: the projected role and the user it is granted to (computed on read)"
+        help: "Record title: the permission set and the user it is granted to (computed on read)"
       },
       connection_id: {
         label: "Connection ID"
@@ -3130,8 +3130,8 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         help: "Source attribute value, when the source kind carries one"
       },
       role: {
-        label: "Role",
-        help: "The role/entitlement projected onto the user"
+        label: "Permission Set",
+        help: "The permission set the group mapping grants the user, by name"
       },
       grant_key: {
         label: "Grant Key",

@@ -560,6 +560,14 @@ export function fill(template: string, values: Record<string, string | number>):
   });
 }
 
+/**
+ * What stands between two whole sentences of one paragraph: a space in
+ * English, nothing in Chinese, whose 「。」 already closes the sentence.
+ */
+export function sentenceGap(locale: string): string {
+  return isZhLocale(locale) ? '' : ' ';
+}
+
 /** The copy in the designer locale, and a formatter over it. */
 export function usePositionsCopy(): {
   locale: string;
