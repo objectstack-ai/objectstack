@@ -21,6 +21,7 @@ import {
 } from './read-scope-sql.js';
 import { readScopeUnresolvedError } from './read-scope-refusal.js';
 import { readAdmissionUnresolvedError, type ObjectReadAdmissionProvider } from './read-admission.js';
+import { keyedAsGiven } from './strategies/related-record-key.js';
 // [#16206] The narrowing from a driver's FOUR-name `dialectName` to the THREE
 // this package's config hook declares — see the bridge below.
 import { asAcceptedSqlDialect, type AcceptedSqlDialect } from './text-match-sql.js';
@@ -1318,7 +1319,7 @@ export class AnalyticsServicePlugin implements Plugin {
             if (r.id != null && title != null && String(title).trim() !== '') map.set(r.id, String(title));
           }
         }
-        return map;
+        return keyedAsGiven(ids, map);
       },
       // #16773 — route a select option label through the SAME translator the
       // object-metadata REST endpoint uses (`GET /meta/object/:name`, which

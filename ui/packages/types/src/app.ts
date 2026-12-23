@@ -151,9 +151,12 @@ export interface NavigationEntryItem {
    * Supports template variables resolved at render time by the shell:
    *   - `{current_user_id}` → currently signed-in user's id
    *   - `{current_org_id}`  → currently active organization's id
+   *   - `{data}` → the value the entry's own {@link dataSource} selects
+   *     (objectstack#41604)
    *
-   * If the template can't be resolved (e.g. signed-out pre-render),
-   * the item falls back to opening the list view.
+   * If a session variable can't be resolved (e.g. signed-out pre-render),
+   * the item falls back to opening the list view. An entry whose `{data}`
+   * names no record is hidden and has no address.
    *
    * When both `recordId` and `viewName` are set, `recordId` wins.
    */
@@ -176,8 +179,8 @@ export interface NavigationEntryItem {
    * slices ("My open tickets" without authoring a view); slices worth
    * curating belong in a named view via `viewName`.
    *
-   * Values support the same template variables as `recordId`
-   * (`{current_user_id}`, `{current_org_id}`); entries whose template can't
+   * Values support the session template variables of `recordId`
+   * (`{current_user_id}`, `{current_org_id}`), not `{data}`; entries whose template can't
    * be resolved are dropped from the URL.
    *
    * Mutually exclusive with `recordId` / `viewName` (objectui#8563): the
@@ -256,7 +259,8 @@ export interface NavigationEntryItem {
    * Extra parameters (for type: 'component' | 'page') — serialised as
    * querystring so the same component/page can be reused across nav entries
    * with different inputs (e.g. `params: { type: 'object' }`). String values
-   * support the same template variables as `recordId`.
+   * support the session and context-selector template variables of
+   * `recordId`, not `{data}`.
    *
    * Shape derived from the spec's component-nav variant (#3177); the page
    * variant declares the identical shape.
@@ -318,8 +322,9 @@ export interface NavigationEntryItem {
    * The console reads it (objectui#13029): every navigation surface (the
    * sidebar, the `nav:menu` block, the command palette) reads the binding with
    * the signed-in fetch, and the entry is hidden while the read is pending,
-   * after it fails, or when `path` selects nothing. Only `visible` reads
-   * `data`; the label, the target and `children` do not.
+   * after it fails, or when `path` selects nothing. `visible` reads it as
+   * `data`, and an `object` entry's {@link recordId} as `{data}`
+   * (objectstack#41604); the label, the other target keys and `children` do not.
    */
   dataSource?: SpecObjectNavItem['dataSource'];
 

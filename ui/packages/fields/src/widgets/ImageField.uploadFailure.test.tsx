@@ -101,7 +101,8 @@ describe('ImageField — a failed upload is reported, not swallowed (#10226)', (
     await settle();
     expect.soft(unhandled).toHaveLength(0);
     expect.soft(onChange).not.toHaveBeenCalled();
-    await screen.findByText('Failed to upload "bad.png": network down');
+    // Announced, not only drawn (objectstack#43453).
+    expect((await screen.findByRole('alert')).textContent).toBe('Failed to upload "bad.png": network down');
     // The button leaves its uploading state, so the user can retry.
     expect(screen.getByTestId('image-field-upload-button').hasAttribute('disabled')).toBe(false);
   });
