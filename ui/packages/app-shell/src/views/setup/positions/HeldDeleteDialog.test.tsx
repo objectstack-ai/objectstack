@@ -7,10 +7,14 @@
  */
 
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const env = vi.hoisted(() => ({ adapter: null as unknown, mayDelete: true }));
+const env = vi.hoisted(() => ({ adapter: null as unknown, mayDelete: true, locale: 'en', auth: {} as Record<string, unknown> }));
+vi.mock('@object-ui/auth', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@object-ui/auth')>();
+  return { ...real, useAuth: () => ({ ...real.useAuth(), ...env.auth }) };
+});
 vi.mock('@object-ui/permissions', async (importOriginal) => {
   const real = await importOriginal<typeof import('@object-ui/permissions')>();
   return { ...real, usePermissions: () => ({ ...real.usePermissions(), can: (_object: string, action: string) => action !== 'delete' || env.mayDelete }) };
@@ -21,10 +25,11 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
 }));
 vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../metadata-admin/i18n.js')>()),
-  detectLocale: () => 'en',
+  detectLocale: () => env.locale,
+  useMetadataLocale: () => env.locale,
 }));
 
-import { HeldDeleteDialog, removeHeldRows, type HeldDeleteOutcome, type HeldRowSource } from './HeldDeleteDialog.js';
+import { countOutside, HeldDeleteDialog, removeHeldRows, type HeldDeleteOutcome, type HeldRow, type HeldRowSource } from './HeldDeleteDialog.js';
 import { isInvitedInto } from './members/membersReads.js';
 
 const HELD = Object.assign(new Error('assignments still name it.'), { status: 409, code: 'RESOURCE_CONFLICT' });
@@ -33,6 +38,8 @@ const DENIED = Object.assign(new Error('Not yours to remove.'), { status: 403, c
 let stored: string[];
 let locked: Set<string>;
 let deletes: string[];
+/** The organization of a row: `here` unless the test puts it in another. */
+let organizationOf: Record<string, string>;
 const source: HeldRowSource = {
   find: async () => stored,
   delete: async (_object, id) => {
@@ -41,7 +48,8 @@ const source: HeldRowSource = {
     stored = stored.filter((row) => row !== id);
   },
 };
-const readRows = async () => ({ ids: [...stored], truncated: false });
+const rowsOf = (ids: readonly string[]): HeldRow[] => ids.map((id) => ({ id, organizationId: organizationOf[id] ?? 'here' }));
+const readRows = async () => ({ rows: rowsOf(stored), truncated: false });
 
 beforeEach(() => {
   stored = ['a', 'b'];
@@ -49,6 +57,9 @@ beforeEach(() => {
   deletes = [];
   env.adapter = source;
   env.mayDelete = true;
+  env.locale = 'en';
+  env.auth = {};
+  organizationOf = {};
 });
 afterEach(cleanup);
 
@@ -132,6 +143,97 @@ describe('HeldDeleteDialog', () => {
   });
 });
 
+describe('[#43763] assignments in an organization the caller cannot write to', () => {
+  const signedIn = (features: Record<string, unknown>, organizations = ['here']) => {
+    env.auth = {
+      isAuthEnabled: true,
+      activeOrganization: { id: 'here' },
+      organizations: organizations.map((id) => ({ id })),
+      getAuthConfig,
+    };
+    getAuthConfig.mockResolvedValue({ features });
+  };
+  const getAuthConfig = vi.fn();
+  const isolated = { multiOrgEnabled: true, tenancyPosture: 'isolated' };
+  const group = { multiOrgEnabled: true, tenancyPosture: 'group' };
+  /** Mounted, with the served posture in. */
+  const mountSignedIn = async () => {
+    const onDone = mount(whileHeld);
+    await act(async () => {});
+    return onDone;
+  };
+  const error = () => screen.findByTestId('position-confirm-error');
+
+  it('all in this organization: removes and deletes as before', async () => {
+    signedIn(isolated);
+    const onDone = await mountSignedIn();
+    press();
+    await error();
+    expect(screen.getByTestId('position-confirm-ok')).toHaveTextContent('Remove 2 and delete');
+    press();
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(deletes).toEqual(['a', 'b']);
+  });
+
+  it.each([
+    ['en', 'none removable', ['there', 'there'], '2 of its assignments are in other organizations, and only an administrator of that organization can remove them. Until then it cannot be deleted.'],
+    ['en', 'some of each', ['here', 'there'], '1 of its assignments is in another organization, and only an administrator of that organization can remove it. Until then it cannot be deleted.'],
+    ['zh-CN', 'some of each', ['here', 'there'], '其中 1 条分配在其他组织，只能由那边的管理员移除。在那之前无法删除。'],
+  ])('%s, %s: says so, offers no removal and removes nobody', async (locale, _case, [a, b], sentence) => {
+    env.locale = locale;
+    organizationOf = { a, b };
+    signedIn(isolated);
+    await mountSignedIn();
+    press();
+    expect(await error()).toHaveTextContent(sentence);
+    expect(await error()).toHaveTextContent('assignments still name it.');
+    expect(screen.getByTestId('position-confirm-ok')).toHaveTextContent('Delete position');
+    press();
+    await waitFor(() => expect(screen.getByTestId('position-confirm-ok')).toBeEnabled());
+    expect(deletes).toEqual([]);
+  });
+
+  it('a group deployment: an organization the person belongs to can be written to, any other cannot', async () => {
+    organizationOf = { b: 'also-mine' };
+    signedIn(group, ['here', 'also-mine']);
+    await mountSignedIn();
+    press();
+    await error();
+    expect(screen.getByTestId('position-confirm-ok')).toHaveTextContent('Remove 2 and delete');
+    cleanup();
+    organizationOf = { b: 'there' };
+    await mountSignedIn();
+    press();
+    expect(await error()).toHaveTextContent('1 of its assignments is in another organization');
+  });
+
+  it('a posture that is not known: the dialog claims nothing, and the server answers each removal', async () => {
+    organizationOf = { b: 'there' };
+    signedIn(isolated);
+    getAuthConfig.mockRejectedValue(new Error('offline'));
+    await mountSignedIn();
+    press();
+    expect(await error()).not.toHaveTextContent('organization');
+    expect(screen.getByTestId('position-confirm-ok')).toHaveTextContent('Remove 2 and delete');
+  });
+
+  it('one organization: the row\'s organization decides nothing', async () => {
+    organizationOf = { a: 'there' };
+    signedIn({ multiOrgEnabled: false, tenancyPosture: 'single' });
+    await mountSignedIn();
+    press();
+    await error();
+    expect(screen.getByTestId('position-confirm-ok')).toHaveTextContent('Remove 2 and delete');
+  });
+
+  it('a first page that is not the whole answer asks for the others by name', async () => {
+    organizationOf = { z: 'there' };
+    const read = vi.fn(async (_source: HeldRowSource, where?: Record<string, unknown>) => (where ? { rows: rowsOf(['z']), truncated: false } : { rows: rowsOf(['a']), truncated: true }));
+    expect(await countOutside(source, read, await read(source), ['here'])).toEqual({ count: 1, more: false });
+    expect(read).toHaveBeenLastCalledWith(source, { organization_id: { $nin: ['here'] } });
+  });
+});
+
 describe('isInvitedInto', () => {
   const invited = (row: Record<string, unknown>) =>
     isInvitedInto({ find: async () => ({ data: [{ business_unit_id: 'bu', ...row }] }) }, 'lead');
@@ -153,7 +255,7 @@ describe('removeHeldRows', () => {
   it('reads page after page, and stops once only refused rows are left', async () => {
     stored = ['a', 'b', 'c', 'd'];
     locked.add('a');
-    const answer = await removeHeldRows(source, 'sys_user_position', async () => ({ ids: stored.slice(0, 2), truncated: stored.length > 2 }));
+    const answer = await removeHeldRows(source, 'sys_user_position', async () => ({ rows: rowsOf(stored.slice(0, 2)), truncated: stored.length > 2 }));
     expect(answer).toMatchObject({ removed: 3, refused: 1 });
     expect(stored).toEqual(['a']);
   });
