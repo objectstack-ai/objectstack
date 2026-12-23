@@ -2566,7 +2566,8 @@ with no space, such as `total_amount`. A name a `{{ }}` hole cannot read (`金�
 and the publish, wherever the flow writes it: a declared `name`, an `assignment`
 target, one of the five `…Variable` keys above, or a `screen` field's `name`
 (rule `flow-variable-name-unreadable`). In Studio these boxes take only such
-characters, and a space becomes `_`.
+characters, and a space becomes `_`; a step's boxes take the dots of a name like
+`cfg.mode` too.
 
 A flow published with such a name before the rule keeps loading, running and
 resuming, and an expression still reads it as `vars["金额"]`. Editing it saves and

@@ -1131,6 +1131,7 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
                 {required && <RequiredMarker />}
               </Label>
               <FlowVariableNameInput
+                dotted
                 id={variableNameId}
                 aria-describedby={`${variableNameId}-note`}
                 aria-required={required ? true : undefined}
@@ -1140,7 +1141,7 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
                 disabled={disabled}
                 className="h-8 font-mono text-xs"
               />
-              <FlowVariableNameNote id={`${variableNameId}-note`} name={name} locale={locale} />
+              <FlowVariableNameNote dotted id={`${variableNameId}-note`} name={name} locale={locale} />
             </div>
           );
         }

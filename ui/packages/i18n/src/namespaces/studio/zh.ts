@@ -4613,6 +4613,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.flowPreview.vars.typeHeld': '默认值不符合「{type}」。请先清空或改写默认值，再修改类型。',
   'engine.flowPreview.vars.inputRecord': '这个输入是 {object} 的记录，因此必须保持为输入。',
   'engine.flowVariableName.hint': '只能用英文字母、数字和下划线，不能以数字开头，例如 total_amount。',
+  'engine.flowVariableName.hintDotted': '只能用英文字母、数字、下划线和点，不能以数字开头，例如 total_amount 或 order.total。',
   'engine.flowVariableName.unreadable': '文本里读不出“{name}”这个名称。请改用英文字母、数字和下划线，例如 {example}。',
   'engine.flowPreview.runsTitle': '来自自动化引擎的运行历史',
   'engine.flowPreview.runs': '运行',

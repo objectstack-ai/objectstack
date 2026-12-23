@@ -70,6 +70,7 @@ export {
   formatValue,
   // Whether a hole reads a variable bound under a name, and the plain name a raw
   // text makes: one copy, read by `@objectstack/lint` and Studio's name boxes.
+  exampleTemplateReadableName,
   isTemplateReadableName,
   toTemplateReadableName,
   judgeHoleFormatter,

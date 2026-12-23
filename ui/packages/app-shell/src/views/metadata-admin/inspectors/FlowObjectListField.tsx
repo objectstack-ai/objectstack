@@ -600,6 +600,7 @@ export function FlowObjectListField({
     ) : isScreenFieldNameColumn(context?.node?.type, fieldId, col.key) ? (
       // objectstack#43647 — a screen field's value binds to a variable of its name.
       <FlowVariableNameInput
+        dotted
         value={textCell(row, col)}
         onValueChange={(v) => setCell(row.id, col.key, v)}
         onBlur={() => flush(rows)}
@@ -850,6 +851,7 @@ export function FlowObjectListField({
                   </div>
                   {isScreenFieldNameColumn(context?.node?.type, fieldId, col.key) && (
                     <FlowVariableNameNote
+                      dotted
                       id={`${nameNoteId}-${row.id}`}
                       name={textCell(row, col)}
                       locale={locale}

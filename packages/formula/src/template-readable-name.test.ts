@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { isTemplateReadableName, templateEngine, toTemplateReadableName } from './index';
+import { exampleTemplateReadableName, isTemplateReadableName, templateEngine, toTemplateReadableName } from './index';
 
 const READABLE = ['amount', 'totalAmount', '_a', '1a', '1', 'a$b', 'a.b', 'a.1', 'record.x', 'class', 'in', 'true'];
 const UNREADABLE = [
@@ -68,6 +68,34 @@ describe('toTemplateReadableName', () => {
       const name = toTemplateReadableName(raw);
       if (name !== '') expect(isTemplateReadableName(name), `${JSON.stringify(raw)} → ${name}`).toBe(true);
       expect(toTemplateReadableName(name)).toBe(name);
+      const dotted = toTemplateReadableName(raw, { dotted: true });
+      if (dotted !== '') expect(isTemplateReadableName(dotted), `${JSON.stringify(raw)} → ${dotted}`).toBe(true);
+      expect(toTemplateReadableName(dotted, { dotted: true })).toBe(dotted);
     }
+  });
+
+  it.each([
+    ['cfg.mode', 'cfg.mode'],
+    ['items.0.name', 'items.0.name'],
+    ['cfg.a b', 'cfg.a_b'],
+    ['cfg.金额', 'cfg'],
+    ['.a..b.', 'a.b'],
+    ['1.a', 'a'],
+    ['a[0]', 'a0'],
+    ['...', ''],
+  ])('with dots, %j makes %j', (raw, name) => {
+    expect(toTemplateReadableName(raw, { dotted: true })).toBe(name);
+  });
+});
+
+describe('exampleTemplateReadableName', () => {
+  it.each([
+    ['a b', undefined, 'a_b'],
+    ['金额', undefined, 'total_amount'],
+    ['金 额', undefined, 'total_amount'],
+    ['金 额.金 额', { dotted: true }, 'total_amount'],
+    ['cfg.a b', { dotted: true }, 'cfg.a_b'],
+  ])('%j with %j gives %j', (raw, options, name) => {
+    expect(exampleTemplateReadableName(raw, options)).toBe(name);
   });
 });

@@ -683,11 +683,26 @@ export function isTemplateReadableName(name: string): boolean {
  * is dropped, and leading digits are dropped so the name is an identifier in an
  * expression too. The letters keep their case.
  *
+ * With `dotted`, for the places a flow writes into a value (`cfg.mode`), the
+ * dots stay too, one between two parts and none at either end.
+ *
  * `''` when nothing of `raw` is left. Every other answer satisfies
- * {@link isTemplateReadableName}, which admits more (`a.b`, `1a`).
+ * {@link isTemplateReadableName}, which admits more (`1a`, `a$b`).
  */
-export function toTemplateReadableName(raw: string): string {
-  return raw.replace(/\s/g, '_').replace(/\W/g, '').replace(/^\d+/, '');
+export function toTemplateReadableName(raw: string, options?: { readonly dotted?: boolean }): string {
+  const text = raw.replace(/\s/g, '_');
+  if (!options?.dotted) return text.replace(/\W/g, '').replace(/^\d+/, '');
+  return pathSegments(text.replace(/[^\w.]/g, '').replace(/^[\d.]+/, '')).join('.');
+}
+
+/**
+ * The name a refusal of `raw` gives as its example: the one
+ * {@link toTemplateReadableName} makes of it, or `total_amount` when that holds
+ * no letter or digit (`金额`, `金 额`).
+ */
+export function exampleTemplateReadableName(raw: string, options?: { readonly dotted?: boolean }): string {
+  const name = toTemplateReadableName(raw, options);
+  return /[^_.]/.test(name) ? name : 'total_amount';
 }
 
 /**

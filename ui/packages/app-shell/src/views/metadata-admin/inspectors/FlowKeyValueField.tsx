@@ -540,6 +540,7 @@ export function FlowKeyValueField({
                   </div>
                 ) : keysNameVariables ? (
                   <FlowVariableNameInput
+                    dotted
                     value={row.key}
                     onValueChange={(key) => setRowField(row.id, { key })}
                     onBlur={flushShown}
@@ -581,7 +582,7 @@ export function FlowKeyValueField({
                   <X className="h-3.5 w-3.5" />
                 </Button>
               </div>
-              {keysNameVariables && <FlowVariableNameNote id={`${issueId}-name`} name={row.key} locale={locale} />}
+              {keysNameVariables && <FlowVariableNameNote dotted id={`${issueId}-name`} name={row.key} locale={locale} />}
               {keyIssue && (
                 <p
                   id={issueId}

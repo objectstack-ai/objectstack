@@ -37,7 +37,7 @@
  * use can still be edited.
  */
 
-import { isTemplateReadableName, toTemplateReadableName } from '@objectstack/formula';
+import { exampleTemplateReadableName, isTemplateReadableName } from '@objectstack/formula';
 import { collectFlowGraphs, type FlowNodeParsed } from '@objectstack/spec/automation';
 import { assignmentTargets, VARIABLE_NAME_CONFIG_KEYS } from './flow-variable-scope.js';
 import { flowDisplayLabel, flowNodeLabel } from './flow-walk.js';
@@ -128,7 +128,8 @@ export function validateFlowVariableNames(stack: Record<string, unknown>): FlowV
     const flowName = typeof flow.name === 'string' ? flow.name : '(unnamed flow)';
     const flowPath = `flows[${Math.max(flowList.indexOf(flow), 0)}]`;
     for (const { name, role, field, nodeId, nodeLabel } of unreadableFlowVariableNameSites(flow)) {
-      const example = toTemplateReadableName(name) || 'amount';
+      // A step may write into a value (`cfg.mode`), so its example keeps the dots.
+      const example = exampleTemplateReadableName(name, { dotted: nodeId !== undefined });
       findings.push({
         severity: 'error',
         rule: FLOW_VARIABLE_NAME_UNREADABLE,

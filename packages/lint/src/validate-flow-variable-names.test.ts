@@ -54,7 +54,9 @@ describe('validateFlowVariableNames', () => {
 
   it('suggests the name the text makes, or an example when nothing of it is left', () => {
     expect(judge(flowWith([], [{ name: 'a b' }]))[0]!.hint).toContain('`{{ a_b }}`');
-    expect(judge(flowWith([], [{ name: '金额' }]))[0]!.hint).toContain('`{{ amount }}`');
+    expect(judge(flowWith([], [{ name: '金额' }]))[0]!.hint).toContain('`{{ total_amount }}`');
+    expect(judge(flowWith([], [{ name: '金 额' }]))[0]!.hint).toContain('`{{ total_amount }}`');
+    expect(judge(flowWith([node('assignment', { assignments: { 'cfg.a b': 1 } })]))[0]!.hint).toContain('`{{ cfg.a_b }}`');
   });
 
   it('judges the two trimmed keys by the name their executor binds, and no other', () => {
@@ -95,7 +97,7 @@ describe('flow-variable-name-unreadable user text', () => {
 
   it.each([
     ['a declared variable', flowWith([], [{ name: 'a b' }]), { flow: 'Pay', node: '', name: 'a b', example: 'a_b' }],
-    ['a node', flowWith([{ ...node('get_record', { outputVariable: '金额' }), label: 'Fetch' }]), { flow: 'Pay', node: 'Fetch', name: '金额', example: 'amount' }],
+    ['a node', flowWith([{ ...node('get_record', { outputVariable: '金额' }), label: 'Fetch' }]), { flow: 'Pay', node: 'Fetch', name: '金额', example: 'total_amount' }],
   ])('%s: names what it judged, in every platform locale', (_label, flow, params) => {
     const finding = judge(flow)[0]!;
     expect(finding.userTextParams).toEqual(params);
