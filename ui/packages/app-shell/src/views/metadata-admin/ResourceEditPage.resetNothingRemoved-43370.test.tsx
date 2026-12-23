@@ -17,7 +17,7 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 const NAME = 'team_home';
@@ -109,12 +109,6 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-async function settle() {
-  await act(async () => {
-    for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
-  });
-}
-
 /** Open the item in the package, press the button and accept the confirm. */
 async function openAndConfirm(icon: 'reset-icon' | 'delete-icon') {
   const path = `/metadata/page/${NAME}?package=${PKG}`;
@@ -128,18 +122,20 @@ async function openAndConfirm(icon: 'reset-icon' | 'delete-icon') {
     </MemoryRouter>,
   );
   const button = await screen.findByTestId('reset-or-delete-button', {}, { timeout: 8000 });
-  await settle();
   expect(within(button).getByTestId(icon)).toBeInTheDocument();
-  expect(screen.getByTestId('page-canvas')).toHaveTextContent(CUSTOMIZED.label);
+  await waitFor(() => expect(screen.getByTestId('page-canvas')).toHaveTextContent(CUSTOMIZED.label), { timeout: 8000 });
   fireEvent.click(button);
   fireEvent.click(within(await screen.findByRole('alertdialog')).getByTestId('resource-edit-confirm-action'));
   await waitFor(() => expect(mockClient.reset).toHaveBeenCalledTimes(1), { timeout: 8000 });
-  await settle();
 }
 
-/** The whole message: a longer one leads with its first part, the rest behind "More" (objectui#13332). */
-function expectSaid(message: string) {
-  const line = screen.getByTestId('resource-edit-error');
+/**
+ * Wait for the message, the last thing the page does with the answer, and read
+ * it whole: a longer one leads with its first part, the rest behind "More"
+ * (objectui#13332).
+ */
+async function expectSaid(message: string) {
+  const line = await screen.findByTestId('resource-edit-error', {}, { timeout: 8000 });
   const more = within(line).queryByTestId('refusal-more');
   if (more) fireEvent.click(more);
   expect(more ? within(line).getByTestId('refusal-detail') : line).toHaveTextContent(message);
@@ -155,7 +151,7 @@ describe('ResourceEditPage — a reset of an item with a shipped version (object
     server.answer = { success: true, reset: false, message: ROW_REMAINS };
     await openAndConfirm('reset-icon');
 
-    expectSaid(ROW_REMAINS);
+    await expectSaid(ROW_REMAINS);
     expect(screen.queryByTestId('list-view')).toBeNull();
     expect(screen.getByTestId('page-canvas')).toHaveTextContent(CUSTOMIZED.label);
   });
@@ -164,9 +160,9 @@ describe('ResourceEditPage — a reset of an item with a shipped version (object
     server.answer = { success: true, reset: true, message: `Reset page '${NAME}' to artifact default.` };
     await openAndConfirm('reset-icon');
 
+    await waitFor(() => expect(screen.getByTestId('page-canvas').textContent).toBe(SHIPPED.label), { timeout: 8000 });
     expect(screen.queryByTestId('resource-edit-error')).toBeNull();
     expect(screen.queryByTestId('list-view')).toBeNull();
-    expect(screen.getByTestId('page-canvas').textContent).toBe(SHIPPED.label);
   });
 });
 
@@ -180,20 +176,20 @@ describe('ResourceEditPage — a delete of an item with no shipped version (obje
     server.answer = { success: true, reset: false, message: ALREADY_GONE };
     await openAndConfirm('delete-icon');
 
+    await expectSaid(ALREADY_GONE);
     expect(screen.queryByTestId('list-view')).toBeNull();
-    expectSaid(ALREADY_GONE);
   });
 
   it('nothing removed: a Save after it is still pinned to what the page loaded', async () => {
     server.answer = { success: true, reset: false, message: ALREADY_GONE };
     await openAndConfirm('delete-icon');
+    await expectSaid(ALREADY_GONE);
 
     fireEvent.click(screen.getByTestId('page-canvas-edit'));
     const save = screen.getByRole('button', { name: /^Save/ });
     await waitFor(() => expect(save).toBeEnabled());
     fireEvent.click(save);
     await waitFor(() => expect(mockClient.publish).toHaveBeenCalledTimes(1), { timeout: 8000 });
-    await settle();
 
     // No draft was pending at load, and the published row was at this version.
     expect(mockClient.save.mock.calls[0]?.[3]).toMatchObject({ ifNoneMatch: '*' });
@@ -204,6 +200,6 @@ describe('ResourceEditPage — a delete of an item with no shipped version (obje
     server.answer = { success: true, reset: true, message: `Deleted page '${NAME}' — it no longer exists.` };
     await openAndConfirm('delete-icon');
 
-    expect(screen.getByTestId('list-view')).toBeInTheDocument();
+    expect(await screen.findByTestId('list-view', {}, { timeout: 8000 })).toBeInTheDocument();
   });
 });
