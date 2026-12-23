@@ -336,7 +336,8 @@ export const MarketplaceListingSchema = lazySchema(() => z.object({
    * Locale-keyed overrides for `name`, `tagline`, `description`, and
    * screenshot captions. See {@link PackageTranslationsSchema}.
    *
-   * Resolution: requested-locale → language-only → `en` → base column.
+   * Resolution: the requested locale, then a key that means the same platform
+   * language, then the language's own keys, then `en`, then the base column.
    */
   translations: PackageTranslationsSchema.optional()
     .describe('Locale-keyed overrides for name / tagline / description / screenshot captions'),
