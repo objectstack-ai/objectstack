@@ -45,7 +45,6 @@ import {
   DATASET_NEXT_STEP_PRECEDENCE,
   composeDatasetNextStep,
   composeDatasetSourceLine,
-  type DatasetSourceFacts,
 } from './dataset-next-step.js';
 import type { GroupCountRequest } from './dataset-group-count.js';
 import type { RowRestrictionRequest } from './dataset-row-restriction.js';
@@ -83,7 +82,8 @@ import type { RowRestrictionRequest } from './dataset-row-restriction.js';
  * tool resolved and the selection the service answered. Nothing in it is read
  * from the model's input except the selection's own member names (each one a
  * member the dataset declares, {@link assertDeclaredMembers}, which the service
- * then judged) and its `runtimeFilter`, echoed as sent. The input is a
+ * then judged), its `runtimeFilter` and its date windows, echoed as sent. Its
+ * `scope` is the service's answer (`dataset-row-restriction.ts`). The input is a
  * strict object, so a `provenance` (or any other key) the model puts beside
  * `datasetName` / `selection` is refused, never merged.
  *
@@ -92,13 +92,10 @@ import type { RowRestrictionRequest } from './dataset-row-restriction.js';
  * [Ruling #34894 = A] `list_datasets` answers `nextStep` whenever terms were
  * sent: the case of the D3 rule the terms are in, the terms it is about and
  * that case in words. `query_dataset` answers `sourceLine`: `provenance` (the
- * caller's `runtimeFilter` included), the date windows the caller sent and
- * whether a row-level restriction applied, as one line to cite. Both are
- * composed in `dataset-next-step.ts`, in the caller's language: `nextStep` from
- * the answer being served, `sourceLine` from that answer, the request and the
- * restriction the service reports beside it (`dataset-row-restriction.ts`). That file
- * holds the per-term decision, the precedence among mixed cases and the
- * partial-answer rule.
+ * caller's `runtimeFilter`, date windows and row scope included) as one line to
+ * cite. Both are composed in `dataset-next-step.ts`, in the caller's language,
+ * from the answer being served. That file holds the per-term decision, the
+ * precedence among mixed cases and the partial-answer rule.
  */
 
 /** `query_dataset`'s row cap when the host sets none — `query_records`' default. */
@@ -775,21 +772,14 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
 
     // Composed last, so nothing the answer carries can stand in for them.
     const { locale, sentence } = await answerLocales(context);
-    const provenance = composeProvenance(dataset, raw.selection, locale);
+    const provenance = composeProvenance(dataset, raw.selection, answer, rowRestriction, locale);
     return {
       ...rest,
       rows: served,
       provenance,
       // [ADR-0149 M1 note] The same source as one line, from `provenance`; the
       // fields its filter names are shown by the labels this caller may be told.
-      // [#42678] With it, what `provenance` does not carry and the figures
-      // depend on: the date windows, and a row restriction (unset: not known,
-      // so stated).
-      sourceLine: composeDatasetSourceLine(provenance, sentence, {
-        fieldLabels: filterFieldLabels(dataset, admissions.get(dataset), locale),
-        ...selectionWindows(raw.selection, answer),
-        rowsRestricted: rowRestriction.restricted !== false,
-      }),
+      sourceLine: composeDatasetSourceLine(provenance, sentence, filterFieldLabels(dataset, admissions.get(dataset), locale)),
       rowCount: served.length,
       truncated,
       ...(totalGroups !== undefined ? { totalGroups } : {}),
@@ -862,14 +852,26 @@ function assertDeclaredMembers(
 /**
  * [ADR-0149 D3] The answer's source, from the dataset the tool resolved and
  * the selection the service answered: the dataset's name and label, each
- * selected measure's name, label and description, each selected dimension
- * (the `dimensions` list, then a `timeDimensions` entry's dimension not
- * already named), and the caller's `runtimeFilter` as sent. The dataset's own
- * `filter` is never echoed.
+ * selected measure's name, label and description, each dimension the answer is
+ * grouped by (the `dimensions` list, then a `timeDimensions` entry's dimension
+ * not already named), the caller's `runtimeFilter` as sent, each
+ * `timeDimensions` entry's `dateRange` as sent, and the row scope. The dataset's
+ * own `filter` is never echoed.
+ *
+ * [#42678] A `timeDimensions` entry with no `granularity`, on a dimension the
+ * selection does not list, removes rows and groups nothing
+ * (`DatasetExecutor.buildQuery`), so it is a window and no dimension of the
+ * figures. The answer settles it: a grouped dimension is one of its columns.
+ *
+ * `scope` is `all_records` only where the service answered that no row
+ * restriction applied; an unset slot is not known, so it reads restricted
+ * (`dataset-row-restriction.ts`).
  */
 function composeProvenance(
   dataset: Dataset,
   selection: DatasetSelection,
+  answer: AnalyticsResult,
+  rowRestriction: RowRestrictionRequest,
   locale: string | undefined,
 ): DatasetProvenance {
   const measureByName = new Map((dataset.measures ?? []).map((m) => [m.name, m]));
@@ -878,10 +880,15 @@ function composeProvenance(
   for (const name of selection.dimensions ?? []) {
     if (typeof name === 'string' && !dimensionNames.includes(name)) dimensionNames.push(name);
   }
-  for (const td of (selection as { timeDimensions?: Array<{ dimension?: unknown }> }).timeDimensions ?? []) {
-    const name = td?.dimension;
-    if (typeof name === 'string' && dimensionByName.has(name) && !dimensionNames.includes(name)) dimensionNames.push(name);
+  const columns = new Set((answer.fields ?? []).map((f) => f.name));
+  for (const { dimension: name, granularity } of selection.timeDimensions ?? []) {
+    const groups = granularity !== undefined || columns.has(name);
+    if (groups && dimensionByName.has(name) && !dimensionNames.includes(name)) dimensionNames.push(name);
   }
+  const named = (name: string) => ({ name, label: text(dimensionByName.get(name)?.label, locale, name) });
+  const dateRanges = (selection.timeDimensions ?? []).flatMap(({ dimension, dateRange }) => (
+    dateRange == null ? [] : [{ ...named(dimension), dateRange }]
+  ));
   return {
     kind: 'dataset',
     dataset: { name: dataset.name, label: text(dataset.label, locale, dataset.name) },
@@ -893,32 +900,11 @@ function composeProvenance(
         ...optional('description', text(m?.description, locale)),
       };
     }),
-    dimensions: dimensionNames.map((name) => ({
-      name,
-      label: text(dimensionByName.get(name)?.label, locale, name),
-    })),
+    dimensions: dimensionNames.map(named),
     ...(selection.runtimeFilter !== undefined ? { runtimeFilter: selection.runtimeFilter } : {}),
+    ...(dateRanges.length > 0 ? { dateRanges } : {}),
+    scope: rowRestriction.restricted === false ? 'all_records' : 'visible_to_you',
   } as DatasetProvenance;
-}
-
-/**
- * [#42678] The date windows of a selection, as the `sourceLine` states them:
- * each `timeDimensions` entry's `dateRange` as sent, and the dimensions that
- * are ONLY a window. An entry with no `granularity`, on a dimension the
- * selection does not list, removes rows and groups nothing
- * (`DatasetExecutor.buildQuery`), so the line must not call it a grouping. The
- * answer settles it: a grouped dimension is one of its columns.
- */
-function selectionWindows(
-  selection: DatasetSelection,
-  answer: AnalyticsResult,
-): Pick<DatasetSourceFacts, 'windows' | 'ungrouped'> {
-  const entries = selection.timeDimensions ?? [];
-  const columns = new Set([...(selection.dimensions ?? []), ...(answer.fields ?? []).map((f) => f.name)]);
-  return {
-    windows: entries.flatMap(({ dimension, dateRange }) => (dateRange == null ? [] : [{ dimension, dateRange }])),
-    ungrouped: new Set(entries.filter((t) => !t.granularity && !columns.has(t.dimension)).map((t) => t.dimension)),
-  };
 }
 
 /**
