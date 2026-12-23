@@ -38,6 +38,7 @@ import { zodIssuesToMetadataIssues } from './protocol.js';
 // landed by #8300). Composed into `decorateMetadataItem` below — see the
 // ordering note there for why it is not applied per read exit.
 import { redactMetadataItem } from './metadata-redaction.js';
+import { withWebhookCompletenessFindings } from './webhook-completeness-diagnostics.js';
 import { storedFlowVerdictBody } from './protocol-flow-save-replay.js';
 // [#26707] The snapshot key a write type's findings are spelled under — the
 // runtime gate's own answer, so the publish verdict below is re-spelled
@@ -404,7 +405,7 @@ function parseDiagnostics(schema: z.ZodType, candidate: unknown): MetadataDiagno
  */
 export function decorateMetadataItem<T>(type: string, item: T): T {
     if (!item || typeof item !== 'object') return item;
-    const diagnostics = computeMetadataDiagnostics(type, item);
+    const diagnostics = withWebhookCompletenessFindings(type, item, computeMetadataDiagnostics(type, item));
     const served = redactMetadataItem(type, item);
     if (!diagnostics) return served;
     return { ...(served as Record<string, unknown>), _diagnostics: diagnostics } as T;
