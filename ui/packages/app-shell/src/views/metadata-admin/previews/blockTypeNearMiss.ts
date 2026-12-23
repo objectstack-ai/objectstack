@@ -11,7 +11,9 @@
  *
  * The rule compares names without a namespace, because an unknown name in a
  * reserved namespace is refused at the save. The palette's names mostly carry
- * one (`page:tabs`), so both sides are handed over with `-` for `:`.
+ * one (`page:tabs`), so both sides are handed over with `-` for `:`. A type that
+ * then equals a known name (`page-tabs`) is that name with the wrong separator:
+ * it is answered here, since the rule would take it as known.
  *
  * The lint module is imported lazily, as this package's other in-browser lint
  * callers do, so the Console's first chunk does not carry it.
@@ -35,6 +37,8 @@ export async function nearestKnownBlockType(type: string): Promise<string | unde
   for (const name of ComponentRegistry.getKnownTypes()) if (!name.includes(':')) byPlainName.set(name, name);
   // Last, so that a spelling both sides hold answers with the palette's.
   for (const name of Object.keys(BLOCK_TYPE_META)) byPlainName.set(plain(name), name);
+  const sameLetters = byPlainName.get(plain(type));
+  if (sameLetters !== undefined) return sameLetters;
   const { validateComponentTypes } = await import('@objectstack/lint');
   const [finding] = validateComponentTypes(
     { pages: [{ name: 'page', regions: [{ name: 'main', components: [{ type: plain(type) }] }] }] },

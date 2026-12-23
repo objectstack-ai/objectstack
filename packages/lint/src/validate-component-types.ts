@@ -50,9 +50,10 @@
  * The measure is strict on short names because short real names sit close
  * together (`card` / `mark`, `tabs` / `table`): below
  * {@link NEAR_MISS_MIN_LENGTH} characters only a swap of two adjacent letters
- * or a case or separator difference counts. The test beside this file judges
- * every name the repository registers against every other one and holds the
- * number of false warnings at zero.
+ * or a case or separator difference counts. Two tests hold the number of false
+ * warnings at zero: the one beside this file over the shipped manifest's names,
+ * and `blockTypeNearMiss.registeredNames.test.ts` in `ui/packages/app-shell`
+ * over every name without a namespace that the repository registers.
  *
  * ## Why `error` from birth (contrast #5068's warning-first)
  *

@@ -117,6 +117,14 @@ describe('nearestKnownBlockType (objectstack#43572)', () => {
     expect(await nearestKnownBlockType('page:tbas')).toBe('page:tabs');
   });
 
+  it.each([
+    ['page-tabs', 'page:tabs'],
+    ['element-text', 'element:text'],
+    ['record-details', 'record:details'],
+  ])('answers the palette\'s spelling when only the separator is wrong: %s', async (type, known) => {
+    expect(await nearestKnownBlockType(type)).toBe(known);
+  });
+
   it('a block the running app registers is known, loaded or not yet', async () => {
     ComponentRegistry.registerLazy('object-metrik', () => new Promise(() => {}));
     expect(await nearestKnownBlockType('object-metrik')).toBeUndefined();

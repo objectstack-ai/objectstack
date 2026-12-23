@@ -1192,10 +1192,10 @@
     },
     {
       "id": "studio-authoring.custom-page-render-and-blocks",
-      "title": "Declarative custom pages render their real block COMPOSITION (not just 'no error'): each declared block resolves its renderer and binds its data source, data-bound blocks show seeded rows (API cross-check), and a block that cannot bind degrades with a NAMED error, never a blank region",
+      "title": "Declarative custom pages render their real block COMPOSITION (not just 'no error'): each declared block resolves its renderer and binds its data source, data-bound blocks show seeded rows (API cross-check), and a block that cannot bind degrades VISIBLY, never to a blank region",
       "since": "v16",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P2",
       "surface": "mixed",
       "personas": ["admin (seeded admin@objectos.ai) driving the published showcase app as an end user"],
@@ -1220,14 +1220,14 @@
         "My Work: open /_console/apps/showcase_app/page/showcase_my_work — the personal object-grid is filtered `owner_id = {current_user_id}`; cross-check its rows against GET /api/v1/data/showcase_task filtered to the signed-in user's id, and confirm the page:card 'Leadership View' (visible: user.email == 'admin@objectos.ai') renders for admin",
         "Project Workspace: open /_console/apps/showcase_app/page/showcase_project_workspace — the object-master-detail-form renders the showcase_project parent form AND the inline Tasks child (the block composes parent + children, not a bare error)",
         "Active Projects (type:'list', interfaceConfig): open /_console/apps/showcase_app/page/showcase_active_projects — the always-on base filterBy (status != completed) hides completed rows, the default sort (budget desc) orders them, and the grid/kanban visualization switch (since objectui#12423 the Layout row, Grid / Kanban, inside the list toolbar's Display popover, not a toolbar control) + health/status userFilters render",
-        "degradation probe (scratch page, no shipped file touched): PUT /api/v1/meta/page/qa_page_probe?mode=draft&package=com.example.showcase.custom a type:'app' page with (a) an object-grid whose objectName is a NONEXISTENT object and (b) a component whose `type` is a bogus string; publish it (POST /api/v1/meta/page/qa_page_probe/publish, 200); open /_console/apps/showcase_app/page/qa_page_probe and screenshot — each bad block must surface a NAMED error (SchemaRenderer 'Unknown component type: <t>' red panel / the SchemaErrorBoundary 'Component … failed to render' panel / the block's own empty-or-error state), never a silently blank region",
+        "degradation probe (scratch page, no shipped file touched): PUT /api/v1/meta/page/qa_page_probe?mode=draft&package=com.example.showcase.custom a type:'app' page with (a) an object-grid whose objectName is a NONEXISTENT object and (b) a component whose `type` is a bogus string; publish it (POST /api/v1/meta/page/qa_page_probe/publish, 200); open /_console/apps/showcase_app/page/qa_page_probe and screenshot — neither bad block may leave a silently blank region: in the app the bogus-`type` block shows one sentence for the page's users, 'This part of the page can’t be shown.' in the reader's language (`data-testid` `component-unavailable`, with no type and no JSON), and the missing-object grid shows the SchemaErrorBoundary 'Component … failed to render' panel or its own empty-or-error state. Then open the same page on Studio's design canvas (/_console/studio/com.example.showcase.custom/metadata/page/qa_page_probe) and screenshot: there the bogus-`type` block shows the builder's panel, 'Unknown component type: <t>' with the block's JSON",
         "capture the server log across the whole sweep (the render-clean and no-restart baseline)"
       ],
       "acceptance": [
         {
-          "clause": "every block TYPE declared on the shipped declarative pages resolves to a real renderer — no region renders the OBJUI-001 'Unknown component type' panel or the SchemaErrorBoundary failure panel on command-center / my-work / project-workspace / active-projects; the composition the page authored is the composition on screen",
+          "clause": "every block TYPE declared on the shipped declarative pages resolves to a real renderer — no region renders the unknown-block notice (`data-testid` `component-unavailable`), the OBJUI-001 'Unknown component type' panel (what a development build of the console shows in its place) or the SchemaErrorBoundary failure panel on command-center / my-work / project-workspace / active-projects; the composition the page authored is the composition on screen",
           "oracle": "dom",
-          "verify": "after a screenshot confirms each page rendered, the region DOM contains each declared block's rendered output (a chart SVG, a grid table, a metric tile, the master-detail form) and NOT a role=alert error/'Unknown component type' panel",
+          "verify": "after a screenshot confirms each page rendered, the region DOM contains each declared block's rendered output (a chart SVG, a grid table, a metric tile, the master-detail form) and NOT an element with `data-testid` `component-unavailable` (the notice has no role=alert, so look for it by its test id), a role=alert error or an 'Unknown component type' panel",
           "evidence": "per-page screenshot + region DOM read"
         },
         {
@@ -1261,14 +1261,14 @@
           "evidence": "screenshot + the master-detail DOM read"
         },
         {
-          "clause": "a page block that cannot bind degrades with a NAMED error, never a blank — the scratch page's bogus-`type` block renders 'Unknown component type', and the missing-object object-grid renders an attributable error/empty-state (the SchemaErrorBoundary or the block's own message), so a broken binding is SEEN, not swallowed",
+          "clause": "a page block that cannot bind degrades VISIBLY, never to a blank — in the app the scratch page's bogus-`type` block renders the notice (`data-testid` `component-unavailable`, one sentence, no type and no JSON), on Studio's design canvas the same block renders the panel that names it ('Unknown component type: <t>'), and the missing-object object-grid renders an attributable error/empty-state (the SchemaErrorBoundary or the block's own message), so a broken binding is SEEN, not swallowed",
           "oracle": "screenshot",
-          "verify": "the qa_page_probe render shows the named error for each bad block; a silently blank region for either would be the failure this clause exists for",
-          "evidence": "the scratch-page screenshot"
+          "verify": "the qa_page_probe render in the app shows the notice for the bogus-`type` block and the attributable error/empty-state for the grid, and the Studio canvas shows the 'Unknown component type: <t>' panel; a silently blank region for either block, or the type or JSON on the app page of a production console build, would be the failure this clause exists for",
+          "evidence": "the scratch-page screenshot in the app + the one on the Studio canvas"
         }
       ],
       "negative": [
-        "a data-bound region rendering EMPTY over seeded data with no error and no empty-state (silently swallowed) is a FAIL — the OBJUI-001 'Unknown component type' panel is the CORRECT behaviour for a bad block; a blank is the bug",
+        "a data-bound region rendering EMPTY over seeded data with no error and no empty-state (silently swallowed) is a FAIL — for a block of an unknown type the `component-unavailable` notice in the app and the OBJUI-001 'Unknown component type' panel on Studio's canvas are the CORRECT behaviour; a blank is the bug",
         "a declared block silently ABSENT (dropped) while the page still 'renders clean' is a FAIL — render-clean (the smoke's bar) is necessary but not sufficient; the block must actually be composed",
         "an object-chart 'rendering' as a zero-height or single-bucket smear over a multi-bucket seed is a FAIL (single-datapoint trap)"
       ],
@@ -1283,7 +1283,7 @@
         "packages/spec/src/ui/page.zod.ts#PageComponentType (PageComponentType enum — namespaced page:/record:/element: block types; PageComponentSchema.dataSource per-element binding; PageComponentSchema.type = union(enum, string) so objectui-registered custom blocks like object-metric/object-chart/object-grid/object-form/object-master-detail-form/flex/grid are valid)",
         "examples/app-showcase/src/ui/pages/command-center.page.ts#chart (object-metric bare KPIs + object-chart bar/donut/area on datasets + object-grid work queue), my-work.page.ts ({current_user_id} object-grid + page:card visible-gate), project-workspace.page.ts (object-master-detail-form), active-projects.page.ts (interfaceConfig list: filterBy/sort/appearance/userFilters/addRecord)",
         "objectui: packages/components/src/renderers/layout/page.tsx (PageRenderer — region/template dispatch, full-bleed for width:'full' main)",
-        "objectui: packages/react/src/SchemaRenderer.tsx (the OBJUI-001 'Unknown component type' red panel + the SchemaErrorBoundary 'Component failed to render' panel — the NAMED-degradation contract; page.<var>/data/user expression scope)",
+        "objectui: packages/react/src/UnknownComponentPanel.tsx (what a block of an unknown type draws: the `component-unavailable` notice for the page's users, the OBJUI-001 'Unknown component type' panel in Studio and in a development build) and packages/react/src/SchemaRenderer.tsx (the SchemaErrorBoundary 'Component failed to render' panel; page.<var>/data/user expression scope)",
         "examples/app-showcase/e2e/showcase-smoke.spec.ts (the nightly render-clean sweep for my-work/project-workspace/active-projects/command-center — this item deepens it with block-composition + data-binding assertions)",
         "examples/app-showcase/src/ui/datasets/chart-gallery.dataset.ts#showcase_task_metrics (showcase_task_metrics / showcase_project_metrics — the chart bindings)"
       ],
@@ -1291,7 +1291,8 @@
         { "revision": 1, "date": "2026-08-08", "change": "new item: declarative custom pages render their real block composition and bind data (API cross-check, not pixels), with a scratch-page probe proving a bad binding degrades to a NAMED error not a blank — grounded in the four showcase declarative page sources, the PageComponentType enum, objectui PageRenderer + SchemaRenderer, and deepening the shallow showcase-smoke render-clean pin", "ref": "claude/platform-test-checklist-ocwugl" },
         { "revision": 2, "date": "2026-10-28", "change": "knownGaps/source re-pointed from ui/e2e/live/showcase-smoke.spec.ts, deleted by the triage of the live specs that ran in no CI lane (ruling Q3 B) as a duplicate: every surface it swept and each of its four assertions are in examples/app-showcase/e2e/showcase-smoke.spec.ts, which Nightly Tiers runs, with a wider surface list and stricter waits. That sweep includes showcase_command_center, which the old note said it did not. Still not marked automated: the sweep is render-clean only. No clause changed", "ref": "#25914" },
         { "revision": 3, "date": "2026-11-04", "change": "fixtures.requires (a planted foreign-owned task), steps[4], [7] and [8], acceptance[1].clause and acceptance[4].clause corrected from QA run #29893 (W5-STUDIO, at 589049b0): the work queue is filtered status = in_review; acceptance[3] needs a task the admin does not own, which the stock seed lacks; the grid/kanban switch is Display › Layout since objectui#12423; the probe page publishes through POST /api/v1/meta/page/NAME/publish. Read at base f68b47ca", "ref": "#29906" },
-        { "revision": 4, "date": "2026-12-22", "change": "fixtures.requires[1] and steps[8]: the scratch item is saved into the showcase's customization pair (POST /api/v1/packages/com.example.showcase/ensure-customization once, then ?package=com.example.showcase.custom). A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). Not re-run", "ref": "#42853" }
+        { "revision": 4, "date": "2026-12-22", "change": "fixtures.requires[1] and steps[8]: the scratch item is saved into the showcase's customization pair (POST /api/v1/packages/com.example.showcase/ensure-customization once, then ?package=com.example.showcase.custom). A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). Not re-run", "ref": "#42853" },
+        { "revision": 5, "date": "2026-12-23", "change": "title, steps[8], acceptance[0], acceptance[6], negative[0] and source[3]: a block of an unknown type has two renderings (ui/packages/react/src/UnknownComponentPanel.tsx). The published app shows its users one sentence, data-testid component-unavailable, with no type, no JSON and no role=alert; the 'Unknown component type' panel stays on Studio's canvas and previews and in a development build. As written, a correct build failed acceptance[6], and acceptance[0] passed over a shipped page whose block shows the new notice. The probe also opens the page on Studio's canvas. Not re-run", "ref": "#43572" }
       ]
     },
     {

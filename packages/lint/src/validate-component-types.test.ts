@@ -328,10 +328,6 @@ const REPO_ROOT = resolve(HERE, '../../..');
 const MANIFEST = JSON.parse(readFileSync(resolve(REPO_ROOT, 'sdui.manifest.json'), 'utf8')) as {
   components: Record<string, unknown>;
 };
-/** Every type this repository registers, namespaced or not (the generated list `objectui check` reads). */
-const REGISTERED = [
-  ...readFileSync(resolve(REPO_ROOT, 'ui/packages/cli/src/utils/known-schema-types.ts'), 'utf8').matchAll(/^ {2}'([^']+)',$/gm),
-].map((m) => m[1]!);
 
 describe('warns on a near miss of a known name without a namespace (#43572)', () => {
   it('names the wrong type, the page, the block and the nearest known type, as a warning', () => {
@@ -408,17 +404,13 @@ describe('warns on a near miss of a known name without a namespace (#43572)', ()
     expect(validateComponentTypes(page([{ type: 'object-metrix' }]), own)).toEqual([]);
   });
 
-  it('no name the repository registers reads as a slip of another one', () => {
-    const open = REGISTERED.filter((name) => !name.includes(':'));
-    // The lit control: the list was read, and it holds names the manifest lacks.
-    expect(open).toContain('object-view');
-    expect(open).toContain('mark');
-    const pairs = open.flatMap((a) => open.filter((b) => b !== a && isNearMiss(a, b)).map((b) => `${a} ~ ${b}`));
-    expect(pairs).toEqual([]);
-    // …and the rule itself, over all of them, namespaced names included.
-    expect(
-      validateComponentTypes(page(REGISTERED.map((type) => ({ type }))), MANIFEST).filter((f) => f.severity === 'warning'),
-    ).toEqual([]);
+  // Every name the repository registers, the ones the manifest lacks included, is
+  // judged on the console's side: `blockTypeNearMiss.registeredNames.test.ts`.
+  it('no name of the shipped manifest reads as a slip of another one', () => {
+    const open = Object.keys(MANIFEST.components).filter((name) => !name.includes(':'));
+    // The lit control: the list was read, and it holds a family of close names.
+    expect(open).toEqual(expect.arrayContaining(['object-metric', 'object-chart', 'mark', 'card']));
+    expect(open.flatMap((a) => open.filter((b) => b !== a && isNearMiss(a, b)).map((b) => `${a} ~ ${b}`))).toEqual([]);
   });
 
   it('the save door returns it as an advisory and does not refuse the page', () => {

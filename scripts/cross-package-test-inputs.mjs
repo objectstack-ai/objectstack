@@ -1080,11 +1080,6 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       'examples/app-showcase/src/security/permission-sets.ts',
       'examples/app-showcase/src/ui/apps/index.ts',
       'sdui.manifest.json',
-      //   src/validate-component-types.test.ts (#43572) READS every component
-      //     name the console registers and holds the near-miss warning silent
-      //     among them, so a new name that reads as a slip of another turns this
-      //     suite red.
-      'ui/packages/cli/src/utils/known-schema-types.ts',
       //   src/authored-site-expression.test.ts (#32872) IMPORTS the tree's one
       //     code/prose separator to list the calls the gate's walk makes at a
       //     validation or formula site without counting the comments that name
