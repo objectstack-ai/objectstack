@@ -774,3 +774,43 @@ describe('[#42594] the audience floor in 「调整」 mode', () => {
     expect(await screen.findByTestId('permission-set-save-error')).toHaveTextContent('The server refused this cell.');
   });
 });
+
+describe('an adjustment that turns on the capability whose holder counts as an administrator', () => {
+  const withAdmin = (over: Partial<ServedPermissionSetUsage>) =>
+    served({
+      sets: [{ ...SALES, ...over }, ...SETS.slice(1)],
+      capabilities: [{ name: 'manage_metadata', label: 'Manage Metadata' }, { name: 'manage_users', label: 'Manage Users' }] as SetupPermissionSetsData['capabilities'],
+    });
+
+  async function saveDialogAfter(capability: string): Promise<HTMLElement> {
+    door.submitAdjustment.mockResolvedValue(savedAnswer());
+    mount('/crm_sales_user/system');
+    fireEvent.click(screen.getByTestId('permission-set-adjust'));
+    fireEvent.click(
+      within(document.querySelector<HTMLElement>(`[data-capability="${capability}"]`)!).getByTestId('permission-set-capability-switch'),
+    );
+    fireEvent.click(screen.getByTestId('permission-set-save'));
+    return screen.findByTestId('permission-set-adjust-save');
+  }
+
+  it('the save dialog says so and still offers the save; CONTROL: another system function says nothing', async () => {
+    data = withAdmin({});
+    const dialog = await saveDialogAfter('manage_metadata');
+    expect(within(dialog).getByTestId('administrator-capability-notice')).toBeInTheDocument();
+    expect(within(dialog).getByTestId('position-confirm-ok')).toBeEnabled();
+    cleanup();
+    expect(within(await saveDialogAfter('manage_users')).queryByTestId('administrator-capability-notice')).toBeNull();
+  });
+
+  it('restoring the app default says so when the app grants it and the set in force does not', () => {
+    data = withAdmin({ systemPermissions: ['crm.forecast', 'manage_metadata'] });
+    mount('/crm_sales_user/objects');
+    fireEvent.click(screen.getByTestId('permission-set-restore-all-open'));
+    expect(within(screen.getByTestId('permission-set-restore-all')).getByTestId('administrator-capability-notice')).toBeInTheDocument();
+    cleanup();
+    data = withAdmin({});
+    mount('/crm_sales_user/objects');
+    fireEvent.click(screen.getByTestId('permission-set-restore-all-open'));
+    expect(within(screen.getByTestId('permission-set-restore-all')).queryByTestId('administrator-capability-notice')).toBeNull();
+  });
+});
