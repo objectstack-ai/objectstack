@@ -20,9 +20,11 @@ import * as React from 'react';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, waitFor, act, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { LocalizationProvider } from '@object-ui/i18n';
 import { SchemaRendererContext } from '@object-ui/react';
 import { GridFieldWidget as GridField } from './grid-field/GridFieldWidget';
 import { planLookupAutofill } from './GridField';
+import { fillsAfterPick } from './pickOverwriteRule';
 
 afterEach(cleanup);
 
@@ -32,11 +34,18 @@ const PRODUCTS: Row[] = [
   { id: 'p1', name: 'Widget', description: 'Standard widget', unit: 'box', unit_price: 25 },
   { id: 'p2', name: 'Gadget', description: 'Pocket gadget', unit: 'set', unit_price: 50 },
   { id: 'p3', name: 'Sample', description: null, unit: null, unit_price: null },
+  // Priced in their own currency (`amount`, in `currency_code`), or not at all.
+  { id: 'y1', name: 'Yen lamp', currency_code: 'JPY', amount: 80 },
+  { id: 'y2', name: 'Yen chair', currency_code: 'JPY', amount: 60 },
+  { id: 'e1', name: 'Euro desk', currency_code: 'EUR', amount: 90 },
+  { id: 'n1', name: 'Unpriced', currency_code: 'JPY' },
 ];
 const ds = {
   getObjectSchema: vi.fn(async () => ({
     name: 'product', nameField: 'name',
-    fields: { name: { type: 'text' }, description: { type: 'text' }, unit: { type: 'text' }, unit_price: { type: 'number' } },
+    fields: { name: { type: 'text' }, description: { type: 'text' }, unit: { type: 'text' }, unit_price: { type: 'number' },
+      currency_code: { type: 'text' }, amount: { type: 'currency', currencyConfig: { currencyMode: 'record', currencyField: 'currency_code' } },
+    },
   })),
   find: vi.fn(async (_object: string, params?: { $filter?: { id?: { $in?: unknown[] } } }) => {
     const wanted = params?.$filter?.id?.$in;
@@ -55,11 +64,11 @@ const columns = [
 ];
 const BLANK: Row = { product: null, description: null, unit: null, unit_price: null };
 
-function Host({ start, ...grid }: { start: Row[]; newRowValues?: Row; lookupAutofill?: object }) {
+function Host({ start, columns: drawn = columns, ...grid }: { start: Row[]; newRowValues?: Row; lookupAutofill?: object; columnFields?: object; columns?: object[] }) {
   const [rows, setRows] = React.useState<Row[]>(start);
   return (
     <SchemaRendererContext.Provider value={{ dataSource: ds } as never}>
-      <GridField value={rows} onChange={(next: Row[]) => setRows(next)} field={{ columns } as never} {...(grid as object)} />
+      <GridField value={rows} onChange={(next: Row[]) => setRows(next)} field={{ columns: drawn } as never} {...(grid as object)} />
       <output data-testid="rows">{JSON.stringify(rows)}</output>
     </SchemaRendererContext.Provider>
   );
@@ -196,6 +205,65 @@ describe('`overwrite: true` on a declared pair of the same name replaces the cel
     type('unit_price', '45');
     await pick('Widget', 'p1');
     expect(lines()[0]).toMatchObject({ product: 'p1', description: 'For the Berlin office', unit_price: 25 });
+  });
+});
+
+describe('a pick that writes nothing into a cell leaves it an earlier pick\'s fill (objectstack#43252)', () => {
+  const amount = { name: 'amount', label: 'amount', type: 'currency' as const };
+  const paid = { ...amount, name: 'paid', label: 'paid' };
+  const yen = { type: 'currency', currencyConfig: { currencyMode: 'fixed', defaultCurrency: 'JPY' } };
+  const line = (cellName: string, column: object, pairs?: object) => ({
+    cellName,
+    host: (
+      <LocalizationProvider value={{ currency: 'USD' }}>
+        <Host
+          start={[{ product: null, [cellName]: null }]}
+          columns={[columns[0], column]}
+          columnFields={{ [cellName]: yen }}
+          lookupAutofill={pairs}
+        />
+      </LocalizationProvider>
+    ),
+  });
+  const sameNamed = () => line('amount', amount);
+  const declared = () => line('paid', paid, { product: [{ target: 'paid', source: 'amount' }] });
+
+  describe.each([['the same-named copy', sameNamed], ['a declared pair', declared]])('%s', (_copy, build) => {
+    it.each([
+      ['the amount is in another currency', 'Euro desk', 'e1', true],
+      ['the record has no such field', 'Unpriced', 'n1', false],
+    ])('fill, a pick where %s, then a third pick: the cell takes the third value', async (_why, name, id, noted) => {
+      const { cellName, host } = build();
+      render(host);
+      await pick('Yen lamp', 'y1');
+      expect(lines()[0]).toMatchObject({ product: 'y1', [cellName]: 80 });
+      await pick(name, id);
+      expect(lines()[0]).toMatchObject({ product: id, [cellName]: 80 });
+      expect(!!screen.queryByTestId('line-items-autofill-withheld-0')).toBe(noted);
+      await pick('Yen chair', 'y2');
+      expect(lines()[0]).toMatchObject({ product: 'y2', [cellName]: 60 });
+      expect(screen.queryByTestId('line-items-autofill-withheld-0')).toBeNull();
+    });
+
+    it.each([['Euro desk', 'e1'], ['Unpriced', 'n1']])('control: a value typed before or after the pick of %s stays', async (name, id) => {
+      const { cellName, host } = build();
+      render(host);
+      await pick('Yen lamp', 'y1');
+      type(cellName, '75');
+      await pick(name, id);
+      await pick('Yen chair', 'y2');
+      expect(lines()[0]).toMatchObject({ product: 'y2', [cellName]: 75 });
+      type(cellName, '');
+      await pick('Yen lamp', 'y1');
+      await pick(name, id);
+      type(cellName, '70');
+      await pick('Yen chair', 'y2');
+      expect(lines()[0]).toMatchObject({ product: 'y2', [cellName]: 70 });
+    });
+  });
+
+  it('fillsAfterPick: a fill is kept while its cell holds it, and forgotten once somebody wrote the cell', () => {
+    expect(fillsAfterPick({ a: 1, b: 2, c: 3, d: 4 }, { a: 1, b: 9, c: 3, d: 4 }, { c: 5, d: null, e: 6 })).toEqual({ a: 1, c: 5, e: 6 });
   });
 });
 

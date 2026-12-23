@@ -222,7 +222,10 @@ export function evalArith(expr: string, row: Row): number | null {
  * A field the picked record leaves empty takes an earlier pick's value back
  * out, and changes no other cell. `startedOn` carries the values a line that
  * is not saved yet started on (its fields' defaults): a cell still holding
- * its own was written by nobody, so the copy fills it.
+ * its own was written by nobody, so the copy fills it. `filled` carries what
+ * earlier picks left in the line's cells, by cell (`fillsAfterPick`); it then
+ * answers for `previous`, which knows one record and so forgets a fill the
+ * next pick left standing.
  *
  * `currency` is the pick's cross-currency rule (`crossCurrencyRefusal`): a
  * value it refuses is left out of the patch, the same-named copy and the
@@ -236,10 +239,12 @@ export function planLookupAutofill(
   columns: GridColumn[],
   col: GridColumn,
   record: any,
-  declared?: { pairs?: readonly LookupAutofillPair[]; row?: Row; previous?: Row | null; startedOn?: Row | null },
+  declared?: { pairs?: readonly LookupAutofillPair[]; row?: Row; previous?: Row | null; startedOn?: Row | null; filled?: Row },
   currency?: AutofillCurrencyContext,
 ): LookupAutofillPlan {
   const writes: PickWrite[] = [];
+  const filled = declared?.filled;
+  const earlierFill = (target: string, source: string) => (filled ? { [source]: filled[target] } : declared?.previous);
   const declaredTargets = new Set((declared?.pairs ?? []).map((p) => p.target));
   if (col.autofill !== false && record && typeof record === 'object') {
     for (const other of columns) {
@@ -248,7 +253,7 @@ export function planLookupAutofill(
       const v = record[other.name];
       if (v === undefined) continue;
       const held = declared?.row?.[other.name];
-      const mayFill = pickMayFill(held, other.name, declared?.previous);
+      const mayFill = pickMayFill(held, other.name, earlierFill(other.name, other.name));
       if (isEmptyValue(v)) {
         if (mayFill && !isEmptyValue(held)) writes.push({ target: other.name, source: other.name, value: v, held });
         continue;
@@ -257,7 +262,9 @@ export function planLookupAutofill(
       if (mayFill || onItsDefault) writes.push({ target: other.name, source: other.name, value: v, held });
     }
   }
-  writes.push(...declaredPickWrites(declared?.pairs, record, declared?.row, declared?.previous));
+  for (const pair of declared?.pairs ?? []) {
+    writes.push(...declaredPickWrites([pair], record, declared?.row, earlierFill(pair.target, pair.source)));
+  }
   const plan = judgePickWrites(writes, currency);
   return { patch: { [col.name]: pickedId(col, record), ...plan.patch }, withheld: plan.withheld, ...(plan.copied ? { copied: plan.copied } : {}) };
 }
