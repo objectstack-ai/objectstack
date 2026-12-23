@@ -726,12 +726,14 @@ export interface ListViewProps {
    */
   onToolbarFiltersChange?: (report: { conditions: ReadonlyArray<unknown>; chipsChanged: boolean }) => void;
   /**
-   * The reader's pick in the toolbar's row colour panel (objectstack#35955):
-   * the colour rule now in force, or `null` for "none" (Clear, or the None
-   * entry). Told for a pick only, never for a reset or a prop change, so a
-   * host can keep the reader's choice as an unsaved change and lay it back
-   * into `schema.rowColor` when the list mounts again. A HOST prop, never a
-   * schema key. Absent ⇒ the pick stays the list's own, as before.
+   * The reader's row colour (objectstack#35955), from the toolbar's row colour
+   * panel or the View settings menu: the colour rule now in force, or `null`
+   * for "none" (Clear, or the None entry). Told for a reset in that menu too,
+   * with the view's own colour, or `null` when the view has none. Never told
+   * for a prop change, so a host can keep the reader's choice as an unsaved
+   * change and lay it back into `schema.rowColor` when the list mounts again.
+   * A HOST prop, never a schema key. Absent ⇒ the pick stays the list's own,
+   * as before.
    */
   onRowColorChange?: (rowColor: NonNullable<ListViewSchema['rowColor']> | null) => void;
   /**
