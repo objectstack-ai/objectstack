@@ -260,6 +260,8 @@ type DeleteMetaItemRequest = {
      * row ({@link packagelessAddress}). [#42323] Beside a disabled package's
      * row, while an enabled package ships the item, it removes the
      * package-unbound row, not the disabled package's ({@link bareRemovalTakesEnvironmentRow}).
+     * [#43341] A disabled package's active row is otherwise never removed so:
+     * refused `409 RESOURCE_CONFLICT`, the remedy the enable.
      * [#23495] A draft discard naming none removes the draft a draft save
      * naming none writes ({@link packagelessDraftAddress}), the one the
      * per-item publish naming none promotes; [#42323] beside a disabled
