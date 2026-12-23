@@ -381,21 +381,17 @@ describe('boolean: a declared defaultValue seeds the control (objectui#8451, arm
     // `approval.escalation.enabled`, `approval.escalation.notifySubmitter`,
     // `approval.lockRecord`, `boundary_event.boundaryConfig.interrupting` and
     // `screen.waitForInput`. Two of them declared a default when that sentence
-    // was written (objectui#8586) and four do now, objectui#9277 having
-    // declared the middle two — so the count it reported was the DECLARING
+    // was written (objectui#8586) and four did after objectui#9277
+    // declared the middle two, so the count it reported was the DECLARING
     // booleans mislabelled as the whole boolean surface.
-    // ⇒ `screen.waitForInput` is the offline undeclared boolean that sentence
-    // says does not exist — and it is undeclared CORRECTLY, so ⛔ do not read
-    // this as an objectui#9277-class omission waiting to be declared. Measured
-    // on the installed `@objectstack/spec` (18.1.0, objectui#12030, objectui#12370, objectui#12626, objectui#12873, objectui#12971, objectui#13261, objectui#13440): `waitForInput` is typed
-    // `z.boolean().optional()` with no `.default(...)`, so an omitted key
-    // materialises nothing and there is no spec answer for a declaration to
-    // mirror. Declaring one here would invent a default the runtime does not
-    // apply — the opposite of what objectui#9277 did for `lockRecord` and
-    // `interrupting`, where the spec DOES materialise `true`.
-    // An offline twin of this row is therefore writable today; it is
-    // deliberately NOT written here, because that is a new assertion rather
-    // than the merge this file is being changed for.
+    // ⇒ `screen.waitForInput` was the offline undeclared boolean that sentence
+    // says does not exist, and it was undeclared correctly while the runtime
+    // applied nothing to an unset key. objectstack#43807 declared it (drawn
+    // ticked): the executor now stops on an unset screen with fields and, on
+    // a person's run, on a field-less one with a title or text, while the
+    // spec still applies no `.default()`. The reconciliation's UNBACKED
+    // register carries that row. All five offline booleans now declare one,
+    // which is why this row is measured on the online writer.
     stubs.configSchemas = {
       approval: {
         type: 'object',

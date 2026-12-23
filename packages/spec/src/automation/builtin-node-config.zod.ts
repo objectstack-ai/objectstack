@@ -1301,7 +1301,8 @@ const ScreenRecordIdSlotSchema = z.union([z.string(), AssignmentExpressionValueS
  * `screen` node config — what the executor reads.
  *
  * Two mutually exclusive shapes share the key set: a FLAT screen (`fields`,
- * suspends when non-empty unless `waitForInput === false`) and an OBJECT-FORM
+ * suspends when non-empty unless `waitForInput === false`, and with no fields
+ * when it has a title or text on a run a person started) and an OBJECT-FORM
  * screen (`objectName` set → the object's full create/edit form; `mode`,
  * `recordId`, `defaults`, `idVariable` apply only there). `recordId` is what
  * makes `mode: 'edit'` usable — it names the record the form edits.
@@ -1345,9 +1346,14 @@ export const ScreenConfigSchema = lazySchema(() => strictObject({
   /** Input fields for a flat screen; empty means message-only. */
   fields: z.array(ScreenFieldConfigSchema).optional()
     .describe('Input fields collected on this screen'),
-  /** Force a pause with no fields (true) or a pass-through despite fields (false). */
+  /**
+   * Whether the screen stops for the user. Unset: a screen with fields stops,
+   * and so does a field-less one with a title or text on a run a person
+   * started (a record-change, schedule or webhook run passes through it).
+   * `true` always stops; `false` always passes through.
+   */
   waitForInput: z.boolean().optional()
-    .describe('Pause to show the screen even with no fields; false forces a server pass-through'),
+    .describe('Stop for the user to confirm. Unset, a screen with fields stops, and a field-less one with a title or text stops on a run a person started (a record-change, schedule or webhook run passes through); true always stops; false skips the screen'),
   /** Object-form screen: render this object's full create/edit form instead. */
   objectName: z.string().optional()
     .describe("Render this object's full create/edit form instead of a flat field list"),

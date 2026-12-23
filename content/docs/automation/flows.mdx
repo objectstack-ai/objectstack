@@ -1604,7 +1604,7 @@ action with no `params` is untouched, unless it is a declarative
 - an **object-form** screen (`config.objectName`), whose flat `fields` list is
   empty by construction; the client persists the record through the normal write
   path, which enforces that object's own `required` fields;
-- a **message-only** screen (`waitForInput: true` with no fields);
+- a **message-only** screen (no fields);
 - `signal.output`, which is the node-*output* namespace of the approval-style
   resume envelope rather than the screen's collected-values channel.
 
@@ -1647,8 +1647,10 @@ loop through a screen, a parallel fan-out or a `subflow` drops both. The engine
 never guesses which branch the run will take.
 
 What counts as "another screen": a `screen` node that pauses (it declares
-fields, sets `waitForInput: true`, or names an `objectName`). A field-less
-screen that passes through does not count, and a screen the caller may already
+fields, sets `waitForInput: true`, names an `objectName`, or, on a run a person
+started, has a title or text and no fields; see
+[below](#a-screen-with-only-text-stops-for-the-user)). A field-less screen that
+passes through does not count, and a screen the caller may already
 have answered ([below](#a-screen-the-caller-already-answered-does-not-pause))
 counts as possible, never certain. A screen inside a `subflow` carries only
 `nextScreen`, and only when its own flow shows another screen after it: the
@@ -1656,6 +1658,44 @@ parent may continue with screens of its own.
 
 So a wizard that should read Next, Next, Submit and count "Step N of 3" keeps
 its screens on one straight path, and branches only after its last screen.
+
+### A screen with only text stops for the user
+
+A `screen` with no fields that has a `title` or a `description` stops and waits
+for the user, so a confirmation the author wrote is shown before the flow goes
+on. "用时 2 小时，保存吗？" ("2 hours. Save?") is read, and Cancel saves nothing.
+
+```typescript
+{ id: 'confirm', type: 'screen', config: {
+  title: 'Please confirm',
+  description: '{{ hours }} hours. Save?',
+} }
+```
+
+- **Only on a run a person started.** A run started from the app, through the
+  trigger route or a `type: 'flow'` action (REST or MCP `run_action`), stops
+  there. A run with no person behind it passes through, so that it does not
+  wait for nobody: a record-change, schedule, time-relative or webhook run, and
+  a run the system principal starts. A `subflow` or `map` child answers as its
+  parent's run does.
+- **`waitForInput: false` skips it** on every run; Studio's **Stop for the user
+  to confirm** switch, on by default, writes that value when you turn it off.
+  `waitForInput: true` stops it on every run, as before.
+- **Screens with fields are unchanged**, and so is a field-less screen with
+  neither a title nor a text: it has nothing to show and passes through.
+- **It counts as a step.** "Step 2 of 2" on the confirm screen, and the screen
+  before it says **Next**. On a run where it passes through it is not counted.
+- **A headless caller gets it back.** MCP `run_action` answers with the run
+  paused and the screen, whose `fields` is empty. `resume_run` with
+  `{ "runId": "…", "values": {} }` continues the run, under the same rules as
+  any paused screen (only the user who started it; see
+  [actions as tools](/docs/ai/actions-as-tools#completing-a-paused-screen-flow)).
+  So no run is left that its caller cannot continue. The params of the call
+  never answer such a screen: it has no field to answer.
+
+Before this change, such a screen passed through unless its author set
+`waitForInput: true`. Existing flows now stop on it; set `waitForInput: false`
+on a screen that should keep passing through.
 
 ### A screen the caller already answered does not pause
 

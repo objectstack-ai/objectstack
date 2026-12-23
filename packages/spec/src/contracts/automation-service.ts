@@ -575,8 +575,9 @@ export interface ScreenSpec {
  * party that holds the graph — so a client ⛔ never walks the flow itself.
  *
  * "Another screen" means another `screen` node this run can still pause on
- * and serve before it ends. A screen that never pauses (no fields and no
- * `waitForInput`) does not count. A pause that serves no screen (an approval,
+ * and serve before it ends. A screen that does not pause on this run does
+ * not count: `waitForInput: false`, or no fields with `waitForInput` unset and
+ * either no title or text or no person behind the run. A pause that serves no screen (an approval,
  * a wait) may end the stretch of screens a runner draws, so a screen that can
  * only be reached past one counts as possible, never as certain.
  */

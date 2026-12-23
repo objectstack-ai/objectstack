@@ -31,6 +31,7 @@ import {
   flowNodeConfigRefusals,
   flowNodeValueTemplateRefusals,
   isExpressionEnvelopeShaped,
+  resolveFlowTriggerKind,
 } from '@objectstack/spec/automation';
 import type {
   MockResults,
@@ -358,12 +359,19 @@ export class FlowSimulator {
     }
 
     if (type === 'screen') {
-      // Mirror the engine's `shouldPause`: a screen suspends only when it
-      // collects input (`fields`) or explicitly opts in (`waitForInput`).
-      // A field-less / `waitForInput:false` screen is a server pass-through.
+      // Mirror the engine's `screenWantsPause`: `waitForInput` decides when
+      // set; unset, a screen with fields suspends, and so does a field-less
+      // one with a title or text on a run a person started (objectstack#43807).
+      // The Debug run stands for the run the flow's start gives it: a flow
+      // that starts on a record change, a schedule, a time-relative sweep or a
+      // webhook has no person behind it, so such a screen passes through.
       const fields = Array.isArray(node.config?.fields) ? (node.config!.fields as unknown[]) : [];
       const waitForInput = node.config?.waitForInput;
-      const shouldPause = waitForInput === true || (fields.length > 0 && waitForInput !== false);
+      const hasText = (v: unknown) => typeof v === 'string' && v.trim().length > 0;
+      const personRun = resolveFlowTriggerKind({ nodes: [...this.nodes.values()] }) === undefined;
+      const shouldPause = waitForInput === true
+        || (waitForInput !== false && (fields.length > 0
+          || ((hasText(node.config?.title) || hasText(node.config?.description)) && personRun)));
       if (shouldPause) {
         this.state.status = 'paused';
         this.state.pausedReason = 'screen';

@@ -10,6 +10,7 @@ import { renderTextSlot } from './template.js';
 import { parseNodeConfig } from './parse-config.js';
 import { resolveValueSlot, resolveValueSlotMap } from './value-slot-map.js';
 import { judgeHeadlessScreen } from '../screen-input-contract.js';
+import { screenWantsPause } from './screen-pause.js';
 import { refuseNode } from '../guard-refusal.js';
 import { refusalCarriedBy } from '../inner-refusal.js';
 import { isPackageScopedRefusal } from '../function-package-scope.js';
@@ -23,9 +24,11 @@ import { isPackageScopedRefusal } from '../function-package-scope.js';
  *   (or sets `config.waitForInput === true`) suspends the run on entry via the
  *   engine's durable pause (ADR-0019), surfacing a `ScreenSpec` for the client
  *   to render; the run continues via `resume()` with the collected values (set
- *   as bare flow variables). A field-less screen — or one with
- *   `waitForInput === false` — stays a server pass-through (input vars, if any,
- *   are already injected from `context.params`). Since #15705 a screen the
+ *   as bare flow variables). A screen with `waitForInput === false` stays a
+ *   server pass-through (input vars, if any, are already injected from
+ *   `context.params`), and so does a field-less one with `waitForInput` unset,
+ *   except that since #43807 one with a title or a body text suspends when a
+ *   person started the run (`screenWantsPause`). Since #15705 a screen the
  *   RUN'S CALLER already answered is a fourth pass-through: when the caller
  *   supplied this screen's own fields and every `required` one is bound, there
  *   is nothing left to collect, so the run continues rather than parking on a
@@ -360,7 +363,12 @@ export function registerScreenNodes(engine: AutomationEngine, ctx: PluginContext
                 },
               },
             },
-            waitForInput: { type: 'boolean', title: 'Wait for input', description: 'Pause to show this screen even with no fields (a message / confirmation). A field-less screen with this off is a server pass-through.' },
+            // [#43807] `default: true` is what the designer draws when the key
+            // is unset (shown, never written): unset already stops on a
+            // screen with fields and, on a person's run, on one with a title
+            // or text. Explicit `true` still differs from unset in one place:
+            // a screen with fields the caller already answered (#15705).
+            waitForInput: { type: 'boolean', default: true, title: 'Stop for the user to confirm', description: 'On by default. When off, a text-only page is skipped and the user never sees it.' },
             objectName: { type: 'string', title: 'Object form', xRef: { kind: 'object' }, description: 'Render this object’s full create/edit form (incl. master-detail) instead of a flat field list.' },
             idVariable: { type: 'string', title: 'Saved-record variable', description: 'Object form only: variable bound to the saved record’s id, for later steps.' },
             mode: { type: 'string', enum: ['create', 'edit'], default: 'create', title: 'Form mode', description: 'Object form only.' },
@@ -453,10 +461,12 @@ export function registerScreenNodes(engine: AutomationEngine, ctx: PluginContext
                 if (n.type === 'subflow') return 'subflow';
                 if (n.type !== 'screen') return engine.getActionDescriptor(n.type)?.supportsPause === true ? 'pause' : 'plain';
                 // The executor's own pause rule, below: an object form always
-                // pauses, `waitForInput` decides, else declared fields do.
-                const raw = (n.config ?? {}) as { objectName?: unknown; fields?: unknown; waitForInput?: unknown };
+                // pauses, else `screenWantsPause` decides (a field-less screen
+                // with a title or text pauses on a person's run, #43807).
+                const raw = (n.config ?? {}) as { objectName?: unknown; fields?: unknown; waitForInput?: unknown; title?: unknown; description?: unknown };
                 if ((typeof raw.objectName === 'string' && raw.objectName.trim()) || raw.waitForInput === true) return 'screen';
-                if (!Array.isArray(raw.fields) || raw.fields.length === 0 || raw.waitForInput === false) return 'plain';
+                if (!screenWantsPause(raw, context)) return 'plain';
+                if (!Array.isArray(raw.fields) || raw.fields.length === 0) return 'screen';
                 return judgeHeadlessScreen(raw.fields, new Map(), context).supplied.length > 0 ? 'maybe-screen' : 'screen';
             });
             if (!read || (context as { $parentRunId?: unknown }).$parentRunId == null) return read;
@@ -520,7 +530,10 @@ export function registerScreenNodes(engine: AutomationEngine, ctx: PluginContext
         const hasFields = rawFields.length > 0;
         // Suspend to collect input when the screen declares fields, or opts in
         // explicitly. `waitForInput === false` forces a server pass-through.
-        const wantsPause = cfg.waitForInput === true || (hasFields && cfg.waitForInput !== false);
+        // [#43807] With `waitForInput` unset, a field-less screen with a title
+        // or text suspends too when a person started the run: a confirmation
+        // the author wrote is meant to be read (`screenWantsPause`).
+        const wantsPause = screenWantsPause(cfg, context);
         // #15705 — a screen whose inputs the CALLER already supplied is
         // answered, so the run continues instead of parking on a form nobody
         // will ever submit. A headless invoker (`run_action` over MCP) seeds

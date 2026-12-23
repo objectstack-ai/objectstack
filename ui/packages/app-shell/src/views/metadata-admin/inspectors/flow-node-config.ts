@@ -952,8 +952,9 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
   ],
   // Screen — collect input (a flat `fields` list) OR render an object's full
   // create/edit form (`objectName`, master-detail). `title`/`description`
-  // head the screen (both render `{{ }}` holes); `waitForInput` forces a
-  // pause on a field-less message/confirmation screen. All optional and shown
+  // head the screen (both render `{{ }}` holes); `waitForInput` off skips a
+  // screen, and unset a field-less screen with a title or text stops on a
+  // run a person started (objectstack#43807). All optional and shown
   // together so neither a message screen nor an object-form step needs JSON.
   screen: [
     cfg('title', 'Title', 'text', { placeholder: 'Request a discount', help: 'Heading shown above the screen.', refMode: 'hole' }),
@@ -981,8 +982,15 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
         { key: 'visibleWhen', label: 'Visible when', kind: 'expression', placeholder: 'createOpportunity == true' },
       ],
     }),
-    cfg('waitForInput', 'Wait for input', 'boolean', {
-      help: 'Pause to show this screen even with no fields (a message / confirmation). A field-less screen with this off is a server pass-through.',
+    // objectstack#43807 — drawn ticked when unset (shown, never written): the
+    // runtime stops on an unset screen with fields, and on a person's run on
+    // a field-less one with a title or text. The spec applies no `.default()`
+    // (an explicit `true` still differs from unset: a screen with fields the
+    // caller already answered, objectstack#15705), so this declaration is a
+    // row of the reconciliation's UNBACKED register.
+    cfg('waitForInput', 'Stop for the user to confirm', 'boolean', {
+      defaultValue: 'true',
+      help: 'On by default. When off, a text-only page is skipped and the user never sees it.',
     }),
     cfg('objectName', 'Object form', 'reference', {
       ref: { kind: 'object' },
