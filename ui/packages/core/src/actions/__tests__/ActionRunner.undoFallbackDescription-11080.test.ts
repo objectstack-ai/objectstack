@@ -82,3 +82,31 @@ describe('undoable update — the description of an unlabelled action names the 
     expect(result.undo?.description).toBe(label);
   });
 });
+
+describe('undoable update — the snapshot carries the record\'s versions (objectstack#42809)', () => {
+  function runnerAnswering(data: unknown) {
+    const runner = new ActionRunner({ objectName: 'task' });
+    runner.setToastHandler(() => {});
+    runner.registerHandler('script', vi.fn(async () => ({ success: true, data })));
+    return runner;
+  }
+  const row = { id: 't_1', status: 'open', updated_at: '2026-12-22T01:00:00.000Z' };
+  const record = { id: 't_1', status: 'closed', updated_at: '2026-12-22T02:00:00.000Z' };
+
+  it('reads the version before off the row and the one after off the written record', async () => {
+    const result = await runnerAnswering({ operation: 'update', object: 'task', id: 't_1', record })
+      .execute(closeTask({ params: { _rowRecord: row } }));
+
+    expect(result.undo).toMatchObject({ version: record.updated_at, priorVersion: row.updated_at });
+    expect(globalUndoManager.peekUndo()?.version).toBe(record.updated_at);
+  });
+
+  it('names no version when neither carries one', async () => {
+    const result = await runnerAnswering({ operation: 'update', record: { id: 't_1', updated_at: null } })
+      .execute(closeTask());
+
+    expect(result.undo).toBeDefined();
+    expect(result.undo).not.toHaveProperty('version');
+    expect(result.undo).not.toHaveProperty('priorVersion');
+  });
+});

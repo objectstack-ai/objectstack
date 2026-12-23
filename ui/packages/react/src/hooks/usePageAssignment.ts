@@ -56,7 +56,13 @@ export interface PageAssignmentOptions {
   app?: string;
   /** Form factor filter (reserved for future use). */
   formFactor?: 'desktop' | 'tablet' | 'phone';
-  /** Optional explicit page name override; bypasses object-based lookup. */
+  /**
+   * Optional explicit page name override; bypasses object-based lookup and
+   * answers the first page of that name. A name is unique within a package
+   * only: a caller that must tell two packages' pages of one name apart picks
+   * by the page's `_packageId` itself, as the console's named record page
+   * route does.
+   */
   pageName?: string;
 }
 

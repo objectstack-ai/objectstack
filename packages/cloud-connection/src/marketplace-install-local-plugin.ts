@@ -115,7 +115,9 @@
  *          uninstall keeps every record). `keep` loads beside them. `ask`, on
  *          a first install that finds such rows in scope, holds the load and
  *          answers `seeded: { mode: 'skipped', reason: 'earlier-sample-data',
- *          earlierSampleData: { count, locales } }`; the ledger entry records
+ *          earlierSampleData: { count, locales, kept? } }` (`count` and `kept`
+ *          read as in the sample-data count: the rows a purge would delete,
+ *          and the ones it would leave); the ledger entry records
  *          it (`sampleDataNotLoaded`) and the installer then keeps them and
  *          loads (the reseed door), clears them (the purge door) and loads, or
  *          stops there. Another value, or the key beside an unmanaged install,
@@ -371,7 +373,7 @@ import { ConnectionCredentialStore } from './connection-credential-store.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import { unchangedAdjustmentsIn, unchangedAdjustmentsOf } from './marketplace-install-local-adjustment-record.js';
 import { InstallProgressBoard, installProgressPhasesFor, INSTALL_PROGRESS_QUERY_PARAMS } from './marketplace-install-local-progress.js';
-import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
+import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, type KeptSampleRows, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
 import { noSampleDataInstallError } from './marketplace-install-local-config-app-refusal.js';
 import {
     INSTALL_LOCAL_DOOR_SERVICE, TARGET_NAMESPACE_ON_MANAGED_INSTALL_MESSAGE, grantRefusalEvent, recordUnmanagedImportEvent,
@@ -411,6 +413,8 @@ import {
     type InstallRenameRefusal,
     type InstallRenameTable,
 } from './marketplace-install-declared-renames.js';
+// [#42788] The insert path's verdict on supplied values, for the sign-up judge.
+import { validateInsertValues } from '@objectstack/objectql';
 // [#35390] The engine's capture of one object's stored computed fields, and
 // the report of its fill — the walk `os migrate stored-expressions` runs.
 // Types only: the door asks the data engine it is handed, by member.
@@ -429,6 +433,7 @@ import type {
     IFieldFileService, IMetadataService, IObjectQLEngine, ISecurityService,
 } from '@objectstack/spec/contracts';
 import { FIELD_FILE_SERVICE } from '@objectstack/spec/contracts';
+import { preferredLocaleFromHeader } from '@objectstack/spec/system';
 import type { II18nService } from '@objectstack/spec/contracts';
 import { EVERYONE_POSITION } from '@objectstack/spec/identity';
 import type {
@@ -468,9 +473,12 @@ import { judgeOverrideWrite, overrideWriteIdentityOf, overrideWriteItemsOf, type
 // [ADR-0146 D10, #28564] The `__c` extension-field reservation's one judge, step 1c'', and
 // the arrangement judge beside it (step 1c-arrangement).
 import {
+    extensionSignUpInstallMessage,
     judgeExtensionFieldSuffix,
+    judgeExtensionSignUp,
     judgeRedeclaredOwnerFields,
     redeclaredOwnerFieldInstallMessage,
+    type ExtensionSignUpFinding,
     type ObjectOwnerDeclaration,
     type RedeclaredOwnerFieldRefusal,
 } from '@objectstack/metadata-protocol';
@@ -894,7 +902,7 @@ function accessUpgradeRecordOf(
 
 /** The service, narrowed per consumer: the one verb this door calls. */
 type AccessUpgradeCheckService = {
-    check?(request: { packageId: string; manifest: unknown; previousManifest?: unknown }): Promise<AccessUpgradeCheckAnswer>;
+    check?(request: { packageId: string; manifest: unknown; previousManifest?: unknown; locale?: string }): Promise<AccessUpgradeCheckAnswer>;
 };
 
 /** `type 'name', cell` — how the refusal names a listed adjustment. */
@@ -2144,11 +2152,21 @@ type SampleDataDoor = 'install' | 'reseed' | 'purge';
  * [#39798, ruling 7591829901 D1] Sample rows an earlier install of a package
  * left behind, found by an install that asked first (`earlierSampleData:
  * 'ask'`): how many, and the languages (the datasets' `locale` tags) they were
- * found in — empty when only locale-neutral datasets matched.
+ * found in — empty when only locale-neutral datasets matched. [#43160] `count`
+ * is the number a purge now would delete, and `kept` the rows it would leave
+ * in place because a record the seed did not create depends on them, both the
+ * sample-data count's members; `kept` is absent when none would stay. The rows
+ * that are here are the two together.
  */
 export interface EarlierSampleData {
     count: number;
     locales: string[];
+    kept?: KeptSampleRows;
+}
+
+/** How many of an earlier install's sample rows are here: the ones a purge would delete and the ones it would keep. */
+function earlierRowsHere(earlier: EarlierSampleData): number {
+    return earlier.count + (earlier.kept?.count ?? 0);
 }
 
 function noActiveOrganizationRefusal(door: SampleDataDoor): string {
@@ -4226,7 +4244,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         let accessUpgradeConfirmation: InstalledEntry['accessUpgradeConfirmation'];
         let accessAdjustments: AccessFinding[] | null | undefined;
         if (upgrade) {
-            const access = await this.evaluateAccessUpgradeGate(ctx, manifestId, converted, previousEntry, body, userId);
+            // [#42711] The findings are read by the person confirming, so they
+            // are said in the language their console asks in; a caller that
+            // names none (the CLI) reads English.
+            const readerLocale = preferredLocaleFromHeader(c.req?.raw?.headers?.get?.('accept-language'));
+            const access = await this.evaluateAccessUpgradeGate(ctx, manifestId, converted, previousEntry, body, userId, readerLocale);
             if (access.refusal) return c.json(access.refusal.body, access.refusal.status);
             accessUpgradeConfirmation = access.confirmation;
             accessAdjustments = access.adjustments;
@@ -4326,6 +4348,22 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     code: UNRUNNABLE_REFUSAL_CODE,
                     message: redeclaredOwnerFieldInstallMessage(manifestId, redeclaredRefusals),
                     details: { refusals: redeclaredRefusals },
+                },
+            }, UNRUNNABLE_REFUSAL_STATUS);
+        }
+
+        // 2e''. [#42788] ⭐ AN EXTENSION THAT WOULD STOP PEOPLE FROM SIGNING UP:
+        //     a field or unique index on a table the sign-in library writes,
+        //     which that library's own writes cannot satisfy. Refused in the
+        //     same envelope, before any write; the judge is `os validate`'s.
+        const signUpRefusals = this.extensionSignUpRefusalsOf(ctx, converted, manifestId);
+        if (signUpRefusals.length > 0) {
+            return c.json({
+                success: false,
+                error: {
+                    code: UNRUNNABLE_REFUSAL_CODE,
+                    message: extensionSignUpInstallMessage(manifestId, signUpRefusals),
+                    details: { refusals: signUpRefusals },
                 },
             }, UNRUNNABLE_REFUSAL_STATUS);
         }
@@ -4573,9 +4611,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             userId,
             ...(holdOnEarlierRows ? { holdOnEarlierRows } : {}),
         });
-        if (seededSummary.seeded.earlierSampleData) {
+        const heldOver = seededSummary.seeded.earlierSampleData;
+        if (heldOver) {
             entry.withSampleData = false;
-            entry.sampleDataNotLoaded = { reason: 'earlier-sample-data', ...seededSummary.seeded.earlierSampleData };
+            // The ledger records what was found, not what a purge would delete.
+            entry.sampleDataNotLoaded = { reason: 'earlier-sample-data', count: earlierRowsHere(heldOver), locales: heldOver.locales };
             try {
                 this.ledger.write(entry);
             } catch { /* non-fatal — the answer carries the count either way */ }
@@ -5598,6 +5638,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * refusal names each one, and names the listed fail-open adjustments that
      * are unchanged and so need no acknowledgement. Every other adjustment is
      * listed only.
+     *
+     * [#42711] `readerLocale`, the request's `Accept-Language`, is the language
+     * the check says each finding and adjustment in; the token does not depend
+     * on it.
      */
     private evaluateAccessUpgradeGate = async (
         ctx: PluginContext,
@@ -5606,6 +5650,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         previousEntry: InstalledEntry | null | undefined,
         body: any,
         userId: string,
+        readerLocale: string | undefined,
     ): Promise<{
         refusal?: { body: Record<string, unknown>; status: 409 | 503 };
         confirmation?: InstalledEntry['accessUpgradeConfirmation'];
@@ -5628,6 +5673,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 packageId: manifestId,
                 manifest: converted,
                 ...(previousEntry?.manifest ? { previousManifest: this.convertPackageBodyForward(ctx, previousEntry.manifest) } : {}),
+                ...(readerLocale !== undefined ? { locale: readerLocale } : {}),
             });
         } catch (err: any) {
             answer = { outcome: 'stopped', reading: 'the access upgrade check', error: String(err?.message ?? err) };
@@ -6211,7 +6257,36 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         ctx: PluginContext,
         converted: Record<string, any>,
         manifestId: string,
-    ): RedeclaredOwnerFieldRefusal[] => {
+    ): RedeclaredOwnerFieldRefusal[] => this.objectExtensionSubjectsOf(ctx, converted, manifestId).flatMap((subject) => judgeRedeclaredOwnerFields(subject));
+
+    /**
+     * [#42788] Step 2e'' of {@link handleInstall}: the same bodies and owners as
+     * {@link redeclaredOwnerFieldRefusalsOf}, judged by
+     * `@objectstack/metadata-protocol`'s `judgeExtensionSignUp`. Its warnings go
+     * to the log, one line each: the install stands, and a hook of the package
+     * or this environment's boot decides whether sign-up does.
+     */
+    private extensionSignUpRefusalsOf = (
+        ctx: PluginContext,
+        converted: Record<string, any>,
+        manifestId: string,
+    ): ExtensionSignUpFinding[] => this.objectExtensionSubjectsOf(ctx, converted, manifestId).flatMap((subject) => {
+        const { refusals, warnings } = judgeExtensionSignUp({ ...subject, checkValues: validateInsertValues });
+        for (const warning of warnings) {
+            ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${manifestId}: ${warning.path}: ${warning.message}`);
+        }
+        return refusals;
+    });
+
+    /** What an `objectExtensions` judge is asked per package body: its id, its extensions and hooks, its path prefix, the owner of an object by name. */
+    private objectExtensionSubjectsOf = (
+        ctx: PluginContext,
+        converted: Record<string, any>,
+        manifestId: string,
+    ): Array<{
+        packageId: string | undefined; objectExtensions: unknown; hooks: unknown; at: string;
+        ownerOf: (name: string) => ObjectOwnerDeclaration | undefined;
+    }> => {
         const bodies: Array<{ id: string | undefined; body: Record<string, any>; prefix: string }> = Array.isArray(converted.packages)
             ? converted.packages.flatMap((entry: unknown, index: number) => {
                 if (!isPlainObject(entry) || !isPlainObject(entry.manifest)) return [];
@@ -6238,8 +6313,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             const installed = registry?.getObjectOwner?.(name);
             return installed ? { packageId: installed.packageId, definition: installed.definition } : undefined;
         };
-        return bodies.flatMap(({ id, body, prefix }) => judgeRedeclaredOwnerFields({
-            packageId: id, objectExtensions: body.objectExtensions, ownerOf, at: prefix,
+        return bodies.map(({ id, body, prefix }) => ({
+            packageId: id, objectExtensions: body.objectExtensions, hooks: body.hooks, ownerOf, at: prefix,
         }));
     };
 
@@ -6950,7 +7025,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 { problems: [...plan.problems], ...(versionGap ? { versionGap } : {}) });
         }
 
-        // 2. The managed install's 2d and 2e, before any write.
+        // 2. The managed install's 2d, 2e, 2e' and 2e'', before any write.
         const overrideGate = await this.evaluateOverrideWriteGate(ctx, manifestId, converted);
         if (overrideGate.refusals.length > 0) return c.json(overrideGateRefusalBody(manifestId, overrideGate.refusals), 403);
         const patchTargetRefusals = this.fieldPatchTargetRefusalsOf(ctx, converted);
@@ -6966,6 +7041,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         if (redeclaredRefusals.length > 0) {
             return refuse(UNRUNNABLE_REFUSAL_STATUS, UNRUNNABLE_REFUSAL_CODE,
                 redeclaredOwnerFieldInstallMessage(manifestId, redeclaredRefusals), { refusals: redeclaredRefusals });
+        }
+        const signUpRefusals = this.extensionSignUpRefusalsOf(ctx, converted, manifestId);
+        if (signUpRefusals.length > 0) {
+            return refuse(UNRUNNABLE_REFUSAL_STATUS, UNRUNNABLE_REFUSAL_CODE,
+                extensionSignUpInstallMessage(manifestId, signUpRefusals), { refusals: signUpRefusals });
         }
 
         // 3. The pair here: declared as the ensure door writes it, writable.
@@ -7773,6 +7853,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *     `externalId`, the key the install and the reseed match on.
      *     A row whose key no seed record declares (user-authored data) is never
      *     touched; a key carried by more than one row in scope is not guessed.
+     *   • [#43160] A seed row whose delete would take a record the seed did
+     *     not create along (the engine cascades to a line item somebody added
+     *     to a sample opportunity) stays, with the seed rows that record needs.
+     *     The answer's `kept` counts them by reason and is absent when none
+     *     stayed; `withSampleData` is then `true`, as the listing reads it.
      *   • Scope is the install's: under an organization wall, the caller's
      *     active organization (the same `organizationWallActive` +
      *     `resolveActiveOrgId` the install and reseed seed under), and a session
@@ -7786,7 +7871,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *
      * `skipped` counts seed records no row in scope carries (already deleted);
      * `errors` counts records that could not be purged — refused by the engine,
-     * or not identifiable — each reason logged.
+     * not identifiable, or not judged because a read failed — each reason logged.
      *
      * [#21834] An entry whose declared protocol range excludes this runtime is
      * refused first, with the install route's `422 OS_PROTOCOL_INCOMPATIBLE`
@@ -8063,7 +8148,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const { SeedLoaderService } = await import('@objectstack/runtime');
         const loader = new (SeedLoaderService as any)(ql, metadata, ctx.logger);
         const graph = await loader.buildDependencyGraph([...new Set(datasets.map((d: any) => String(d.object)))]);
-        const { deleted, skipped, errors } = await purgeSeedRows({
+        const { deleted, skipped, errors, kept } = await purgeSeedRows({
             engine: ql,
             datasets,
             graph,
@@ -8071,22 +8156,24 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             warn: (message) => ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${manifestId}: ${message}`),
         });
 
-        // Flip flag so UI reflects the empty baseline. `sampleDataPurged`
-        // additionally tells the rehydrate-time healer this emptiness is
-        // deliberate — demo rows must not come back on the next restart.
+        // Flip flag so UI reflects the empty baseline, or [#43160] the sample
+        // rows that stayed. `sampleDataPurged` additionally tells the
+        // rehydrate-time healer this emptiness is deliberate — demo rows must
+        // not come back on the next restart.
+        const withSampleData = kept !== undefined;
         if (entry) {
             try {
-                entry.withSampleData = false;
+                entry.withSampleData = withSampleData;
                 entry.sampleDataPurged = true;
                 delete entry.sampleDataNotLoaded; // [#39798] emptied on purpose, nothing held
                 this.ledger.write(entry);
             } catch { /* non-fatal */ }
         }
 
-        ctx.logger?.info?.(`[MarketplaceInstallLocal] purged ${manifestId}${organizationId ? ` (org=${organizationId})` : ''}: deleted=${deleted} skipped=${skipped} errors=${errors}`);
+        ctx.logger?.info?.(`[MarketplaceInstallLocal] purged ${manifestId}${organizationId ? ` (org=${organizationId})` : ''}: deleted=${deleted} skipped=${skipped} errors=${errors}${kept ? ` kept=${kept.count}` : ''}`);
         return c.json({
             success: true,
-            data: { manifestId, deleted, skipped, errors, withSampleData: false },
+            data: { manifestId, deleted, skipped, errors, ...(kept ? { kept } : {}), withSampleData },
         }, 200);
     };
 
@@ -8169,12 +8256,14 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * GET /api/v1/marketplace/install-local/:manifestId/sample-data
      *
      * How many of the package's sample rows the caller's scope still holds:
-     * `{ manifestId, count, unidentified }`. `count` is the number of rows a
-     * purge run now would delete — {@link countSeedRows}, the purge's own
-     * {@link matchSeedRows} pass with nothing deleted — so the console can say
-     * "N records will go" after a reload, when the install answer's
-     * `data.seeded` is long gone. `unidentified` is the seed records the purge
-     * would report in `errors` and leave in place.
+     * `{ manifestId, count, unidentified, kept? }`. `count` is the number of
+     * rows a purge run now would delete — {@link countSeedRows}, the purge's
+     * own {@link matchSeedRows} pass and keep-rule with nothing deleted — so
+     * the console can say "N records will go" after a reload, when the install
+     * answer's `data.seeded` is long gone. `unidentified` is the seed records
+     * the purge would report in `errors` and leave in place. [#43160] `kept`,
+     * the purge answer's member, is the rows it would leave in place because a
+     * record the seed did not create depends on them; absent when none would.
      *
      * A read of its own, not a switch on the purge: a GET can delete nothing,
      * whatever the request carries, and it takes no query parameter at all
@@ -8215,9 +8304,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         if (!manifestId) {
             return c.json({ success: false, error: { code: 'INVALID_REQUEST', message: 'manifestId path param required.' } }, 400);
         }
-        const answer = (count: number, unidentified: number): Response => c.json({
+        const answer = (count: number, unidentified: number, kept?: KeptSampleRows): Response => c.json({
             success: true,
-            data: { manifestId, count, unidentified },
+            data: { manifestId, count, unidentified, ...(kept ? { kept } : {}) },
         }, 200);
 
         let datasets: PurgeSeedDataset[];
@@ -8272,7 +8361,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const { SeedLoaderService } = await import('@objectstack/runtime');
         const loader = new (SeedLoaderService as any)(ql, metadata, ctx.logger);
         const graph = await loader.buildDependencyGraph([...new Set(datasets.map((d: any) => String(d.object)))]);
-        const { count, unidentified } = await countSeedRows({
+        const { count, unidentified, kept } = await countSeedRows({
             engine: ql,
             datasets,
             graph,
@@ -8282,8 +8371,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 + `${problem.records} seed record(s) of ${problem.object} (${problem.kind}: ${problem.detail}); `
                 + 'a purge would leave them in place',
             ),
+            warn: (message) => ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${manifestId}: the sample-data count: ${message}`),
         });
-        return answer(count, unidentified);
+        return answer(count, unidentified, kept);
     };
 
     /**
@@ -9146,7 +9236,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     if (earlier) {
                         seedSummary = { mode: 'skipped', reason: 'earlier-sample-data', earlierSampleData: earlier };
                         ctx.logger?.info?.(
-                            `[MarketplaceInstallLocal] ${appId}: ${earlier.count} sample row(s) an earlier install left behind are `
+                            `[MarketplaceInstallLocal] ${appId}: ${earlierRowsHere(earlier)} sample row(s) an earlier install left behind are `
                             + `still here${earlier.locales.length > 0 ? ` (${earlier.locales.join(', ')})` : ''}; this install's `
                             + 'sample data is held for the installer\'s choice',
                         );
@@ -9195,13 +9285,15 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
 
     /**
      * [#39798, ruling 7591829901 D1] The sample rows an earlier install of this
-     * package left in scope, counted before this install loads its own: the
-     * rows the purge would delete for the package's datasets — every language
-     * the package ships, since the earlier install may have loaded another —
-     * with the languages they were found in. `undefined` when there are none,
-     * and when they cannot be counted: a count that did not run never holds
-     * the load (the load then runs as `keep` would, which deletes and
-     * overwrites nothing), and is said once.
+     * package left in scope, counted before this install loads its own by the
+     * purge's own reading of the package's datasets ({@link countSeedRows}):
+     * [#43160] the rows a purge would delete, the number the installer's
+     * delete is offered with, and beside it the ones it would keep — every
+     * language the package ships, since the earlier install may have loaded
+     * another — with the languages they were found in. `undefined` when there
+     * are none, and when they cannot be counted: a count that did not run never
+     * holds the load (the load then runs as `keep` would, which deletes and
+     * overwrites nothing), and is said.
      */
     private earlierSampleRows = async (
         ctx: PluginContext,
@@ -9216,8 +9308,15 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             const loader = new (SeedLoaderService as any)(ql, metadata, ctx.logger);
             const graphOf = (sets: PurgeSeedDataset[]) => loader.buildDependencyGraph([...new Set(sets.map((d) => String(d.object)))]);
             const quiet = () => { /* an unidentifiable record is not an earlier row */ };
-            const { count } = await countSeedRows({ engine: ql, datasets, graph: await graphOf(datasets), organizationId, report: quiet });
-            if (count === 0) return undefined;
+            const { count, kept } = await countSeedRows({
+                engine: ql,
+                datasets,
+                graph: await graphOf(datasets),
+                organizationId,
+                report: quiet,
+                warn: (message) => ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${appId}: counting an earlier install's sample rows: ${message}`),
+            });
+            if (count === 0 && !kept) return undefined;
             // Which languages: each locale's own datasets, asked for ANY row.
             const byLocale = new Map<string, PurgeSeedDataset[]>();
             for (const dataset of datasets) {
@@ -9233,7 +9332,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 const match = await matchSeedRows({ engine: ql, datasets: sets, graph: await graphOf(sets), organizationId, report: quiet, firstOnly: true });
                 if (match.rows.length > 0) locales.push(locale);
             }
-            return { count, locales };
+            return { count, locales, ...(kept ? { kept } : {}) };
         } catch (err: any) {
             ctx.logger?.warn?.(
                 `[MarketplaceInstallLocal] ${appId}: whether an earlier install left sample rows behind could not be counted `

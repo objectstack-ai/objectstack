@@ -7,7 +7,7 @@ import { makeTzShift } from './GanttView';
 describe('makeTzShift', () => {
   it('no timeZone → identity', () => {
     const s = makeTzShift(undefined);
-    expect(s.delta).toBe(0);
+    expect(s.identity).toBe(true);
     const d = new Date('2026-07-20T00:00:00Z');
     expect(s.to(d)).toBe(d);
     expect(s.from(d)).toBe(d);
@@ -15,7 +15,7 @@ describe('makeTzShift', () => {
 
   it('invalid IANA name → identity fallback (no throw)', () => {
     const s = makeTzShift('Not/AZone');
-    expect(s.delta).toBe(0);
+    expect(s.identity).toBe(true);
   });
 
   it('to/from round-trips to the exact original instant', () => {

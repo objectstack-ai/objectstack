@@ -58,6 +58,11 @@
  * still refuses such a run with `web_search_unavailable`. A draft run is never
  * held here: the answer is about the published definition, and the route
  * judges the draft's own setting when it runs.
+ *
+ * The write-back object and its fields are named by their labels
+ * (`write-back-labels.ts`, objectstack#43295), and the panel is drawn once that
+ * read has settled, so an API name never turns into a label on screen. The
+ * requests carry the API names.
  */
 
 import * as React from 'react';
@@ -89,7 +94,8 @@ import {
   type AgentRunRefusal,
   type AgentRunsState,
 } from './agent-run-api.js';
-import { quotedFieldList, writeBackFieldNames, type AgentWriteBack } from './agent-write-back-fields.js';
+import { writeBackFieldNames, type AgentWriteBack } from './agent-write-back-fields.js';
+import { useWriteBackLabels, writeBackNames, type WriteBackLabels } from './write-back-labels.js';
 
 export type { AgentWriteBack } from './agent-write-back-fields.js';
 
@@ -159,6 +165,7 @@ export function AgentTestPanel({
   locale,
 }: AgentTestPanelProps) {
   const adapter = useAdapter() as unknown;
+  const labels = useWriteBackLabels(writeBack);
   const [picked, setPicked] = React.useState<Version>('published');
   // With no draft pending there is nothing to choose: the published version runs (also after the draft is published or discarded).
   const version: Version = draftPending ? picked : 'published';
@@ -229,6 +236,18 @@ export function AgentTestPanel({
     );
   }
 
+  if (labels.loading) {
+    return (
+      <PanelCard>
+        <div className="flex items-center gap-2 py-3 text-xs text-muted-foreground" data-testid="agent-test-loading">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" /> {tr('engine.studio.loading', locale)}
+        </div>
+      </PanelCard>
+    );
+  }
+
+  const names = writeBackNames(labels, locale);
+
   return (
     <PanelCard>
       {/* Which definition runs: a choice only while a draft is pending */}
@@ -259,7 +278,7 @@ export function AgentTestPanel({
       {/* The record */}
       <div className="space-y-2">
         <label htmlFor="agent-test-record" className="block text-[13px] font-semibold">
-          {tFormat('engine.agentRun.record.label', locale, { object: writeBack.object })}
+          {tFormat('engine.agentRun.record.label', locale, { object: labels.object })}
         </label>
         <div className="flex items-center gap-2">
           <Input
@@ -320,9 +339,9 @@ export function AgentTestPanel({
           >
             <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
-              {writeBackFieldNames(writeBack).length > 1
-                ? tFormat('engine.agentRun.preview.writeWarningFields', locale, { fields: quotedFieldList(writeBackFieldNames(writeBack), locale) })
-                : tFormat('engine.agentRun.preview.writeWarning', locale, { field: writeBack.field })}
+              {names.several
+                ? tFormat('engine.agentRun.preview.writeWarningFields', locale, { fields: names.fields })
+                : tFormat('engine.agentRun.preview.writeWarning', locale, { field: labels.fieldLabel(writeBack.object, writeBack.field) })}
             </span>
           </p>
         )}
@@ -351,6 +370,7 @@ export function AgentTestPanel({
             result={outcome.result}
             recordId={outcome.recordId}
             writeBack={writeBack}
+            labels={labels}
             onShowRuns={onShowRuns}
             agentSwitch={agentSwitch}
             definition={outcome.definition}
@@ -499,6 +519,7 @@ function RunOutcome({
   result,
   recordId,
   writeBack,
+  labels,
   onShowRuns,
   agentSwitch,
   definition,
@@ -507,6 +528,7 @@ function RunOutcome({
   result: AgentRunCallResult<AiAgentRunResponse, AgentRunRefusal>;
   recordId: string;
   writeBack: AgentWriteBack;
+  labels: WriteBackLabels;
   onShowRuns?: () => void;
   agentSwitch?: 'on' | 'off';
   definition: RunDefinition;
@@ -523,7 +545,7 @@ function RunOutcome({
       <RefusedNotice
         status={result.status}
         error={error}
-        writeBack={writeBack}
+        objectName={writeBackNames(labels, locale).object}
         agentSwitch={agentSwitch}
         definition={definition}
         locale={locale}
@@ -535,11 +557,11 @@ function RunOutcome({
   }
 
   const { run, reply, values } = result.data;
-  const { field } = run;
   // The run's own fields (#41535), else the definition's as the form holds it.
-  const runFields: readonly string[] = run.fields && run.fields.length > 0 ? run.fields : writeBackFieldNames({ field, fields: writeBack.fields });
-  const several = runFields.length > 1;
-  const fieldList = quotedFieldList(runFields, locale);
+  const runFields: readonly string[] = run.fields && run.fields.length > 0 ? run.fields : writeBackFieldNames({ field: run.field, fields: writeBack.fields });
+  const fieldLabel = (name: string) => labels.fieldLabel(run.object, name);
+  const field = fieldLabel(run.field);
+  const { several, fields: fieldList } = writeBackNames({ object: labels.object, fields: runFields.map(fieldLabel) }, locale);
 
   if (run.status === 'failed') {
     const refused = run.writeBack === 'refused';
@@ -605,7 +627,7 @@ function RunOutcome({
         <span className="text-muted-foreground">{runMeta(run, locale)}</span>
       </div>
       {values && Object.keys(values).length > 0 ? (
-        <RunValues values={values} order={runFields} written={written} locale={locale} />
+        <RunValues values={values} order={runFields} fieldLabel={fieldLabel} written={written} locale={locale} />
       ) : (
         reply != null && reply !== '' && (
           <div
@@ -630,11 +652,13 @@ function RunOutcome({
 function RunValues({
   values,
   order,
+  fieldLabel,
   written,
   locale,
 }: {
   values: Record<string, string | number | boolean>;
   order: readonly string[];
+  fieldLabel: (name: string) => string;
   written: boolean;
   locale?: string;
 }) {
@@ -649,7 +673,7 @@ function RunValues({
       <dl className="grid grid-cols-[minmax(0,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1.5">
         {names.map((name) => (
           <React.Fragment key={name}>
-            <dt className="truncate font-mono text-xs leading-5 text-muted-foreground" title={name}>{name}</dt>
+            <dt className="truncate text-xs leading-5 text-muted-foreground" title={fieldLabel(name)}>{fieldLabel(name)}</dt>
             <dd className="whitespace-pre-line leading-5" data-testid={`agent-run-value-${name}`}>{shown(values[name]!)}</dd>
           </React.Fragment>
         ))}
@@ -658,11 +682,14 @@ function RunValues({
   );
 }
 
-/** The words for a refusal before the model call: the named reason first, then the code. */
+/**
+ * The words for a refusal before the model call: the named reason first, then
+ * the code. `objectName` is the write-back object as a sentence names it.
+ */
 export function refusalReasonText(
   status: number,
   error: AiAgentRunError | null,
-  writeBack: AgentWriteBack,
+  objectName: string,
   locale?: string,
 ): string {
   switch (error?.details?.reason) {
@@ -677,7 +704,7 @@ export function refusalReasonText(
     case 'agent_has_no_write_back':
       return tr('engine.agentRun.reason.agentHasNoWriteBack', locale);
     case 'record_not_of_write_back_object':
-      return tFormat('engine.agentRun.reason.recordNotOfWriteBackObject', locale, { object: writeBack.object });
+      return tFormat('engine.agentRun.reason.recordNotOfWriteBackObject', locale, { object: objectName });
     case 'web_search_unavailable':
       return tr('engine.agentRun.reason.webSearchUnavailable', locale);
     default:
@@ -777,14 +804,14 @@ function agentDisabledHintKey(definition: RunDefinition, agentSwitch?: 'on' | 'o
 function RefusedNotice({
   status,
   error,
-  writeBack,
+  objectName,
   agentSwitch,
   definition,
   locale,
 }: {
   status: number;
   error: AiAgentRunError;
-  writeBack: AgentWriteBack;
+  objectName: string;
   agentSwitch?: 'on' | 'off';
   definition: RunDefinition;
   locale?: string;
@@ -796,7 +823,7 @@ function RefusedNotice({
     <Notice
       testId="agent-run-refused"
       icon={Ban}
-      title={tFormat('engine.agentRun.refused.title', locale, { reason: refusalReasonText(status, error, writeBack, locale) })}
+      title={tFormat('engine.agentRun.refused.title', locale, { reason: refusalReasonText(status, error, objectName, locale) })}
     >
       {reason === 'agent_disabled' && (
         <p className="text-sm leading-relaxed text-muted-foreground" data-testid="agent-run-disabled-hint">

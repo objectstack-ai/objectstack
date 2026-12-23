@@ -1,6 +1,6 @@
 {
   "card": "capex_approval",
-  "cardSha256": "58b0caffe2d3c54a899fb171af07c5599c37a02da5cc6de27efefffcb39f1e51",
+  "cardSha256": "0bdfb22aecd6009aedb28c21dc9db8b568d2b4fb85998de05db6f755831c8e8a",
   "build": "capex_approval.json",
   "sha256": "e6560b4044cd2cb0920e19ee6af59d33d3c865d5202b27b505d8fce8a528d787",
   "runner": "15a0e9ed",
@@ -24,5 +24,14 @@
     "runner": "15a0e9ed",
     "on": "2026-12-19",
     "build": "88/88"
-  }
+  },
+  "amended": [
+    {
+      "on": "2026-12-22",
+      "card": "objectstack-ai/objectstack#43031",
+      "cardFrom": "58b0caffe2d3c54a899fb171af07c5599c37a02da5cc6de27efefffcb39f1e51",
+      "what": "`cardSha256` re-pinned to the card with the English ask of one question reworded: `top_vendors` now asks for the \"highest total quoted amount\", as its Chinese ask does. Nothing else in the card changed. The build is unchanged (`sha256` as before).",
+      "why": "The card's own text moved, so the provenance named a card file that is no longer in the tree. No Build check reads a question's ask: the build re-scored against the card before and after the edit reads the same checks with the same verdicts, Build 88/88, no roll-up charge."
+    }
+  ]
 }

@@ -13,6 +13,7 @@ import {
   type StoredReferenceEngine,
   type StoredReferenceRegistry,
 } from '../../../utils/stored-package-references.js';
+import { operatorName } from '../../../utils/plugin-trust-store.js';
 import { COMPOSITION_FLAGS, describeCandidate } from './index.js';
 
 async function confirm(question: string): Promise<boolean> {
@@ -41,7 +42,9 @@ async function confirm(question: string): Promise<boolean> {
  *
  * The write goes through the engine under the system context, on a boot that
  * composes the audit plugin, so each bind leaves one `sys_audit_log` row (the
- * column's old and new value). Confirmed with `[y/N]` or `--yes`.
+ * column's old and new value, and as its `actor` the operating-system account
+ * that ran the command: `cli:NAME`). Confirmed with `--yes`, or at a `[y/N]` that
+ * names the item and the package once every check has passed.
  *
  * Exit status: 0 when the row was bound, or the prompt was declined (as its
  * siblings, a decline keeps its code); 1 when the bind was refused, was run
@@ -50,7 +53,9 @@ async function confirm(question: string): Promise<boolean> {
 export default class MigrateStoredReferencesBind extends Command {
   static override description =
     'Bind one stored reference "os migrate stored-references" reported as ambiguous to the package the operator '
-    + 'chose after review (ADR-0150 D10). Re-asks the resolution rule at write time; never picks; one row per run.';
+    + 'chose after review (ADR-0150 D10). Re-asks the resolution rule at write time; never picks; one row per run. '
+    + 'For a flow credential, prefer saving it again on the flow: the row does not say which package saved it. '
+    + 'Bind it only after checking with the system that signs or receives the calls.';
 
   static override examples = [
     '$ os migrate stored-references bind --table sys_sharing_rule --id 1bv08HButRVxI_hC --package com.example.crm',
@@ -89,11 +94,6 @@ export default class MigrateStoredReferencesBind extends Command {
         return fail({ error: 'confirmation_required', hint: 'pass --yes' },
           'Binding writes one row. Re-run with --yes to confirm, or run "os migrate stored-references" to review first.');
       }
-      const ok = await confirm(chalk.bold(`\nBind ${flags.table} "${flags.id}" to package "${flags.package}"? [y/N] `));
-      if (!ok) {
-        printInfo('Aborted — nothing written.');
-        return;
-      }
     }
 
     let stack;
@@ -125,13 +125,23 @@ export default class MigrateStoredReferencesBind extends Command {
           throw new Error('No ObjectQL engine on this stack, so the stored references cannot be read. '
             + 'Run this from the project root whose stack registers the ObjectQL engine.');
         }
-        const outcome = await bindStoredPackageReference(engine, engine.registry, { table: flags.table, id: flags.id, packageId: flags.package });
-        exitCode = outcome.outcome === 'bound' ? 0 : 1;
+        const operator = operatorName();
+        const outcome = await bindStoredPackageReference(engine, engine.registry, {
+          table: flags.table, id: flags.id, packageId: flags.package,
+          ...(operator ? { actor: `cli:${operator}` } : {}),
+          ...(flags.yes ? {} : {
+            confirm: ({ table, id, type, name, packageId }) =>
+              confirm(chalk.bold(`\nBind ${table} "${id}", the reference to the ${type} "${name}", to package "${packageId}"? [y/N] `)),
+          }),
+        });
+        exitCode = outcome.outcome === 'refused' ? 1 : 0;
         if (json) {
           await emitJson({ database: stack.dbLabel, written: outcome.outcome === 'bound' ? 1 : 0, ...outcome });
         } else if (outcome.outcome === 'bound') {
           printSuccess(`${outcome.d8} ${outcome.table} "${outcome.id}": ${outcome.packageColumn} = "${outcome.packageId}" `
             + `(the reference to "${outcome.name}"). One row written; its sys_audit_log row records the change.`);
+        } else if (outcome.outcome === 'declined') {
+          printInfo('Aborted — nothing written.');
         } else {
           printError(outcome.message);
           if (outcome.candidates?.length) printInfo(`Candidates now: ${outcome.candidates.map(describeCandidate).join('; ')}`);

@@ -27,7 +27,7 @@ expired rows under a system context, and reclaims driver space.
 ## Syntax
 
 <!-- os:check -->
-```typescript
+```ts
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 
 // ✅ Telemetry stream: bounded by a rotation window
@@ -68,16 +68,11 @@ Duration literals: `<n>` + `h` / `d` / `w` / `y`.
 
 ## Validation Rules (rejected at parse time)
 
-```typescript
-// ❌ Non-record class with no bounding policy
-lifecycle: { class: 'telemetry' }
-
-// ❌ archive.after must equal retention.maxAge
-lifecycle: { class: 'audit', retention: { maxAge: '90d' }, archive: { after: '30d', to: 'archive' } }
-
-// ❌ onlyWhen + rotation/archive: both act on age alone, destroying/moving rows the filter protects
-lifecycle: { class: 'telemetry', retention: { maxAge: '14d', onlyWhen: { status: 'done' } }, storage: { strategy: 'rotation', shards: 14, unit: 'day' } }
-```
+- ❌ Non-record class with no bounding policy: `lifecycle: { class: 'telemetry' }`
+- ❌ `archive.after` must equal `retention.maxAge`:
+  `lifecycle: { class: 'audit', retention: { maxAge: '90d' }, archive: { after: '30d', to: 'archive' } }`
+- ❌ `onlyWhen` beside rotation `storage` or `archive` (both act on age alone, destroying/moving rows the filter protects):
+  `lifecycle: { class: 'telemetry', retention: { maxAge: '14d', onlyWhen: { status: 'done' } }, storage: { strategy: 'rotation', shards: 14, unit: 'day' } }`
 
 ## Safety Semantics
 
@@ -108,7 +103,7 @@ or lookup column holding the organization id, e.g. the injected
 `organization_id`. Fixed once checkpoints exist: a change reads `listed_twice`.
 
 <!-- os:check -->
-```typescript
+```ts
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 
 // ✅ The sealer needs declared `id` and `tenant_id` (stamped on insert)

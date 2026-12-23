@@ -126,6 +126,7 @@ import { ruleArrayFilterError } from './filter-rule-array';
 import type { KeySetGuidance } from '../shared/suggestions.zod';
 // [#13855] The section → field-group reference form, shared with
 // `FormSectionSchema` (view.zod.ts) so one mixing rule serves both escape hatches.
+import { FIELD_GROUP_KEY_PATTERN } from '../data/field-group-layout';
 import { SectionGroupKeySchema, sectionGroupReferenceRefinement } from '../shared/section-group-reference';
 // [#20928] `object-master-detail-form`'s `details[].columns` is the SAME inline
 // grid column a placing field group's `formColumns` takes, referenced rather
@@ -1310,6 +1311,92 @@ function sectionHeadingCountRefinement(
   }
 }
 
+/**
+ * [#43131] The `group` of a `record:details` section that draws THE REST: every
+ * declared field group no other section of the block names, each under its own
+ * heading, then the ungrouped fields. A field another section lists by name is
+ * not drawn again. It is what lets an authored page show the fields another
+ * package adds to the object, without the page naming them.
+ *
+ * The spelling and the rules are `relatedLists`' (`RELATED_LISTS_REMAINDER`,
+ * #41411): written bare (`{ group: '*' }`, no other key), at most once, at any
+ * position, and drawn where it stands. Only `record:details` takes it: a form
+ * section's `group` stays {@link SectionGroupKeySchema}.
+ */
+export const SECTION_GROUPS_REMAINDER = '*' as const;
+
+/** Is this `record:details` section the remainder section `{ group: '*' }` ({@link SECTION_GROUPS_REMAINDER})? */
+export function isSectionGroupsRemainder(section: unknown): boolean {
+  return typeof section === 'object' && section !== null
+    && (section as { group?: unknown }).group === SECTION_GROUPS_REMAINDER;
+}
+
+/**
+ * {@link SectionGroupKeySchema}'s grammar, or the remainder `'*'`. One pattern
+ * rather than a union, so a malformed key keeps its one located message.
+ */
+const RecordDetailsSectionGroupSchema = z.string().regex(
+  new RegExp(`^\\${SECTION_GROUPS_REMAINDER}$|${FIELD_GROUP_KEY_PATTERN.source}`),
+  {
+    message:
+      'Field group key must be lowercase snake_case (e.g., "contact_info", "billing", "system"), '
+      + `or '${SECTION_GROUPS_REMAINDER}' for every field no other section draws`,
+  },
+);
+
+/**
+ * [#43131] The remainder section carries no other key: it stands for several
+ * groups at once, so a heading, a layout or a field list on it would belong to
+ * none of them. One located issue per extra key, saying where that key goes.
+ */
+function refuseKeysBesideRemainder(section: Record<string, unknown>, ctx: z.RefinementCtx): void {
+  for (const key of Object.keys(section)) {
+    if (key === 'group' || section[key] === undefined) continue;
+    ctx.addIssue({
+      code: 'custom',
+      path: [key],
+      message:
+        `\`${key}\` cannot be written beside \`group: '${SECTION_GROUPS_REMAINDER}'\`. '${SECTION_GROUPS_REMAINDER}' draws every field no other `
+        + 'section of this block draws, each group under its own heading, so it is written alone: '
+        + `\`{ group: '${SECTION_GROUPS_REMAINDER}' }\`. `
+        + (key === 'fields'
+          ? 'To place these fields yourself, list them in a section of their own.'
+          : `To set \`${key}\` for one group or some fields, give them a section of their own.`),
+    });
+  }
+}
+
+/** [#43131] `{ group: '*' }` at most once in a block; each repeat is refused at its own index, naming the first. */
+function refuseRepeatedSectionGroupsRemainder(sections: readonly unknown[], ctx: z.RefinementCtx): void {
+  const first = sections.findIndex(isSectionGroupsRemainder);
+  if (first === -1) return;
+  sections.forEach((section, index) => {
+    if (index === first || !isSectionGroupsRemainder(section)) return;
+    ctx.addIssue({
+      code: 'custom',
+      path: [index],
+      message:
+        `sections[${index}] repeats \`{ group: '${SECTION_GROUPS_REMAINDER}' }\` (already at sections[${first}]): `
+        + `'${SECTION_GROUPS_REMAINDER}' draws every remaining field once, so it is written at most once. Remove this section.`,
+    });
+  });
+}
+
+/** The mixing rule of a section that names one group ({@link sectionGroupReferenceRefinement}). */
+const recordDetailsSectionGroupReference = sectionGroupReferenceRefinement({
+  surface: 'this `record:details` section',
+  // Exactly the keys `deriveFieldGroupLayout` fills from the group. `name` is
+  // in the list because the derived section's `key` IS the group key, and the
+  // group key is already this surface's i18n anchor
+  // (`objects.<object>._sections.<key>.label`) — a second name would give the
+  // same section two lookup identities.
+  //
+  // NOT in the list, deliberately: `columns`, `hideEmpty`, `showBorder`,
+  // `headerColor`. Those are how THIS page lays the section out and the group
+  // declares nothing about them, so there is no second source to create.
+  derivedKeys: ['name', 'label', 'icon', 'description', 'collapsible', 'defaultCollapsed'],
+});
+
 export const RecordDetailsProps = strictObject({
   surface: 'this `record:details`',
   history: PROPS_HISTORY,
@@ -1381,9 +1468,12 @@ export const RecordDetailsProps = strictObject({
      * schema, so it follows the `UserFilterFieldSchema.field` precedent — parse
      * takes any well-formed key and `page-section-group-unknown` (`@objectstack/lint`)
      * reports one that resolves to no declared group.
+     *
+     * [#43131] `'*'` is the one value that names no group: the rest
+     * ({@link SECTION_GROUPS_REMAINDER}).
      */
-    group: SectionGroupKeySchema.optional().describe(
-      'Field group key (snake_case) whose members and presentation this section inherits, from the object\'s `fieldGroups` (ADR-0085 §5 `deriveFieldGroupLayout`). Mutually exclusive with `fields`, and with every key the group itself declares (`name`, `label`, `icon`, `description`, `collapsible`, `defaultCollapsed`). Must name a declared group — checked by reference diagnostics.',
+    group: RecordDetailsSectionGroupSchema.optional().describe(
+      'Field group key (snake_case) whose members and presentation this section inherits, from the object\'s `fieldGroups` (ADR-0085 §5 `deriveFieldGroupLayout`). Mutually exclusive with `fields`, and with every key the group itself declares (`name`, `label`, `icon`, `description`, `collapsible`, `defaultCollapsed`). Must name a declared group — checked by reference diagnostics. The one other value is `\'*\'`, the rest: `{ group: \'*\' }`, with no other key, draws at its place every declared group no other section names, each under its own heading, then the ungrouped fields. A field another section lists by name is not drawn again, and `hideFields` and field permissions apply. Written at most once. A block that holds it and has no field left to draw takes no space on the page, unless `showHeader` is on or the record has an approval status to show.',
     ),
     /**
      * Field names shown in this section, in order.
@@ -1557,19 +1647,14 @@ export const RecordDetailsProps = strictObject({
       + 'translated `objects.<object>._sections.<name>.label`, writes the same `{{ count }}` hole. Not allowed '
       + 'beside `group`. The record detail page fills every hole in the heading after translating it.',
     ),
-  }).superRefine(sectionGroupReferenceRefinement({
-    surface: 'this `record:details` section',
-    // Exactly the keys `deriveFieldGroupLayout` fills from the group. `name` is
-    // in the list because the derived section's `key` IS the group key, and the
-    // group key is already this surface's i18n anchor
-    // (`objects.<object>._sections.<key>.label`) — a second name would give the
-    // same section two lookup identities.
-    //
-    // NOT in the list, deliberately: `columns`, `hideEmpty`, `showBorder`,
-    // `headerColor`. Those are how THIS page lays the section out and the group
-    // declares nothing about them, so there is no second source to create.
-    derivedKeys: ['name', 'label', 'icon', 'description', 'collapsible', 'defaultCollapsed'],
-  })).superRefine(sectionHeadingCountRefinement)).optional().describe('Field groups rendered as the detail body, in order. Object form: `{ name?, label?, columns?, fields, hideEmpty?, collapsible?, showBorder?, defaultCollapsed?, icon?, description?, headerColor?, count? }` — or the group-reference form `{ group, columns?, hideEmpty?, showBorder?, headerColor? }`, which inherits members and presentation from the object\'s `fieldGroups` entry (ADR-0085 §5). `count: { field }` shows how many values a multi-value field holds in the heading, through its `{{ count }}` hole.'),
+  }).superRefine((section, ctx) => {
+    if (isSectionGroupsRemainder(section)) {
+      refuseKeysBesideRemainder(section, ctx);
+      return;
+    }
+    recordDetailsSectionGroupReference(section, ctx);
+    sectionHeadingCountRefinement(section, ctx);
+  })).superRefine(refuseRepeatedSectionGroupsRemainder).optional().describe('Field groups rendered as the detail body, in order. Object form: `{ name?, label?, columns?, fields, hideEmpty?, collapsible?, showBorder?, defaultCollapsed?, icon?, description?, headerColor?, count? }` — or the group-reference form `{ group, columns?, hideEmpty?, showBorder?, headerColor? }`, which inherits members and presentation from the object\'s `fieldGroups` entry (ADR-0085 §5) — or `{ group: \'*\' }`, written once and alone, which draws every declared group no other section names, then the ungrouped fields, a field another package adds included. `count: { field }` shows how many values a multi-value field holds in the heading, through its `{{ count }}` hole.'),
   fields: z.array(z.string()).optional().describe('Explicit field list to display (optional, overrides highlightFields)'),
   /**
    * Field names to omit from the body, applied to both `fields` and every
@@ -3623,6 +3708,20 @@ const elementListHistory = (type: string) =>
  */
 const actionRowCopy = (key: ActionRowCopyKey) => actionCopyTemplateSlot(templateExpressionInput(ExpressionSchema, actionCopyRefusals(key)), key);
 
+/**
+ * [#41390] An `action:group` / `action:menu` member's copy key: the row's slot
+ * with the inline locale map `ActionSchema`'s copy keys keep (its `actionCopy`),
+ * so a member's `confirmText`, `successMessage` and `errorMessage` take the
+ * same `{ en, "zh-CN" }` map an `element:button`'s inline action does. The
+ * container renderers collapse the map to the reader's language before the
+ * runner sees it (`useActionTextLocalizer`). Built here for the census reason
+ * {@link actionRowCopy} gives.
+ */
+const actionMemberCopy = (key: ActionRowCopyKey) => actionCopyTemplateSlot(templateExpressionInput(ExpressionSchema, actionCopyRefusals(key, { localeMap: true })), key, { localeMap: true });
+
+/** The sentence a member copy key's describe adds about its locale map. */
+const MEMBER_COPY_LOCALE_MAP = 'An inline locale map ({ en, "zh-CN" }) is accepted too, each value such a sentence, resolved to the reader\'s language before it is shown.';
+
 /** The describe of each row copy key — the row's wording, then the slot's grammar and roots. */
 const ACTION_ROW_COPY_DESCRIBE: Record<ActionRowCopyKey, string> = {
   confirmText: `Confirmation question asked before the action runs — ${ACTION_CONFIRM_TEXT_TEMPLATE_DESCRIBE}`,
@@ -3940,6 +4039,13 @@ const actionOnSuccessBlock = () => ActionSchema.in.shape.onSuccess.unwrap();
  * judge both read ({@link rowDeclarativeUpdate}), with the action's own texts.
  */
 const actionOperation = () => ActionSchema.in.shape.operation.unwrap();
+
+/**
+ * [#41390] A container member's `disabledReason`: `ActionSchema`'s own slot (a
+ * non-blank string or an inline locale map), by reference, so a greyed action
+ * gives its reason under one rule wherever it is drawn.
+ */
+const actionDisabledReason = () => ActionSchema.in.shape.disabledReason.unwrap();
 
 /**
  * [#24394] A page action row's `patch` — REMOVED, a `retiredKey()` tombstone
@@ -4383,11 +4489,15 @@ export type ActionIconPropsParsed = z.infer<typeof ActionIconPropsSchema>;
  *
  * - **drawn**, in the group — the inline button (`InlineActionButton`) and the
  *   dropdown item (`DropdownActionItem`) — and in the menu's item
- *   (`ActionMenuItem`): `visible` (the shared fail-closed gate), `disabled`,
- *   `icon`, `label` falling back to `name`, `variant` (group inline, `primary`
- *   drawn as `default`; the dropdown and menu items, where `danger` draws
- *   the item red) and `tags` (a `separator-before` tag draws a divider above
- *   the item);
+ *   (`ActionMenuItem`): `visible` (the shared fail-closed gate), `disabled`
+ *   with its `disabledReason` (the greyed item's reason), `icon`, `label`
+ *   falling back to `name`, `variant` (group inline, `primary` drawn as
+ *   `default`; the dropdown and menu items, where `danger` draws the item red)
+ *   and `tags` (a `separator-before` tag draws a divider above the item). Each
+ *   member's texts — `label`, `description`, `confirmText`, `successMessage`,
+ *   `errorMessage`, `disabledReason` — take an inline locale map, as an
+ *   `element:button` action's do, collapsed to the reader's language through
+ *   `useActionTextLocalizer` before the item draws and the runner runs (#41390);
  * - **`size`**, on an `action:group` member only: its inline button reads it,
  *   `md` drawn as `default`. An `action:menu` item reads no `size`, so that
  *   member declares none — the `action:icon` precedent, measured per block;
@@ -4455,8 +4565,8 @@ function actionContainerMemberShape() {
   return {
     name: z.string().optional()
       .describe('Action name, forwarded to the action runner, and the item\'s text when there is no `label`. Optional: a member is not a registered object action, and the runner dispatches a nameless one on its `type`. With no `type`, or an empty one, the runner dispatches on the name instead, so a `name` of `url` or `navigation` runs the url navigator and its `target` is judged as a url target, and `onSuccess` is judged beside the executor the name names. Beside `operation: \'update\'` it is required: it names the declared action the platform action route runs, whose `patch` is the write'),
-    label: z.string().optional()
-      .describe('The item\'s text. A literal string, placed as-is — localize through the translation bundle entry for this component id'),
+    label: I18nLabelSchema.optional()
+      .describe('The item\'s text — a string, or an inline locale map ({ en, "zh-CN" }) resolved to the reader\'s language at render, as an `element:button` action\'s `label` is. A named member is looked up in the translation bundle first, at `objects.OBJECT._actions.NAME.label`, or `globalActions.NAME.label` for a member with no `objectName`; the string or map is the fallback'),
     icon: z.string().optional()
       .describe('Lucide icon name drawn before the label, resolved through the shared action-icon resolver (an unknown name draws no icon)'),
     type: z.string().optional()
@@ -4467,12 +4577,14 @@ function actionContainerMemberShape() {
       .describe('Visibility predicate — a boolean, a CEL string, or a `{ dialect, source }` envelope, evaluated against the row the host binds; the item is not drawn when it is FALSE, and a predicate that fails to evaluate hides it. Omit for always-visible'),
     disabled: actionCondition().optional()
       .describe('Disabled predicate — a boolean, a CEL string, or a `{ dialect, source }` envelope; the item is drawn but cannot be pressed while it is TRUE, and a predicate that fails to evaluate disables it. Omit for never-disabled'),
+    disabledReason: actionDisabledReason().optional()
+      .describe('Display-only reason the greyed item shows (a menu item\'s second line, an inline button\'s hover title and accessible description) while `disabled` evaluates TRUE — a string, or an inline locale map resolved to the reader\'s language; a named member\'s reason is looked up in the translation bundle first, at `objects.OBJECT._actions.NAME.disabledReason`, or `globalActions.NAME.disabledReason` for a member with no `objectName`. Not a gate: nothing reads it as a condition. Omit = the default reason, "Not available for this record". A blank reason is refused'),
     tags: z.array(z.enum(['separator-before'])).optional()
       .describe('Item tags — `separator-before` draws a divider above the item in a dropdown or menu (not above the first item); no other tag is drawn'),
     params: z.unknown().optional()
       .describe('Action parameters, forwarded to the runner: an array is the list of inputs to collect from the user before the action runs. Only a `type: \'api\'` member takes any other value, forwarded as its request payload (use `bodyExtra` for that); on every other member a non-array `params` is refused — author an action with static parameter values as its own `action:button` node'),
-    description: z.string().optional()
-      .describe('Action description, forwarded to the runner — the parameter dialog shows it under its title'),
+    description: I18nLabelSchema.optional()
+      .describe('Action description, forwarded to the runner — the parameter dialog shows it under its title. A string, or an inline locale map ({ en, "zh-CN" }) resolved to the reader\'s language before the runner sees it'),
     target: z.string().optional()
       .describe('Executor target, forwarded to the runner: the URL, script name, flow name or API endpoint, per `type`. For the url navigator (`type: \'url\'`, or no or an empty `type` and a `name` of `url` or `navigation`): an http:// or https:// URL, a mailto: address, or an in-app path starting with / or ./ — every other scheme and a protocol-relative //host are refused'),
     openIn: z.enum(['self', 'new-tab']).optional()
@@ -4482,10 +4594,10 @@ function actionContainerMemberShape() {
     bodyShape: z.unknown().optional().describe('How an `api` action shapes its request body, forwarded to the runner'),
     operation: actionOperation().optional().describe('Declarative single-record write: `ActionSchema`\'s own `operation`, whose one member is `update`. The row runs the declared action its `name` names. The runner reads `operation` before any executor and posts the row\'s values to the platform action route under that `name`; the route resolves that action by name and writes ITS `patch`, so the row has no `patch` of its own and needs a `name`. What the row\'s `params` supply rides the request as params, written only where that action declares them and otherwise refused by the route. Judged as `ActionSchema` judges it: beside it the executor key is absent or `script`, `target`, `method`, `bodyExtra`, `bodyShape` and `onSuccess` are refused, and `list` is not a location'),
     patch: rowPatchRetired('An `action:group` or `action:menu` member\'s'),
-    confirmText: actionRowCopy('confirmText').optional()
-      .describe(`${ACTION_ROW_COPY_DESCRIBE.confirmText} Beside a non-empty array \`params\` it is refused — the runner would show the confirm and then the param dialog, two dialogs for one decision; put the question on \`description\` instead. Correct with no \`params\`, beside \`params: []\`, and beside a \`type: 'api'\` member's object \`params\` (its request payload, no param dialog)`),
-    successMessage: actionRowCopy('successMessage').optional().describe(ACTION_ROW_COPY_DESCRIBE.successMessage),
-    errorMessage: actionRowCopy('errorMessage').optional().describe(ACTION_ROW_COPY_DESCRIBE.errorMessage),
+    confirmText: actionMemberCopy('confirmText').optional()
+      .describe(`${ACTION_ROW_COPY_DESCRIBE.confirmText} ${MEMBER_COPY_LOCALE_MAP} Beside a non-empty array \`params\` it is refused — the runner would show the confirm and then the param dialog, two dialogs for one decision; put the question on \`description\` instead. Correct with no \`params\`, beside \`params: []\`, and beside a \`type: 'api'\` member's object \`params\` (its request payload, no param dialog)`),
+    successMessage: actionMemberCopy('successMessage').optional().describe(`${ACTION_ROW_COPY_DESCRIBE.successMessage} ${MEMBER_COPY_LOCALE_MAP}`),
+    errorMessage: actionMemberCopy('errorMessage').optional().describe(`${ACTION_ROW_COPY_DESCRIBE.errorMessage} ${MEMBER_COPY_LOCALE_MAP}`),
     refreshAfter: z.boolean().optional().describe('Refresh the surrounding data after the action runs'),
     locations: z.array(PageComponentActionLocationSchema).optional()
       .describe('Action locations, forwarded to the runner — an `action:group` with a `location` draws only the members that list it, and the console uses them to tell a record-scoped action from an object-level one'),
@@ -4693,8 +4805,8 @@ export const ActionGroupPropsSchema = lazySchema(() => strictObject({
     .describe('Display mode: `inline` renders every action as a button row; `dropdown` renders one trigger button and lists the actions in its menu (renderer default: `inline`)'),
   location: PageComponentActionLocationSchema.optional()
     .describe('Render only the members whose `locations` include this location — any action location but `selection`, which places a declared action on a grid\'s selection bar. Omit to render every member'),
-  label: z.string().optional()
-    .describe('Dropdown trigger text (renderer default: `Actions`). Inline mode renders no group label. A literal string — localize through the translation bundle entry for this component id'),
+  label: I18nLabelSchema.optional()
+    .describe('Dropdown trigger text (renderer default: `Actions`). Inline mode renders no group label. A string, or an inline locale map ({ en, "zh-CN" }) resolved to the reader\'s language at render; the translation bundle entry for this component id overlays either'),
   icon: z.string().optional()
     .describe('Lucide icon name on the dropdown trigger. Inline mode renders no group icon'),
   variant: actionBlockVariant("An `action:group`'s", []).optional()
@@ -4748,8 +4860,8 @@ export const ActionMenuPropsSchema = lazySchema(() => strictObject({
 }, {
   actions: z.array(actionMenuMember()).optional()
     .describe('The menu\'s actions, in order — each an action object the menu draws and runs itself (`name`, `label`, `icon`, `type`, `target`, `visible`, `disabled`, `tags`, …); a member\'s executor is its `type`'),
-  label: z.string().optional()
-    .describe('Trigger text and accessible label; omit for an icon-only trigger labelled "More actions". A literal string — localize through the translation bundle entry for this component id'),
+  label: I18nLabelSchema.optional()
+    .describe('Trigger text and accessible label; omit for an icon-only trigger labelled "More actions". A string, or an inline locale map ({ en, "zh-CN" }) resolved to the reader\'s language at render; the translation bundle entry for this component id overlays either'),
   icon: z.string().optional()
     .describe('Lucide icon name on the trigger (renderer default: the horizontal ellipsis)'),
   variant: actionBlockVariant("An `action:menu`'s", []).optional()

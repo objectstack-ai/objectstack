@@ -193,6 +193,17 @@ describe('console regional defaults — altitude (objectstack#41268)', () => {
     expect(localizationReads).toHaveLength(1);
   });
 
+  it.each([
+    { path: '/organizations/acme/members', reads: 1, why: 'the pages of one organization' },
+    { path: '/organizations', reads: 0, why: 'the list, which opens before one is chosen' },
+  ])('$path reads them $reads time(s): $why (objectstack#43356)', async ({ path, reads }) => {
+    window.history.pushState({}, '', path);
+    render(<App />);
+    await screen.findByTestId(reads ? 'organization-layout' : 'organizations-page');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(localizationReads).toHaveLength(reads);
+  });
+
   it('counter-probe: under a ProtectedRoute that does not read them, the same form opens blank', async () => {
     render(
       <MemoryRouter>
