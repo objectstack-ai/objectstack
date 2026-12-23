@@ -343,6 +343,13 @@
             }
           }
         },
+        "checkAsCaller": {
+          "status": "live",
+          "verifiedAt": "2026-12-21",
+          "evidenceScope": "in-repo",
+          "evidence": "packages/runtime/src/action-execution.ts#actionParamCallerReads (each reference param's ids and target; `checkAsCaller: false` leaves the param out); packages/runtime/src/action-execution.ts#loadActionParamCallerReads (each id read through the caller-scope get the selection uses); packages/runtime/src/action-dispatch.ts#dispatchAdmittedAction (refuseUndeliveredActionParams, 404 before every arm)",
+          "note": "Absent means on (ruling 7879706667): the door reads every id a reference param carries in the caller's own scope; false is the author's exemption."
+        },
         "defaultFromRow": {
           "status": "live",
           "verifiedAt": "2026-11-05",

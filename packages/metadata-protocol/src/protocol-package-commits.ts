@@ -107,7 +107,7 @@ import { withRefusalAudit } from './protocol-refusal-audit.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { heldNameDeleteRefusal } from './protocol-held-name.js';
 import type { ImportUnmanagedPackageAnswer, InstallPackageStoredRowHook, StoredPackageRow } from './protocol-package-install.js';
-import { refuseAmbiguousExtensionRollback } from './protocol-extension-rollback-refusal.js';
+import { EXTENSION_WRITER_RECORDED_TYPES, deletedExtensionRollbackRefusal, refuseAmbiguousExtensionRollback } from './protocol-extension-rollback-refusal.js';
 import { claimUnmanagedImportBase } from './unmanaged-import-base-claim.js';
 import { objectDefaultVisibilityAppDefault, objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
 import { permissionSetAdjustmentChanges, permissionSetAdjustmentDoorRefusalError } from './protocol-permission-set-adjustment-judge.js';
@@ -2505,7 +2505,15 @@ export class ProtocolPackageCommitsFacet {
                 }) as Record<string, unknown> | null;
                 const recorded = version && version.metadata != null ? historyRowAttribution(version) : undefined;
                 const target = { type: singularType, name: request.name, packageId: recorded };
-                if (recorded && host.isWritablePackage(recorded)
+                // [#43919] An extension is always a package's item: there is
+                // no restore into no package to fall back to, so its recorded
+                // package is the binding, or the rollback is refused saying
+                // why that package cannot take it.
+                if (recorded && EXTENSION_WRITER_RECORDED_TYPES.has(singularType)) {
+                    const refused = deletedExtensionRollbackRefusal(host, singularType, request.name, request.toVersion, recorded);
+                    if (refused) throw refused;
+                    rollbackPackageId = recorded;
+                } else if (recorded && host.isWritablePackage(recorded)
                     && !host.uninstalledNamedBaseRefusal(target, { verb: 'rollback' })
                     && !organizationCustomizationTypeRefusal(host.engine, target, 'rollback')
                     && host.engine.registry?.isPackageDisabled?.(recorded) !== true) {
