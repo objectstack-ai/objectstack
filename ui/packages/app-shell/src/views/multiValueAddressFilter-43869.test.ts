@@ -47,8 +47,9 @@ describe('objectstack#43869 — an address condition on a field that holds sever
     expect(askMembershipOnMultiValueFields(triples, FIELDS)).toBe(triples);
   });
 
-  it('answers nothing without a definition', () => {
-    expect(ask(['colors', '=', 'red'], undefined)).toEqual(['colors', '=', 'red']);
+  it('changes nothing without a definition', () => {
+    const triples: FilterTriple[] = [['colors', '=', 'red']];
+    expect(askMembershipOnMultiValueFields(triples, undefined)).toBe(triples);
   });
 
   it('"Save as view" keeps the condition in the form the server reads', () => {
