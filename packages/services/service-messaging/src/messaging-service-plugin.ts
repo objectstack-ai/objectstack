@@ -89,6 +89,19 @@ function bootSchemaSyncSkipped(engine: IDataEngine): boolean {
 }
 
 /**
+ * Whether the engine's boot schema sync already covered `objectName`, so
+ * asking the driver again would only repeat its reads. `ObjectQLPlugin.init()`
+ * publishes the answer on the engine instance beside `skipSchemaSync`
+ * (`schemaSyncCovers`; `@objectstack/objectql`'s `schema-sync-coverage.ts`
+ * says when it is yes), and it is probed the same way: an engine nothing
+ * published it on covers nothing.
+ */
+function bootSchemaSyncCovered(engine: IDataEngine, objectName: string): boolean {
+    const { schemaSyncCovers } = engine as unknown as { schemaSyncCovers?: (name: string) => unknown };
+    return typeof schemaSyncCovers === 'function' && schemaSyncCovers(objectName) === true;
+}
+
+/**
  * What an operator loses while `objectName`'s storage is missing, for
  * {@link provisionFailureLine}. The four pipeline objects are written as a SIDE
  * EFFECT of other actions — `emit()` writes the event, then the delivery outbox
@@ -999,6 +1012,13 @@ export class MessagingServicePlugin implements Plugin {
      * start. Idempotent (the driver only creates a table when absent), so it is
      * safe on every boot; per-object failures are isolated.
      *
+     * An object the engine's own boot sync covered in this boot
+     * (`bootSchemaSyncCovered`) is not synced again: the repeat changes nothing
+     * and, on a remote driver, costs three sequential round trips per object.
+     * What is left is what that sync missed: an object registered or extended
+     * after it, one a later datasource took over, and one whose DDL was
+     * refused, which is tried once more and reported if it is refused again.
+     *
      * [#22985] A failed provision is reported at `error`, once per object
      * ({@link provisionFailureLine}): the boot completes and the deployment
      * looks healthy while the table does not exist, and the pipeline tables
@@ -1056,7 +1076,7 @@ export class MessagingServicePlugin implements Plugin {
         for (const obj of objects) {
             const name = (obj as { name: string }).name;
             try {
-                await sync.call(engine, name);
+                if (!bootSchemaSyncCovered(engine, name)) await sync.call(engine, name);
             } catch (err) {
                 // A DURABILITY degradation, so `error` (AGENTS.md "Degradation
                 // log levels"): the boot completes and the deployment looks
