@@ -1,5 +1,6 @@
 ---
 '@objectstack/verify': patch
+'@objectstack/cli': patch
 ---
 
 fix(verify): `os verify --parent-write-reach` judges the owner's edit of a detail that declares `ownerMayEdit` by read on its master
@@ -13,5 +14,6 @@ On a `controlled_by_parent` detail that declares `sharing.controlledByParent.own
 - **The owner's edit is probed under a master the owner cannot read**, and is expected to be refused. An app with such a detail runs the `master-unreadable` verifier persona, as one that declares `writeRequiresMasterRead` does.
 - **A detail below such a master still needs edit up the chain.** The owner of the master may edit it on read, and a write on the detail may not rely on that, so the edit of the master's own master is measured too.
 - **The report says which rule applied.** The object's line carries `[ownerMayEdit: the owner's edit judged by read on the master, every other write by edit]`, and the case and the object result carry `ownerMayEdit: true`.
+- **The `--parent-write-reach` help text names the key** beside `writeRequiresMasterRead`.
 
 On an object that carries no `owner_id` column the key names nobody, and every write is judged by edit. An app that declares the key nowhere gets the same personas, probes and verdicts as before.
