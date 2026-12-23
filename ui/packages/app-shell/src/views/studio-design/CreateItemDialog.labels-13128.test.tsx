@@ -22,6 +22,10 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 
 let clientImpl: any;
 
@@ -34,15 +38,12 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
   };
 });
 
-vi.mock('./packages-io', async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
-  return {
-    ...actual,
-    fetchPackages: vi.fn(async () => [
-      { id: 'app.a', name: 'App A', writable: true, namespace: 'a' },
-    ]),
-  };
-});
+vi.mock('./packageSummaryRead', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchPackageSummaries: vi.fn(async () => [
+    { id: 'app.a', name: 'App A', writable: true, namespace: 'a' },
+  ]),
+}));
 
 vi.mock('../../preview/DraftChangesPanel', () => ({ DraftChangesPanel: () => null }));
 

@@ -104,7 +104,7 @@ export const MEMBERSHIP_ENDED_REVOKE_REASON = 'organization_membership_ended';
 /**
  * How many of one user's sessions this sweep will consider.
  *
- * Mirrors `enforceConcurrentCap`'s ceiling. Overflow is REPORTED and the rest
+ * Sessions that ended earlier do not count. Overflow is REPORTED and the rest
  * are still processed — unlike `last-admin-guard`, which refuses on overflow
  * because it is an invariant. This is a courtesy: doing it for 200 sessions and
  * saying so beats doing it for none.
@@ -227,7 +227,8 @@ export async function endSessionClaimsForEndedMembership(
       await engine.find(
         SystemObjectName.SESSION,
         {
-          where: { user_id: userId },
+          // The ended ones are left out here, so they never count against the ceiling.
+          where: { user_id: userId, revoked_at: null },
           fields: ['id', 'active_organization_id', 'expires_at', 'revoked_at'],
           limit: maxScan + 1,
         },

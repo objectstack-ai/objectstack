@@ -10,6 +10,7 @@
 import type { IDataDriver } from '@objectstack/spec/contracts';
 import type { MetadataHistoryRetentionPolicy } from '@objectstack/spec/system';
 import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
+import { PACKAGE_ADDRESSED_HISTORY_META_TYPES } from '@objectstack/spec/api';
 import type { DatabaseLoader } from '../loaders/database-loader.js';
 import { PACKAGE_SLOTTED_STORE_TYPES } from '../package-slotted-store.js';
 
@@ -27,15 +28,25 @@ function executionPinnedTypes(): string[] {
 }
 
 /**
- * [ADR-0150 D3/D4] The retention bucket of a history row of a type stored per
- * `(package, name)` (`PACKAGE_SLOTTED_STORE_TYPES`): its `package_id` column.
+ * [ADR-0150 D3/D4, #43375] The types whose versions are counted per package:
+ * the types stored per `(package, name)` (`PACKAGE_SLOTTED_STORE_TYPES`), and
+ * `dashboard`, `report`, `app`, `page`, `hook`, `book` and `analytics_cube`,
+ * which `sys_metadata` keeps one row per package for as well. The list is the
+ * spec's `PACKAGE_ADDRESSED_HISTORY_META_TYPES`, the types whose history and
+ * rollback answer per package, ⛔ never a second one here.
+ */
+const PACKAGE_COUNTED_TYPES: ReadonlySet<string> = new Set(PACKAGE_ADDRESSED_HISTORY_META_TYPES);
+
+/**
+ * [ADR-0150 D3/D4] The retention bucket of a history row of a type counted
+ * per package ({@link PACKAGE_COUNTED_TYPES}): its `package_id` column.
  * Two packages (and the environment) each keep their own row of one name, and
  * their snapshots share ONE `(type, name, version)` sequence, so a count kept
  * per `(type, name)` let one package's saves evict another package's rollback
  * targets. Each value of the column is its own bucket: a package, the
  * environment's `sys_metadata` marker, and NULL — a row attributed to nobody
- * (written before the column existed, or by `SysMetadataRepository`) — which
- * is one bucket of its own, never folded into a package's.
+ * (written before its writer recorded the column, or by one that records none
+ * for the type) — which is never folded into a package's.
  */
 function retentionBucketOf(row: Record<string, unknown>): string | null {
   return typeof row.package_id === 'string' ? row.package_id : null;
@@ -43,26 +54,34 @@ function retentionBucketOf(row: Record<string, unknown>): string | null {
 
 /**
  * The rows past the retention limit of one `(type, name)`, given its rows
- * newest version first. A type stored per `(package, name)` keeps the latest
+ * newest version first. A type counted per package keeps the latest
  * `maxVersions` per {@link retentionBucketOf}; every other type keeps the
  * latest `maxVersions` of the name, as it always has. Both walks —
  * `runCleanup()`'s delete and `getCleanupStats()`'s preview — count through
  * here, so the preview cannot drift from what the delete removes.
+ *
+ * A NULL row of a type stored per `(package, name)` counts among the NULL
+ * rows. [#43375] One of the other types counted per package stays while it is
+ * among the latest `maxVersions` of the NAME, as before that change: a name
+ * one package holds keeps the versions it kept, instead of a second
+ * allowance of old ones. Either way a row among the name's latest
+ * `maxVersions` is never past the limit.
  */
 function rowsPastRetention(
   type: string,
   newestFirst: Array<Record<string, unknown>>,
   maxVersions: number,
 ): Array<Record<string, unknown>> {
-  if (!PACKAGE_SLOTTED_STORE_TYPES.has(type)) return newestFirst.slice(maxVersions);
-  const buckets = new Map<string | null, Array<Record<string, unknown>>>();
-  for (const row of newestFirst) {
+  if (!PACKAGE_COUNTED_TYPES.has(type)) return newestFirst.slice(maxVersions);
+  const nullRowsCountByName = !PACKAGE_SLOTTED_STORE_TYPES.has(type);
+  const newerInBucket = new Map<string | null, number>();
+  return newestFirst.filter((row, newerOfName) => {
     const bucket = retentionBucketOf(row);
-    const rows = buckets.get(bucket);
-    if (rows) rows.push(row);
-    else buckets.set(bucket, [row]);
-  }
-  return [...buckets.values()].flatMap((rows) => rows.slice(maxVersions));
+    if (bucket === null && nullRowsCountByName) return newerOfName >= maxVersions;
+    const newer = newerInBucket.get(bucket) ?? 0;
+    newerInBucket.set(bucket, newer + 1);
+    return newer >= maxVersions;
+  });
 }
 
 /**
@@ -156,8 +175,8 @@ export class HistoryCleanupManager {
       }
 
       // Count-based cleanup per metadata item: the latest N per (type, name),
-      // or per (type, name, package_id) for a by-package type
-      // (`rowsPastRetention`).
+      // or per (type, name, package_id) for a type counted per package
+      // (`PACKAGE_COUNTED_TYPES`, `rowsPastRetention`).
       if (this.policy.maxVersions) {
         try {
           // Get all unique metadata items keyed by (type, name)
@@ -187,7 +206,7 @@ export class HistoryCleanupManager {
               const historyRecords = await driver.find(historyTableName, {
                 where: filter,
                 orderBy: [{ field: 'version', order: 'desc' as const }],
-                fields: PACKAGE_SLOTTED_STORE_TYPES.has(type) ? ['id', 'package_id'] : ['id'],
+                fields: PACKAGE_COUNTED_TYPES.has(type) ? ['id', 'package_id'] : ['id'],
               });
 
               if (historyRecords.length > this.policy.maxVersions) {
@@ -328,8 +347,8 @@ export class HistoryCleanupManager {
           const [type, name] = key.split('\x1f');
           const filter: Record<string, unknown> = { type, name, ...baseWhere };
 
-          if (PACKAGE_SLOTTED_STORE_TYPES.has(type)) {
-            // Counted per bucket, as `runCleanup()` deletes (`rowsPastRetention`).
+          if (PACKAGE_COUNTED_TYPES.has(type)) {
+            // Counted per package, as `runCleanup()` deletes (`rowsPastRetention`).
             const rows = await driver.find(historyTableName, {
               where: filter,
               orderBy: [{ field: 'version', order: 'desc' as const }],

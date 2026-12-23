@@ -42,6 +42,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { savedToCustomizationText } from '../../preview/savedToCustomization';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 
 const BASE = 'com.example.hotcrm';
 const PAIR = 'com.example.hotcrm.custom';
@@ -192,7 +196,7 @@ beforeEach(() => {
       const path = url.pathname;
       const method = init?.method ?? 'GET';
       if (method === 'GET') srv.reads.push(`${path}${url.search}`);
-      if (path === '/api/v1/packages') return json({ success: true, data: packageRows() });
+      if (path === '/api/v1/packages/summary') return json({ success: true, data: packageRows() });
       if (path === `/api/v1/packages/${BASE}/ensure-customization` && method === 'POST') {
         const created = !srv.pairListed;
         srv.pairListed = true;

@@ -1,5 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { FlowSimulatorPanel } from './FlowSimulatorPanel';
@@ -77,5 +79,44 @@ describe('FlowSimulatorPanel — successor diagnostics (objectui#10692)', () => 
     // By its target's name, the rule the canvas reads (objectui#13242).
     expect(screen.getByText('→ Low')).toBeInTheDocument();
     expect(screen.queryByText('→ lo')).toBeNull();
+  });
+});
+
+/**
+ * objectstack#43579: a run the start condition stops reads "would not start",
+ * and going on past it is the author's explicit click, for that run only.
+ */
+describe('FlowSimulatorPanel — start condition', () => {
+  const nodes = [
+    { id: 's', type: 'start', config: { condition: 'amount > 200' } },
+    { id: 'u', type: 'update_record', label: 'Mark for review' },
+    { id: 'e', type: 'end' },
+  ];
+  const edges = [{ source: 's', target: 'u' }, { source: 'u', target: 'e' }];
+  const run = () => fireEvent.click(screen.getByRole('button', { name: /^run$/i }));
+  const steps = () => screen.getAllByRole('listitem').filter((li) => li.closest('ol')).length;
+
+  it('stops at the start, offers Run anyway, and checks again on the next Run', () => {
+    render(
+      <FlowSimulatorPanel nodes={nodes} edges={edges} variables={[{ name: 'amount', isInput: true, defaultValue: 50 }]} />,
+    );
+    expect(screen.queryByRole('button', { name: 'Run anyway' })).toBeNull();
+    run();
+    expect(screen.getByText('would not start')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^step$/i })).toBeDisabled();
+    expect(steps()).toBe(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run anyway' }));
+    expect(screen.getByText('done')).toBeInTheDocument();
+    expect(steps()).toBe(3);
+    expect(screen.queryByRole('button', { name: 'Run anyway' })).toBeNull();
+
+    run();
+    expect(screen.getByText('would not start')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByDisplayValue('50'), { target: { value: '500' } });
+    run();
+    expect(screen.getByText('done')).toBeInTheDocument();
+    expect(steps()).toBe(3);
   });
 });

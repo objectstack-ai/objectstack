@@ -11,7 +11,7 @@
  *  - The cross-package leg lists the environment catalog, each type opened in
  *    the environment scope, and its permission list is the registry's whole
  *    list, as Setup's catalog is.
- *  - The datasource tile opens Setup's Datasources page.
+ *  - The datasource tile opens Setup's Datasources page, on the area's package.
  *  - objectstack#36905 — a read-only base's list offers "New similar" on the
  *    base's own rows (not on its pair's), the copy opens at its metadata
  *    address in the package the clone door names, an answer naming no
@@ -73,7 +73,8 @@ const ENTRIES = [
 ];
 
 /** The package summary Setup's pages take their scope from (objectstack#43259); the area's pages never ask it. */
-vi.mock('../studio-design/packageSummaryRead', () => ({
+vi.mock('../studio-design/packageSummaryRead', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   fetchPackageSummaries: async () => [
     { id: OTHER, name: 'HR', writable: true, namespace: null },
     { id: PROJECT, name: 'CRM', writable: true, namespace: null },
@@ -195,9 +196,9 @@ describe('the directory under the area (objectstack#28561)', () => {
     expect(where()).toBe(`/studio/${PLATFORM}/metadata?package=${PLATFORM}`);
   });
 
-  it('the datasource tile opens Setup\'s Datasources page', async () => {
+  it('the datasource tile opens Setup\'s Datasources page, on the area\'s package (objectstack#43582)', async () => {
     mount(crmArea(), `/studio/${PROJECT}/metadata?package=${PROJECT}`, <MetadataDirectoryPage />);
-    expect((await tile('datasource')).getAttribute('href')).toBe('/apps/setup/metadata/datasource');
+    expect((await tile('datasource')).getAttribute('href')).toBe(`/apps/setup/metadata/datasource?package=${PROJECT}`);
   });
 
   it('the cross-package leg lists the environment catalog, each in the environment scope', async () => {

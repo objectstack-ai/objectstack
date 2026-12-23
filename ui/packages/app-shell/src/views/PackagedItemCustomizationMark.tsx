@@ -32,10 +32,10 @@ import { tFormat, useMetadataLocale } from './metadata-admin/i18n.js';
 import { useCustomizeDoorWalled } from './studio-design/customizeOverride.js';
 import {
   ensureCustomizationPackage,
-  fetchListedPackageManifests,
   listedCustomizationPairOf,
-  type ListedPackageManifest,
+  type ListedPackageSummary,
 } from './studio-design/packages-io.js';
+import { fetchListedPackageSummaries } from './studio-design/packageSummaryRead.js';
 import { StudioOverrideChip, StudioRestoreOriginalDialog } from './studio-design/StudioCustomizeControls.js';
 
 /** The packaged item a served document is this deployment's customization of. */
@@ -63,13 +63,13 @@ export function servedCustomizationOf(
 }
 
 /** The listed package `packageId`, or `null` while the list is read, when it failed, or when it lists no such id. */
-export function useListedPackage(packageId: string | null): ListedPackageManifest | null {
-  const [listed, setListed] = React.useState<ReadonlyMap<string, ListedPackageManifest> | null>(null);
+export function useListedPackage(packageId: string | null): ListedPackageSummary | null {
+  const [listed, setListed] = React.useState<ReadonlyMap<string, ListedPackageSummary> | null>(null);
   const wanted = packageId !== null;
   React.useEffect(() => {
     if (!wanted) return;
     let cancelled = false;
-    fetchListedPackageManifests().then(
+    fetchListedPackageSummaries().then(
       (manifests) => {
         if (!cancelled) setListed(manifests);
       },
@@ -99,7 +99,7 @@ async function pendingDraftOf(
   base: string,
 ): Promise<PendingDraft> {
   try {
-    const pair = listedCustomizationPairOf(await fetchListedPackageManifests(), base);
+    const pair = listedCustomizationPairOf(await fetchListedPackageSummaries(), base);
     if (pair === null) return 'unknown';
     const draft = await client.getDraft(item.type, item.name, {
       packageId: pair,

@@ -1759,7 +1759,8 @@ function openQueryArgumentCrossing(vm: QuickJSContext): QueryArgumentCrossing {
  * with every key and value the body wrote, `undefined` included: the engine
  * judges the filter the body wrote, by its own door and with its own refusal.
  * Every value outside a filter crosses exactly as `vm.dump` crosses it, so
- * nothing else about the argument changes. A value the encoder does not take
+ * nothing else about the argument changes, save the one case
+ * {@link namesNoCondition} names. A value the encoder does not take
  * (not a plain object or array, or one it cannot write) crosses by `vm.dump`.
  *
  * Fails closed: when the encoder itself does not complete, the call is refused
@@ -1781,16 +1782,30 @@ function dumpQueryArgument(
   encoded.value.dispose();
   if (text === undefined) return vm.dump(h);
   const value: unknown = JSON.parse(text);
-  return text.includes(crossing.markText) ? settleUndefinedMarks(value, crossing.markText) : value;
+  if (!text.includes(crossing.markText)) return value;
+  return settleUndefinedMarks(value, crossing.markText, namesNoCondition(method, value, crossing.markText));
+}
+
+/**
+ * Do these options belong to a write and give it no condition? Then an unset
+ * key at their top level (`delete({ id: undefined, multi: true })`) crosses as
+ * the body wrote it: dropped here, the call would reach the engine as
+ * `{ multi: true }`, every row, and the engine could not refuse it.
+ */
+function namesNoCondition(method: string, options: unknown, mark: string): boolean {
+  if (method !== 'update' && method !== 'delete') return false;
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) return false;
+  return !Object.entries(options).some(([key, v]) => FILTER_KEYS.has(key) && v !== null && v !== mark);
 }
 
 /**
  * Settle each `mark` in a parsed query argument: under a {@link FILTER_KEYS}
  * key, at any depth, it becomes the `undefined` the body wrote; elsewhere it
- * becomes what `vm.dump` would have answered there. Iterative, so nesting depth
+ * becomes what `vm.dump` would have answered there. `keepTop` also keeps the
+ * root's own keys, not what is nested under them. Iterative, so nesting depth
  * costs no host stack.
  */
-function settleUndefinedMarks(root: unknown, mark: string): unknown {
+function settleUndefinedMarks(root: unknown, mark: string, keepTop: boolean): unknown {
   if (root === null || typeof root !== 'object') return root;
   const pending: Array<{ node: Record<string, unknown> | unknown[]; keep: boolean }> = [
     { node: root as Record<string, unknown> | unknown[], keep: false },
@@ -1810,7 +1825,7 @@ function settleUndefinedMarks(root: unknown, mark: string): unknown {
       const keepHere = keep || FILTER_KEYS.has(key);
       if (v === mark) {
         // An own key of a `JSON.parse` result, so these touch that key only.
-        if (keepHere) node[key] = undefined;
+        if (keepHere || (keepTop && node === root)) node[key] = undefined;
         else delete node[key];
       } else if (v !== null && typeof v === 'object') {
         pending.push({ node: v as Record<string, unknown> | unknown[], keep: keepHere });

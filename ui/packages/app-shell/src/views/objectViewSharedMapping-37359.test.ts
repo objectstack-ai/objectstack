@@ -21,6 +21,8 @@ import { MetadataClient } from '@object-ui/data-objectstack';
 import type { SharedMappingDraft } from '@object-ui/plugin-grid';
 import { saveSharedImportMapping, sharedMappingDoors, sharedMappingListPath } from './objectViewSharedMapping';
 import { LIST_TARGET_OBJECT_PARAM, decodeListState } from './metadata-admin/metadataListState';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/spec/kernel';
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -43,7 +45,7 @@ function stubPackages(rows: Array<{ id: string; writable: boolean; scope?: strin
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url === '/api/v1/packages') {
+      if (url === '/api/v1/packages/summary') {
         return json(200, {
           success: true,
           data: {

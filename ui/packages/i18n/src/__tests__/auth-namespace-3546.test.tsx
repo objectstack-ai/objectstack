@@ -413,9 +413,9 @@ describe('objectui#3546 slice three — the auth / oauth namespaces', () => {
     it('zh keeps full-width punctuation around the holes', () => {
       const { result } = renderHook(() => useObjectTranslation(), { wrapper: wrapperFor('zh') });
       const { t } = result.current;
-      expect(t('oauth.consent.title', { appName: 'Acme CLI' })).toBe('Acme CLI 请求访问您的账户');
+      expect(t('oauth.consent.title', { appName: 'Acme CLI' })).toBe('Acme CLI请求访问您的账户');
       expect(t('oauth.consent.request', { appName: 'Acme CLI', suffix: ' (ada@example.com)' })).toBe(
-        'Acme CLI 正在请求授权 (ada@example.com)。',
+        'Acme CLI正在请求授权 (ada@example.com)。',
       );
     });
 

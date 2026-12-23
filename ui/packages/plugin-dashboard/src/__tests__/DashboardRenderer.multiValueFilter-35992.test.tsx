@@ -256,6 +256,26 @@ describe('DashboardRenderer: a global filter that declares no type (objectstack#
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 
+  // objectstack#43576: the options come from the definition the object serves.
+  it('on a choice field draws a select showing the option by its label, and sends its value', async () => {
+    const source = makeSource();
+    render(<DashboardRenderer schema={untyped({ field: 'labels', defaultValue: 'frontend' })} dataSource={source} />);
+    await waitFor(() =>
+      expect(runtimeFilters(source.queryDataset, 'project_metrics')).toEqual([{ labels: { $contains: 'frontend' } }]),
+    );
+    expect(screen.getByRole('combobox')).toHaveTextContent('Frontend');
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('shows a default that is no option value, and keeps the condition it had', async () => {
+    const source = makeSource();
+    render(<DashboardRenderer schema={untyped({ field: 'labels', defaultValue: 'legacy' })} dataSource={source} />);
+    await waitFor(() =>
+      expect(runtimeFilters(source.queryDataset, 'project_metrics')).toEqual([{ labels: { $contains: 'legacy' } }]),
+    );
+    expect(screen.getByRole('combobox')).toHaveTextContent('legacy');
+  });
+
   it('draws no control and sends no query for its value until the field definition arrives', async () => {
     let answerDataset!: (value: unknown) => void;
     const source = makeSource({

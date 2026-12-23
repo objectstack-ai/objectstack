@@ -99,14 +99,14 @@ describe('the kanban board names its card lists and its drag overlay from the pa
   it('under zh, the lane list is named by the zh sentence with the column interpolated', async () => {
     await renderBoard('zh')
     expect(screen.getByRole('list', { name: laneListName('zh') })).toBeInTheDocument()
-    expect(laneListName('zh')).toBe('待规划 的卡片')
+    expect(laneListName('zh')).toBe('待规划的卡片')
     expect(screen.queryByRole('list', { name: `${COLUMN.zh} cards` })).toBeNull()
   })
 
   it('under zh, a swimlane cell is named by the zh sentence with the column and lane interpolated', async () => {
     await renderBoard('zh', 'owner')
     expect(await screen.findByRole('list', { name: swimlaneCellName('zh') })).toBeInTheDocument()
-    expect(swimlaneCellName('zh')).toBe('待规划 - ann 的卡片')
+    expect(swimlaneCellName('zh')).toBe('待规划 - ann的卡片')
     expect(screen.queryByRole('list', { name: `${COLUMN.zh} - ${LANE} cards` })).toBeNull()
   })
 
@@ -115,7 +115,7 @@ describe('the kanban board names its card lists and its drag overlay from the pa
     expect(overlay()?.getAttribute('aria-label') ?? null).toBeNull()
     pickUp('zh')
     expect(overlay()).toHaveAttribute('aria-label', overlayName('zh'))
-    expect(overlayName('zh')).toBe('正在拖动 内容待办')
+    expect(overlayName('zh')).toBe('正在拖动内容待办')
   })
 
   describe('CONTROL: under en the three names read exactly as before', () => {
