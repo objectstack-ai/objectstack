@@ -974,7 +974,7 @@ The `expand` property enables **recursive loading of related records** through t
 ```typescript
 const query: QueryAST = {
   object: 'opportunity',
-  fields: ['name', 'amount'],
+  fields: ['name', 'amount', 'account'],
   expand: {
     account: {
       object: 'account',
@@ -998,7 +998,7 @@ const query: QueryAST = {
 ```typescript
 const query: QueryAST = {
   object: 'opportunity',
-  fields: ['name'],
+  fields: ['name', 'account', 'owner'],
   expand: {
     account: { object: 'account', fields: ['company_name'] },
     owner: { object: 'user', fields: ['name', 'email'] },
@@ -1011,7 +1011,7 @@ const query: QueryAST = {
 ```typescript
 const query: QueryAST = {
   object: 'task',
-  fields: ['title', 'assignee'],
+  fields: ['title', 'assignee', 'project'],
   expand: {
     assignee: { object: 'user', fields: ['name', 'email'] },
     project: {
@@ -1543,7 +1543,7 @@ const openOpportunities = await engine.find('opportunity', {
     owner_id: currentUser.id,
   },
   orderBy: [{ field: 'amount', order: 'desc' }],
-  fields: ['name', 'amount', 'close_date'],
+  fields: ['name', 'amount', 'close_date', 'account'],
   expand: {
     account: { object: 'account', fields: ['company_name'] },
   },
