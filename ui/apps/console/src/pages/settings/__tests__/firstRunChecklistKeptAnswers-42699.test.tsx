@@ -12,9 +12,10 @@
  * minutes old. Every case counts the reads of a SECOND load.
  */
 
+import type { ReactElement } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { I18nProvider } from '@object-ui/i18n';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 
@@ -30,6 +31,10 @@ const { AUTH, SHELL } = vi.hoisted(() => ({
     getAuthConfig: vi.fn(),
     refreshAuthConfig: vi.fn(),
     updateOrganization: vi.fn(),
+    inviteMember: vi.fn(),
+    cancelInvitation: vi.fn(),
+    removeMember: vi.fn(),
+    describeDelegableScope: vi.fn(),
   },
 }));
 
@@ -48,10 +53,13 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
   useAdapter: () => SHELL.adapter,
 }));
 
+import { DefaultInvitationsPage, DefaultMembersPage } from '@object-ui/app-shell';
 import { notifyDataChanged } from '@object-ui/react';
-import { FirstRunChecklist } from '../FirstRunChecklist';
+import { __resetBootPainted } from '../../../loadLocales';
+import { OAuthConsentPage } from '../../auth/OAuthConsentPage';
+import { FirstRunChecklist, type FirstRunChecklistPlacement } from '../FirstRunChecklist';
 import { FirstRunChecklistPill } from '../FirstRunChecklistPill';
-import { FirstRunChecklistProvider } from '../firstRunChecklistState';
+import { FirstRunChecklistProvider, FirstRunChecklistSourceWatch } from '../firstRunChecklistState';
 import { KEPT_ANSWER_TTL_MS, answersRecordKey } from '../firstRunChecklistLogic';
 import { SettingsView } from '../SettingsView';
 
@@ -112,6 +120,8 @@ const SET = () => ({
 let localization: Record<string, unknown>;
 let mail: Record<string, unknown>;
 let mailFails: boolean;
+/** While set, a mail read answers only once it resolves. */
+let holdMail: Promise<void> | null;
 const fetchMock = vi.fn();
 
 const ACCOUNT_APP = {
@@ -166,7 +176,11 @@ async function settle() {
 }
 
 /** A full page load in the same browser: a new mount and a new adapter; the device's storage stays. */
-async function load({ held = ADMIN, card = false, settingsPage }: { held?: string[]; card?: boolean; settingsPage?: string } = {}) {
+async function load({
+  held = ADMIN,
+  card,
+  settingsPage,
+}: { held?: string[]; card?: FirstRunChecklistPlacement; settingsPage?: string } = {}) {
   cleanup();
   fetchMock.mockClear();
   for (const fn of [AUTH.getMembers, AUTH.listInvitations, getObjectSchema]) fn.mockClear();
@@ -180,7 +194,7 @@ async function load({ held = ADMIN, card = false, settingsPage }: { held?: strin
         <MePermissionsProvider initialPermissions={permissions(held)}>
           <FirstRunChecklistProvider>
             <FirstRunChecklistPill where="sidebar" />
-            {card ? <FirstRunChecklist placement="top" /> : null}
+            {card ? <FirstRunChecklist placement={card} /> : null}
             <Routes>
               <Route path="/settings/:namespace" element={<SettingsView />} />
               <Route path="*" element={null} />
@@ -213,6 +227,7 @@ beforeEach(() => {
   localization = UNSET();
   mail = { provider: resolved('smtp') };
   mailFails = false;
+  holdMail = null;
   assistants = [];
   created = [];
   AUTH.user = { id: 'u_admin' };
@@ -221,6 +236,7 @@ beforeEach(() => {
   AUTH.getMembers.mockReset().mockResolvedValue([{ id: 'm_1' }]);
   AUTH.listInvitations.mockReset().mockResolvedValue([]);
   AUTH.getAuthConfig.mockReset().mockResolvedValue({ features: { cloudManaged: true } });
+  for (const fn of [AUTH.inviteMember, AUTH.cancelInvitation, AUTH.removeMember, AUTH.describeDelegableScope, AUTH.updateOrganization]) fn.mockReset();
   AUTH.refreshAuthConfig.mockReset().mockResolvedValue(undefined);
   getObjectSchema.mockReset().mockResolvedValue({ name: 'sys_user', actions: [{ name: 'invite_user' }] });
   SHELL.apps = [SETUP_APP, OWN_APP, ACCOUNT_APP];
@@ -229,10 +245,12 @@ beforeEach(() => {
       const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
       const written = Object.fromEntries(Object.entries(body).map(([k, v]) => [k, resolved(v, 'global')]));
       if (url === '/api/settings/mail') mail = { ...mail, ...written };
+      if (url === '/api/settings/localization') localization = { ...localization, ...written };
       return ok({ values: written });
     }
     if (url === '/api/settings') return ok({ manifests: [LOCALIZATION_MANIFEST, MAIL_MANIFEST, BRANDING_MANIFEST] });
     if (url === '/api/settings/localization') return ok({ manifest: LOCALIZATION_MANIFEST, values: localization });
+    if (url === '/api/settings/mail' && holdMail) await holdMail;
     if (url === '/api/settings/mail') return mailFails ? refused(503) : ok({ manifest: MAIL_MANIFEST, values: mail });
     if (url === '/api/settings/branding') return ok({ manifest: BRANDING_MANIFEST, values: { product_name: resolved('Acme') } });
     return refused(404);
@@ -248,14 +266,14 @@ afterEach(() => {
 
 describe('a second load while the checklist is unfinished', () => {
   it('asks nothing, and draws the same count and the same list', async () => {
-    await load({ card: true });
+    await load({ card: 'top' });
     // CONTROL: the first load asks every question, so the counts below can see one.
     expect(reads()).toEqual(EVERY);
     const first = count();
     expect(first).toBe('1/5');
     const card = screen.getByTestId('first-run-checklist').textContent;
 
-    await load({ card: true });
+    await load({ card: 'top' });
     expect(reads()).toEqual(NONE);
     expect(count()).toBe(first);
     expect(screen.getByTestId('first-run-checklist').textContent).toBe(card);
@@ -334,16 +352,69 @@ describe('when a kept answer is asked again: the list is opened', () => {
   });
 
   it("a Home card's form asks as it opens, and closes when somebody else has filled it", async () => {
-    await load({ card: true });
+    await load({ card: 'top' });
     localization = SET();
     AUTH.activeOrganization = { id: 'org_1', name: 'Acme' };
-    await load({ card: true });
+    await load({ card: 'top' });
     expect(reads()).toEqual(NONE);
     fireEvent.click(screen.getByTestId('first-run-checklist-set-organization_basics'));
     expect(screen.getByTestId('first-run-checklist-save-organization_basics')).toBeTruthy();
     await settle();
     expect(reads().settings).toBe(EVERY.settings);
     expect(screen.queryByTestId('first-run-checklist-save-organization_basics')).toBeNull();
+  });
+
+  it("a phone's Home card asks as Continue opens its list", async () => {
+    await load({ card: 'afterApps' });
+    AUTH.getMembers.mockResolvedValue([{ id: 'm_1' }, { id: 'm_2' }]);
+    await load({ card: 'afterApps' });
+    expect(reads()).toEqual(NONE);
+    fireEvent.click(screen.getByTestId('first-run-checklist-continue'));
+    await settle();
+    expect(reads()).toEqual(EVERY);
+    expect(count()).toBe('2/5');
+  });
+
+  it("the one line above Home's page asks as Show completed opens the card", async () => {
+    // Two rows left: the basics and the assistant.
+    AUTH.getMembers.mockResolvedValue([{ id: 'm_1' }, { id: 'm_2' }]);
+    created = [{ id: 'act_1' }];
+    await load({ card: 'top' });
+    await load({ card: 'top' });
+    expect(reads()).toEqual(NONE);
+    expect(screen.getByTestId('first-run-checklist').getAttribute('data-one-line')).toBe('true');
+    fireEvent.click(screen.getByTestId('first-run-checklist-toggle-done'));
+    await settle();
+    expect(reads()).toEqual({ ...EVERY, firstRecord: 0 });
+  });
+
+  it('a save made while the read its form started is out is not undone by that read, here or on the next load', async () => {
+    AUTH.updateOrganization.mockImplementation(async (id: string, { name }: { name: string }) => {
+      AUTH.activeOrganization = { id, name };
+      return AUTH.activeOrganization;
+    });
+    await load({ card: 'top' });
+    await load({ card: 'top' });
+    let answerMail = () => {};
+    holdMail = new Promise((resolve) => (answerMail = resolve));
+    fireEvent.click(screen.getByTestId('first-run-checklist-set-organization_basics'));
+    await settle();
+    // CONTROL: the read is out, with the values from before the save in hand.
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/settings/mail')).toHaveLength(1);
+
+    fireEvent.change(screen.getByLabelText(/Organization name/), { target: { value: 'Acme' } });
+    fireEvent.change(screen.getByLabelText(/Default currency/), { target: { value: 'USD' } });
+    fireEvent.click(screen.getByTestId('first-run-checklist-save-organization_basics'));
+    await settle();
+    expect(fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'PUT')).toHaveLength(1);
+    expect(count()).toBe('2/5');
+
+    answerMail();
+    holdMail = null;
+    await settle();
+    expect(count()).toBe('2/5');
+    await load({ card: 'top' });
+    expect(count()).toBe('2/5');
   });
 
   it('a read that finds the checklist is no longer this session\'s takes it away, and the next load asks nothing', async () => {
@@ -452,6 +523,120 @@ describe("when a kept answer is asked again: a write to the row's source", () =>
     await settle();
     expect(fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'PUT')).toHaveLength(1);
     expect(fetchMock.mock.calls.filter(([url]) => url === '/api/settings')).toHaveLength(0);
+  });
+});
+
+describe('when a kept answer is asked again: a write on a page that mounts no checklist', () => {
+  const ORG = { id: 'org_1', name: 'Default Organization', slug: 'default' };
+
+  /** Another page of the console, in the same browser: the watch `App` mounts, and no provider. */
+  async function visit(page: ReactElement) {
+    cleanup();
+    render(
+      <MemoryRouter>
+        <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
+          <FirstRunChecklistSourceWatch />
+          <Routes>
+            <Route element={<Outlet context={{ org: ORG }} />}>
+              <Route path="*" element={page} />
+            </Route>
+          </Routes>
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+    await settle();
+  }
+
+  it("a colleague invited on the organization's members page: the next load reads the invite row, and no other", async () => {
+    // Self-hosted: a managed environment's members page invites nobody. No first-app or first-record row there.
+    AUTH.getAuthConfig.mockResolvedValue({ features: { cloudManaged: false } });
+    await load();
+    expect(count()).toBe('0/4');
+    AUTH.inviteMember.mockResolvedValue({ id: 'i_1', email: 'b@acme.co', status: 'pending' });
+    AUTH.describeDelegableScope.mockResolvedValue(null);
+    await visit(<DefaultMembersPage />);
+    fireEvent.click(screen.getByTestId('invite-member-btn'));
+    fireEvent.change(await screen.findByTestId('invite-email-input'), { target: { value: 'b@acme.co' } });
+    fireEvent.click(screen.getByTestId('invite-submit'));
+    await waitFor(() => expect(AUTH.inviteMember).toHaveBeenCalledTimes(1));
+    await settle();
+
+    AUTH.listInvitations.mockResolvedValue([{ id: 'i_1', status: 'pending' }]);
+    await load();
+    expect(reads()).toEqual({ ...NONE, colleagues: EVERY.colleagues });
+    expect(count()).toBe('1/4');
+  });
+
+  it('the one invitation cancelled on the invitations page: the next load reads the row as not done', async () => {
+    const pending = { id: 'i_1', email: 'b@acme.co', role: 'member', status: 'pending', expiresAt: '2099-01-01T00:00:00.000Z' };
+    AUTH.listInvitations.mockResolvedValue([pending]);
+    await load();
+    expect(count()).toBe('2/5');
+    AUTH.cancelInvitation.mockResolvedValue(undefined);
+    await visit(<DefaultInvitationsPage />);
+    fireEvent.click(within(screen.getByTestId('invitation-row-i_1')).getByRole('button', { name: /cancel/i }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /cancel invitation/i }));
+    await waitFor(() => expect(AUTH.cancelInvitation).toHaveBeenCalledWith('i_1'));
+    await settle();
+
+    AUTH.listInvitations.mockResolvedValue([]);
+    await load();
+    expect(reads()).toEqual({ ...NONE, colleagues: EVERY.colleagues });
+    expect(count()).toBe('1/5');
+  });
+
+  it.each([
+    ['Authorize', '2/5', EVERY.assistant],
+    ['Deny', '1/5', 0],
+  ])('%s on the consent page: the next load draws %s', async (decision, expected, asked) => {
+    await load();
+    expect(count()).toBe('1/5');
+    const routed = fetchMock.getMockImplementation()!;
+    const plain = (body: unknown) => ({ ok: true, status: 200, json: async () => body }) as unknown as Response;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (String(url).includes('/oauth2/public-client')) return plain({ client_name: 'Claude' });
+      if (String(url).endsWith('/oauth-consent/request')) {
+        return plain({ data: { redirectUri: 'https://claude.example/cb', registeredByAdministrator: true } });
+      }
+      if (String(url).endsWith('/oauth2/consent')) return plain({ redirect_uri: 'https://claude.example/cb?code=1' });
+      return routed(url, init);
+    });
+    const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {});
+    window.history.pushState({}, '', '/oauth/consent?client_id=c1&scope=openid&sig=s1');
+    await visit(<OAuthConsentPage />);
+    fireEvent.click(await screen.findByRole('button', { name: decision }));
+    await waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
+    window.history.pushState({}, '', '/');
+
+    if (decision === 'Authorize') assistants = [{ id: 'c1', name: 'Claude', authorizedAt: null, lastUsedAt: null }];
+    await load();
+    expect(reads()).toEqual({ ...NONE, assistant: asked });
+    expect(count()).toBe(expected);
+  });
+});
+
+describe('every read waits for the first paint (objectui#12980)', () => {
+  it('with the settings kept and the others not, nothing goes out while the boot splash is up', async () => {
+    await load();
+    const key = answersRecordKey('org_1', 'u_admin');
+    const record = JSON.parse(localStorage.getItem(key)!);
+    localStorage.setItem(key, JSON.stringify({ ...record, parts: { settings: record.parts.settings } }));
+
+    __resetBootPainted();
+    const splash = document.createElement('div');
+    splash.setAttribute('data-boot-splash', '');
+    document.body.appendChild(splash);
+    try {
+      await load();
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 80)));
+      expect(reads()).toEqual(NONE);
+      // Not a count with rows missing either.
+      expect(count()).toBeNull();
+    } finally {
+      splash.remove();
+    }
+    await waitFor(() => expect(count()).toBe('1/5'));
+    expect(reads()).toEqual({ ...EVERY, settings: 0 });
   });
 });
 

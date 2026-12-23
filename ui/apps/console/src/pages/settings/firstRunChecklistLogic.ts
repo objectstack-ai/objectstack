@@ -222,7 +222,7 @@ export function dismissRecordKey(orgId: string, userId: string): string {
   return `${DISMISS_RECORD_PREFIX}:${orgId}:${userId}`;
 }
 
-export type ChecklistStorage = Pick<Storage, 'getItem' | 'setItem'> & Partial<Pick<Storage, 'removeItem'>>;
+export type ChecklistStorage = Pick<Storage, 'getItem' | 'setItem'> & Partial<Pick<Storage, 'removeItem' | 'length' | 'key'>>;
 
 /** The device's `localStorage`, or `undefined` where reading it throws (a private window). */
 export function deviceStorage(): ChecklistStorage | undefined {
@@ -432,8 +432,9 @@ export function clearStoodAside(storage: ChecklistStorage | undefined, key: stri
  *
  * - when the administrator opens the list (the provider's `readNow`);
  * - after a write to its source made in this browser
- *   ({@link forgetAnswers}, {@link CHECKLIST_SETTINGS_NAMESPACES},
- *   {@link COLLEAGUE_SOURCE_OBJECTS});
+ *   ({@link forgetAnswers}, {@link CHECKLIST_SETTINGS_NAMESPACES}), also one
+ *   made on a page where no checklist is mounted: an organization's members
+ *   page, or an assistant's consent page ({@link forgetAnswersOfSource});
  * - after {@link KEPT_ANSWER_TTL_MS}, for what changes elsewhere: a colleague
  *   who joins, another administrator's save, an assistant authorized from its
  *   own side.
@@ -557,6 +558,30 @@ export function forgetAnswers(
     storage.setItem(key, JSON.stringify({ held: record?.held, parts }));
   } catch {
     // Unreadable is read again anyway; unwritable, the age bounds it.
+  }
+}
+
+/**
+ * Forget, for every user and workspace this device holds answers for, what a
+ * write to `objectName` can have changed. Whoever hears of the write need not
+ * know whose checklist it moves: the members page names its organization by
+ * the address, not by the active one, and forgetting an answer that still held
+ * costs one read. `'*'` is a write that names no object.
+ */
+export function forgetAnswersOfSource(storage: ChecklistStorage | undefined, objectName: string): void {
+  const written = (objects: readonly string[]) => objectName === '*' || objects.includes(objectName);
+  const parts: ChecklistAnswerPart[] = [
+    ...(written(COLLEAGUE_SOURCE_OBJECTS) ? (['colleagues'] as const) : []),
+    ...(written(ASSISTANT_SOURCE_OBJECTS) ? (['assistant'] as const) : []),
+  ];
+  if (parts.length === 0 || !storage?.key) return;
+  try {
+    for (let i = 0; i < (storage.length ?? 0); i++) {
+      const key = storage.key(i);
+      if (key?.startsWith(`${ANSWERS_RECORD_PREFIX}:`)) forgetAnswers(storage, key, parts);
+    }
+  } catch {
+    // Unreadable is read again anyway.
   }
 }
 

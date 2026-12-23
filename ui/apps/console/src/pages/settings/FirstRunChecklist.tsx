@@ -771,6 +771,7 @@ export function FirstRunChecklist({
             <button
               type="button"
               onClick={() => {
+                entry?.readNow();
                 setShowDone(true);
                 setUnfolded(true);
               }}
@@ -804,7 +805,10 @@ export function FirstRunChecklist({
           size="sm"
           variant="ghost"
           className="shrink-0 gap-0.5 px-1.5 text-primary"
-          onClick={() => setUnfolded(true)}
+          onClick={() => {
+            entry?.readNow();
+            setUnfolded(true);
+          }}
           aria-expanded={false}
           data-testid="first-run-checklist-continue"
         >

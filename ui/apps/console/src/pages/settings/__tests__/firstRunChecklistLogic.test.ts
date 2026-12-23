@@ -36,6 +36,7 @@ import {
   KEPT_ANSWER_TTL_MS,
   answersRecordKey,
   forgetAnswers,
+  forgetAnswersOfSource,
   keepAnswer,
   keptAnswers,
   type ChecklistStorage,
@@ -331,6 +332,32 @@ describe('kept answers: per device, workspace, user and capability set, each wit
     expect(keptAnswers(storage, KEY, HELD, T0)).toEqual({ assistant: { connected: true } });
     forgetAnswers(storage, KEY, ['colleagues']);
     expect(keptAnswers(storage, KEY, HELD, T0 + 1000)).toEqual({ assistant: { connected: true } });
+  });
+
+  it.each([
+    ['sys_invitation', ['assistant']],
+    ['sys_api_key', ['colleagues']],
+    ['*', []],
+    ['deal', ['assistant', 'colleagues']],
+  ])('a write to %s leaves %j, in every record this device holds', (objectName, left) => {
+    const data = memory().data;
+    const storage: ChecklistStorage = {
+      getItem: (k) => data.get(k) ?? null,
+      setItem: (k, v) => void data.set(k, v),
+      key: (i) => [...data.keys()][i] ?? null,
+      get length() {
+        return data.size;
+      },
+    };
+    const keys = [KEY, answersRecordKey('org_2', 'u_two')];
+    data.set('os:something-else', 'not json');
+    for (const key of keys) {
+      keepAnswer(storage, key, HELD, 'assistant', { connected: true }, T0);
+      keepAnswer(storage, key, HELD, 'colleagues', { invited: true, actions: [] }, T0);
+    }
+    forgetAnswersOfSource(storage, objectName);
+    for (const key of keys) expect(Object.keys(keptAnswers(storage, key, HELD, T0)).sort()).toEqual(left);
+    expect(data.get('os:something-else')).toBe('not json');
   });
 
   it('a created first record has no age; one not created ages as the others do', () => {
