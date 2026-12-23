@@ -196,6 +196,8 @@ describe('Duplicate in the record page\'s ⋯', () => {
     });
     // Read without `$expand`: a form saves ids, not the records they name.
     expect(dataSource.findOne).toHaveBeenLastCalledWith('repair_order', 'r22');
+    // The menu is gone before the form comes up.
+    expect(screen.queryByRole('menu')).toBeNull();
     expect(dataSource.create).not.toHaveBeenCalled();
     expect(dataSource.update).not.toHaveBeenCalled();
   });

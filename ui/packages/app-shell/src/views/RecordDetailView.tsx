@@ -4701,7 +4701,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         ...(recordDuplicate.disabled ? { disabled: true, disabledReason: predicateDisabledReason } : {}),
         // The lists drawn as this record's related lists hold records of their
         // own, and attachments belong to this record: neither is copied.
-        onClick: () => recordDuplicate.duplicate([
+        // Nothing is returned: a menu entry that answers a promise keeps the
+        // menu open while it runs, and the form would open over it.
+        onClick: () => void recordDuplicate.duplicate([
           ...new Set((synthParts.related ?? []).map((list) => list.title).filter((title): title is string => !!title)),
           ...(filesEnabled ? [t('detail.attachments', { defaultValue: 'Attachments' })] : []),
         ]),
