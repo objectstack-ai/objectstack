@@ -53,7 +53,7 @@ import {
 } from './permission-set-holder.js';
 import { PermissionSetHolderPick } from './PermissionSetHolderPick.js';
 import { useWritablePackageIds } from './studioListSource.js';
-import { fetchListedPackageManifests } from '../studio-design/packages-io.js';
+import { fetchListedPackageSummaries } from '../studio-design/packageSummaryRead.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 
 /**
@@ -66,7 +66,7 @@ function useRestrictedPackageTypes(enabled: boolean): ReadonlyMap<string, readon
   React.useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    fetchListedPackageManifests().then(
+    fetchListedPackageSummaries().then(
       (manifests) => {
         if (cancelled) return;
         const restricted = new Map<string, readonly string[]>();

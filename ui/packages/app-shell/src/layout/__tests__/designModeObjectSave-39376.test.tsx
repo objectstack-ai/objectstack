@@ -24,7 +24,6 @@ const packageDoors = vi.hoisted(() => ({
 }));
 vi.mock('../../views/studio-design/packages-io', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: async () => packageDoors.listed,
   ensureCustomizationPackage: async (base: string) => ({
     basePackageId: base,
     packageId: `${base}.custom`,
@@ -32,6 +31,9 @@ vi.mock('../../views/studio-design/packages-io', async (importOriginal) => ({
     created: false,
     writable: true,
   }),
+}));
+vi.mock('../../views/studio-design/packageSummaryRead', () => ({
+  fetchListedPackageSummaries: async () => packageDoors.listed,
 }));
 
 import {

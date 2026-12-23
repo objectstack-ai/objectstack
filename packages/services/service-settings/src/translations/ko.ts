@@ -411,7 +411,7 @@ export const ko: PlatformTranslationData = {
           description: '정해진 데이터 형식으로 답해야 하는 호출에 사용할 모델입니다. 비워 두면 기본 모델을 사용합니다.' },
         gateway: {
           title: 'Vercel AI Gateway',
-          description: '여러 공급자를 잇는 라우터입니다. 모델은 provider/model 형식으로 씁니다(예: openai/gpt-4o).',
+          description: '여러 공급자를 잇는 라우터입니다. 모델은 provider/model 형식으로 씁니다(예: anthropic/claude-sonnet-4.6).',
         },
         openai: { title: 'OpenAI' },
         anthropic: { title: 'Anthropic' },
@@ -426,7 +426,7 @@ export const ko: PlatformTranslationData = {
         },
         cloudflare: {
           title: 'Cloudflare AI Gateway',
-          description: '/compat 엔드포인트를 사용하므로 모델은 provider/model 형식으로 씁니다(예: openai/gpt-4o-mini, anthropic/claude-3-5-sonnet, deepseek/deepseek-chat). 참고: Cloudflare /compat는 alibaba/qwen*을 지원하지 않으니 Qwen에는 DashScope 공급자를 쓰세요.',
+          description: '/compat 엔드포인트를 사용하므로 모델은 provider/model 형식으로 씁니다(예: openai/gpt-4o-mini, anthropic/claude-sonnet-4.6). 참고: Cloudflare /compat는 alibaba/qwen*을 지원하지 않으니 Qwen에는 DashScope 공급자를 쓰세요.',
         },
         siliconflow: {
           title: '硅基流动 SiliconFlow',
@@ -454,7 +454,7 @@ export const ko: PlatformTranslationData = {
             openrouter: 'OpenRouter(OpenAI 호환)',
           },
         },
-        gateway_model: { label: 'Gateway 모델', help: '서버 설정의 모델 대신 사용합니다. 예: openai/gpt-4o' },
+        gateway_model: { label: 'Gateway 모델', help: '서버 설정의 모델 대신 사용합니다. 예: anthropic/claude-sonnet-4.6' },
         gateway_api_key: { label: 'Gateway API 키', help: '선택 사항 — 게이트웨이가 인증을 요구할 때만 필요합니다.' },
         openai_api_key: { label: 'OpenAI API 키', help: '서버 설정의 키 대신 사용합니다. 암호화해 저장합니다.' },
         openai_model: { label: '모델', help: '기본 모델 ID입니다. 에이전트별 재정의가 우선합니다.' },
@@ -467,9 +467,9 @@ export const ko: PlatformTranslationData = {
         google_api_key: { label: 'Google API 키', help: '서버 설정의 키 대신 사용합니다. 암호화해 저장합니다.' },
         google_model: { label: '모델' },
         deepseek_api_key: { label: 'DeepSeek API 키', help: 'sk-... — platform.deepseek.com에서 발급합니다.' },
-        deepseek_model: { label: '모델', help: '예: deepseek-chat(V3), deepseek-reasoner(R1 추론).' },
+        deepseek_model: { label: '모델', help: '예: deepseek-flash, deepseek-v4-pro.' },
         dashscope_api_key: { label: 'DashScope API 키', help: 'sk-... — dashscope.console.aliyun.com에서 발급합니다.' },
-        dashscope_model: { label: '모델', help: '예: qwen-plus, qwen-max, qwen3-max, qwen-turbo.' },
+        dashscope_model: { label: '모델', help: '예: qwen3.7-plus, qwen4-max, qwen3.8-flash.' },
         cloudflare_account_id: { label: 'Cloudflare 계정 ID', help: 'Cloudflare 대시보드 URL에 있는 32자 16진수 ID입니다.' },
         cloudflare_gateway_id: {
           label: 'Gateway ID',
@@ -486,12 +486,12 @@ export const ko: PlatformTranslationData = {
         siliconflow_api_key: { label: 'SiliconFlow API 키' },
         siliconflow_model: {
           label: '모델',
-          help: '예: Qwen/Qwen2.5-72B-Instruct, deepseek-ai/DeepSeek-V3, meta-llama/Meta-Llama-3.1-8B-Instruct.',
+          help: '예: Qwen/Qwen3.8-27B, deepseek-ai/DeepSeek-V4.1-Flash, zai-org/GLM-5.3.',
         },
         openrouter_api_key: { label: 'OpenRouter API 키', help: 'sk-or-...' },
         openrouter_model: {
           label: '모델',
-          help: '형식: provider/model(예: anthropic/claude-3.5-sonnet, deepseek/deepseek-chat).',
+          help: '형식: provider/model(예: anthropic/claude-sonnet-4.6, google/gemini-3.6-flash).',
         },
         title_generation_enabled: { label: '대화 제목 자동 요약', help: '켜면 어시스턴트의 첫 응답 후 LLM에 짧은 제목 생성을 요청합니다. 토큰을 절약하려면 끄고, 사용자가 대화 이름을 직접 지정하게 하려면 제목을 비워 두세요.' },
         title_max_length: { label: '제목 최대 길이(자)', help: '생성된 제목의 하드 상한입니다. 더 긴 부분은 서버에서 잘립니다.' },

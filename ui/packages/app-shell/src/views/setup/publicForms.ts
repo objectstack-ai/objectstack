@@ -112,7 +112,7 @@ import {
   type SaveAndPublishOutcome,
 } from '../runtime-metadata-persistence.js';
 import { declaredOverrideOf, overrideDraftBody } from '../studio-design/customizeOverride.js';
-import { fetchListedPackageManifests } from '../studio-design/packages-io.js';
+import { fetchListedPackageSummaries } from '../studio-design/packageSummaryRead.js';
 import { apiBase } from '../../utils/apiBase.js';
 import { ledgerPageTruncated, readDataRecords } from './packagedActions.js';
 import { activationReading, envelopeRefused, readRuntimeStates, type FlowRuntimeStateRow } from './packagedFlows.js';
@@ -543,7 +543,7 @@ export async function markShippedOff(
   doors?: Pick<DashboardSaveTargetDoors, 'listPackages'>,
 ): Promise<PublicFormRow[]> {
   if (!rows.some((r) => r.packageId)) return [...rows];
-  const listPackages = doors?.listPackages ?? fetchListedPackageManifests;
+  const listPackages = doors?.listPackages ?? fetchListedPackageSummaries;
   let listing: ReturnType<typeof listPackages> | undefined;
   const once = { listPackages: () => (listing ??= listPackages()) };
   return Promise.all(
