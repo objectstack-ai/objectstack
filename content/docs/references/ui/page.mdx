@@ -213,7 +213,7 @@ An any-of group: `{ or: [rule, ...] }` matches a record when ANY of its rules ma
 
 ## NavItemApiDataSource
 
-API binding of a navigation entry: `{ provider: 'api', read: { url }, path? }` reads one same-origin endpoint with the console's signed-in fetch and binds the selected value, which the entry's `visible` reads as `data`. The page element's API binding without `face`: the entry is hidden while the read is pending, after it fails, or when `path` selects nothing, so it draws no face.
+API binding of a navigation entry: `{ provider: 'api', read: { url }, path? }` reads one same-origin endpoint with the console's signed-in fetch and binds the selected value, which the entry's `visible` reads as `data` and an `object` entry's `recordId` reads as `{data}`. The page element's API binding without `face`: the entry is hidden while the read is pending, after it fails, or when `path` selects nothing, so it draws no face.
 
 ### Properties
 
