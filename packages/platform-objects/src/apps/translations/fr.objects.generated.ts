@@ -204,7 +204,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         description: "Bannir cet utilisateur ? Il sera déconnecté et ne pourra plus se connecter, et ses clés API, ses jetons d’accès OAuth et leurs renouvellements seront refusés tant que dure le bannissement. Le bannissement suspend aussi les comptes de service IA dont il est responsable, désactive les applications OAuth qu'il a enregistrées et révoque les identifiants SCIM qu'il a émis ; rien de tout cela n'est rétabli à la fin du bannissement.",
         successMessage: "Utilisateur banni",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "Utilisateur désactivé dans ce système. L’organisation cloud sera mise à jour dès qu’elle sera joignable."
         },
         params: {
           banReason: {
@@ -221,7 +221,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         description: "Désactiver cet utilisateur ? Il est déconnecté et retiré de l’organisation d’hébergement, ce qui libère sa place ; le réactiver envoie une nouvelle invitation. Ses comptes de service IA, applications OAuth et identifiants SCIM sont aussi désactivés et ne sont pas restaurés.",
         successMessage: "Utilisateur désactivé",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "Utilisateur désactivé dans ce système. L’organisation cloud sera mise à jour dès qu’elle sera joignable."
         },
         params: {
           banReason: {
@@ -3101,7 +3101,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Titre",
-        help: "Titre de l’enregistrement : le rôle projeté et l’utilisateur auquel il est accordé (calculé à la lecture)"
+        help: "Titre de l’enregistrement : l’ensemble d’autorisations et l’utilisateur auquel il est accordé (calculé à la lecture)"
       },
       connection_id: {
         label: "ID de connexion"
@@ -3130,8 +3130,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         help: "Valeur de l’attribut source, lorsque la nature de la source en porte une"
       },
       role: {
-        label: "Rôle",
-        help: "Le rôle/droit projeté sur l’utilisateur"
+        label: "Ensemble d’autorisations",
+        help: "L’ensemble d’autorisations que la correspondance du groupe accorde à l’utilisateur, désigné par son nom"
       },
       grant_key: {
         label: "Clé d’octroi",

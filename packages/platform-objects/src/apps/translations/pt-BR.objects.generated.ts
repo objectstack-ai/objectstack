@@ -204,7 +204,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         description: "Banir este usuário? Ele será desconectado e não poderá entrar, e suas chaves de API, tokens de acesso OAuth e renovações de token serão recusados enquanto durar o banimento. O banimento também suspende as contas de serviço de IA pelas quais ele é responsável, desativa os aplicativos OAuth que ele registrou e revoga as credenciais SCIM que ele emitiu; nada disso volta quando o banimento termina.",
         successMessage: "Usuário banido",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "Usuário desativado neste sistema. A organização na nuvem será atualizada quando for possível acessá-la."
         },
         params: {
           banReason: {
@@ -221,7 +221,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         description: "Desativar este usuário? Ele é desconectado e removido da organização de hospedagem, o que libera a vaga; ao reativá-lo, um novo convite é enviado. As contas de serviço de IA, apps OAuth e credenciais SCIM dele também são desativadas e não são restauradas.",
         successMessage: "Usuário desativado",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "Usuário desativado neste sistema. A organização na nuvem será atualizada quando for possível acessá-la."
         },
         params: {
           banReason: {
@@ -3101,7 +3101,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Título",
-        help: "Título do registro: a função projetada e o usuário a quem ela é concedida (calculado na leitura)"
+        help: "Título do registro: o conjunto de permissões e o usuário a quem ele é concedido (calculado na leitura)"
       },
       connection_id: {
         label: "ID da conexão"
@@ -3130,8 +3130,8 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         help: "Valor do atributo de origem, quando o tipo de origem traz um"
       },
       role: {
-        label: "Função",
-        help: "A função/direito projetado no usuário"
+        label: "Conjunto de permissões",
+        help: "O conjunto de permissões que o mapeamento do grupo concede ao usuário, pelo nome"
       },
       grant_key: {
         label: "Chave da concessão",

@@ -6,7 +6,8 @@
  * declares as default, which applies only when there is no record yet (ruling
  * 7045309332, 「上次用的优先」). Stored per person, so it follows them to
  * another device: one `sys_user_preference` row, `ui.app.last`, holding the
- * app's `name`, through the same adapter channel and the same one shared read
+ * app's key (`appIdentityKey`: its `name`, or its address where another app
+ * shares that name, objectstack#43614), through the same adapter channel and the same one shared read
  * the favorites and the recent items use (objectui#12187). The browser keeps a
  * copy, scoped to the user, for the first frame and for a session with no
  * adapter.
@@ -44,7 +45,7 @@ import {
 export const LAST_APP_PREFERENCE_KEY = 'ui.app.last';
 
 interface LastAppValue {
-  /** The last app's `name`, or `null` when none is known. */
+  /** The last app's key, or `null` when none is known. */
   lastApp: string | null;
   /**
    * Whether `lastApp` is an answer: the person's row has been read, or the
@@ -52,7 +53,7 @@ interface LastAppValue {
    * showing the app list to someone who has a last app on the server.
    */
   settled: boolean;
-  /** Record `name` as the app now open. */
+  /** Record `name`, the open app's key, as the app now open. */
   rememberApp: (name: string) => void;
 }
 

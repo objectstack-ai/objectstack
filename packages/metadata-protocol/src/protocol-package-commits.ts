@@ -100,10 +100,11 @@ import {
 } from './protocol-client-failures.js';
 import { isNonCanonicalStoredType } from './protocol-stored-overlay-types.js';
 import type { RollbackMetaItemRequest } from './protocol-door-requests.js';
-import { historySlotOf, refusePackageSelectorOutsideSlottedTypes } from './protocol-history-slots.js';
+import { historySlotOf, refusePackageSelectorOutsideSlottedTypes, refuseRollbackBesideOwnItemHolders } from './protocol-history-slots.js';
 import { packagelessHolderRefusal } from './protocol-save.js';
 import { withRefusalAudit } from './protocol-refusal-audit.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { heldNameDeleteRefusal } from './protocol-held-name.js';
 import type { ImportUnmanagedPackageAnswer, InstallPackageStoredRowHook, StoredPackageRow } from './protocol-package-install.js';
 import { refuseAmbiguousExtensionRollback } from './protocol-extension-rollback-refusal.js';
 import { claimUnmanagedImportBase } from './unmanaged-import-base-claim.js';
@@ -1311,7 +1312,7 @@ export class ProtocolPackageCommitsFacet {
      *   nothing written, and stays as published; the commit's other items,
      *   of every other type, are still reverted.
      */
-    static async revertCommit(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findEnvironmentRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'namedBaseOverlayWriteRefusal' | 'parseCommitItems' | 'readRevertableCommit' | 'recordPackageCommit' | 'refuseOrganizationScopedWrite' | 'restoreArtifactRegistryView' | 'restoreWriteFor' | 'runMutationProjector'>, request: {
+    static async revertCommit(host: Pick<ProtocolHost, 'authoringChannel' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'applyRegistryWriteThrough' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findEnvironmentRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'namedBaseOverlayWriteRefusal' | 'parseCommitItems' | 'readRevertableCommit' | 'recordPackageCommit' | 'refuseOrganizationScopedWrite' | 'restoreArtifactRegistryView' | 'restoreWriteFor' | 'runMutationProjector'>, request: {
             commitId: string;
             /**
              * The package the commit must belong to (ADR-0067): a commit of any
@@ -1615,6 +1616,18 @@ export class ProtocolPackageCommitsFacet {
                     if (current && singularPlanType(it) === 'position_extension' && positionAdjustmentChanges(undefined, current.body)) {
                         const refusal = positionAdjustmentDoorRefusalError('revert', it.name, commitPackageId);
                         failed.push({ type: it.type, name: it.name, error: refusal.message, code: refusal.code });
+                        continue;
+                    }
+                    // …and a position or permission set people still hold is not
+                    // removed, as the delete door refuses it (`protocol-held-name.ts`).
+                    const heldName = current ? await heldNameDeleteRefusal(host, {
+                        singularType: singularPlanType(it), name: it.name, packageId: commitPackageId,
+                        stillShipped: host.isArtifactBacked(it.type, it.name)
+                            && !isOwnPackageItemRow(host.engine, it.type, it.name, { package_id: commitPackageId, metadata: current.body }),
+                        ...(request.actor ? { actor: request.actor } : {}),
+                    }) : undefined;
+                    if (heldName) {
+                        failed.push({ type: it.type, name: it.name, error: heldName.message, code: heldName.code });
                         continue;
                     }
                     // Created by this commit → soft-remove (metadata only; table stays).
@@ -2307,7 +2320,7 @@ export class ProtocolPackageCommitsFacet {
             err.status = 403;
             throw err;
         }
-        // [ADR-0150 D3/D4, #32905] For a type stored per `(package, name)`,
+        // [ADR-0150 D3/D4, #32905] For a type this door addresses by package,
         // the row slot this rollback writes ({@link historySlotOf}): a name
         // two holders' rows hold is refused naming both when no package is
         // named, before anything is read or written; `?package=` names the
@@ -2330,6 +2343,12 @@ export class ProtocolPackageCommitsFacet {
             source: 'protocol.rollbackMetaItem',
         });
         if (_rollbackLockErr) throw _rollbackLockErr;
+        // [#42948] Named bare, two holders the row slots above do not show:
+        // the package that ships the name in code, beside another package's
+        // own row. After the lock, as the save and the publish ask it.
+        if (request.packageId === undefined) {
+            await refuseRollbackBesideOwnItemHolders(host, singularType, request.name, member);
+        }
         await host.ensureOverlayIndex();
         // [ADR-0131 D6] The environment's lineage: an organization-scoped
         // request was refused above.

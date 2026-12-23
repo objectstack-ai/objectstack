@@ -88,6 +88,7 @@ import {
 // [ADR-0048 N.3] The security catalog's one-holder envelope, raised here by the
 // cold-boot check (see `refuseEnvironmentHeldSecurityCatalogNames`).
 import { SecurityCatalogNameConflictError, findEnvironmentHeldSecurityCatalogNames } from './registry.js';
+import { StorageFacet } from './registry-storage.js';
 // One name, one package holder for the bare-name types (a picklist, a mapping, a
 // dataset, an API, an object-less action, a function, a flow, a webhook, a
 // connector, an email template, an agent, a skill, a tool) — the cold boot's seal and its one switch
@@ -1191,6 +1192,13 @@ export class ObjectQLPlugin implements Plugin {
         // so a package registering after this stack is judged against it too.
         // Recorded on the same terms: once the artifact has registered whole.
         ql.registry.recordResidualNamespaceHolder(residualHolder);
+        // [#40984, ruling 7626610023 (A)] …and the residual is announced as
+        // `registerApp` announced each body: it registers straight through the
+        // registry's verbs, after the last body's announcement, so what is
+        // derived from the holders of a name (a package-less stored row's
+        // entry) kept the holders from before the residual arrived. Here, once
+        // the run has ended: a refused artifact announces no residual.
+        if (residualOwnerId !== undefined) StorageFacet.announcePackageInstalled.call(ql.registry, residualOwnerId);
         // [#24472] The boot reported every same-name pair it found
         // (`kernel:ready`, below); an artifact arriving later is judged once it
         // has registered, for the pairs naming one of its packages on either

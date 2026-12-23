@@ -31,9 +31,8 @@ import type { DatasetTermNamedField } from './dataset-term-matcher.js';
  * nothing else: `nextStep` from that answer's catalogue entries (their
  * `matches`, and the labels of the members they list) and its `candidates`,
  * `sourceLine` from the answer's `provenance` (and, for the fields its filter
- * names, the labels of the dimensions the caller may use), the date windows the
- * caller sent and the fact that a row restriction applied, never which one. A
- * withheld member, an
+ * names, the labels of the dimensions the caller may use), whose `scope` says
+ * that a row restriction applied, never which one. A withheld member, an
  * `internal`-field member and a dataset the caller may not query are not in
  * that answer, so no sentence can name them (ADR-0149 D2, ADR-0100). The
  * caller's own terms are quoted back as sent.
@@ -804,25 +803,14 @@ export function composeDatasetNextStep(source: DatasetNextStepSource): DatasetNe
  */
 const FILTERED_SOURCE_LINE_MAX = 280;
 
-/** [#42678] What the `sourceLine` states beside `provenance`; every member left out states nothing. */
-export interface DatasetSourceFacts {
-  /** The label each field the runtime filter names may be shown by. */
-  readonly fieldLabels?: ReadonlyMap<string, string>;
-  /** The `dateRange` of each `timeDimensions` entry that carries one, as sent. */
-  readonly windows?: readonly { readonly dimension: string; readonly dateRange: string | readonly string[] }[];
-  /** The dimensions of `provenance` that only carry a window: not groupings of the answer. */
-  readonly ungrouped?: ReadonlySet<string>;
-  /** Whether a row-level restriction applied to the records behind the figures. */
-  readonly rowsRestricted?: boolean;
-}
-
 /**
  * [ADR-0149 M1 note] `query_dataset`'s `sourceLine`: the answer's
  * `provenance` as one line to cite — each measure's label and the dataset's
  * label, then each grouping's label, then the date windows, then the caller's
  * own runtime filter, then the row restriction — in the caller's language.
- * Composed from `provenance`, which names only the members the selection asked
- * for and the service answered, and `facts`, after the query ran.
+ * Composed after the query ran, from `provenance`, which names only the members
+ * the selection asked for and the service answered, and from `fieldLabels`: the
+ * label each field the runtime filter names may be shown by.
  *
  * [#42678] The filter is the caller's own condition as compact JSON, the form
  * the object tools' source line writes: operators, values and relative-date
@@ -836,28 +824,27 @@ export interface DatasetSourceFacts {
  * when one applied to this caller's answer or cannot be ruled out
  * (`dataset-row-restriction.ts`): two callers with different totals are then
  * cited by two lines, and a caller known to be unrestricted is not told the
- * figure is partial. `provenance` carries neither fact.
+ * figure is partial. Both are read off `provenance` (`dateRanges`, `scope`), the
+ * block the in-product chat draws, so the line and the block state one thing.
  */
 export function composeDatasetSourceLine(
   provenance: DatasetProvenance,
   locales: readonly (string | undefined)[],
-  facts: DatasetSourceFacts = {},
+  fieldLabels: ReadonlyMap<string, string> = new Map(),
 ): string {
   const copy = COPY[datasetToolSentenceLocale(locales)];
-  const dimensions = provenance.dimensions ?? [];
-  const windows = (facts.windows ?? []).map(({ dimension, dateRange }) => {
-    const label = dimensions.find((d) => d.name === dimension)?.label ?? dimension;
-    return `${label} ${typeof dateRange === 'string' ? dateRange : copy.sourceRange(dateRange[0], dateRange[1])}`;
-  });
+  const windows = (provenance.dateRanges ?? []).map(({ label, dateRange }) => (
+    `${label} ${typeof dateRange === 'string' ? dateRange : copy.sourceRange(dateRange[0], dateRange[1])}`
+  ));
   const line = copy.source(
     provenance.measures.map((m) => m.label),
     provenance.dataset.label,
-    dimensions.filter((d) => !facts.ungrouped?.has(d.name)).map((d) => d.label),
+    (provenance.dimensions ?? []).map((d) => d.label),
   ) + (windows.length > 0 ? copy.sourceWindows(windows) : '');
-  const close = facts.rowsRestricted ? copy.sourceRestricted : '';
+  const close = provenance.scope === 'visible_to_you' ? copy.sourceRestricted : '';
   const filter = provenance.runtimeFilter;
   if (!isPlainRecord(filter) || Object.keys(filter).length === 0) return line + close;
-  const text = JSON.stringify(withFieldLabels(filter, unambiguousLabels(filter, facts.fieldLabels ?? new Map())));
+  const text = JSON.stringify(withFieldLabels(filter, unambiguousLabels(filter, fieldLabels)));
   const room = FILTERED_SOURCE_LINE_MAX - Array.from(line + copy.sourceFilter('') + close).length;
   return line + copy.sourceFilter(cutText(text, room)) + close;
 }

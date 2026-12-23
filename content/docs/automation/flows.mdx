@@ -1468,6 +1468,9 @@ continuation. Every action descriptor carries a `resumeAuthority`:
   a pause nobody claimed is one nobody authorized.
 </Callout>
 
+The rule holds for the pause a resume takes: it is asked of the step the run is
+paused at when the resume continues it, for every caller and at every node type.
+
 A resume of a `'service'` (or undeclared) pause through the route answers **403**
 and changes nothing: the request stays pending and the run stays parked, so the
 real decision can still land. (Before this gate a raw resume walked the `approve`
@@ -1960,6 +1963,22 @@ the chain resolves from either end:
   **delegates** down to the suspended child — multi-screen child wizards keep
   the parent run id stable. The resume gate delegates with it: if the child is
   parked on an `approval`, resuming the parent is refused too.
+
+**A calling flow waits for the flow it called.** The parent goes on only when the
+child has ended. While the child is being resumed, a resume of the parent answers
+**409** `RESUME_IN_PROGRESS`: neither run changes, and the same resume can be sent
+again once the child has paused again or ended. If the process that resumed the
+child stopped before it was done, or the child's result could not be handed to
+the parent, the answer stays the same; the message and the server log name the
+parent run, and an operator ends it by cancelling that run
+(`POST /api/v1/automation/:name/runs/:runId/cancel`).
+
+**A calling run shows the form of the flow it called.** Reading the parent's
+screen (`GET /api/v1/automation/{flow}/runs/{runId}/screen`) answers the form the
+child is paused at. While the child waits on anything else, such as an approval,
+there is no form to show and the answer is **404**; the parent is still waiting.
+When the child is cancelled, the parent shows the form the call first paused at,
+and a resume of it is checked against that form.
 
 **Who the parent continues as.** A parent woken by its child keeps the identity it
 paused with, except after a step an OAuth-delegated agent took for a user (an
@@ -3064,6 +3083,15 @@ curl -b cookies.txt -X POST \
 | `POST /api/v1/automation/:name/runs/:runId/cancel` | Cancel a suspended run (ADR-0044) — `PLATFORM_ADMIN` posture only (`isSystem` bypass); body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |
 | `POST /api/v1/automation/:name/runs/:runId/restore-suspension` | Re-arm a run stranded by a failed resume — and, for a nested run, every ancestor whose pause that strand's cascade consumed, deepest first, from whichever member you name. Same gate as `cancel`; body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |
 
+**Two packages may each hold a flow of one name.** Each flow runs on its own:
+both start on their triggers, and deleting or disabling one leaves the other
+running. This holds for flows a package ships and for flows saved in a writable
+package alike. A route above that names such a flow by its bare name answers
+`409 RESOURCE_CONFLICT` and names both packages. Put the package's namespace in
+front of the name to reach the one you mean:
+`POST /api/v1/automation/crm/order_approval/trigger`. A `subflow` step reaches
+its own package's flow first, then the one its package's `dependencies` reach.
+
 **Failures answer real HTTP status codes.** A flow that does not run is not a
 `200`. The route classifies eight outcomes. Five of them it reads off the engine's
 own verdict — never the message text; the two `403`s and the record `404` are the
@@ -3651,9 +3679,9 @@ newest flows of the chain are … → on_order → on_invoice → on_order → o
 ```
 
 **The exception.** A row the platform writes itself (a run's history, an audit
-row, a delivery's status) is always stored. Only the run it would start is
-refused, and that run is in its own flow's history with status `failed` and no
-steps.
+row, an inbox message, a delivery's status) is always stored, so no notification
+is lost to the limit. Only the run it would start is refused, and that run is in
+its own flow's history with status `failed` and no steps.
 
 **How to fix it.** A name that repeats shows the loop. Give one of the repeated
 flows a start condition that is false once its work is done, so the chain ends
@@ -3673,6 +3701,9 @@ config: {
   one run may write 500 records that each start a flow, and the chain is two
   runs long.
 - A write a person or an integration makes starts a new chain.
+- A notification or a durable `http` call that a run queues stays in the chain,
+  and so does a webhook delivery for a record the run wrote. A flow that starts
+  from such a delivery, for example one on `sys_inbox_message`, is the next run.
 - A `subflow` or `map` child adds nothing to the chain. Nesting has its own
   limit.
 - A run counts only while it started less than an hour before the write that

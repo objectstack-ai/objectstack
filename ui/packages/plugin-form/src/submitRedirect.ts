@@ -74,7 +74,8 @@
  * counterpart to that — a renderer only ever consumes.
  */
 
-import { FormViewSchema } from '@objectstack/spec/ui';
+type SpecUiSchemas = typeof import('./specUiSchemas');
+const loadSpecUiSchemas = (): Promise<SpecUiSchemas | null> => import('./specUiSchemas').catch(() => null);
 
 /**
  * The one interpolation the ruled `url` accepts, as a capture of the field
@@ -194,11 +195,22 @@ export function submitRedirectScope(
  * never a laundering route for a value this module refuses, because it is only
  * ever handed a path this module already accepted.
  */
-export function resolveSubmitRedirect(
+export async function resolveSubmitRedirect(
   url: string,
   record: Record<string, unknown>,
-): SubmitRedirectVerdict {
-  const parsed = FormViewSchema.safeParse({ submitBehavior: { kind: 'redirect', url } });
+): Promise<SubmitRedirectVerdict> {
+  const schemas = await loadSpecUiSchemas();
+  if (!schemas) {
+    // The write has already succeeded, so this must never throw: a throw would
+    // read as a failed save and invite a second submit. An unjudged address is
+    // refused, and the caller still confirms the save.
+    return {
+      ok: false,
+      refusal:
+        `The redirect to ${JSON.stringify(url)} was not followed: the check on \`submitBehavior.url\` could not load.`,
+    };
+  }
+  const parsed = schemas.FormViewSchema.safeParse({ submitBehavior: { kind: 'redirect', url } });
 
   if (!parsed.success) {
     // Only this value was submitted for judgement, so an issue on its path is

@@ -142,15 +142,27 @@ describe('createRuntimeIndexesAtSchemaSync', () => {
         expect(statements).toEqual([]);
     });
 
-    it('[#43078] readRuntimeIndexObstacle: MariaDB names one for the two NULL-safe keys, and no other dialect or index has one', async () => {
-        const maria = async (sql: string) => { statements.push(sql); return [[{ version: '10.11.14-MariaDB' }], []]; };
-        for (const table of [SYS_SETTING_TABLE, NOTIFICATION_PREFERENCE_TABLE]) {
-            expect(await readRuntimeIndexObstacle(maria, table, 'mysql2'), table).toContain('MariaDB');
+    it('[#43078, #43198] readRuntimeIndexObstacle: the servers that can build none of the three, and no other dialect is asked', async () => {
+        const server = (version: string) => async (sql: string) => { statements.push(sql); return [[{ version }], []]; };
+        const tables = [SYS_SETTING_TABLE, NOTIFICATION_PREFERENCE_TABLE, ACTIVATION_LEDGER_TABLE];
+        for (const table of tables) {
+            for (const [version, named] of [
+                ['10.2.44-MariaDB', 'no INVISIBLE columns before 10.3'],
+                ['8.0.12', 'MySQL 8.0.12'],
+                ['8.0.11-TiDB-v7.5.0', 'TiDB'],
+            ] as const) {
+                expect(await readRuntimeIndexObstacle(server(version), table, 'mysql2'), `${table} ${version}`).toContain(named);
+            }
+            for (const version of ['10.3.39-MariaDB', '8.0.13', 'unknown']) {
+                expect(await readRuntimeIndexObstacle(server(version), table, 'mysql2'), `${table} ${version}`).toBeUndefined();
+            }
         }
         statements.length = 0;
-        expect(await readRuntimeIndexObstacle(maria, ACTIVATION_LEDGER_TABLE, 'mysql2')).toBeUndefined();
-        expect(await readRuntimeIndexObstacle(maria, SYS_SETTING_TABLE, 'pg')).toBeUndefined();
-        expect(await readRuntimeIndexObstacle(maria, SYS_SETTING_TABLE, 'better-sqlite3')).toBeUndefined();
+        for (const table of tables) {
+            for (const client of ['pg', 'better-sqlite3']) {
+                expect(await readRuntimeIndexObstacle(server('10.2.44-MariaDB'), table, client)).toBeUndefined();
+            }
+        }
         expect(statements).toEqual([]);
     });
 

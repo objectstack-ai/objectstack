@@ -180,4 +180,16 @@ describe('the pending-invitation limit at the invitation door', () => {
     expect(JSON.parse(fourth.text)).toMatchObject({ code: 'INVITATION_LIMIT_REACHED' });
     expect(pendingInAcme()).toBe(3);
   }, 60_000);
+
+  it('a larger number N is held the same way: the Nth pending invitation is accepted, the (N+1)th refused', async () => {
+    process.env[KEY] = '120';
+    const { invite, pendingInAcme, fillPending } = await stage();
+    await fillPending(119);
+    const last = await invite('the.120th@example.com');
+    expect(last.status, last.text).toBe(200);
+    const over = await invite('the.121st@example.com');
+    expect(over.status, over.text).toBe(403);
+    expect(JSON.parse(over.text)).toMatchObject({ code: 'INVITATION_LIMIT_REACHED' });
+    expect(pendingInAcme()).toBe(120);
+  }, 60_000);
 });

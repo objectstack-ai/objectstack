@@ -11,21 +11,26 @@
  * mutation and every group membership change, inside the SCIM transaction:
  *
  * - `roles.map` turns one (connection, group) into opaque role slugs. Here a
- *   slug is the id of a `sys_idp_group_mapping` row whose source is that
- *   connection and whose group key matches the group: its `group_external_id`
- *   against the group's `externalId` when the row names one, else its
- *   `group_display_name` against the group's `displayName`. An unmapped group
- *   maps to nothing and grants nothing.
- * - `roles.exists` confirms a slug still names a mapping row of that
+ *   slug is the NAME of the permission set a `sys_idp_group_mapping` row gives,
+ *   for each admitted row whose source is that connection and whose group key
+ *   matches the group: its `group_external_id` against the group's `externalId`
+ *   when the row names one, else its `group_display_name` against the group's
+ *   `displayName`. An unmapped group maps to nothing and grants nothing. The
+ *   vendor stores the slug in `sys_scim_projection_grant.role`, which people
+ *   read, so it names the set the way `sys_user_permission_set` does (ADR-0131
+ *   D4) and still says what was granted once the mapping is gone (#43518).
+ * - `roles.exists` confirms a slug is still the set of a mapping row of that
  *   connection that names an organization and whose set is still inside the
  *   organization boundary. A set whose definition grew an administrator bit
  *   after the mapping was saved is not granted (said once, at `warn`): an
  *   identity provider's group never confers administrator standing.
  * - `reconcileUser` receives the user's COMPLETE desired grant set and makes
- *   `sys_user_permission_set` agree with it, idempotently. It asks the same
- *   question as `exists` again before every insert, so the boundary does not
- *   depend on the vendor having called `exists` on that path, and it never
- *   writes a grant without an organization.
+ *   `sys_user_permission_set` agree with it, idempotently. A slug names a set
+ *   and not a mapping, so each grant is taken back to its mapping rows by the
+ *   group that made it ({@link grantMappingIds}). It asks the same question as
+ *   `exists` again before every insert, so the boundary does not depend on the
+ *   vendor having called `exists` on that path, and it never writes a grant
+ *   without an organization.
  *
  * ## Which grants are the projection's
  *
@@ -69,6 +74,12 @@ export const IDP_GROUP_MAPPING_OBJECT = 'sys_idp_group_mapping';
 
 /** The grant table the projection writes (plugin-security). */
 const GRANT_OBJECT = 'sys_user_permission_set';
+
+/** The groups SCIM connections push (`@better-auth/scim` `scimGroup`). */
+const SCIM_GROUP_OBJECT = 'sys_scim_group';
+
+/** The vendor's record of what it projected (`@better-auth/scim` `scimProjectionGrant`). */
+const PROJECTION_GRANT_OBJECT = 'sys_scim_projection_grant';
 
 /** The `source_kind` of a mapping row pushed by a SCIM connection. */
 export const SCIM_MAPPING_SOURCE_KIND = 'scim';
@@ -218,16 +229,90 @@ export function createScimGroupProjection(deps: ScimGroupProjectionDeps): SCIMPr
     roles: {
       async map(input) {
         const rows = await connectionMappings(engineOrThrow(), input.connectionId);
-        return rows.filter((row) => mappingMatchesGroup(row, input.source)).map((row) => text(row.id));
+        const sets = new Set<string>();
+        for (const row of rows) {
+          // Two rows of one connection may name one set. Admission is asked per
+          // row here, because `exists` is asked per set and cannot tell them apart.
+          if (mappingMatchesGroup(row, input.source) && (await admits(row))) sets.add(text(row.permission_set));
+        }
+        return [...sets];
       },
       async exists(input) {
         const rows = await connectionMappings(engineOrThrow(), input.connectionId);
-        const row = rows.find((r) => text(r.id) === input.role);
-        return row ? admits(row) : false;
+        for (const row of rows) {
+          if (text(row.permission_set) === input.role && (await admits(row))) return true;
+        }
+        return false;
       },
     },
     reconcileUser: (state) => reconcileProjectedGrants(engineOrThrow(), state, admits),
   };
+}
+
+/**
+ * The mapping rows behind the vendor's desired grants. A grant carries the group
+ * that made it and the set's name, so its mappings are the rows of THAT group's
+ * connection that match the group and name the set. The connection is read from
+ * the group row and never guessed from the user's sources: one provisioning
+ * domain can hold several connections, and another connection's mapping may name
+ * the same group and set for a different organization. A group that is not stored
+ * grants nothing.
+ */
+async function grantMappingIds(engine: IDataEngine, grants: SCIMProjectedUserState['grants']): Promise<string[]> {
+  if (grants.length === 0) return [];
+  const groups = rowsOf(
+    await withSystemContext(engine).find(SCIM_GROUP_OBJECT, {
+      where: { id: { $in: [...new Set(grants.map((grant) => grant.source.id))] } },
+      fields: ['id', 'connection_id'],
+    }),
+  );
+  const connectionOf = new Map(groups.map((group) => [text(group.id), text(group.connection_id)]));
+  const rowsByConnection = new Map<string, MappingRow[]>();
+  const ids = new Set<string>();
+  for (const grant of grants) {
+    const connectionId = connectionOf.get(grant.source.id);
+    if (!connectionId) continue;
+    let rows = rowsByConnection.get(connectionId);
+    if (!rows) {
+      rows = await connectionMappings(engine, connectionId);
+      rowsByConnection.set(connectionId, rows);
+    }
+    for (const row of rows) {
+      if (text(row.permission_set) === grant.role && mappingMatchesGroup(row, grant.source)) ids.add(text(row.id));
+    }
+  }
+  return [...ids];
+}
+
+/**
+ * Name the set in every projection record still holding its mapping's id, which
+ * is what `role` held before #43518. Run at boot; a record already naming its
+ * set is not read again. It changes no grant: the vendor compares records by
+ * their `grant_key`, so the next push of the group replaces the record once. A
+ * record whose mapping is gone keeps the id, because nothing stored says which
+ * set it stood for. Returns how many mappings had records to rewrite.
+ */
+export async function nameProjectedPermissionSets(engine: IDataEngine): Promise<number> {
+  if (!registered(engine, IDP_GROUP_MAPPING_OBJECT) || !registered(engine, PROJECTION_GRANT_OBJECT)) return 0;
+  const system: IDataEngine = withSystemContext(engine);
+  const mappings = rowsOf(
+    await system.find(IDP_GROUP_MAPPING_OBJECT, {
+      where: { source_kind: SCIM_MAPPING_SOURCE_KIND },
+      fields: ['id', 'permission_set'],
+    }),
+  );
+  const setOf = new Map(mappings.map((mapping) => [text(mapping.id), text(mapping.permission_set)]));
+  if (setOf.size === 0) return 0;
+  // One read for every mapping: `role` carries no index.
+  const stale = rowsOf(await system.find(PROJECTION_GRANT_OBJECT, { where: { role: { $in: [...setOf.keys()] } }, fields: ['role'] }));
+  let named = 0;
+  for (const mappingId of new Set(stale.map((record) => text(record.role)))) {
+    const set = setOf.get(mappingId);
+    if (!set) continue;
+    await system.update(PROJECTION_GRANT_OBJECT, { role: set }, { where: { role: mappingId }, multi: true, context: { isSystem: true } });
+    named += 1;
+  }
+  return named;
 }
 
 /**
@@ -244,7 +329,7 @@ export async function reconcileProjectedGrants(
     {
       userId: state.userId,
       reason: scimGroupProjectionReason(state.provisioningDomainId),
-      mappingIds: state.grants.map((grant) => grant.role),
+      mappingIds: await grantMappingIds(engine, state.grants),
     },
     admits,
   );

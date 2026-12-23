@@ -1,6 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { IHttpServer, shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE, rethrowAuthzStoreUnavailable, AuthzStoreUnavailableError, isAuthzStoreUnavailableError, type AuthGate } from '@objectstack/core';
+import { IHttpServer, shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE, AuthzStoreUnavailableError, isAuthzStoreUnavailableError, type AuthGate } from '@objectstack/core';
 import type { ErrorCode } from '@objectstack/spec/api';
 import type { TenancyPosture } from '@objectstack/spec/security';
 import type { PackageService } from '@objectstack/service-package';
@@ -22,8 +22,10 @@ import {
 import { classifiedRefusalAnswer, nestedRefusalEnvelope, sandboxFaultAnswer } from './error-response.js';
 import { mountDirectRoutes, type DirectMountedRoute } from './direct-mount.js';
 import { logError } from './log.js';
+import { rethrowUnjudgedCallerFault } from './exec-ctx-fault.js';
 import { platformReservedMarkerRefusal, walledCatalogWriteVerdict } from '@objectstack/metadata-core';
 import { unknownQueryParamRefusalMessage } from './query-allowlist.js';
+import { answerNotReady } from './not-ready-route-answer.js';
 
 /**
  * [#7033 / #7023] The authorization gate for the REST package transport.
@@ -74,13 +76,14 @@ async function refusePackageRequest(
   req: any,
   res: any,
 ): Promise<boolean> {
-  // [commit 6a180e42d] The gate's OWN net. `rethrowAuthzStoreUnavailable` keeps the
-  // fail-closed default for every fault except a permission-store outage, which
-  // must reach `handlePackageRouteError` and be answered as the 503
-  // `SERVICE_UNAVAILABLE` it is — never as a capability denial the caller could
+  // [commit 6a180e42d] The gate's OWN net. `rethrowUnjudgedCallerFault` keeps the
+  // fail-closed default for every fault except a permission-store outage and a
+  // fault that declares a 5xx of its own (an environment still starting), which
+  // must reach the handler's catch and be answered as the 5xx
+  // it is — never as a capability denial the caller could
   // mistake for "you lack `manage_metadata`".
   const ctx = options.resolveExecutionContext
-    ? await options.resolveExecutionContext(req).catch(rethrowAuthzStoreUnavailable)
+    ? await options.resolveExecutionContext(req).catch(rethrowUnjudgedCallerFault)
     : undefined;
   // ADR-0069: a session the authentication policy HOLDS (an expired password,
   // enforced MFA not yet enrolled) is gated out of every protected resource
@@ -282,8 +285,14 @@ async function readTenancyPosture(options: PackageRoutesOptions): Promise<Tenanc
  * [#22885] It answers the sandbox's own fault too (a denied capability, a
  * budget), which reached the raw message below until then. Every other throw
  * is answered below exactly as before.
+ *
+ * ## An environment that is still starting
+ *
+ * Asked before everything else: such a throw takes the answer every other door
+ * gives it ({@link answerNotReady}), with the retry fields and `Retry-After`.
  */
 function sendThrownError(res: any, error: unknown): void {
+  if (answerNotReady(res, error)) return;
   const fault = sandboxFaultAnswer(error);
   if (fault) {
     logError('[REST] package publish error:', error);

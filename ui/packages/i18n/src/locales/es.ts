@@ -402,6 +402,7 @@ const es = {
       remove: 'Quitar {{name}}',
       exceedsMaxSize: '«{{name}}» supera el tamaño máximo ({{max}} MB)',
       typeNotAccepted: '«{{name}}» no es un tipo de archivo admitido ({{accept}})',
+      acceptImages: 'imágenes',
       uploadFailed: 'Error al subir «{{name}}»: {{error}}',
       uploadIncomplete: 'La subida de «{{name}}» no se completó: no se devolvió ningún identificador de archivo, así que no se guardó nada',
       restricted: 'Archivo restringido',
@@ -3111,7 +3112,8 @@ const es = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: "Gestionado desde la nube: invite a las personas en su organización de la nube. Los usuarios marcados como «No autorizado» solo tienen acceso básico; asígneles un conjunto de permisos o un puesto.",
+        inviteLine: "Gestionado desde la nube: añada a las personas aquí, en esta página. Los usuarios marcados como «No autorizado» solo tienen acceso básico; asígneles un conjunto de permisos o un puesto.",
+        inviteLineNoAdd: "Gestionado desde la nube: un administrador de la plataforma añade a las personas en esta página. Los usuarios marcados como «No autorizado» solo tienen acceso básico; asígneles un conjunto de permisos o un puesto.",
         unauthorized: "No autorizado",
         unauthorizedHint: "No tiene ningún conjunto de permisos más allá del básico que tiene todo miembro con sesión iniciada. Asígnele un conjunto de permisos o un puesto.",
         // objectstack#41302 — the roster state the hosting cloud reports for a row.
@@ -3498,6 +3500,7 @@ const es = {
       forcedPasswordChangeDescription: "Un administrador le asignó una contraseña temporal. Elija una contraseña nueva propia para continuar.",
       forcedPasswordChangeNewPasswordLabel: "Nueva contraseña",
       forcedPasswordChangeConfirmPasswordLabel: "Confirmar nueva contraseña",
+      forcedPasswordChangeSignOutOthersLabel: "Cerrar sesión en los demás dispositivos",
       forcedPasswordChangeRuleText: "Usa al menos {min} caracteres.",
       forcedPasswordChangeSubmitButton: "Cambiar contraseña y continuar",
       forcedPasswordChangeSubmittingButton: "Actualizando…",
@@ -3545,6 +3548,9 @@ const es = {
       atLeast: "Usa al menos {{min}} caracteres.",
       tooShort: "Esta contraseña es demasiado corta. Usa al menos {{min}} caracteres.",
       tooLong: "Esta contraseña es demasiado larga. Usa como máximo {{max}} caracteres.",
+    },
+    passwordChange: {
+      signOutOthers: "Cerrar sesión en los demás dispositivos",
     },
     register: {
       title: "Crear una cuenta",

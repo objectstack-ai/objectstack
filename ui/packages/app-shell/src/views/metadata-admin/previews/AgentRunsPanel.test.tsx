@@ -103,7 +103,7 @@ describe('#40905 AgentRunsPanel — full list (frame 5)', () => {
     const onSelectionChange = vi.fn();
     render(<AgentRunsPanel state={ready(RUNS)} variant="full" onSelectionChange={onSelectionChange} />);
     const chips = within(screen.getByRole('group', { name: 'Filter runs' })).getAllByRole('button');
-    expect(chips.map((c) => c.textContent)).toEqual(['All', 'Background', 'Test runs', 'Written', 'Skipped', 'Failed']);
+    expect(chips.map((c) => c.textContent)).toEqual(['All', 'Background', 'Existing records', 'Test runs', 'Written', 'Skipped', 'Failed']);
     fireEvent.click(screen.getByRole('button', { name: 'Skipped' }));
     expect(onSelectionChange).toHaveBeenLastCalledWith({ filter: 'skipped' });
     // The rows on screen are the read's: a chip alone never hides one.
@@ -120,6 +120,13 @@ describe('#40905 AgentRunsPanel — full list (frame 5)', () => {
     render(<AgentRunsPanel state={ready(RUNS)} variant="full" />);
     const reasons = screen.getAllByTestId('agent-runs-reason').map((r) => r.textContent);
     expect(reasons).toEqual(['Why: You may not edit the field ai_summary.', 'Why: The model call timed out.']);
+  });
+
+  it('tells a batch’s run apart, and gives its skip reason without naming a save (#42990)', () => {
+    const batchRun = run('2001', { trigger: 'batch', status: 'skipped', skipReason: 'expired', writeBack: 'none', durationMs: undefined });
+    render(<AgentRunsPanel state={ready([batchRun])} variant="full" />);
+    expect(within(rows()[0]).getAllByRole('cell')[2].textContent).toBe('Existing records');
+    expect(screen.getByTestId('agent-runs-reason').textContent).toBe('Why: the batch ran out of time');
   });
 
   it('carries the same runs as stacked rows for phone width, a failed one with its reason', () => {
@@ -364,6 +371,7 @@ describe('#40905 fetchAgentRuns — what each answer reads as', () => {
     expect(asked).toEqual([
       {},
       { trigger: 'background' },
+      { trigger: 'batch' },
       { trigger: 'test_panel' },
       { writeBack: 'written' },
       { status: 'skipped' },

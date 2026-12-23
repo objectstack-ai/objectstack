@@ -765,6 +765,7 @@ interface ObjectStackApiError extends Error {
   code?: string;
   category?: string;
   retryable?: boolean;
+  retryAfterSeconds?: number; // on a 503: the request was not executed, send it again after this wait
   details?: unknown;
   fields?: { field: string; code: string; message: string }[];
 }

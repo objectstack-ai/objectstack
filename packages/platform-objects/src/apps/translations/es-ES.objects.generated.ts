@@ -204,7 +204,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         description: "¿Bloquear a este usuario? Cerrará sesión y no podrá volver a iniciarla, y sus claves de API, tokens de acceso OAuth y renovaciones de token se rechazarán mientras dure el bloqueo. El bloqueo también suspende las cuentas de servicio de IA de las que es responsable, desactiva las aplicaciones OAuth que registró y revoca las credenciales SCIM que emitió; nada de esto vuelve cuando termina el bloqueo.",
         successMessage: "Usuario bloqueado",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "Usuario desactivado en este sistema. La organización en la nube se actualizará cuando se pueda contactar con ella."
         },
         params: {
           banReason: {
@@ -221,7 +221,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         description: "¿Desactivar a este usuario? Se cerrará su sesión y se le quitará de la organización de alojamiento, lo que libera su plaza; al reactivarlo se envía una nueva invitación. Sus cuentas de servicio de IA, aplicaciones OAuth y credenciales SCIM también se desactivan y no se restauran.",
         successMessage: "Usuario desactivado",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "Usuario desactivado en este sistema. La organización en la nube se actualizará cuando se pueda contactar con ella."
         },
         params: {
           banReason: {
@@ -3101,7 +3101,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Título",
-        help: "Título del registro: el rol proyectado y el usuario al que se concede (calculado al leer)"
+        help: "Título del registro: el conjunto de permisos y el usuario al que se concede (calculado al leer)"
       },
       connection_id: {
         label: "ID de conexión"
@@ -3130,8 +3130,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         help: "Valor del atributo de origen, cuando el tipo de origen lo incluye."
       },
       role: {
-        label: "Rol",
-        help: "Rol o derecho proyectado sobre el usuario."
+        label: "Conjunto de permisos",
+        help: "El conjunto de permisos que la asignación del grupo concede al usuario, por nombre"
       },
       grant_key: {
         label: "Clave de la concesión",

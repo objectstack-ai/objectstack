@@ -7,12 +7,17 @@
  * NOT store its members — membership is **derived** at render time from a
  * rule on each group (`include` glob/tag) plus per-doc `order`/`group`.
  *
- * Because the derived doc set isn't present in the draft (it's resolved
- * server-side from the current doc set via `GET /meta/book/:name/tree`),
- * this preview renders the *authored spine*: each group, its membership
- * rule, and any explicit `pages` override (the curated-order escape hatch,
- * incl. `---` separators, `...` rest, and external links). A toolbar link
- * opens the live-resolved tree so authors can verify which docs land where.
+ * The derived doc set isn't in the draft: the server resolves it from the
+ * current docs (`GET /meta/book/:name/tree`), and it resolves the PUBLISHED
+ * book. So each group card shows one of two things, and says which:
+ *
+ *   - the documents the server lists in the group, when the group's membership
+ *     (`include`, `package`, `pages`) is the published one (`baseline`);
+ *   - the authored rule and `pages`, when it is not: a new book, a new group,
+ *     an edited rule. No documents are claimed for those until a publish.
+ *
+ * A group is called empty only when the tree was read and lists it empty,
+ * never while the read is pending or after it failed.
  *
  * Drafts can be incomplete or invalid (validation may be in progress), so
  * every field is read defensively and we degrade to a hint rather than throw.
@@ -24,6 +29,7 @@ import {
   FolderTree,
   FileText,
   ExternalLink,
+  Loader2,
   Globe,
   Lock,
   Building2,
@@ -32,6 +38,9 @@ import {
   MoreHorizontal,
   Package,
 } from 'lucide-react';
+import type { ResolvedBook, ResolvedEntry } from '@objectstack/spec/system';
+import type { ObjectStackAdapter } from '@object-ui/data-objectstack';
+import { useAdapter } from '@object-ui/react';
 import type { MetadataPreviewProps } from '../preview-registry.js';
 import { t as tr, tFormat } from '../i18n.js';
 import { PreviewShell, PreviewErrorBoundary, PreviewEmptyState } from './PreviewShell.js';
@@ -118,6 +127,88 @@ function normalizePages(raw: unknown): PageNode[] | undefined {
     .filter((x): x is PageNode => x !== null);
 }
 
+/**
+ * The package the page is bound to: `?package=`, with the list's `all` scope
+ * folded away, as the item page reads it for its own writes. A book name is
+ * unique only within a package (ADR-0048), so the tree read names it.
+ */
+function pagePackage(): string | undefined {
+  const id = new URLSearchParams(window.location.search).get('package');
+  return id && id !== 'all' ? id : undefined;
+}
+
+type TreeState =
+  /** No published book to resolve (a new book, or a first draft). */
+  | { status: 'unpublished' }
+  | { status: 'loading' }
+  | { status: 'loaded'; tree: ResolvedBook; packageId: string | undefined }
+  | { status: 'failed'; message: string };
+
+/**
+ * The tree the server resolves for the published book, through the client the
+ * docs viewer reads with. Read again when the published book changes.
+ */
+function useResolvedTree(name: string, published: Record<string, unknown> | undefined): TreeState {
+  const adapter = useAdapter() as ObjectStackAdapter | null;
+  const packageId = pagePackage();
+  const [state, setState] = React.useState<TreeState>({ status: 'loading' });
+  React.useEffect(() => {
+    if (!adapter || !name || !published) return;
+    let live = true;
+    setState({ status: 'loading' });
+    adapter
+      .getClient()
+      .meta.getBookTree(name, packageId ? { packageId } : undefined)
+      .then(
+        (tree) => live && setState({ status: 'loaded', tree, packageId }),
+        (err: unknown) =>
+          live && setState({ status: 'failed', message: err instanceof Error ? err.message : String(err) }),
+      );
+    return () => {
+      live = false;
+    };
+  }, [adapter, name, published, packageId]);
+  return name && published ? state : { status: 'unpublished' };
+}
+
+/** What decides a group's members, as one comparable value. */
+function membershipOf(group: Group): string {
+  return JSON.stringify([group.include ?? null, group.package ?? null, group.pages ?? null]);
+}
+
+/** What a group card may say about its documents. */
+type GroupDocs =
+  | { status: 'loading' }
+  /** `scoped`: the read named a package, so it speaks for that package's documents only. */
+  | { status: 'loaded'; entries: ResolvedEntry[]; scoped: boolean }
+  /** The rule takes another package's documents, which the read of this one does not carry. */
+  | { status: 'elsewhere'; packageId: string }
+  /** The group, or its membership, differs from the published book's. */
+  | { status: 'unpublished' }
+  /** Nothing is known: the read failed, or its answer does not cover the group. */
+  | { status: 'unknown' };
+
+function docsOf(group: Group, publishedGroups: Group[], tree: TreeState): GroupDocs {
+  const published = publishedGroups.find((g) => g.key === group.key);
+  if (tree.status === 'unpublished' || !published || membershipOf(published) !== membershipOf(group)) {
+    return { status: 'unpublished' };
+  }
+  if (tree.status === 'loading') return { status: 'loading' };
+  if (tree.status === 'failed') return { status: 'unknown' };
+  // Where some book is gated, the tree leaves out a group with nothing to read in it.
+  const entries = tree.tree.groups.find((g) => g.key === group.key)?.entries;
+  if (!entries) return { status: 'unknown' };
+  if (entries.length === 0 && tree.packageId && group.package && group.package !== tree.packageId) {
+    return { status: 'elsewhere', packageId: group.package };
+  }
+  return { status: 'loaded', entries, scoped: !!tree.packageId };
+}
+
+/** A resolved entry as the row the authored `pages` are drawn with. */
+function nodeOf(entry: ResolvedEntry): PageNode {
+  return entry.separator ? { literal: '---' } : entry;
+}
+
 function audienceChip(
   audience: Audience,
   locale: string | undefined,
@@ -152,7 +243,7 @@ function audienceChip(
   };
 }
 
-export function BookPreview({ name, draft, locale }: MetadataPreviewProps) {
+export function BookPreview({ name, draft, baseline, locale }: MetadataPreviewProps) {
   const d = draft as any;
   const bookName = String(d.name ?? name ?? '').trim();
   const label = String(d.label ?? bookName);
@@ -160,6 +251,8 @@ export function BookPreview({ name, draft, locale }: MetadataPreviewProps) {
   const slug = typeof d.slug === 'string' ? d.slug : '';
   const noKey = tr('engine.bookPreview.noKey', locale);
   const groups = React.useMemo(() => normalizeGroups(d.groups, noKey), [d.groups, noKey]);
+  const publishedGroups = React.useMemo(() => normalizeGroups(baseline?.groups, noKey), [baseline, noKey]);
+  const tree = useResolvedTree(name, baseline);
   const aud = audienceChip(d.audience as Audience, locale);
 
   if (!bookName) {
@@ -174,25 +267,8 @@ export function BookPreview({ name, draft, locale }: MetadataPreviewProps) {
     );
   }
 
-  // The live-resolved tree (actual docs per group) is server-derived. Offer a
-  // link so authors can verify membership against the current doc set.
-  const treeUrl = `/meta/book/${encodeURIComponent(bookName)}/tree`;
-
   return (
-    <PreviewShell
-      hint="book · spine"
-      toolbar={
-        <a
-          href={treeUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
-          title={tr('engine.bookPreview.treeTitle', locale)}
-        >
-          {tr('engine.bookPreview.tree', locale)} <ExternalLink className="h-3 w-3" />
-        </a>
-      }
-    >
+    <PreviewShell hint="book · spine">
       <PreviewErrorBoundary>
         <div className="p-3 space-y-3">
           {/* Identity / access header */}
@@ -231,8 +307,32 @@ export function BookPreview({ name, draft, locale }: MetadataPreviewProps) {
             />
           ) : (
             <div className="space-y-2">
+              <div className="space-y-0.5 text-xs">
+                <div className="font-medium text-foreground">{tr('engine.bookPreview.tree', locale)}</div>
+                {tree.status === 'failed' ? (
+                  <p role="alert" className="text-destructive">
+                    {tFormat('engine.bookPreview.treeFailed', locale, { message: tree.message })}
+                  </p>
+                ) : (
+                  <p className="text-muted-foreground">
+                    {tr(
+                      tree.status === 'unpublished'
+                        ? 'engine.bookPreview.unpublished'
+                        : 'engine.bookPreview.treeTitle',
+                      locale,
+                    )}
+                  </p>
+                )}
+              </div>
               {groups.map((g, i) => (
-                <GroupCard key={`${g.key}-${i}`} group={g} locale={locale} />
+                <GroupCard
+                  key={`${g.key}-${i}`}
+                  group={g}
+                  docs={docsOf(g, publishedGroups, tree)}
+                  // The line above the cards already says it for a whole new book.
+                  sayUnpublished={tree.status !== 'unpublished'}
+                  locale={locale}
+                />
               ))}
             </div>
           )}
@@ -242,10 +342,22 @@ export function BookPreview({ name, draft, locale }: MetadataPreviewProps) {
   );
 }
 
-function GroupCard({ group, locale }: { group: Group; locale?: string }) {
+function GroupCard({
+  group,
+  docs,
+  sayUnpublished,
+  locale,
+}: {
+  group: Group;
+  docs: GroupDocs;
+  sayUnpublished: boolean;
+  locale?: string;
+}) {
+  // The server's rows, or the authored `pages` where the server's are not known.
+  const rows = docs.status === 'loaded' ? docs.entries.map(nodeOf) : docs.status === 'loading' ? [] : group.pages ?? [];
   return (
     <div className="rounded border bg-background">
-      <div className="flex items-center gap-2 border-b bg-muted/20 px-3 py-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b bg-muted/20 px-3 py-2">
         <FolderTree className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
         <span className="text-xs font-medium text-foreground truncate">{group.label}</span>
         <span className="font-mono text-[10px] text-muted-foreground">{group.key}</span>
@@ -254,7 +366,7 @@ function GroupCard({ group, locale }: { group: Group; locale?: string }) {
             #{group.order}
           </span>
         )}
-        <div className="ml-auto flex items-center gap-1.5">
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
           {group.package && (
             <span
               className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground"
@@ -269,21 +381,42 @@ function GroupCard({ group, locale }: { group: Group; locale?: string }) {
       </div>
 
       <div className="px-3 py-2">
-        {group.pages?.length ? (
+        {docs.status === 'unpublished' && sayUnpublished && (
+          <p className="mb-1 text-xs text-muted-foreground">{tr('engine.bookPreview.unpublished', locale)}</p>
+        )}
+        {docs.status === 'loading' ? (
+          <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" aria-hidden />
+            {tr('engine.bookPreview.treeLoading', locale)}
+          </p>
+        ) : rows.length > 0 ? (
           <ol className="space-y-1">
-            {group.pages.map((node, i) => (
+            {rows.map((node, i) => (
               <PageRow key={i} node={node} locale={locale} />
             ))}
           </ol>
-        ) : group.include != null ? (
-          <div className="text-[11px] text-muted-foreground italic">{tr('engine.bookPreview.derived', locale)}</div>
         ) : (
-          <div className="text-[11px] text-amber-700 italic">
-            {withNodes(tr('engine.bookPreview.noRule', locale), {
-              include: <code>include</code>,
-              pages: <code>pages</code>,
-              group: <code>{`group: "${group.key}"`}</code>,
-            })}
+          <div className="space-y-1 text-xs text-muted-foreground">
+            {docs.status === 'loaded' && (
+              <p>
+                {tr(docs.scoped ? 'engine.bookPreview.noPackageDocuments' : 'engine.bookPreview.noDocuments', locale)}
+              </p>
+            )}
+            {docs.status === 'elsewhere' && (
+              <p>{tFormat('engine.bookPreview.otherPackage', locale, { package: docs.packageId })}</p>
+            )}
+            {group.include == null ? (
+              <p>
+                {withNodes(tr('engine.bookPreview.noRule', locale), {
+                  include: <code>include</code>,
+                  pages: <code>pages</code>,
+                  group: <code>{`group: "${group.key}"`}</code>,
+                })}
+              </p>
+            ) : (
+              docs.status !== 'loaded' &&
+              docs.status !== 'elsewhere' && <p>{tr('engine.bookPreview.derived', locale)}</p>
+            )}
           </div>
         )}
       </div>
@@ -359,10 +492,13 @@ function PageRow({ node, locale }: { node: PageNode; locale?: string }) {
       ) : (
         <FileText className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
       )}
-      <span className="truncate">{display}</span>
-      {!isExternal && docName && node.label && (
-        <span className="font-mono text-[10px] text-muted-foreground">{docName}</span>
-      )}
+      {/* The title keeps its words on a narrow canvas: the name drops below it. */}
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+        <span className="min-w-0 break-words">{display}</span>
+        {!isExternal && docName && node.label && (
+          <span className="min-w-0 break-all font-mono text-[10px] text-muted-foreground">{docName}</span>
+        )}
+      </span>
       {node.badge && (
         <span className="rounded-full border border-primary/30 bg-primary/5 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-foreground">
           {node.badge}

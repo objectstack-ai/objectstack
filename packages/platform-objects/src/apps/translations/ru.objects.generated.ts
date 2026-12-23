@@ -204,7 +204,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         description: "Заблокировать этого пользователя? Он выйдет из системы и не сможет войти, а его API-ключи, токены доступа OAuth и обновления токенов будут отклоняться, пока действует блокировка. Блокировка также приостанавливает сервисные ИИ-аккаунты, за которые он отвечает, отключает зарегистрированные им OAuth-приложения и отзывает выпущенные им учётные данные SCIM; ничего из этого не вернётся после окончания блокировки.",
         successMessage: "Пользователь заблокирован",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "Пользователь деактивирован в этой системе. Облачная организация будет обновлена, когда станет доступна."
         },
         params: {
           banReason: {
@@ -221,7 +221,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         description: "Деактивировать этого пользователя? Его сеанс будет завершён, а сам он будет удалён из организации-хостинга, что освободит место; при повторной активации отправляется новое приглашение. Его сервисные ИИ-аккаунты, OAuth-приложения и учётные данные SCIM тоже отключаются и не восстанавливаются.",
         successMessage: "Пользователь деактивирован",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "Пользователь деактивирован в этой системе. Облачная организация будет обновлена, когда станет доступна."
         },
         params: {
           banReason: {
@@ -3101,7 +3101,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Заголовок",
-        help: "Заголовок записи: проецируемая роль и пользователь, которому она назначена (вычисляется при чтении)"
+        help: "Заголовок записи: набор разрешений и пользователь, которому он назначен (вычисляется при чтении)"
       },
       connection_id: {
         label: "ID подключения"
@@ -3130,8 +3130,8 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         help: "Значение атрибута источника, если тип источника его содержит"
       },
       role: {
-        label: "Роль",
-        help: "Роль или право, проецируемые на пользователя"
+        label: "Набор разрешений",
+        help: "Набор разрешений, который сопоставление группы даёт пользователю; указан по имени"
       },
       grant_key: {
         label: "Ключ назначения",
