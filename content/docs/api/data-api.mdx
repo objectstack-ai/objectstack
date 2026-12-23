@@ -239,6 +239,35 @@ through. An analytics answer carries no `hasMore`, so one that names no `limit`
 and would answer more rows than the default page runs one row past the default
 and is refused with `MAX_RECORDS_EXCEEDED` rather than cut.
 
+### `GET /data/:object/export`
+
+Download the records of a list as a file. `format` is `csv` (the default),
+`xlsx` or `json`. The file is written in the language of the request, and holds
+what the caller may read.
+
+`fields` names the columns, separated by commas, in the order the file writes
+them. Without it, `csv` and `xlsx` carry the object's fields that are not
+`hidden`, and `json` carries each record as the read returns it.
+
+A name may also be `<lookup>.<field>`, one field of the related record:
+
+```http
+GET /api/v1/data/opportunity/export?format=csv&fields=name,account,account.industry
+```
+
+- The lookup holds one record (`lookup` or `master_detail`, not `multiple`) and
+  does not point at a user. The field is declared on the related object and is
+  not itself a reference.
+- `csv` and `xlsx` write it as the related object's own field is written, an
+  option by its label for example, under both labels: `Account › Industry`.
+  `json` carries it under the dotted name.
+- With no value to write, the cell is empty in `csv` and `xlsx` and `null` in
+  `json`. That is also the answer for a related record or field the caller may
+  not read.
+- Any other dotted name answers `400 INVALID_FIELD`, before any row is written.
+
+`filter` and `orderby` do not take the dotted form.
+
 ### `GET /data/:object/:id`
 
 Get a single record by ID. Only `select` and `expand` query parameters are allowed; any other parameter is refused `400 VALIDATION_ERROR`, and the message names it and lists the two accepted ones.

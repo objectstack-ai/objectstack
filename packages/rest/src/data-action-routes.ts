@@ -1552,8 +1552,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
 
                 // Expand reference fields so lookup/user ids resolve to their record
                 // (and thus a name). Batched $in inside findData — no N+1.
-                let expand: Record<string, { object: string; fields?: string[] }> =
-                    Object.fromEntries(referenceFieldNames(metaMap).map((rel) => [rel, { object: rel }]));
+                let expandFields = referenceFieldNames(metaMap);
 
                 // [#43831] The caller's `<lookup>.<field>` columns. A list that
                 // names none leaves everything below as it was.
@@ -1565,7 +1564,10 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     sendEnvelopeError(res, 400, 'INVALID_FIELD', relatedColumnRefusal(related.refused));
                     return;
                 }
-                if (related) ({ metaMap, expand } = related);
+                if (related) {
+                    metaMap = related.metaMap;
+                    expandFields = Object.keys(related.expand);
+                }
 
                 // [#8373] The clock every `datetime` cell below renders in.
                 // The business timezone is ALREADY on the context resolved
@@ -1669,7 +1671,14 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                             ...(search ? { search } : {}),
                             ...(search && searchFields ? { searchFields } : {}),
                             ...(orderby ? { orderBy: orderby } : {}),
-                            ...(Object.keys(expand).length > 0 ? { expand } : {}),
+                            ...(expandFields.length > 0
+                                ? {
+                                    expand: Object.fromEntries(
+                                        expandFields.map((rel): [string, { object: string; fields?: string[] }] =>
+                                            [rel, related?.expand[rel] ?? { object: rel }]),
+                                    ),
+                                }
+                                : {}),
                             limit: take,
                             offset: skip,
                         },
