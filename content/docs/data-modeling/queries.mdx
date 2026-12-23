@@ -304,43 +304,34 @@ query schema itself (`QuerySchema`), so a `POST /data/:object/query` body with `
 hook). A flow `get_record` node with `fields: []` is refused when the flow is saved. Leave
 `fields` out to read every column.
 
-### Nested / Related Fields
+### Related Fields
 
-{/* os:check */}
+`fields` names only the queried object's own columns. A dotted path to a related record's
+column (`'customer_id.name'`) is refused with `400 INVALID_FIELD`, by the data API and by
+`engine.find()` / `findOne()` alike. Read the related column with `expand`, which has its own
+`fields`, and keep the relationship field itself in the outer `fields`:
+
 ```typescript
 {
-  fields: [
-    'id',
-    'title',
-    { field: 'assigned_to', alias: 'assignee' }
-  ]
+  object: 'order',
+  fields: ['id', 'total', 'customer_id'],
+  expand: {
+    customer_id: { object: 'customer', fields: ['name'] }
+  }
 }
+
+// Each record carries the related one under the relationship field:
+// { id: '…', total: 120, customer_id: { name: 'Acme Corp' } }
 ```
 
 <Callout type="warn">
-This object form of a field node isn't wired up for top-level `fields` projection. When the
-object's schema is registered, the engine's unknown-field filter compares each entry against
-the schema's field names via `String(f)`, so an object entry never matches and is silently
-dropped from the projection — the aliased field is simply missing from results, no error.
-That holds only while some other entry is known: when **every** top-level `fields` entry is
-unknown (object-form entries included), `engine.find()` / `findOne()` refuse the read with
-`400 VALIDATION_ERROR` naming the requested columns, instead of reading every column. A mix of
-known and unknown entries still drops the unknown ones and projects the rest.
+The object form of a field entry (`{ field, fields, alias }`) was removed in
+`@objectstack/spec` 17: a query body that carries it is refused with `400 VALIDATION_FAILED`.
+A `fields` entry is a field name.
 
-Dotted relationship paths (`'owner.name'`) fare no better: the unknown-field filter validates
-only the **head** segment and keeps the path, but there is no populate step anywhere in the
-engine, so the SQL driver selects `owner.name` verbatim and the database rejects it. What you
-get back depends on whether the driver recognises that dialect's error text (`no such column`,
-or `column … does not exist`): if it does, its recovery retry re-runs the query as `SELECT *`
-and you get every column; if it doesn't, the error is rethrown. Either way there is never an
-`owner.name` key.
-
-Use `expand` to pull in a relationship's fields instead.
-
-Both of these are `engine.find()` behaviours, reached by internal callers. Over
-the REST/protocol ingress a projection column that names no field at all is
-`400 INVALID_FIELD` — including the case where *no* requested column is known,
-which used to fall back to `SELECT *` and answer a one-column request with every
+An unknown plain name is judged by the door. The data API refuses it with `400 INVALID_FIELD`.
+For an in-process caller, `engine.find()` / `findOne()` leave it out and read the rest, and
+refuse the read with `400 VALIDATION_ERROR` when no entry is known, instead of reading every
 column.
 </Callout>
 
@@ -357,7 +348,7 @@ configurable).
 ```typescript
 {
   object: 'task',
-  fields: ['title', 'assignee'],
+  fields: ['title', 'assignee', 'project'],
   expand: {
     assignee: { object: 'user', fields: ['name', 'email'] },
     project: {
@@ -368,6 +359,10 @@ configurable).
   }
 }
 ```
+
+Name each expanded relationship field in `fields` too, when you give `fields`. The field holds
+the id the related record is found by: left out, the read still succeeds, and no related record
+comes back.
 
 The engine resolves `expand` via batch `$in` queries (driver-agnostic), so it
 works on every driver. A nested `limit` / `offset` is **not forwarded at all** —
@@ -470,13 +465,14 @@ not run. The key is tombstoned: authoring it is a `tsc` error, and a query carry
 `JoinNode`/`JoinType`/`JoinStrategy` exports left with it.
 </Callout>
 
-Use `expand` for relationship traversal — the live spelling for related records — or a
-dotted `fields` path (`'customer.name'`) for a single related column:
+Use `expand` for related records, one related column included. A dotted `fields` path
+(`'customer_id.name'`) is not an alternative: it is refused with `400 INVALID_FIELD`
+(see [Related Fields](#related-fields)).
 
 ```typescript
 {
   object: 'order',
-  fields: ['id', 'total'],
+  fields: ['id', 'total', 'customer_id'],
   expand: {
     customer_id: { object: 'customer', fields: ['name', 'email'] }
   }
@@ -554,9 +550,10 @@ an override naming at least one searchable field there still has its other names
 ### Searching by a related record's title — mirror the value
 
 `search` scans **the queried object's own columns**. A dotted path
-(`project_id.name`) is not a search target — unlike `fields` / `sort` / `filters`,
-the search axis does not resolve traversal, and a dotted entry is refused, not
-silently dropped:
+(`project_id.name`) is not a search target, nor an entry of `fields` or `orderBy`:
+the data API refuses it in all three, and never drops it silently. Only a filter reaches
+a related record, in its nested form (`where: { project_id: { name: 'Apollo' } }`).
+The refusal of a search target reads:
 
 ```text
 Unknown field 'project_id.name' on object 'task'. '$searchFields' narrows which

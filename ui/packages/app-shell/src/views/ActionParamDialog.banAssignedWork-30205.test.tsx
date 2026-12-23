@@ -19,7 +19,7 @@
  */
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act, cleanup } from '@testing-library/react';
 import type { ActionParamDef } from '@object-ui/core';
 
 // The client bundle's own words for some objects, which differ from what the
@@ -342,6 +342,16 @@ describe('the ban dialog names an AI service account as one, not as a person (ob
     );
   }
 
+  it('an agent row says what the ban does to the account, a person row keeps the action\'s description (objectstack#43870)', () => {
+    mountAgent(true);
+    expect(screen.getByText('console.banDialog.agentDescription')).toBeTruthy();
+    expect(screen.queryByText('Ban this user?')).toBeNull();
+    cleanup();
+    mountAgent(false);
+    expect(screen.getByText('Ban this user?')).toBeTruthy();
+    expect(screen.queryByText('console.banDialog.agentDescription')).toBeNull();
+  });
+
   it('an agent row draws the account\'s title, and its none and truncated sentences', async () => {
     count = vi.fn(async () => ({ ...SUMMARY, objects: [], total: 0, truncated: true }));
     mountAgent(true);
@@ -437,6 +447,15 @@ describe('the ban dialog names an AI service account as one, not as a person (ob
         expect(typeof words?.agent?.[key], `${lang}.${key}`).toBe('string');
         for (const slot of slots) expect(words.agent[key], `${lang}.${key}`).toContain(slot);
       }
+    }
+  });
+
+  it('every UI locale carries the account\'s ban description, in its own words', () => {
+    const en = (builtInLocales as Record<string, any>).en.console.banDialog.agentDescription;
+    for (const [lang, catalog] of Object.entries(builtInLocales as Record<string, any>)) {
+      const text = catalog?.console?.banDialog?.agentDescription;
+      expect(text, lang).toContain('API');
+      if (lang !== 'en') expect(text, lang).not.toBe(en);
     }
   });
 

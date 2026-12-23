@@ -93,7 +93,10 @@ bare name and coexist — neither silently overwrites the other.
 > choose a package, unless the environment has its own doc of that name,
 > which then opens. That doc also opens when no enabled package ships the
 > name. To link to one package's doc however many ship the name, write
-> `/apps/<packageId>/docs/<name>`. The earlier "one global URL per doc"
+> `/docs/<packageId>/<name>?package=<packageId>`. That address opens whether or
+> not the package ships an app; `/apps/<packageId>/docs/<name>` opens the same
+> doc inside the package's app, and only for a reader who can open that app.
+> Neither changes who may read the doc. The earlier "one global URL per doc"
 > framing from ADR-0046 was superseded by ADR-0048's package-scoped
 > resolution.
 

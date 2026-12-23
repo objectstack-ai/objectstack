@@ -5210,6 +5210,9 @@ export const GetLocalesRequestSchema = lazySchema(() => z.object({}));
  * the declared spelling; two spellings of one table language are one locale
  * (#39867), so that request walks no chain when the source locale is declared
  * `zh-CN` or `zh-Hans`.
+ * A request for the source language in another script or region (`zh-Hant` for
+ * `zh-CN`) walks only the chain's locales of that language: the authored text
+ * is readable and comes before another language's translation (#43803).
  */
 export const GetLocalesResponseSchema = lazySchema(() => z.object({
   locales: z.array(z.object({
@@ -5230,7 +5233,13 @@ export const GetLocalesResponseSchema = lazySchema(() => z.object({
     'The locales the server consults, in order, after the requested one and before the authored text: the deployment\'s '
     + 'declared fallback (`i18n.fallbackLocale`, else `defaultLocale`). Absent when the i18n service reports none; the '
     + 'requested locale alone is then consulted. A request tag is negotiated against `locales[].code` first, and the chain '
-    + 'is not walked for a request that negotiates to `sourceLocale`\'s language (`zh-Hans` and `zh-CN` are one)',
+    + 'is not walked for a request that negotiates to `sourceLocale`\'s language (`zh-Hans` and `zh-CN` are one). A request '
+    + 'for that language in another script or region (`zh-Hant`, `fr-CA`) walks only the chain\'s locales of the same language',
+  ),
+  fallbackFlows: z.array(z.string()).optional().describe(
+    'The flows, by name, whose texts read `fallbackChain`: those the chain translates and whose package declares '
+    + '`i18n`. Any other flow reads the requested locale, then the authored text. Absent when the server cannot tell; '
+    + 'every flow then reads the chain',
   ),
 }));
 

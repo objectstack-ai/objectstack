@@ -1541,7 +1541,11 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "欄位"
       },
       "sort.order": {
-        label: "排序方向"
+        label: "排序方向",
+        options: {
+          asc: "升序",
+          desc: "降序"
+        }
       },
       searchableFields: {
         label: "可搜尋欄位",
@@ -1870,7 +1874,11 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "欄位"
       },
       "interfaceConfig.sort.order": {
-        label: "排序方向"
+        label: "排序方向",
+        options: {
+          asc: "升序",
+          desc: "降序"
+        }
       },
       "interfaceConfig.levels": {
         label: "層級",
@@ -2955,7 +2963,11 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "排序依據"
       },
       "order.direction": {
-        label: "排序方向"
+        label: "排序方向",
+        options: {
+          asc: "升序",
+          desc: "降序"
+        }
       },
       drilldown: {
         label: "下鑽",

@@ -2052,7 +2052,7 @@ export function DataPillar({
           </AlertDialogHeader>
           <ul className="max-h-64 space-y-1 overflow-auto text-sm">
             {destructive?.findings.map((f, i) => (
-              <li key={i} className="border-l-2 border-amber-500 pl-2">
+              <li key={i} className="border-s-2 border-amber-500 ps-2">
                 {f.message}
               </li>
             ))}

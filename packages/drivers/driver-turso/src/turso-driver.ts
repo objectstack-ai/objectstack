@@ -266,6 +266,15 @@ export interface TursoDriverConfig {
    * and either way the driver answers a number, or text past 2^53.
    */
   client?: Client;
+
+  /**
+   * [#43794] Who owns the tables (ADR-0015), as `SqlDriver` reads it. On
+   * `'external'` or `'validate-only'` the driver runs no schema change, in any
+   * transport mode, and refuses a call that asks for one
+   * (`EXTERNAL_SCHEMA_MODE_VIOLATION` / 403). A local or replica file is then
+   * read with an integer past 2^53 as its own digits. Default: `'managed'`.
+   */
+  schemaMode?: SqlDriverConfig['schemaMode'];
 }
 
 // ── Autonumber on the remote face ────────────────────────────────────────────
@@ -1608,7 +1617,7 @@ const ENCRYPTION_KEY_RETIRED_REFUSAL =
   + 'written through a SQLite engine that has no encryption codec, and the driver never handed the key to '
   + 'a remote database, whose storage encryption the server configures. Delete the key. A local file that '
   + 'must be encrypted at rest belongs on an encrypted disk or volume. '
-  + 'Run `os migrate meta --from 17` to list the mechanical edits for the unset and remote-url cases; '
+  + 'Coming from 17.x, start from 17 instead of 18.0. Run `os migrate meta --from 18.0` to list the mechanical edits for the unset and remote-url cases; '
   + '`--write` applies the ones it can prove, and you delete the key from a local or replica datasource by hand.';
 
 /**
@@ -2310,6 +2319,10 @@ export class TursoDriver extends SqlDriver {
    * Extracts the file path from the URL for local/embedded modes.
    * In remote mode, hands the base a Knex with NO connection: the SQLite
    * dialect's compiler and nothing else (see the remote arm below).
+   *
+   * [#43794] Every arm passes `schemaMode` on. Without it the base took each
+   * datasource for a managed one, so a list over an external local file answered
+   * key ...993 as ...992 past 2^53, and a delete by the listed id removed ...992.
    */
   private static toKnexConfig(config: TursoDriverConfig, mode: TursoTransportMode): SqlDriverConfig {
     // [#20054] Remote mode: every CRUD and schema door delegates to
@@ -2354,6 +2367,7 @@ export class TursoDriver extends SqlDriver {
       return {
         client: 'better-sqlite3',
         useNullAsDefault: true,
+        schemaMode: config.schemaMode,
         url: config.url,
       } as SqlDriverConfig;
     }
@@ -2363,6 +2377,7 @@ export class TursoDriver extends SqlDriver {
         client: 'better-sqlite3',
         connection: { filename: ':memory:' },
         useNullAsDefault: true,
+        schemaMode: config.schemaMode,
       };
     }
 
@@ -2371,6 +2386,7 @@ export class TursoDriver extends SqlDriver {
         client: 'better-sqlite3',
         connection: { filename: config.url.slice('file:'.length) },
         useNullAsDefault: true,
+        schemaMode: config.schemaMode,
       };
     }
 
@@ -4605,9 +4621,24 @@ export class TursoDriver extends SqlDriver {
     }
   }
 
+  /**
+   * [#43794] The base's DDL gate (`assertSchemaMutable`, ADR-0015) for the remote
+   * schema doors, which never reach the base's own. The declarations are
+   * registered first, as `SqlDriver.initObjects` does: a refused schema change is
+   * no reason to read those objects' columns untyped.
+   */
+  private assertRemoteSchemaMutable(
+    operation: string,
+    objects: Array<{ name: string; fields?: Record<string, any>; tenancy?: any; indexes?: any[] }>,
+  ): void {
+    if (this.schemaMode !== 'managed') this.registerObjectMetadata(objects);
+    this.assertSchemaMutable(operation);
+  }
+
   override async syncSchema(object: string, schema: unknown, options?: DriverOptions): Promise<void> {
     this.assertRemoteTransactionUnsupported(options, 'syncSchema');
     if (this.isRemote) {
+      this.assertRemoteSchemaMutable('syncSchema', [{ ...(schema as Record<string, any>), name: object }]);
       await this.refuseRemoteDeclaredRenames([{ table: object, schema }]);
       await this.remoteTransport!.syncSchema(object, schema);
       // Registration + canonical backfill, see completeRemoteSchemaSync(). Key
@@ -4652,6 +4683,7 @@ export class TursoDriver extends SqlDriver {
   ): Promise<void> {
     if (this.isRemote) {
       if (objects.length === 0) return;
+      this.assertRemoteSchemaMutable('initObjects', objects);
       await this.refuseRemoteDeclaredRenames(objects.map((obj) => ({ table: obj.name, schema: obj })));
       await this.remoteTransport!.syncSchemasBatch(
         objects.map((obj) => ({ object: obj.name, schema: obj })),
@@ -4682,6 +4714,10 @@ export class TursoDriver extends SqlDriver {
   async syncSchemasBatch(schemas: Array<{ object: string; schema: unknown }>, options?: DriverOptions): Promise<void> {
     this.assertRemoteTransactionUnsupported(options, 'syncSchemasBatch');
     if (this.isRemote) {
+      this.assertRemoteSchemaMutable(
+        'syncSchemasBatch',
+        schemas.map(({ object, schema }) => ({ ...(schema as Record<string, any>), name: object })),
+      );
       await this.refuseRemoteDeclaredRenames(schemas.map(({ object, schema }) => ({ table: object, schema })));
       await this.remoteTransport!.syncSchemasBatch(schemas);
       // Key strictly by `object`, as syncSchema() does: it is the name the
@@ -4699,7 +4735,10 @@ export class TursoDriver extends SqlDriver {
 
   override async dropTable(object: string, options?: DriverOptions): Promise<void> {
     this.assertRemoteTransactionUnsupported(options, 'dropTable');
-    if (this.isRemote) return this.remoteTransport!.dropTable(object);
+    if (this.isRemote) {
+      this.assertSchemaMutable('dropTable');
+      return this.remoteTransport!.dropTable(object);
+    }
     return super.dropTable(object, options);
   }
 

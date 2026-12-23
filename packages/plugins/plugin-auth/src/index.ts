@@ -144,6 +144,7 @@ export * from './identity-write-guard.js';
 // environment that can ban or delete its last administrator.
 export * from './last-admin-guard.js';
 export * from './membership-ended-session.js';
+export * from './membership-ended-access-revocation.js';
 // [#8317] `sys_member.role` canonicalisation — the write-path hooks and the
 // one-off convergent pass. Exported for the same reason the two guards above
 // are, plus one of its own: a host that upgrades outside this plugin's boot

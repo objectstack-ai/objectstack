@@ -36,8 +36,14 @@
  * package's answers `404 VERSION_NOT_FOUND` naming that package, with the
  * type's remedy, nothing written. A version recorded before the column was
  * written for these types is attributed to no package and is the sole
- * holder's, the slotted family's rule (`protocol-history-slots.ts`). No holder
- * at all rolls back as before.
+ * holder's, the slotted family's rule (`protocol-history-slots.ts`).
+ *
+ * [#43919, ADR-0070 D1] No holder at all: the extension was deleted. An
+ * extension is always a package's item, so it goes back into the package its
+ * version records, the one place it can be stored. While that package cannot
+ * take it, the rollback is refused naming the package and the reason
+ * ({@link deletedExtensionRollbackRefusal}). A version that records no package
+ * answers as before.
  */
 
 import {
@@ -45,23 +51,27 @@ import {
     type PackageScopedResolvableType,
 } from '@objectstack/core';
 import type { ProtocolHost } from './protocol-host.js';
+import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import type { HistoryVersionOwner } from './sys-metadata-repository.js';
 
 /**
  * The extension types this refusal is asked of, each with the noun its
- * sentence opens with and the remedy it closes with. Spelled here rather than
+ * sentence opens with, the remedy it closes with, and what its body holds
+ * (the read-only package's remedy names it). Spelled here rather than
  * imported from the item modules, which import from each other.
  */
-const EXTENSION_ROLLBACK_SUBJECTS: Readonly<Record<string, { readonly noun: string; readonly remedy: string }>> = {
+const EXTENSION_ROLLBACK_SUBJECTS: Readonly<Record<string, { readonly noun: string; readonly remedy: string; readonly holds: string }>> = {
     object_extension: {
         noun: 'Object extension',
         remedy: "To return one package's extension to an earlier version, save the fields and rules it had then as a "
             + "draft of that package's item (naming the package) and publish it.",
+        holds: 'fields and rules',
     },
     picklist_extension: {
         noun: 'Picklist extension',
         remedy: "To return one package's values to an earlier version, save those values as a draft of that package's "
             + 'item (naming the package) and publish it.',
+        holds: 'values',
     },
 };
 
@@ -125,4 +135,56 @@ export async function refuseAmbiguousExtensionRollback(
         candidates: holders.map((packageId) => ({ kind: 'package' as const, packageId })),
         message,
     });
+}
+
+/**
+ * [#43919, ADR-0070 D1] Why the package a deleted extension's version records
+ * cannot take it back, or `undefined` when it can: it is installed, open to
+ * the type, writable and enabled, the conditions of the restore of any other
+ * deleted item into its recorded package. Asked by the rollback door for an
+ * extension type ({@link EXTENSION_WRITER_RECORDED_TYPES}) no package holds
+ * now, before anything is written.
+ *
+ * Another type's version is then restored into no package; an extension has no
+ * such row, so the rollback is refused. Each envelope is the one the write
+ * doors answer for that state (`uninstalledNamedBaseRefusal`,
+ * `readOnlyBaseCreateError`, the disabled holder's `409`). The sentence is this
+ * door's own: theirs say to name another package, and a rollback of these
+ * types takes no `package`.
+ */
+export function deletedExtensionRollbackRefusal(
+    host: Pick<ProtocolHost, 'engine' | 'isWritablePackage' | 'uninstalledNamedBaseRefusal'>,
+    type: string,
+    name: string,
+    version: number,
+    packageId: string,
+): Error | undefined {
+    const { noun, holds } = EXTENSION_ROLLBACK_SUBJECTS[type]!;
+    const refusal = (why: string, remedy: string, code: string, status: number) => Object.assign(
+        new Error(
+            `${noun} '${name}' cannot be rolled back to version ${version}: that version belongs to package `
+            + `'${packageId}', which ${why}. Nothing was restored. ${remedy}`,
+        ),
+        { code, status, packageId, docs: 'docs/adr/0070-package-first-authoring.md' },
+    );
+    const target = { type, name, packageId };
+    if (host.uninstalledNamedBaseRefusal(target, { verb: 'rollback' })) {
+        return refusal(
+            'is not installed in this deployment', 'Install or create that package again, then roll back again.',
+            'WRITABLE_PACKAGE_REQUIRED', 422,
+        );
+    }
+    const wrongType = organizationCustomizationTypeRefusal(host.engine, target, 'rollback');
+    if (wrongType) return wrongType;
+    if (!host.isWritablePackage(packageId)) {
+        return refusal(
+            'is read-only (provided by code or an installed app)',
+            `Save the ${holds} it had then into a writable package instead.`,
+            'WRITABLE_PACKAGE_REQUIRED', 422,
+        );
+    }
+    if (host.engine.registry?.isPackageDisabled?.(packageId) === true) {
+        return refusal('is disabled', 'Enable the package, then roll back again.', 'RESOURCE_CONFLICT', 409);
+    }
+    return undefined;
 }
