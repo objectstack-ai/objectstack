@@ -24,7 +24,7 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { MetadataCtx } from '@object-ui/react';
 import { I18nProvider } from '@object-ui/i18n';
@@ -80,7 +80,10 @@ const ACTIVITY_ROWS = [
   },
 ];
 
-function makeDataSource(activityRows: ReadonlyArray<Record<string, unknown>> = ACTIVITY_ROWS) {
+function makeDataSource(
+  activityRows: ReadonlyArray<Record<string, unknown>> = ACTIVITY_ROWS,
+  others: Record<string, ReadonlyArray<Record<string, unknown>>> = {},
+) {
   return {
     find: vi.fn((objectName: string, params: { $expand?: string[] } = {}) =>
       Promise.resolve({
@@ -89,7 +92,7 @@ function makeDataSource(activityRows: ReadonlyArray<Record<string, unknown>> = A
             ? activityRows.map((r) =>
                 params.$expand?.includes('actor_id') ? { ...r, actor_id: ADA } : { ...r },
               )
-            : [],
+            : (others[objectName] ?? []),
       }),
     ),
     create: vi.fn(async (_o: string, row: any) => row),
@@ -260,5 +263,76 @@ describe('the record page feed names an application the person connected over OA
     expect(await screen.findByText(named)).toBeTruthy();
     expect(screen.getByText(older)).toBeTruthy();
     expect(screen.queryByText('Priya Shah')).toBeNull();
+  });
+});
+
+describe('the Changes filter reads the same actor as the activity row (objectstack#42850)', () => {
+  // The filter's rows are the ledger's, so the object keeps its field history.
+  const TRACKED = [{
+    ...OBJECTS[0],
+    enable: { trackHistory: true },
+    fields: { ...OBJECTS[0].fields, credit_limit: { type: 'text', label: 'Credit limit' } },
+  }];
+  const OAUTH = { performed_by: 'cli_0b1c2d3e4f', on_behalf_of: 'u-priya' };
+  // Ten minutes apart, on one day: each write is its own pair.
+  const WRITES: Array<[string, Record<string, unknown>]> = [
+    ['1', { ...OAUTH, performed_by_client_name: 'Claude' }],
+    ['2', OAUTH],
+    ['3', { ...OAUTH, performed_by_client_name: 'Claude', impersonated_by: 'u-admin' }],
+    ['4', {}],
+  ];
+  const when = (id: string) => `2026-01-02T00:${id}0:00.000Z`;
+
+  it.each([
+    ['en', 'Changes', ['Priya Shah', 'Claude (as Dev Admin on behalf of Priya Shah)', 'Connected app (as Priya Shah)', 'Claude (as Priya Shah)']],
+    ['zh', '变更', ['Priya Shah', 'Claude（以 Dev Admin代Priya Shah操作 身份）', '已连接的应用（以 Priya Shah 身份）', 'Claude（以 Priya Shah 身份）']],
+  ])('%s: named, generic, impersonated and the person\'s own', async (language, chip, expected) => {
+    const dataSource = makeDataSource(
+      WRITES.map(([id, meta]) => ({
+        id: `a-${id}`,
+        type: 'updated',
+        summary: `Change ${id}`,
+        timestamp: when(id),
+        actor_id: 'u-priya',
+        actor_name: 'Priya Shah',
+        metadata: JSON.stringify({ ...meta, ...('impersonated_by' in meta ? { impersonated_by_name: 'Dev Admin' } : {}) }),
+      })),
+      {
+        sys_audit_log: WRITES.map(([id, meta]) => ({
+          id,
+          action: 'update',
+          created_at: when(id),
+          user_id: 'u-priya',
+          old_value: JSON.stringify({ credit_limit: '40000' }),
+          new_value: JSON.stringify({ credit_limit: '60000' }),
+          metadata: Object.keys(meta).length > 0 ? JSON.stringify(meta) : null,
+        })),
+        sys_user: [{ id: 'u-priya', name: 'Priya Shah' }, { id: 'u-admin', name: 'Dev Admin' }],
+      },
+    );
+    render(
+      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
+        <MemoryRouter initialEntries={[`/app/demo/${OBJECT_NAME}/${RECORD_ID}?related=timeline`]}>
+          <MetadataCtx.Provider value={{ ...makeMetadata(), objects: TRACKED }}>
+            <RecordDetailView
+              dataSource={dataSource}
+              objects={TRACKED}
+              onEdit={() => {}}
+              objectNameOverride={OBJECT_NAME}
+              recordIdOverride={RECORD_ID}
+              embedded
+            />
+          </MetadataCtx.Provider>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+
+    const actors = () => Array.from(document.querySelectorAll('[data-stream-actor]')).map((el) => el.textContent);
+    const chipButton = await screen.findByRole('button', { name: chip });
+    await waitFor(() => expect(actors()).toEqual(expected));
+    fireEvent.click(chipButton);
+    await waitFor(() => expect(chipButton.getAttribute('aria-pressed')).toBe('true'));
+    expect(document.querySelectorAll('[data-stream-row]')).toHaveLength(4);
+    expect(actors()).toEqual(expected);
   });
 });

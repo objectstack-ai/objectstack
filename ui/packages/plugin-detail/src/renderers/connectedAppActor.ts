@@ -19,6 +19,7 @@
  * `activityAgentPerformer` in `./recordActivityFeed`.
  */
 import { interpolateNames } from '@object-ui/i18n';
+import type { FeedItem } from '@object-ui/types';
 import type { SysActivityRow } from './recordActivityFeed';
 
 /**
@@ -92,4 +93,20 @@ export function composeConnectedAppActor(
   const given = templates?.app;
   const pattern = given?.includes('{{app}}') && given.includes('{{user}}') ? given : CONNECTED_APP_ACTOR_FALLBACK;
   return interpolateNames(pattern, { app: app.name ?? (templates?.unnamedApp || CONNECTED_APP_FALLBACK), user });
+}
+
+/**
+ * What a feed item carries beyond {@link FeedItem} when its `actor` names a
+ * performer beside the person: a connected application, or an AI employee.
+ * Package-local hand-off, never authored: `activityRowToFeedItem` and
+ * `auditEntriesToFeedItems` write it, the timeline reads it through
+ * {@link actorNamesPerformer} to draw the line so the person stays readable.
+ */
+export interface PerformerActorFacts {
+  actorNamesPerformer?: true;
+}
+
+/** Whether the item's `actor` names a performer beside the person. An item with a run is an AI employee's. */
+export function actorNamesPerformer(item: FeedItem): boolean {
+  return !!item.agentRun || (item as FeedItem & PerformerActorFacts).actorNamesPerformer === true;
 }

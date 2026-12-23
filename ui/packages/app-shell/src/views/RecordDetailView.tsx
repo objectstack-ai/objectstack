@@ -4054,7 +4054,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const timelineFieldChanges = useMemo(
     () =>
       historyEnabled && historyEntries
-        ? auditEntriesToFeedItems(historyEntries, { unknownUser: t('detail.unknownUser', { defaultValue: 'Unknown' }) })
+        ? auditEntriesToFeedItems(historyEntries, { unknownUser: t('detail.unknownUser', { defaultValue: 'Unknown' }), ...agentActorTemplatesOf(t) })
         : null,
     [historyEnabled, historyEntries, t],
   );

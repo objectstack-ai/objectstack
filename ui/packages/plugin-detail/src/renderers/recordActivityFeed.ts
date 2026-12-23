@@ -40,7 +40,12 @@
 import { FEED_FILTER_MODES, FEED_ITEM_TYPES, RECORD_TIMELINE_UNDRAWN_ACTIVITY_TYPES } from '@objectstack/spec/browser-safe';
 import { activityRowDetailsWithheld } from '@object-ui/core';
 import { interpolateNames } from '@object-ui/i18n';
-import { activityConnectedApp, composeConnectedAppActor, type ConnectedAppActorTemplates } from './connectedAppActor';
+import {
+  activityConnectedApp,
+  composeConnectedAppActor,
+  type ConnectedAppActorTemplates,
+  type PerformerActorFacts,
+} from './connectedAppActor';
 import { classifyLoadError } from '@object-ui/react';
 import { recordDisplayValueAt, resolveNameField } from '@object-ui/core';
 import type { FeedItem, FeedItemType, FieldChangeEntry } from '@object-ui/types';
@@ -1359,7 +1364,7 @@ export function activityRowToFeedItem(
   const fieldChanges = activityFieldChangesOf(row);
   const recordFacts = activityRecordFacts(row);
   const agentRun = activityAgentRun(row, systemActorLabel, impersonatedActorTemplate, unknownUserLabel, agentActorTemplates);
-  const item: FeedItem & ActivityRecordFacts = {
+  const item: FeedItem & ActivityRecordFacts & PerformerActorFacts = {
     id: row.id as string | number,
     type: feedType,
     // `systemActorLabel` only when no person can be named (objectui#12067):
@@ -1371,6 +1376,7 @@ export function activityRowToFeedItem(
     // The run as its own facts, so the timeline can draw it apart from the
     // actor and link it where the reader may open the run.
     ...(agentRun ? { agentRun } : {}),
+    ...(activityAgentPerformer(row) || activityConnectedApp(row) ? { actorNamesPerformer: true as const } : {}),
     actorAvatarUrl: row.actor_avatar_url ?? undefined,
     body: row.summary ?? '',
     createdAt: activityTimestamp(row),
