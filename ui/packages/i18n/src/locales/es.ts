@@ -221,8 +221,8 @@ const es = {
     noPermissionToEdit: "No tienes permiso para editar registros de {{object}}. Los campos son de solo lectura.",
     noPermissionToEditRecord: "No tienes permiso para editar este registro. Los campos son de solo lectura.",
     submitFailed: "No se pudo guardar. Inténtalo de nuevo.",
-    environmentStarting: "El entorno se está iniciando, por lo que no se envió este guardado. Todo lo que escribiste sigue aquí. Haz clic de nuevo en «{{button}}» en un momento.",
-    environmentStartingNoButton: "El entorno se está iniciando, por lo que no se envió este guardado. Lo que escribiste sigue aquí. Inténtalo de nuevo en un momento.",
+    environmentStarting: "El sistema se está iniciando, por lo que no se envió este guardado. Todo lo que escribiste sigue aquí. Haz clic de nuevo en «{{button}}» en un momento.",
+    environmentStartingNoButton: "El sistema se está iniciando, por lo que no se envió este guardado. Lo que escribiste sigue aquí. Inténtalo de nuevo en un momento.",
     noPermissionToOpenRecord: "No tienes acceso a este registro.",
     recordNotFoundOrHidden: "Este registro no existe o no tienes acceso a él.",
     openRecordFailed: "No se pudo abrir este registro. Inténtalo de nuevo.",
@@ -2570,7 +2570,8 @@ const es = {
       },
     },
     initializing: "Abriendo su consola…",
-    wakingEnvironment: "Activando su entorno… La primera apertura puede tardar alrededor de medio minuto.",
+    wakingEnvironment: "Activando su sistema… La primera apertura puede tardar alrededor de medio minuto.",
+    environmentUnreachable: "No se puede acceder al sistema en este momento",
     skipToContent: "Saltar al contenido",
     breadcrumb: {
       system: "Sistema",
@@ -2784,7 +2785,7 @@ const es = {
     },
     commandPalette: {
       title: "Paleta de comandos",
-      placeholder: "Escriba un comando o busque…",
+      placeholder: "Busque o escriba lo que quiere hacer…",
       noResults: "No se encontraron resultados.",
       objects: "Objetos",
       packages: "Paquetes",
@@ -2809,6 +2810,12 @@ const es = {
       enterApplyTheme: "Aplicar tema",
       enterOpen: "Abrir",
       currentPage: "Página actual",
+      thisRecord: "Este registro",
+      currentView: "Vista actual",
+      selectedRows: "Selección ({{n}})",
+      onSelectedRows: "selección: {{n}}",
+      selectionChip: "Selección: {{n}} · {{object}}",
+      moveHint: "Seleccionar",
       formerName: "Antes {{keyword}}",
       navActions: "Ejecutar una acción",
       runsMarker: "Ejecuta",
@@ -2884,6 +2891,9 @@ const es = {
         truncated: 'No se contaron todos los campos de usuario; esta cuenta de servicio de IA puede tener más.',
         report: 'Traspasados: {{updated}}, sin mover: {{failed}}, todavía asignados: {{remaining}}.',
       },
+    },
+    banDialog: {
+      agentDescription: '¿Bloquear esta cuenta de servicio de IA? Sus claves de API se rechazan de inmediato, hasta que se reanude la cuenta. Tras este bloqueo, solo un administrador de la plataforma puede reanudarla, y su responsable debe ser un miembro activo de su organización. Después, las mismas claves vuelven a funcionar.',
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {

@@ -113,7 +113,8 @@ function noticeItems(report: UpgradeImpactReport): NoticeItem[] {
     else add('securityUpgradeImpactItemOrphanNoEffect', { kind: word(KIND[o.type]), name: o.name }, false);
   }
   for (const s of report.sharedActionSwitches) {
-    add('securityUpgradeImpactItemSharedActionSwitch', { name: s.name, objects: listed(s.objects) });
+    add(s.onNoObject ? 'securityUpgradeImpactItemSharedActionSwitchNoObject' : 'securityUpgradeImpactItemSharedActionSwitch',
+      { name: s.name, objects: listed(s.objects) });
   }
   for (const f of report.shadowedFlows) {
     add('securityUpgradeImpactItemShadowedFlow', { name: f.name, package: f.packageId });
