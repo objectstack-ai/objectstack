@@ -2381,6 +2381,29 @@ describe('[#44239] deferSummaryRecompute({ readsCurrent }): what reads a roll-up
     expect(answers.slice(1).map((row) => row.seen)).toEqual([1, 3]);
   });
 
+  it.each<[string, Record<string, unknown>]>([
+    ['whole', {}],
+    ['projected to the formula', { fields: ['id', 'seen'] }],
+  ])('a hook that reads a line, %s, whose formula reads the parent\'s total reads the current one', async (_name, projection) => {
+    engine.registry.registerObject({
+      name: 'inv_line',
+      fields: { ...LINE_FIELDS, seen: { type: 'formula', returnType: 'number', expression: 'record.inv.line_total' } },
+    } as any);
+    const seen: unknown[] = [];
+    engine.registerHook('beforeInsert', async (ctx: any) => {
+      const [first] = await ctx.api.object('inv_line').find({ where: { amount: 1 }, ...projection });
+      seen.push(first?.seen);
+    }, { object: 'other' });
+    const note = () => engine.insert('other', { name: 'n' });
+    await engine.transaction(() => current(async () => {
+      await line(1);
+      await note();
+      await line(2);
+      await note();
+    }));
+    expect(seen).toEqual([1, 3]);
+  });
+
   it('a `parent.` predicate that reads another field does not end the batching', async () => {
     engine.registry.registerObject({
       name: 'inv_line',
