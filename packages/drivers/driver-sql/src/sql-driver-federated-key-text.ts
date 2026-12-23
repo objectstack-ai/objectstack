@@ -45,11 +45,11 @@
  *
  * ## What it costs
  *
- * A walk of the filter. The catalog is read only for a table that is sent a text
- * of the suspect form, once per table and knex client; on MySQL that is any text
- * that is no number, so an external table keyed by text costs that one read too.
- * A read that fails, or finds no table, records nothing, so the next statement
- * asks again.
+ * A walk of the filter. The catalog is read only for an external object's table
+ * that is sent a text of the suspect form, once per table and knex client; on
+ * MySQL that is any text that is no number, so an external table keyed by text
+ * costs that one read too. A read that fails, or finds no table, records
+ * nothing, so the next statement asks again.
  *
  * SQL Server and Oracle are not read: neither was measured to round.
  */
@@ -219,13 +219,13 @@ function sqliteKind(type: string): KeyColumn | undefined {
 async function keyColumnsOf(host: KeyColumnHost, object: string, options?: DriverOptions): Promise<KeyColumns | undefined> {
   // No options: the root client is the cache's key, as the compile site reads it.
   const builder = host.getBuilder(object) as Knex.QueryBuilder;
-  // Only an external object is judged, and `getBuilder` marks its builder alone.
-  // On MySQL most filters carry some text, so a managed table must not cost a read.
-  if (objectOf(builder) === undefined) return undefined;
   const { client } = builder;
   let readings = readingsByClient.get(client);
   if (readings === undefined) readingsByClient.set(client, (readings = { byTable: new Map(), byObject: new Map() }));
-  const columns = await tableColumns(builder, readings.byTable, options);
+  // [#43599] `getBuilder` names the object on an external one's builder alone. No
+  // other is judged, and a generated id may start like a number: `3e7bkOF7gXbUhJyA`.
+  // On MySQL most filters carry a text that is no number.
+  const columns = objectOf(builder) === undefined ? undefined : await tableColumns(builder, readings.byTable, options);
   if (columns === undefined) readings.byObject.delete(object);
   else readings.byObject.set(object, columns);
   return columns;
