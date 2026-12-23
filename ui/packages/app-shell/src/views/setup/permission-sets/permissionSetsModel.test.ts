@@ -54,7 +54,7 @@ describe('object edits keep the schema\'s implications', () => {
     expect(all.objects!.a).toMatchObject({ modifyAllRecords: true, viewAllRecords: true, allowRead: true, allowDelete: true });
     expect(all.objects!.a).not.toHaveProperty('readScope');
     expect(all.objects!.a).not.toHaveProperty('writeScope');
-    expect(withObjectFlag(all, 'a', 'viewAllRecords', false).objects!.a.modifyAllRecords).toBe(false);
+    expect(withObjectFlag(all, 'a', 'viewAllRecords', false)).toEqual(scoped);
   });
 
   it('unticking View All / Modify All brings back the depth the row had, and the ticked body carries none', () => {
@@ -64,20 +64,68 @@ describe('object edits keep the schema\'s implications', () => {
     expect(JSON.parse(JSON.stringify(viewAll)).objects.a).not.toHaveProperty('readScope');
     expect(viewAll.objects!.a.writeScope).toBe('own');
     expect(withObjectFlag(viewAll, 'a', 'viewAllRecords', false).objects!.a).toMatchObject({ readScope: 'org', writeScope: 'own' });
-    // Modify All: both go; unticking it alone brings the write depth back, View All stays on.
+    // Modify All: both go; unticking it brings both back, with View All off as it was.
     const all = withObjectFlag(scoped, 'a', 'modifyAllRecords', true);
     const saved = JSON.parse(JSON.stringify(all)).objects.a;
     expect(saved).not.toHaveProperty('readScope');
     expect(saved).not.toHaveProperty('writeScope');
     const noModify = withObjectFlag(all, 'a', 'modifyAllRecords', false);
-    expect(noModify.objects!.a.writeScope).toBe('own');
-    expect(JSON.parse(JSON.stringify(noModify)).objects.a).not.toHaveProperty('readScope');
-    const back = withObjectFlag(noModify, 'a', 'viewAllRecords', false);
-    expect(back.objects!.a).toMatchObject({ readScope: 'org', writeScope: 'own', viewAllRecords: false, modifyAllRecords: false });
+    expect(noModify).toEqual(scoped);
+    // View All ticked first is the administrator's: it stays on, and holds the read depth until it goes.
+    const under = withObjectFlag(withObjectFlag(viewAll, 'a', 'modifyAllRecords', true), 'a', 'modifyAllRecords', false);
+    expect(under.objects!.a).toMatchObject({ viewAllRecords: true, writeScope: 'own' });
+    expect(under.objects!.a).not.toHaveProperty('readScope');
+    expect(withObjectFlag(under, 'a', 'viewAllRecords', false).objects!.a).toMatchObject({ readScope: 'org', writeScope: 'own', viewAllRecords: false });
     // Unticking View All under Modify All clears both and restores both; the round trip is not a change.
     const both = withObjectFlag(all, 'a', 'viewAllRecords', false);
     expect(both.objects!.a).toMatchObject({ readScope: 'org', writeScope: 'own' });
     expect(definitionsDiffer(withObjectFlag(viewAll, 'a', 'viewAllRecords', false), { ...scoped, objects: { a: { ...scoped.objects!.a, viewAllRecords: false, modifyAllRecords: false } } })).toBe(false);
+  });
+
+  describe('Modify All ticked and unticked', () => {
+    const tick = (def: SetDefinition) => withObjectFlag(def, 'a', 'modifyAllRecords', true);
+    const untick = (def: SetDefinition) => withObjectFlag(def, 'a', 'modifyAllRecords', false);
+    const row = (grant: Record<string, unknown>) => base({ objects: { a: grant } });
+
+    it.each([
+      ['keys left out', { allowRead: true, readScope: 'own' }],
+      ['keys spelled false', { allowRead: true, allowDelete: false, viewAllRecords: false, modifyAllRecords: false, readScope: 'own' }],
+      ['no read', { allowCreate: true }],
+      ['delete and a write depth of its own', { allowRead: true, allowEdit: true, allowDelete: true, writeScope: 'unit' }],
+      ['View All of its own', { allowRead: true, viewAllRecords: true }],
+    ])('leaves the row as it was and no unsaved change: %s', (_name, grant) => {
+      const start = row(grant);
+      const back = untick(tick(start));
+      expect(back).toEqual(start);
+      expect(definitionsDiffer(start, back)).toBe(false);
+      // A second round reads the same start.
+      expect(untick(tick(back))).toEqual(start);
+    });
+
+    it('goes back the same when View All or Delete is the box that turns Modify All off', () => {
+      const start = row({ allowRead: true, readScope: 'own' });
+      expect(withObjectFlag(tick(start), 'a', 'viewAllRecords', false)).toEqual(start);
+      expect(withObjectFlag(tick(start), 'a', 'allowDelete', false)).toEqual(start);
+      // A box the row already had on, unticked, is off: only what the tick added goes back.
+      const own = row({ allowRead: true, allowDelete: true });
+      expect(withObjectFlag(tick(own), 'a', 'allowDelete', false).objects!.a).toEqual({ allowRead: true, allowDelete: false });
+    });
+
+    it('keeps what the administrator ticks in between, with the read it needs', () => {
+      const back = untick(withObjectFlag(tick(row({ allowCreate: true })), 'a', 'allowEdit', true));
+      expect(back.objects!.a).toEqual({ allowCreate: true, allowEdit: true, allowRead: true });
+    });
+
+    it('keeps the ticked body to the keys the schema names, and a stored Modify All unticks alone', () => {
+      expect(JSON.parse(JSON.stringify(tick(row({ allowRead: true })))).objects.a).toEqual({
+        allowRead: true,
+        allowDelete: true,
+        viewAllRecords: true,
+        modifyAllRecords: true,
+      });
+      const stored = { allowRead: true, allowDelete: true, viewAllRecords: true, modifyAllRecords: true };
+      expect(untick(row(stored)).objects!.a).toEqual({ ...stored, modifyAllRecords: false });
+    });
   });
 
   it('a row ticked with no depth comes back with the default, and a depth chosen after the untick is kept', () => {
