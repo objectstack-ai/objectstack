@@ -1323,7 +1323,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       bank_account: {
         label: "은행 계좌번호",
-        help: "고객이 입금하는 계좌입니다. 조직의 모든 구성원이 볼 수 있고, 관리자만 변경할 수 있습니다."
+        help: "고객이 입금하는 계좌입니다. 모든 내부 구성원이 볼 수 있고, 관리자만 변경할 수 있습니다."
       },
       logo: {
         label: "로고",

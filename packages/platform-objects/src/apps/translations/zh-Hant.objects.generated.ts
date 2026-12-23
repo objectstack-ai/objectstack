@@ -1323,7 +1323,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       bank_account: {
         label: "銀行帳號",
-        help: "客戶付款的收款帳號。組織內所有人都能看到，只有管理員能修改。"
+        help: "客戶付款的收款帳號。所有內部成員都能看到，只有管理員能修改。"
       },
       logo: {
         label: "標誌",

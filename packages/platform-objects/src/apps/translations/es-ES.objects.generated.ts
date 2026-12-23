@@ -1323,7 +1323,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       bank_account: {
         label: "Cuenta bancaria",
-        help: "Cuenta en la que pagan los clientes. Toda la organización puede verla; solo los administradores pueden cambiarla."
+        help: "Cuenta en la que pagan los clientes. Todos los miembros internos pueden verla; solo los administradores pueden cambiarla."
       },
       logo: {
         label: "Logotipo",

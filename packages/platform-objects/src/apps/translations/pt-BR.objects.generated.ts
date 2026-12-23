@@ -1323,7 +1323,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       bank_account: {
         label: "Conta bancária",
-        help: "Conta em que os clientes pagam. Todos na organização podem vê-la; somente administradores podem alterá-la."
+        help: "Conta em que os clientes pagam. Todos os membros internos podem vê-la; somente administradores podem alterá-la."
       },
       logo: {
         label: "Logotipo",

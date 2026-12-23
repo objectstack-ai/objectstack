@@ -1323,7 +1323,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       bank_account: {
         label: "Bankkonto",
-        help: "Konto, auf das Kunden einzahlen. Alle in der Organisation können es sehen; nur Administratoren können es ändern."
+        help: "Konto, auf das Kunden einzahlen. Alle internen Mitglieder können es sehen; nur Administratoren können es ändern."
       },
       logo: {
         label: "Logo",

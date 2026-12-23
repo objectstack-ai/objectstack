@@ -12,3 +12,5 @@ A business unit of kind Company now has six optional fields: legal name, tax num
 An app's document reads them through a lookup to the company, so an organization with several companies prints the right seller on each contract or invoice. The showcase example's invoice print page does this, and "Print pages" in the documentation shows how.
 
 Every internal member of the organization can read a profile, the bank account included. Only administrators can change it, and external members cannot read it. Existing units are unchanged: the fields are empty until someone fills them.
+
+If your app already adds a field with one of these six names to business units, it now redeclares a platform field. Saving, publishing or installing that extension is refused when its definition differs in anything but display properties, such as the field type. Remove your field to use the platform's, or rename it to keep your own.

@@ -1323,7 +1323,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       bank_account: {
         label: "銀行口座番号",
-        help: "顧客の振込先口座です。組織の全員が閲覧でき、変更できるのは管理者だけです。"
+        help: "顧客の振込先口座です。内部メンバー全員が閲覧でき、変更できるのは管理者だけです。"
       },
       logo: {
         label: "ロゴ",

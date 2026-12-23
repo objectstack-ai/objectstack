@@ -1323,7 +1323,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       bank_account: {
         label: "Compte bancaire",
-        help: "Compte sur lequel les clients paient. Toute l’organisation peut le voir ; seuls les administrateurs peuvent le modifier."
+        help: "Compte sur lequel les clients paient. Tous les membres internes peuvent le voir ; seuls les administrateurs peuvent le modifier."
       },
       logo: {
         label: "Logo",

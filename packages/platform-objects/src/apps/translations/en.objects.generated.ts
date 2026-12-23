@@ -1323,7 +1323,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       bank_account: {
         label: "Bank Account",
-        help: "Account customers pay into. Everyone in the organization can see it; only administrators can change it."
+        help: "Account customers pay into. Every internal member can see it; only administrators can change it."
       },
       logo: {
         label: "Logo",

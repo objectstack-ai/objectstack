@@ -236,7 +236,7 @@ export const SysBusinessUnit = ObjectSchema.create({
       required: false,
       maxLength: 64,
       visibleWhen: P`record.kind == 'company'`,
-      description: 'Account customers pay into. Everyone in the organization can see it; only administrators can change it.',
+      description: 'Account customers pay into. Every internal member can see it; only administrators can change it.',
       group: 'Company Profile',
     }),
 
