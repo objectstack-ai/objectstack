@@ -850,6 +850,11 @@ const ar = {
     yes: "نعم",
     no: "لا",
     systemFields: "النظام",
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: "لا صلاحية للعرض",
+      sortUnsupported: "الفرز حسب حقل مرتبط غير مدعوم بعد",
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`
