@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { diffRows, sumRows, idOf, isBlankRow, buildMasterDetailBatch, buildMasterDetailEditBatch } from './masterDetailTx';
+import { diffRows, sumRows, idOf, isBlankRow, editBatchParentIndex, buildMasterDetailBatch, buildMasterDetailEditBatch } from './masterDetailTx';
 import { UNTOUCHED_NEW_ROW } from '@object-ui/fields';
 
 describe('buildMasterDetailBatch — atomic master-detail ops', () => {
@@ -71,6 +71,19 @@ describe('buildMasterDetailEditBatch — atomic master-detail edit ops', () => {
       { object: 'po_line', action: 'update', id: 'l1', data: { amount: 15, po: 'p1' } },
       { object: 'po_line', action: 'delete', id: 'l2' },
     ]);
+  });
+
+  it('a save that writes nothing to the parent carries no parent operation (objectstack#43205)', () => {
+    const line = { id: 'l1', amount: 10, po: 'p1' };
+    const ops = buildMasterDetailEditBatch('po', 'p1', null, [
+      { childObject: 'po_line', relationshipField: 'po', rows: [{ ...line, amount: 15 }], original: [line] },
+    ]);
+    expect(ops).toEqual([{ object: 'po_line', action: 'update', id: 'l1', data: { amount: 15 } }]);
+    expect(editBatchParentIndex(ops, 'po', 'p1')).toBe(-1);
+    // Nothing changed on the lines either: nothing to send.
+    expect(buildMasterDetailEditBatch('po', 'p1', null, [
+      { childObject: 'po_line', relationshipField: 'po', rows: [line], original: [line] },
+    ])).toEqual([]);
   });
 
   it('emits only the parent update when children are unchanged', () => {

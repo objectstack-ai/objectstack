@@ -79,6 +79,14 @@ interface Envelope {
   records?: Array<Record<string, unknown>>;
 }
 
+/**
+ * The limit of the case that imports a table and exports the packages.
+ * Vitest's default is 5000 ms; in 10 green merge-queue builds of 2026-12-22
+ * it ran for 1508 to 2512 ms.
+ * It is a ceiling for a loaded machine, not a claim about how fast the doors are.
+ */
+const SLOW_CASE_LIMIT_MS = 60_000;
+
 describe('an import over a code-defined datasource is held to its package\'s namespace (showcase)', () => {
   let stack: VerifyStack;
   let token: string;
@@ -249,7 +257,7 @@ describe('an import over a code-defined datasource is held to its package\'s nam
       .find((i) => (i as { name?: string }).name === LEGACY) as { _packageId?: string } | undefined;
     expect(kept?._packageId).toBe('sys_metadata');
     expect(JSON.stringify(pairExport.json)).not.toContain(`"${LEGACY}"`);
-  });
+  }, SLOW_CASE_LIMIT_MS);
 });
 
 // [#30469 item 2, ruling B] Under a walled posture the platform operator

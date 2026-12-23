@@ -72,6 +72,7 @@ import type { OracleUuidBindingRole } from './sql-driver-oracle-dialect.js';
 import { jsonMembershipUnsupportedOnOracleError } from './sql-driver-predicate-emitters.js';
 import { oneTypeList, presentRecordKey } from './exact-integer-read.js';
 import { assertExactKeyText } from './sql-driver-federated-key-text.js';
+import { integerColumnComparand } from './sql-driver-integer-column-comparand.js';
 import type { ReadPresentationKind } from './sql-driver-top-level.js';
 import { objectOf } from './builder-object.js';
 import type { SqlDriver } from './sql-driver.js';
@@ -709,7 +710,7 @@ export class FilterHelpersFacet {
         }
         // [#43013] A key text the column would round is refused, never compared.
         assertExactKeyText(this, table, key, column, '=', value, refusalSubtree(value, filters));
-        const coerced = this.coerceFilterValue(table, key, value);
+        const coerced = integerColumnComparand(this, table, key, column, this.coerceFilterValue(table, key, value), options);
         const expr = this.filterColumnExpr(table, key, column);
         // [#41733] An instant on a `datetime` column is compared at the
         // millisecond a read presents (`sql-driver-instant-grain.ts`).
@@ -992,7 +993,7 @@ export class FilterHelpersFacet {
           }
           // [#43013] A key text the column would round is refused, never compared.
           assertExactKeyText(this, table, localField, field, op, opValue, refusalSubtree(opValue, condition));
-          const coerced = this.coerceFilterValue(table, localField, opValue);
+          const coerced = integerColumnComparand(this, table, localField, field, this.coerceFilterValue(table, localField, opValue), options);
           // [#41733] The equality family on an instant compares at the
           // millisecond a read presents (`sql-driver-instant-grain.ts`); a list
           // still meets the request ceiling first, as the `$in` / `$nin` arms do.
@@ -1201,7 +1202,7 @@ export class FilterHelpersFacet {
         }
         // [#43013] A key text the column would round is refused, never compared.
         assertExactKeyText(this, table, localField, field, '=', value, refusalSubtree(value, condition));
-        const coerced = this.coerceFilterValue(table, localField, value);
+        const coerced = integerColumnComparand(this, table, localField, field, this.coerceFilterValue(table, localField, value), options);
         const columnExpr = this.filterColumnExpr(table, localField, field);
         // [#41733] As the top-level loop: an instant compares at the presented millisecond.
         if (applyInstantGrainEquality(this, builder, logicalOp, table, localField, field, columnExpr, '$eq', value)) continue;
