@@ -38,8 +38,8 @@ export interface PostgresStore {
 }
 
 /** A refusal in the ADR-0112 shape (`code` + `status`) a test asserts on. */
-function refusal(message: string, code: string, status: number, cause?: unknown): Error {
-  return Object.assign(new Error(message, cause === undefined ? undefined : { cause }), { code, status });
+function refusal(message: string, code: string, status: number): Error {
+  return Object.assign(new Error(message), { code, status });
 }
 
 /**
@@ -123,9 +123,11 @@ export function resolvePostgresStore(opts: {
         });
         created = false;
       } catch (e) {
-        throw new Error(
-          `verify: could not drop schema ${config.schema} of this boot: ${(e as Error).message}. It is still in the ` +
-            `database BootOptions.databaseUrl names. Remove it with: DROP SCHEMA "${config.schema}" CASCADE`,
+        throw Object.assign(
+          new Error(
+            `verify: could not drop schema ${config.schema} of this boot: ${(e as Error).message}. It is still in the ` +
+              `database BootOptions.databaseUrl names. Remove it with: DROP SCHEMA "${config.schema}" CASCADE`,
+          ),
           { cause: e },
         );
       }
