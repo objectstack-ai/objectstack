@@ -3718,7 +3718,8 @@ const en = {
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
-        inviteLine: 'Managed from the cloud: invite people in your cloud organization. Users marked “Not authorized” have only basic access; give them a permission set or a position.',
+        inviteLine: 'Managed from the cloud: add people here, on this page. Users marked “Not authorized” have only basic access; give them a permission set or a position.',
+        inviteLineNoAdd: 'Managed from the cloud: a platform administrator adds people on this page. Users marked “Not authorized” have only basic access; give them a permission set or a position.',
         unauthorized: 'Not authorized',
         unauthorizedHint: 'Holds no permission set beyond the baseline every signed-in member has. Give them a permission set or a position.',
         // objectstack#41302 — the roster state the hosting cloud reports for a row.

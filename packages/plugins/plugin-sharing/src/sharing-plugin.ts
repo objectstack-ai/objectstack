@@ -103,6 +103,7 @@ import {
   RULE_REBIND_TRIGGER_PACKAGE,
 } from './rule-hooks.js';
 import { bindRuleProvenanceStamp, unbindRuleProvenanceStamp } from './sharing-rule-provenance.js';
+import { mergeRepeatedManualGrants } from './repeated-manual-grants.js';
 import { bindPrimaryBuHooks, backfillPrimaryBu } from './primary-bu-projection.js';
 import { bindBusinessUnitTreeRecompute } from './bu-tree-recompute.js';
 import { bindBusinessUnitParentCycleGuard } from './business-unit-parent-cycle-guard.js';
@@ -1466,6 +1467,15 @@ export class SharingServicePlugin implements Plugin {
         if (this.engine) await backfillRetiredAccessLevels(this.engine, ctx.logger as any);
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: access-level backfill (kernel:bootstrapped) failed', { error: err?.message });
+      }
+
+      // A person's grant stored as more than one row becomes one. After the
+      // level normalisation above, so its levels compare. See
+      // `repeated-manual-grants.ts`.
+      try {
+        if (this.engine) await mergeRepeatedManualGrants(this.engine, ctx.logger as any);
+      } catch (err: any) {
+        ctx.logger.warn('SharingServicePlugin: merging repeated manual grants (kernel:bootstrapped) failed', { error: err?.message });
       }
 
       // [#5103] Reclaim share rows whose RECORD no longer exists — the

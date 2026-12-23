@@ -54,7 +54,7 @@ const fieldsOf = (...names: string[]): Fields => {
 const DEAL_FIELDS = fieldsOf('stage', 'owner_id', 'organization_id');
 const SHARE_FIELDS = fieldsOf(
   'organization_id', 'object_name', 'record_id', 'recipient_type', 'recipient_id', 'access_level',
-  'source', 'source_id', 'reason', 'granted_by', 'created_at', 'updated_at',
+  'source', 'source_id', 'grant_key', 'reason', 'granted_by', 'created_at', 'updated_at',
 );
 const RULE_FIELDS: Fields = {
   ...fieldsOf(
