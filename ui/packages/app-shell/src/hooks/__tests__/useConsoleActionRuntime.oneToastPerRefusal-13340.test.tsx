@@ -7,7 +7,8 @@
  */
 
 /**
- * One server refusal raises ONE error toast (objectui#13340).
+ * One server refusal raises at most ONE error toast (objectui#13340), and none
+ * while the open dialog shows it (objectstack#43605).
  *
  * A Setup form that collects action params (Users → Create User, Teams → Add
  * Member) runs its action from inside `ActionParamDialog`. A refusal reaches
@@ -132,7 +133,7 @@ beforeEach(() => {
 });
 
 describe('console runtime — one refusal, one error toast (objectui#13340)', () => {
-  it('a refused Confirm raises exactly one error toast, carrying the server`s sentence', async () => {
+  it('a refused Confirm shows the server`s sentence in the dialog and raises no error toast (objectstack#43605)', async () => {
     await openCreateUser();
     fireEvent.click(screen.getByText('actionDialog.confirm'));
 
@@ -140,24 +141,26 @@ describe('console runtime — one refusal, one error toast (objectui#13340)', ()
     expect(fetchMock).toHaveBeenCalledTimes(1);
     // Settle anything still in flight before counting.
     await act(async () => {});
-    expect(errorToasts()).toEqual([REFUSAL]);
+    // The panel is the one place the refusal is shown (objectstack#43605).
+    expect(errorToasts()).toEqual([]);
     expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it('each further refusal adds one toast, and cancelling afterwards adds none', async () => {
+  it('a further refusal adds no toast, and cancelling afterwards adds none', async () => {
     const session = await openCreateUser();
     fireEvent.click(screen.getByText('actionDialog.confirm'));
-    await waitFor(() => expect(errorToasts()).toHaveLength(1));
+    await screen.findByTestId('action-param-refusal');
+    await waitFor(() => expect(screen.getByText('actionDialog.confirm').closest('button')).not.toBeDisabled());
 
     fireEvent.click(screen.getByText('actionDialog.confirm'));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(errorToasts()).toHaveLength(2));
+    await screen.findByTestId('action-param-refusal');
 
     // Cancel ends the session with the refusal already reported: the runner
     // answers it without reporting it a second time.
     fireEvent.click(screen.getByText('actionDialog.cancel'));
     await waitFor(() => expect(session.result()).toBeDefined());
     await act(async () => {});
-    expect(errorToasts()).toEqual([REFUSAL, REFUSAL]);
+    expect(errorToasts()).toEqual([]);
   });
 });
