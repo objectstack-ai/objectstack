@@ -29,7 +29,7 @@
  *    armed. For an app `os plugin install` installed it also names the way out
  *    ({@link refusalOfInstalledPlugin}): the install does not judge the rule,
  *    because an artifact carries its jobs only inside its entry module, and
- *    nothing of a plugin runs before the boot;
+ *    the install does not run the plugin's code;
  *  - the install-local install route answers `422` before anything lands;
  *  - the install-local rehydrate does not arm the job and says so once at
  *    `error`: an entry an earlier build installed cannot be edited without
