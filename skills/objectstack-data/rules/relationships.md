@@ -281,8 +281,8 @@ amount: Field.currency({ expression: 'record.quantity * record.unit_price' }),
   clock: a scheduled flow too).
 - **Catalog auto-fill** — a pick in a line's `lookup` copies the record's
   same-named fields into sibling cells that are empty, on a new line's
-  untouched default or an earlier pick's fill. Typed text and a saved line's
-  values stay. Clearing the lookup empties no cell; the next pick still replaces
+  untouched default or an earlier pick's fill. Typed values stay, as do a
+  saved line's. Clearing the lookup empties no cell; the next pick still replaces
   fills. Currency, `overwrite: true`: field-types.md → `lookupAutofill`.
 - **Sort field** — a numeric `position` / `sort_order` / `sequence` field is
   auto-detected, hidden from the grid, and stamped on drag-reorder.
