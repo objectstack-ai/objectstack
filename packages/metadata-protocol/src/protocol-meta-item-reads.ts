@@ -1481,8 +1481,6 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // purpose — see the branch that reads it after step 3 for why the
     // verdict cannot be acted on here.
     let serviceDegraded: { degraded: boolean; errors: string[] } | undefined;
-    // [ADR-0150 D3] Step 2 declined the service's copy as another package's.
-    let anotherPackagesCopy = false;
     if (item === undefined) {
         try {
             // Threads the caller's package id (ADR-0048) so a single-item
@@ -1501,7 +1499,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             // the exact qualifier does not judge, it is another package's item
             // ({@link serviceCopyOfAnotherPackage}): step 3 answers the
             // package's own item from the registry.
-            anotherPackagesCopy = exactAddress === undefined && fromService.data !== undefined && fromService.data !== null
+            const anotherPackagesCopy = exactAddress === undefined && fromService.data !== undefined && fromService.data !== null
                 && serviceCopyOfAnotherPackage(host, request, fromService.data);
             if (fromService.data !== undefined && fromService.data !== null
                 && !(bareActionAnswer && (!serviceAnswerFitsBareAction(bareActionAnswer, fromService.data)
@@ -1580,14 +1578,19 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         } else if (bareActionAnswer) {
             item = bareActionAnswer.item;
         } else {
-            // [ADR-0150 D3, red line 2] With another package's copy declined
-            // at step 2, the package named answers its own item: the
-            // registry's package slot ({@link serviceCopyOfAnotherPackage}),
-            // never `getItem`'s bare slot first, which a package-less entry of
-            // a name two packages hold fills, so the package registered first
-            // answered that entry and the one registered last its own item.
-            // A package that holds no item of the name reads `getItem`, as before.
-            if (anotherPackagesCopy && request.packageId) {
+            // [ADR-0150 D3/D5, red line 2, #43611] The package named answers its
+            // own item: the registry's package slot, never `getItem`'s bare slot
+            // first, which a package-less entry of a name two packages hold
+            // fills. Asked whether or not step 2 declined another package's copy
+            // ({@link serviceCopyOfAnotherPackage}): the service holds the items
+            // of the booted artifact alone, so of two packages installed on the
+            // running server it holds none to decline, and the bare slot's
+            // entry answered at both addresses. A package-less entry of a name
+            // the package holds alone is bound to it, and answers here as it
+            // did. A package that holds no item of the name reads `getItem`, as
+            // before. Not an exact address (judged below) and ⛔ not an
+            // `object`, whose definition `getItem` resolves over its contributors.
+            if (request.packageId && exactAddress === undefined && request.type !== 'object') {
                 const scoped = host.engine.registry as { getPackageScopedItem?(type: string, name: string, packageId: string, member?: string): unknown };
                 if (typeof scoped.getPackageScopedItem === 'function') {
                     item = scoped.getPackageScopedItem(request.type, request.name, request.packageId, member);
