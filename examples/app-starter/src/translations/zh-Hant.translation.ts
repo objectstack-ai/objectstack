@@ -11,7 +11,7 @@ import type { TranslationData } from '@objectstack/spec/system';
  */
 export const zhHant: TranslationData = {
   packages: {
-    'com.example.starter': { name: '入門範例', description: '公司、聯絡人與知識文章，選單中附帶平台的任務和備註。' },
+    'com.example.starter': { name: '入門應用', description: '公司、聯絡人與知識文章，選單中附帶平台的任務和備註。' },
   },
   objects: {
     biz_company: {
@@ -147,7 +147,7 @@ export const zhHant: TranslationData = {
     },
   },
   permissions: {
-    biz_member: { label: '入門範例成員', description: '查看、新建並編輯公司、聯絡人與知識文章。' },
-    biz_staff: { label: '入門範例員工', description: '查看並匯出公司、聯絡人與知識文章。' },
+    biz_member: { label: '入門應用成員', description: '查看、新建並編輯公司、聯絡人與知識文章。' },
+    biz_staff: { label: '入門應用員工', description: '查看並匯出公司、聯絡人與知識文章。' },
   },
 };

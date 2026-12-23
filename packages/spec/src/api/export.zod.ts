@@ -18,8 +18,10 @@ import { MatchFieldsSchema } from './batch.zod';
  *
  * The export the platform serves is the synchronous streaming door
  * `GET /api/v1/data/:object/export`, which answers the file itself as CSV,
- * JSON or XLSX. The asynchronous export-job API that used to be
- * declared here (export jobs, their progress / download / list shapes,
+ * JSON or XLSX. `POST /api/v1/data/:object/export` is the same door with the
+ * same parameters in a JSON body, for a filter too long for an address; it
+ * answers the file too, never a job. The asynchronous export-job API that used
+ * to be declared here (export jobs, their progress / download / list shapes,
  * scheduled exports and `ExportApiContracts`) was never served by any route and
  * was removed in @objectstack/spec 17 (ADR-0049 enforce-or-remove); a recurring
  * export is a `Job` whose handler you write.
@@ -56,15 +58,18 @@ export type ExportFormat = z.input<typeof ExportFormat>;
  * `ListExportJobsRequest` / `ExportJobSummary` / `ListExportJobsResponse`,
  * `ScheduleExportRequest` / `ScheduleExportResponse` and the
  * `ExportApiContracts` route map (formerly sections 2 and 5–9 of this file) —
- * that nothing served: no route under `/api/v1/data/export`, no `POST` on
- * `/api/v1/data/:object/export`, no provider for the `IExportService` contract
+ * that nothing served: no route under `/api/v1/data/export`, at the time no
+ * `POST` on `/api/v1/data/:object/export`, no provider for the `IExportService` contract
  * that retired with it, and no reader in any repo. Each def is registered in
  * `RETIRED_DEFS_BY_MAJOR[18]`; the D3 semantic entry
  * `export-job-family-retired` carries the prescription.
  *
  * The export that IS served is the synchronous streaming door
  * `GET /api/v1/data/:object/export` (`@objectstack/rest`), which answers CSV,
- * JSON or XLSX (its own `format` read, not `ExportFormat` above). A recurring
+ * JSON or XLSX (its own `format` read, not `ExportFormat` above), and since
+ * #44103 its `POST` twin, which carries the same parameters in a JSON body and
+ * answers the same file. That `POST` is not the one retired here: it reads no
+ * `CreateExportJobRequest` and creates no job. A recurring
  * export is a `Job` whose handler you write (`Job.schedule.expression`,
  * `system/job.zod.ts`).
  */

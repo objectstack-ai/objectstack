@@ -58,7 +58,7 @@ import {
     deriveNamespaceFromPackageId,
     manifestIdRefusal,
 } from '@objectstack/spec/kernel';
-import { copiedAppNaming, withoutPublicLink, type DuplicatePackageNote } from './package-duplicate-notes.js';
+import { besideOriginal, copiedAppNaming, type DuplicatePackageNote } from './package-duplicate-notes.js';
 import { flowReferencesOf, planNamespaceRename } from './package-namespace-rename.js';
 import {
     BatchRowHealError,
@@ -497,7 +497,7 @@ export class ProtocolPackageCommitsFacet {
 
         const copied: Array<{ type: string; name: string }> = [];
         const failed: Array<{ type: string; name: string; error: string }> = [];
-        // [#43598] What the copy does not carry over, and the name its app takes.
+        // [#43598] What the copy changes in an item, and the name its app takes.
         const notes: DuplicatePackageNote[] = [];
         const nameApp = copiedAppNaming({ rows, targetName: request.targetName, copyName: rename.copyName });
         // [#32369] The object rows this copy wrote, judged as one unit once the
@@ -652,10 +652,11 @@ export class ProtocolPackageCommitsFacet {
             // The stored seam yields no item of this row (ADR-0160 D7: a stored
             // action row of the retired type): the copy carries nothing for it.
             if (item === undefined) continue;
-            // [#43598] Off the SOURCE body, before the rename: the rename follows an
+            // [#43598, #43631] A form without its public link, a webhook switched
+            // off. Off the SOURCE body, before the rename: the rename follows an
             // object's name into any text, so a link spelled with it would be
             // noted as an address the source form does not hold.
-            const closed = withoutPublicLink({ type: row.type, name: newName, body: item });
+            const changed = besideOriginal({ type: row.type, name: newName, body: item });
             // [#39358] A seed is data: its records are copied as stored, and
             // only its `object` and `dependsOn` follow the copied objects
             // (`rewriteSeed`), as the unmanaged import copies one. The
@@ -665,7 +666,7 @@ export class ProtocolPackageCommitsFacet {
             // stamped on the copy (#39341): `SeedSchema` refuses one.
             const outcome: { item: unknown } | { refusal: string } = singular === 'seed'
                 ? { item: rename.rewriteSeed(item) }
-                : rename.rewrite(row.type, row.name, closed?.body ?? item);
+                : rename.rewrite(row.type, row.name, changed?.body ?? item);
             if ('refusal' in outcome) {
                 failed.push({ type: row.type, name: row.name, error: outcome.refusal });
                 continue;
@@ -769,7 +770,7 @@ export class ProtocolPackageCommitsFacet {
                     });
                 }
                 copied.push({ type: row.type, name: newName });
-                if (closed) notes.push(closed.note);
+                if (changed) notes.push(changed.note);
             } catch (e: any) {
                 // [#8333 · P10] `failed[].error` is copy-response DATA.
                 // Measured on `origin/main` by failing the `sys_metadata`
