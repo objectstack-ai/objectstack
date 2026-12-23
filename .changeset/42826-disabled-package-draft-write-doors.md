@@ -30,6 +30,6 @@ The draft reads withhold a disabled package's draft, but these writes still reac
 
 "Every type" above leaves out `package` items: a disable hides none of them from the reads, so their drafts are written, discarded and published as before.
 
-Unchanged: every draft of an enabled package, and every write that names its package. The per-item publish naming no package still makes a disabled package's lone draft live in two cases (#43328): for a type not read by package, with no published item or only that package's own; and for an `app`, `page` or `action` whose name an enabled package ships in code. It also still promotes a draft of no package into a disabled package's published row, for a type not read by package (#43328).
+Unchanged: every draft of an enabled package, and every write that names its package.
 
 To write the disabled package's draft, name the package (`?package=` on the REST door, `packageId` in process) or enable it.

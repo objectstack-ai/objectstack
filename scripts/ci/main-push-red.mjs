@@ -18,6 +18,10 @@
 //   red, attempt 1                     re-run the failed jobs ONCE, write nothing
 //   red, attempt 2 or later            file the card, or add a row to the open one
 //   attempt 1, but no re-run started   file at once, and the row says why
+//   a later attempt that was CANCELLED file at once, from the newest attempt that
+//                                      was not cancelled, when that one ended red:
+//                                      the re-run never answered, and nobody else
+//                                      reads that red
 //   run in progress again              nothing: that attempt's own end is read
 //
 // The second reading is the same workflow, started by the `completed` event of
@@ -43,7 +47,7 @@ import process from 'node:process';
 
 import { isEntrypoint } from '../invoked-as.mjs';
 import { cardCallbacks } from './scheduled-full-run-card.mjs';
-import { fileOrRefreshCard, firstParentLine, pushBase, PUSH_BASE_RUN_PAGES, PUSH_BASE_WINDOW } from './scheduled-full-run.mjs';
+import { fileOrRefreshCard, firstParentLine, PUSH_BASE_RUN_PAGES, PUSH_BASE_WINDOW, resolvePushBase } from './scheduled-full-run.mjs';
 
 /** The two suites this reader owns: an aggregate (`Test Core`) or a shard (`Test Core (3/14)`). */
 export const TEST_JOB = /^(Test Core|Test UI)(?: \(\d+\/\d+\))?$/;
@@ -86,9 +90,26 @@ export function redTestJobs(jobs) {
   return red.filter((j) => j.name !== j.suite || !sharded.has(j.suite));
 }
 
-/** What to do about a run, from its live record and its latest attempt's jobs. */
-export function judgePushRed({ run, jobs }) {
+/** A re-run that ended without an answer. A cancelled FIRST attempt is a replaced or stopped run, and no red. */
+const cancelledRerun = (run) => run.run_attempt > 1 && run.status === 'completed' && run.conclusion === 'cancelled';
+
+/**
+ * What to do about a run, from its live record and its latest attempt's jobs.
+ * `answered` is the newest attempt that was not cancelled, `{ run, jobs }`, read
+ * only for a re-run that was; null when somebody stopped every attempt. A
+ * stopped attempt is never the red: its `Test Core` can be red over cancelled
+ * shards with no test failed (run 51243131757, attempt 1).
+ */
+export function judgePushRed({ run, jobs, answered = null }) {
   if (run.status !== 'completed') return { act: 'none', why: `attempt ${run.run_attempt} is ${run.status}; its own end is read`, reds: [] };
+  if (cancelledRerun(run)) {
+    if (!answered) return { act: 'none', why: `all ${run.run_attempt} attempts were cancelled; none answered`, reds: [] };
+    const { run_attempt: attempt, conclusion } = answered.run;
+    const reds = RED_CONCLUSIONS.includes(conclusion) ? redTestJobs(answered.jobs) : [];
+    return reds.length === 0
+      ? { act: 'none', why: `attempt ${run.run_attempt} was cancelled, and neither suite was red on attempt ${attempt}, the last to answer`, reds }
+      : { act: 'file', why: `red on attempt ${attempt}, and the re-run (attempt ${run.run_attempt}) was cancelled before it answered`, reds };
+  }
   if (!RED_CONCLUSIONS.includes(run.conclusion)) return { act: 'none', why: `the run now concludes ${run.conclusion}`, reds: [] };
   const reds = redTestJobs(jobs);
   if (reds.length === 0) return { act: 'none', why: 'neither Test Core nor Test UI is red', reds };
@@ -197,20 +218,39 @@ async function readRun({ github, owner, repo, runId }) {
   return (await github.rest.actions.getWorkflowRun({ owner, repo, run_id: runId })).data;
 }
 
+/** The jobs of a run's latest attempt, or of the attempt named. */
+async function readJobs({ github, owner, repo, runId, attempt = null }) {
+  const { actions } = github.rest;
+  const jobs = [];
+  for (let page = 1; page <= JOB_PAGES; page += 1) {
+    const of = { owner, repo, run_id: runId, per_page: 100, page };
+    const { data } = attempt === null
+      ? await actions.listJobsForWorkflowRun({ ...of, filter: 'latest' })
+      : await actions.listJobsForWorkflowRunAttempt({ ...of, attempt_number: attempt });
+    jobs.push(...data.jobs);
+    if (data.jobs.length < 100) return jobs;
+  }
+  // A cut list could hide the red shard, and "nothing red" would be false.
+  throw new Error(`run ${runId} lists ${JOB_PAGES * 100} jobs or more; its reds were not all read`);
+}
+
+/** The newest attempt before a cancelled re-run that was not cancelled itself, with its jobs; null when there is none. */
+async function lastAnswered({ github, owner, repo, run }) {
+  for (let attempt = run.run_attempt - 1; attempt >= 1; attempt -= 1) {
+    const { data } = await github.rest.actions.getWorkflowRunAttempt({ owner, repo, run_id: run.id, attempt_number: attempt });
+    if (data.conclusion !== 'cancelled') return { run: data, jobs: await readJobs({ github, owner, repo, runId: run.id, attempt }) };
+  }
+  return null;
+}
+
 /** Step 1, on the job's own token: read the run and its jobs, and set the output `act`. */
 export async function judgeStep({ github, context, core }) {
   const { owner, repo } = context.repo;
   const runId = context.payload.workflow_run.id;
   const run = await readRun({ github, owner, repo, runId });
-  const jobs = [];
-  for (let page = 1; page <= JOB_PAGES; page += 1) {
-    const { data } = await github.rest.actions.listJobsForWorkflowRun({ owner, repo, run_id: runId, filter: 'latest', per_page: 100, page });
-    jobs.push(...data.jobs);
-    if (data.jobs.length < 100) break;
-    // A cut list could hide the red shard, and "nothing red" would be false.
-    if (page === JOB_PAGES) throw new Error(`run ${runId} lists more than ${JOB_PAGES * 100} jobs; its reds were not all read`);
-  }
-  const verdict = judgePushRed({ run, jobs });
+  const jobs = await readJobs({ github, owner, repo, runId });
+  const answered = cancelledRerun(run) ? await lastAnswered({ github, owner, repo, run }) : null;
+  const verdict = judgePushRed({ run, jobs, answered });
   core.info(`run ${runId} attempt ${run.run_attempt}: ${verdict.act} -- ${verdict.why}`);
   core.setOutput('act', verdict.act);
   core.setOutput('why', verdict.why);
@@ -271,7 +311,7 @@ export async function readPush({ github, owner, repo, run }) {
       runs.push(...batch);
       if (batch.length < 100) break;
     }
-    const { base, distance, reason } = pushBase({ history, runs });
+    const { base, distance, reason } = await resolvePushBase({ history, runs, readJobs: (runId) => readJobs({ github, owner, repo, runId }) });
     if (!base) return fallback(reason);
     const titleOf = new Map(listed.map((c) => [c.sha, c.commit?.message ?? '']));
     // Oldest first, the order the merges landed in.
@@ -313,7 +353,8 @@ export async function fileStep({ github, context, core, env = process.env, now =
     }
   }
   const readAt = now().toISOString();
-  const notRerun = verdict.act === 'rerun' ? env.PUSH_RED_NOT_RERUN || 'the re-run did not start' : null;
+  const cancelled = cancelledRerun(run) ? 'the re-run was cancelled before it answered' : null;
+  const notRerun = verdict.act === 'rerun' ? env.PUSH_RED_NOT_RERUN || 'the re-run did not start' : cancelled;
   const row = renderRow({ run, reds: verdict.reds, push, files, notRerun, readAt });
   const outcome = await fileOrRefreshCard({
     identity: PUSH_RED_CARD,
@@ -355,25 +396,34 @@ const CORE_RED = [
   job(4, 'Test UI', 'success'),
 ];
 const ALL_GREEN = [job(1, 'Test Core (1/14)', 'success'), job(2, 'Test Core (3/14)', 'success'), job(3, 'Test Core', 'success')];
+// Stopped by hand: the shards are cancelled, and the aggregate reds over them.
+const STOPPED = [job(1, 'Test Core (1/14)', 'success'), job(2, 'Test Core (3/14)', 'cancelled'), job(3, 'Test Core', 'failure')];
 const DOGFOOD_RED = [job(1, 'Test Core', 'success'), job(5, 'Dogfood Regression Gate (1/3)', 'failure')];
 
-/** One board and the doubles over it. `attempts[k]` is attempt k+1's job list. */
-function board({ attempts, attempt = 1, status = 'completed', issues = [], rerun = 'ok', history = true, replaced = false, logs = { 2: FAIL_LOG } }) {
+/** One board and the doubles over it. `attempts[k]` is attempt k+1's job list; `ended[k]` its conclusion, when the jobs do not say it. */
+function board({ attempts, attempt = 1, status = 'completed', issues = [], rerun = 'ok', history = true, replaced = false, stopped = false, ended = [], logs = { 2: FAIL_LOG } }) {
   const state = { attempt, status, issues: issues.map((i) => ({ state: 'open', labels: [], assignees: [], ...i })), reruns: 0, writes: [], notes: [], next: 501 };
   const reply = (data) => ({ data });
   const jobs = () => attempts[state.attempt - 1];
+  const concluded = (n) => ended[n - 1] ?? (attempts[n - 1].some((j) => j.conclusion === 'failure') ? 'failure' : 'success');
   const rest = {
     actions: {
       getWorkflowRun: async () => reply({
         id: RUN_ID, html_url: `https://github.com/o/r/actions/runs/${RUN_ID}`, head_sha: SHA('b'), status: state.status,
-        run_attempt: state.attempt, conclusion: jobs().some((j) => j.conclusion === 'failure') ? 'failure' : 'success',
+        run_attempt: state.attempt, conclusion: concluded(state.attempt),
         created_at: '2026-12-22T22:00:00Z', head_commit: { message: 'fix: head (#12)\n\nbody' },
       }),
-      listJobsForWorkflowRun: async ({ page }) => reply({ jobs: jobs().slice((page - 1) * 100, page * 100) }),
+      listJobsForWorkflowRun: async ({ run_id: id, page }) => {
+        // The older push runs a base is looked for in: `stopped` has no Test Core answer.
+        if (id !== RUN_ID) return reply({ jobs: (stopped && id === 3 ? ['Test UI'] : ['Test Core', 'Test UI']).map((name) => ({ name, conclusion: 'success' })) });
+        return reply({ jobs: jobs().slice((page - 1) * 100, page * 100) });
+      },
+      getWorkflowRunAttempt: async ({ attempt_number: n }) => reply({ id: RUN_ID, run_attempt: n, status: 'completed', conclusion: concluded(n) }),
+      listJobsForWorkflowRunAttempt: async ({ attempt_number: n, page }) => reply({ jobs: attempts[n - 1].slice((page - 1) * 100, page * 100) }),
       listWorkflowRuns: async ({ workflow_id: file, branch, event, status: wanted }) => {
         if (file !== 'ci.yml' || branch !== 'main' || event !== 'push' || wanted !== 'completed') throw new Error(`listed ${file} ${branch} ${event} ${wanted}`);
-        const done = (sha, conclusion) => ({ id: 1, event: 'push', head_branch: 'main', status: 'completed', conclusion, head_sha: sha, path: '.github/workflows/ci.yml' });
-        return reply({ workflow_runs: [done(SHA('c'), replaced ? 'cancelled' : 'success'), done(SHA('a'), 'success')] });
+        const done = (id, sha, conclusion) => ({ id, event: 'push', head_branch: 'main', status: 'completed', conclusion, head_sha: sha, path: '.github/workflows/ci.yml' });
+        return reply({ workflow_runs: [done(3, SHA('c'), replaced ? 'cancelled' : stopped ? 'failure' : 'success'), done(1, SHA('a'), 'success')] });
       },
       reRunWorkflowFailedJobs: async () => {
         state.reruns += 1;
@@ -463,6 +513,36 @@ const SELF_TEST_CASES = {
     expect(!body.includes('a.test.ts') && !body.includes('Not re-run'), `the card says something false\n${body}`);
     expect(labels.map((l) => l.name).join() === 'bug,domain:devx,priority:p0', 'labels');
   },
+  'a run whose previous push was stopped before Test Core answered names that push too': async () => {
+    const b = board({ attempts: [CORE_RED, CORE_RED], attempt: 2, stopped: true });
+    await runWorkflow(b);
+    expect(cardOf(b).body.includes('pull requests this run covers: #11, #12'), cardOf(b).body);
+  },
+  '⭐ a re-run that was cancelled files the card from the newest attempt that answered': async () => {
+    // One cancelled re-run, then two in a row: the red shard and its file are attempt 1's both times.
+    for (const cuts of [1, 2]) {
+      const b = board({ attempts: [CORE_RED, ...Array(cuts).fill(STOPPED)], attempt: 1 + cuts, ended: [null, 'cancelled', 'cancelled'] });
+      await runWorkflow(b);
+      expect(b.state.reruns === 0 && b.state.writes.join() === 'create', `${cuts} cut(s): ${b.state.reruns} re-run(s), writes ${b.state.writes}`);
+      for (const want of ['the re-run was cancelled before it answered', '[Test Core (3/14)]', '`scripts/pure.test.ts`']) {
+        expect(cardOf(b).body.includes(want), `${cuts} cut(s): the card does not say ${want}\n${cardOf(b).body}`);
+      }
+    }
+  },
+  '⭐ attempts that were all cancelled file nothing, red aggregate or not': async () => {
+    for (const n of [1, 2, 3]) {
+      const b = board({ attempts: Array(n).fill(STOPPED), attempt: n, ended: Array(n).fill('cancelled') });
+      await runWorkflow(b);
+      expect(b.state.reruns === 0 && b.state.writes.length === 0, `${n} attempt(s): ${b.state.reruns} re-run(s), writes ${b.state.writes}`);
+    }
+  },
+  'a cancelled re-run of another job, or of an attempt that did not end red, files nothing': async () => {
+    for (const [first, ended] of [[DOGFOOD_RED, 'failure'], [ALL_GREEN, 'success'], [CORE_RED, 'success']]) {
+      const b = board({ attempts: [first, STOPPED], attempt: 2, ended: [ended, 'cancelled'] });
+      await runWorkflow(b);
+      expect(b.state.reruns === 0 && b.state.writes.length === 0, `${b.state.reruns} re-run(s), writes ${b.state.writes}`);
+    }
+  },
   'a run whose previous push had its own run names that one push, and says nothing about a range': async () => {
     const b = board({ attempts: [CORE_RED, CORE_RED], attempt: 2 });
     await runWorkflow(b);
@@ -542,7 +622,7 @@ const SELF_TEST_CASES = {
   'the workflow wires the steps under the conditions these cases drive': async () => {
     const yml = readFileSync(new URL('../../.github/workflows/scheduled-full-run-card.yml', import.meta.url), 'utf8').replace(/\s+/g, ' ');
     for (const want of [
-      "github.event.workflow_run.name == 'CI' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' &&",
+      "github.event.workflow_run.name == 'CI' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out' || (github.event.workflow_run.conclusion == 'cancelled' && github.event.workflow_run.run_attempt > 1))",
       "id: fleet if: steps.judge.outputs.act == 'rerun' continue-on-error: true",
       "id: rerun if: steps.judge.outputs.act == 'rerun' && steps.fleet.outcome == 'success' continue-on-error: true",
       'github-token: ${{ steps.fleet.outputs.token }}',
@@ -555,7 +635,7 @@ const SELF_TEST_CASES = {
 };
 
 // A LITERAL floor, so a deleted case is a red and not a shorter pass.
-const SELF_TEST_FLOOR = 15;
+const SELF_TEST_FLOOR = 19;
 
 async function selfTest() {
   const failures = [];
