@@ -18,7 +18,7 @@
  * ## What each pin is for
  *
  *  - Per type and per kernel: after the stack registers, with no read in
- *    between, the three registry readers, A's scoped list and the by-name read
+ *    between, the three registry readers, A's scoped list and the by-name reads
  *    equal a restart's.
  *    `view` is a CONTROL there, green before the fix too: the relay the
  *    bodies' announcements start (#42183) reads the store after the event,
@@ -178,13 +178,13 @@ const aloneLabels = (type: string) => (type === 'doc'
   ? { bare: 'alpha own', A: 'alpha own', holder: undefined }
   : { bare: 'env row', A: 'env row', holder: undefined });
 
-/** The metadata doors' own reads: the list scoped to A, and the item by its bare name (a refusal by its code). */
+/** The metadata doors' own reads: the list scoped to A, and the item by name, bare and at A (a refusal by its code). */
 async function doorReads({ protocol }: { protocol: ObjectStackProtocolImplementation }, type: string) {
   const said = (i: Row & { list?: Row }) => i.list?.label ?? i.label;
   const scoped = await protocol.getMetaItems({ type, packageId: A } as never) as { items: Row[] };
-  const byName = await (protocol.getMetaItem({ type, name: NAME } as never) as Promise<{ item: Row }>)
+  const byName = (at: { packageId?: string }) => (protocol.getMetaItem({ type, name: NAME, ...at } as never) as Promise<{ item: Row }>)
     .then((served) => said(served.item), (err: { code?: string }) => err.code);
-  return { listOfA: scoped.items.filter((i) => i.name === NAME).map(said), byName };
+  return { listOfA: scoped.items.filter((i) => i.name === NAME).map(said), bare: await byName({}), atA: await byName({ packageId: A }) };
 }
 
 describe('[#40984] a stack\'s residual arrives under a name another package holds: the package-less stored row answers what a restart answers, with no read in between', () => {
@@ -211,7 +211,7 @@ describe('[#40984] a stack\'s residual arrives under a name another package hold
         // …and at the metadata doors, read last: a list read lays rows itself.
         const doors = await doorReads(p, type);
         expect(doors).toEqual(await doorReads(fresh, type));
-        if (type !== 'view') expect(doors).toEqual({ listOfA: ['alpha own'], byName: type === 'email_template' ? 'RESOURCE_CONFLICT' : 'env row' });
+        if (type !== 'view') expect(doors).toMatchObject({ listOfA: ['alpha own'], bare: type === 'email_template' ? 'RESOURCE_CONFLICT' : 'env row' });
       });
     }
   }
