@@ -398,9 +398,14 @@ function DateValues({
   const current = quickDateWindowOf(row.value);
   const pair = Array.isArray(row.value) && !current ? row.value : [];
   const custom = !current;
+  // A window is a span of days, and a time-of-day field holds none, so it is
+  // offered no window (objectstack#43615). One a saved filter already holds is
+  // still drawn, so the reader sees what filters the list.
+  const windows = field.type === 'time' ? QUICK_DATE_WINDOWS.filter((w) => w === current) : QUICK_DATE_WINDOWS;
+  const offersWindow = windows.length > 0;
   return (
-    <div className="flex flex-col gap-0.5" role="radiogroup" aria-label={field.label}>
-      {QUICK_DATE_WINDOWS.map((w) => (
+    <div className="flex flex-col gap-0.5" role={offersWindow ? 'radiogroup' : 'group'} aria-label={field.label}>
+      {windows.map((w) => (
         <button
           key={w}
           type="button"
@@ -416,8 +421,10 @@ function DateValues({
           {quickDateWindowLabel(w, t)}
         </button>
       ))}
-      <div className="mt-1 border-t pt-1.5" data-testid={`${testId}-custom`}>
-        <div className="px-2 pb-1 text-xs text-muted-foreground">{t('listConditions.filter.customRange')}</div>
+      <div className={cn(offersWindow && 'mt-1 border-t pt-1.5')} data-testid={`${testId}-custom`}>
+        {offersWindow && (
+          <div className="px-2 pb-1 text-xs text-muted-foreground">{t('listConditions.filter.customRange')}</div>
+        )}
         {/* A native date input does not shrink below the text it shows, so the
             two bounds share a line only when both fit; else each takes its own
             (objectstack#43465). */}
