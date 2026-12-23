@@ -311,8 +311,10 @@ describe('a Studio palette pick asks before it drops this page\'s unsaved draft 
 
 describe('Cancel asks before it drops an unsaved edit (objectstack#43645)', () => {
   const note = () => screen.findByRole('textbox', { name: 'Note' });
-  const pressCancel = () => fireEvent.click(screen.getByTitle(t('engine.cancel', 'en-US')));
-  const pressEdit = () => fireEvent.click(screen.getByRole('button', { name: t('engine.edit.edit', 'en-US') }));
+  const cancel = () => screen.queryByTitle(t('engine.cancel', 'en-US'));
+  const pressCancel = () => fireEvent.click(cancel()!);
+  // The header draws one, and the read-only form another.
+  const pressEdit = () => fireEvent.click(screen.getAllByRole('button', { name: t('engine.edit.edit', 'en-US') })[0]);
 
   it('keep editing keeps the edit; discard drops it; with none, Cancel closes at once', async () => {
     active.set('plain_sample/one', { name: 'one', note: 'Stored' });
@@ -329,7 +331,8 @@ describe('Cancel asks before it drops an unsaved edit (objectstack#43645)', () =
     pressEdit();
     pressCancel();
     expect(screen.queryByTestId('discard-question')).toBeNull();
-    expect(await note()).toBeDisabled();
+    // Out of edit mode: Cancel went with it.
+    expect(cancel()).toBeNull();
 
     pressEdit();
     fireEvent.change(await note(), { target: { value: 'Edited' } });
@@ -339,13 +342,13 @@ describe('Cancel asks before it drops an unsaved edit (objectstack#43645)', () =
     fireEvent.click(screen.getByTestId('discard-question-keep'));
     await settle();
     expect(await note()).toHaveValue('Edited');
-    expect(await note()).toBeEnabled();
+    expect(cancel()).not.toBeNull();
 
     pressCancel();
     fireEvent.click(screen.getByTestId('discard-question-discard'));
     await settle();
     expect(await note()).toHaveValue('Stored');
-    expect(await note()).toBeDisabled();
+    expect(cancel()).toBeNull();
     expect(confirmSpy).not.toHaveBeenCalled();
   });
 });
