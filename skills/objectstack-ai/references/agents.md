@@ -78,8 +78,8 @@ export default defineAgent({
   an agent or a user to run as: it acts as the person who runs it, under
   their permission sets; a triggered run acts as the AI service account
   bound to the agent, with that account's grants, never as whoever saved the
-  record (ADR-0165). The parse refuses each, so delete both;
-  `os migrate meta --from 18 --write` does it. A package whose
+  record (ADR-0165). The parse refuses each: delete both;
+  `os migrate meta --from 19.0 --write` does it. A package whose
   `engines.protocol` floor is below 19.1.0 still installs, with both deleted
   from its top-level `agents`.
 - **Never overridden** by a package or environment: edit an agent in the

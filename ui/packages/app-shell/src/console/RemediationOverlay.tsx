@@ -7,11 +7,11 @@
  */
 
 import { useEffect, useState } from 'react';
-import { readPasswordLengthRule, servedPasswordLengthProblem, useAuth, usePasswordLengthRule } from '@object-ui/auth';
+import { readPasswordLengthRule, refusalSentence, servedPasswordLengthProblem, useAuth, usePasswordLengthRule } from '@object-ui/auth';
 import { Button, Input, Label } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useImpersonationExit, type ImpersonationExit } from '../layout/useImpersonationExit.js';
-import { passwordLengthRefusalMessages } from './auth/signInRefusalMessages.js';
+import { defaultPasswordChoiceMessages, passwordLengthRefusalMessages } from './auth/signInRefusalMessages.js';
 
 /**
  * ADR-0069 — full-screen remediation overlay.
@@ -197,7 +197,9 @@ function ChangePasswordForm({ forcedReset, message }: { forcedReset: boolean; me
       setError(
         code === 'INVALID_PASSWORD'
           ? t('auth.remediation.password.wrongPassword')
-          : lengthRefusal ?? (err instanceof Error ? err.message : t('auth.remediation.password.failed')),
+          : lengthRefusal
+            ?? refusalSentence(err, defaultPasswordChoiceMessages(t))
+            ?? (err instanceof Error ? err.message : t('auth.remediation.password.failed')),
       );
       setBusy(false);
     }

@@ -32,7 +32,7 @@ import {
   Unplug,
 } from 'lucide-react';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
-import { ComponentRegistry } from '@object-ui/core';
+import { ComponentRegistry, formatDateTimeStamp } from '@object-ui/core';
 
 const BASE = '/api/v1/cloud-connection';
 
@@ -372,7 +372,7 @@ export function CloudConnectionPanel() {
           {conn.account_email ? (<><dt className="text-muted-foreground">{t('cloudConnection.bound.approvedBy')}</dt><dd>{conn.account_email}</dd></>) : null}
           {runtimeId ? (<><dt className="text-muted-foreground">{t('cloudConnection.bound.runtimeId')}</dt><dd className="font-mono text-xs">{runtimeId}</dd></>) : null}
           {phase.status.environmentId ? (<><dt className="text-muted-foreground">{t('cloudConnection.bound.environment')}</dt><dd className="font-mono">{phase.status.environmentId}</dd></>) : null}
-          {conn.bound_at ? (<><dt className="text-muted-foreground">{t('cloudConnection.bound.since')}</dt><dd>{new Date(conn.bound_at).toLocaleString(displayLocale)}</dd></>) : null}
+          {conn.bound_at ? (<><dt className="text-muted-foreground">{t('cloudConnection.bound.since')}</dt><dd>{formatDateTimeStamp(conn.bound_at, { locale: displayLocale })}</dd></>) : null}
         </dl>
         <p className="text-sm text-muted-foreground">
           {t('cloudConnection.bound.privatePackages')}
