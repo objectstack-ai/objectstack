@@ -135,6 +135,12 @@ export function removeCondition(group: FilterBuilderRowGroup, id: string): Filte
   return { ...group, conditions: (group.conditions ?? []).filter((c) => c.id !== id) };
 }
 
+/** The group with `row` at place `at` among its rows, moved there when the group holds it already. */
+export function placeCondition(group: FilterBuilderRowGroup, row: FilterBuilderRow, at: number): FilterBuilderRowGroup {
+  const others = (group.conditions ?? []).filter((c) => c.id !== row.id);
+  return { ...group, conditions: [...others.slice(0, at), row, ...others.slice(at)] };
+}
+
 /**
  * Can each row of the group be drawn as its own chip? Only when the rows are
  * ANDed (or there is one): an OR group means the rows only hold together, so

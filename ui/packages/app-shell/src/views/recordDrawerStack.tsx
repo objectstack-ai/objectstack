@@ -54,7 +54,7 @@ import {
 } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { createPortal } from 'react-dom';
-import { ChevronRight, MessageCircle } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import {
   NavigationOverlay,
   type NavigationOverlayMode,
@@ -66,6 +66,7 @@ import {
   Skeleton,
 } from '@object-ui/components';
 import type { FieldContainerLike } from '@object-ui/core';
+import { AssistantIcon } from '../layout/assistantIcon.js';
 import { useChatDockControl } from '../layout/chatDockControl.js';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
@@ -545,7 +546,7 @@ export function RecordStackDrawer({
       }}
       data-testid="record-pane-open-assistant"
     >
-      <MessageCircle className="h-3.5 w-3.5" />
+      <AssistantIcon className="h-3.5 w-3.5" />
     </RecordTopBarButton>
   ) : null;
   // The bar's slot for the record's ⊟, and the titles the records drawn
