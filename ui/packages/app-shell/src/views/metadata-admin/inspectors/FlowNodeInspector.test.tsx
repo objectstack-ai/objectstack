@@ -11,6 +11,9 @@
 
 // Paid at collection, not inside a clocked case (check:test-source-alias).
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 
@@ -179,5 +182,60 @@ describe('FlowNodeInspector — nested node editing', () => {
     };
     renderInspector({ kind: 'node', id: 'd' }, draft);
     expect(screen.getByText('Target')).toBeInTheDocument();
+  });
+});
+
+/**
+ * objectstack#43592: unfinished Advanced JSON belongs to the node it was typed
+ * on. Two nodes with no extra keys read the same `extraJson`, so the box kept
+ * the text when the selection moved, and completing it there saved it on the
+ * wrong node.
+ */
+describe('FlowNodeInspector — Advanced JSON follows the selection', () => {
+  const draft = {
+    nodes: [
+      { id: 'a', type: 'http', label: 'A' },
+      { id: 'b', type: 'http', label: 'B' },
+      { id: 'fan', type: 'parallel', config: { branches: [
+        { nodes: [{ id: 'same', type: 'http', label: 'Left' }], edges: [] },
+        { nodes: [{ id: 'same', type: 'http', label: 'Right' }], edges: [] },
+      ] } },
+    ],
+    edges: [],
+  };
+  const nested = (regionKey: string): MetadataSelection => ({
+    kind: NESTED_NODE_KIND,
+    id: encodeNestedNodeId({ containerId: 'fan', regionKey, nodeId: 'same' }),
+  });
+  const box = () => document.querySelector<HTMLTextAreaElement>('textarea[placeholder="{ }"]');
+
+  it.each([
+    ['another node', { kind: 'node', id: 'a' }, { kind: 'node', id: 'b' }],
+    ['a node of the same id in another region', nested('branch-0'), nested('branch-1')],
+  ])('drops the unfinished text when %s is selected', (_name, first, second) => {
+    const onPatch = vi.fn();
+    const ui = (selection: MetadataSelection) => (
+      <FlowNodeInspector
+        type="flow"
+        name="f"
+        draft={draft}
+        selection={selection}
+        onPatch={onPatch}
+        onClearSelection={() => {}}
+        readOnly={false}
+        locale="en-US"
+      />
+    );
+    const { rerender } = render(ui(first));
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced (JSON)' }));
+    fireEvent.change(box()!, { target: { value: '{ "x": ' } });
+    fireEvent.blur(box()!);
+    expect(box()!.value).toBe('{ "x": ');
+
+    rerender(ui(second));
+    expect(box()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced (JSON)' }));
+    expect(box()!.value).toBe('');
+    expect(onPatch).not.toHaveBeenCalled();
   });
 });

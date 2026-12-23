@@ -390,6 +390,7 @@ export function gateFormFields<T extends Record<string, any>>(
   const stamped = stampRecordFormFields(
     fields,
     (objectSchema as { fields?: Record<string, unknown> } | null | undefined)?.fields,
+    options.mode === 'edit' ? previousValues?.id : undefined,
   );
   const permitted = applyFieldPermissions(stamped, options);
   if (!Array.isArray(permitted)) return permitted;

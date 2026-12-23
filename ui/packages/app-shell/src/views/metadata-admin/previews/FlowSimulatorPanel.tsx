@@ -153,10 +153,10 @@ export function FlowSimulatorPanel({ nodes, edges, variables, locale, onRunState
     return out;
   }, [mocks]);
 
-  const reset = React.useCallback(() => {
+  const reset = React.useCallback((opts?: { ignoreStartCondition?: boolean }) => {
     const sim = new FlowSimulator(nodes, edges, locale);
     simRef.current = sim;
-    setValidation(sim.reset(buildSeed(), buildMocks()));
+    setValidation(sim.reset(buildSeed(), buildMocks(), opts));
     sync();
   }, [nodes, edges, buildSeed, buildMocks, sync, locale]);
 
@@ -181,6 +181,12 @@ export function FlowSimulatorPanel({ nodes, edges, variables, locale, onRunState
       sim = simRef.current!;
     }
     sim.runToEnd();
+    sync();
+  };
+  /** Run again past the start condition that stopped the last run (objectstack#43579). */
+  const onRunAnyway = () => {
+    reset({ ignoreStartCondition: true });
+    simRef.current!.runToEnd();
     sync();
   };
   const onStep = () => {
@@ -239,7 +245,7 @@ export function FlowSimulatorPanel({ nodes, edges, variables, locale, onRunState
         <Button size="sm" className="h-7 gap-1 px-2" onClick={onRun} disabled={blocked}>
           <Play className="h-3.5 w-3.5" /> {tr('engine.flowSim.run', locale)}
         </Button>
-        <Button size="sm" variant="outline" className="h-7 gap-1 px-2" onClick={onStep} disabled={blocked || status === 'done' || status === 'error'}>
+        <Button size="sm" variant="outline" className="h-7 gap-1 px-2" onClick={onStep} disabled={blocked || status === 'done' || status === 'error' || status === 'notStarted'}>
           <StepForward className="h-3.5 w-3.5" /> {tr('engine.flowSim.step', locale)}
         </Button>
         {status === 'paused' &&
@@ -263,10 +269,15 @@ export function FlowSimulatorPanel({ nodes, edges, variables, locale, onRunState
               <ChevronRight className="h-3.5 w-3.5" /> {tr('engine.flowSim.continue', locale)}
             </Button>
           ))}
+        {snapshot?.stoppedAtStart && (
+          <Button size="sm" variant="outline" className="h-7 gap-1 px-2" onClick={onRunAnyway}>
+            <ChevronRight className="h-3.5 w-3.5" /> {tr('engine.flowSim.runAnyway', locale)}
+          </Button>
+        )}
         <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-muted-foreground" onClick={onReset}>
           <RotateCcw className="h-3.5 w-3.5" /> {tr('engine.flowSim.reset', locale)}
         </Button>
-        <span className={cn('ml-auto rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase', STATUS_TONE[status === 'idle' || status === 'running' ? 'ok' : (status as SimStep['status'])] ?? 'bg-muted')}>
+        <span className={cn('ml-auto rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase', STATUS_TONE[status === 'idle' || status === 'running' ? 'ok' : status === 'notStarted' ? 'paused' : (status as SimStep['status'])] ?? 'bg-muted')}>
           {tr(`engine.flowSim.status.${status}`, locale)}
         </span>
       </div>

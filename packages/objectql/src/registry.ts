@@ -4068,7 +4068,7 @@ export class SchemaRegistry {
       const arriving = gateDisc ? new Set([discriminatorValue(item, gateDisc.field) || gateDisc.canonical]) : undefined;
       const holders = this.bareNameHoldersOtherThan(type, baseName, packageId, {
         builtIns: false,
-        incomingNamespace: this.bareNameHolderNamespace(packageId),
+        incomingNamespace: BareNamesFacet.bareNameHolderOrStackNamespace.call(bareNamesHost.of(this), packageId),
         // [#31699] The incoming holding: what the package already holds of the
         // bundle, and the member this registration adds.
         incomingHolding: () => {

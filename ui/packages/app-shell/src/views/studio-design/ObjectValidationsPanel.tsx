@@ -136,6 +136,7 @@ import { StudioEmptyState, StudioEmptyStateAction } from './StudioEmptyState.js'
 import { customerRuleSuffix } from './pairValidations.js';
 import { ruleTypeBadgeLabel } from './ruleTypeBadge.js';
 import { StartingStatesField } from './StartingStatesField.js';
+import { TransitionsField } from './TransitionsField.js';
 import { owesStartingStates, useHeldRuleEdits } from './stateMachineEntry.js';
 
 /** objectstack#39661 — the selection key of a package rule is its name behind this prefix, never a rule name's spelling. */
@@ -579,142 +580,6 @@ function JsonField({
 }
 
 /**
- * A row's targets: its named next states, then the `''` target (a clear of
- * the field, allowed from this state) when `clearable`. Targets are a set, so
- * `''` is always written last.
- */
-function rowTargets(named: string[], clearable: boolean): string[] {
-  return clearable ? [...named, ''] : named;
-}
-
-/**
- * State-machine `transitions` editor: from-state → allowed next states (CSV).
- *
- * The CSV box holds the named next states; the `''` target, which lets a user
- * clear the field while the record is in the row's state, is the row's
- * "May be cleared" checkbox, and editing the box keeps it.
- *
- * objectstack#26731 — the row "Add transition" opens is kept HERE until it has
- * a from-state. It used to be written as the key `""`, which is no transition:
- * the autosave stored it and Publish shipped it. The blank row renders at the
- * index, and so under the key, its row takes once written, so typing its first
- * letter keeps the focus in the input.
- *
- * objectstack#36733 — a row's "Next states" box keeps its own text while it
- * is being edited: each change writes the parsed targets, but the box is not
- * re-derived from them, so a typed `,` or space survives until the next key.
- * Once the box loses focus it shows the targets again.
- */
-function TransitionsField({
-  transitions,
-  onCommit,
-  disabled,
-  locale,
-}: {
-  transitions: Record<string, string[]>;
-  onCommit: (next: Record<string, string[]>) => void;
-  disabled?: boolean;
-  locale: string;
-}) {
-  const rows = Object.entries(transitions);
-  // The next states typed into the blank row, or `null` while there is none.
-  const [blank, setBlank] = React.useState<string[] | null>(null);
-  // The "Next states" box being edited: its row index and its typed text.
-  const [editing, setEditing] = React.useState<{ idx: number; text: string } | null>(null);
-  const shown: Array<[string, string[]]> = blank ? [...rows, ['', blank]] : rows;
-  const setRow = (idx: number, from: string, to: string[]) => {
-    if (idx === rows.length) {
-      // The blank row: written once it has a from-state, kept here until then.
-      if (!from) {
-        setBlank(to);
-        return;
-      }
-      setBlank(null);
-      onCommit({ ...transitions, [from]: to });
-      return;
-    }
-    const next: Record<string, string[]> = {};
-    rows.forEach(([k, v], i) => {
-      if (i === idx) {
-        if (from) next[from] = to;
-      } else {
-        next[k] = v;
-      }
-    });
-    onCommit(next);
-  };
-  return (
-    <div className="space-y-2">
-      <span className="block text-[11px] text-muted-foreground">{t('engine.studio.rules.transitions', locale)}</span>
-      {shown.map(([from, to], i) => (
-        <div key={i} className="flex items-center gap-1.5">
-          <input
-            value={from}
-            disabled={disabled}
-            placeholder={t('engine.studio.rules.transitionFrom', locale)}
-            onChange={(e) => setRow(i, e.target.value, to)}
-            className={`w-32 rounded border bg-background px-2 py-1 text-[12px] ${DISABLED_LOOK}`}
-          />
-          <span className="text-muted-foreground">→</span>
-          <input
-            value={editing?.idx === i ? editing.text : to.filter((s) => s !== '').join(', ')}
-            disabled={disabled}
-            placeholder={t('engine.studio.rules.transitionTo', locale)}
-            onChange={(e) => {
-              setEditing({ idx: i, text: e.target.value });
-              setRow(
-                i,
-                from,
-                rowTargets(e.target.value.split(',').map((s) => s.trim()).filter(Boolean), to.includes('')),
-              );
-            }}
-            onBlur={() => setEditing(null)}
-            className={`min-w-0 flex-1 rounded border bg-background px-2 py-1 text-[12px] ${DISABLED_LOOK}`}
-          />
-          <label
-            title={t('engine.studio.rules.transitionClearableHint', locale)}
-            className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground"
-          >
-            <input
-              type="checkbox"
-              checked={to.includes('')}
-              disabled={disabled}
-              onChange={(e) => setRow(i, from, rowTargets(to.filter((s) => s !== ''), e.target.checked))}
-            />
-            {t('engine.studio.rules.transitionClearable', locale)}
-          </label>
-          {!disabled && (
-            <button
-              type="button"
-              aria-label={t('engine.studio.rules.delete', locale)}
-              onClick={() => {
-                // The rows below move up an index: no box keeps a typed text.
-                setEditing(null);
-                if (i === rows.length) setBlank(null);
-                else setRow(i, '', []);
-              }}
-              className="rounded border border-destructive/40 p-1 text-destructive hover:bg-destructive/10"
-            >
-              <Trash2 className="h-3 w-3" />
-            </button>
-          )}
-        </div>
-      ))}
-      {!disabled && (
-        <button
-          type="button"
-          onClick={() => setBlank([])}
-          disabled={blank !== null || '' in transitions}
-          className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] hover:bg-muted disabled:opacity-50"
-        >
-          <Plus className="h-3 w-3" /> {t('engine.studio.rules.addTransition', locale)}
-        </button>
-      )}
-    </div>
-  );
-}
-
-/**
  * The hint the Data pillar's hold puts under the input an edit waits on
  * (objectui#11786), under the input a new rule waits on.
  */
@@ -737,6 +602,7 @@ function RuleTypeFields({
   missing,
   guardRef,
   ruleIndex,
+  editorKey,
 }: {
   rule: ValidationRuleDraft;
   fields: FieldOpt[];
@@ -761,6 +627,8 @@ function RuleTypeFields({
    * the draft yet, which no verdict has judged.
    */
   ruleIndex: number;
+  /** Which rule is open, for state the editor keeps: a rename keeps it, unlike the rule's name. */
+  editorKey: string;
 }) {
   const captionId = React.useId();
   const heldHint = <HeldHint locale={locale} />;
@@ -916,8 +784,9 @@ function RuleTypeFields({
             )}
           </StartingStatesField>
           <TransitionsField
-            /* Its blank row belongs to this rule, not to the next one opened. */
-            key={rule.name}
+            /* An unfinished row belongs to this rule, not to the next one opened. */
+            key={editorKey}
+            field={fields.find((f) => f.name === rule.field)}
             transitions={rule.transitions && typeof rule.transitions === 'object' ? rule.transitions : {}}
             onCommit={(next) => patch({ transitions: next })}
             disabled={disabled}
@@ -1163,6 +1032,11 @@ export function ObjectValidationsPanel({
       return { ...rest, [to]: count };
     });
   }, []);
+  // Which rule the editor has open, by a key a rename keeps: a name that follows
+  // the rule's message must not drop what the author is part-way through
+  // (an unfinished transition row). A new rule never takes a key a rename left.
+  const [editorKeys, setEditorKeys] = React.useState<ReadonlyMap<string, string>>(() => new Map());
+  const newEditorKeys = React.useRef(0);
   const liveRuleNames = React.useMemo(
     () => new Set(rules.map((r) => r.name ?? '')),
     [rules],
@@ -1238,7 +1112,15 @@ export function ObjectValidationsPanel({
   };
 
   const patchRule = (name: string, patch: Partial<ValidationRuleDraft>) => {
-    if (typeof patch.name === 'string') renameCel(name, patch.name);
+    if (typeof patch.name === 'string' && patch.name !== name) {
+      const to = patch.name;
+      renameCel(name, to);
+      setEditorKeys((prev) => {
+        const next = new Map(prev);
+        next.delete(name);
+        return next.set(to, prev.get(name) ?? name);
+      });
+    }
     const pending = unsaved.find((r) => r.name === name);
     if (pending) {
       settleUnsaved(name, { ...pending, ...patch });
@@ -1266,6 +1148,8 @@ export function ObjectValidationsPanel({
     if (rule.name) renamedTo.current.delete(rule.name);
     if (rule.name) dropHeldEdit(rule.name);
     if (rule.name) derivedNames.current.add(rule.name);
+    const editorKey = `new:${++newEditorKeys.current}`;
+    setEditorKeys((prev) => new Map(prev).set(rule.name ?? '', editorKey));
     if (missingPart(rule) === null) commit([...rules, rule]);
     else setUnsaved((prev) => [...prev, rule]);
     setSelected(rule.name ?? null);
@@ -1677,6 +1561,7 @@ export function ObjectValidationsPanel({
               // The raw list, as the verdict indexes it: a non-rule member
               // `readRules` skips still takes its place.
               ruleIndex={Array.isArray(draft.validations) ? draft.validations.indexOf(sel) : -1}
+              editorKey={selLocked ? (keyOf(sel) ?? '') : (editorKeys.get(sel.name ?? '') ?? sel.name ?? '')}
             />
 
             {/* runs-on events: the spec's events, an absent key shown as its default (objectui#11923) */}

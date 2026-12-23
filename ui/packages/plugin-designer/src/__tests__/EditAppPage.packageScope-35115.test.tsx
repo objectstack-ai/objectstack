@@ -24,10 +24,13 @@ import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/re
 const saveItem = vi.fn().mockResolvedValue({});
 const getAuthoredItem = vi.fn();
 const apps: Record<string, unknown>[] = [];
+const navigate = vi.fn();
+const route = { search: '' };
 
 vi.mock('react-router-dom', () => ({
   useParams: () => ({ editAppName: 'qa_scope_app' }),
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigate,
+  useSearchParams: () => [new URLSearchParams(route.search)],
 }));
 
 vi.mock('@object-ui/react', async (importOriginal) => {
@@ -66,6 +69,8 @@ async function editAndSave(served: Record<string, unknown>) {
 beforeEach(() => {
   saveItem.mockClear();
   getAuthoredItem.mockReset();
+  navigate.mockClear();
+  route.search = '';
   apps.length = 0;
 });
 afterEach(() => cleanup());
@@ -91,5 +96,56 @@ describe('EditAppPage saves the app at its package (objectstack#35115)', () => {
     const call = await editAndSave({ ...STORED, _packageId: 'sys_metadata' });
     expect(getAuthoredItem).toHaveBeenCalledWith('app', 'qa_scope_app', {});
     expect(call).toHaveLength(3);
+  });
+});
+
+/**
+ * objectstack#43777 — two packages may each ship an app of one name. The page
+ * found the app by its name alone, so Edit on the second one opened, and
+ * saved, the first.
+ */
+describe('EditAppPage edits the app its address names, of two with one name', () => {
+  const FIRST = { ...STORED, label: 'First', _packageId: 'com.qa.first' };
+  const SECOND = { ...STORED, label: 'Second', _packageId: 'com.qa.second' };
+
+  /** The distinct reads: the harness hands over a new adapter per render, so one read repeats. */
+  const reads = () => [...new Set(getAuthoredItem.mock.calls.map((call) => JSON.stringify(call)))].map((r) => JSON.parse(r));
+
+  it('`?package=` names the app that is read, saved and opened after the save', async () => {
+    apps.push(FIRST);
+    route.search = '?package=com.qa.second';
+    const call = await editAndSave(SECOND);
+    expect(reads()).toEqual([['app', 'qa_scope_app', { packageId: 'com.qa.second' }]]);
+    expect(call[3]).toEqual({ packageId: 'com.qa.second' });
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/apps/com.qa.second'));
+  });
+
+  it('a package\'s second app returns to its name, since the package id opens the first', async () => {
+    apps.push(FIRST, { name: 'qa_main_app', label: 'Main', _packageId: 'com.qa.second' });
+    route.search = '?package=com.qa.second';
+    const call = await editAndSave(SECOND);
+    expect(call[3]).toEqual({ packageId: 'com.qa.second' });
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/apps/qa_scope_app'));
+  });
+
+  it('an address with no package edits the app no package owns', async () => {
+    apps.push(FIRST);
+    const call = await editAndSave({ ...STORED, label: 'Local' });
+    expect(reads()).toEqual([['app', 'qa_scope_app', {}]]);
+    expect(call).toHaveLength(3);
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/apps/qa_scope_app'));
+  });
+
+  it('a package that ships no such app opens nothing, never another package\'s app', () => {
+    apps.push(FIRST, SECOND);
+    route.search = '?package=com.qa.gone';
+    render(<EditAppPage />);
+    expect(screen.getByTestId('edit-app-not-found')).toBeTruthy();
+    expect(getAuthoredItem).not.toHaveBeenCalled();
+  });
+
+  it('an unshared app returns to its name after the save, as before', async () => {
+    await editAndSave({ ...STORED, _packageId: 'com.qa.scope' });
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/apps/qa_scope_app'));
   });
 });

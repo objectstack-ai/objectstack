@@ -366,6 +366,82 @@ describe('MessagingServicePlugin — boot provisioning honours skipSchemaSync (#
 });
 
 /**
+ * An object the engine's boot sync covered in this boot is not synced again:
+ * on a remote driver the repeat is three round trips per table. The answer is
+ * read off the engine (`schemaSyncCovers`), which the real `ObjectQLPlugin`
+ * publishes here, so the undeclared property both sides spell is pinned end to
+ * end. What it answers when is pinned in objectql's `schema-sync-coverage.test.ts`.
+ */
+describe('MessagingServicePlugin — does not provision again what the boot sync covered', () => {
+    const OBJECTS = [
+        'sys_notification', 'sys_inbox_message', 'sys_notification_receipt', 'sys_notification_delivery',
+        'sys_notification_preference', 'sys_notification_template', 'sys_http_delivery', 'sys_user_device',
+        'sys_channel_account', 'sys_channel_user_link',
+    ];
+
+    /** The real engine plugin's boot sync over a driver that counts, then this plugin's `kernel:ready`. */
+    async function boot(refused?: string) {
+        const synced: string[] = [];
+        const driver = {
+            name: 'sqlite',
+            supports: {},
+            async find() { return []; },
+            async syncSchema(table: string) {
+                synced.push(table);
+                if (table === refused) throw new Error(`there is already an index named ${table}`);
+            },
+        };
+        const services = new Map<string, unknown>();
+        const readyHooks: Array<() => Promise<void> | void> = [];
+        const errors: Array<{ message: string; meta: unknown }> = [];
+        const logger = {
+            info() {}, warn() {}, debug() {},
+            error(message: string, _error?: unknown, meta?: unknown) { errors.push({ message: String(message), meta }); },
+            child() { return logger; },
+        };
+        const ctx = {
+            logger,
+            getService(name: string) { return services.get(name); },
+            registerService(name: string, svc: unknown) { services.set(name, svc); },
+            hook(event: string, fn: () => Promise<void> | void) {
+                if (event === 'kernel:ready') readyHooks.push(fn);
+            },
+            async trigger() {},
+        } as any;
+        const qlPlugin = new ObjectQLPlugin({ registerProtocol: false, skipSchemaSync: false });
+        await qlPlugin.init(ctx);
+        (services.get('data') as any).registerDriver(driver, true);
+        // This plugin's own hooks only: the engine plugin's need a whole kernel.
+        readyHooks.length = 0;
+        await new MessagingServicePlugin({ reliableDelivery: false }).init(ctx);
+        await (qlPlugin as any).installRegisteredSchemas(ctx);
+        // Control: the boot sync did cover this service's objects.
+        expect(synced).toEqual(expect.arrayContaining(OBJECTS));
+        const bootSynced = synced.length;
+        for (const fn of readyHooks) await fn();
+        return { errors, again: synced.slice(bootSynced) };
+    }
+
+    it('asks the driver nothing for a covered object', async () => {
+        const { errors, again } = await boot();
+
+        expect(again).toEqual([]);
+        expect(errors.filter((e) => e.message.includes('could not provision'))).toEqual([]);
+    });
+
+    it('tries the one object the boot sync was refused again, and reports it at error', async () => {
+        const { errors, again } = await boot('sys_inbox_message');
+
+        expect(again).toEqual(['sys_inbox_message']);
+        const lines = errors.filter((e) => e.message.includes('could not provision'));
+        expect(lines).toHaveLength(1);
+        expect(lines[0].meta).toEqual({
+            object: 'sys_inbox_message', error: 'there is already an index named sys_inbox_message',
+        });
+    });
+});
+
+/**
  * [#22985] A failed boot provision is a DURABILITY degradation, so it is
  * reported at `error` — once per object, never per write — and the boot is not
  * failed.
