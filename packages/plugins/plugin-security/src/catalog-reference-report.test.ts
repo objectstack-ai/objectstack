@@ -104,6 +104,7 @@ interface Booted {
   declared: { position: Map<string, Record<string, unknown>>; permission: Map<string, Record<string, unknown>> };
   report(): Promise<CatalogReferenceReport>;
   bootstrapped(): Promise<void>;
+  afterBoot(): Promise<void>;
 }
 
 async function boot(opts: { posture?: 'single' | 'isolated' } = {}): Promise<Booted> {
