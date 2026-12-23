@@ -1354,6 +1354,28 @@ export default defineConfig({
             { name: 'i18n-ns-calendar-subscription-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]ja\.ts$/, priority: 84 },
             { name: 'i18n-ns-calendar-subscription-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]ko\.ts$/, priority: 84 },
             //
+            // The `settings-pages` namespace (objectstack#43743): the pack groups three single pages
+            // read (`linkedAccounts`, `connectorConnections`, `publicFormsSetup`),
+            // moved out of the packs for the same reason. Every catalogue is
+            // `import()`ed by `packages/i18n/src/namespaces/settings-pages/index.ts`
+            // when one of those pages mounts, one group per catalogue. The loader
+            // module gets a group too, for the marketplace loader's reason above:
+            // its only importers are those three pages, all loaded by route
+            // (app-shell's `services/builtinComponents.tsx`), so it stays lazy with
+            // them instead of falling to the eager `i18n-runtime`.
+            { name: 'i18n-ns-settings-pages', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]index\.ts$/, priority: 84, includeDependenciesRecursively: false },
+            { name: 'i18n-ns-settings-pages-en', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]en\.ts$/, priority: 84 },
+            { name: 'i18n-ns-settings-pages-zh-Hans', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]zh-Hans\.ts$/, priority: 84 },
+            { name: 'i18n-ns-settings-pages-zh-Hant', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]zh-Hant\.ts$/, priority: 84 },
+            { name: 'i18n-ns-settings-pages-es', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]es\.ts$/, priority: 84 },
+            { name: 'i18n-ns-settings-pages-ar', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]ar\.ts$/, priority: 84 },
+            { name: 'i18n-ns-settings-pages-fr', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]fr\.ts$/, priority: 84 },
+            { name: 'i18n-ns-settings-pages-pt-BR', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]pt-BR\.ts$/, priority: 84 },
+            { name: 'i18n-ns-settings-pages-ru', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]ru\.ts$/, priority: 84 },
+            { name: 'i18n-ns-settings-pages-de', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]de\.ts$/, priority: 84 },
+            { name: 'i18n-ns-settings-pages-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]ja\.ts$/, priority: 84 },
+            { name: 'i18n-ns-settings-pages-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]settings-pages[\\/]ko\.ts$/, priority: 84 },
+            //
             // ⛔ `i18n-runtime` takes `includeDependenciesRecursively: false`
             // for the reason `data-adapter` below does (objectui#9345, read out
             // there in full): it outranks `framework` (83 over 80), and since

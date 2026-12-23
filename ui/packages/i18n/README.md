@@ -509,6 +509,17 @@ generic `I18nNamespaceGate` as the frame every page in
 invitations, the workspace switcher) is read outside those pages and stays in
 the packs; the namespace module's header lists it.
 
+## The `settings-pages` namespace — three single pages' strings
+
+`linkedAccounts.*` (the account app's Linked accounts page),
+`connectorConnections.*` (Setup's Connector connections page) and
+`publicFormsSetup.*` (Setup's Public forms page) are each read by one page. They
+live together in
+[`src/namespaces/settings-pages/`](./src/namespaces/settings-pages/index.ts),
+reached through the `@object-ui/i18n/namespaces/settings-pages` subpath, shaped
+and gated like `organization`: `useSettingsPagesNamespace()`, with app-shell's
+`I18nNamespaceGate` as the frame each of the three pages renders under.
+
 Every pack-shaped namespace is built by one runtime, `createPackNamespace()` in
 [`src/namespaces/packNamespace.ts`](./src/namespaces/packNamespace.ts). A new
 pack-shaped namespace is a directory of catalogues, one call to it, a row in
