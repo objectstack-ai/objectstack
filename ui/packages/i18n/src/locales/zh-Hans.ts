@@ -332,6 +332,9 @@ const zh = {
       copy: '复制值',
       show: '显示二维码',
       hide: '隐藏二维码',
+      alt: '二维码',
+      tooLong: '内容太长，无法生成二维码。',
+      failed: '二维码未能生成。请隐藏后重新显示以重试。',
     },
     relativeDate: {
       overdue: '逾期 {{count}} 天',
@@ -768,6 +771,11 @@ const zh = {
     yes: '是',
     no: '否',
     systemFields: '系统字段',
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: '无权查看',
+      sortUnsupported: '关联字段暂不支持',
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`

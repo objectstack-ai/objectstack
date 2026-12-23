@@ -24,6 +24,8 @@ import { webhookFindingsAsDraftWarnings, withWebhookCompletenessFindings } from 
 type Rec = Record<string, any>;
 
 const APP = 'app.test';
+/** The package a duplicate writes into: a save into it finds it registered. */
+const COPY = 'app.copy';
 const SECRET = 'signing-value';
 const HEADER = 'header-value';
 const NEVER_FIRES: Rec = {
@@ -64,7 +66,7 @@ function protocolOver(...webhooks: Rec[]) {
             listItems: () => [],
             applyNavContributions: (x: unknown) => x,
             getObjectOwner: () => undefined,
-            getPackage: (id: string) => (id === APP ? manifest : undefined),
+            getPackage: (id: string) => (id === APP || id === COPY ? manifest : undefined),
             getAllPackages: () => [manifest],
             isPackageDisabled: () => false,
             getArtifactItem: () => undefined,
@@ -257,12 +259,19 @@ describe('#43823 — the live doors refuse a new webhook that can never fire', (
 describe('#43823 — the doors that write a webhook at another address refuse one that never fires', () => {
     const addresses = (rows: Rec[]) => rows.map((row) => `${row.name}@${row.package_id}`);
 
-    it('a package duplicate copies the rest, answers `success: false` and names it in `failed[]`', async () => {
-        const { protocol, rowsOf } = protocolOver(NEVER_FIRES, FIRES);
-        const res = await protocol.duplicatePackage({ sourcePackageId: APP, targetPackageId: 'app.copy', targetNamespace: 'copy' });
-        expect(res).toMatchObject({ success: false, copied: [{ type: 'webhook', name: 'fires' }] });
-        expect(res.failed).toEqual([expect.objectContaining({ type: 'webhook', name: 'never_fires', error: expect.stringContaining(WEBHOOK_WITHOUT_TRIGGERS) })]);
-        expect(addresses(rowsOf('sys_metadata'))).toEqual([`never_fires@${APP}`, `fires@${APP}`, 'fires@app.copy']);
+    it('CONTROL: a package duplicate is not refused: it copies it switched off, and saving the copy switched on is refused', async () => {
+        const { protocol, stored, rowsOf } = protocolOver(NEVER_FIRES, FIRES);
+        const res = await protocol.duplicatePackage({ sourcePackageId: APP, targetPackageId: COPY, targetNamespace: 'copy' });
+        expect(res).toMatchObject({ success: true, failed: [], copied: [{ type: 'webhook', name: 'never_fires' }, { type: 'webhook', name: 'fires' }] });
+        expect(res.notes.map((note: Rec) => [note.name, note.code])).toEqual([['never_fires', 'webhook_switched_off'], ['fires', 'webhook_switched_off']]);
+        expect(addresses(rowsOf('sys_metadata'))).toEqual([`never_fires@${APP}`, `fires@${APP}`, `never_fires@${COPY}`, `fires@${COPY}`]);
+        const copy = () => JSON.parse(rowsOf('sys_metadata').find((row) => row.name === 'never_fires' && row.package_id === COPY)!.metadata as string);
+        expect(copy()).toMatchObject({ isActive: false });
+
+        const before = stored('active');
+        await expect(protocol.saveMetaItem({ type: 'webhook', name: 'never_fires', packageId: COPY, item: { ...copy(), isActive: true } }))
+            .rejects.toMatchObject({ code: 'INVALID_METADATA', message: expect.stringContaining(WEBHOOK_WITHOUT_TRIGGERS) });
+        expect(stored('active')).toEqual(before);
     });
 
     it('a move into a package moves nothing and names it in `refused[]`', async () => {

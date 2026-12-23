@@ -4888,6 +4888,100 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_lifecycle_state: {
+    label: "Estado do ciclo de vida",
+    pluralLabel: "Estados do ciclo de vida",
+    description: "Estado do relógio da limpeza do ciclo de vida: quando a limpeza de retenção agendada foi concluída pela última vez neste armazenamento de dados. Uma linha por relógio.",
+    fields: {
+      id: {
+        label: "ID do relógio",
+        help: "ID de relógio definido. `lifecycle` é a limpeza do ciclo de vida do ObjectQL. Uma linha por relógio."
+      },
+      last_swept_at: {
+        label: "Última limpeza",
+        help: "Quando a limpeza foi concluída pela última vez sem erro de política neste armazenamento de dados. Em um armazenamento que o processo criou vazio, é o momento em que ele foi encontrado vazio, já que nenhuma linha nele pode ser mais antiga."
+      },
+      created_at: {
+        label: "Criado em"
+      },
+      updated_at: {
+        label: "Atualizado em"
+      }
+    }
+  },
+  sys_recycle_bin: {
+    label: "Entrada da lixeira",
+    pluralLabel: "Lixeira",
+    description: "Uma entrada por operação de exclusão: as linhas excluídas, mantidas até o prazo de expurgo para que possam ser restauradas com os IDs originais.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "ID da entrada. Uma entrada por operação de exclusão."
+      },
+      object_name: {
+        label: "Objeto",
+        help: "O objeto alvo da exclusão: o do registro principal do conjunto em cascata."
+      },
+      record_id: {
+        label: "ID do registro",
+        help: "O ID do registro alvo da exclusão; permanece o mesmo após a restauração."
+      },
+      record_count: {
+        label: "Linhas",
+        help: "Quantas linhas o instantâneo contém: o registro principal e seus detalhes excluídos em cascata."
+      },
+      snapshot: {
+        label: "Instantâneo",
+        help: "O conjunto em cascata como estava no momento da exclusão: primeiro o registro principal, depois seus detalhes na ordem da cascata, mais as referências set_null que a exclusão esvaziou. As referências do canal de segredos são omitidas."
+      },
+      deleted_by: {
+        label: "Excluído por",
+        help: "Quem excluiu as linhas. Cada pessoa restaura as entradas que excluiu."
+      },
+      deleted_at: {
+        label: "Excluído em",
+        help: "Quando a operação de exclusão começou, antes de percorrer a cascata: o instante em que a captura foi aberta, não o instante em que a entrada foi gravada."
+      },
+      retention_days: {
+        label: "Retenção (dias)",
+        help: "Os dias de retenção determinados no momento da exclusão ou, na falta deles, o padrão configurado: um número inteiro positivo."
+      },
+      purge_after: {
+        label: "Expurgar após",
+        help: "O prazo de expurgo, definido na exclusão como deleted_at mais retention_days. Nenhuma entrada é expurgada antes dele."
+      },
+      organization_id: {
+        label: "Organização",
+        help: "A organização à qual pertence o registro contido na entrada. Excluir a organização exclui suas entradas."
+      }
+    }
+  },
+  sys_seed_landed_key: {
+    label: "Chave de seed carregada",
+    pluralLabel: "Chaves de seed carregadas",
+    description: "Quais linhas de seed declaradas foram carregadas nesta organização, uma linha por chave de seed: ao repetir o seed, uma chave registrada não é inserida de novo depois que sua linha deixa de existir.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      object_name: {
+        label: "Objeto",
+        help: "O objeto com dados de seed ao qual a chave pertence."
+      },
+      seed_key: {
+        label: "Chave de seed",
+        help: "A chave natural da linha de seed: os nomes dos campos externalId do seu conjunto de dados com os valores usados para localizar a linha, em JSON (`[[\"name\",\"Acme\"]]`)."
+      },
+      organization_id: {
+        label: "Organização",
+        help: "A organização em que a linha de seed foi carregada. Excluir a organização exclui suas linhas."
+      },
+      created_at: {
+        label: "Carregada em",
+        help: "Quando o carregador de seed registrou esta chave pela primeira vez nesta organização."
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "Taxa de câmbio",
     pluralLabel: "Taxas de câmbio",

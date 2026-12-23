@@ -3,7 +3,8 @@
 /**
  * The Duplicate dialog after the server answered (objectstack#43598): every
  * answer leads to the copy, a form that lost its public link is named by its
- * title in the reader's language, and what was not copied keeps its reason.
+ * title in the reader's language, so is a webhook that arrived switched off
+ * (objectstack#43631), and what was not copied keeps its reason.
  */
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -26,6 +27,9 @@ const WHOLE: DuplicatePackageResponse = {
 const note = (name: string, label?: string | Record<string, string>) => ({
   type: 'form', name, ...(label ? { label } : {}), code: 'form_public_link_removed' as const, publicLink: '/forms/x',
 });
+const webhook = (name: string, label?: string) => ({
+  type: 'webhook', name, ...(label ? { label } : {}), code: 'webhook_switched_off' as const,
+});
 
 function draw(answer: DuplicatePackageResponse, locale = 'zh-CN') {
   const onOpen = vi.fn();
@@ -39,6 +43,7 @@ describe('DuplicatePackageOutcome', () => {
   it('a whole duplicate names the copy and has nothing more to say', () => {
     expect(draw(WHOLE)).toContain('服务台 副本');
     expect(screen.queryByTestId('studio-package-menu-duplicate-links')).toBeNull();
+    expect(screen.queryByTestId('studio-package-menu-duplicate-webhooks')).toBeNull();
     expect(screen.queryByTestId('studio-package-menu-duplicate-failed')).toBeNull();
   });
 
@@ -46,6 +51,25 @@ describe('DuplicatePackageOutcome', () => {
     draw({ ...WHOLE, notes: [note('desk_t.contact', '联系我们'), note('desk_t.survey', { en: 'Survey', 'zh-CN': '意见反馈' }), note('desk_t.plain')] });
     expect(screen.getByTestId('studio-package-menu-duplicate-links')).toHaveTextContent('联系我们、意见反馈、desk_t.plain');
     expect(screen.queryByTestId('studio-package-menu-duplicate-failed')).toBeNull();
+  });
+
+  it.each([
+    ['zh-CN', '以下 Webhook 在副本中保存为关闭状态：通知服务台。如需从副本发送，请在副本的「高级 › 全部类型」中打开该 Webhook 并启用。'],
+    ['en', 'These webhooks were saved switched off in the copy: 通知服务台. To send from the copy as well, open the webhook in the copy, under Advanced › All types, and switch it on.'],
+  ])('names a webhook that arrived switched off, and the step that switches it on (%s)', (locale, sentence) => {
+    draw({ ...WHOLE, notes: [webhook('desk_notify', '通知服务台')] }, locale);
+    expect(screen.getByTestId('studio-package-menu-duplicate-webhooks').textContent).toBe(sentence);
+    expect(screen.queryByTestId('studio-package-menu-duplicate-links')).toBeNull();
+  });
+
+  it.each([['zh-CN', '、'], ['en', ', ']])('names forms and webhooks apart when the copy has both, several of each (%s)', (locale, separator) => {
+    draw({ ...WHOLE, notes: [webhook('desk_notify', 'Notify'), note('desk_t.contact', 'Contact'), webhook('desk_audit'), note('desk_t.survey', 'Survey')] }, locale);
+    const links = screen.getByTestId('studio-package-menu-duplicate-links');
+    const webhooks = screen.getByTestId('studio-package-menu-duplicate-webhooks');
+    expect(webhooks).toHaveTextContent(`Notify${separator}desk_audit`);
+    expect(webhooks).not.toHaveTextContent('Contact');
+    expect(links).toHaveTextContent(`Contact${separator}Survey`);
+    expect(links).not.toHaveTextContent('Notify');
   });
 
   it('a partial duplicate lists every item that was not copied with its reason, beside the forms that lost their link', () => {

@@ -1089,6 +1089,11 @@ function columnsAreEquivalent(a: readonly unknown[], b: readonly unknown[]): boo
   });
 }
 
+/** The value a column holds for a row: the producer's reader, else the row's own key. */
+function columnValueOf(row: any, col: TableColumn): any {
+  return col.cellValue ? col.cellValue(row) : row[col.accessorKey];
+}
+
 /**
  * Is the column under `accessorKey` MASKED (objectui#10657)? The one reading
  * of `TableColumn.masked` for the table's client search, its client sort and
@@ -1949,7 +1954,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
         // Sample up to 50 rows for content width estimation
         const sampleRows = col.masked ? [] : data.slice(0, 50);
         for (const row of sampleRows) {
-          const val = row[col.accessorKey];
+          const val = columnValueOf(row, col);
           const len = val != null ? String(val).length : 0;
           if (len > maxLen) maxLen = len;
         }
@@ -2384,7 +2389,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     const searchedColumns = columns.filter((col) => !isMaskedColumnKey(rawColumns, col.accessorKey));
     return data.filter((row) =>
       searchedColumns.some((col) => {
-        const value = sortRowOf(row)[col.accessorKey];
+        const value: any = columnValueOf(sortRowOf(row), col);
         return value?.toString().toLowerCase().includes(searchQuery.toLowerCase());
       })
     );
@@ -2661,6 +2666,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   // offers sort entries only where `isColumnSortable` does. A click on the
   // header whose menu is open shuts it.
   const headerMenuOn = (_col: TableColumn) => headerOpensMenu;
+  const sortReasonId = React.useId();
   const openHeaderMenu = (header: HTMLElement, columnKey: string, byKeyboard: boolean) => {
     columnMenuReturnFocusRef.current = header;
     columnMenuByKeyboardRef.current = byKeyboard;
@@ -2790,7 +2796,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     const csvContent = [
       exportColumns.map(col => col.header).join(','),
       ...sortedData.map(row =>
-        exportColumns.map(col => JSON.stringify(row[col.accessorKey] || '')).join(',')
+        exportColumns.map(col => JSON.stringify(columnValueOf(row, col) || '')).join(',')
       )
     ].join('\n');
 
@@ -3997,8 +4003,9 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
    * cell hides.
    */
   const copyCellValue = (row: any, columnKey: string) => {
-    if (columns.find((col) => col.accessorKey === columnKey)?.masked) return;
-    const value = row[columnKey];
+    const column = columns.find((col) => col.accessorKey === columnKey);
+    if (column?.masked) return;
+    const value: any = column ? columnValueOf(row, column) : row[columnKey];
     const text = value != null ? String(value) : '';
     navigator.clipboard?.writeText(text).catch(() => {
       // Fallback for environments without clipboard API
@@ -5083,7 +5090,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                         const columnWidth = isFit
                           ? '1%'
                           : resolvedColumnWidth(col);
-                        const originalValue = row[col.accessorKey];
+                        const originalValue = columnValueOf(row, col);
                         const hasPendingChange = rowChanges[col.accessorKey] !== undefined;
                         const cellValue = hasPendingChange ? rowChanges[col.accessorKey] : originalValue;
                         const isEditing = editingCell !== null && editingCell.rowKey === rowKey && editingCell.columnKey === col.accessorKey;
@@ -5935,6 +5942,24 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                   <ChevronDown className="h-3.5 w-3.5" />
                   {t('table.sortDesc')}
                 </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            )}
+            {/* A column that cannot be sorted for a reason worth saying keeps
+                the entries, disabled, with the reason. */}
+            {contextMenuColumn && !isColumnSortable(contextMenuColumn) && contextMenuColumn.sortDisabledReason && (
+              <>
+                <DropdownMenuItem disabled aria-describedby={sortReasonId}>
+                  <ChevronUp className="h-3.5 w-3.5" />
+                  {t('table.sortAsc')}
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled aria-describedby={sortReasonId}>
+                  <ChevronDown className="h-3.5 w-3.5" />
+                  {t('table.sortDesc')}
+                </DropdownMenuItem>
+                <p id={sortReasonId} data-testid="column-sort-disabled-reason" className="max-w-[240px] px-2 pb-1.5 text-xs text-muted-foreground">
+                  {contextMenuColumn.sortDisabledReason}
+                </p>
                 <DropdownMenuSeparator />
               </>
             )}
