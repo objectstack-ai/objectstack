@@ -2600,7 +2600,7 @@ describe('[#44239] deferSummaryRecompute({ readsCurrent }): what reads a roll-up
     engine.registry.registerObject({ name: 'tick', fields: { n: { type: 'number' }, tally: { type: 'master_detail', reference: 'tally' } } } as any);
     const tally = (await engine.insert('tally', {}) as any).id;
     // What the recompute reads of the metadata cannot be read, once.
-    const descriptors = engine.getSummaryDescriptors;
+    const descriptors = (engine as any).getSummaryDescriptors;
     let broken = false;
     (engine as any).getSummaryDescriptors = (object: string) => {
       if (broken && object === 'inv_line') { broken = false; throw new Error('registry unreadable'); }
