@@ -31,6 +31,7 @@ interface LibsqlBatchErrorLike extends Error {
   extendedCode?: string;
   rawCode?: number;
   statementIndex: number;
+  cause?: unknown;
 }
 
 /** `LibsqlError`'s own constructor: it puts `code` in front of the message. */
