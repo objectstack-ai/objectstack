@@ -658,8 +658,9 @@ function CommandPaletteBody(
     : null;
   const showPreview = recordGroups.length > 0;
   // The page's own entries stand above everything else, filtered by what is
-  // typed (objectstack#43809).
-  const currentPageRows = pageRows.filter((row) => matches(row.label, row.name));
+  // typed (objectstack#43809). By the label alone: these rows change the
+  // record, so the words that select one are words it shows.
+  const currentPageRows = pageRows.filter((row) => matches(row.label));
   // A query's record hits answer after its other entries are drawn, above
   // them but under the page's own. When a new set of hits lands, the selection
   // moves to the first one, unless a page entry is on top: the top entry is

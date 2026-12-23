@@ -182,6 +182,18 @@ describe('objectstack#43809 — the record\'s actions in the palette', () => {
     await waitFor(() => expect(selected()).toMatch(/^record /), { timeout: 4000 });
   });
 
+  it('an action is found by its label, never by its machine name: the hit is selected', async () => {
+    render(tree(<RecordPage actions={[entry('generate_quote', '生成报价单', onQuote), ...HOST_ACTIONS.slice(1)]} />));
+    await waitFor(() => expect(row('生成报价单')).toBeTruthy());
+    type('generate');
+    expect(actionRows()).toHaveLength(0);
+    await waitFor(() => expect(values('record ')).toHaveLength(1), { timeout: 4000 });
+    expect(selected()).toMatch(/^record Generate plant/);
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(onQuote).not.toHaveBeenCalled();
+    expect(screen.getByTestId('location')).toHaveTextContent(`/${DEAL}/record/D7`);
+  });
+
   it('follows the header: an action it stops drawing leaves the palette, and a page that leaves takes them all', async () => {
     const view = render(tree(<RecordPage />));
     await waitFor(() => expect(actionRows()).toHaveLength(4));

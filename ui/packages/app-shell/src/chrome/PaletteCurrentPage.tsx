@@ -115,8 +115,6 @@ export interface PaletteCurrentPageRow {
   testId: string;
   Icon: ElementType | null;
   label: string;
-  /** A second name the row is found by: the action's machine name. */
-  name?: string;
   /** The second line: why the row is off, or which app holds the star. */
   note?: string;
   noteTestId?: string;
@@ -166,7 +164,6 @@ export function usePaletteCurrentPageRows(
     testId: 'palette-current-page-action',
     Icon: action.icon ? getIcon(action.icon) : null,
     label: action.label,
-    name: action.key,
     note: action.disabled ? action.disabledReason : undefined,
     noteTestId: 'palette-current-page-action-reason',
     destructive: action.destructive,
