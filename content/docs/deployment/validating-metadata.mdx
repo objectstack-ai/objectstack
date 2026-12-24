@@ -163,7 +163,7 @@ that declares no object at all is not judged):
 | | carries a platform prefix, but no known package registers it | **warning** `page-object-unknown` |
 | | may come from a declared dependency or a plugin the command does not load | **information**, not judged; `--strict` does not count it |
 | saving or publishing a page into a package | is outside those three | **refused** (`422`) `page-object-outside-closure`; a draft still saves |
-| | is held by no installed package, and is named by a related list or an entry of a reference rail | ✓ — the Console leaves that list out of the page |
+| | is held by no installed package, and is named by a related list or an entry of a reference rail | ✓ — the Console leaves that list out of the page, so no other object the list names is checked |
 
 A rollback, a move into a package, a package copy and an unmanaged import check a
 page the same way as a save.

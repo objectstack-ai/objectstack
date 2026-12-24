@@ -34,8 +34,9 @@
  * rail entry's object are not reported when no package of the deployment holds
  * the object. The Console leaves such a list out of the page
  * (`pruneUnregisteredRecordPageObjects`, #26988), so an app's record page may
- * list an object of a module that is not installed. One that IS installed and
- * not declared is refused there too.
+ * list an object of a module that is not installed. No other name of that list
+ * (its Add picker's, its parent's) is reported then either: the whole block is
+ * left out. An object that IS installed and not declared is refused there too.
  *
  * Not judged: a component type outside the field check's two tables, rows
  * written into the page or read from an API, a name filled in at render time
@@ -74,6 +75,7 @@ import {
   blockObjectBinding,
   COMPONENT_FIELD_SPECS,
   PAGE_BLOCK_FIELD_SLOTS,
+  RELATED_LIST_TYPE,
   valuesAtSlot,
 } from './validate-page-field-bindings.js';
 
@@ -113,8 +115,8 @@ interface NamedObject {
   where: string;
   /** What the message calls the thing that binds it. */
   subject: 'page' | 'block';
-  /** The Console leaves the part of the page this name binds out when no package holds the object. */
-  leftOutWhenAbsent?: true;
+  /** The Console leaves the part of the page this name is on out when no package holds one of these objects. */
+  leftOutWithout?: readonly string[];
 }
 
 type Verdict = Pick<PageObjectFinding, 'severity' | 'rule' | 'message' | 'hint'>;
@@ -149,17 +151,24 @@ function namedObjects(page: AnyRec, pagePath: string, pageName: string): NamedOb
     const props = isRec(component.properties) ? component.properties : {};
     const dataSource = isRec(component.dataSource) ? component.dataSource : undefined;
 
-    const named = new Map<string, Pick<NamedObject, 'path' | 'leftOutWhenAbsent'>>();
-    const note = (value: unknown, path: string, leftOut = false) => {
+    // The two names the Console's `relatedListObjects` reads: either one unregistered leaves the whole list out.
+    const listObjects = type === RELATED_LIST_TYPE
+      ? [props.objectName, dataSource?.object].flatMap((name) => strName(name) ?? [])
+      : undefined;
+    const named = new Map<string, Pick<NamedObject, 'path' | 'leftOutWithout'>>();
+    const note = (value: unknown, path: string, leftOutWithout = listObjects) => {
       const object = strName(value);
-      if (object && !named.has(object)) named.set(object, { path, ...(leftOut ? { leftOutWhenAbsent: true } : {}) });
+      if (object && !named.has(object)) named.set(object, { path, leftOutWithout });
     };
     if (slots) {
       const own = blockObjectBinding(type, props, dataSource);
-      if (own) note(own.object, `${path}${own.key}`, type === 'record:related_list');
+      if (own) note(own.object, `${path}${own.key}`);
       for (const { at, object } of slots.nested ?? []) {
         for (const entry of valuesAtSlot(props, at, `${path}.properties`)) {
-          if (isRec(entry.value)) note(entry.value[object], `${entry.path}.${object}`, type === 'record:reference_rail');
+          if (!isRec(entry.value)) continue;
+          const name = strName(entry.value[object]);
+          // A rail entry names one object, and the Console leaves out that entry alone.
+          note(name, `${entry.path}.${object}`, name && type === 'record:reference_rail' ? [name] : listObjects);
         }
       }
       if (type === 'record:line_items') note(props.parentObject, `${path}.properties.parentObject`);
@@ -185,9 +194,9 @@ const uncheckedFields = (subject: NamedObject['subject']) => `so none of the ${s
 function doorVerdict(
   objects: ReadonlySet<string>, scope: PageObjectBindingOptions['packageScope'], deployment: ReadonlySet<string> | undefined,
 ) {
-  return ({ object, subject, leftOutWhenAbsent }: NamedObject): Verdict | undefined => {
+  return ({ object, subject, leftOutWithout }: NamedObject): Verdict | undefined => {
     if (objects.has(object)) return undefined;
-    if (leftOutWhenAbsent && deployment && !deployment.has(object)) return undefined;
+    if (deployment && leftOutWithout?.some((name) => !deployment.has(name))) return undefined;
     if (scope) {
       return {
         severity: 'error',

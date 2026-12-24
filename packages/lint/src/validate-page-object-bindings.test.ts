@@ -148,6 +148,21 @@ describe('the two arms the Console leaves out for an object nobody installed', (
     expect(door(page, scope)).toMatchObject({ errors: [], advisories: [] });
   });
 
+  // The Console leaves the whole list out, its Add picker and parent with it,
+  // when EITHER name it binds by is unregistered.
+  it.each<[string, AnyRec]>([
+    ['its Add picker absent too', list({ objectName: 'absent_quote', add: { picker: { object: 'ghost' } } })],
+    ['its Add picker not declared', list({ objectName: 'absent_quote', add: { picker: { object: 'showcase_project' } } })],
+    ['its parent absent too', list({ objectName: 'absent_quote', parentDataSource: { object: 'ghost' } })],
+    ['its parent not declared', list({ objectName: 'absent_quote', parentDataSource: { object: 'showcase_project' } })],
+    ['the absent one in dataSource.object, objectName and picker not declared',
+      list({ objectName: 'showcase_project', add: { picker: { object: 'ghost' } } }, { dataSource: { object: 'absent_order' } })],
+    ['the absent one in objectName, dataSource.object not declared',
+      list({ objectName: 'absent_quote', parentDataSource: { object: 'ghost' } }, { dataSource: { object: 'showcase_project' } })],
+  ])('says nothing of any other name of a list it leaves out: %s', (_label, component) => {
+    for (const [, scope] of WAYS) expect(door(recordPage(component), scope)).toMatchObject({ errors: [], advisories: [] });
+  });
+
   it('refuses both arms on an object that IS installed and not declared', () => {
     expect(ours(door(recordPage(list({ objectName: 'showcase_project' }), rail('showcase_project')), SCOPE).errors)
       .map((f) => [f.rule, f.path.replace(/^.*\.components/, 'components')])).toEqual([

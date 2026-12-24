@@ -18,7 +18,7 @@ Skills-docs: updated here
 - **Refused now at the save** (`422 INVALID_METADATA`):
   - a save or publish into a package, when the object is not the package's own, not from a package its manifest declares in `dependencies`, and not a platform object: `page-object-outside-closure`. The message says which dependency to declare.
   - a save that names no package, when the object exists nowhere in the deployment: `page-object-unknown`.
-- **One exception at the save.** A related list, or an entry of a reference rail, on an object that no installed package holds still saves, because the Console leaves it out of the page. So the record page of an app can list an object of a module you have not installed.
+- **One exception at the save.** A related list, or an entry of a reference rail, on an object that no installed package holds still saves, because the Console leaves it out of the page. The whole list is left out, so the object of its Add picker and its `parentDataSource.object` are not checked then either. So the record page of an app can list an object of a module you have not installed.
 - **`os validate`, `os build` and `os lint`** report:
   - an error for an object that neither the stack, the platform nor any declared package can hold;
   - a warning when another package of the same artifact holds the object and the page's package does not declare it;

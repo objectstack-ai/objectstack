@@ -19,7 +19,8 @@ const PAGE_BINDING_SCOPE =
 const LEFT_OUT_WHEN_ABSENT =
   'One exception at the save: a related list (`record:related_list`), or an entry of a reference rail ' +
   '(`record:reference_rail`), on an object that no installed package holds is accepted, because the Console leaves ' +
-  'it out of the page. So the record page of an app can list an object of a module that is not installed.';
+  'it out of the page. The whole list is left out, so its Add picker\'s object and its `parentDataSource.object` are ' +
+  'not reported then either. So the record page of an app can list an object of a module that is not installed.';
 
 export const PAGE_OBJECT_OUTSIDE_CLOSURE_EXPLANATION: RuleExplanation = {
   rule: 'page-object-outside-closure',

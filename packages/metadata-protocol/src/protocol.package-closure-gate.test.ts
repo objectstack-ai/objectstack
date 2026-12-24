@@ -530,6 +530,21 @@ describe('a page block\'s object under the written package\'s closure (#44031)',
             quiet(await savePage(protocol, recordPage(list('absent_quote'), rail('absent_quote'))));
         });
 
+        it.each([['nobody installed either', 'absent_order'], ['installed and not declared', 'other_widget']])(
+            'saves a related list on it whose Add picker and parent name an object %s, and refuses both once the list\'s own object resolves',
+            async (_label, second) => {
+                const { protocol, rows } = makeProtocol();
+                const names = { add: { picker: { object: second } }, parentDataSource: { object: second === 'other_widget' ? 'absent_order' : 'other_widget' } };
+                quiet(await savePage(protocol, recordPage(list('absent_quote', names)), { packageId: OWN }));
+                expect(activePages(rows)).toHaveLength(1);
+                const err = await savePage(protocol, recordPage(list('core_user', names)), { packageId: OWN }).catch((e: any) => e);
+                expect(issuesOf(err).filter(([rule]: [string]) => rule.startsWith('page-object-'))).toEqual([
+                    ['page-object-outside-closure', 'error', `${PART}[0].properties.add.picker.object`],
+                    ['page-object-outside-closure', 'error', `${PART}[0].properties.parentDataSource.object`],
+                ]);
+            },
+        );
+
         it('refuses both on an object that is installed and not declared', async () => {
             const { protocol, rows } = makeProtocol();
             const err = await savePage(protocol, recordPage(list('other_widget'), rail('other_widget')), { packageId: OWN })
