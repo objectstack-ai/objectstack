@@ -61,6 +61,7 @@ describe('a filter key on a field of the related record (#43834)', () => {
     expect(wrong.hint).toContain('drop the condition');
     expect(onField('account.score')[0].message).toContain('`formula` field of "crm_account"');
     expect(onField('account.region.name')[0].message).toContain('a list filter follows one');
+    expect(onField('partners.industry')[0].hint).toContain('Filter on a column of "crm_deal"');
   });
 
   it('keeps refusing the path in `userFilters`, which the list sends as it is written', () => {
