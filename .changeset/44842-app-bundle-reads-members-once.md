@@ -12,6 +12,8 @@ Widened published surface (additive, so every bump stays `patch`): `ObjectStackP
 
 The first `GET /meta/app/:appId/bundle` after a publish, an install or a package delete, and the first one after the rows were not read for 30 seconds, sent one `sys_metadata` statement for each object, view, page and dashboard of the app. It now sends one for all the objects and one for all the views, pages and dashboards. The answer does not change, byte for byte. A member that has a stored row of its own still costs one more statement, for its `version`.
 
-Callers that ask for the same stored rows at the same time now share one statement. A read that starts after a write settled never takes the answer of a read that started before it, a read inside a transaction shares nothing, and a failed read is reported to each caller and not kept.
+Callers that ask for the same stored rows at the same time now share one statement. A read inside a transaction shares nothing, a failed read is reported to each caller and not kept, and a read older than the cache's time bound is not waited for.
+
+A read that starts after a save, a publish or a delete has committed never takes the answer of a read that started before the commit. Before, on a store with more than one connection, a read sent between the write and its commit left the old row in the cache, and it could be served for up to 30 seconds after the save was answered.
 
 With `OS_METADATA_OVERLAY_CACHE_TTL_MS=0` every read goes to the store by itself, as before.
