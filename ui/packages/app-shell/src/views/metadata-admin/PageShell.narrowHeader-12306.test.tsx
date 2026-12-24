@@ -103,7 +103,7 @@ describe('PageShell compact header wraps instead of squeezing the breadcrumb (ob
     renderCompactHeader();
     const actions = screen.getByRole('button', { name: 'Clone to customize' }).parentElement as HTMLElement;
     expect(actions).toContainElement(screen.getByText('Objects granted'));
-    expect(classes(actions)).toEqual(expect.arrayContaining(['ml-auto', 'flex-wrap', 'justify-end']));
+    expect(classes(actions)).toEqual(expect.arrayContaining(['ms-auto', 'flex-wrap', 'justify-end']));
     expect(classes(actions)).not.toContain('shrink-0');
   });
 });

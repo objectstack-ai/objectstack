@@ -376,7 +376,7 @@ function ApiConsolePageBody() {
         <div className="flex-1 overflow-auto p-2 space-y-1">
           {discovering ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground text-sm">
-              <Loader2 className="h-4 w-4 animate-spin mr-2" />
+              <Loader2 className="h-4 w-4 animate-spin me-2" />
               {t('console.developer.apiConsole.discovering', { defaultValue: 'Discovering APIs…' })}
             </div>
           ) : filteredGroups.length === 0 ? (
@@ -401,7 +401,7 @@ function ApiConsolePageBody() {
                     </button>
                   </CollapsibleTrigger>
                   <CollapsibleContent>
-                    <div className="ml-3 space-y-0.5 mt-0.5">
+                    <div className="ms-3 space-y-0.5 mt-0.5">
                       {group.endpoints.map((ep, i) => {
                         const isActive = selectedEndpoint === ep;
                         return (
@@ -539,7 +539,7 @@ function ApiConsolePageBody() {
 
           {loading && (
             <div className="flex items-center justify-center py-8 text-muted-foreground text-sm">
-              <Loader2 className="h-4 w-4 animate-spin mr-2" />
+              <Loader2 className="h-4 w-4 animate-spin me-2" />
               {t('console.developer.apiConsole.sending', { defaultValue: 'Sending request…' })}
             </div>
           )}
@@ -623,7 +623,7 @@ function ApiConsolePageBody() {
                         {entry.method}
                       </Badge>
                       <span className="font-mono truncate text-left flex-1">{entry.url}</span>
-                      <span className={`ml-auto shrink-0 font-mono ${statusColor(entry.status)}`}>
+                      <span className={`ms-auto shrink-0 font-mono ${statusColor(entry.status)}`}>
                         {entry.status}
                       </span>
                       <span className="shrink-0 text-muted-foreground">{entry.duration}ms</span>

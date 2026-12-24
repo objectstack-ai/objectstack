@@ -97,7 +97,7 @@ export function PositionsListPage({ creatingAtStart = false }: { creatingAtStart
         actions={
           canWrite ? (
             <Button size="sm" onClick={() => setCreating(true)} data-testid="setup-positions-new">
-              <Plus className="mr-1.5 h-4 w-4" />
+              <Plus className="me-1.5 h-4 w-4" />
               {c('list.new')}
             </Button>
           ) : undefined

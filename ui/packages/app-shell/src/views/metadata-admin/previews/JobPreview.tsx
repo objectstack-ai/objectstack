@@ -411,7 +411,7 @@ export function JobPreview({ name, draft, locale }: MetadataPreviewProps) {
               {every && (
                 <ScheduleLine label={tr('engine.jobPreview.every', locale)}>
                   <code className="font-mono">{every}</code>
-                  {!intervalMs && <span className="ml-2 text-amber-700">{tr('engine.jobPreview.unparseable', locale)}</span>}
+                  {!intervalMs && <span className="ms-2 text-amber-700 [unicode-bidi:isolate]">{tr('engine.jobPreview.unparseable', locale)}</span>}
                 </ScheduleLine>
               )}
               {at && (
@@ -446,7 +446,7 @@ export function JobPreview({ name, draft, locale }: MetadataPreviewProps) {
                       <span className="w-4 text-right text-muted-foreground text-[10px]">{i + 1}</span>
                       <Clock className="h-3 w-3 text-muted-foreground" />
                       <span className="font-mono">{formatWhen(d, displayLocale)}</span>
-                      <span className="ml-auto text-[10px] text-muted-foreground">
+                      <span className="ms-auto text-[10px] text-muted-foreground">
                         {deltas[i] == null
                           ? tr('engine.jobPreview.inNow', locale)
                           : tFormat('engine.jobPreview.inDelta', locale, { delta: deltas[i] as string })}
