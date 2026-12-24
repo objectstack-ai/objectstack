@@ -10,7 +10,7 @@ feat(objectql): change many rows of one object in one call, each with its own va
 
 Clause-②: yes (widening)
 Metadata-protocol: none
-Skills-docs: owed: `objectstack-data` teaches `updateEach` in the body-writes section, in a pull request of its own.
+Skills-docs: follow-up #44628
 
 A document that posts many lines updated its rows one call at a time, and each call is several round trips to the database. `updateEach` takes the whole list:
 

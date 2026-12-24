@@ -202,11 +202,15 @@ async function runOneByOne(
   context: ExecutionContext | undefined,
   { unchanged, stale }: Outcome,
 ): Promise<void> {
+  // A driver without `updateMany` (an external datasource's plugin driver) is
+  // left as it is: `update` refuses a conditional write on it in its own words,
+  // and a stand-in that has the member would take it past that refusal.
+  const writes = typeof host.getDriver(object).updateMany === 'function';
   for (const [i, { where, data }] of entries.entries()) {
     let wrote = false;
     // The answer of `update` is what an after hook may have made of it, so the
     // count is read where the driver gives it.
-    const counting = withDriver(host, object, (real) => ({
+    const counting = !writes ? host : withDriver(host, object, (real) => ({
       updateMany: async (...args: Parameters<NonNullable<IDataDriver['updateMany']>>) => {
         const count = await real.updateMany!(...args);
         wrote = count > 0;

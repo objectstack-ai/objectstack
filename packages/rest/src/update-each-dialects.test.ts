@@ -528,3 +528,39 @@ for (const cell of CELLS) {
     },
   );
 }
+
+describe('[#44290] updateEach on a driver without updateMany', () => {
+  /** A plugin driver, whose predicate writes the engine does not offer, or a driver that has none. */
+  const engineOn = async (external: boolean) => {
+    const engine = new ObjectQL();
+    const written: string[] = [];
+    engine.registerDriver({
+      name: 'remote', version: '0.0.1', supports: { transactionsUnsupported: true },
+      async connect() {}, async disconnect() {}, async syncSchema() {},
+      async find() { return [{ id: 'n1', label: 'One' }]; },
+      async update(_object: string, id: string) { written.push(id); return { id }; },
+      ...(external ? { async updateMany() { written.push('many'); return 1; } } : {}),
+    } as never);
+    if (external) engine.registerDatasourceDef({ name: 'remote', driver: 'spike_remote', schemaMode: 'external', external: { allowWrites: true } } as never);
+    engine.registerApp({
+      id: PACKAGE, name: 'Remote',
+      objects: [{
+        name: 'remote_node', datasource: 'remote', fields: { label: { name: 'label', type: 'text' } },
+        ...(external ? { external: { writable: true } } : {}),
+      }],
+    } as never);
+    return { engine, written };
+  };
+  const refusalOf = (call: Promise<unknown>) => call.then(() => 'no refusal', (e: Error & { code?: string; status?: number }) => [e.name, e.message, e.code, e.status]);
+
+  it.each([['an external datasource', true, /multi-row predicate update/], ['any other', false, /options\.multi=true/]] as const)(
+    'refuses in the words of the single call, and writes nothing: %s', async (_which, external, words) => {
+      const { engine, written } = await engineOn(external);
+      const single = await refusalOf(engine.update('remote_node', { label: 'x' }, { where: { id: 'n1', label: 'One' }, multi: true, context: { isSystem: true } } as never));
+      const list = await refusalOf(engine.updateEach('remote_node', [{ where: { id: 'n1', label: 'One' }, data: { label: 'x' } }], { context: { isSystem: true } } as never));
+      expect(single[1]).toMatch(words);
+      expect(list).toEqual(single);
+      expect(written).toEqual([]);
+    },
+  );
+});
