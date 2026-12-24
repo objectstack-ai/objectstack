@@ -592,6 +592,7 @@
     "checkAppSingleAiChatEntry (function)",
     "checkDashboardReservedDateRangeGlobalFilters (function)",
     "checkDashboardWidgetChartMeasureArity (function)",
+    "checkDashboardWidgetEmptyState (function)",
     "checkDashboardWidgetMetricMeasureArity (function)",
     "checkDashboardWidgetStageOrder (function)",
     "checkFormItemNamePrefix (function)",

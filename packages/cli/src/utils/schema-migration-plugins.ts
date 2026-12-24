@@ -15,6 +15,7 @@ import { stampSearchPinyinEnabled } from '@objectstack/types';
 import { isDeclaredByHost } from '@objectstack/types/node';
 import { describeAiAutoInjectRefusal, mountsAiServicePlugin, resolveAiServiceLoad } from './ai-service-auto-inject.js';
 import { isAppPluginLike } from './graft-runtime-hooks.js';
+import { createInstalledPackagesProbe, type InstalledPackagesProbe } from './installed-packages-reading.js';
 import { mergeBootConfig } from './merge-boot-config.js';
 import { isHostConfig } from './plugin-detection.js';
 import {
@@ -1362,6 +1363,13 @@ export interface SchemaMigrationComposition {
   securityPlugin?:
     | { readonly composed: true }
     | { readonly composed: false; readonly reason: PlatformAuthSkipReason | 'config-unloadable' };
+  /**
+   * [#44895] The packages installed on the deployment, when the caller asked
+   * for them (`installedPackages`) — `undefined` when it did not. Read its
+   * `reading` once the boot is over; a package it names under `notRead` is
+   * missing from the composed set.
+   */
+  installedPackages?: InstalledPackagesProbe;
 }
 
 const NOTHING_COMPOSED: SchemaMigrationComposition = Object.freeze({
@@ -1579,6 +1587,13 @@ export async function buildSchemaMigrationPlugins(opts: {
    * (#21732), as before.
    */
   servedPlatform?: { artifactRequires?: readonly string[]; artifactStack?: object };
+  /**
+   * [#44895] Also register the packages installed on the running deployment
+   * (the install-local ledger), as the served boot does on `kernel:ready`, and
+   * write nothing. Needs {@link servedPlatform}, which composes the door that
+   * holds the ledger. Set by `os migrate record-depth`.
+   */
+  installedPackages?: boolean;
 }): Promise<SchemaMigrationComposition> {
   const cwd = opts.cwd ?? process.cwd();
   const hostConfigPath = findHostConfig(cwd);
@@ -1805,10 +1820,17 @@ export async function buildSchemaMigrationPlugins(opts: {
     }
   }
 
+  // [#44895] Last, so the ledger is read over everything composed above.
+  const installedPackages = opts.installedPackages
+    ? await createInstalledPackagesProbe([...opts.basePlugins, ...plugins])
+    : undefined;
+  if (installedPackages?.plugin) plugins.push(installedPackages.plugin);
+
   return {
     plugins, hostConfigPath, hostConfigLoaded, hostConfigError, servedBoot,
     notes, coverage: null, writeGuard, lifecycle,
     ...(securityPlugin ? { securityPlugin } : {}),
+    ...(installedPackages ? { installedPackages } : {}),
   };
 }
 

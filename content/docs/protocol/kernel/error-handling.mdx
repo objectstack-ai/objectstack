@@ -848,13 +848,13 @@ async function fetchWithRetry(url, options = {}, maxRetries = 3) {
 #### `QUOTA_EXCEEDED`
 **HTTP Status:** 429  
 **Meaning:** A user's daily AI chat-turn cap is spent  
-**Envelope:** nested — emitted by one route only, the ObjectOS agent chat route, and
+**Envelope:** nested — emitted by one route only, the in-product agent chat route, and
 only to a JSON-mode request
 
 **One producer.** `POST /api/v1/ai/agents/:agentName/chat` answers `QUOTA_EXCEEDED` when
 the deployment has switched on its per-user daily chat-turn cap and the calling user has
-spent that cap. The route belongs to the in-product chat runtime, which ships in ObjectOS
-rather than in the open edition (see [AI](/docs/ai)). No other route emits this code.
+spent that cap. The route belongs to the in-product chat runtime, which ships in ObjectOS Cloud
+and Enterprise rather than in the Community edition (see [AI](/docs/ai)). No other route emits this code.
 
 **JSON mode only.** The route streams by default. A request whose `stream` flag is absent
 or `true` gets the refusal as an ordinary assistant text message on HTTP 200, and no

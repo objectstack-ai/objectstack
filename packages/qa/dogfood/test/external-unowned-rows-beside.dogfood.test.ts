@@ -14,7 +14,8 @@
 //     they open records with one, View All for reading only, and a person who
 //     was given nothing holds none of them;
 //   - the catalogue recipe, and how far a rule on `'*'` reaches;
-//   - the access explanation answers what the read answers;
+//   - the access explanation answers what the read answers, and on records
+//     with an owner what the edit and the delete answer;
 //   - platform tables keep their own scopes: an external member still reads
 //     their own rows there, and no one else's.
 //
@@ -26,8 +27,8 @@ import { AuditPlugin } from '@objectstack/plugin-audit';
 import { ApprovalsServicePlugin } from '@objectstack/plugin-approvals';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import {
-  addPerson, allRecordsSet, DETAIL, everyRowSet, externalUnownedSecurity, externalUnownedStack, LIST_FLOW, MASTER, objectName,
-  orgDepthSet, ORDER, OWNED, plainSet, recipeSet, ruleSet, viewAllSet, type Person,
+  addPerson, allRecordsSet, DETAIL, everyRowSet, externalUnownedSecurity, externalUnownedStack, LIST_FLOW, MASTER, MODELS, objectName,
+  orgDepthSet, ORDER, OWNED, OWNED_BY_MODEL, plainSet, recipeSet, ruleSet, viewAllSet, type Person,
 } from './fixtures/external-unowned-rows-fixture.js';
 
 const SYS = { isSystem: true } as const;
@@ -238,6 +239,40 @@ describe('what else decides an external member’s read of a record without an o
       expect(await asAgent('external', operation), operation).toBe(false);
       expect(await asAgent('ruled', operation), operation).toBe(true);
     }
+  });
+
+  it('on records with an owner, the access explanation answers what the edit and the delete answer', async () => {
+    const admin = await stack.signIn();
+    const answers: Row = {};
+    for (const model of MODELS) {
+      const object = OWNED_BY_MODEL[model];
+      for (const who of ['external', 'ruled', 'member']) {
+        for (const row of ['open', 'closed', 'own']) {
+          const owner_id = people[row === 'own' ? who : 'fresh'].id;
+          const id = await insert(object, { name: 'row', region: row === 'closed' ? 'closed' : 'open', amount: 1, owner_id });
+          for (const [operation, method, data] of [['update', 'PATCH', { amount: 2 }], ['delete', 'DELETE', undefined]] as const) {
+            const cell = `${model} · ${who} · ${row} · ${operation}`;
+            const asked = await stack.apiAs(admin, 'POST', '/security/explain', { object, operation, userId: people[who].id, recordId: id });
+            const body: any = await asked.json();
+            const door = await stack.apiAs(people[who].token, method, `/data/${object}/${id}`, data);
+            expect((body?.data ?? body).record.visible, cell).toBe(door.ok);
+            if (door.ok && row !== 'own') answers[cell] = door.status;
+          }
+        }
+      }
+    }
+    // What the doors open on someone else's record: the edit alone, on the open
+    // model alone, to a member on every record and to a row rule on its own.
+    expect(answers).toEqual({
+      'public_read_write · ruled · open · update': 200,
+      'public_read_write · member · open · update': 200,
+      'public_read_write · member · closed · update': 200,
+    });
+    // An agent acting for the person: here its own grants are asked, and they carry no row rule.
+    const id = await insert(OWNED, { name: 'row', region: 'open', amount: 1, owner_id: people.fresh.id });
+    const asked = await security.explain({ object: OWNED, operation: 'update', recordId: id }, agentFor('ruled'));
+    expect(asked.record.visible).toBe(false);
+    await expect(ql.update(OWNED, { id, amount: 2 }, { context: agentFor('ruled') })).rejects.toMatchObject({ code: 'RECORD_NOT_FOUND', status: 404 });
   });
 
   it('platform tables keep their own scopes: an external member reads their own rows there, and no one else’s', async () => {

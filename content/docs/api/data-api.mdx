@@ -405,7 +405,7 @@ Execute a batch operation (create / update / upsert / delete) on multiple record
 
 **Response**: `BatchUpdateResponse` with `succeeded`, `failed`, `total`, and a per-record `results` array. Each entry in `results` has `id`, `success`, `index` (the row's position in the request array), an optional `errors` array (`ApiError[]` — read `errors[0].message`, branch on `errors[0].code`), and optional `data` (the full record, present when `returnRecords` is `true`).
 
-`options.atomic` defaults to `false`: sequential best-effort that stops at the first failure. Records written before the failure stay written — nothing is rolled back on this arm — and every record after it is reported with `errors[0].code` `NOT_ATTEMPTED` rather than omitted, so `results` always covers all `total` records and `succeeded + failed === total` (#7539). Send `continueOnError: true` to process the remaining records instead of stopping. Set `atomic` to `true` and the whole batch runs inside one transaction: the first failure rolls back every prior write, and the response reports `succeeded: 0` — each row's `errors[0].code` says what happened: `ROLLED_BACK` (written, then undone), the causal row's own error code, or `NOT_ATTEMPTED` (never reached). A deployment whose driver cannot roll back rejects an atomic request with `501 NOT_IMPLEMENTED` instead of running it best-effort — probe `capabilities.transactionalBatch` on `/discovery` first. `atomic` takes precedence over `continueOnError`.
+`options.atomic` defaults to `false`: sequential best-effort that stops at the first failure. Records written before the failure stay written — nothing is rolled back on this arm — and every record after it is reported with `errors[0].code` `NOT_ATTEMPTED` rather than omitted, so `results` always covers all `total` records and `succeeded + failed === total`. Send `continueOnError: true` to process the remaining records instead of stopping. Set `atomic` to `true` and the whole batch runs inside one transaction: the first failure rolls back every prior write, and the response reports `succeeded: 0` — each row's `errors[0].code` says what happened: `ROLLED_BACK` (written, then undone), the causal row's own error code, or `NOT_ATTEMPTED` (never reached). A deployment whose driver cannot roll back rejects an atomic request with `501 NOT_IMPLEMENTED` instead of running it best-effort — probe `capabilities.transactionalBatch` on `/discovery` first. `atomic` takes precedence over `continueOnError`.
 
 **Upsert by a business key (`matchFields`).** An `upsert` row with an `id` updates that record, or creates one under that id. To key the upsert on your own field instead (an ERP number, an email), name the field once on the request and leave `id` off the rows:
 
@@ -483,9 +483,9 @@ deleted one at a time by primary key, so each honours `deleteBehavior`
 at the first failure; `continueOnError: true` processes the remaining ids and
 reports the failures instead. Either way every id gets a `results` entry — the
 ids a stopped run never reached carry `errors[0].code` `NOT_ATTEMPTED`, so the
-counters reconcile against `total` (#7539).
+counters reconcile against `total`.
 
-`options.atomic: true` is honoured here the same way as on `/batch` (#4620): the
+`options.atomic: true` is honoured here the same way as on `/batch`: the
 whole id list runs inside one transaction, the first failure rolls back every
 prior delete, and the response reports `succeeded: 0` with each row's
 `errors[0].code` set to `ROLLED_BACK`, the causal error code, or
@@ -497,7 +497,7 @@ prior delete, and the response reports `succeeded: 0` with each row's
 
 Every bulk route above — `batch`, `createMany`, `updateMany`, `deleteMany` —
 caps how many records one request may carry. The limit is
-`batch.maxBatchSize`, and it is **embedder-only** (#15543): it is written only
+`batch.maxBatchSize`, and it is **embedder-only**: it is written only
 by a host that constructs the `RestServerConfig` itself, never by `os serve` or
 the dev plugin. A CLI-started deployment therefore always gets the default of
 **200**, and no flag, config file or CLI option moves it; only the embedding
@@ -545,8 +545,8 @@ single create.
 
 ### `POST /data/:object/:id/change-owner`
 
-Hand one record to another person, or move it into an ownership queue
-(ADR-0142). The record is written by id, as the caller, through the ordinary
+Hand one record to another person, or move it into an ownership queue.
+The record is written by id, as the caller, through the ordinary
 write path: the caller needs edit on the record **and** the transfer grant
 (`allowTransfer` on the object, or `modifyAllRecords`). Without the grant the
 record keeps its owner and the answer is the data door's own
@@ -766,7 +766,7 @@ nothing is exported. The answer is the file itself, never a job.
 
 ## Record locks
 
-Whether a record is locked, and by which lock (ADR-0162 D9). Two locks can hold
+Whether a record is locked, and by which lock. Two locks can hold
 a record: a **closed state** (its object declares `closedStates` and the record
 is in one of them, or it is a `master_detail` line of such a record) and an
 **approval** (a pending request under a node that locks, or, on an object that
@@ -1021,8 +1021,8 @@ The **cube's metric/dimension definition** (`MetricSchema.label` / `MetricSchema
 `DimensionSchema.label`) is the *declaration* surface, not a substitute for this one.
 `GET /analytics/meta` below publishes a deliberately narrow projection of it — `name`,
 `type`, `title` (the definition's `label`), `description`, and on a measure its declared
-`format`; never `sql` or `granularities`
-([#6442](https://github.com/objectstack-ai/objectstack/issues/6442)). So a client that
+`format`; never `sql` or `granularities`.
+So a client that
 renders table headers or formats amounts takes `label` / `format` / `currency` /
 `percentScale` off the query result's `fields[]`: those are resolved server-side, per
 column (the currency chain below, the percent-scale chain), and `currency` and

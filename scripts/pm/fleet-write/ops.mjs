@@ -518,7 +518,7 @@
  * and the other five jobs skipped). A JSON boolean on that endpoint is not
  * measured, so it is never sent.
  *
- * ## The one workflow the relay starts on ANOTHER repository — cloud's `deploy-staging.yml`
+ * ## The two workflows the relay starts on ANOTHER repository — cloud's `deploy-staging.yml` and `test.yml`
  *
  * cloud's staging is deployed by hand only (the cost ruling in the head
  * comment of cloud's `.github/workflows/deploy-staging.yml`), so a card whose
@@ -532,7 +532,15 @@
  * reachable from it: cloud rebuilds production from `v*` tags alone
  * (`deploy-cloud-prod.yml`).
  *
- * The entry is keyed by repository (`WORKFLOW_DISPATCH_BY_REPO`): the stroke
+ * `test.yml` is cloud's own test workflow. Its entry is `{ force_tests: true }`
+ * — the forced full battery that cloud's release gate wants on the exact commit
+ * a production tag names. The maintainer's choice on issue 44506, verbatim:
+ * 「以后允许，限主干最新版」. So the ref stays `main`, and a seat sends it only
+ * for a production candidate that is main's head; any other candidate is
+ * started by a person. It deploys nothing: the tag, the production deploy and
+ * the environment approval stay the maintainer's.
+ *
+ * The entries are keyed by repository (`WORKFLOW_DISPATCH_BY_REPO`): the stroke
  * names `repo: objectstack-ai/cloud`, so its token is minted for that ONE
  * repository with `actions: write`, exactly as an objectstack dispatch is for
  * objectstack — no second repository, `transfer` stays the only widening of
@@ -542,8 +550,8 @@
  * repository lists was dispatchable on any repository that had a file of
  * that name — the key closes it both ways.
  *
- * READING UNVERIFIED: this checkout cannot read cloud, so the input's name and
- * default are the card's stated facts, not a reading of the file, and the
+ * READING UNVERIFIED: this checkout cannot read cloud, so an input's name and
+ * default are its card's stated facts, not a reading of the file, and the
  * self-test pins the table, never cloud's file. The platform answers an input
  * the file does not declare with a 422 — a FAILED action, nothing started —
  * and the seat's read-back of the run (`dispatch.mjs`) is the first
@@ -1337,7 +1345,7 @@ export const WORKFLOW_DISPATCH_INPUTS = Object.freeze({
 });
 /**
  * The workflow files a `workflow_dispatch` may start on the cloud repository
- * (header: "The one workflow the relay starts on ANOTHER repository"). Not on
+ * (header: "The two workflows the relay starts on ANOTHER repository"). Not on
  * disk here, so its inputs are a reading of cloud's file, recorded in that
  * header; the platform refuses an input the file does not declare with a 422,
  * a FAILED action that starts nothing.
@@ -1345,6 +1353,8 @@ export const WORKFLOW_DISPATCH_INPUTS = Object.freeze({
 export const CLOUD_WORKFLOW_DISPATCH_INPUTS = Object.freeze({
   // Staging's change-detecting lane alone — never a named app list, never `all`.
   'deploy-staging.yml': Object.freeze({ apps: 'affected' }),
+  // The forced full battery alone — an ordinary run (`force_tests: false`) is never the relay's to start.
+  'test.yml': Object.freeze({ force_tests: true }),
 });
 /**
  * The closed table, keyed by the stroke's REPOSITORY and then by file: a file

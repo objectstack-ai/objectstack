@@ -174,7 +174,7 @@
     "chokidar": "^5.0.0",
     "create-objectstack": "workspace:*",
     "dotenv-flow": "^4.1.0",
-    "esbuild": "^0.28.2",
+    "esbuild": "0.28.2",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
     "yaml": "^2.9.1",
