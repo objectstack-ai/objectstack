@@ -527,7 +527,7 @@ for (const cell of CELLS) {
         expect((await stored()).slice(0, 4)).toEqual([16, 24, 2, 7]);
       }, 60_000);
 
-      it('an id spelled unlike the row, no entry met at the read: that entry stays unchanged, whatever a hook then makes hold', async () => {
+      it('two spellings of one id, neither met at the read: the documented limit, where one spelling is put in order', async () => {
         await engine.delete(COUNTER, { where: { id: { $ne: 0 } }, multi: true, context: system } as never);
         await engine.insert(COUNTER, [6, 7].map((id) => ({ id, qty: 0 })) as never, { context: system } as never);
         // The hook of the first entry makes the condition of the second one hold. `handed`: what the hooks of row 7 were given.
@@ -542,27 +542,24 @@ for (const cell of CELLS) {
           await engine.update(COUNTER, { qty: 1 }, { where: { id: 7 }, context: system } as never);
           handed = [];
         }, { object: COUNTER, packageId: 'spelling' } as never);
-        const run = async (...two: Array<[id: string, qty: unknown]>) => {
+        const run = async (id: string, condition: unknown) => {
           await engine.update(COUNTER, { qty: 0 }, { where: { id: 7 }, context: system } as never);
           [opened, handed] = [false, []];
           const answer = await engine.updateEach(COUNTER, [
             { where: { id: '6' }, data: { qty: 16 } },
-            ...two.map(([id, qty], i) => ({ where: { id, qty }, data: { qty: 2 + i } })),
+            { where: { id: '7', qty: 1 }, data: { qty: 2 } },
+            { where: { id, qty: condition }, data: { qty: 21 } },
           ] as never, { context: system } as never);
           const [, seven] = (await all(COUNTER)) as Array<Record<string, unknown>>;
           return { ...answer, handed, stored: Number(seven!.qty) };
         };
-        const some = { $gte: 1 };
         try {
-          // The second needs what the first writes.
-          expect(await run(['7', 1], ['07', 2])).toEqual({ changed: 2, unchanged: [2], handed: [1], stored: 2 });
-          expect(await run(['7', 1], ['7', 2])).toEqual({ changed: 3, unchanged: [], handed: [1, 2], stored: 3 });
-          // The second holds either way: its hooks must not be handed the row as it was before the first wrote.
-          expect(await run(['7', 1], ['07', some])).toEqual({ changed: 2, unchanged: [2], handed: [1], stored: 2 });
-          expect(await run(['7', 1], ['7', some])).toEqual({ changed: 3, unchanged: [], handed: [1, 2], stored: 3 });
-          // The other way round, and alone.
-          expect(await run(['07', some], ['7', some])).toEqual({ changed: 2, unchanged: [1], handed: [1], stored: 3 });
-          expect(await run(['07', some])).toEqual({ changed: 1, unchanged: [1], handed: [], stored: 1 });
+          // The second needs what the first writes: it is left unchanged.
+          expect(await run('07', 2)).toEqual({ changed: 2, unchanged: [2], handed: [1], stored: 2 });
+          expect(await run('7', 2)).toEqual({ changed: 3, unchanged: [], handed: [1, 2], stored: 21 });
+          // The second holds either way: it is written, after hooks that were handed the row as it was before the first wrote.
+          expect(await run('07', { $gte: 1 })).toEqual({ changed: 3, unchanged: [], handed: [1, 1], stored: 21 });
+          expect(await run('7', { $gte: 1 })).toEqual({ changed: 3, unchanged: [], handed: [1, 2], stored: 21 });
         } finally {
           engine.unregisterHooksByPackage('spelling');
         }

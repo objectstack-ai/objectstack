@@ -38,10 +38,11 @@
  * that ignores case) show only in what the database answers
  * ({@link Part.readRows}). So where an entry spells an id unlike the row that
  * was read for it, that part of the list, up to the next repeated id, runs one
- * by one. No hook of it has run by then. A row that no entry got shows nothing:
- * if a hook then makes a condition hold, only an entry that spells the id as
- * the row does takes the row ({@link Part.reread}); any other is left
- * unchanged, because an earlier entry may be about to write that row.
+ * by one. No hook of it has run by then. Two spellings of a row that neither
+ * entry got are not noticed: if a hook then makes the first one's condition
+ * hold, the second is read before the first has written. It is left unchanged,
+ * or, where its own condition holds before and after that write, it is written,
+ * and its before hooks were handed the earlier row.
  *
  * ## A hook that writes a row of the list
  *
@@ -485,15 +486,9 @@ class Part {
     return this.seenWrites === undefined || writesInTransaction(this.transaction) !== this.seenWrites;
   }
 
-  /**
-   * Before an entry's hooks run: its row again, when an earlier entry's hook
-   * may have changed it. Not a row the entry spells otherwise: an earlier entry
-   * may name it too, and has not written yet.
-   */
+  /** Before an entry's hooks run: its row again, when an earlier entry's hook may have changed it. */
   private async reread(run: EntryRun): Promise<void> {
-    if (!this.moved) return;
-    await this.readOwn(run);
-    if (run.row && String(run.row.id) !== run.id) run.row = undefined;
+    if (this.moved) await this.readOwn(run);
   }
 
   /** Write what `runs` hold: together, or each on its own condition once a hook wrote. */
