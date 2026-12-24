@@ -1054,6 +1054,11 @@ const ko = {
     readOnly: {
       short: "읽기 전용",
     },
+    synced: {
+      title: '외부 시스템에서 동기화됨',
+      body: '이 레코드는 동기화로 기록되므로 여기서는 읽기 전용입니다. 원본 시스템에서 수정하면 다음 동기화 때 반영됩니다.',
+      note: '외부 시스템에서 동기화됨, 여기서는 읽기 전용. 수정은 원본 시스템에서',
+    },
     systemWritable: {
       short: "기본 제공 · 편집 가능",
       title: "플랫폼 정의, 관리자 쓰기 가능",
@@ -3591,7 +3596,7 @@ const ko = {
         submitting: "업데이트 중…",
         mismatch: "새 비밀번호가 일치하지 않습니다.",
         sameAsTemporary: "임시 비밀번호와 다른 새 비밀번호를 설정하세요.",
-        wrongPassword: "입력한 비밀번호가 올바르지 않습니다. 확인 후 다시 시도하세요.",
+        wrongPassword: "현재 비밀번호가 올바르지 않습니다. 확인 후 다시 시도하세요.",
         failed: "비밀번호를 변경할 수 없습니다.",
       },
       mfa: {
@@ -3755,6 +3760,13 @@ const ko = {
     docConflictTitle: '패키지 선택',
     docConflictDescription: '{{name}} 문서를 제공하는 설치된 패키지가 둘 이상 있습니다. 읽을 문서를 여세요.',
     docConflictCandidates: '이 문서를 제공하는 패키지',
+    docAccessDenied: '이 문서에 접근할 권한이 없습니다',
+    docNotFoundTitle: '문서를 찾을 수 없습니다',
+    docNotFoundDescription: '이름이 {{name}}인 문서가 설치되어 있지 않습니다. 설치되지 않은 패키지의 문서이거나 새 버전에서 제거되었을 수 있습니다.',
+    bookNotFoundTitle: '책을 찾을 수 없습니다',
+    bookNotFoundDescription: '이름이 {{name}}인 책이 설치되어 있지 않습니다.',
+    bookOrDocNotFoundDescription: '이름이 {{name}}인 책이나 문서가 설치되어 있지 않습니다.',
+    bookEmpty: '이 책에는 아직 문서가 없습니다.',
     documentation: '문서',
     uncategorized: '미분류',
     backToApp: '{{app}}(으)로 돌아가기',

@@ -25,7 +25,7 @@ export class MyPlugin implements Plugin {
     // A plugin owns its config: take it as a constructor/factory argument and
     // parse it yourself (with a Zod schema, say) before use. The kernel never
     // receives plugin config — the old `configSchema` metadata field was
-    // retired under ADR-0049 because nothing could ever run it.
+    // retired because nothing could ever run it.
     constructor(private readonly options: { apiKey?: string } = {}) {}
 
     /**
@@ -136,7 +136,7 @@ export interface Plugin {
     dependencies?: string[];
 
     /**
-     * Soft dependencies (Optional) — order-if-present, ADR-0116.
+     * Soft dependencies (Optional) — order-if-present.
      * Hoisted ahead exactly like `dependencies` when composed, silently
      * skipped when absent. For plugins that degrade without the dependency
      * but must never initialize before it.
@@ -144,7 +144,7 @@ export interface Plugin {
     optionalDependencies?: string[];
 
     /**
-     * Services this plugin resolves SYNCHRONOUSLY during init() (ADR-0116).
+     * Services this plugin resolves SYNCHRONOUSLY during init().
      * Validated before Phase 1 and again immediately before this plugin's
      * init, so a misordered composition fails with a named error instead of
      * crashing inside your init.
@@ -152,7 +152,7 @@ export interface Plugin {
     requiresServices?: string[];
 
     /**
-     * Services this plugin's init() registers UNCONDITIONALLY (ADR-0116).
+     * Services this plugin's init() registers UNCONDITIONALLY.
      * Never declare an option-gated registration.
      */
     providesServices?: string[];
@@ -271,7 +271,7 @@ Plugins follow a strict three-phase lifecycle managed by the kernel:
 `kernel.use()` **registration order is not a contract**. Init order comes from
 the dependency graph, so "it works because I registered it later" is luck, and
 it is the recipe behind two production bugs (a server that booted with no
-tables, then [#4085](https://github.com/objectstack-ai/objectstack/issues/4085)).
+tables, then a second like it).
 Anything you resolve in `start()` needs no declaration — Phase 1 completes
 before any `start()` runs. For `init()`, pick one of two:
 
