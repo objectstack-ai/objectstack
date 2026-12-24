@@ -130,7 +130,8 @@
   },
   "languages": {
     "zh": {
-      "browserLocale": "zh-CN"
+      "browserLocale": "zh-CN",
+      "timezone": "Asia/Shanghai"
     }
   },
   "bpm": 120,
@@ -2825,11 +2826,17 @@
             ],
             [
               "@打开",
-              "notOwn.own"
+              [
+                1264,
+                486
+              ]
             ],
             [
               1,
-              "notOwn.own"
+              [
+                1264,
+                486
+              ]
             ]
           ],
           "clicks": [
@@ -2844,7 +2851,7 @@
           "text": {
             "zh": {
               "say": "状态跟着走。通过了，改成已批准。驳回了，退回草稿。",
-              "headline": "批完了，**状态自己改**",
+              "headline": "批完了，**状态自动改**",
               "line": "通过：已批准。驳回：退回草稿"
             }
           },
