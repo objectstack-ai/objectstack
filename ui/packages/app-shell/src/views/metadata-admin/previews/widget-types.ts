@@ -21,15 +21,28 @@
  * does not route. `AddWidgetPicker.oneRegistry-26745.test.tsx` re-checks that
  * from this side, through the real `DashboardRenderer`.
  *
- * ## Not offered yet (objectstack#43810)
+ * ## Not offered: a name that adds no drawing (objectstack#43810, objectstack#44774)
  *
- * `gauge`, `solid-gauge` and `bullet` draw one number today, exactly as
- * `metric` does (`METRIC_LIKE_TYPES` in `@object-ui/plugin-dashboard`), so an
- * author who picks one gets something that does not look like its name. Their
- * rows carry `offered: false`: neither picker offers them. A widget STORED with
- * one keeps it, draws as before, and still reads its name in the Type select.
- * When a type gets its own drawing, removing the flag from its row is the
- * whole change here.
+ * No two entries draw the same chart or the same number: an author could not
+ * tell them apart. A type that adds no drawing of its own carries
+ * `offered: false` on its row, and neither picker offers it:
+ *
+ * - `gauge`, `solid-gauge` and `bullet` draw one number today, exactly as
+ *   `metric` does (`METRIC_LIKE_TYPES` in `@object-ui/plugin-dashboard`), so an
+ *   author who picks one gets something that does not look like its name. When
+ *   such a type gets its own drawing, removing the flag from its row is the
+ *   whole change here.
+ * - `column` draws the chart `bar` draws. The picker keeps `bar`.
+ * - `kpi` shows the number `metric` shows, in another frame and with other
+ *   words around it: a `kpi` card has a title bar, its description and the
+ *   measure's name; a `metric` card puts the title inside the tile, and its
+ *   description takes the place of the measure's name. The picker keeps
+ *   `metric`.
+ *
+ * A widget STORED with one of the five keeps it, draws as before, and still
+ * reads its name in the Type select. `AddWidgetPicker.oneRegistry-26745.test.tsx`
+ * draws every type through the real renderer and refuses two offered types that
+ * come out the same.
  *
  * What stays per type is PRESENTATION — its names, category and icon — in
  * {@link WIDGET_TYPE_PRESENTATION}, which is checked against the spec type
@@ -92,7 +105,7 @@ export interface WidgetTypeMeta {
   selectLabelKey: string;
   category: WidgetCategory;
   icon: LucideIcon;
-  /** `false`: known and drawn, but not offered to an author who has not stored it (objectstack#43810). */
+  /** `false`: known and drawn, but not offered to an author who has not stored it (objectstack#43810, objectstack#44774). */
   offered?: false;
   /** Sensible defaults applied when this widget is added. */
   defaults?: Record<string, unknown>;
@@ -118,7 +131,7 @@ const WIDGET_TYPE_PRESENTATION = {
     category: 'chart',
     icon: BarChart2,
   },
-  column: { label: 'Column chart', labelKey: 'engine.widgetPicker.type.column', selectLabelKey: 'engine.inspector.widget.type.column', category: 'chart', icon: ChartColumn },
+  column: { label: 'Column chart', labelKey: 'engine.widgetPicker.type.column', selectLabelKey: 'engine.inspector.widget.type.column', category: 'chart', icon: ChartColumn, offered: false },
   line: { label: 'Line chart', labelKey: 'engine.widgetPicker.type.line', selectLabelKey: 'engine.inspector.widget.type.line', category: 'chart', icon: LineChart },
   area: { label: 'Area chart', labelKey: 'engine.widgetPicker.type.area', selectLabelKey: 'engine.inspector.widget.type.area', category: 'chart', icon: AreaChart },
   pie: { label: 'Pie chart', labelKey: 'engine.widgetPicker.type.pie', selectLabelKey: 'engine.inspector.widget.type.pie', category: 'chart', icon: PieChart },
@@ -138,7 +151,7 @@ const WIDGET_TYPE_PRESENTATION = {
     offered: false,
   },
   metric: { label: 'Metric (KPI)', labelKey: 'engine.widgetPicker.type.metric', selectLabelKey: 'engine.inspector.widget.type.metric', category: 'kpi', icon: Hash },
-  kpi: { label: 'KPI', labelKey: 'engine.widgetPicker.type.kpi', selectLabelKey: 'engine.inspector.widget.type.kpi', category: 'kpi', icon: TrendingUp },
+  kpi: { label: 'KPI', labelKey: 'engine.widgetPicker.type.kpi', selectLabelKey: 'engine.inspector.widget.type.kpi', category: 'kpi', icon: TrendingUp, offered: false },
   bullet: { label: 'Bullet chart', labelKey: 'engine.widgetPicker.type.bullet', selectLabelKey: 'engine.inspector.widget.type.bullet', category: 'kpi', icon: ChartBarBig, offered: false },
   radar: { label: 'Radar chart', labelKey: 'engine.widgetPicker.type.radar', selectLabelKey: 'engine.inspector.widget.type.radar', category: 'chart', icon: Radar },
   table: { label: 'Data table', labelKey: 'engine.widgetPicker.type.table', selectLabelKey: 'engine.inspector.widget.type.table', category: 'data', icon: Table2 },

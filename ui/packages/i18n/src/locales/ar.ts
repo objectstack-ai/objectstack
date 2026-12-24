@@ -973,6 +973,12 @@ const ar = {
     loadErrorRejectedMessage: "تعذّر على الخادم معالجة عامل التصفية أو خيارات الاستعلام لطريقة العرض هذه. مسح عوامل التصفية يحل المشكلة عادةً؛ وإذا كانت طريقة العرض محفوظة بهذا الشكل، فيجب على المسؤول تصحيحها.",
     loadErrorUnknownColumnMessage: "العمود «{{column}}» يعرض الحقل «{{field}}»، وهو حقل غير موجود في {{object}}. يجب على المسؤول تصحيح هذا العمود في طريقة العرض أو إزالته.",
     loadErrorUnknownFieldMessage: "يشير استعلام طريقة العرض هذه إلى الحقل «{{field}}»، وهو حقل غير موجود في {{object}}. مسح عوامل التصفية يحل المشكلة عادةً؛ وإذا كانت طريقة العرض محفوظة بهذا الشكل، فيجب على المسؤول تصحيحها.",
+    loadErrorRelatedLimitTitle: "عدد كبير جدًا من السجلات المرتبطة المطابقة",
+    loadErrorRelatedLimitMessage: "يطابق أكثر من {{limit}} سجل في «{{lookup}}» عامل التصفية هذا. ضيّق الشرط الخاص بـ«{{lookup}}» لعرض هذه القائمة.",
+    loadErrorRelatedUnsupportedTitle: "لا يمكن تصفية هذه القائمة حسب حقل في سجل مرتبط",
+    loadErrorRelatedUnsupportedMessage: "أزل الشرط على حقل من «{{lookup}}» وصفِّ حسب حقل من هذه القائمة بدلاً من ذلك.",
+    loadErrorRelatedClosedTitle: "لا يمكن تصفية هذه القائمة حسب حقل من «{{lookup}}»",
+    loadErrorRelatedClosedMessage: "السجلات في «{{lookup}}» غير متاحة للتصفية. أزل الشرط الخاص بـ«{{lookup}}» لعرض هذه القائمة. إذا كانت طريقة العرض نفسها تحدده، فيجب أن يغيّرها المسؤول.",
     loadErrorApiDisabledTitle: "هذا الكائن غير متاح عبر واجهة API",
     loadErrorApiDisabledMessage: "لا يمكن لهذه الصفحة تحميل سجلاتها لأن الكائن غير معروض عبر واجهة API. هذا إعداد خاص بالكائن نفسه وليس صلاحية — يجب على المسؤول تفعيل الوصول عبر API حتى تعمل هذه الصفحة.",
     refreshFailed: 'تعذّر تحديث هذه السجلات. قد لا تكون محدّثة.',
@@ -1087,6 +1093,7 @@ const ar = {
     groupingUnstoredRemove: "إزالة من التجميع",
     draftOnlyQueryDropped: "لم تتم التصفية أو الفرز حسب {{fields}}: هذا الحقل موجود في المسودة فقط حتى النشر.",
     withheldFieldsLeftOut: "لا يتم العرض أو التصفية أو الفرز أو التجميع حسب {{fields}}: الحزمة التي تضيف هذا الحقل معطلة. سيعود عند تفعيل الحزمة.",
+    relatedConditionLeftOut: 'أحد حقول عامل التصفية هذا غير متاح. تُعرض القائمة من دون هذا الشرط.',
     inlineEditShort: "تحرير مضمّن",
     inlineEditLabel: "حرّر السجلات مباشرة (انقر خلية للتحرير)",
     // The list's Options menu.
@@ -1438,6 +1445,12 @@ const ar = {
     readonlyTooltip: "عرض النظام — معرَّف في الكود، للقراءة فقط.",
     malformedFilter: "عامل تصفية طريقة العرض هذه غير صالح، لذا لا تُعرض أي سجلات: يتعذّر تطبيق الشرط {{subject}}.",
     exportNotPermitted: "ليس لديك إذن لتصدير هذه السجلات. تواصل مع المسؤول إذا كنت تعتقد أنه يجب أن تتمكن من ذلك.",
+    exportColumnsLeftOut: "لا يتضمن الملف المُصدَّر هذه الأعمدة: {{columns}}. ليس لديك إذن لتصدير السجلات التي تأتي منها. تواصل مع المسؤول إذا كنت تعتقد أنه يجب أن تتمكن من ذلك.",
+    exportColumnsNotPermitted: "ليس لديك إذن لتصدير السجلات التي تأتي منها هذه الأعمدة: {{columns}}. تواصل مع المسؤول إذا كنت تعتقد أنه يجب أن تتمكن من ذلك.",
+    exportColumnsSwitchedOff: "يتعذّر تصدير هذه الأعمدة: {{columns}}. السجلات التي تأتي منها غير متاحة للتصدير.",
+    exportColumnsNotServed: "لا يتضمن الملف المُصدَّر هذه الأعمدة: {{columns}}. لم يعد السجل المرتبط يحتوي على هذه المعلومات، أو أن المعلومات من هذا النوع لا يمكن تصديرها. أخفِ هذه الأعمدة أو أزلها حتى لا تظهر هذه الرسالة مرة أخرى.",
+    exportColumnsNothingToWrite: "لا تحتوي هذه الأعمدة على ما يمكن تصديره: {{columns}}. لم يعد السجل المرتبط يحتوي على هذه المعلومات، أو أن المعلومات من هذا النوع لا يمكن تصديرها. أخفِها أو أزلها، وأظهر عمودًا آخر واحدًا على الأقل، ثم صدّر مرة أخرى.",
+    exportNoFile: "لم يُصدَّر أي ملف. {{reasons}}",
     noObject: "لم يُحدَّد أي كائن: عيّن {{property}} أو dataSource.object.",
   },
   designer: {
@@ -2027,13 +2040,14 @@ const ar = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: "لا توجد بيانات بعد",
-      message: "تم تحميل هذه الأداة بنجاح، لكن الاستعلام لم يُرجع أي سجلات بعد.",
+      title: "لا يوجد ما يمكن عرضه",
+      message: "لا يوجد شيء هنا في الوقت الحالي.",
       sourceLabel: "مصدر البيانات:",
     },
     loading: "جارٍ التحميل…",
@@ -2632,6 +2646,19 @@ const ar = {
       recordWriteCancelReason: "تم الإلغاء من البطاقة",
       recordWriteOpenFormReason: "تم فتح النموذج الكامل بدلاً من ذلك",
       recordWriteDropped: "غير مُضمَّن",
+      recordWriteDropReason: {
+        unknown_field: "لا يوجد حقل بهذا الاسم",
+        system_field: "يملؤه النظام تلقائيًا",
+        computed_field: "يُحسب تلقائيًا",
+        readonly_field: "للقراءة فقط",
+        hand_locked_field: "لا يمكن تعديله يدويًا",
+        unsupported_type: "لا يمكن تعيينه من المحادثة",
+        not_editable: "ليس لديك إذن لتعديل هذا الحقل",
+        record_not_editable: "ليس لديك إذن لتعديل هذا السجل",
+        empty_value: "لم تُحدَّد أي قيمة",
+        invalid_value: "القيمة لا تناسب هذا الحقل",
+        lookup_unresolved: "لم يُعثر على سجل مطابق يمكنك عرضه",
+      },
       recordWriteUnnamedFileLabel: "ملف مرفق",
       recordWriteSubmitting: "جارٍ الكتابة…",
       recordWriteWritten: "تمت الكتابة",
@@ -3302,6 +3329,7 @@ const ar = {
       delete: "حذف",
       deleteViewTitle: "حذف العرض",
       deleteViewConfirm: "حذف العرض \"{{name}}\"؟ لا يمكن التراجع عن ذلك.",
+      deleteDefaultViewConfirm: "حذف العرض \"{{name}}\"؟ هذا هو العرض الافتراضي لهذه القائمة. من دونه تُفتح القائمة على \"{{next}}\" لكل من لم يثبّت عرضًا آخر. لا يمكن التراجع عن ذلك.",
       restoreFactory: "استعادة",
       restoreFactoryTitle: "استعادة إصدار المصنع",
       restoreFactoryConfirm: "استعادة العرض \"{{name}}\" إلى الإصدار الذي تأتي به حزمته؟ سيرى كل من يستخدم هذا العرض إصدار المصنع مرة أخرى، وستتم إزالة الاسم والتثبيت والإعداد الافتراضي التي تم تغييرها هنا.",
@@ -6466,6 +6494,13 @@ const ar = {
       between: 'بين',
       before: 'قبل',
       after: 'بعد',
+    },
+    related: {
+      leavesOutEmpty: 'لا تظهر السجلات التي يكون فيها الحقل «{{lookup}}» فارغًا.',
+      onlyEmpty: 'عرض السجلات التي يكون فيها الحقل «{{lookup}}» فارغًا فقط',
+      gone: 'الحقل غير متاح',
+      goneValue: 'غير مطبّق',
+      goneHint: 'هذا الحقل غير متاح، لذلك تتجاهل القائمة هذا الشرط. يمكنك إزالته.',
     },
     sort: {
       advanced: 'كل مستويات الفرز',
