@@ -340,7 +340,7 @@
  * the same PR, so the change to what runs is read where it is made. The pin is a JSON record beside this script, not a
  * table in it, so no path literal here is read as this gate's population.
  *
- * Known bounds: the rows of `core`, which only `live-e2e-ui` ORs in, are not
+ * Known bounds: the rows of `core`, which only `live-e2e-ui-first` ORs in, are not
  * pinned here (the first, third and fourth subjects hold them); the workflow's
  * own `on:` triggers, their `paths:` / `paths-ignore:` and `branches:` filters,
  * which decide whether ci.yml runs at all and so gate every ui job before any

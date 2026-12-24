@@ -38,8 +38,15 @@ export const UI_JOBS = {
  * objectui's live-e2e lane, `live-e2e.yml`, ported to the root as its own job
  * on the workspace backend (objectstack#27154). Not one of `UI_JOBS`: it runs
  * none of the lint, type-check or vitest gates those pins hold the four to.
+ * Three jobs since objectstack#44409: the lane, its replacement for a machine
+ * too slow to build (the same steps, through a YAML alias, so a TEXT read of
+ * that job finds none), and the required name, which carries their result.
  */
-export const UI_LIVE_E2E_JOB = 'live-e2e-ui';
+export const UI_LIVE_E2E = {
+  first: 'live-e2e-ui-first',
+  second: 'live-e2e-ui-second',
+  verdict: 'live-e2e-ui',
+} as const;
 
 /**
  * objectui's coverage lane, ported to the root as a nightly workflow

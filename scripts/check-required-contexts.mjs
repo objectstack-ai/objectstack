@@ -490,7 +490,9 @@ export const REQUIRED_CONTEXTS = [
       '#25914 ruling 6435339772 Q1 A (the required check), re-based by ruling 6464191239 letter D on the workspace backend, ' +
       'maintainer 「其他同意」 2026-10-28T08:22Z — this row is the repo half (#27154); the ruleset entry is the maintainer\'s, ' +
       'in the same sitting as the merge (#9325)',
-    carries: 'the Console against a real workspace backend: the allowlisted `ui/e2e/live` specs',
+    carries:
+      'the Console against a real workspace backend: the allowlisted `ui/e2e/live` specs, read through the job that carries ' +
+      'the result of the lane\'s two attempts, `live-e2e-ui-first` and `live-e2e-ui-second` (#44409)',
   },
   {
     workflow: 'ci.yml',

@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 
-import { rootCiPath, UI_JOBS, UI_LIVE_E2E_JOB } from './helpers/root-ci';
+import { rootCiPath, UI_JOBS, UI_LIVE_E2E } from './helpers/root-ci';
 
 /**
  * objectui#6577 — cache bookkeeping voided a verdict the gate had already
@@ -46,12 +49,15 @@ interface Step {
   'timeout-minutes'?: number;
   'continue-on-error'?: boolean;
   with?: Record<string, string>;
+  env?: Record<string, string>;
 }
 interface Job {
   name?: string;
   needs?: string | string[];
   if?: string;
   'timeout-minutes'?: number;
+  outputs?: Record<string, string>;
+  env?: Record<string, string>;
   steps: Step[];
 }
 
@@ -69,17 +75,19 @@ const CACHE_JOBS = [DEPS_JOB, ...Object.values(UI_JOBS)];
  *     was "does not rise" (#6577's ruled-out non-fix).
  *   - lint-ui, build-e2e-ui: #25869 row F13, the ceiling comment above lint-ui.
  *   - ui-deps: the derivation on that job.
- *   - live-e2e-ui: the derivation on that job, by the lint-ui rule over its
- *     first population, `main`'s push and schedule runs plus the merge-queue
- *     runs (objectstack#27228). It saves no cache, so it
- *     is pinned here for its ceiling alone, not one of `CACHE_JOBS`.
+ *   - live-e2e-ui-first, live-e2e-ui-second: the derivation on that lane, by
+ *     the lint-ui rule over its first population, `main`'s push and schedule
+ *     runs plus the merge-queue runs (objectstack#27228). They save no cache,
+ *     so they are not among `CACHE_JOBS`; the last describe below holds the
+ *     rest of that lane.
  */
 const CEILINGS: Record<string, number> = {
   [DEPS_JOB]: 25,
   [UI_JOBS.typeCheck]: 40,
   [UI_JOBS.lint]: 40,
   [UI_JOBS.buildE2e]: 35,
-  [UI_LIVE_E2E_JOB]: 45,
+  [UI_LIVE_E2E.first]: 45,
+  [UI_LIVE_E2E.second]: 45,
 };
 
 /** The pinned jobs whose ceiling in `wf` is not the pinned value, as `key: found ≠ pinned`. */
@@ -215,10 +223,10 @@ describe('root ci.yml — the ui jobs\' cache saves are bounded and non-fatal (o
     // The value it carried before the re-derivation, and a job that lost its
     // ceiling altogether: each must read as moved, and nothing else may.
     const moved = structuredClone(workflow);
-    moved.jobs[UI_LIVE_E2E_JOB]['timeout-minutes'] = 40;
-    expect(movedCeilings(moved)).toEqual([`${UI_LIVE_E2E_JOB}: 40 ≠ 45`]);
-    delete moved.jobs[UI_LIVE_E2E_JOB]['timeout-minutes'];
-    expect(movedCeilings(moved)).toEqual([`${UI_LIVE_E2E_JOB}: undefined ≠ 45`]);
+    moved.jobs[UI_LIVE_E2E.first]['timeout-minutes'] = 40;
+    expect(movedCeilings(moved)).toEqual([`${UI_LIVE_E2E.first}: 40 ≠ 45`]);
+    delete moved.jobs[UI_LIVE_E2E.first]['timeout-minutes'];
+    expect(movedCeilings(moved)).toEqual([`${UI_LIVE_E2E.first}: undefined ≠ 45`]);
     expect(movedCeilings(workflow)).toEqual([]);
   });
 });
@@ -291,4 +299,172 @@ describe('root ci.yml — ui-deps builds the seven packages once for the ui jobs
     // the other never built: it would build cold in every ui job again.
     expect(buildCommand(step(key, BUILD_STEP).run ?? '')).toBe(buildCommand(step(DEPS_JOB, BUILD_STEP).run ?? ''));
   });
+});
+
+/**
+ * objectstack#44409: the closure build of one queue run took 38 min 47 s on a
+ * slow machine, the job died at its ceiling, and a sound pull request left the
+ * merge queue. The build now runs under a limit of its own; only when that
+ * limit ended it does a second job run the same steps on another machine, and
+ * the required `Live E2E UI` reads the two. The two scripts below are taken out
+ * of ci.yml and RUN, so what is judged is what the runner executes.
+ */
+describe('root ci.yml: Live E2E UI gives a machine too slow to build one replacement (objectstack#44409)', () => {
+  const liveJob = (key: string): Job => {
+    const found = workflow.jobs[key];
+    expect(found, `ci.yml must still define a \`${key}:\` job`).toBeDefined();
+    return found;
+  };
+  const first = liveJob(UI_LIVE_E2E.first);
+  const second = liveJob(UI_LIVE_E2E.second);
+  const verdict = liveJob(UI_LIVE_E2E.verdict);
+  const LIVE_BUILD = 'Build the workspace backend and the @objectstack packages objectui consumes';
+  const NOT_STOPPED = "steps.build.outputs.over_limit != 'true'";
+  const build = first.steps.find((s) => s.name === LIVE_BUILD) as Step;
+
+  let dir = '';
+  beforeAll(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'live-e2e-ui-'));
+  });
+  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  it('runs one text in both attempts, on two machines', () => {
+    expect(first.steps.length, 'the lane parsed to implausibly few steps').toBeGreaterThan(10);
+    expect(second.steps).toEqual(first.steps);
+    expect(second.env).toEqual(first.env);
+    expect(second.outputs).toEqual(first.outputs);
+  });
+
+  it('starts the second attempt on the first one\'s word alone, and carries both in the required name', () => {
+    const word = `needs.${UI_LIVE_E2E.first}.outputs.build_over_limit == 'true'`;
+    expect(second.if).toContain(` && needs.${UI_LIVE_E2E.first}.result == 'success' && ${word} }}`);
+    expect(first.outputs?.build_over_limit).toBe('${{ steps.build.outputs.over_limit }}');
+    expect(first.outputs?.specs_passed).toBe('${{ steps.specs.outputs.passed }}');
+    expect(verdict.name).toBe('Live E2E UI');
+    // `always()`: a job that skips under a required name counts as passed. The
+    // other term is the push that borrowed the queue's verdict (#31519).
+    expect(verdict.if).toBe("always() && needs.queue-verdict.outputs.covered != 'true'");
+    expect(verdict.steps.map((s) => s.uses).filter(Boolean), 'the verdict job installs and builds nothing').toEqual([]);
+    // The skip the verdict calls right is the first attempt's own condition.
+    const owed = verdict.steps[0].env?.LANE_OWED ?? '';
+    expect(first.if).toBe(owed.replace('${{ ', '${{ !cancelled() && ').replace(/ \}\}$/, " && needs.queue-verdict.outputs.covered != 'true' }}"));
+  });
+
+  it('skips every later step once the limit ended the build, and retries no spec', () => {
+    const later = first.steps.slice(first.steps.indexOf(build) + 1);
+    expect(later.length).toBeGreaterThan(5);
+    // The artefact upload runs behind a failure alone, which a stopped first attempt has not.
+    const unguarded = later.filter((s) => !(s.if ?? '').includes(NOT_STOPPED)).map((s) => s.if);
+    expect(unguarded).toEqual(['${{ !cancelled() && failure() }}']);
+    const specs = later.filter((s) => s.id === 'specs');
+    expect(specs.map((s) => s.run)).toEqual([
+      'pnpm --dir ui run test:e2e:live:ci --retries 0\necho "passed=true" >> "$GITHUB_OUTPUT"\n',
+    ]);
+  });
+
+  // The limit is GNU `timeout` in a session of its own; the lane runs on Linux only.
+  describe.runIf(process.platform === 'linux')('the build step, run with a stand-in for pnpm', () => {
+    /** The pids under `list` that still run: a zombie nobody reaped does not. */
+    const alive = (list: string): string[] =>
+      (fs.existsSync(list) ? fs.readFileSync(list, 'utf8').trim().split('\n') : []).filter((pid) => {
+        try {
+          return !/\) Z /.test(fs.readFileSync(`/proc/${pid}/stat`, 'utf8'));
+        } catch {
+          return false;
+        }
+      });
+    /** Runs the step with `pnpm` replaced by `body`, as GitHub runs it: `bash -e`. */
+    const run = (body: string, jobKey: string, limit = '2s') => {
+      const at = fs.mkdtempSync(path.join(dir, 'build-'));
+      const pids = path.join(at, 'pids');
+      const output = path.join(at, 'output');
+      fs.writeFileSync(output, '');
+      fs.writeFileSync(path.join(at, 'step.sh'), build.run ?? '');
+      fs.writeFileSync(path.join(at, 'pnpm'), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
+      const result = spawnSync('bash', ['-e', path.join(at, 'step.sh')], {
+        encoding: 'utf8',
+        timeout: 30_000,
+        env: {
+          ...process.env,
+          PATH: `${at}:${process.env.PATH}`,
+          RUNNER_TEMP: at,
+          RUNNER_NAME: 'a test',
+          GITHUB_JOB: jobKey,
+          GITHUB_OUTPUT: output,
+          BUILD_LIMIT: limit,
+          PIDS: pids,
+        },
+      });
+      return { status: result.status, stdout: result.stdout, output: fs.readFileSync(output, 'utf8').trim(), alive: alive(pids), pids };
+    };
+    // Two children as turbo's tasks are: each in its own process group (`set
+    // -m`), one of them deaf to TERM.
+    const SLOW = [
+      'set -m',
+      'sleep 300 & echo $! >> "$PIDS"',
+      '( trap "" TERM; while :; do sleep 1; done ) & echo $! >> "$PIDS"',
+      'wait',
+    ].join('\n');
+
+    it('is limited to 15 minutes', () => {
+      expect(build.env?.BUILD_LIMIT).toBe('15m');
+    });
+
+    it('stopped at the limit, first attempt: says so, is not red, leaves no process', () => {
+      const r = run(SLOW, UI_LIVE_E2E.first);
+      expect(fs.readFileSync(r.pids, 'utf8').trim().split('\n'), 'the stand-in started both children').toHaveLength(2);
+      expect([r.status, r.output, r.alive]).toEqual([0, 'over_limit=true', []]);
+    });
+
+    it('stopped at the limit, second attempt: red, leaves no process', () => {
+      const r = run(SLOW, UI_LIVE_E2E.second);
+      expect([r.status, r.output, r.alive]).toEqual([1, 'over_limit=true', []]);
+    });
+
+    it.each([
+      ['a build that fails', 'exit 7', 7, ''],
+      ['a build that fails just before the limit', 'sleep 1.7; exit 7', 7, ''],
+      ['a build that itself exits with the status `timeout` uses', 'exit 124', 124, ''],
+      ['a build that prints the words `timeout` uses', 'echo "timeout: sending signal TERM" >&2; exit 7', 7, ''],
+      ['a build that passes', 'echo "$*"', 0, 'over_limit=false'],
+    ])('%s keeps its own result', (_, body, status, output) => {
+      const r = run(body, UI_LIVE_E2E.first);
+      expect([r.status, r.output]).toEqual([status, output]);
+      if (status === 0) expect(r.stdout).toContain('exec turbo run build --concurrency=4 --filter=@objectstack/cli... ');
+    });
+  });
+
+  it('the required name is green in three cases of all the words it can read, and red in every other', () => {
+    const RESULTS = ['success', 'failure', 'cancelled', 'skipped', 'abandoned', ''];
+    const WORDS: Array<[string, string[]]> = [
+      ['FILTER', ['success', 'failure', 'cancelled', 'skipped', '']],
+      ['LANE_OWED', ['true', 'false', '']],
+      ['FIRST', RESULTS],
+      ['FIRST_OVER_LIMIT', ['true', 'false', 'unknown', '']],
+      ['FIRST_PASSED', ['true', '']],
+      ['SECOND', RESULTS],
+      ['SECOND_PASSED', ['true', '']],
+    ];
+    expect(Object.keys(verdict.steps[0].env ?? {}), 'every word the step reads is in the table').toEqual(WORDS.map(([name]) => name));
+    const rows = WORDS.reduce<string[][]>((all, [, values]) => all.flatMap((row) => values.map((v) => [...row, v])), [[]]);
+    expect(rows).toHaveLength(5 * 3 * 6 * 4 * 2 * 6 * 2);
+
+    const script = path.join(dir, 'verdict.sh');
+    fs.writeFileSync(script, verdict.steps[0].run ?? '');
+    const names = WORDS.map(([name]) => name).join(' ');
+    // One bash for all the rows: a subshell per row, so the script's own `exit` ends the row alone.
+    const driver = `script=$(<"$1"); while IFS='|' read -r ${names} _; do if (eval "$script") >/dev/null; then echo "$${WORDS.map(([name]) => name).join('|$')}"; fi; done; echo end`;
+    const result = spawnSync('bash', ['-c', driver, 'verdict', script], {
+      encoding: 'utf8',
+      input: rows.map((row) => `${row.join('|')}|.\n`).join(''),
+      timeout: 60_000,
+    });
+    expect(result.stderr).toBe('');
+    expect(result.stdout.trim().split('\n')).toEqual([
+      'success|true|success|true||success|true', // too slow to build, then a pass on the second machine
+      'success|true|success|false|true|skipped|', // a pass on the first machine, the ordinary run
+      'success|false|skipped|||skipped|', // the diff does not reach the lane
+      'end',
+    ]);
+  }, 60_000);
 });
