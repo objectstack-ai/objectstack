@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
-import { NAMESPACE_PATTERN } from './address-grammar';
+import { NAMESPACE_PATTERN, NAMESPACE_REFUSED_LITERALS, PLATFORM_RESERVED_NAMESPACES } from './address-grammar';
 import {
   validateObjectNamespacePrefix,
   deriveNamespaceFromPackageId,
@@ -79,10 +79,20 @@ describe('deriveNamespaceFromPackageId', () => {
   it.each([
     ['one long word', 'abcdefghijklmnopqrstuvwxyz', 'abcdefghijklmnopqrst'],
     ['a first word of one letter', 'a-bcdefghijklmnopqrstuvwxyz', 'a_bcdefghijklmnopqrs'],
+    ['a platform-reserved first word', 'system-administration', 'system_administratio'],
+    ['a first word the address grammar reads as a literal', 'global-administration', 'global_administratio'],
   ])('cuts at 20 characters when no whole word leaves a namespace: %s', (_why, segment, expected) => {
     expect(deriveNamespaceFromPackageId(`com.example.${segment}`)).toBe(expected);
     expect(expected).toMatch(NAMESPACE_PATTERN);
   });
+
+  it.each([...PLATFORM_RESERVED_NAMESPACES, ...NAMESPACE_REFUSED_LITERALS])(
+    'never cuts back to a namespace the install door refuses: %s',
+    (refused) => {
+      const segment = `${refused}-abcdefghijklmnopqrstuvwxyz`;
+      expect(deriveNamespaceFromPackageId(`com.example.${segment}`)).toBe(segment.replace('-', '_').slice(0, 20));
+    },
+  );
 
   it('leaves a segment of 20 characters or fewer unchanged', () => {
     expect(deriveNamespaceFromPackageId('com.example.abcdefghij-klmnopqrs')).toBe('abcdefghij_klmnopqrs'); // exactly 20

@@ -18,7 +18,7 @@
  * unwired; the doors read it once child K wires them.
  */
 
-import { NAMESPACE_PATTERN } from './address-grammar';
+import { NAMESPACE_PATTERN, PLATFORM_RESERVED_NAMESPACES, validateNamespaceNotAddressLiteral } from './address-grammar';
 import { CUSTOMIZATION_NAMESPACE_SUFFIX } from './customization-package';
 
 /**
@@ -52,8 +52,11 @@ const DERIVED_NAMESPACE_MAX_LENGTH = 20;
 /**
  * `text` within {@link DERIVED_NAMESPACE_MAX_LENGTH} characters: unchanged when
  * it fits or when the limit falls at the end of a word, else cut back to the
- * last whole word. When what is left is no legal namespace (one long word, or a
- * first word of one letter) the plain cut stands.
+ * last whole word. The plain cut stands when what is left is no legal namespace
+ * (one long word, or a first word of one letter), or is one the install door
+ * refuses an author's package: platform-reserved
+ * ({@link PLATFORM_RESERVED_NAMESPACES}), or a literal of the address grammar
+ * ({@link validateNamespaceNotAddressLiteral}).
  *
  * The answer is always a prefix of the plain cut that ends where an underscore
  * follows, so an object named under the plain cut also carries the prefix of
@@ -64,7 +67,10 @@ function cutAtWordEnd(text: string): string {
   if (cut === text) return cut;
   if (text[DERIVED_NAMESPACE_MAX_LENGTH] === '_' && !cut.endsWith('_')) return cut;
   const words = cut.replace(/_+[^_]*$/, '');
-  return NAMESPACE_PATTERN.test(words) ? words : cut;
+  const installable = NAMESPACE_PATTERN.test(words)
+    && !PLATFORM_RESERVED_NAMESPACES.has(words)
+    && validateNamespaceNotAddressLiteral(words) === null;
+  return installable ? words : cut;
 }
 
 /**
@@ -76,7 +82,9 @@ function cutAtWordEnd(text: string): string {
  * of a word: the namespace prefixes every object name of the package for good,
  * so a word cut in half would read as a typo in all of them
  * (`qa1224-ceshi-yingyong` → `qa1224_ceshi`). Only a segment whose leading
- * words leave no legal namespace is cut inside a word. Returns `null` when
+ * words leave no namespace a package may install with is cut inside a word
+ * (`system-administration` → `system_administratio`, `system` being
+ * platform-reserved). Returns `null` when
  * nothing valid can be derived (caller then leaves the namespace unset rather
  * than inventing a bad one). This only supplies a DEFAULT for packages that
  * omit `namespace`; an explicitly declared namespace always wins, and so does

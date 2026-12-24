@@ -250,9 +250,8 @@ describe('[#19417] duplicatePackage derives its namespace with the spec helper',
 });
 
 describe('[#44771] installPackage settles a namespace the manifest does not declare', () => {
-    const id = 'com.example.qa1224-ceshi-yingyong';
     /** The install door over a registry that keeps what it installed. */
-    function makeStoringImpl(stored?: Record<string, unknown>) {
+    function makeStoringImpl(stored?: Record<string, unknown>, id = 'com.example.qa1224-ceshi-yingyong') {
         const rows = new Map<string, { manifest: any }>();
         if (stored) rows.set(id, { manifest: { id, name: 'X', type: 'app', version: '1.0.0', ...stored } });
         const engine = {
@@ -279,6 +278,11 @@ describe('[#44771] installPackage settles a namespace the manifest does not decl
     it('a new package takes the namespace derived from its id, cut at a word', async () => {
         const { install } = makeStoringImpl();
         expect((await install()).namespace).toBe('qa1224_ceshi');
+    });
+
+    it('a new package whose id opens with a platform-reserved word still installs, under the plain cut', async () => {
+        const { install } = makeStoringImpl(undefined, 'com.acme.system-administration');
+        expect((await install()).namespace).toBe('system_administratio');
     });
 
     it('an install over a package keeps the namespace that package holds', async () => {
