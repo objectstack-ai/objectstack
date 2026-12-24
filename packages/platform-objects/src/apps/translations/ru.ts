@@ -20,6 +20,7 @@ export const ru: TranslationData = {
         nav_workbench_tasks: { label: 'Задачи' },
         nav_workbench_notes: { label: 'Заметки' },
         nav_workbench_approvals: { label: 'Согласования' },
+        nav_workbench_people: { label: 'Сотрудники' },
       },
     },
     account: {
