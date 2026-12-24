@@ -82,3 +82,68 @@ export const pivotBucketId = (dimensionValues: Array<string | null>): string =>
  * map a renderer reads to place a measure and to resolve a drill-through.
  */
 export const pivotCellKey = (rowId: string, colId: string): string => JSON.stringify([rowId, colId]);
+
+type DatasetRow = Record<string, unknown>;
+
+/** The parts of a dataset answer {@link datasetBucketRows} reads, rows relabelled as they are drawn. */
+export interface DatasetBucketSource {
+  rows: readonly DatasetRow[];
+  /** The stored value behind each row's dimension, aligned to `rows` by index. */
+  drillRawRows?: readonly DatasetRow[];
+  totals?: ReadonlyArray<{ dimensions: readonly string[]; rows: readonly DatasetRow[] }>;
+  /** The same for the totals: `drillRawTotals[i][j]` aligns to `totals[i].rows[j]`. */
+  drillRawTotals?: ReadonlyArray<readonly DatasetRow[] | undefined>;
+}
+
+/**
+ * The rows to key buckets by: each row of `rows` and of `totals`, with a
+ * dimension's display label replaced by the stored value it was grouped by.
+ *
+ * The server groups by the stored value and then writes the reader's label into
+ * the row, so two records of one name are two rows that read alike. A bucket id
+ * built from the label puts both in one bucket, and the later row overwrites the
+ * earlier one's cell. Build every id of a grouped layout (cells, group headers,
+ * subtotals, row and column totals) from these rows, and draw from the labelled
+ * ones: a layout that takes one id from here and another from a labelled row
+ * looks its totals up under a key nothing wrote, and draws them blank.
+ *
+ * For the same reason the choice is made once per dimension for the whole
+ * answer. A dimension takes its stored values only when every row and every
+ * total grouped by it states one; otherwise (an older server, a cube query, a
+ * draft preview, a date bucket, which no sidecar lists) all of them keep the
+ * value in the row. A null value may be left out of the sidecar by the JSON
+ * wire, so a row that has no value there and none of its own counts as stated.
+ *
+ * Order and count are preserved, so index `i` still addresses `rows[i]`.
+ */
+export function datasetBucketRows(source: DatasetBucketSource): {
+  rows: DatasetRow[];
+  totals: DatasetRow[][];
+} {
+  const { rows, drillRawRows, totals = [], drillRawTotals } = source;
+  const pairs = [
+    { rows, raw: drillRawRows, groupsBy: (_dim: string) => true },
+    ...totals.map((t, i) => ({
+      rows: t.rows,
+      raw: drillRawTotals?.[i],
+      groupsBy: (dim: string) => Array.isArray(t.dimensions) && t.dimensions.includes(dim),
+    })),
+  ];
+  const listed = new Set((drillRawRows ?? []).flatMap((raw) => Object.keys(raw ?? {})));
+  const stored = [...listed].filter((dim) =>
+    pairs.every(
+      (p) =>
+        !p.groupsBy(dim) ||
+        p.rows.every((row, i) => row[dim] == null || Object.hasOwn(p.raw?.[i] ?? {}, dim)),
+    ),
+  );
+  const [first, ...rest] = pairs.map((p) =>
+    p.rows.map((row, i) => {
+      const own = stored.filter((dim) => Object.hasOwn(p.raw?.[i] ?? {}, dim));
+      return own.length === 0
+        ? row
+        : { ...row, ...Object.fromEntries(own.map((dim) => [dim, p.raw![i][dim]])) };
+    }),
+  );
+  return { rows: first, totals: rest };
+}

@@ -28,6 +28,7 @@ type Result = {
   object?: string;
   dimensionFields?: Record<string, string>;
   drillRawRows?: Rows;
+  drillRawTotals?: Rows[];
   drillRanges?: Array<Record<string, { field: string; gte: unknown; lt: unknown }>>;
   drillScopes?: Record<string, Record<string, unknown>>;
   totals?: Array<{ dimensions: string[]; rows: Rows }>;
@@ -376,5 +377,166 @@ describe('summary report subtotals (objectstack-ai/objectstack#27975)', () => {
       fireEvent.click(await screen.findByTestId('dataset-report-subtotal-row'));
       expect(onDrill).toHaveBeenCalledWith(expect.objectContaining({ objectFilter: { owner_id: 'usr_amy' } }));
     });
+  });
+});
+
+/**
+ * Two customers named Acme (c1, c2) and Globex (c3), by stage. The server groups
+ * by the stored id and answers the label, so c1 and c2 are rows that read alike.
+ */
+describe('two records of one name stay two groups (objectstack#44356)', () => {
+  const DATA: Array<[string, string, number]> = [
+    ['c1', 'won', 200],
+    ['c2', 'won', 45],
+    ['c1', 'proposal', 120],
+    ['c2', 'proposal', 81],
+    ['c3', 'proposal', 60],
+    ['c2', 'lost', 30],
+  ];
+  const NAME: Record<string, string> = { c1: 'Acme', c2: 'Acme', c3: 'Globex' };
+  const FIELD: Record<string, string> = { customer: 'customer_id', partner: 'partner_id', stage: 'stage' };
+  const label = (row: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(row).map(([k, v]) => [k, NAME[String(v)] ?? v]));
+
+  /** The server's answer over raw rows: labelled rows and totals, the stored values beside each. */
+  function answer(raw: Rows, groupings: string[][], sidecars = true): Result {
+    const dims = Object.keys(raw[0]).filter((k) => k !== 'amount');
+    const pick = (row: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.map((k) => [k, row[k]]));
+    const grouped = groupings.map((g) => {
+      const byKey = new Map<string, Record<string, unknown>>();
+      for (const row of raw) {
+        const key = JSON.stringify(g.map((d) => row[d]));
+        const sum = byKey.get(key) ?? { ...pick(row, g), amount: 0 };
+        sum.amount = Number(sum.amount) + Number(row.amount);
+        byKey.set(key, sum);
+      }
+      return { dimensions: g, rows: [...byKey.values()] };
+    });
+    return {
+      object: 'deal',
+      dimensionFields: pick(FIELD, dims) as Record<string, string>,
+      drillScopes: { amount: {} },
+      rows: raw.map(label),
+      totals: grouped.map((t) => ({ ...t, rows: t.rows.map(label) })),
+      ...(sidecars
+        ? { drillRawRows: raw.map((r) => pick(r, dims)), drillRawTotals: grouped.map((t) => t.rows.map((r) => pick(r, t.dimensions))) }
+        : {}),
+    };
+  }
+
+  const byCustomer: Rows = DATA.map(([customer, stage, amount]) => ({ customer, stage, amount }));
+  const matrix = (rows: string[], columns: string[]) => ({ name: 'm', type: 'matrix', dataset: 'd', rows, columns, values: ['amount'] });
+  const summary = { ...SUMMARY, rows: ['customer', 'stage'] };
+  const head = () => Array.from(screen.getByRole('table').querySelectorAll('thead th')).map((th) => th.textContent);
+  const filters = (onDrill: ReturnType<typeof vi.fn>) => onDrill.mock.calls.map(([args]) => args.objectFilter);
+  function draw(report: unknown, result: Result) {
+    const onDrill = vi.fn();
+    render(<DatasetReportRenderer report={report as never} dataSource={makeSource(result)} onDrill={onDrill} />);
+    return onDrill;
+  }
+
+  it('across: a column each, every cell and total right, and a cell opens its own record', async () => {
+    const onDrill = draw(matrix(['stage'], ['customer']), answer(byCustomer, [['stage'], ['customer'], []]));
+    await screen.findByTestId('matrix-total-row');
+    expect(head()).toEqual(['stage', 'Acme', 'Acme', 'Globex', 'Total']);
+    expect(bodyCells()).toEqual([
+      ['won', '200', '45', '—', '245'],
+      ['proposal', '120', '81', '60', '261'],
+      ['lost', '—', '30', '—', '30'],
+      ['Total', '320', '156', '60', '536'],
+    ]);
+    screen.getAllByTestId('dataset-drill-cell').slice(0, 2).forEach((cell) => fireEvent.click(cell));
+    expect(filters(onDrill)).toEqual([
+      { stage: 'won', customer_id: 'c1' },
+      { stage: 'won', customer_id: 'c2' },
+    ]);
+  });
+
+  it('down: a row each, every cell and total right', async () => {
+    draw(matrix(['customer'], ['stage']), answer(byCustomer, [['customer'], ['stage'], []]));
+    await screen.findByTestId('matrix-total-row');
+    expect(bodyCells()).toEqual([
+      ['Acme', '200', '120', '—', '320'],
+      ['Acme', '45', '81', '30', '156'],
+      ['Globex', '—', '60', '—', '60'],
+      ['Total', '245', '261', '30', '536'],
+    ]);
+  });
+
+  it('both axes: neither side merges', async () => {
+    const raw: Rows = [
+      { customer: 'c1', partner: 'c1', amount: 1 },
+      { customer: 'c1', partner: 'c2', amount: 2 },
+      { customer: 'c2', partner: 'c1', amount: 4 },
+      { customer: 'c2', partner: 'c2', amount: 8 },
+    ];
+    draw(matrix(['customer'], ['partner']), answer(raw, [['customer'], ['partner'], []]));
+    await screen.findByTestId('matrix-total-row');
+    expect(bodyCells()).toEqual([
+      ['Acme', '1', '2', '3'],
+      ['Acme', '4', '8', '12'],
+      ['Total', '5', '10', '15'],
+    ]);
+  });
+
+  it('a two-level summary: a header and a subtotal each, and each drills to its own record', async () => {
+    const onDrill = draw(summary, answer(byCustomer, [['customer'], []]));
+    await screen.findByTestId('dataset-report-total-row');
+    expect(bodyCells()).toEqual([
+      ['Acme', '', ''],
+      ['', 'won', '200'],
+      ['', 'proposal', '120'],
+      ['Subtotal', '', '320'],
+      ['Acme', '', ''],
+      ['', 'won', '45'],
+      ['', 'proposal', '81'],
+      ['', 'lost', '30'],
+      ['Subtotal', '', '156'],
+      ['Globex', '', ''],
+      ['', 'proposal', '60'],
+      ['Subtotal', '', '60'],
+      ['Total', '', '536'],
+    ]);
+    screen.getAllByTestId('dataset-report-subtotal-row').forEach((row) => fireEvent.click(row));
+    fireEvent.click(screen.getAllByTestId('dataset-drill-row')[2]);
+    expect(filters(onDrill)).toEqual([
+      { customer_id: 'c1' },
+      { customer_id: 'c2' },
+      { customer_id: 'c3' },
+      { customer_id: 'c2', stage: 'won' },
+    ]);
+  });
+
+  it('a declared option order inside a stacked axis keeps each record\'s rows together', async () => {
+    const options = ['lost', 'proposal', 'won'].map((value) => ({ value, label: value }));
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true, status: 200, json: async () => ({ item: { fields: { stage: { type: 'select', options } } } }),
+    })));
+    const raw = byCustomer.map((r) => ({ ...r, partner: 'c3' }));
+    draw(matrix(['customer', 'stage'], ['partner']), answer(raw, [['customer', 'stage'], ['partner'], []]));
+    await screen.findByTestId('matrix-total-row');
+    const expected = [
+      ['Acme', 'proposal', '120', '120'],
+      ['Acme', 'won', '200', '200'],
+      ['Acme', 'lost', '30', '30'],
+      ['Acme', 'proposal', '81', '81'],
+      ['Acme', 'won', '45', '45'],
+      ['Globex', 'proposal', '60', '60'],
+    ];
+    await vi.waitFor(() => expect(bodyCells().slice(0, 6)).toEqual(expected));
+  });
+
+  it('an answer without the stored values draws what it always drew, its totals not blank', async () => {
+    draw(matrix(['stage'], ['customer']), answer(byCustomer, [['stage'], ['customer'], []], false));
+    await screen.findByTestId('matrix-total-row');
+    expect(head()).toEqual(['stage', 'Acme', 'Globex', 'Total']);
+    expect(bodyCells()[3]).toEqual(['Total', '156', '60', '536']);
+  });
+
+  it('stored values for the rows alone do not blank the totals', async () => {
+    const { drillRawTotals: _dropped, ...rowsOnly } = answer(byCustomer, [['stage'], ['customer'], []]);
+    draw(matrix(['stage'], ['customer']), rowsOnly);
+    await screen.findByTestId('matrix-total-row');
+    expect(bodyCells()[3]).toEqual(['Total', '156', '60', '536']);
   });
 });
