@@ -172,7 +172,7 @@ export async function getMetaItemsForExecution(host: FormReadHost, request: { ty
 }
 
 /** The body of `ObjectStackProtocolImplementation#getMetaItemsPerPackage`; the method's docblock there is its contract. */
-export async function getMetaItemsPerPackage(host: FormReadHost & Pick<ProtocolHost, 'declinesStoredRow' | 'shippedArtifactsOf'>, request: { type: string; packageId?: string; previewDrafts?: boolean }) {
+export async function getMetaItemsPerPackage(host: FormReadHost & Pick<ProtocolHost, 'declinesStoredRow' | 'getServicesRegistry' | 'shippedArtifactsOf'>, request: { type: string; packageId?: string; previewDrafts?: boolean }) {
     // The same #4432 fold {@link getMetaItems} applies, for the same reason.
     // Inside a form request's reading (`readInFormRequest`), through its scope.
     const scoped = inFormRequestScope(host);

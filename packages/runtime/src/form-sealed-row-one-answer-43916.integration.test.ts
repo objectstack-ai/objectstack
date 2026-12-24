@@ -47,6 +47,8 @@ const BETA = 'com.qa.beta';
 const GAMMA = 'com.qa.gamma';
 const LIMIT = 60_000;
 const OBJECT = 'qa_shared';
+/** An object whose rows belong to an organization: no anonymous submission into it on a walled posture. */
+const WALLED = 'qa_walled';
 const NAME = `${OBJECT}.simple`;
 const SLUG = 'qa-form';
 const MOVED = 'qa-form-moved';
@@ -57,6 +59,7 @@ type Response = { status?: number; body?: Body };
 
 const open = (slug = SLUG) => ({ enabled: true, allowAnonymous: true, publicLink: `/forms/${slug}` });
 const off = () => ({ ...open(), enabled: false });
+const until = (expiresAt: string) => ({ ...open(), expiresAt });
 const form = (label: string, sharing?: Body, name = NAME): Body =>
   ({ name, label, title: label, object: OBJECT, type: 'simple', sections: [{ fields: ['name'] }], ...(sharing ? { sharing } : {}) });
 const short = (id: string) => id.split('.').pop()!;
@@ -72,15 +75,16 @@ const manifestOf = (id: string, ships: Ships) => ({
 const cleanup: Array<() => Promise<void> | void> = [];
 afterEach(async () => { for (const undo of cleanup.splice(0).reverse()) await undo(); });
 
-interface Apps { ships: Ships; booted?: readonly string[] }
+interface Apps { ships: Ships; booted?: readonly string[]; /** The posture the deployment's `tenancy` service reports. */ posture?: 'isolated' }
 
 /** One boot over `root`'s database: `booted` in the compiled artifact, `rehydrated` installed at an earlier boot. */
-async function boot(root: string, env: string | undefined, { ships, booted = [] }: Apps, rehydrated: readonly string[] = []) {
+async function boot(root: string, env: string | undefined, { ships, booted = [], posture }: Apps, rehydrated: readonly string[] = []) {
   const engine = new ObjectQL();
   engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: join(root, 'db.sqlite') }, useNullAsDefault: true }) as never, true);
   const artifact = join(root, 'objectstack.json');
   const host = { id: HOST, name: 'host', namespace: 'host', version: '1.0.0', type: 'app' };
-  const objects = [{ name: OBJECT, label: 'Shared', tenancy: { enabled: false }, fields: { name: { name: 'name', type: 'text', label: 'Name' } } }];
+  const fields = { name: { name: 'name', type: 'text', label: 'Name' } };
+  const objects = [{ name: OBJECT, label: 'Shared', tenancy: { enabled: false }, fields }, { name: WALLED, label: 'Walled', fields }];
   writeFileSync(artifact, JSON.stringify({
     manifest: host, objects, views: [], apps: [], flows: [], requires: [],
     packages: [{ manifest: { ...host, objects } }, ...[GAMMA, ...booted].map((id) => ({ manifest: manifestOf(id, ships) }))],
@@ -97,6 +101,7 @@ async function boot(root: string, env: string | undefined, { ships, booted = [] 
     dependencies: ['com.objectstack.engine.objectql'],
     init: async (ctx: PluginContext) => { ctx.hook('kernel:ready', async () => { for (const id of rehydrated) await install(id); }); },
   });
+  if (posture) await kernel.use({ name: 'qa.43916.tenancy', init: async (ctx: PluginContext) => { ctx.registerService('tenancy', { posture }); } });
   await kernel.bootstrap();
   await engine.syncSchemas();
   let up = true;
@@ -107,7 +112,8 @@ async function boot(root: string, env: string | undefined, { ships, booted = [] 
   (dispatcher as unknown as { timedResolveExecutionContext: unknown }).timedResolveExecutionContext = async () => ({ ...CALLER });
   const protocol = kernel.getService<ObjectStackProtocolImplementation>('protocol');
   const noop = () => {};
-  const rest = new RestServer({ get: noop, post: noop, put: noop, delete: noop, patch: noop, use: noop, listen: async () => {}, close: async () => {} } as never, protocol as never, { api: { requireAuth: false } } as never);
+  const rest = new RestServer({ get: noop, post: noop, put: noop, delete: noop, patch: noop, use: noop, listen: async () => {}, close: async () => {} } as never, protocol as never, { api: { requireAuth: false } } as never,
+    ...(Array(17).fill(undefined) as []), (async () => (posture ? { posture } : undefined)) as never);
   rest.registerRoutes();
   const route = (method: string, path: string) => rest.getRoutes().find((r) => r.method === method && r.path === `/api/v1${path}`)!.handler as unknown as (req: unknown, res: unknown) => Promise<void>;
   const door = async (method: 'GET' | 'POST', slug: string): Promise<string> => {
@@ -225,9 +231,13 @@ describe.each(KERNELS)('[#43916] a stored form bound to no package beside an app
       { row: 'with no public link', rows: [{ body: form('stored') }] },
       { row: 'whose link names no switch', rows: [{ body: form('stored', { publicLink: `/forms/${SLUG}` }) }] },
       { row: 'whose link names another address', rows: [{ body: form('stored', open(MOVED)) }] },
+      { row: 'whose expiry has passed', rows: [{ body: form('stored', until('2020-01-01T00:00:00.000Z')) }] },
+      { row: 'whose expiry cannot be read as a date', rows: [{ body: form('stored', until('one day')) }] },
+      { row: 'that names no object', rows: [{ body: { ...form('stored', open()), object: undefined } }] },
+      { row: 'on an object that takes no anonymous submission on the posture in force', rows: [{ body: { ...form('stored', open()), object: WALLED } }], posture: 'isolated' as const },
       { row: 'with its link switched off, bound to an app that ships no form of the name', rows: [{ body: form('stored', off()), packageId: BETA }] },
-    ])('a stored form $row closes the public address of the app\'s form, at both doors', async ({ rows }) => {
-      const { running, restart } = await runThenRestart(env, { ships: ONE, booted, installs, rows },
+    ])('a stored form $row closes the public address of the app\'s form, at both doors', async ({ rows, posture }: { rows: ReadonlyArray<{ body: Body; packageId?: string }>; posture?: 'isolated' }) => {
+      const { running, restart } = await runThenRestart(env, { ships: ONE, booted, installs, rows, posture },
         async (server) => ({ at: await server.doors(), moved: await server.doors(MOVED) }));
       const closed = { at: { form: CLOSED, submit: CLOSED }, moved: { form: CLOSED, submit: CLOSED } };
       expect({ running, restart }).toEqual({ running: closed, restart: closed });
@@ -245,9 +255,11 @@ describe.each(KERNELS)('[#43916] a stored form bound to no package beside an app
     it.each([
       { row: 'no stored form', rows: [], title: 'alpha own' },
       { row: 'a stored form that opens the same address', rows: [{ body: form('stored', open()) }], title: 'alpha own' },
+      { row: 'a stored form that opens the same address until a later date', rows: [{ body: form('stored', until('2999-01-01T00:00:00.000Z')) }], title: 'alpha own' },
+      { row: 'a stored form that opens the same address, on a walled posture', rows: [{ body: form('stored', open()) }], title: 'alpha own', posture: 'isolated' as const },
       { row: 'a stored form with no public link behind the app\'s declared override', rows: [{ body: form('stored') }, { body: { ...form('pair', open()), overrides: { package: ALPHA } }, packageId: PAIR }], title: 'pair' },
-    ])('CONTROL $row: the address answers, at both doors', async ({ rows, title }) => {
-      const { running, restart } = await runThenRestart(env, { ships: ONE, booted, installs, rows }, (server) => server.doors());
+    ])('CONTROL $row: the address answers, at both doors', async ({ rows, title, posture }: { rows: ReadonlyArray<{ body: Body; packageId?: string }>; title: string; posture?: 'isolated' }) => {
+      const { running, restart } = await runThenRestart(env, { ships: ONE, booted, installs, rows, posture }, (server) => server.doors());
       const answers = { form: `200 ${title}`, submit: '201' };
       expect({ running, restart }).toEqual({ running: answers, restart: answers });
     }, LIMIT);
@@ -277,13 +289,37 @@ describe.each(KERNELS)('[#43916] a stored form bound to no package beside an app
     expect({ running, restart }).toEqual({ running: expected, restart: expected });
   }, LIMIT);
 
-  it('two apps open the form at two addresses: a stored form that opens one of them closes neither app\'s', async () => {
+  // Each app's address is judged on its own, and a withdrawal closes the name in every package.
+  describe.each([
+    { arrival: 'both in the booted artifact, alpha first', booted: [ALPHA, BETA], installs: [] },
+    { arrival: 'both in the booted artifact, beta first', booted: [BETA, ALPHA], installs: [] },
+    { arrival: 'both installed, alpha first', booted: [], installs: [ALPHA, BETA] },
+    { arrival: 'alpha in the booted artifact, beta installed', booted: [ALPHA], installs: [BETA] },
+  ])('two apps open the form at two addresses, $arrival', ({ booted, installs }) => {
     const ships = { [ALPHA]: [own(ALPHA)], [BETA]: [form('beta own', open(MOVED))] };
-    const { running, restart } = await runThenRestart(env, { ships, installs: [ALPHA, BETA], rows: [{ body: form('stored', open()) }] },
-      async (server) => ({ alpha: await server.doors(), beta: await server.doors(MOVED) }));
-    const expected = { alpha: { form: '200 alpha own', submit: '201' }, beta: { form: '200 beta own', submit: '201' } };
-    expect({ running, restart }).toEqual({ running: expected, restart: expected });
-  }, LIMIT);
+    const both = async (server: Server) => ({ alpha: await server.doors(), beta: await server.doors(MOVED) });
+    const closed = { alpha: { form: CLOSED, submit: CLOSED }, beta: { form: CLOSED, submit: CLOSED } };
+    const override = { body: { ...form('pair', open()), overrides: { package: ALPHA } }, packageId: PAIR };
+
+    it.each([
+      { row: 'that opens alpha\'s address', rows: [{ body: form('stored', open()) }] },
+      { row: 'that opens beta\'s address', rows: [{ body: form('stored', open(MOVED)) }] },
+      { row: 'that opens alpha\'s address, behind alpha\'s declared override and over beta\'s form', rows: [{ body: form('stored', open()) }, override] },
+    ])('a stored form $row closes the name at both', async ({ rows }) => {
+      const { running, restart } = await runThenRestart(env, { ships, booted, installs, rows }, both);
+      expect({ running, restart }).toEqual({ running: closed, restart: closed });
+    }, LIMIT);
+
+    it.each([
+      { row: 'no stored form', rows: [], alpha: 'alpha own' },
+      // Not for beta first in the booted artifact: the list serves alpha's override in beta's slot there, with or without a stored form of no app.
+      ...(booted[0] === BETA ? [] : [{ row: 'alpha\'s declared override alone', rows: [override], alpha: 'pair' }]),
+    ])('CONTROL $row: both answer', async ({ rows, alpha }) => {
+      const { running, restart } = await runThenRestart(env, { ships, booted, installs, rows }, both);
+      const answers = { alpha: { form: `200 ${alpha}`, submit: '201' }, beta: { form: '200 beta own', submit: '201' } };
+      expect({ running, restart }).toEqual({ running: answers, restart: answers });
+    }, LIMIT);
+  });
 
   it('CONTROL a form no app ships is the environment\'s own: every read and both doors answer the stored row', async () => {
     const { running, restart } = await runThenRestart(env, { ships: {}, installs: [ALPHA], rows: [{ body: form('stored', open()) }] },

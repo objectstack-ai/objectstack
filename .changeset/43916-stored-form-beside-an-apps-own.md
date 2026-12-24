@@ -22,6 +22,8 @@ A disabled app's form still answers `404`.
 Public form addresses follow one rule (ADR-0159 D6): a stored body of the name that withdraws a form closes its public address, whichever body the metadata reads answer. These stored bodies do:
 
 - a form that keeps its link with a switch off, whatever package it is bound to;
-- a form that stands in place of the app's own (bound to no package, or to the app itself) and leaves the app's address without an open link: it has no public link, its link has no switch on, or its link names another address.
+- a form that stands in place of the app's own (bound to no package, or to the app itself) and would not itself answer at the app's address: it has no public link, its link has no switch on or names another address, its `expiresAt` has passed or is no date, it names no `object`, or its object takes no anonymous submission on the deployment's tenancy posture.
 
-Both `GET /api/v1/forms/SLUG` and the submission to it then answer `404 FORM_NOT_FOUND`. A form under another name is a different form and closes nothing. To open the app's form, delete the stored one: `DELETE /api/v1/meta/form/NAME`, with `?package=PACKAGE` where it is bound to a package.
+Both `GET /api/v1/forms/SLUG` and the submission to it then answer `404 FORM_NOT_FOUND`. A withdrawal closes the name in every app: where two apps open one form name at two addresses, a stored form that opens only one of them closes both. A form under another name is a different form and closes nothing. To open the app's form, delete the stored one: `DELETE /api/v1/meta/form/NAME`, with `?package=PACKAGE` where it is bound to a package.
+
+The rule is read by the two doors alone, through the protocol's `getMetaItemsPerPackage`: asked for `form` with no `packageId`, it also lists the stored forms that close a name. Asked with a `packageId`, it lists that package's items alone, as before.
