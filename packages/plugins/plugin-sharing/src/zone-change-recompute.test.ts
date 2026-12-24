@@ -53,10 +53,16 @@ describe('a time zone change re-evaluates the rules that name a day', () => {
   let listeners: Set<() => void>;
   let calls: string[];
   let stopping: boolean;
+  let backfill: Promise<unknown>;
   let warn: ReturnType<typeof vi.fn<(message: string, meta?: Record<string, unknown>) => void>>;
   let reconcile: (name: string, options: { half?: string; organization?: string }) => Promise<unknown>;
   let recompute: ZoneChangeRecompute;
 
+  /** The pass is queued a tick after the announcement: it waits for the boot's backfill. */
+  const settled = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await ruleRegrantQueue.whenIdle();
+  };
   const announce = () => { for (const listener of [...listeners]) listener(); };
   /** The write of a setting's row, heard before its change event. */
   const write = async (event: string, object: string, previous: Record<string, unknown> | undefined, data: Record<string, unknown>) => {
@@ -78,6 +84,7 @@ describe('a time zone change re-evaluates the rules that name a day', () => {
     listeners = new Set();
     calls = [];
     stopping = false;
+    backfill = Promise.resolve();
     warn = vi.fn<(message: string, meta?: Record<string, unknown>) => void>();
     reconcile = async () => pass();
     const rules = {
@@ -101,6 +108,7 @@ describe('a time zone change re-evaluates the rules that name a day', () => {
       },
       rules: rules as unknown as ZoneChangeRules,
       settings: () => ({ subscribe: (_namespace, handler) => { listeners.add(handler); return () => { listeners.delete(handler); }; } }),
+      backfillEnded: () => backfill,
       logger: { warn },
       shouldStop: () => stopping,
     });
@@ -111,14 +119,14 @@ describe('a time zone change re-evaluates the rules that name a day', () => {
     await moveZone('east');
     expect(calls).toEqual([]);
     announce();
-    await ruleRegrantQueue.whenIdle();
+    await settled();
     expect(calls).toEqual(['revoke packaged_day east', 'evaluate east_day', 'grant packaged_day east']);
     expect(store.rows.find((m) => m.rule === 'packaged_day')?.version).toBe('v-day');
   });
 
   it('starts nothing before the change is announced, and leaves the version removed until the pass is done', async () => {
     await moveZone('east');
-    await ruleRegrantQueue.whenIdle();
+    await settled();
     expect(calls).toEqual([]);
     expect(recorded()).toEqual(['packaged_plain']);
   });
@@ -126,24 +134,24 @@ describe('a time zone change re-evaluates the rules that name a day', () => {
   it('does nothing on an announcement whose write this process did not take', async () => {
     await moveZone('east');
     announce();
-    await ruleRegrantQueue.whenIdle();
+    await settled();
     calls.length = 0;
     announce();
-    await ruleRegrantQueue.whenIdle();
+    await settled();
     expect(calls).toEqual([]);
   });
 
   it('covers every organization when the deployment default moves', async () => {
     await write('afterInsert', 'sys_platform_setting', undefined, { namespace: 'localization', key: 'timezone', value: 'Asia/Shanghai' });
     announce();
-    await ruleRegrantQueue.whenIdle();
+    await settled();
     expect(calls).toEqual(['revoke packaged_day everywhere', 'evaluate east_day', 'evaluate west_day', 'grant packaged_day everywhere']);
   });
 
   it('a reset of the setting is a change', async () => {
     await write('afterUpdate', 'sys_setting', zoneRow('west', 'America/New_York'), { value: null });
     announce();
-    await ruleRegrantQueue.whenIdle();
+    await settled();
     expect(calls).toContain('evaluate west_day');
   });
 
@@ -152,7 +160,7 @@ describe('a time zone change re-evaluates the rules that name a day', () => {
     await write('afterUpdate', 'sys_setting', { ...zoneRow('east', 'en-US'), key: 'locale' }, { value: 'zh-CN' });
     await write('afterUpdate', 'sys_setting', { ...zoneRow('east', 'a'), namespace: 'mail' }, { value: 'b' });
     announce();
-    await ruleRegrantQueue.whenIdle();
+    await settled();
     expect(calls).toEqual([]);
     expect(recorded()).toEqual(['packaged_day', 'packaged_plain']);
   });
@@ -161,7 +169,7 @@ describe('a time zone change re-evaluates the rules that name a day', () => {
     reconcile = async (_name, { half }) => { if (half === 'revoke') throw new Error('read failed'); return pass(); };
     await moveZone('east');
     announce();
-    await ruleRegrantQueue.whenIdle();
+    await settled();
     expect(calls).toContain('evaluate east_day');
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not be re-evaluated'), { rule: 'packaged_day', error: 'read failed' });
     expect(recorded()).toEqual(['packaged_plain']);
@@ -169,7 +177,7 @@ describe('a time zone change re-evaluates the rules that name a day', () => {
     reconcile = async () => pass();
     await moveZone('west');
     announce();
-    await ruleRegrantQueue.whenIdle();
+    await settled();
     expect(recorded()).toEqual(['packaged_plain']);
   });
 
@@ -177,7 +185,7 @@ describe('a time zone change re-evaluates the rules that name a day', () => {
     reconcile = async () => pass(1);
     await moveZone('east');
     announce();
-    await ruleRegrantQueue.whenIdle();
+    await settled();
     expect(recorded()).toEqual(['packaged_plain']);
   });
 
@@ -189,19 +197,38 @@ describe('a time zone change re-evaluates the rules that name a day', () => {
     };
     await moveZone('east');
     announce();
-    await ruleRegrantQueue.whenIdle();
+    await settled();
     expect(recorded()).toEqual(['packaged_plain']);
     announce();
-    await ruleRegrantQueue.whenIdle();
+    await settled();
     expect(calls.slice(-3)).toEqual(['revoke packaged_day west', 'evaluate west_day', 'grant packaged_day west']);
     expect(recorded()).toEqual(['packaged_day', 'packaged_plain']);
+  });
+
+  it('waits for a boot backfill that is still granting, and removes the version that backfill recorded', async () => {
+    store.rows.splice(0, 1);
+    let endBackfill!: () => void;
+    backfill = new Promise<void>((resolve) => { endBackfill = resolve; });
+    await moveZone('east');
+    announce();
+    await settled();
+    expect(calls).toEqual([]);
+
+    await store.insert('sys_sharing_rule_backfill', { rule: 'packaged_day', version: 'v-day' });
+    let duringPass: string[] = [];
+    reconcile = async () => { duringPass = recorded(); throw new Error('read failed'); };
+    endBackfill();
+    await settled();
+    expect(calls).toEqual(['revoke packaged_day east', 'evaluate east_day', 'grant packaged_day east']);
+    expect(duringPass).toEqual(['packaged_plain']);
+    expect(recorded()).toEqual(['packaged_plain']);
   });
 
   it('a stopping process starts no pass, and stops listening', async () => {
     await moveZone('east');
     stopping = true;
     announce();
-    await ruleRegrantQueue.whenIdle();
+    await settled();
     expect(calls).toEqual([]);
     expect(recorded()).toEqual(['packaged_plain']);
     await recompute.stop();

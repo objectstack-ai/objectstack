@@ -44,6 +44,9 @@
  * can move, and the version is written back only when that rule's pass
  * completed. Otherwise the next boot runs it, as it runs any rule without one;
  * stored rules are re-evaluated by every boot.
+ * A declared rule the boot's backfill is still granting has no version to remove
+ * yet, and that backfill read the old zone. So the pass starts after it, and
+ * first removes what it recorded; the queue is not held meanwhile.
  * A row written around the settings service, which announces nothing, is
  * covered the same way: no pass starts for it here, and the next boot runs it.
  */
@@ -95,6 +98,8 @@ export interface ZoneChangeRecomputeDeps {
   rules: ZoneChangeRules;
   /** The settings service, asked for at each change: it may register after this plugin starts. */
   settings: () => ZoneChangeSettings | undefined;
+  /** Settles when the declared-rule backfill of this boot has ended; never rejects. */
+  backfillEnded?: () => Promise<unknown>;
   logger?: OptionalSharingLogger;
   /** Asked between rules and pages: a stopped pass leaves its versions unrecorded. */
   shouldStop?: () => boolean;
@@ -179,6 +184,11 @@ export class ZoneChangeRecompute {
     this.listen();
     // Noted before anything is awaited, so a pass that is finishing now writes no version back over this change.
     this.noted.add(typeof organization === 'string' && organization !== '' ? organization : null);
+    await this.withdrawVersions();
+  }
+
+  /** Remove the versions the noted change leaves behind. Never throws. */
+  private async withdrawVersions(): Promise<void> {
     try {
       const declared = (await this.declaredRulesNamingADay()).map((rule) => rule.name);
       for (const [name, version] of await withdrawDeclaredRuleVersions(this.deps.engine, new Set(declared))) {
@@ -188,7 +198,7 @@ export class ZoneChangeRecompute {
       this.deps.logger?.warn?.(
         '[sharing-rule] time zone changed: the recorded versions of the declared rules that name a day could not be ' +
           'removed — if the server stops before the pass that follows completes, evaluate those rules by hand',
-        { organization, error: err?.message },
+        { error: err?.message },
       );
     }
   }
@@ -212,13 +222,14 @@ export class ZoneChangeRecompute {
     this.due.take(this.noted);
     if (this.queued) return;
     this.queued = true;
-    ruleRegrantQueue.enqueue(() => {
+    const start = () => ruleRegrantQueue.enqueue(() => {
       this.queued = false;
       const scope = new ZoneScope();
       scope.take(this.due);
       this.running = this.run(scope);
       return this.running;
     });
+    void Promise.resolve(this.deps.backfillEnded?.()).then(start, start);
   }
 
   private async declaredRulesNamingADay() {
@@ -230,6 +241,7 @@ export class ZoneChangeRecompute {
   private async run(scope: ZoneScope): Promise<void> {
     const { rules, engine, logger, shouldStop } = this.deps;
     if (shouldStop?.()) return;
+    await this.withdrawVersions();
     const failed = new Set<string>();
     const attempt = async (rule: string, work: () => Promise<boolean>): Promise<void> => {
       if (shouldStop?.()) {

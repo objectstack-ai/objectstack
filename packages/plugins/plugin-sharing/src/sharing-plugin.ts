@@ -1212,6 +1212,7 @@ export class SharingServicePlugin implements Plugin {
           settings: () => {
             try { return ctx.getService<ZoneChangeSettings>('settings'); } catch { return undefined; }
           },
+          backfillEnded: () => this.declaredRuleBackfill,
           logger: ctx.logger as any,
           shouldStop: () => this.stopping,
         });
