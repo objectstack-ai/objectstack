@@ -129,7 +129,7 @@
         "deletedField": {
           "status": "live",
           "verifiedAt": "2026-11-24",
-          "note": "LIVE since the D3 slice of the P2 engine card (#32062, ADR-0153 D3): on any pull under `'mark'`, a read record whose value in this field is truthy has its copy marked `_sync_deleted_at`, and every other read record's copy is cleared. The only way an incremental pull learns of a delete. Planned 2026-11-10 (P2 spec card #32061); `authorWarn` / `authorHint` dropped with the flip.",
+          "note": "LIVE since the D3 slice of the P2 engine card (#32062, ADR-0153 D3): on any pull under `'mark'`, a read record whose value in this field is truthy has its copy marked `_sync_deleted_at`, and every other read record's copy is cleared. A field the `openapi` document no longer declares refuses the pull (`source_column_missing`) before the call; where no document says and no record of the run carries the field, the run records `unjudged, deletedField not seen`. The only way an incremental pull learns of a delete. Planned 2026-11-10 (P2 spec card #32061); `authorWarn` / `authorHint` dropped with the flip.",
           "evidence": "packages/services/service-automation/src/sync-delete-mark.ts#SyncDeleteMarker (`afterBatch` reads the source record's `deletedField` and marks or clears its copy by `_sync_external_id`), called from packages/services/service-automation/src/connector-pull.ts#pullOnce, the pull behind packages/services/service-automation/src/connector-pull.ts#pullConnectorSource"
         }
       }
@@ -180,7 +180,7 @@
         "deletedField": {
           "status": "live",
           "verifiedAt": "2026-11-24",
-          "note": "LIVE since the D3 slice of the P2 engine card (#32062, ADR-0153 D3), the same key as `connectorSource.deletedField`: a field of the source object (refused `source_binding_invalid` otherwise); a read row whose value in it is truthy has its copy marked, every other read row's copy is cleared. `authorWarn` / `authorHint` dropped with the flip.",
+          "note": "LIVE since the D3 slice of the P2 engine card (#32062, ADR-0153 D3), the same key as `connectorSource.deletedField`: a field of the source object (refused `source_binding_invalid` otherwise); a read row whose value in it is truthy has its copy marked, every other read row's copy is cleared. A column the remote table no longer has refuses the pull (`source_column_missing`) before any write. `authorWarn` / `authorHint` dropped with the flip.",
           "evidence": "packages/services/service-automation/src/datasource-pull.ts#pullDatasourceSource (judges `deletedField` against the source object's fields and hands every written batch to packages/services/service-automation/src/sync-delete-mark.ts#SyncDeleteMarker, whose `afterBatch` reads it)"
         }
       },
