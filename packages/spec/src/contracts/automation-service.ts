@@ -2433,6 +2433,36 @@ export interface IAutomationService {
     getRun?(runId: string): Promise<ExecutionLog | null>;
 
     /**
+     * {@link listRunsPage} and {@link getRun} for a reader who is served the
+     * runs of exactly `organizations`. A `null` in the list stands for the runs
+     * that name no organization; without it, those are not served.
+     *
+     * Who reads a flow's runs is a member of their organization (ADR-0093
+     * D8.1), and where the organization wall stands on the active organization
+     * (`isolated`), of that one. A door that serves runs to a person reads them
+     * here, with the organizations the caller is served. The organization of a
+     * run is the one it is stored under, as {@link suspendedRunOrganization}
+     * answers it.
+     *
+     * An implementation keeps three things:
+     *  - The window is taken after the narrowing: a page holds `limit` runs
+     *    where the reader has that many, and `hasMore` speaks of the runs this
+     *    reader may be served and of no others.
+     *  - `getRun` answers `null` for a run outside `organizations`, as for an
+     *    unknown id, and for a run whose organization it cannot tell.
+     *  - An empty list serves nothing.
+     *
+     * **Optional, and its absence refuses.** A door cannot hand its caller's
+     * organizations to a service that omits this member, so with such a service
+     * the run reads are served to the system and a platform administrator
+     * alone. In-process callers that act for no reader use {@link listRunsPage}
+     * and {@link getRun}, which are not narrowed.
+     */
+    runReadsWithin?(
+        organizations: ReadonlyArray<string | null>,
+    ): Required<Pick<IAutomationService, 'listRunsPage' | 'getRun'>>;
+
+    /**
      * Get the action descriptors published by registered node executors
      * (ADR-0018). Backs flow validation and the designer palette. Plugins
      * that register an executor with a descriptor extend this set, so the

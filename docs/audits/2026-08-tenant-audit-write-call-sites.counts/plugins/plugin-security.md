@@ -14,24 +14,24 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 14 |
-| Object name statically decidable | 8 |
+| Write call sites | 15 |
+| Object name statically decidable | 9 |
 | Object name chosen at run time | 6 |
-| Object name spelled inline | 2 |
+| Object name spelled inline | 3 |
 | Object name spelled through a `const` | 6 |
 | Object name is an `object: string` parameter | 5 |
 | Object name is some other run-time expression | 1 |
-| Against a tenancy-enabled object | 8 |
+| Against a tenancy-enabled object | 9 |
 | Against an object declaring tenancy off | 0 |
-| Threading a tenant context | 14 |
+| Threading a tenant context | 15 |
 | Provably carrying none (options read, no context key) | 0 |
 | …and decidably tenancy-enabled | 0 |
 | Options argument unreadable | 0 |
 | …and decidably tenancy-enabled | 0 |
-| Threading a decidably elevated (`isSystem`) context | 8 |
+| Threading a decidably elevated (`isSystem`) context | 9 |
 | Threading a decidably non-elevated context | 0 |
 | Threading a context of undecidable elevation | 6 |
-| Receiver carried a readable engine type | 2 |
+| Receiver carried a readable engine type | 3 |
 | Receiver erased, placed by the object NAME | 7 |
 | Receiver erased, placed by an `object: string` PARAMETER | 4 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 1 |
@@ -53,6 +53,7 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/plugins/plugin-security/src/claim-seed-ownership.ts` | `update` | `schema.name` | undecidable | elevated | 1 |
 | `packages/plugins/plugin-security/src/cleanup-package-permissions.ts` | `delete` | `object` | undecidable | elevated | 1 |
 | `packages/plugins/plugin-security/src/invitation-placement.ts` | `insert` | `sys_user_position` | enabled | elevated | 1 |
+| `packages/plugins/plugin-security/src/position-holder-moves.ts` | `update` | `sys_user_position` | enabled | elevated | 1 |
 | `packages/plugins/plugin-security/src/position-renamed-holder-carry.ts` | `update` | `sys_user_position` | enabled | elevated | 1 |
 | `packages/plugins/plugin-security/src/stored-permission-set-package-backfill.ts` | `update` | `object` | undecidable | elevated | 1 |
 | `packages/plugins/plugin-security/src/suggested-audience-bindings.ts` | `delete` | `sys_audience_binding_suggestion` | enabled | context, elevation undecidable | 1 |

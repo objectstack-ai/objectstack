@@ -8025,7 +8025,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       },
       goneBefore: this.runsGoneBefore,
       overdue: (raw) => this.clock.now().getTime() - new Date(raw.updated_at ?? raw.created_at).getTime() >= RECONCILER_AGE_BOUND_MS,
-      latestRequestIdOfRun: (runId) => this.latestRequestIdOfRun(runId),
+      superseded: async (raw) => (await supersededReturnedIds(this.engine, [raw])).has(String(raw.id)),
       resubmitted: async (requestId) => {
         const rows = await this.engine.find('sys_approval_action', {
           where: { request_id: requestId, action: 'resubmit' }, fields: ['id'], limit: 1, context: SYSTEM_CTX,
@@ -8084,17 +8084,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       fields: ['id'], orderBy: [{ field: 'created_at', order: 'desc' }], limit: 1, context: SYSTEM_CTX,
     });
     return Array.isArray(newest) && String(newest[0]?.id ?? '') === String(raw.id);
-  }
-
-  /** [#40803] The id of the newest request `runId` opened, read as the system; `undefined` for none. */
-  private async latestRequestIdOfRun(runId: string): Promise<string | undefined> {
-    // SortNode's key is `order` (spec/data/query.zod.ts), as in `assertLatestForRun`.
-    const rows = await this.engine.find('sys_approval_request', {
-      where: { flow_run_id: runId }, fields: ['id'],
-      orderBy: [{ field: 'created_at', order: 'desc' }], limit: 1, context: SYSTEM_CTX,
-    });
-    const latest = Array.isArray(rows) ? rows[0] : undefined;
-    return latest?.id != null ? String(latest.id) : undefined;
   }
 
   /**
@@ -8367,15 +8356,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    */
   closeReturnedForEndedRun(input: {
     runId: string; runStatus: EndedRunStatus;
-  }): Promise<Exclude<EndedRunCloseAnswer, 'other-run'>> {
+  }): Promise<Extract<EndedRunCloseAnswer, 'closed-now' | 'moved' | 'none'>> {
     return closeReturnedRequestForEndedRun({
-      readLatestRequestOfRun: async (runId) => {
-        const id = await this.latestRequestIdOfRun(runId);
-        if (!id) return undefined;
+      readRequestsInReviseWindow: async (runId) => {
         const rows = await this.engine.find('sys_approval_request', {
-          where: { id }, limit: 1, context: SYSTEM_CTX,
+          where: { flow_run_id: runId, status: 'returned' }, limit: 500, context: SYSTEM_CTX,
         });
-        return Array.isArray(rows) ? rows[0] : undefined;
+        const returned: any[] = Array.isArray(rows) ? rows : [];
+        const superseded = await supersededReturnedIds(this.engine, returned);
+        return returned.filter((raw) => !superseded.has(String(raw.id)));
       },
       abandonForDeadRun: (raw, runId, runStatus) => this.abandonForDeadRun(raw, runId, runStatus),
     }, input);
