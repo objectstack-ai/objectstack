@@ -2020,7 +2020,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.packages.dependencies.remove': '移除依赖',
   'engine.packages.dependencies.empty': '暂无依赖。',
   'engine.packages.dependencies.nameRequired': '请输入软件包名称。',
-  'engine.packages.dependencies.rangeRequired': '请输入版本范围，例如 ^1.0.0。',
+  'engine.packages.dependencies.rangeRequired': '请输入版本范围。',
   'engine.packages.dependencies.duplicate': '该软件包已在列表中。',
   'engine.packages.dependencies.pick': '选择软件包…',
   'engine.packages.dependencies.search': '搜索软件包或输入 ID…',

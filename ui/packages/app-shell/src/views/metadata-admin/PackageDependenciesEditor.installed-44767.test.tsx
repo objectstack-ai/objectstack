@@ -168,7 +168,7 @@ describe('PackageDependenciesEditor — a row with a problem', () => {
     await userEvent.click(nameOf(rows()[0]));
     // A pre-release: no range admits it, so none is filled in.
     await userEvent.click(await screen.findByRole('option', { name: /^Next/ }));
-    expect(problemOf(rows()[0])).toBe('Enter a version range, for example ^1.0.0.');
+    expect(problemOf(rows()[0])).toBe('Enter a version range.');
     expect(rangeOf(rows()[0])).toHaveAttribute('aria-invalid', 'true');
     expect(nameOf(rows()[0])).not.toHaveAttribute('aria-invalid');
     expect(submit()).toBeDisabled();
@@ -183,7 +183,7 @@ describe('PackageDependenciesEditor — a row with a problem', () => {
   it('a dialog that opens with an empty range says so at once, with Save disabled', async () => {
     openEdit(OWN, { id: 'com.acme.next', range: '' });
     await waitFor(() => expect(rows()).toHaveLength(1));
-    expect(problemOf(rows()[0])).toBe('Enter a version range, for example ^1.0.0.');
+    expect(problemOf(rows()[0])).toBe('Enter a version range.');
     expect(submit()).toBeDisabled();
   });
 });

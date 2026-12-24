@@ -2277,7 +2277,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.dependencies.remove': 'Remove dependency',
   'engine.packages.dependencies.empty': 'No dependencies.',
   'engine.packages.dependencies.nameRequired': 'Enter a package name.',
-  'engine.packages.dependencies.rangeRequired': 'Enter a version range, for example ^1.0.0.',
+  'engine.packages.dependencies.rangeRequired': 'Enter a version range.',
   'engine.packages.dependencies.duplicate': 'This package is already listed.',
   'engine.packages.dependencies.pick': 'Choose a package…',
   'engine.packages.dependencies.search': 'Search or type a package id…',
