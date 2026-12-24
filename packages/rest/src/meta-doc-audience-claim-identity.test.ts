@@ -117,7 +117,7 @@ async function call(rest: any, path: string, params: Record<string, string>, que
 }
 const readDoc = (rest: any, query: Record<string, string> = {}) => call(rest, '/:type/:name', { type: 'doc', name: NAME }, query);
 const listDocs = (rest: any) => call(rest, '/:type', { type: 'doc' }, { include: 'content' });
-const bookTree = (rest: any, name: string) => call(rest, '/book/:name/tree', { name });
+const bookTree = (rest: any, name: string, query: Record<string, string> = {}) => call(rest, '/book/:name/tree', { name }, query);
 const listApps = (rest: any) => call(rest, '/:type', { type: 'app' });
 const getApp = (rest: any) => call(rest, '/:type/:name', { type: 'app', name: APP.name });
 
@@ -652,6 +652,125 @@ describe('the tree read tells a members book\'s author which docs it lists but d
             warn.mockClear();
             await bookTree(setup({ books: [{ ...book, name: 'beta_org_open' }], docs: [ALPHA_GATED_DOC] }), 'beta_org_open');
             expect(warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("'beta_org_open'"))).toEqual([]);
+        } finally {
+            warn.mockRestore();
+            vi.unstubAllEnvs();
+        }
+    });
+});
+
+/**
+ * `?package=` picks the book and does nothing else (ADR-0048): one book's tree
+ * is the same with and without it. A group's own `package` decides whose docs
+ * it takes, and the audience is judged by every book, whichever way the book
+ * was addressed.
+ */
+describe('the book tree is the same with and without the package that holds the book', () => {
+    const BETA = 'com.qa.beta';
+    const doc = (packageId: string | undefined, name: string, over: Record<string, unknown> = {}) =>
+        ({ name, label: name, content: `body of ${name}`, ...(packageId ? { _packageId: packageId } : {}), ...over });
+    const DOCS = [
+        doc(ALPHA, 'alpha_guide'), doc(ALPHA, 'alpha_loose'),
+        doc(BETA, 'beta_guide'), doc(BETA, 'beta_other'), doc(BETA, 'alpha_named_by_beta'),
+        doc(undefined, 'env_page'),
+    ];
+    const gathering = (audience?: unknown) => ({
+        name: 'gathering', label: 'Gathering', ...(audience ? { audience } : {}), _packageId: ALPHA,
+        groups: [
+            { key: 'own', label: 'Own', include: 'alpha_*' },
+            { key: 'theirs', label: 'Theirs', include: 'beta_g*', package: BETA },
+            { key: 'pinned', label: 'Pinned', pages: ['beta_other'], package: BETA },
+        ],
+    });
+    const groupsOf = (body: any): Record<string, string[]> =>
+        Object.fromEntries((body?.groups ?? []).map((g: any) => [g.key, g.entries.map((e: any) => e.doc)]));
+    /** The one answer of both addresses, asserted equal. */
+    async function bothWays(opts: SetupOpts, name = 'gathering', packageId = ALPHA) {
+        const bare = await bookTree(setup(opts), name);
+        const scoped = await bookTree(setup(opts), name, { package: packageId });
+        expect([scoped.statusCode, scoped.body]).toEqual([bare.statusCode, bare.body]);
+        return bare;
+    }
+
+    it('a cross-package `include` and a pinned page of another package are listed; the default rule stays in the book\'s package', async () => {
+        const res = await bothWays({ books: [gathering()], docs: DOCS });
+        expect(res.statusCode).toBe(200);
+        const groups = groupsOf(res.body);
+        expect(groups.own).toEqual(['alpha_guide', 'alpha_loose']);
+        expect(groups.theirs).toEqual(['beta_guide']);
+        expect(groups.pinned).toEqual(['beta_other']);
+    });
+
+    it('two packages\' books of one name: the package picks its own, each with its own docs', async () => {
+        const manual = (packageId: string, label: string) => ({
+            name: 'manual', label, _packageId: packageId, groups: [{ key: 'all', label: 'All', include: '*_guide' }],
+        });
+        const rest = setup({ books: [manual(ALPHA, 'A'), manual(BETA, 'B')], docs: DOCS });
+        const read = async (packageId: string) => {
+            const { body } = await bookTree(rest, 'manual', { package: packageId });
+            return [body.label, groupsOf(body).all];
+        };
+        expect(await read(ALPHA)).toEqual(['A', ['alpha_guide']]);
+        expect(await read(BETA)).toEqual(['B', ['beta_guide']]);
+    });
+
+    it('another package\'s gated doc is left out for a member outside its gate, and listed to its holder', async () => {
+        const gate = {
+            name: 'beta_gate', label: 'Beta', audience: { permissionSet: 'beta_ops' }, _packageId: BETA,
+            groups: [{ key: 'g', label: 'G', pages: ['beta_guide'] }],
+        };
+        const books = [gathering(), gate];
+        expect(groupsOf((await bothWays({ books, docs: DOCS })).body).theirs).toBeUndefined();
+        expect(groupsOf((await bothWays({ books, docs: DOCS, permissionSets: ['beta_ops'] })).body).theirs).toEqual(['beta_guide']);
+    });
+
+    it('an environment book\'s gate on the package\'s own doc holds when the read names the package', async () => {
+        const gate = {
+            name: 'env_gate', label: 'Env', audience: { permissionSet: 'env_ops' },
+            groups: [{ key: 'g', label: 'G', pages: ['alpha_guide'] }],
+        };
+        const books = [{ ...gathering(), groups: [{ key: 'own', label: 'Own', pages: ['alpha_loose'] }] }, gate];
+        const outside = await bothWays({ books, docs: DOCS });
+        expect(JSON.stringify(outside.body)).not.toContain('alpha_guide');
+    });
+
+    it('a public book opens none of another package\'s docs to an anonymous reader, named or not', async () => {
+        const book = gathering('public');
+        expect(groupsOf((await bothWays({ books: [book], docs: DOCS, anonymous: true })).body))
+            .toEqual({ own: ['alpha_guide', 'alpha_loose'] });
+        // CONTROL: their own package publishes the pinned one, and the entry opens.
+        const published = {
+            name: 'beta_public', label: 'Beta', audience: 'public', _packageId: BETA,
+            groups: [{ key: 'g', label: 'G', pages: ['beta_other'] }],
+        };
+        expect(groupsOf((await bothWays({ books: [book, published], docs: DOCS, anonymous: true })).body))
+            .toEqual({ own: ['alpha_guide', 'alpha_loose'], pinned: ['beta_other'] });
+    });
+
+    it('the book\'s own gate still refuses the whole tree', async () => {
+        const res = await bothWays({ books: [gathering({ permissionSet: 'alpha_ops' })], docs: DOCS });
+        expect(envelope(res)).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
+        const anonymous = await bothWays({ books: [gathering()], docs: DOCS, anonymous: true });
+        expect(envelope(anonymous)).toEqual({ status: 401, code: 'UNAUTHENTICATED' });
+    });
+
+    it('a doc placed in its own package\'s book is not reported as missing from a book that shares the group key', async () => {
+        vi.stubEnv('OS_REST_LOG', 'warn');
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const guides = (name: string, packageId: string, audience: string) => ({
+                name, label: name, audience, _packageId: packageId, groups: [{ key: 'guides', label: 'Guides' }],
+            });
+            const books = [guides('alpha_shared_key', ALPHA, 'public'), guides('beta_shared_key', BETA, 'org')];
+            const docs = [doc(BETA, 'beta_placed', { group: 'guides' })];
+            const said = () => warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("'beta_placed'"));
+            for (const query of [{}, { package: ALPHA }] as Record<string, string>[]) {
+                await bookTree(setup({ books, docs }), 'alpha_shared_key', query);
+            }
+            expect(said()).toEqual([]);
+            // CONTROL: with no such group in its own package's books, the placement means this one.
+            await bookTree(setup({ books: books.slice(0, 1), docs }), 'alpha_shared_key', { package: ALPHA });
+            expect(said()).toHaveLength(1);
         } finally {
             warn.mockRestore();
             vi.unstubAllEnvs();
