@@ -1,8 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [ADR-0093 D8.1, as amended] Who starts a flow by name, and who gets an
- * organization's notices, is a member of an organization: over HTTP and MCP,
+ * Who starts a flow by name is a member of an organization (maintainer ruling,
+ * 2026-12-23), and who gets an organization's notices is a member of it
+ * ([ADR-0093 D8.1, as amended]): over HTTP and MCP,
  * each person with their own session, under `single` and `isolated`.
  *
  *  - every door that starts a flow by name (the trigger routes, the action door
