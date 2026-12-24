@@ -50,7 +50,7 @@ import { resolveBulkPerRowHookBudget } from '@objectstack/spec/data';
 import { SummaryRecomputeError } from './summary-errors.js';
 import { HookTargetRebindError } from './hook-target-rebind-errors.js';
 import { coerceBooleanFields } from './validation/record-validator.js';
-import { carryPreImage, keepPredicateRow } from './hook-stored-row.js';
+import { keepPredicateRow, keepPreImages } from './hook-stored-row.js';
 import { recordHookPayloadWrites } from './hook-write-provenance.js';
 import {
   divergingHookPayloadKeys,
@@ -281,6 +281,9 @@ export async function dispatchPerRowBeforeHooks(
       : undefined;
   if (hookWrites) (batchCtx.input as { data?: unknown }).data = hookWrites.payload;
   const perRowHookWrittenKeys: ReadonlySet<string>[] = [];
+  // [#44439] Every row's pre-image, before the first row's handlers run.
+  const previousRows = rows.map((row) => coerceBooleanFields(schema as any, row as any));
+  keepPreImages(rows, previousRows);
   for (let index = 0; index < rows.length; index++) {
     const row = rows[index];
     const rowId = (row as { id?: unknown }).id;
@@ -299,14 +302,12 @@ export async function dispatchPerRowBeforeHooks(
       input: carriesPayload
         ? { id: rowId, data: (batchCtx.input as { data?: unknown }).data, options }
         : { id: rowId, options },
-      previous: coerceBooleanFields(schema as any, row as any),
+      previous: previousRows[index],
       // D2: no post-state in the before phase.
       result: undefined,
     } as unknown as HookContext;
 
     await this.triggerHooks(event, rowCtx);
-    // [#44439] The row's pre-image goes to its `after*` context (`hook-stored-row.ts`).
-    carryPreImage(rowCtx, row);
 
     // D3, the accumulate half — see the class doc above.
     if (carriesPayload) {

@@ -61,6 +61,7 @@ const itemObject = {
     day: { name: 'day', label: 'Day', type: 'date' as const },
     at: { name: 'at', label: 'At', type: 'time' as const },
     shape: { name: 'shape', label: 'Shape', type: 'json' as const },
+    preset: { name: 'preset', label: 'Preset', type: 'json' as const, defaultValue: { a: { b: 1 } } },
     token: { name: 'token', label: 'Token', type: 'secret' as const },
     hidden: { name: 'hidden', label: 'Hidden', type: 'text' as const, internal: true },
     title: { name: 'title', label: 'Title', type: 'formula' as const, returnType: 'text', expression: 'record.name' },
@@ -78,10 +79,35 @@ const crypto = {
   digest(plain: string) { return plain; },
 };
 
+/**
+ * SQLite, and with `sharing` on, one object for equal nested values of one
+ * answer, as a driver gives that answers the payload's own objects
+ * (`driver-memory`, `driver-mongodb`) or reads its own stored ones back
+ * (`driver-memory`). What is on disk stays apart from it, so it is the measure.
+ */
+class SharingDriver extends SqliteWasmDriver {
+  sharing = false;
+  private share<T>(rows: T): T {
+    if (!this.sharing || !Array.isArray(rows)) return rows;
+    const one = new Map<string, unknown>();
+    for (const row of rows as Row[]) {
+      for (const [key, value] of Object.entries(row)) {
+        if (typeof value !== 'object' || value === null) continue;
+        const text = JSON.stringify(value);
+        if (!one.has(text)) one.set(text, value);
+        row[key] = one.get(text);
+      }
+    }
+    return rows;
+  }
+  override async find(...args: Parameters<SqliteWasmDriver['find']>) { return this.share(await super.find(...args)); }
+  override async bulkCreate(...args: Parameters<SqliteWasmDriver['bulkCreate']>) { return this.share(await super.bulkCreate(...args)); }
+}
+
 describe('[#44439] an audit entry records the stored values, whatever an app hook puts into the answer', () => {
   let kernel: ObjectKernel;
   let engine: ObjectQL;
-  let driver: SqliteWasmDriver;
+  let driver: SharingDriver;
   const audit = new AuditPlugin({ readAudit: { objects: [ITEM] } });
   /** What the app's hook at each `(event, priority)` does now; nothing by default. */
   const hooks = new Map<string, Hook>();
@@ -112,7 +138,7 @@ describe('[#44439] an audit entry records the stored values, whatever an app hoo
     await kernel.bootstrap();
 
     engine = kernel.getService<ObjectQL>('objectql');
-    driver = new SqliteWasmDriver({ filename: ':memory:' });
+    driver = new SharingDriver({ filename: ':memory:' });
     await driver.connect();
     engine.registerDriver(driver, true);
     engine.setCryptoProvider(crypto as any);
@@ -130,7 +156,7 @@ describe('[#44439] an audit entry records the stored values, whatever an app hoo
     }
   }, 30_000);
 
-  beforeEach(() => hooks.clear());
+  beforeEach(() => { hooks.clear(); driver.sharing = false; });
 
   const shape = () => ({ a: { b: 1 } });
   const seed = async (extra: Row = {}): Promise<string> =>
@@ -260,6 +286,50 @@ describe('[#44439] an audit entry records the stored values, whatever an app hoo
         const ids = [await seed(), await seed()];
         const rows = [await stored(ids[0]!), await stored(ids[1]!)];
         appHook(event, priority, hook);
+        await engine.delete(ITEM, { where: { id: { $in: ids } }, multi: true, context: SYS });
+        for (const [i, id] of ids.entries()) expectSnapshotOf((await theEntry('delete', id)).old, rows[i]!);
+      });
+    });
+
+    describe('rows of one write that share a nested object', () => {
+      const seedTwo = async (): Promise<string[]> => {
+        const ids = [await seed(), await seed()];
+        driver.sharing = true;
+        return ids;
+      };
+
+      it('batch create: the first row\'s hook does not change the entry of the second', async () => {
+        const ids: string[] = [];
+        driver.sharing = true;
+        appHook('afterInsert', priority, (c) => {
+          ids.push(String(c.result.id));
+          c.result.shape.a.b = 'ANSWER';
+          c.result.preset.a.b = 'ANSWER';
+        });
+        await engine.insert(ITEM, [{ name: 'r1', shape: shape() }, { name: 'r2', shape: shape() }], { context: SYS });
+        expect(ids).toHaveLength(2);
+        for (const id of ids) {
+          const { new: snapshot } = await theEntry('create', id);
+          expectSnapshotOf(snapshot, await stored(id));
+          expect(snapshot).toMatchObject({ shape: { a: { b: 1 } }, preset: { a: { b: 1 } } });
+        }
+      });
+
+      it.each(['beforeUpdate', 'afterUpdate'] as const)('bulk update (%s): each old value is the stored one', async (event) => {
+        const ids = await seedTwo();
+        appHook(event, priority, (c) => { c.previous.shape.a.b = 'EDITED'; });
+        await engine.update(ITEM, { shape: { a: { b: 2 } } }, { where: { id: { $in: ids } }, multi: true, context: SYS });
+        for (const id of ids) {
+          const entry = await theEntry('update', id);
+          expect(entry.old).toEqual({ shape: { a: { b: 1 } } });
+          expect(entry.new).toEqual({ shape: { a: { b: 2 } } });
+        }
+      });
+
+      it.each(['beforeDelete', 'afterDelete'] as const)('bulk delete (%s): each entry records its deleted row', async (event) => {
+        const ids = await seedTwo();
+        const rows = [await stored(ids[0]!), await stored(ids[1]!)];
+        appHook(event, priority, (c) => { c.previous.shape.a.b = 'EDITED'; });
         await engine.delete(ITEM, { where: { id: { $in: ids } }, multi: true, context: SYS });
         for (const [i, id] of ids.entries()) expectSnapshotOf((await theEntry('delete', id)).old, rows[i]!);
       });

@@ -14,4 +14,4 @@ An entry of a create, an update, a delete, a batch create, a bulk update or a bu
 
 A bulk update's entry also spells a date, a datetime and a time as they are stored, as an update of one record does, and records nothing for a row whose value only differed in spelling.
 
-`@objectstack/objectql` (and `/core`) exports `storedHookRow(ctx)` and its type `StoredHookRow`: the stored row and the pre-image of the dispatch a platform `after*` handler runs in, as a copy that no hook can reach.
+`@objectstack/objectql` (and `/core`) exports `storedHookRow(ctx)` and its type `StoredHookRow`: the stored row and the pre-image of the write a platform `after*` handler runs for, as a copy taken before the first handler ran. A batch create, a bulk update and a bulk delete copy every row before the first row's handlers run. Its limits: a bulk update's `result` is composed (the pre-image under the payload), not read back; a list read and a `before*` event answer the context's own members; a value of a driver's own class (an id or number type) is kept by reference.
