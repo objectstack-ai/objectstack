@@ -53,6 +53,7 @@ import {
   SharingRuleObjectNotEnforcedError,
 } from './rule-criteria.js';
 import { optionLabelCriteriaRefusal, sameCriteria } from './rule-criteria-option-label.js';
+import { ruleReferenceRefusal, storedRuleReferences } from './rule-reference-refusal.js';
 import { TeamGraphService, readMembershipToCompletion, readTeamMembersAmong, teamHasMember } from './team-graph.js';
 import { PositionGraphService, readPositionHoldings } from './position-graph.js';
 import { BusinessUnitGraphService } from './business-unit-graph.js';
@@ -148,7 +149,7 @@ function usersNamedBy(raw: unknown): string[] {
  * `master_detail` whose `reference` is `sys_user` (the same pair
  * `defaultValue: 'current_user'` is accepted on, `data/field.zod.ts`).
  */
-function fieldHoldsUsers(def: unknown): boolean {
+export function fieldHoldsUsers(def: unknown): boolean {
   if (!def || typeof def !== 'object') return false;
   const d = def as { type?: unknown; reference?: unknown };
   if (d.type === 'user') return true;
@@ -992,6 +993,20 @@ export class SharingRuleService implements ISharingRuleService {
         const unresolved = await this.sharing.userRecipientRefusal(String(input.recipientId), ruleOrgId, 'rule');
         if (unresolved) throw new Error(`VALIDATION_FAILED: ${unresolved}`);
       }
+      // [#42847] Every other reference that names nothing (an unknown object,
+      // recipient or criteria field), with the `/data` door's own verdict.
+      const unknown = await ruleReferenceRefusal(
+        { engine: this.engine, walled: this.sharing.organizationScopeRequired() },
+        {
+          object: input.object,
+          recipientType: input.recipientType,
+          recipientId: input.recipientId,
+          criteria: criteriaJson,
+          organizationId: orgId ?? (stored?.organization_id || null),
+        },
+        stored && storedRuleReferences(stored),
+      );
+      if (unknown) throw new Error(`VALIDATION_FAILED: ${unknown.message}`);
     }
 
     if (Array.isArray(existing) && existing[0]) {

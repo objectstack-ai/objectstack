@@ -88,7 +88,9 @@ import {
 import { grantSetNameOf } from './grant-permission-set-name.js';
 import { conferringGrantRows, directGrantEnds } from './explain-direct-grant-ends.js';
 import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js';
-import { isExternalAudienceContext, positionGrantedSets, type ReadableIdsRefusalLog } from '@objectstack/core';
+import { isExternalAudienceContext, isUnownedBusinessObject, positionGrantedSets, type ReadableIdsRefusalLog } from '@objectstack/core';
+import { externalGrantHolder } from './external-owd-grant-stamp.js';
+import { owdBaselineSentence, ROW_RULE_MISSING, rowRuleMissingReading, type OwdReading } from './explain-unowned-rows.js';
 // [ADR-0168, epic phase 2] Read-only provenance: an answer the organization's adjustment decides.
 import {
   deniedByAdjustment,
@@ -1390,13 +1392,15 @@ function describeMaskingRule(rule: FieldMaskingRule): string {
  * [Ruling of record 6355206139] The OWD an EXTERNAL principal meets, as
  * plugin-sharing applies it (`owdForAudience`, `@objectstack/core`): the
  * object's own reading for an internal principal, or when a held grant's RLS
- * speaks for the object; otherwise owner_only, whatever the object declares.
+ * speaks for the object; otherwise owner_only, whatever the object declares, and
+ * on an object without an owner no record at all (`explain-unowned-rows.ts`).
  */
 function owdForPrincipal(
-  owd: ReturnType<typeof describeOwd>,
+  owd: OwdReading,
   context: any,
   grantSpeaks: boolean,
-): ReturnType<typeof describeOwd> {
+): OwdReading {
+  if (owd.unowned && isExternalAudienceContext(context) && !grantSpeaks) return rowRuleMissingReading(owd);
   // A controlled_by_parent detail derives from its master (ADR-0055), whose
   // own model meets the floor — plugin-sharing does not floor the detail.
   if (owd.effect === 'private' || owd.model === 'controlled_by_parent' || !isExternalAudienceContext(context) || grantSpeaks) return owd;
@@ -2105,7 +2109,7 @@ interface RecordAttributionContext {
   context: any;
   sets: PermissionSet[];
   layers: ExplainLayer[];
-  owd: { model: string; effect: 'private' | 'read' | 'public' };
+  owd: OwdReading;
   capsDeny: boolean;
   crudAllowed: boolean;
   /**
@@ -2341,6 +2345,7 @@ async function applyRecordAttribution(
           detail: owd.effect === 'private'
             ? (ownerIsMe
                 ? 'Caller owns the record — the private baseline admits it.'
+                : owd.rowRuleMissing ? ROW_RULE_MISSING.owd_baseline
                 : 'Private baseline admits only the owner; a share or sharing rule may still widen access (see the sharing layer).')
             : `Baseline ${owd.model} admits the record at the row level; capability and field layers still apply.`,
         };
@@ -2654,7 +2659,7 @@ async function applyRecordAttribution(
                     ? `The write gate admits this record via the Modify All Data bypass [${vamaSets.join(', ')}], ` +
                       'not ownership or a share (see the vama_bypass layer).'
                     : 'The sharing service grants write on this record (ownership or an edit/full share).')
-                : 'No ownership and no edit/full share grants write on this record.' +
+                : (owd.rowRuleMissing ? ROW_RULE_MISSING.sharing : 'No ownership and no edit/full share grants write on this record.') +
                   (authoredRowWriteAdmits
                     ? ` The by-id ${engineOp} does not stop at that refusal: an app-authored row-level ${authoredDeferralVerb} ` +
                       'policy admits this record, so the write gate defers to row-level security (see the rls layer).'
@@ -2678,7 +2683,7 @@ async function applyRecordAttribution(
                           'service imposes no owner-match on this object (rowFilter null), so the record is admitted without one.'
                         : `The sharing service's read filter admits this record (see rowFilter), but none of the ` +
                           `${shareRules.length} share(s) attached names the caller directly.`)
-                : `${shareRules.length} share(s) attached; none grants the caller access to this record.` +
+                : (owd.rowRuleMissing ? ROW_RULE_MISSING.sharing : `${shareRules.length} share(s) attached; none grants the caller access to this record.`) +
                   (vamaEffective
                     ? ` Superseded by the View/Modify All Data bypass [${vamaSets.join(', ')}] — see the vama_bypass layer.`
                     : ''))),
@@ -2708,6 +2713,8 @@ async function applyRecordAttribution(
               '(see the sharing layer).')
           : owd.effect !== 'private'
             ? depthRecord('not_evaluated', 'Baseline is not private — read depth adds nothing beyond it for this record.')
+            : owd.rowRuleMissing && depthScope !== 'org'
+            ? depthRecord('not_evaluated', ROW_RULE_MISSING.depth)
             : delegatedRead
               ? depthRecord('not_evaluated',
                   'On an on-behalf-of read the sharing filter is asked with the delegated context as it stands, so ' +
@@ -2901,7 +2908,7 @@ async function applyRecordAttribution(
   // only where the record's own row-level security admits it, and is named on
   // the same layer.
   else if (masterLegRefusal) { visible = false; decidedBy = 'sharing'; }
-  else if (!businessRowAdmits) { visible = false; decidedBy = owd.effect === 'private' ? 'sharing' : 'owd_baseline'; }
+  else if (!businessRowAdmits) { visible = false; decidedBy = owd.effect === 'private' && !owd.rowRuleMissing ? 'sharing' : 'owd_baseline'; }
   // [#5493 / ADR-0105 D3] A row the write gate refused and its deferral
   // admitted was last admitted by the app-authored row-level policy.
   else if (authoredRowWriteAdmits) { visible = true; decidedBy = 'rls'; }
@@ -3229,7 +3236,7 @@ interface ObjectPass {
   sets: PermissionSet[];
   setNames: string[];
   positions: string[];
-  owd: { model: string; effect: 'private' | 'read' | 'public' };
+  owd: OwdReading;
   capsDeny: boolean;
   crudAllowed: boolean;
   vamaEffective: boolean;
@@ -3754,21 +3761,20 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   // floor unless a held grant's RLS speaks — the same answer the middleware
   // stamps for plugin-sharing, so the report and the query cannot disagree.
   const owdOpClass: 'read' | 'write' = dataOp === 'find' ? 'read' : 'write';
+  const unowned = isUnownedBusinessObject(schema);
+  const ruleHolder = externalGrantHolder(
+    { unownedBusinessObject: unowned }, { sets, context }, delegatorSets && { sets: delegatorSets, context: delegatorContextForRls },
+  );
   const owd = owdForPrincipal(
-    describeOwdFor(schema, rlsOp, deps.sharingServiceWired === true),
+    { ...describeOwdFor(schema, rlsOp, deps.sharingServiceWired === true), unowned },
     context,
-    isExternalAudienceContext(context) && deps.externalGrantSpeaks?.(sets, object, owdOpClass, dataOp, context) === true,
+    isExternalAudienceContext(context) && deps.externalGrantSpeaks?.(ruleHolder.sets, object, owdOpClass, dataOp, ruleHolder.context) === true,
   );
   layers.push({
     layer: 'owd_baseline',
     verdict: owd.effect === 'public' ? 'neutral' : 'narrows',
     detail:
-      `Record baseline (OWD) is ${owd.model}: ` +
-      (owd.effect === 'private'
-        ? 'rows are owner-visible only; sharing can only WIDEN from here.'
-        : owd.effect === 'read'
-          ? 'all rows readable org-wide, writes owner-scoped.'
-          : 'rows are org-shared at this baseline.'),
+      `Record baseline (OWD) is ${owd.model}: ` + owdBaselineSentence(owd),
     contributors: [],
     owd: { model: owdModelOf(schema), effect: owd.effect, ...objectDefaultVisibilityProvenance(deps.ql?.registry, object) },
   });
@@ -3806,7 +3812,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   const depthSupport = deps.hierarchyDepthSupport?.();
   layers.push({
     layer: 'depth',
-    verdict: !depthApplies ? 'not_applicable' : scope === 'own' ? 'neutral' : 'widens',
+    verdict: !depthApplies ? 'not_applicable' : scope === 'own' || (owd.rowRuleMissing && scope !== 'org') ? 'neutral' : 'widens',
     detail: !depthApplies
       ? 'Depth axis does not apply (baseline already org-wide).'
       : `Effective ${opClass} depth: '${scope}' (ADR-0057 D1 — widest across granting sets; ` +
@@ -3827,8 +3833,8 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   // ── 7. sharing ─────────────────────────────────────────────────────────
   layers.push({
     layer: 'sharing',
-    verdict: owd.effect === 'private' ? 'widens' : 'not_applicable',
-    detail: owd.effect === 'private'
+    verdict: owd.effect === 'private' && !owd.rowRuleMissing ? 'widens' : 'not_applicable',
+    detail: owd.rowRuleMissing ? ROW_RULE_MISSING.sharingLayer : owd.effect === 'private'
       ? 'Record shares, sharing rules and team grants OR-in additional rows at query time (record-level; evaluate per record via the sharing service).'
       : 'Baseline already grants the rows sharing would add.',
     contributors: [],
