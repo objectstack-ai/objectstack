@@ -36,6 +36,7 @@ import {
   SECURITY_CBP_MASTER_REFERENCE_HIDDEN,
   SECURITY_CROSS_SET_FIELD_REOPEN,
 } from './validate-security-posture.js';
+import { withPlainReads } from './subject-reads.test-util.js';
 import { lintDataModel } from './data-model-rules.js';
 import { explainRule } from './rule-explanations.js';
 import { AUTHORING_COMMANDS, runAuthoringRules, splitBySeverity } from './authoring-rules.js';
@@ -2097,7 +2098,7 @@ describe('validateSecurityPosture · a hidden master reference still decides a c
 const RULE_SOURCE = readFileSync(new URL('./validate-security-posture.ts', import.meta.url), 'utf8');
 
 /** The rule's CODE — comments stripped, since the guards scan reads, not prose. */
-const RULE_CODE = RULE_SOURCE.replace(/\/\*[\s\S]*?\*\//g, '')
+const RULE_CODE = withPlainReads(RULE_SOURCE).replace(/\/\*[\s\S]*?\*\//g, '')
   .replace(/\/\/[^\n]*/g, '')
   // #15552: an import SPECIFIER is a module path, not a metadata receiver. The
   // receiver-coverage scan below reads `<word>.<word>` out of this text, so

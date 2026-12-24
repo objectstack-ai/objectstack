@@ -306,7 +306,8 @@
       "dependencies": [
         "radix-ui"
       ],
-      "registryDependencies": []
+      "registryDependencies": [],
+      "localEdits": "objectstack#44399 by hand: `rtl:data-[state=checked]:-translate-x-5` beside upstream's `data-[state=checked]:translate-x-5`. The thumb rests at the start of the track, which is the right in a right-to-left page, so upstream's one shift moves it out of the track there. A sync that drops it brings that back in Arabic."
     },
     "table": {
       "source": "https://ui.shadcn.com/r/styles/default/table.json",

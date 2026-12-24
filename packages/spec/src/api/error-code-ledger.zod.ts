@@ -560,6 +560,14 @@ export const ERROR_CODE_LEDGER = {
     // the disable switch covers customer agents only. Refused in either
     // direction before the body is read; nothing is written.
     'PLATFORM_AGENT_NOT_SWITCHABLE',
+    // Second EMITTER of the metadata save door's code
+    // (`@objectstack/metadata-protocol` registers it): 422 on
+    // `POST /security/_activation/webhook/...` when the request switches on a
+    // webhook that names no trigger event
+    // (`domains/catalog-activation-webhook.ts`), the condition its save as
+    // active is refused for, with the same finding in `details.issues`.
+    // Provenance, not identity (see this file's header).
+    'INVALID_METADATA',
     'PROJECT_MEMBERSHIP_REQUIRED',
     'RECORD_GONE',                // share link resolves but the record was deleted
     'ROUTE_NOT_FOUND',

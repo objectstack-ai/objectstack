@@ -512,7 +512,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
         {canAdd && (
           <Button
             size="sm"
-            className="ml-auto gap-1"
+            className="ms-auto gap-1"
             onClick={() => {
               // The dialog's day arithmetic reads the clock as of opening it, never during a render.
               setNowMs(Date.now());
@@ -712,7 +712,7 @@ function MemberNote({ view, c }: { view: RowView; c: MembersCopy }): React.React
   if (view.delegator !== null) {
     return (
       <span>
-        <Badge variant="secondary" className="mr-1 px-1.5 py-0 text-[11px] font-normal">
+        <Badge variant="secondary" className="me-1 px-1.5 py-0 text-[11px] font-normal">
           {c('delegation.tag')}
         </Badge>{' '}
         {c('delegation.for', { name: view.delegator })}
