@@ -746,8 +746,13 @@ export interface TableColumn {
    * badge/dot appearance. Honoured by `object-data-table`'s cell pipeline
    * (`SelectCellRenderer`, after the per-option translation pass) ahead of
    * the object schema's own options; documented as an author override by
-   * `@object-ui/plugin-dashboard`'s README. The plain `data-table` renderer
-   * does not read it.
+   * `@object-ui/plugin-dashboard`'s README.
+   *
+   * The plain `data-table` renderer reads it for one thing (objectstack#43735):
+   * when it sorts rows it holds, the column follows the order of these options,
+   * not of the stored codes, with unlisted values and then blanks last in both
+   * directions. `ObjectGrid` and `object-data-table` put a `select` or `radio`
+   * field's declared options here, so the order is the server's.
    *
    * Declared by objectui#6425 (maintainer ruling 2026-08-27, per-key), same
    * stroke as {@link TableColumn.format}.

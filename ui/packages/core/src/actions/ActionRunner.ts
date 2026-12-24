@@ -2342,6 +2342,20 @@ export class ActionRunner {
    * an object — the React #31 crash the error branch below guards against.
    */
   private composeSuccessMessage(action: ActionDef, result: ActionResult): string {
+    const authored = this.authoredSuccessMessage(action, result);
+    if (authored !== undefined) return authored;
+    const label = typeof action.label === 'string' ? action.label.trim() : '';
+    return label
+      ? this.completedNamedText(label)
+      : this.runnerText(RUNNER_TEXT.completedSuccessfully);
+  }
+
+  /**
+   * The author's part of {@link composeSuccessMessage}: the answer's sentence
+   * at `toast.answerPath`, then rungs 1 and 2, or `undefined` when the action
+   * declares none of them for this answer.
+   */
+  private authoredSuccessMessage(action: ActionDef, result: ActionResult): string | undefined {
     const payload = readActionPayload(result.data);
     const answered = answerMessage(payload, action.toast?.answerPath);
     if (answered !== undefined) return answered;
@@ -2369,10 +2383,7 @@ export class ActionRunner {
         ? fillTemplateHoles(successCopy, resultRoots, this.displayLocale?.(), this.tenantCurrency?.())
         : successCopy;
     }
-    const label = typeof action.label === 'string' ? action.label.trim() : '';
-    return label
-      ? this.completedNamedText(label)
-      : this.runnerText(RUNNER_TEXT.completedSuccessfully);
+    return undefined;
   }
 
   /**
@@ -2557,6 +2568,21 @@ export class ActionRunner {
     // / chain steps don't fire until the user closes the dialog.
     const hasResultDialog = !!(action.resultDialog && result.success);
 
+    // The caller shows the success on a surface of its own: it is handed what
+    // the toast below would have said, and no success toast is raised.
+    const callerReportsSuccess = this.context.reportsSuccess === true;
+    if (callerReportsSuccess && result.success && !hasResultDialog
+      && !result.silent && action.toast?.showOnSuccess !== false) {
+      const message = this.authoredSuccessMessage(action, result);
+      if (message !== undefined) {
+        result.successReport = {
+          kind: 'message',
+          message,
+          tone: declaredOutcomeSeverity(action, result.data) ?? 'success',
+        };
+      }
+    }
+
     // Toast notifications
     if (this.toastHandler) {
       const showToast = action.toast ?? { showOnSuccess: true, showOnError: true };
@@ -2572,7 +2598,8 @@ export class ActionRunner {
       const notice = result.success ? updateAnswerNotice(action, result) : undefined;
       const lines = notice !== undefined ? [notice, ...warnings] : warnings;
 
-      if (result.success && !hasResultDialog && !result.silent && showToast.showOnSuccess !== false) {
+      if (result.success && !hasResultDialog && !result.silent
+        && !callerReportsSuccess && showToast.showOnSuccess !== false) {
         // The server returns FACTS and the console writes the sentence
         // (ruling A on objectstack-ai/cloud#2315) — see `composeSuccessMessage`.
         const message = this.composeSuccessMessage(action, result);
@@ -2655,6 +2682,7 @@ export class ActionRunner {
           // succeeded. Log so consumers can wire it through their error reporter.
           console.warn('[ActionRunner] resultDialog handler rejected; treating as acknowledged', err);
         }
+        if (callerReportsSuccess) result.successReport = { kind: 'resultDialog' };
       } else {
         console.warn(
           '[ActionRunner] action.resultDialog set but no resultDialogHandler registered — the response value will not be shown to the user.',
@@ -2670,7 +2698,7 @@ export class ActionRunner {
 
     // Execute chained actions
     if (action.chain && action.chain.length > 0 && result.success) {
-      const chainResult = await this.executeChain(
+      const chainResult = await this.followUpRunner().executeChain(
         action.chain,
         action.chainMode || 'sequential'
       );
@@ -2719,8 +2747,17 @@ export class ActionRunner {
     }
     if (!result.success && action.onFailure) {
       const callbacks = Array.isArray(action.onFailure) ? action.onFailure : [action.onFailure];
-      await this.executeChain(callbacks, 'sequential');
+      await this.followUpRunner().executeChain(callbacks, 'sequential');
     }
+  }
+
+  /**
+   * The runner the actions chained after this dispatch run on. A caller that
+   * reports this dispatch's success (`reportsSuccess`) reports this one alone,
+   * so a chained action raises its own toast as it always does.
+   */
+  private followUpRunner(): ActionRunner {
+    return this.context.reportsSuccess === true ? this.scopedTo({ reportsSuccess: false }) : this;
   }
 
   /**

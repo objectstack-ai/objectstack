@@ -14,9 +14,12 @@ up to 500, one background run for each.
 | GET  | `/api/v1/ai/agents/:agentName/batches/:batchId` | none | `AiAgentBatchSchema` |
 | POST | `/api/v1/ai/agents/:agentName/batches/:batchId/stop` | none | `AiAgentBatchSchema` |
 
+Each of the five also takes the query `AiAgentBatchQuerySchema`.
+
 Like the run and background routes (`./ai-agent-run.zod.ts`,
 `./ai-agent-background.zod.ts`), these describe the wire and not a protocol
-this repository serves. The producer is cloud's AI service (cloud#6049).
+this repository serves. The producer is cloud's AI service (cloud#6049, and
+cloud#6146 for the `package` parameter).
 Every success body is the platform envelope `{ success: true, data }`, and
 each response schema here is the `data` payload. A failure body is
 `{ success: false, error }` with `error` an `AiAgentBatchErrorSchema`.
@@ -33,9 +36,20 @@ answer, 501 or 404 ROUTE_NOT_FOUND.
 of the five routes, judged by the host on every call; anyone else is refused
 403 PERMISSION_DENIED.
 
-**By name alone.** These routes take no `?package=`. When two packages hold an
-agent of the name, the host runs the one it serves, and the answers name no
-package.
+**Which agent a name means.** An agent's name is unique inside its package,
+not across packages (ADR-0150 D3/D4), so every one of the five routes takes
+the run routes' optional `package`. Given, the preview, the start and the list
+mean the agent that package holds: an unknown package, or one that holds no
+agent of the name, is 404 RESOURCE_NOT_FOUND. The list, the read and the stop
+then answer the batches started for that package's agent only, so a batch of
+another package's agent is 404. Absent, the bare name resolves, and the
+preview, the start and the list of a name two packages hold are refused, so
+the caller retries with `package`. A batch names its package in `packageId`.
+
+**One batch at a time for each agent name.** The holders of one name share its
+account and its switch (`./ai-agent-background.zod.ts`), and their batches do
+not overlap either: a start is refused `batch_running` while a batch of the
+other package's agent runs, and that batch is not in this package's list.
 
 **A preview starts nothing.** It counts the picked records and estimates the
 time, for the administrator to confirm.
@@ -50,8 +64,8 @@ counts of a stopped batch may change that once. What was written stays written.
 ## TypeScript Usage
 
 ```typescript
-import { AiAgentBatchSchema, AiAgentBatchErrorSchema, AiAgentBatchErrorCodeSchema, AiAgentBatchPreviewSchema, AiAgentBatchProblemSchema, AiAgentBatchProblemReasonSchema, AiAgentBatchRefusalReasonSchema, AiAgentBatchRequestSchema, AiAgentBatchStatusSchema, AiAgentBatchesResponseSchema } from '@objectstack/spec/api';
-import type { AiAgentBatch, AiAgentBatchError, AiAgentBatchErrorCode, AiAgentBatchPreview, AiAgentBatchProblem, AiAgentBatchProblemReason, AiAgentBatchRefusalReason, AiAgentBatchRequest, AiAgentBatchStatus, AiAgentBatchesResponse } from '@objectstack/spec/api';
+import { AiAgentBatchSchema, AiAgentBatchErrorSchema, AiAgentBatchErrorCodeSchema, AiAgentBatchPreviewSchema, AiAgentBatchProblemSchema, AiAgentBatchProblemReasonSchema, AiAgentBatchQuerySchema, AiAgentBatchRefusalReasonSchema, AiAgentBatchRequestSchema, AiAgentBatchStatusSchema, AiAgentBatchesResponseSchema } from '@objectstack/spec/api';
+import type { AiAgentBatch, AiAgentBatchError, AiAgentBatchErrorCode, AiAgentBatchPreview, AiAgentBatchProblem, AiAgentBatchProblemReason, AiAgentBatchQuery, AiAgentBatchRefusalReason, AiAgentBatchRequest, AiAgentBatchStatus, AiAgentBatchesResponse } from '@objectstack/spec/api';
 
 // Validate data
 const result = AiAgentBatchSchema.parse(data);
@@ -67,6 +81,7 @@ const result = AiAgentBatchSchema.parse(data);
 | :--- | :--- | :--- | :--- |
 | **id** | `string` | ✅ | Batch id: the :batchId of the read and stop routes |
 | **agentName** | `string` | ✅ | The agent that runs |
+| **packageId** | `string` | optional | Id of the package that holds the agent the batch was started for; absent when the agent is bound to no package |
 | **object** | `string` | ✅ | Object of the records |
 | **fields** | `string[]` | ✅ | The writeBack fields the runs write |
 | **status** | `Enum<'running' \| 'completed' \| 'stopped'>` | ✅ | running, completed or stopped |
@@ -318,6 +333,17 @@ Allowed Values: `ROUTE_NOT_FOUND`
 
 ---
 
+## AiAgentBatchQuery
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **package** | `string` | optional | Id of the package that holds the agent. Given, the name resolves inside that package only, and an unknown package, or one that holds no agent of the name, is 404. Absent, the bare name resolves, and the preview, the start and the list of a name two packages hold are refused; retry with package |
+
+
+---
+
 ## AiAgentBatchRefusalReason
 
 ### Allowed Values
@@ -368,7 +394,7 @@ Allowed Values: `ROUTE_NOT_FOUND`
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **batches** | `{ id: string; agentName: string; object: string; fields: string[]; … }[]` | ✅ | The latest batches of this agent, at most 20, without problems |
+| **batches** | `{ id: string; agentName: string; packageId?: string; object: string; … }[]` | ✅ | The latest batches of this agent, at most 20, without problems |
 
 ### Nested Shape: `AiAgentBatchesResponse.batches[number]`
 
@@ -376,6 +402,7 @@ Allowed Values: `ROUTE_NOT_FOUND`
 | :--- | :--- | :--- | :--- |
 | **id** | `string` | ✅ | Batch id: the :batchId of the read and stop routes |
 | **agentName** | `string` | ✅ | The agent that runs |
+| **packageId** | `string` | optional | Id of the package that holds the agent the batch was started for; absent when the agent is bound to no package |
 | **object** | `string` | ✅ | Object of the records |
 | **fields** | `string[]` | ✅ | The writeBack fields the runs write |
 | **status** | `Enum<'running' \| 'completed' \| 'stopped'>` | ✅ | running, completed or stopped |

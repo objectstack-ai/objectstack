@@ -197,7 +197,7 @@ export default {
   "packages/app-shell/src/views/metadata-admin/packageAccessCensus-41806.test.tsx": ["b8c7cae140"],
   "packages/app-shell/src/views/metadata-admin/previews/AgentActivationSwitch.test.tsx": ["0f7a852e07","42c6e710ae"],
   "packages/app-shell/src/views/metadata-admin/previews/AgentBackgroundPanel.test.tsx": ["a624f7610d","a6f5a8642c","e4fd07fc14","ffaa14d1ce"],
-  "packages/app-shell/src/views/metadata-admin/previews/AgentBatchPanel.test.tsx": ["05d965efd7","18a00409eb","3aa79fc8a9","403de627f9","5c4b81b240","67e57c8af9","a67ec157bf","ed7f4a3bf0"],
+  "packages/app-shell/src/views/metadata-admin/previews/AgentBatchPanel.test.tsx": ["05d965efd7","18a00409eb","3aa79fc8a9","5c4b81b240","67e57c8af9","a67ec157bf","ed7f4a3bf0"],
   "packages/app-shell/src/views/metadata-admin/previews/AgentTestPanel.test.tsx": ["6a4fc43849","c8bb4c2cc4","cd68a81e0d","eeb4388ee9"],
   "packages/app-shell/src/views/metadata-admin/previews/BookPreview.test.tsx": ["79266efea5"],
   "packages/app-shell/src/views/metadata-admin/previews/DocPreview.test.tsx": ["71ab527e65"],

@@ -224,6 +224,24 @@ function createdOrganizationId(opCtx: any): string | undefined {
   return undefined;
 }
 
+/**
+ * [#44727] The kernel service through which a host that owns the HTTP socket
+ * for a kernel with no HTTP server of its own (a hosted environment kernel)
+ * mounts this package's HTTP doors: `GET /api/v1/sharing/shareable-objects`.
+ * The route registered is the one {@link SharingServicePlugin} mounts on its
+ * own kernel's HTTP server, bound to the same kernel's services (auth, data
+ * engine, tenancy, the sharing-rule service) and read per request. The
+ * share-link routes are not among them: `registerShareLinkRoutes` decides
+ * those, and the runtime dispatcher serves them on a host.
+ */
+export const SHARING_HTTP_DOORS_SERVICE = 'sharing-http-doors';
+
+/** What {@link SHARING_HTTP_DOORS_SERVICE} carries. */
+export interface SharingHttpDoors {
+  /** Register every sharing door on `http`, bound to the registering kernel. */
+  mount(http: IHttpServer): void;
+}
+
 export interface SharingPluginOptions {
   /**
    * Extra object names that bypass record sharing. An entry bypasses only an
@@ -768,7 +786,9 @@ export class SharingServicePlugin implements Plugin {
    * list is `SharingRuleService.listShareableObjects`, read at request time,
    * so a rule service that never started answers 501 there instead of the
    * path going unmounted. Canonical `http.server` first, the deprecated
-   * `http-server` alias second, as the share-link mount reads them.
+   * `http-server` alias second, as the share-link mount reads them. A kernel
+   * with neither leaves the mount to its host, through
+   * {@link SHARING_HTTP_DOORS_SERVICE}.
    */
   private mountShareableObjectsRoute(ctx: PluginContext): void {
     const readServer = (name: string): IHttpServer | null => {
@@ -777,12 +797,24 @@ export class SharingServicePlugin implements Plugin {
     const http: IHttpServer | null = readServer('http.server') ?? readServer('http-server');
     if (!http) {
       ctx.logger.warn(
-        'SharingServicePlugin: no HTTP server — GET ' + SHAREABLE_OBJECTS_ROUTE + ' (the sharing-rule object '
-          + 'picker list) not registered. SharingRuleService.listShareableObjects is still reachable via '
+        'SharingServicePlugin: no HTTP server is registered on this kernel; unless the host mounts it through the '
+          + `'${SHARING_HTTP_DOORS_SERVICE}' service, GET ${SHAREABLE_OBJECTS_ROUTE} (the sharing-rule object picker `
+          + 'list) is served nowhere. SharingRuleService.listShareableObjects is still reachable via '
           + 'kernel.getService("sharingRules").',
       );
       return;
     }
+    this.mountHttpDoorsOn(http, ctx);
+    ctx.logger.info(`SharingServicePlugin: shareable objects list mounted at GET ${SHAREABLE_OBJECTS_ROUTE}`);
+  }
+
+  /**
+   * Register the package's HTTP doors on `http`, every one of them reading this
+   * kernel's services per request: the kernel's own HTTP server
+   * ({@link mountShareableObjectsRoute}), or the route table of a host that
+   * owns the socket for this kernel ({@link SHARING_HTTP_DOORS_SERVICE}).
+   */
+  private mountHttpDoorsOn(http: IHttpServer, ctx: PluginContext): void {
     const optional = <T>(name: string): T | undefined => {
       try { return ctx.getService<T>(name); } catch { return undefined; }
     };
@@ -800,7 +832,6 @@ export class SharingServicePlugin implements Plugin {
         return this.ruleService.listShareableObjects(context);
       },
     });
-    ctx.logger.info(`SharingServicePlugin: shareable objects list mounted at GET ${SHAREABLE_OBJECTS_ROUTE}`);
   }
 
   async init(ctx: PluginContext): Promise<void> {
@@ -905,6 +936,11 @@ export class SharingServicePlugin implements Plugin {
       logger: ctx.logger as any,
     });
     ctx.registerService(OWNERSHIP_QUEUE_SERVICE, this.queues);
+    // [#44727] The package's HTTP doors, for a host that owns the socket on this
+    // kernel's behalf: a hosted environment kernel registers no HTTP server, so
+    // the `kernel:ready` mount finds none and the doors would be served nowhere.
+    const doors: SharingHttpDoors = { mount: (http) => this.mountHttpDoorsOn(http, ctx) };
+    ctx.registerService(SHARING_HTTP_DOORS_SERVICE, doors);
     ctx.logger.info('SharingServicePlugin: schema registered');
   }
 
