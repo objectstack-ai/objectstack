@@ -42,7 +42,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { LocalizationProvider } from '@object-ui/i18n';
@@ -547,6 +547,56 @@ describe('a stored connect whose vendor has not answered yet (objectstack#44597)
     stored('notion');
     expect(await screen.findByText('Connected notion.')).toBeInTheDocument();
     expect(sent('GET', REGISTRY)).toHaveLength(reads + 1);
+  });
+
+  describe('a poll between the answer that ends a wait or a check and React\'s clean-up sends no read', () => {
+    /** The page's own polls, run by hand: no clock drives them, so the machine's speed cannot. */
+    const manualPolls = () => {
+      const polls = new Map<unknown, () => void>();
+      const { setInterval: realSet, clearInterval: realClear } = globalThis;
+      vi.spyOn(globalThis, 'setInterval').mockImplementation(((fn: () => void, ms?: number) => {
+        if (ms !== 10) return realSet(fn, ms);
+        const id = { poll: fn };
+        polls.set(id, fn);
+        return id;
+      }) as never);
+      vi.spyOn(globalThis, 'clearInterval').mockImplementation(((id: never) => {
+        if (!polls.delete(id)) realClear(id);
+      }) as never);
+      return () => {
+        expect(polls.size).toBe(1);
+        polls.forEach((fn) => fn());
+      };
+    };
+    /** Poll twice, the second time after the first one's answer, while `act` holds React's render and clean-up back. Answers the reads of `url` it took. */
+    const readsOfTwoPolls = (poll: () => void, url: string) => act(async () => {
+      const before = sent('GET', url).length;
+      for (let polled = 0; polled < 2; polled += 1) {
+        poll();
+        // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- yields one macrotask: the stubbed doors answer in microtasks, all over by then
+        await new Promise((resolve) => { setTimeout(resolve, 0); });
+      }
+      return sent('GET', url).length - before;
+    });
+
+    it('two polls read twice while the answer is open, and once when the first answer ends it', async () => {
+      const poll = manualPolls();
+      begins('notion');
+      renderPage();
+      await screen.findByTestId('connection-row-notion');
+      fireEvent.click(within(row('notion')).getByRole('button', { name: 'Connect' }));
+      await within(row('notion')).findByText(WAITING);
+
+      expect(await readsOfTwoPolls(poll, door('notion'))).toBe(2);
+      stored('notion');
+      expect(await readsOfTwoPolls(poll, door('notion'))).toBe(1);
+
+      await within(row('notion')).findByText(CHECKING);
+      expect(await readsOfTwoPolls(poll, REGISTRY)).toBe(2);
+      registry('notion');
+      expect(await readsOfTwoPolls(poll, REGISTRY)).toBe(1);
+      expect(await screen.findByText('Connected notion.')).toBeInTheDocument();
+    });
   });
 
   it('a reconnect after a refusal is not judged by the old one: checking, then refused again', async () => {
