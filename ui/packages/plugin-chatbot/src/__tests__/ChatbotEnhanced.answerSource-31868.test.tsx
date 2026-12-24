@@ -12,7 +12,7 @@
  * service-ai's `ResultSource` as `resultSourceBlock()` serves it.
  */
 import '@testing-library/jest-dom/vitest';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
 import { AdapterCtx } from '@object-ui/react';
@@ -349,6 +349,107 @@ describe('objectstack#39751 — a reference comparand reads as its record`s name
     const bare = renderWithAdapter({ account: 'A8klYHlRkGZOrvGD' }, false);
     expect(bare()).toEqual(['account Equals A8klYHlRkGZOrvGD']);
     expect(screen.queryByTestId('answer-source-filter-record')).toBeNull();
+  });
+});
+
+describe('an object query`s fields and select values read by their labels', () => {
+  const SCHEMAS: Record<string, unknown> = {
+    crm_opportunity: {
+      name: 'crm_opportunity',
+      fields: {
+        stage: {
+          type: 'select',
+          label: 'Stage',
+          options: [
+            { value: 'proposal', label: 'Proposal' },
+            { value: 'closed_won', label: 'Closed Won' },
+          ],
+        },
+        amount: { type: 'currency', label: 'Amount' },
+        account: { type: 'lookup', label: 'Account', reference: 'crm_account' },
+      },
+    },
+    crm_account: {
+      name: 'crm_account',
+      fields: { industry: { type: 'select', label: 'Industry', options: [{ value: 'tech', label: 'Technology' }] } },
+    },
+  };
+  const adapter = { getObjectSchema: async (object: string) => SCHEMAS[object] ?? null };
+  const labelled = {
+    ...REQUIRED,
+    object: 'crm_opportunity',
+    filter: { stage: { $in: ['proposal', 'closed_won'] }, amount: { $gt: 1000 }, account: { industry: 'tech' } },
+    groupBy: ['stage'],
+    aggregations: [{ function: 'sum', field: 'amount' }],
+  };
+
+  const chat = (source: Record<string, unknown>, host: unknown = adapter) => (
+    <AdapterCtx.Provider value={host as never}>
+      <ChatbotEnhanced messages={[question, turn([toolPart('t1', 'aggregate_data', wrapped({ rows: [], source }))])]} />
+    </AdapterCtx.Provider>
+  );
+  const rows = () =>
+    within(screen.getByTestId('answer-source-filter')).getAllByRole('listitem').map((r) => r.textContent);
+
+  it('names the filter, the grouping and the aggregated field, the machine names on their tooltips', async () => {
+    render(chat(labelled));
+    openBlock();
+    await waitFor(() =>
+      expect(rows()).toEqual([
+        'Stage In Proposal, Closed Won',
+        'AND Amount Greater than 1000',
+        'AND Account.Industry Equals Technology',
+      ]),
+    );
+    const section = screen.getByTestId('answer-source-section');
+    expect(section).toHaveTextContent('Grouped byStage');
+    expect(section).toHaveTextContent('Sum Amount');
+    expect(within(section).getByText('Account.Industry')).toHaveAttribute('title', 'account.industry');
+    expect(screen.getAllByTestId('answer-source-filter-option').map((v) => v.getAttribute('title'))).toEqual([
+      'proposal',
+      'closed_won',
+      'tech',
+    ]);
+  });
+
+  it('a part no definition names keeps its machine name', async () => {
+    render(chat({ ...labelled, filter: { stage: { $in: ['proposal', 'retired'] }, secret: 'x' }, groupBy: ['secret'] }));
+    openBlock();
+    await waitFor(() => expect(rows()).toEqual(['Stage In Proposal, retired', 'AND secret Equals x']));
+    expect(screen.getByTestId('answer-source-section')).toHaveTextContent('Grouped bysecret');
+  });
+
+  it('a text fragment is no stored value, so it is not read as an option', async () => {
+    render(chat({ ...labelled, filter: { stage: { $contains: 'proposal' } } }));
+    openBlock();
+    await waitFor(() => expect(rows()).toEqual(['Stage Contains proposal']));
+  });
+
+  it('a definition the viewer is refused leaves the machine names', async () => {
+    const getObjectSchema = vi.fn(async () => Promise.reject(new Error('403')));
+    render(chat(labelled, { getObjectSchema }));
+    openBlock();
+    await waitFor(() => expect(getObjectSchema).toHaveBeenCalled());
+    expect(rows()[0]).toBe('stage In proposal, closed_won');
+  });
+
+  it('reads the app`s translations in the display language', async () => {
+    const zh = {
+      crm: {
+        fields: { crm_opportunity: { stage: '阶段', amount: '金额' } },
+        fieldOptions: { crm_opportunity: { stage: { proposal: '提案', closed_won: '成交' } } },
+      },
+    };
+    render(
+      <I18nProvider config={{ defaultLanguage: 'zh', detectBrowserLanguage: false, resources: { zh } }}>
+        {chat({ ...labelled, filter: { stage: { $in: ['proposal', 'closed_won'] } } })}
+      </I18nProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '计算方式' }));
+    await waitFor(() => expect(rows()).toEqual(['阶段 属于 提案, 成交']));
+    const section = screen.getByTestId('answer-source-section');
+    expect(section).toHaveTextContent('分组依据阶段');
+    expect(section).toHaveTextContent('求和 金额');
   });
 });
 

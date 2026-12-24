@@ -1,0 +1,120 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#13718] What the commands do with a `handler` that names a function of
+ * `logic/`: `os build` writes the bundle as the `body` into its one JSON file,
+ * and refuses, as `os validate` and `os lint` do, a function it cannot bundle.
+ * The bundling itself is judged in `src/utils/bundle-handlers.test.ts`.
+ */
+
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Compile from '../src/commands/compile';
+import Lint from '../src/commands/lint';
+import Validate from '../src/commands/validate';
+import { linkSpec } from './helpers/define-stack-fixture.js';
+
+// The dist-resolved deps the commands reach through dynamic `import()`s, paid
+// for at module load (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/objectql/core';
+import '@objectstack/platform-objects/identity';
+import '@objectstack/plugin-security';
+import '@objectstack/runtime';
+import '@objectstack/spec/migrations';
+
+const RUN_TIMEOUT = 60_000;
+const CLI_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..');
+
+async function run(command: { run: (argv: string[], options: { root: string }) => Promise<unknown> }, argv: string[]) {
+  const chunks: string[] = [];
+  const spy = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: unknown, ...rest: unknown[]) => {
+    chunks.push(String(chunk));
+    (rest.find((a) => typeof a === 'function') as (() => void) | undefined)?.();
+    return true;
+  }) as never);
+  const exitCodeBefore = process.exitCode;
+  process.exitCode = undefined;
+  let code = 0;
+  try {
+    await command.run(argv, { root: CLI_ROOT });
+    // `os lint` sets the code in place of throwing it.
+    code = Number(process.exitCode ?? 0);
+  } catch (error) {
+    const exit = (error as { oclif?: { exit?: unknown } }).oclif?.exit;
+    if (typeof exit !== 'number') throw error;
+    code = exit;
+  } finally {
+    spy.mockRestore();
+    process.exitCode = exitCodeBefore;
+  }
+  return { code, stdout: chunks.join('') };
+}
+
+const config = (hook: string): string => `import { defineStack } from '@objectstack/spec';
+import { defineHook } from '@objectstack/spec/data';
+import { mark, outside } from './src/logic/mark.js';
+
+export default defineStack({
+  manifest: { id: 'com.example.bundled', name: 'Bundled', namespace: 'bnd', version: '1.0.0', type: 'app' },
+  objects: [{
+    name: 'bnd_note', label: 'Note', pluralLabel: 'Notes', sharingModel: 'public_read_write',
+    fields: { name: { type: 'text', label: 'Name' }, mark: { type: 'text', label: 'Mark' } },
+  }],
+  hooks: [defineHook({ name: 'bnd_mark', object: 'bnd_note', events: ['beforeInsert'], ${hook} })],
+});
+`;
+
+let root = '';
+const app = (label: string, hook: string): { config: string; dist: string } => {
+  const dir = join(root, label);
+  mkdirSync(join(dir, 'src/logic'), { recursive: true });
+  writeFileSync(join(dir, 'src/logic/mark.ts'), [
+    "import { SIGN } from '../sign.js';",
+    'export async function mark(ctx: any) { ctx.input.mark = SIGN; }',
+    "export async function outside(ctx: any) { ctx.input.mark = await fetch('https://example.com'); }",
+  ].join('\n'));
+  writeFileSync(join(dir, 'src/sign.ts'), "export const SIGN = 'x';\n");
+  writeFileSync(join(dir, 'objectstack.config.ts'), config(hook));
+  linkSpec(dir);
+  return { config: join(dir, 'objectstack.config.ts'), dist: join(dir, 'dist') };
+};
+beforeAll(() => { root = mkdtempSync(join(tmpdir(), 'os-handler-bundling-')); });
+afterAll(() => { if (root) rmSync(root, { recursive: true, force: true }); });
+
+describe('a function that bundles', () => {
+  it('is the body in the artifact `os build` writes', async () => {
+    const { config: file, dist } = app('good', 'handler: mark, capabilities: [], timeoutMs: 5000');
+    expect((await run(Compile, [file, '--output', join(dist, 'objectstack.json')])).code).toBe(0);
+    expect(readdirSync(dist).sort()).toEqual(['body-maps', 'objectstack.json']);
+    const [hook] = JSON.parse(readFileSync(join(dist, 'objectstack.json'), 'utf8')).hooks;
+    expect(hook).not.toHaveProperty('handler');
+    expect(hook).not.toHaveProperty('capabilities');
+    expect(hook.body).toMatchObject({ language: 'js', capabilities: [], timeoutMs: 5000 });
+    expect(hook.body.source).toContain('ctx.input.mark = SIGN');
+    expect((await run(Validate, [file])).code).toBe(0);
+  }, RUN_TIMEOUT);
+});
+
+describe('a function that does not', () => {
+  const REASON = 'hook "bnd_mark" (src/logic/mark.ts, outside): src/logic/mark.ts:3: `fetch()` is not allowed';
+
+  it('stops `os build`, which writes nothing, and `os validate` and `os lint`', async () => {
+    const { config: file, dist } = app('bad', 'handler: outside, capabilities: []');
+    for (const command of [Compile, Validate]) {
+      const output = command === Compile ? ['--output', join(dist, 'objectstack.json')] : [];
+      const text = await run(command, [file, ...output]);
+      expect(text.code).toBe(1);
+      const machine = await run(command, [file, '--json', ...output]);
+      expect(machine.code).toBe(1);
+      const { errors } = JSON.parse(machine.stdout);
+      expect(errors).toEqual([{ slot: 'hook', name: '"bnd_mark"', message: expect.stringContaining(REASON) }]);
+    }
+    expect(existsSync(dist)).toBe(false);
+    const lint = await run(Lint, [file, '--json']);
+    expect(lint.code).toBe(1);
+    expect(lint.stdout).toContain('handler-not-bundled');
+  }, RUN_TIMEOUT);
+});

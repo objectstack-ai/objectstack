@@ -44,10 +44,12 @@ import { createPortal } from 'react-dom';
 import { HoverCard, HoverCardContent, HoverCardTrigger, ObjectIconTile, Skeleton } from '@object-ui/components';
 import {
   buildExpandFields,
+  declaresQuantityUnit,
   getRecordDisplayName,
   humanizeLabel,
   isEmptyValue,
   resolveNameField,
+  withObjectUnitCode,
   withoutDeniedFields,
 } from '@object-ui/core';
 import { pickLocalized } from '@object-ui/i18n';
@@ -357,12 +359,20 @@ function RecordHoverCardBody({
           if (Array.isArray(def.options)) {
             meta.options = translateOptions(objectName, field, def.options as Parameters<typeof translateOptions>[2]);
           }
-          const Cell = getCellRenderer(resolveCellRendererType(meta as { type?: string; format?: string }));
+          // A unit reads by its name, also where a quantity of the object points
+          // at the field (ADR-0158); the record says whose unit it is and holds
+          // the code of a quantity beside it.
+          const drawn = withObjectUnitCode(meta, field, objectSchema!.fields);
+          const Cell = getCellRenderer(resolveCellRendererType(drawn as { type?: string; format?: string }));
           return (
             <React.Fragment key={field}>
               <dt className="truncate text-muted-foreground">{caption}</dt>
               <dd className="min-w-0 truncate" data-record-hover-card-field={field}>
-                <Cell value={record[field]} field={meta as unknown as FieldMetadata} />
+                <Cell
+                  value={record[field]}
+                  field={drawn as unknown as FieldMetadata}
+                  {...(declaresQuantityUnit(drawn) ? { dependentValues: record } : {})}
+                />
               </dd>
             </React.Fragment>
           );

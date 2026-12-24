@@ -102,7 +102,7 @@ import { isEndpointMatchAuthority, selectServedEndpoints } from './served-endpoi
 import { logError, logWarn } from './log.js';
 import { packageAnswerOf } from './package-answer.js';
 import type { PackageAnswerForm } from './package-answer.js';
-import { listUnopenedBookDocs, warnUnopenedBookDocs, warnUnreachedBookDocs } from './book-unreached-docs.js';
+import { listUnopenedBookDocs, meantForBook, warnUnopenedBookDocs, warnUnreachedBookDocs } from './book-unreached-docs.js';
 import type { UnopenedBookDoc } from './book-unreached-docs.js';
 import { metaRepresentationCaching } from './meta-representation-validator.js';
 import { resolveNavDatasetAdmission, type NavDatasetAdmissionGate, type NavDatasetReads } from './meta-app-nav-dataset-admission.js';
@@ -466,8 +466,13 @@ export interface DocsAudience {
      * shape this gate does not know is gated: judged, never skipped.
      */
     readonly allReadable: boolean;
-    /** The book `name` names: a declared book, else the implicit per-package book (§6.4). */
-    bookNamed(name: string): Book & { _packageId?: string };
+    /**
+     * The book `name` names: a declared book, else the implicit per-package book
+     * (§6.4). `among`, when given, is the audience-shaped list the declared book is
+     * picked from (one package's books) — it picks the book and nothing else: the
+     * audience is always judged by every book this view was built over.
+     */
+    bookNamed(name: string, among?: readonly any[]): Book & { _packageId?: string };
     /** Whether the book's OWN audience admits this caller — the gate on the whole tree. */
     admitsBook(book: Book): boolean;
     /**
@@ -875,8 +880,8 @@ export async function resolveDocsAudience(
     return {
         caller,
         allReadable,
-        bookNamed: (name: string) =>
-            books.find((b: any) => b && b.name === name) ?? deriveImplicitPackageBook(name, name),
+        bookNamed: (name: string, among: readonly any[] = books) =>
+            among.find((b: any) => b && b.name === name) ?? deriveImplicitPackageBook(name, name),
         admitsBook: (book: Book) => audienceAllows(book?.audience, caller),
         docReader,
         readableTree: (book, docs, canRead, tellUnreached, tellUnopened) => {
@@ -898,12 +903,16 @@ export async function resolveDocsAudience(
             // book claims it, places it without claiming (a group keyed
             // `uncategorized`, the implicit per-package book) or catches it as
             // an orphan; so an entry never refuses on fetch.
-            tree.groups = tree.groups
-                .map((g) => ({
-                    ...g,
-                    entries: g.entries.filter((e) => !e.doc || readablePlacedDoc(read, e.doc, placement.docOf(e))),
-                }))
-                .filter((g) => g.entries.some((e) => e.doc || e.href));
+            const narrowed = tree.groups.map((g) => ({
+                ...g,
+                entries: g.entries.filter((e) => !e.doc || readablePlacedDoc(read, e.doc, placement.docOf(e))),
+            }));
+            // Nothing withheld from a signed-in caller: the fast path's answer,
+            // its empty groups included. A gate on some other book says nothing
+            // about this one, so it must not hide that a group matches no doc.
+            const withheld = narrowed.some((g, i) => g.entries.length < tree.groups[i]!.entries.length);
+            if (caller.authenticated && !withheld) return tree;
+            tree.groups = narrowed.filter((g) => g.entries.some((e) => e.doc || e.href));
             return tree;
         },
         readablePages: (book, docs, canRead) => {
@@ -6287,10 +6296,11 @@ export interface MetaBookTreeSources
     extends MetaReadGateAudienceSources, Pick<MetaListTranslationSources, 'resolveI18nService'>,
         Partial<Pick<MetaListTranslationSources, 'resolveProtocol'>> {
     /**
-     * One list read of `type` for the tree, env-wide, scoped to `packageId` when
-     * the request names one (`?package=`, ADR-0048). A THROW propagates: an
-     * unreadable book list is never "no book", nor an unreadable doc list "no
-     * page".
+     * One list read of `type` for the tree: env-wide, or the list of one package
+     * where `packageId` names it (ADR-0048). The answer decides which reads name
+     * the request's package ({@link createMetaBookTreeAnswer}, steps 1 and 2);
+     * the transport passes the argument on. A THROW propagates: an unreadable
+     * book list is never "no book", nor an unreadable doc list "no page".
      */
     listTreeInput(type: 'book' | 'doc', packageId: string | undefined): Promise<unknown>;
     /** This request's locale, as {@link MetaItemAnswerSources.requestLocale} reads it. */
@@ -6328,17 +6338,24 @@ export type MetaBookTreeAnswer =
  * a read and a pure resolution, so the whole handler moved here, unchanged, and
  * each transport supplies only its I/O.
  *
- * ## The steps (unchanged from `RestServer`'s handler)
+ * ## The steps
  *
- *  1. Every book (`?package=` scopes the list), audience-shaped, and THE
- *     {@link DocsAudience} over them — one resolution, the docs reads' own.
+ *  1. Every book of the environment, audience-shaped, and THE
+ *     {@link DocsAudience} over them — one resolution, the docs reads' own,
+ *     with or without `?package=`.
  *  2. The book the name names: a declared book, else the implicit per-package
- *     book (§6.4).
+ *     book (§6.4). `?package=` picks the book, among that package's own books
+ *     (a book name is unique only within a package, ADR-0048), and does nothing
+ *     else: it scopes no other read, so the tree of one book is the same with
+ *     and without it.
  *  3. §6.7 — the book's OWN audience gates the whole tree: anonymous →
  *     `public` only; `{ permissionSet }` → the caller must hold the named set
  *     (fail closed when holdings cannot be resolved, ADR-0049).
- *  4. Every doc (the same package scope), collapsed to the request's locale and
- *     reduced to the header the tree renders.
+ *  4. Every doc of the environment, collapsed to the request's locale and
+ *     reduced to the header the tree renders. Which packages' docs a group takes
+ *     is the group's own rule (`package`, else the book's package), asked by the
+ *     resolver: a list narrowed to the request's package leaves a group that
+ *     names another package empty.
  *  5. [#26690] The book itself in the request's locale — its `label` and each
  *     group's `label` from the bundle's `books` group — through
  *     {@link translateMetaDocument}, the table every `/meta/book` read
@@ -6356,9 +6373,12 @@ export async function createMetaBookTreeAnswer(
 ): Promise<MetaBookTreeAnswer> {
     const { resolveDocLocale } = await import('@objectstack/spec/system');
     const locale = sources.requestLocale();
-    const books = metaItemsArray(await sources.listTreeInput('book', request.packageId));
-    const audience = await resolveDocsAudience(sources, audienceBooksOf(books));
-    const book = audience.bookNamed(request.name);
+    const [books, among] = await Promise.all([
+        sources.listTreeInput('book', undefined).then(audienceBooksOf),
+        request.packageId ? sources.listTreeInput('book', request.packageId).then(audienceBooksOf) : undefined,
+    ]);
+    const audience = await resolveDocsAudience(sources, books);
+    const book = audience.bookNamed(request.name, among);
     if (!audience.admitsBook(book)) {
         return {
             ok: false,
@@ -6370,7 +6390,7 @@ export async function createMetaBookTreeAnswer(
                 : { reason: 'docs-audience', status: 401, code: 'UNAUTHENTICATED', message: DOCS_SIGN_IN_MESSAGE },
         };
     }
-    const docs = metaItemsArray(await sources.listTreeInput('doc', request.packageId))
+    const docs = metaItemsArray(await sources.listTreeInput('doc', undefined))
         .map((d: any) => (d && typeof d === 'object' ? resolveDocLocale(d, locale) : d))
         .map((d: any) => ({
             name: d.name,
@@ -6393,7 +6413,7 @@ export async function createMetaBookTreeAnswer(
     let unreached: readonly UnreachedBookDoc[] = [];
     let unopened: readonly UnopenedBookDoc[] = [];
     const tree = audience.readableTree(
-        served as typeof book, docs, undefined, (u) => { unreached = u; }, (u) => { unopened = u; });
+        served as typeof book, docs, undefined, (u) => { unreached = meantForBook(u, book, books); }, (u) => { unopened = u; });
     if (unreached.length > 0 || unopened.length > 0) {
         const environmentId = await sources.resolveEnvironmentId?.().catch(() => undefined);
         const named = typeof environmentId === 'string' ? environmentId : undefined;

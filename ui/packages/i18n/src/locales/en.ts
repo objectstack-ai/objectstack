@@ -950,6 +950,7 @@ const en = {
     selectRow: 'Select row',
     selectAllRows: 'Select all rows',
     rowActions: 'Row actions',
+    filterByColumn: 'Filter by this column',
     hideColumn: 'Hide column',
     pageInfo: 'Page {{current}} of {{total}}',
     firstPage: 'First page',
@@ -1382,6 +1383,11 @@ const en = {
     readOnly: {
       short: 'Read-only',
     },
+    synced: {
+      title: 'Synced from another system',
+      body: 'A sync writes these records, so they are read-only here. Change them in the source system; the next sync brings the change over.',
+      note: 'Synced from another system, read-only here. Edit it there',
+    },
     config: {
       short: 'Configured here',
       title: 'Administrator configuration',
@@ -1628,8 +1634,8 @@ const en = {
     addView: 'Add View',
     moreViews: '{{count}} more',
     manageViews: 'Manage views',
-    manageAllViews: 'Manage all views…',
-    manageViewsDescription: 'Reorder, rename, pin, or delete every view in this object.',
+    manageAllViews: 'Manage shared views…',
+    manageViewsDescription: 'Reorder, rename, pin, or delete the shared views of this object. Your own views are renamed and deleted in the view switcher, under “My views”.',
     searchViews: 'Search views',
     addNewView: 'Add new view',
     done: 'Done',
@@ -2383,13 +2389,14 @@ const en = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: 'No data yet',
-      message: 'This widget loaded successfully and its query returned no records yet.',
+      title: 'Nothing to show',
+      message: 'There is nothing here at the moment.',
       sourceLabel: 'Source:',
     },
     loading: 'Loading…',
@@ -4536,6 +4543,13 @@ const en = {
     docConflictTitle: 'Choose a package',
     docConflictDescription: 'More than one installed package provides a document named {{name}}. Open the one you want to read.',
     docConflictCandidates: 'Packages that provide this document',
+    docAccessDenied: 'You do not have access to this documentation',
+    docNotFoundTitle: 'Documentation not found',
+    docNotFoundDescription: 'No document named {{name}} is installed. It may belong to a package that is not installed, or it was removed in a newer version.',
+    bookNotFoundTitle: 'Book not found',
+    bookNotFoundDescription: 'No book named {{name}} is installed.',
+    bookOrDocNotFoundDescription: 'No book or document named {{name}} is installed.',
+    bookEmpty: 'This book has no documents yet.',
     documentation: 'Documentation',
     uncategorized: 'Uncategorized',
     backToApp: 'Back to {{app}}',

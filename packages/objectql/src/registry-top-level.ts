@@ -1825,12 +1825,24 @@ export function shadowedCodeArtifact(collection: ReadonlyMap<string, unknown>, b
 /**
  * The cold-boot Collision warning for a stored row that shadows `shadowed`
  * ({@link shadowedCodeArtifact}). [#32692] With `rowPackage` (the row took
- * that package's overlay slot and shadows that package's own definition),
- * only the reads of the name in that package serve the row: another package
- * shipping the name keeps its own, so the line names the row's package and
- * never says every read serves it.
+ * that package's overlay slot) and `ownDefinition` (it shadows that package's
+ * own definition), only the reads of the name in that package serve the row:
+ * another package shipping the name keeps its own, so the line names the row's
+ * package and never says every read serves it. [#42847] With `rowPackage`
+ * alone the definition is another package's: the row replaces it at no read
+ * that names a package (`SchemaRegistry#getItem`, prefer-local), and only a
+ * read by the bare name meets both.
  */
-export function storedRowCollisionWarning(type: string, baseName: string, shadowed: { _packageId?: unknown }, rowPackage?: string): string {
+export function storedRowCollisionWarning(type: string, baseName: string, shadowed: { _packageId?: unknown }, rowPackage?: string, ownDefinition = false): string {
+  if (rowPackage !== undefined && !ownDefinition) {
+    return `[Registry] Collision: ${type}/${baseName} is shipped by package ` +
+      `'${shadowed._packageId}' and a runtime-authored row of the same name bound to ` +
+      `package '${rowPackage}' has just been registered from sys_metadata. Both ` +
+      `stay, and a read of ${type}/${baseName} that names one of the two packages ` +
+      `serves that package's item. A read by the bare name cannot tell them apart: ` +
+      `it is refused as ambiguous, or serves the stored row. If the two were not ` +
+      `meant to share a name, rename one of them.`;
+  }
   if (rowPackage !== undefined) {
     return `[Registry] Collision: ${type}/${baseName} is shipped by package ` +
       `'${rowPackage}' and a runtime-authored row bound to that package has ` +
@@ -2063,6 +2075,15 @@ const OVERLAY_SLOT_MARK = '\u0000';
 /** `com.acme.alpha` + `auth.welcome@zh-CN` → the package overlay slot key of that member. */
 function overlaySlotKey(packageId: string, bareKey: string): string {
   return `${OVERLAY_SLOT_MARK}${packageId}${OVERLAY_SLOT_MARK}${bareKey}`;
+}
+
+/**
+ * [#42847] A log line with every package overlay slot key in it written as
+ * `package:name (stored row)`: the raw key holds NULs, and one NUL makes a
+ * search tool read the whole log file as binary.
+ */
+export function withReadableSlotKeys(line: string): string {
+  return line.replace(/\u0000([^\u0000]+)\u0000([^\s,]+)/g, '$1:$2 (stored row)');
 }
 
 /** The package and the bare key of a package overlay slot key, or `undefined` for any other key. */

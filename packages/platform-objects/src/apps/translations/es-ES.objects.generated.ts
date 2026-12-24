@@ -1323,7 +1323,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Activo",
-        help: "Desactívela para retirar la unidad: el uso compartido y otros accesos concedidos a esta unidad, o a una unidad superior, dejan de llegar a sus miembros y a las unidades que dependen de ella. Las personas de las unidades superiores que tienen acceso a registros por unidad siguen viendo los de sus miembros."
+        help: "Desactívela para retirar la unidad: el uso compartido y otros accesos concedidos a esta unidad, o a una unidad superior, dejan de llegar a sus miembros y a las unidades que dependen de ella. Las personas de las unidades superiores que tienen acceso a registros por unidad siguen viendo los de sus miembros. Las personas asignadas a un puesto en esta unidad conservan los permisos de ese puesto: para retirarlos, indique «Válido hasta» en la asignación o elimínela."
       },
       effective_from: {
         label: "Vigente desde",
@@ -4049,6 +4049,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "Motivo del fallo"
+      },
+      error_code: {
+        label: "Código de fallo",
+        help: "Código junto al motivo del fallo; se establece cuando la importación se interrumpió (IMPORT_JOB_INTERRUPTED)"
       },
       results: {
         label: "Resultados por fila (muestra)",

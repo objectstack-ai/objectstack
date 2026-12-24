@@ -57,6 +57,8 @@ export interface FlowTrigger {
     readonly type: string;
     start(binding: FlowTriggerBinding, callback: (ctx: AutomationContext) => Promise<void>): void;
     stop(flowName: string): void;
+    /** Whether the flow is armed; asked before the engine leaves an unchanged flow as it is. */
+    isArmed?(flowName: string): boolean;
 }
 
 /**
@@ -689,6 +691,14 @@ export class ScheduleTrigger implements FlowTrigger {
     private readonly logger: TriggerLogger;
     /** flowName → job name registered for it, so stop() can cancel it. */
     private readonly bound = new Map<string, string>();
+    /**
+     * flowName → the job service {@link release} already disarmed its job on,
+     * so a refusal repeated on every metadata reload asks it once. Dropped when
+     * the flow is armed, and when the cancel failed. Kept per service because
+     * `JobServicePlugin` replaces its in-memory adapter with the persisted one
+     * during the boot: a cancel the first one took reached no `sys_job` row.
+     */
+    private readonly released = new Map<string, JobServiceSurface>();
     /** Dispatch-claim ledger (#14501), resolved lazily per fire. */
     private readonly getLedger: () => ScheduleDispatchLedger | null;
     /** Injectable clock so window math is deterministic under test. */
@@ -932,6 +942,7 @@ export class ScheduleTrigger implements FlowTrigger {
         }
 
         this.bound.set(binding.flowName, jobName);
+        this.released.delete(binding.flowName);
         // FlowTrigger.start is sync; the job service's schedule() is async.
         // Fire-and-forget with error logging.
         void Promise.resolve(jobService.schedule(jobName, schedule, handler))
@@ -1302,10 +1313,12 @@ export class ScheduleTrigger implements FlowTrigger {
             );
             return;
         }
+        if (this.released.get(flowName) === jobService) return;
         const jobName = `${JOB_PREFIX}:${flowName}`;
         if (typeof jobService.setReplayGuard === 'function') {
             try { jobService.setReplayGuard(jobName, null); } catch { /* the cancel below is what matters */ }
         }
+        this.released.set(flowName, jobService);
         let cancelled: Promise<void>;
         try {
             cancelled = Promise.resolve(jobService.cancel(jobName));
@@ -1313,12 +1326,22 @@ export class ScheduleTrigger implements FlowTrigger {
             cancelled = Promise.reject(err);
         }
         void cancelled.catch((err) => {
+            this.released.delete(flowName);
             this.logger.warn(
                 `[schedule] flow '${flowName}' is refused, but disarming the job an earlier start left armed for ` +
                     `it failed, so a later start may record its due times as missed: ` +
                     `${(err as Error)?.message ?? String(err)}`,
             );
         });
+    }
+
+    /**
+     * Whether the flow's job is scheduled, or its `schedule()` call is still on
+     * the way. `false` once the job service refused it ({@link reportBindFailure}
+     * says a re-publish retries it, and the engine retries what is not armed).
+     */
+    isArmed(flowName: string): boolean {
+        return this.bound.has(flowName);
     }
 
     stop(flowName: string): void {

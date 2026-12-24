@@ -666,6 +666,7 @@ const zh = {
     selectRow: '选择行',
     selectAllRows: '选择所有行',
     rowActions: '行操作',
+    filterByColumn: '按这一列筛选',
     hideColumn: '隐藏列',
     pageInfo: '第 {{current}} 页，共 {{total}} 页',
     firstPage: '第一页',
@@ -1072,6 +1073,11 @@ const zh = {
     readOnly: {
       short: '只读',
     },
+    synced: {
+      title: '从外部系统同步',
+      body: '这些记录由同步写入，在这里只能看。要修改，请到来源系统里改，下次同步会带过来。',
+      note: '从外部系统同步，在这里只能看，修改请到源系统',
+    },
     config: {
       short: '在此配置',
       title: '管理员配置',
@@ -1312,8 +1318,8 @@ const zh = {
     addView: '添加视图',
     moreViews: '还有 {{count}} 个',
     manageViews: '管理视图',
-    manageAllViews: '管理所有视图…',
-    manageViewsDescription: '对该对象的所有视图进行重新排序、重命名、固定或删除。',
+    manageAllViews: '管理共享视图…',
+    manageViewsDescription: '对该对象的共享视图进行重新排序、重命名、固定或删除。你自己的视图在视图切换菜单的“我的视图”中重命名和删除。',
     searchViews: '搜索视图',
     addNewView: '新建视图',
     done: '完成',
@@ -1974,13 +1980,14 @@ const zh = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: '暂时还没有数据',
-      message: '该组件已成功加载，只是查询目前没有返回任何记录。',
+      title: '没有可显示的内容',
+      message: '目前这里没有任何内容。',
       sourceLabel: '数据源：',
     },
     loading: '加载中…',
@@ -3721,7 +3728,7 @@ const zh = {
         submitting: '正在更新…',
         mismatch: '两次输入的新密码不一致。',
         sameAsTemporary: '请设置一个与临时密码不同的新密码。',
-        wrongPassword: '你输入的密码不正确，请检查后重试。',
+        wrongPassword: '当前密码不正确，请检查后重试。',
         failed: '无法修改密码。',
       },
       mfa: {
@@ -3884,6 +3891,13 @@ const zh = {
     docConflictTitle: '选择一个包',
     docConflictDescription: '已安装的多个包都提供名为 {{name}} 的文档。请打开你要阅读的那一份。',
     docConflictCandidates: '提供此文档的包',
+    docAccessDenied: '你没有权限查看此文档',
+    docNotFoundTitle: '未找到文档',
+    docNotFoundDescription: '没有安装名为 {{name}} 的文档。它可能属于尚未安装的包，也可能已在新版本中移除。',
+    bookNotFoundTitle: '未找到手册',
+    bookNotFoundDescription: '没有安装名为 {{name}} 的手册。',
+    bookOrDocNotFoundDescription: '没有安装名为 {{name}} 的手册或文档。',
+    bookEmpty: '本手册还没有任何文档。',
     documentation: '文档',
     uncategorized: '未分类',
     backToApp: '返回{{app}}',

@@ -1323,7 +1323,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "启用",
-        help: "关闭后即停用该单元：授予该单元或其上级单元的共享等访问权限，将不再覆盖其成员及下级单元。上级单元中按单元获得记录访问的人，仍可看到其成员的记录。"
+        help: "关闭后即停用该单元：授予该单元或其上级单元的共享等访问权限，将不再覆盖其成员及下级单元。上级单元中按单元获得记录访问的人，仍可看到其成员的记录。在该单元任职的人仍保留其岗位带来的权限；如需收回，请在该岗位分配上设置“失效时间”，或移除该分配。"
       },
       effective_from: {
         label: "生效时间",
@@ -4049,6 +4049,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "失败原因"
+      },
+      error_code: {
+        label: "失败代码",
+        help: "失败原因旁的代码，导入被中断时设置（IMPORT_JOB_INTERRUPTED）"
       },
       results: {
         label: "行结果（样本）",

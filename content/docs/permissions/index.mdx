@@ -8,7 +8,7 @@ This module covers authentication, authorization, and record- and field-level
 access control. It is a cross-protocol capability: enforced by the ObjectStack
 runtime, declared as ObjectQL security metadata.
 
-The model has **five concepts, one reading each** (ADR-0090): additive
+The model has **five concepts, one reading each**: additive
 **permission sets** are the only capability container; flat **positions**
 (岗位) distribute sets to people; the **business-unit tree** (plus the manager
 chain) is the one hierarchy and decides how deep you see; each object's
@@ -19,9 +19,9 @@ without a declared rule stay visible by default — see the
 [FLS posture note](/docs/permissions/authorization#combination-semantics-the-fixed-order)).
 Object access scopes go from `own` through `own_and_reports`, `unit`,
 `unit_and_below`, to `org`; the three hierarchy scopes in between are enforced by
-the enterprise edition only and behave as `own` on the open edition (see
+the enterprise edition only and behave as `own` on the Community edition (see
 [Access depth](/docs/permissions/permission-sets#access-depth--readscope--writescope-adr-0057-d1)). There is no Profile concept and the word "role"
-is reserved (D3) — if you knew the v1 model, start at
+is reserved — if you knew the v1 model, start at
 [Profiles (removed)](/docs/permissions/profiles) and
 [Positions](/docs/permissions/positions).
 
@@ -58,7 +58,7 @@ The package author's half — how a capability name is DEFINED in the first
 place, and why `capabilities:` and `requires:` are unrelated arrays that read
 alike — is [Declaring Capabilities](/docs/permissions/capabilities).
 
-> **Implementation status — Permission Model v2 (ADR-0090) is live.** REST → ObjectQL propagates a populated `ExecutionContext` (userId, tenantId, positions, permissions, principalKind) into the SecurityPlugin middleware, so CRUD / FLS / RLS checks fire on every authenticated request; authenticated principals implicitly hold the `everyone` position and anonymous principals hold `guest` (D9). The `member_default` baseline is **additive** (D5 — no fallback cliff) and its owner-write policies are domained to `org_member` holders. Tenant isolation is a **Layer 0 tenant wall** (`plugin-security/tenant-layer.ts`, ADR-0095 D1) that AND-composes `organization_id == current_user.organization_id` ahead of and independently of business RLS — the earlier wildcard `tenant_isolation` RLS policy on `member_default` was retired, because as an OR-merged business policy it could be widened. `member_default` still ships the per-object `sys_organization_self` / `sys_user_self` overrides for the global tables that carry no `organization_id` column. SecurityPlugin remains the sole authority for tenant isolation, and analytics auto-bridges to `security.getReadFilter`. **Anonymous traffic is denied by default** (ADR-0056 D2), and public forms self-authorize via a declaration-derived `publicFormGrant`. **An unset OWD fails closed to `private`** (D1) and the D7 publish linter makes it a build error. Criteria sharing rules (with `position` / `unit_and_subordinates` recipients) are live and dogfood-proven; v17 reconciled the authoring surface with the enforced runtime (#1878) — `group` was renamed to the enforced `team`, `business_unit` joined the enum, and owner-type rules and `guest` recipients were pruned rather than left declared-but-skipped ([Sharing Rules](/docs/permissions/sharing-rules#recipient-types)). RBAC-table writes are governed by the delegated-admin gate (D12), and the `security` service answers `explain(request)` per evaluation layer (D6). The Studio RLS visual editor, per-user×org permission cache, and audit UI for denied access are queued. See [Implementation Status](/docs/releases/implementation-status) for the latest matrix.
+> **Implementation status — Permission Model v2 is live.** REST → ObjectQL propagates a populated `ExecutionContext` (userId, tenantId, positions, permissions, principalKind) into the SecurityPlugin middleware, so CRUD / FLS / RLS checks fire on every authenticated request; authenticated principals implicitly hold the `everyone` position and anonymous principals hold `guest`. The `member_default` baseline is **additive** (no fallback cliff) and its owner-write policies are domained to `org_member` holders. Tenant isolation is a **Layer 0 tenant wall** (`plugin-security/tenant-layer.ts`) that AND-composes `organization_id == current_user.organization_id` ahead of and independently of business RLS — the earlier wildcard `tenant_isolation` RLS policy on `member_default` was retired, because as an OR-merged business policy it could be widened. `member_default` still ships the per-object `sys_organization_self` / `sys_user_self` overrides for the global tables that carry no `organization_id` column. SecurityPlugin remains the sole authority for tenant isolation, and analytics auto-bridges to `security.getReadFilter`. **Anonymous traffic is denied by default**, and public forms self-authorize via a declaration-derived `publicFormGrant`. **An unset OWD fails closed to `private`** and the publish linter makes it a build error. Criteria sharing rules (with `position` / `unit_and_subordinates` recipients) are live and dogfood-proven; v17 reconciled the authoring surface with the enforced runtime — `group` was renamed to the enforced `team`, `business_unit` joined the enum, and owner-type rules and `guest` recipients were pruned rather than left declared-but-skipped ([Sharing Rules](/docs/permissions/sharing-rules#recipient-types)). RBAC-table writes are governed by the delegated-admin gate, and the `security` service answers `explain(request)` per evaluation layer. The Studio RLS visual editor, per-user×org permission cache, and audit UI for denied access are queued. See [Implementation Status](/docs/releases/implementation-status) for the latest matrix.
 
 ## What's in this module
 
@@ -72,8 +72,6 @@ alike — is [Declaring Capabilities](/docs/permissions/capabilities).
 - [Authentication](/docs/permissions/authentication)
 - [Social & Enterprise SSO](/docs/permissions/sso)
 - [Authorization Architecture](/docs/permissions/authorization)
-- [System Context (`isSystem`)](/docs/permissions/system-context) — what the platform's one elevation flag short-circuits, and what it deliberately does not
-- [Tenant-Audit Census](/docs/permissions/tenant-audit-census) — every application-surface write call site against a tenancy-enabled object, re-derived from the tree rather than quoted
 - [Profiles (removed)](/docs/permissions/profiles)
 - [Permission Sets](/docs/permissions/permission-sets)
 - [Positions](/docs/permissions/positions)
@@ -89,6 +87,8 @@ alike — is [Declaring Capabilities](/docs/permissions/capabilities).
 - [Explain Engine](/docs/permissions/explain) — ask the runtime why one decision came out the way it did, layer by layer
 - [Record-View Auditing](/docs/permissions/record-view-auditing) - who opened which record, and when
 - [Access Recipes](/docs/permissions/access-recipes)
+- [System Context (`isSystem`)](/docs/permissions/system-context) — what the platform's one elevation flag short-circuits, and what it deliberately does not
+- [Tenant-Audit Census](/docs/permissions/tenant-audit-census) — every application-surface write call site against a tenancy-enabled object, re-derived from the tree rather than quoted. For platform maintainers
 
 Spec: [Security & Access Control](/docs/protocol/objectql/security) ·
 Schema reference: [Security](/docs/references/security), [Identity](https://github.com/objectstack-ai/objectstack/tree/main/packages/spec/docs/references/identity)
@@ -280,7 +280,7 @@ Complete security setup for a sales team:
 const OrganizationDefaults = {
   account: 'private',
   opportunity: 'private',
-  contact: 'controlled_by_parent', // its master_detail to account; with required: false, a contact with no account is its owner's (ADR-0055 §1)
+  contact: 'controlled_by_parent', // its master_detail to account; with required: false, a contact with no account is its owner's
 };
 
 // 2. Positions (flat — the hierarchy lives on business units)

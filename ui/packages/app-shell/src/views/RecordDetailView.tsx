@@ -29,7 +29,7 @@ import { Database, ArrowLeft, ChevronLeft, ChevronRight, Lock, AlertTriangle, Ro
 import { checkPageRecordPlacesComponent } from '@objectstack/spec/browser-safe';
 import { MetadataPanel, useMetadataInspector } from './MetadataInspector.js';
 import { SkeletonDetail } from '../skeletons/index.js';
-import { ManagedByBadge, useManagedByNote } from '../components/ManagedByBadge.js';
+import { ManagedByBadge, SyncedRecordNote, useManagedByNote } from '../components/ManagedByBadge.js';
 import { isSetupAppSegment } from '../console/setupApp.js';
 import { authoredBodyTableIds, deriveRelatedLists } from '../utils/deriveRelatedLists.js';
 import { useRecordTabsConfig } from './RecordTabsConfig.js';
@@ -48,6 +48,8 @@ import { FlowRefusalNotice, type FlowRefusalState } from './FlowRefusalNotice.js
 import { RelatedRecordActionsBridge } from './RelatedRecordActionsBridge.js';
 import { useRecordScope } from '../chrome/recordScopes.js';
 import { RecordPageShortcuts } from './RecordPageShortcuts.js';
+import { RecordChangesScope } from './RecordChangesScope.js';
+import { confirmUnsavedLeave } from '../chrome/unsavedEdits.js';
 import { RecordEditStateController, RecordEditUploadNotice, bodyTablesSaveTogether, isMasterDetailChild, withDetailWritesWithheld, type RecordEditHold, type RecordEditStateControl, type RecordEditStateEntry } from './recordEditState.js';
 import { isRecordPagePushed, useRecordPageScrollMemory } from './recordPagePush.js';
 import { phoneRecordHeader } from './recordPhoneHeader.js';
@@ -1834,7 +1836,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     if (options?.external || options?.newTab) {
       window.open(url, '_blank', 'noopener,noreferrer');
     } else {
-      navigate(hostInConsolePath(url, hostAppSegment, appName));
+      // An action that only opens an address is never held, so it asks
+      // before it drops what the page has not saved (objectstack#44855).
+      confirmUnsavedLeave(() => { navigate(hostInConsolePath(url, hostAppSegment, appName)); });
     }
   }, [navigate, hostAppSegment, appName]);
 
@@ -4700,7 +4704,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         // every other page opens the record form, as before.
         onClick: onceRecordIsHere(() => (recordEditEligible
           ? (recordEditEnterRef.current ? recordEditEnterRef.current.requestEnter() : setRecordEditState(true))
-          : onEdit?.({ id: pureRecordId }, objectName))),
+          : (recordEditEnterRef.current
+            ? recordEditEnterRef.current.requestForm(() => onEdit?.({ id: pureRecordId }, objectName))
+            : onEdit?.({ id: pureRecordId }, objectName)))),
       } as any);
     }
     // objectstack#36737 — the record's tabs are arranged in the design mode
@@ -5235,7 +5241,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       {recordPresence.length > 0 && (
         <PresenceAvatars users={recordPresence} size="sm" maxVisible={3} showStatus />
       )}
-      {!inSetupApp && <ManagedByBadge object={objectDef as any} />}
+      {!inSetupApp && (objectDef as any)?.managedBy !== 'synced' && <ManagedByBadge object={objectDef as any} />}
     </>
   );
   const pageRecordRow = embedded || phonePage ? undefined : (
@@ -5583,6 +5589,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           {sharedChrome}
         </div>
       )}
+      <SyncedRecordNote managedBy={(objectDef as any)?.managedBy} />
 
       <RecordContextProvider
         objectName={objectName!}
@@ -5636,6 +5643,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
             same reason `approvalLocked` does — a draft Save would reject.
             `editLockedByState` (objectstack#32756) joins for the same
             mirror: a record whose state locks every field has no pencil. */}
+        <RecordChangesScope unsavedMessage={t('form.unsavedChanges')}>
         <InlineEditProvider
           canEdit={
             resolveRecordHeaderActionGates(objectDef, perms).edit
@@ -6093,6 +6101,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         </RecordFormOpenerContext.Provider>
         </InlineEditUploadGateProvider>
         </InlineEditProvider>
+        </RecordChangesScope>
       </RecordContextProvider>
 
       {/* Action Confirm Dialog */}

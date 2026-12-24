@@ -65,4 +65,19 @@ describe('AgentSchema.trigger (ADR-0165 D1)', () => {
     const section = sections.find((s) => s.name === 'trigger');
     expect((section?.fields ?? []).map((f) => (typeof f === 'string' ? f : f.field))).toEqual(['trigger']);
   });
+
+  // objectstack#44775: an undeclared row reads its raw key and its zod
+  // describe text in every language, because no translation catalog names it.
+  it('the form declares every key of the trigger, with its words, and names every event', () => {
+    const row = (agentForm.sections ?? [])
+      .flatMap((s) => s.fields ?? [])
+      .find((f) => typeof f !== 'string' && f.field === 'trigger');
+    const rows = (typeof row === 'object' ? row.fields ?? [] : []).flatMap((f) => (typeof f === 'string' ? [] : [f]));
+    const keys = Object.keys(AgentSchema.shape.trigger.unwrap().shape);
+    expect(rows.map((f) => f.field)).toEqual(keys);
+    for (const f of rows) expect([f.field, Boolean(f.label), Boolean(f.helpText)]).toEqual([f.field, true, true]);
+    const events = rows.find((f) => f.field === 'on')?.options ?? [];
+    expect(events.map((o) => o.value)).toEqual([...AGENT_TRIGGER_EVENTS]);
+    expect(events.filter((o) => !o.label || o.label === o.value)).toEqual([]);
+  });
 });

@@ -571,6 +571,11 @@ const NOT_A_GATE: Readonly<Record<string, readonly string[]>> = {
     // judges nothing; what it can refuse is a path the operating system
     // refuses, with that system's own code.
     'makeDirectorySync',
+    // [#44650] Writes the source maps of the bundled handlers beside the
+    // artifact (`dist/body-maps/`), after the artifact is written. It takes
+    // the maps the bundling already made, reads no stack and refuses nothing;
+    // `os validate` writes no artifact to put them beside.
+    'writeBodyMaps',
   ],
   // [commit 8b4890343] Reads a fact about the TOOLCHAIN, not about the input. The
   // ADR-0087 D4 `release` section is computed at publish time from the two
