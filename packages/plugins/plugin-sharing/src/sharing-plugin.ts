@@ -101,6 +101,7 @@ import {
   bindRuleCriteriaGuard,
   bindRuleObjectEnforcementGuard,
   bindRuleRecipientGuard,
+  bindRuleReferenceGuard,
   RULE_REBIND_TRIGGER_PACKAGE,
 } from './rule-hooks.js';
 import { bindRuleProvenanceStamp, unbindRuleProvenanceStamp } from './sharing-rule-provenance.js';
@@ -1169,6 +1170,11 @@ export class SharingServicePlugin implements Plugin {
           // names no user the rule could share with (`defineRule`'s own
           // verdict, #33912): it would save and grant no one access.
           if (this.service) bindRuleRecipientGuard(engine, this.service);
+
+          // [#42847] …and so must the refusal of any other reference that names
+          // nothing: an unknown object, position, team, business unit, queue,
+          // recipient field or criteria field (`defineRule`'s own verdict).
+          if (this.service) bindRuleReferenceGuard(engine, this.service);
 
           // [ADR-0131 D6 regime C] …and so must the refusal of a row, new or
           // renamed, that takes a declared rule's name: `defineRule` makes it
