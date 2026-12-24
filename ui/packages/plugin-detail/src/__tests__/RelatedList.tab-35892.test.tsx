@@ -250,14 +250,15 @@ describe('the related tab is the child object\'s full list (objectstack#35892)',
     const view = render(<Tab dataSource={dataSourceFor()} onRowDelete={vi.fn()} />);
     await waitFor(() => expect(grid()?.schema.data.items).toHaveLength(12));
     act(() => grid().props.onBulkDelete(ROWS.slice(0, 2)));
-    expect((await screen.findByRole('alertdialog')).textContent).not.toContain('cannot be undone');
+    expect(await screen.findByText('Delete 2 selected records?')).toBeInTheDocument();
+    expect(screen.queryByText(/cannot be undone/)).toBeNull();
     view.unmount();
     h.byType = {};
     // A platform object (`recordDelete.entersRecycleBin`) keeps the sentence.
     render(<Tab dataSource={dataSourceFor()} onRowDelete={vi.fn()} object="sys_quote" />);
     await waitFor(() => expect(grid()?.schema.data.items).toHaveLength(12));
     act(() => grid().props.onBulkDelete(ROWS.slice(0, 2)));
-    expect((await screen.findByRole('alertdialog')).textContent).toContain('2 records will be deleted. This cannot be undone.');
+    expect(await screen.findByText('2 records will be deleted. This cannot be undone.')).toBeInTheDocument();
   });
 
   it('with the data source\'s batch delete, the selection goes in ONE call, not row by row', async () => {
