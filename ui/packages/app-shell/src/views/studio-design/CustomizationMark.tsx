@@ -17,6 +17,7 @@
 import * as React from 'react';
 import { cn } from '@object-ui/components';
 import { customizationPackageId } from '@objectstack/spec/browser-safe';
+import { subscribeMetadataRefresh } from '../../assistant/assistantBus.js';
 import { t, tFormat } from '../metadata-admin/i18n.js';
 import { fetchListedPackageSummaries } from './packageSummaryRead.js';
 import { fetchPackageCustomizations, type PackageCustomizations } from './packageCustomizations-io.js';
@@ -138,10 +139,18 @@ export type PackageCustomizationsState =
  * `refresh` (objectstack#28572): read again whenever it moves (Studio's
  * publish, which is what changes the served overrides). A re-read keeps the
  * last answer for the same base until it lands, so the marks do not blink.
+ *
+ * A read that FAILED is asked again on the metadata refresh pulse
+ * (objectstack#44285), which the connection notice sends once a starting
+ * system is up: its sentence does not outlive the failure it names. A caller
+ * that passes `refresh` moves it on that pulse itself, so it is asked once.
  */
-export function usePackageCustomizations(baseId: string | null, refresh: unknown = 0): PackageCustomizationsState {
+export function usePackageCustomizations(baseId: string | null, refresh?: unknown): PackageCustomizationsState {
   const readable = baseId !== null && customizationPackageId(baseId).ok;
   const [answer, setAnswer] = React.useState<{ id: string; state: PackageCustomizationsState } | null>(null);
+  const [again, setAgain] = React.useState(0);
+  const failed = refresh === undefined && answer?.state.status === 'failed';
+  React.useEffect(() => (failed ? subscribeMetadataRefresh(() => setAgain((n) => n + 1)) : undefined), [failed]);
   React.useEffect(() => {
     if (!readable || baseId === null) return;
     let cancelled = false;
@@ -171,7 +180,7 @@ export function usePackageCustomizations(baseId: string | null, refresh: unknown
     return () => {
       cancelled = true;
     };
-  }, [baseId, readable, refresh]);
+  }, [baseId, readable, refresh, again]);
   if (!readable) return { status: 'off' };
   return answer?.id === baseId ? answer.state : { status: 'loading' };
 }
