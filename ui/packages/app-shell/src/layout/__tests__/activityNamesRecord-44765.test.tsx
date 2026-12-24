@@ -13,7 +13,7 @@
 
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { MetadataCtx } from '@object-ui/react';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
@@ -119,10 +119,12 @@ describe('an activity row names the record that changed (objectstack#44765)', ()
     const tab = await screen.findByRole('tab', { name: /activity/i });
     fireEvent.mouseDown(tab);
     fireEvent.click(tab);
-    expect((await screen.findAllByTestId('inbox-activity-what')).map((el) => el.textContent)).toEqual([
-      'Acme renewal · Status: Draft → In review',
-      'Framework agree… · Status: Draft → In review',
-    ]);
+    await waitFor(() =>
+      expect(screen.getAllByTestId('inbox-activity-what').map((el) => el.textContent)).toEqual([
+        'Acme renewal · Status: Draft → In review',
+        'Framework agree… · Status: Draft → In review',
+      ]),
+    );
   });
 
   it("the full-page inbox's line and the ActivityFeed panel name it", () => {
