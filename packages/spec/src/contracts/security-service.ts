@@ -100,7 +100,12 @@ export interface DelegableAdminScope {
   manageAssignments: boolean;
   /** Permission-set names the delegate may hand out. */
   assignablePermissionSets: string[];
-  /** Resolved subtree — root plus descendants when `includeSubtree`. */
+  /**
+   * Resolved subtree — root plus descendants when `includeSubtree` — of the
+   * units the scope gives in: a switched-off unit, and one reached only through
+   * it, is left out. Empty when the root is switched off or its name is not one
+   * unit of the organization.
+   */
   businessUnitIds: string[];
 }
 

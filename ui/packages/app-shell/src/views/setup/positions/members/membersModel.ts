@@ -403,8 +403,9 @@ export function outsideDelegatedPositionScope(report: DelegableScope | null | un
  * subtree, as the delegable-scope report serves it), or `null` where the
  * caller is not one: no report, a tenant-level administrator, or a caller
  * holding no delegated scope. The server's gate refuses a delegate any new or
- * changed row with no anchor or one outside this list, and any change of a
- * row anchored outside it (ADR-0090 Addendum).
+ * changed row with no anchor or one outside this list (ADR-0090 Addendum). A
+ * switched-off department is not on it: the gate admits a removal there, which
+ * the report does not say, so none is offered.
  */
 export function delegatePlaceableUnits(report: DelegableScope | null | undefined): readonly string[] | null {
   if (!report || report.isTenantAdmin || report.scopes.length === 0) return null;
