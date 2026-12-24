@@ -80,7 +80,7 @@ describe('the plan', () => {
     expect(planBaseQuantities({ fields: { a: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'u' } } } })).toEqual([]);
   });
 
-  // An object extension is not judged by the spec, so its declaration can reach the engine like this.
+  // The spec judges an extension over the fields it adds alone, so its declaration can reach the engine like this.
   it.each([
     ['a base field that is missing', { baseQuantity: { ...BASE_QUANTITY, field: 'nowhere' } }, "`field` names 'nowhere'"],
     ['a factor field that is missing', { baseQuantity: { ...BASE_QUANTITY, factorField: 'nowhere' } }, "`factorField` names 'nowhere'"],

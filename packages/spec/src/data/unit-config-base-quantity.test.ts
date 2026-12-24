@@ -170,7 +170,7 @@ describe('an object extension judges it over the fields it adds', () => {
   it.each([['base_returned', 'field'], ['returned_factor', 'factorUsedField']])('refuses a result it does not add, `%s`, with the remedy', (name, key) => {
     const { [name as 'base_returned']: _left, ...rest } = WHOLE;
     expect(extensionIssues(rest)).toEqual([{ path: at(key, 'returned'), message: expect.stringContaining('which this extension of `stock_line` does not add') }]);
-    expect(extensionIssues(rest)[0]!.message).toMatch(/add one to its `fields`, e\.g\. `base_\w+: Field\.number\(.*readonly: true/);
+    expect(extensionIssues(rest)[0]!.message).toMatch(/add one to its `fields`, under a name the object does not have, e\.g\. `returned_\w+: Field\.number\(.*readonly: true/);
   });
 
   it('asks of its results and of a factor it adds what an object is asked', () => {

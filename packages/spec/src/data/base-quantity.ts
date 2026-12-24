@@ -9,7 +9,8 @@ import { strictObject } from '../shared/strict-object';
 // factor used is stored. The model is ADR-0144 D5's `homeAmount`. Declared in
 // its own module, outside the `data` barrel, beside `field.zod.ts` and
 // `object.zod.ts`, which each carry one call into it: the shape is read by
-// `UnitConfigSchema`, what the pointers name is judged by `ObjectSchema`.
+// `UnitConfigSchema`, what the pointers name is judged by `ObjectSchema` and,
+// over the fields an extension adds, by `ObjectExtensionSchema`.
 //
 // Settled terms the shape and the refusals carry (record 8001123224 on
 // objectstack#44152):
@@ -77,7 +78,7 @@ interface FieldView {
 
 /**
  * What a `baseQuantity` names, judged where the object's field map is: called
- * once from `ObjectSchema`'s superRefine. One located issue per offending
+ * from the superRefine of `ObjectSchema` and of `ObjectExtensionSchema`. One located issue per offending
  * pointer, at `['fields', <quantity>, 'unitConfig', 'baseQuantity', <pointer>]`,
  * each with its remedy:
  *
@@ -132,7 +133,8 @@ export function refuseDishonestBaseQuantity(
       if (extension && target !== name && !has(target)) {
         if (key !== 'factorField') {
           refuse(key, `which this extension of \`${objectName}\` does not add. The engine writes that column for \`${name}\` alone, so `
-            + `it is a field the extension adds itself: add one to its \`fields\`, e.g. \`${declare}\`, and point at it.`);
+            + 'it is a field the extension adds itself: add one to its `fields`, under a name the object does not have, e.g. '
+            + `\`${declare.replace(/^base/, name)}\`, and point at it.`);
         }
         return undefined;
       }

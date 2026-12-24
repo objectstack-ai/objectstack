@@ -1046,8 +1046,8 @@ export class ObjectRegistrationFacet {
     // …and what the `.custom` tab list says that `relatedLists` cannot travels
     // beside the body it describes ({@link getRelatedListsArrangement}).
     rememberRelatedListsArrangement(served, arranged.relatedLists);
-    // [ADR-0158 U7 R2] …and which quantities of an extension name one of the owner's fields as a result.
-    noteExtensionBaseQuantities(served, folded, ownFields, this.redeclaredFieldsWarned);
+    // [ADR-0158 U7 R2] …and which quantities of an extension point at a field that is the owner's to write.
+    noteExtensionBaseQuantities(served, folded, owner, this.redeclaredFieldsWarned);
     // [#39738] …and so does each served rule's package (`servedValidationRuleProvenanceOf`, `@objectstack/metadata-protocol`).
     rememberValidationRuleProvenance(served, ruleLedger, contributors.find((c) => c.ownership === 'own')?.packageId);
     return served;

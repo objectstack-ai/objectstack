@@ -104,8 +104,8 @@ export interface BaseQuantityPlanEntry {
   readonly factorUsedField: string;
   /**
    * What is wrong with the declaration, on an object an extension gave it: the
-   * spec judges the pointers of an object, not of an extension, which does not
-   * hold the other fields. Such an entry refuses the write of its quantity and
+   * spec judges an extension over the fields it adds, for it does not hold the
+   * object's. Such an entry refuses the write of its quantity and
    * does nothing else: the fields its pointers name are not the engine's, and
    * keep what a write sends ({@link baseQuantityOutputs}).
    */
@@ -170,15 +170,19 @@ function faultOf(
     ? `'${factorUsedField}' declares a \`scale\` below ${UNIT_FACTOR_PLACES}` : undefined;
 }
 
+const RESULT_KEYS = ['field', 'factorUsedField'] as const;
+const baseQuantityOf = (field: PlannedField | null | undefined): Record<string, unknown> | undefined =>
+  (field?.unitConfig as { baseQuantity?: Record<string, unknown> } | null | undefined)?.baseQuantity;
+
 /** Where the registry's fold leaves, on the served object, the faults only it can see: quantity by quantity. */
 const EXTENSION_FAULTS = Symbol('baseQuantityExtensionFaults');
 
 /**
  * Note on a served object each quantity an extension declares whose result is
- * one of the owner's fields, and name it once in the log (`warned` holds what
- * was named). A result is a field the extension adds itself, and the
- * extension's parse refuses any other; it cannot see that the object has a
- * field of the same name already, which the fold serves as one.
+ * one of the owner's fields, or whose `factorField` is a result of the owner's,
+ * and name it once in the log (`warned` holds what was named). The extension's
+ * parse cannot see either: it does not hold the object's fields. The owner's
+ * own declaration, declared again unchanged, is no fault: one writer, as before.
  *
  * Never a refusal of the extension: the object is served, and the write of
  * that quantity is refused. Not enumerable: no copy or serialisation of the
@@ -187,27 +191,35 @@ const EXTENSION_FAULTS = Symbol('baseQuantityExtensionFaults');
 export function noteExtensionBaseQuantities(
   served: unknown,
   extensions: ReadonlyArray<{ readonly packageId: string | undefined; readonly fields: unknown }>,
-  ownFields: ReadonlySet<string> | undefined,
+  owner: unknown,
   warned: Set<string>,
 ): void {
   const { name: object, fields } = (served ?? {}) as { name?: unknown; fields?: Record<string, PlannedField | null | undefined> };
+  const ownFields = (owner as { fields?: Record<string, PlannedField | null | undefined> } | undefined)?.fields;
   if (!fields || !ownFields) return;
+  const ownResults = new Set(Object.values(ownFields).flatMap((field) => RESULT_KEYS.map((key) => baseQuantityOf(field)?.[key])));
   // The last extension to declare a field is the one served.
   const declaredBy = new Map(extensions.flatMap(({ packageId, fields: added }) => Object.keys(added ?? {}).map((name) => [name, packageId] as const)));
   const faults = new Map<string, string>();
   for (const [quantity, packageId] of declaredBy) {
-    const declared = (fields[quantity]?.unitConfig as { baseQuantity?: Record<string, unknown> } | null | undefined)?.baseQuantity;
-    const key = ['field', 'factorUsedField'].find((k) => ownFields.has(String(declared?.[k])));
-    if (!key) continue;
-    const says = `\`${key}\` names '${String(declared![key])}', which the object declares itself`;
-    faults.set(quantity, `${says}. An extension stores a result in a field it adds`);
+    const declared = baseQuantityOf(fields[quantity]);
+    if (!declared) continue;
+    const own = has(ownFields, quantity) ? baseQuantityOf(ownFields[quantity]) : undefined;
+    if (own && [...RESULT_KEYS, 'factorField'].every((key) => own[key] === declared[key])) continue;
+    const result = RESULT_KEYS.find((key) => isName(declared[key]) && has(ownFields, declared[key]));
+    if (!result && !(isName(declared.factorField) && ownResults.has(declared.factorField))) continue;
+    const says = result
+      ? `\`${result}\` names '${String(declared[result])}', which the object declares itself`
+      : `\`factorField\` names '${String(declared.factorField)}', in which the object stores a result`;
+    faults.set(quantity, says);
     const line = `baseQuantity|${String(object)}|${packageId ?? ''}|${quantity}|${says}`;
     if (warned.has(line)) continue;
     warned.add(line);
     console.warn(
       `[Registry] The extension of object "${String(object)}"${packageId ? ` from package "${packageId}"` : ''} declares \`baseQuantity\` on `
-        + `"${quantity}", and ${says}. An extension stores a result in a field it adds itself, so every write of "${quantity}" is refused; `
-        + 'the object\'s own fields work as before. Add a field under another name to the extension and point at it.',
+        + `"${quantity}", and ${says}. Every write of "${quantity}" is refused. `
+        + (own ? 'It is a quantity of the object: declare its `baseQuantity` as the object does, or change its display with `fieldPatches`.'
+          : 'Add a field under another name to the extension and point at it; the object\'s own fields work as before.'),
     );
   }
   if (faults.size > 0) Object.defineProperty(served, EXTENSION_FAULTS, { value: faults, enumerable: false, configurable: true });

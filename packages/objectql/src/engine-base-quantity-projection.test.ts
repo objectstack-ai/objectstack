@@ -222,6 +222,16 @@ describe('insert', () => {
     warn.mockRestore();
     expect(named).toEqual([expect.stringMatching(/"bq_line" from package "com\.example\.returns" declares `baseQuantity` on "sheet", and `field` names 'base_quantity'/)]);
 
+    // A result of the object as the factor of the app: the extension's quantity is refused here too, though it stands first.
+    t = await boot();
+    t.engine.registry.registerObject({ name: 'bq_line', fields: {
+      sheet: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'unit_code', baseQuantity: { field: 'base_sheet', factorField: 'base_factor', factorUsedField: 'sheet_factor' } } },
+      base_sheet: LINE.fields.base_quantity, sheet_factor: LINE.fields.base_factor,
+    } } as any, 'com.example.returns', undefined, 'extend');
+    await t.insert({ id: 'a', ...box(1) });
+    expect(t.line('a')).toMatchObject({ base_quantity: 200, base_factor: 200 });
+    expect(await refusalOf(t.insert({ id: 'b', sheet: 1, ...box(1) }))).toMatchObject({ fields: [{ field: 'sheet' }], message: expect.stringContaining("`factorField` names 'base_factor', in which the object stores a result") });
+
     // With results of its own, both convert.
     t = await boot();
     t.engine.registry.registerObject({ name: 'bq_line', fields: {
@@ -229,6 +239,22 @@ describe('insert', () => {
     } } as any, 'com.example.returns', undefined, 'extend');
     await t.insert({ id: 'a', returned: 2, ...box(1) });
     expect(t.line('a')).toMatchObject({ base_quantity: 200, base_returned: 400, returned_factor: 200 });
+  });
+
+  it('an extension may declare the object\'s own quantity again, with the same results, and it converts as before', async () => {
+    const { quantity, base_quantity, base_factor } = LINE.fields;
+    const extend = (again: object) => t.engine.registry.registerObject({ name: 'bq_line', fields: { quantity: again, base_quantity, base_factor } } as any, 'com.example.returns', undefined, 'extend');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    extend({ ...quantity, scale: 2 });
+    await t.insert({ id: 'a', ...box(1.5) });
+    expect(t.line('a')).toMatchObject({ base_quantity: 300, base_factor: 200 });
+    // Without the factor of the app it is another declaration, and the log says what to do.
+    t = await boot();
+    extend({ ...quantity, unitConfig: { ...quantity.unitConfig, baseQuantity: { field: 'base_quantity', factorUsedField: 'base_factor' } } });
+    expect(await refusalOf(t.insert({ id: 'a', ...box(1.5) }))).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'quantity' }] });
+    const named = warn.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('`baseQuantity`'));
+    warn.mockRestore();
+    expect(named).toEqual([expect.stringContaining('declare its `baseQuantity` as the object does')]);
   });
 
   it('a hook can fill the factor, and a validation rule judges the result', async () => {
