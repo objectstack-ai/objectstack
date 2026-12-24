@@ -74,13 +74,14 @@ export function DraftPreviewBar() {
     appPackageId: packageId,
     enabled: Boolean(preview),
   });
-  // The changes panel lists the same drafts: the app's package and its
-  // customization pair (`appDraftPackages`), off the env-wide list.
+  // The changes panel lists the same drafts, off the env-wide list: those of
+  // the app's own packages (`appDraftPackages`) and of any package a counted
+  // draft is in (a system app's drafts are the organization's, `draftsOfApp`).
   const inApp = useMemo(() => {
     if (!packageId) return undefined;
-    const scope = appDraftPackages(packageId);
-    return (entry: { packageId: string | null }) => entry.packageId !== null && scope.includes(entry.packageId);
-  }, [packageId]);
+    const scope = new Set<string | null>([...appDraftPackages(packageId), ...pendingEntries.map((entry) => entry.packageId)]);
+    return (entry: { packageId: string | null }) => entry.packageId !== null && scope.has(entry.packageId);
+  }, [packageId, pendingEntries]);
   useEffect(() => {
     if (!preview) return;
     void refreshPending();
