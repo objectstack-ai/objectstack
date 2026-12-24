@@ -483,8 +483,8 @@ const ActionButtonRenderer = forwardRef<
         aria-describedby={describedByWithReason(rest['aria-describedby'], disabledReason)}
         {...{ 'data-obj-id': dataObjId, 'data-obj-type': dataObjType, style }}
       >
-        {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-        {!loading && Icon && <Icon className={cn('h-4 w-4', label && 'mr-2')} />}
+        {loading && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
+        {!loading && Icon && <Icon className={cn('h-4 w-4', label && 'me-2')} />}
         {label}
       </Button>
     );

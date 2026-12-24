@@ -125,7 +125,7 @@ async function relativeLine(locale: string): Promise<string> {
   underSession(locale, <MarketplacePage />);
   const card = await screen.findByTestId('marketplace-card-com.acme.crm');
   // The relative time is the card's last line; the version badge sits beside it.
-  const text = card.querySelector('span.ml-auto')?.textContent ?? '';
+  const text = card.querySelector('span.ms-auto')?.textContent ?? '';
   cleanup();
   return text;
 }

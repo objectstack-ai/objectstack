@@ -248,7 +248,7 @@ export function AppBarCrumbTrail({
   const layout = useAppBarCrumbFold(lastRef, segments.map((seg) => String(seg.label)));
   const fold = layout !== 'full';
   const lastIndex = segments.length - 1;
-  const chip = <PreviewBadge className="ml-2 hidden sm:inline-flex" />;
+  const chip = <PreviewBadge className="ms-2 hidden sm:inline-flex" />;
   const crumb = (seg: BreadcrumbItemType, i: number) => (
     <span key={i} ref={i === lastIndex ? lastRef : undefined} data-app-bar-crumb={i} className="hidden sm:flex items-center min-w-0">
       <PathSep />
@@ -708,7 +708,7 @@ export function AppHeader({
           </Link>
           )
         ) : isApp && routeType !== 'docs' ? (
-          <LocalizedSidebarTrigger className="shrink-0 mr-1 max-md:size-11 max-md:mr-0" aria-label={t('common.toggleSidebar', { defaultValue: 'Toggle sidebar' })} />
+          <LocalizedSidebarTrigger className="shrink-0 me-1 max-md:size-11 max-md:me-0" aria-label={t('common.toggleSidebar', { defaultValue: 'Toggle sidebar' })} />
         ) : (
           // objectui#12605 — the product mark sits at the same x on every
           // surface. Off an app, and on an app's docs pages (objectstack#35424,
@@ -716,7 +716,7 @@ export function AppHeader({
           // trigger's slot (its 28 px box and its gap) is held empty: the
           // mark does not jump left when the viewer goes home. Below `sm` the
           // mark is not drawn inside an app, so there is nothing to hold.
-          <span aria-hidden data-testid="app-bar-trigger-slot" className="h-7 w-7 shrink-0 mr-1 max-sm:hidden" />
+          <span aria-hidden data-testid="app-bar-trigger-slot" className="h-7 w-7 shrink-0 me-1 max-sm:hidden" />
         )}
 
         {/* The product mark — links to home, on every surface: the home
@@ -751,7 +751,7 @@ export function AppHeader({
         )}
 
         {(resolvedVariant === 'home' || resolvedVariant === 'docs') && (
-          <span className="hidden sm:inline ml-2 text-sm font-medium tracking-tight">
+          <span className="hidden sm:inline ms-2 text-sm font-medium tracking-tight">
             {getProductName()}
           </span>
         )}
@@ -762,7 +762,7 @@ export function AppHeader({
             app pill, below (objectui#12461). Desktop-only to spare the
             crowded mobile top bar; renders nothing once runtime-config
             reports GA. */}
-        {!isApp && <PreviewBadge className="ml-2 hidden sm:inline-flex" />}
+        {!isApp && <PreviewBadge className="ms-2 hidden sm:inline-flex" />}
 
         {/* Organization context, right after the brand. The web organization
             switcher lives in the avatar menu (objectstack-ai/objectstack#34591):
@@ -877,9 +877,9 @@ export function AppHeader({
           side and the room goes to the page title (objectstack#34596). */}
       <div
         className={cn(
-          'flex items-center gap-0.5 sm:gap-1 shrink-0 sm:[&>*+*[data-topbar-group]]:ml-1 sm:[&>[data-topbar-group]+[data-topbar-group]]:border-l sm:[&>[data-topbar-group]+[data-topbar-group]]:border-border/60 sm:[&>[data-topbar-group]+[data-topbar-group]]:pl-2 sm:[&>[data-topbar-group]+[data-topbar-group]]:ml-2',
+          'flex items-center gap-0.5 sm:gap-1 shrink-0 sm:[&>*+*[data-topbar-group]]:ms-1 sm:[&>[data-topbar-group]+[data-topbar-group]]:border-s sm:[&>[data-topbar-group]+[data-topbar-group]]:border-border/60 sm:[&>[data-topbar-group]+[data-topbar-group]]:ps-2 sm:[&>[data-topbar-group]+[data-topbar-group]]:ms-2',
           centersSearch &&
-            'min-[960px]:flex-1 min-[960px]:min-w-max min-[960px]:justify-end min-[960px]:[&>[data-topbar-search]+[data-topbar-group]]:ml-1 min-[960px]:[&>[data-topbar-search]+[data-topbar-group]]:border-l-0 min-[960px]:[&>[data-topbar-search]+[data-topbar-group]]:pl-0',
+            'min-[960px]:flex-1 min-[960px]:min-w-max min-[960px]:justify-end min-[960px]:[&>[data-topbar-search]+[data-topbar-group]]:ms-1 min-[960px]:[&>[data-topbar-search]+[data-topbar-group]]:border-s-0 min-[960px]:[&>[data-topbar-search]+[data-topbar-group]]:ps-0',
         )}
       >
         {/* Offline indicator */}
@@ -1003,7 +1003,7 @@ export function AppHeader({
               objectstack#34608: it opens and closes the drawer in place.
               objectstack#37858: after help, as in the page's button group;
               with its words on Home's bar, its icon alone (44 px) on a phone. */}
-          {aiEnabled && <AssistantTopBarButton className="md:ml-1" />}
+          {aiEnabled && <AssistantTopBarButton className="md:ms-1" />}
         </div>
 
         {/* Group 3: Account (theme + lang moved into avatar dropdown) */}

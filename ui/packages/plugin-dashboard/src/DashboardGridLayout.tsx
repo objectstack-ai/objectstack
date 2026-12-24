@@ -559,11 +559,11 @@ export const DashboardGridLayout: React.FC<DashboardGridLayoutProps> = ({
           {editMode ? (
             <>
               <Button onClick={handleSaveLayout} size="sm" variant="default">
-                <Save className="h-4 w-4 mr-2" />
+                <Save className="h-4 w-4 me-2" />
                 Save Layout
               </Button>
               <Button onClick={handleResetLayout} size="sm" variant="outline">
-                <X className="h-4 w-4 mr-2" />
+                <X className="h-4 w-4 me-2" />
                 Reset
               </Button>
               <Button onClick={() => setEditMode(false)} size="sm" variant="ghost">
@@ -580,12 +580,12 @@ export const DashboardGridLayout: React.FC<DashboardGridLayoutProps> = ({
                   disabled={refreshing}
                   aria-label={tt('dashboard.refreshDashboard', 'Refresh dashboard')}
                 >
-                  <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
+                  <RefreshCw className={cn("h-4 w-4 me-2", refreshing && "animate-spin")} />
                   {refreshing ? tt('dashboard.refreshing', 'Refreshing…') : tt('dashboard.refreshAll', 'Refresh All')}
                 </Button>
               )}
               <Button onClick={() => setEditMode(true)} size="sm" variant="outline">
-                <Edit className="h-4 w-4 mr-2" />
+                <Edit className="h-4 w-4 me-2" />
                 Edit Layout
               </Button>
             </>

@@ -391,7 +391,7 @@ function MenuRow({
       )}
     >
       <span className="shrink-0 text-foreground">{label}</span>
-      <span className="ml-auto flex min-w-0 items-center gap-1 text-muted-foreground" data-testid={`${testId}-value`}>
+      <span className="ms-auto flex min-w-0 items-center gap-1 text-muted-foreground" data-testid={`${testId}-value`}>
         {value != null && <span className="min-w-0 truncate">{value}</span>}
         <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       </span>
@@ -431,7 +431,7 @@ function SubPage({
           <ChevronLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span className="truncate">{title}</span>
         </button>
-        {action && <div className="ml-auto pr-1">{action}</div>}
+        {action && <div className="ms-auto pe-1">{action}</div>}
       </div>
       {children}
     </div>
@@ -763,7 +763,7 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
     >
       <span className="shrink-0 text-foreground">{label}</span>
       <Switch
-        className="ml-auto h-5 w-9 [&>span]:h-4 [&>span]:w-4 [&>span[data-state=checked]]:translate-x-4"
+        className="ms-auto h-5 w-9 [&>span]:h-4 [&>span]:w-4 [&>span[data-state=checked]]:translate-x-4"
         checked={toggle.value}
         onCheckedChange={(next) => toggle.onChange(next === true)}
         aria-label={label}
@@ -954,7 +954,7 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
             )}
           >
             <span className="shrink-0">{titles.rowHeight}</span>
-            <span className="ml-auto flex items-center gap-1.5 text-muted-foreground">
+            <span className="ms-auto flex items-center gap-1.5 text-muted-foreground">
               <DensityIcon className="h-3.5 w-3.5" aria-hidden="true" />
               {rowHeightLabel(t, density.mode)}
             </span>
@@ -1225,7 +1225,7 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
               }}
               data-testid="display-save-button"
             >
-              <Save className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              <Save className="me-1.5 h-3.5 w-3.5" aria-hidden="true" />
               {t('common.save', { defaultValue: 'Save' })}
             </Button>
           )}
@@ -1238,7 +1238,7 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
               onClick={onReset}
               data-testid="display-reset-button"
             >
-              <Undo2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              <Undo2 className="me-1.5 h-3.5 w-3.5" aria-hidden="true" />
               {t('list.optionsMenu.restoreDefaults', { defaultValue: 'Restore defaults' })}
             </Button>
           )}
@@ -1260,8 +1260,8 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
                   data-testid={`display-export-${format}`}
                 >
                   {exportBusy
-                    ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                    : <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />}
+                    ? <Loader2 className="me-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    : <Download className="me-1.5 h-3.5 w-3.5" aria-hidden="true" />}
                   {t('list.exportAs', { format: format.toUpperCase(), defaultValue: `Export as ${format.toUpperCase()}` })}
                 </Button>
               ))}
