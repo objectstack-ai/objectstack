@@ -57,8 +57,8 @@ import {
   actionCopyTemplateSlot,
 } from './action-copy-template';
 import { templateExpressionInput } from '../shared/typed-expression-input';
-import { HookBodyCapability, HookBodySchema } from '../data/hook-body.zod';
-import { MEMORY_LIMIT_ONLY_IN_BODY, openHandlerFunction, refuseHandlerFunctionContradictions } from '../data/handler-function';
+import { HookBodySchema } from '../data/hook-body.zod';
+import { actionScriptCapabilities, MEMORY_LIMIT_ONLY_IN_BODY, openHandlerFunction, refuseHandlerFunctionContradictions } from '../data/handler-function';
 // [#34273] An action's refusal catalogue: the hook catalogue's entry shape,
 // code spelling, literal-throw reading and sentences — import-free leaves.
 // [#34374 PR2] …and its declared texts: the hook texts' entry shape, key
@@ -1712,7 +1712,7 @@ const actionObject = () => strictObject({
    * Only a function: a stored or built action never carries this key, and a
    * registered function is called by name through `target`.
    */
-  handler: openHandlerFunction.optional().describe('The code of a `script` action: a function `(input, ctx)` exported by a file in `logic/`, with `capabilities` beside it. `os build` bundles it with its imports into `body` and fails when it cannot. Refused beside `body` or `target`, and on any other `type`.'),
+  handler: openHandlerFunction.optional().describe('The code of a `script` action: a function `(input, ctx)` exported by a file in `logic/`, with `capabilities` beside it. `os build` bundles it with its imports into `body` and fails when it cannot. Refused beside `body`, `target` or `operation: \'update\'`, and on any other `type`.'),
 
   /**
    * What the script of a {@link handler} function may use, as on a hook: the
@@ -1720,7 +1720,7 @@ const actionObject = () => strictObject({
    * on the caller: who may run the action is `requiredPermissions`. Required
    * beside a function, `[]` when it uses nothing; refused without one.
    */
-  capabilities: z.array(HookBodyCapability).optional().describe('What the function in `handler` may use, the same tokens as `body.capabilities` (`[]` when it uses nothing). Required beside `handler`; refused without it. Not a permission gate: who may run the action is `requiredPermissions`. The build refuses a capability the code uses and this list does not name.'),
+  capabilities: actionScriptCapabilities.optional().describe('What the function in `handler` may use, the same tokens as `body.capabilities` (`[]` when it uses nothing). Required beside `handler`; refused without it. Not a permission gate: who may run the action is `requiredPermissions`. The build refuses a capability the code uses and this list does not name.'),
 
   /**
    * The time limit of a {@link handler} function's script, 1 to 30000 ms: the

@@ -24,6 +24,8 @@
 
 import { z } from 'zod';
 
+import { HookBodyCapability } from './hook-body.zod';
+
 /** The largest time limit a sandboxed body may state: `ScriptBodySchema.timeoutMs`. */
 const BODY_TIMEOUT_MAX_MS = 30_000;
 
@@ -48,6 +50,16 @@ export const MEMORY_LIMIT_ONLY_IN_BODY =
   '`memoryMb` is a key of `body` only. The script of a `handler` function runs with the default limit of 32 MB. One '
   + 'that needs more memory takes a hand-written `body`, with `memoryMb` in it.';
 
+/** An action's two lists are easy to take for each other: `requiredPermissions` holds capabilities of the caller. */
+const WHO_MAY_RUN = '`capabilities` says what the script may use. Who may run the action is `requiredPermissions`.';
+
+/** The `capabilities` of an action. A value that is no token of the sandbox is most likely a permission of the caller. */
+export const actionScriptCapabilities = z.array(z.enum(HookBodyCapability.options, {
+  error: (issue) => (typeof issue.input === 'string' && issue.input !== 'crypto.hash'
+    ? `'${issue.input}' is not something a script can be granted (${HookBodyCapability.options.join(', ')}). ${WHO_MAY_RUN}`
+    : HookBodyCapability.def.error?.(issue as never)),
+}));
+
 type Slot = 'hook' | 'action' | 'job';
 
 interface HandlerSlots {
@@ -60,15 +72,13 @@ interface HandlerSlots {
 /** `capabilities` (and an action's `timeoutMs`) with no function to bundle: where the value goes instead. */
 function strayBesideHandler(key: 'capabilities' | 'timeoutMs', slot: Slot, def: HandlerSlots): string {
   const head = `\`${key}\` stands beside a \`handler\` that is an exported function, and this ${slot} has none. `;
-  if (def.body !== undefined) return `${head}Its script is in \`body\`: write \`body.${key}\`.`;
+  const gate = slot === 'action' && key === 'capabilities' ? ` ${WHO_MAY_RUN}` : '';
+  if (def.body !== undefined) return `${head}Its script is in \`body\`: write \`body.${key}\`.${gate}`;
   if (typeof def.handler === 'string') {
     return `${head}A function called by name runs in the server process, not in the sandbox, so there is nothing `
       + `to grant. Remove \`${key}\`, or give \`handler\` the function itself.`;
   }
-  return `${head}Give \`handler\` a function that a file in \`logic/\` exports, or remove \`${key}\`.`
-    + (slot === 'action' && key === 'capabilities'
-      ? ' (`capabilities` says what the script may use. Who may run the action is `requiredPermissions`.)'
-      : '');
+  return `${head}Give \`handler\` a function that a file in \`logic/\` exports, or remove \`${key}\`.${gate}`;
 }
 
 /**

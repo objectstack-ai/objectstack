@@ -77,6 +77,16 @@ describe('bindHooksToEngine', () => {
     expect(result.errors[0]).toMatchObject({ hook: 'h3', code: 'INVALID_REFERENCE', status: 400 });
   });
 
+  it('refuses a function with `capabilities` that no build turned into a body', () => {
+    const engine = makeEngine();
+    const waiting: Hook = { name: 'h4', object: 'account', events: ['beforeInsert'], handler: () => {}, capabilities: [] };
+    const bind = (hook: Hook, strict = false) => bindHooksToEngine(engine, [hook], { packageId: 'p', strict });
+    expect(bind(waiting)).toMatchObject({ registered: 0, skipped: 1, errors: [{ hook: 'h4', code: 'INVALID_REQUEST', status: 400 }] });
+    expect(() => bind(waiting, true)).toThrow(/Hook 'h4' was not bound: .*`os build`/);
+    // The inline form, without the list, runs in process as it always has.
+    expect(bind({ ...waiting, capabilities: undefined }).registered).toBe(1);
+  });
+
   // #4001: `normalizeObjects` used to widen a blank target to `['*']`, the
   // engine's match-everything sentinel — so a hook whose target was empty
   // registered on EVERY object, on every event it listed, silently. The binder

@@ -146,9 +146,34 @@ type HookRegistrationRefusal = Error & {
   code: string;
   status: number;
   hook: string;
-  handler: string;
+  handler?: string;
   packageId?: string;
 };
+
+/**
+ * [#13718] Does this hook wait for a build? A function in `handler` with
+ * `capabilities` beside it is the source of a sandboxed `body`, which
+ * `objectstack build` writes. Bound as it stands it would run in this process,
+ * with the list it declares ignored. The commands and the test kit refuse such
+ * a hook in the stack they load; this is the door every boot passes, for a
+ * bundle under `plugins` and for a host that composes its own kernel.
+ */
+function waitsForBuild(hook: Hook): boolean {
+  return typeof hook.handler === 'function' && hook.capabilities !== undefined && !hook.body;
+}
+
+function hookNotBuiltRefusal(hookName: string, packageId: string | undefined): HookRegistrationRefusal {
+  const err = new Error(
+    `Hook '${hookName}' was not bound: its \`handler\` is a function with \`capabilities\`, which runs in the sandbox `
+    + 'as the `body` that `os build` writes from it, and this app was not built. Build the app or the package that '
+    + 'declares the hook, and load what the build wrote.',
+  ) as HookRegistrationRefusal;
+  err.code = 'INVALID_REQUEST';
+  err.status = 400;
+  err.hook = hookName;
+  if (packageId) err.packageId = packageId;
+  return err;
+}
 
 function hookHandlerNotInPackageRefusal(
   hookName: string,
@@ -271,6 +296,19 @@ export function bindHooksToEngine(
 
   for (const hook of hooks) {
     try {
+      if (waitsForBuild(hook)) {
+        const refusal = hookNotBuiltRefusal(hook.name, opts.packageId);
+        if (opts.strict) throw refusal;
+        result.skipped += 1;
+        result.errors.push({ hook: hook.name, reason: refusal.message, code: refusal.code, status: refusal.status });
+        logger.error('[hook-binder] hook refused: its handler function was not built into a body', refusal, {
+          hook: hook.name,
+          packageId: opts.packageId,
+          code: refusal.code,
+          status: refusal.status,
+        });
+        continue;
+      }
       const resolved = resolveHandler(engine, hook, opts);
       if (!resolved) {
         result.skipped += 1;

@@ -2,6 +2,7 @@
 '@objectstack/spec': minor
 '@objectstack/cli': minor
 '@objectstack/verify': minor
+'@objectstack/objectql': patch
 '@object-ui/core': patch
 ---
 
@@ -9,7 +10,6 @@ feat(spec,cli): a hook, an action and a job take their code from an exported fun
 
 Clause-②: yes
 Metadata-protocol: added
-Ruling-ref: 8026148607
 
 `handler` on a hook, a `script` action and a job now takes a function that a file in `src/logic/` (or a package's `src/PACKAGE/logic/`) exports, with `capabilities` beside it. `os build` bundles the function with everything it imports into the `body` it always wrote, so two definitions can share a routine without a copy of its text. The artifact format and the sandbox are unchanged.
 
@@ -29,5 +29,6 @@ defineAction({
 - **New action keys** `handler`, `capabilities` and `timeoutMs`; new `capabilities` on a hook and a job; a job's `handler` takes a function beside the deprecated name. `capabilities` on an action was refused before with the advice to write `requiredPermissions`; that is still the key for who may run it.
 - **`bootStack(config)` of `@objectstack/verify` refuses** a configuration that holds such functions and names the way: build, then `bootStack(config, { artifact: 'dist/objectstack.json' })`.
 - The CLI depends on esbuild 0.28.2 exactly, because the text of a bundle depends on it. An app that overrides the version is warned.
+- **The kernel does not bind** a hook that has a function in `handler`, `capabilities` and no `body`. It is logged as an error, and is fatal under `strict`: such a hook would run in the server process with its list ignored.
 
-**The one case that moves:** a hook without `capabilities` whose `handler` is a function exported by a file in a `logic/` folder at those two places. It built before, lowered from its text or left to the runtime module. The build now refuses it with "add `capabilities`", and so do the commands that judge or serve the app. This is the ruling's own refusal: a `handler` that names a function of `logic/` is the new form, and the new form stops when it cannot be bundled. Add the list. The schema still accepts such a hook. Every other hook, action and job builds to the same artifact as before.
+No app has to change. A hook function without `capabilities` keeps the path it had, also when a file in `logic/` exports it; the build then warns that it did not bundle the function. Every existing hook, action and job builds to the same artifact as before.

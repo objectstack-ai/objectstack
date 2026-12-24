@@ -40,8 +40,7 @@
  * On an action and a job a function in `handler` is always this form. On a hook
  * it is this form when `capabilities` stands beside it; a hook function without
  * `capabilities` is lowered from its text as before (`./lower-callables.ts`),
- * except that an export of a `logic/` file is refused until the list is there,
- * so that a hook meant for the sandbox never runs outside it.
+ * with a warning when it is an export of a `logic/` file.
  */
 
 import fs from 'node:fs';
@@ -292,6 +291,7 @@ const BUILTIN_MODULES = new Set(builtinModules);
 
 /** Top level of nothing but types and `export const NAME = LITERAL`: a file of constants. */
 function isConstantFile(file: string): boolean {
+  if (file.endsWith('.json')) return true;
   if (!SCRIPT_FILE_RE.test(file)) return false;
   const sf = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.ES2022, true);
   const literal = (node: ts.Expression): boolean => {
@@ -624,12 +624,10 @@ function goesBy(entry: unknown, folder: string): boolean {
 
 /**
  * Is this definition's code a function to bundle? A hook function says so with
- * `capabilities` beside it, and `body` has always won over a hook function.
+ * `capabilities` beside it; without them it is the older inline form.
  */
-function namesHandlerFunction(slot: HandlerSlot, item: Definition, logicExports?: LogicExports): boolean {
-  if (typeof item.handler !== 'function') return false;
-  return slot !== 'hook' || item.capabilities !== undefined
-    || (item.body === undefined && logicExports?.has(item.handler) === true);
+function namesHandlerFunction(slot: HandlerSlot, item: Definition): boolean {
+  return typeof item.handler === 'function' && (slot !== 'hook' || item.capabilities !== undefined);
 }
 
 /**
@@ -661,14 +659,19 @@ export async function bundleHandlers(
   /** One definition object, wherever the stack repeats it (a package's body and the flattened list share it). */
   interface Found { slot: HandlerSlot; item: Definition; name: string; packages: Set<number> }
   const found = new Map<Definition, Found>();
+  /** Hooks of the older form whose function stands in `logic/`: most likely a forgotten `capabilities`. */
+  const older = new Map<Definition, string>();
   mapDefinitions(config, (slot, item, name, packageIndex) => {
-    if (!namesHandlerFunction(slot, item, logicExports)) return item;
+    if (!namesHandlerFunction(slot, item)) {
+      if (slot === 'hook' && item.body === undefined && logicExports.has(item.handler)) older.set(item, name);
+      return item;
+    }
     const entry = found.get(item) ?? { slot, item, name, packages: new Set<number>() };
     if (packageIndex >= 0) entry.packages.add(packageIndex);
     found.set(item, entry);
     return item;
   });
-  if (found.size === 0) return { config, bundling: NOTHING_BUNDLED };
+  if (found.size === 0 && older.size === 0) return { config, bundling: NOTHING_BUNDLED };
 
   const root = appRootOf(configPath);
   const bundled: BundledHandler[] = [];
@@ -691,9 +694,22 @@ export async function bundleHandlers(
     return owner;
   };
 
+  const describe = (slot: HandlerSlot, name: string, from: LogicExport | undefined): string =>
+    `${slot} ${name}${from ? ` (${appRelative(root, from.file)}, ${from.name})` : ''}`;
+  for (const [item, name] of older) {
+    warnings.push({
+      slot: 'hook',
+      name,
+      message: `${describe('hook', name, logicExports.get(item.handler))}: without \`capabilities\` the function is not `
+        + 'bundled. The build takes its text alone, as of an inline function, and one that uses an import stays outside '
+        + 'the sandbox. To bundle it, add what it may use, for example '
+        + "`capabilities: ['api.read']`, or `capabilities: []` when it uses nothing.",
+    });
+  }
+
+  const [first] = found.values();
   const { version } = await import('esbuild');
-  if (version !== HANDLER_BUNDLER_VERSION) {
-    const [first] = found.values();
+  if (first && version !== HANDLER_BUNDLER_VERSION) {
     warnings.push({
       slot: first.slot,
       name: first.name,
@@ -705,7 +721,7 @@ export async function bundleHandlers(
   await Promise.all([...found.values()].map(async ({ slot, item, name, packages: inPackages }) => {
     const from = logicExports.get(item.handler);
     const file = from ? appRelative(root, from.file) as string : undefined;
-    const who = `${slot} ${name}${from ? ` (${file}, ${from.name})` : ''}`;
+    const who = describe(slot, name, from);
     const refuse = (reason: string): void => {
       for (const line of reason.split('\n')) refusals.push({ slot, name, message: `${who}: ${line}` });
     };

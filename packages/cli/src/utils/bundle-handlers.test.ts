@@ -305,6 +305,22 @@ describe('what is refused, with the definition, the file and the reason', () => 
     }))).toEqual({});
   });
 
+  it('not a hook without `capabilities`: it keeps the path it had, with a warning', async () => {
+    const { config, handlerBundling } = await load({
+      'src/logic/a.ts': 'export const run = (ctx) => { ctx.input.seen = 1; };',
+      'objectstack.config.ts': `import { run } from './src/logic/a.js';
+        const hook = (name, rest = {}) => ({ name, object: 'a', events: ['beforeInsert'], handler: run, ...rest });
+        export default { hooks: [hook('older'), hook('written', { body: { language: 'js', source: '', capabilities: [] } })] };`,
+    });
+    expect(handlerBundling).toMatchObject({ bundled: [], refusals: [] });
+    expect(handlerBundling.warnings.map((w) => w.message)).toEqual([
+      expect.stringMatching(/^hook "older" \(src\/logic\/a\.ts, run\): without `capabilities` the function is not bundled\./),
+    ]);
+    const older = named(config.hooks, 'older');
+    expect(Object.keys(older)).toEqual(['name', 'object', 'events', 'handler']);
+    expect(String(older.handler)).toBe('(ctx) => {\n  ctx.input.seen = 1;\n}');
+  });
+
   it('a function that is no direct export, and a missing capability list', async () => {
     const found = await messages({
       'src/logic/a.ts': 'export const run = () => 1;\nconst hidden = () => 1;\nexport const box = { hidden };\nexport const make = () => () => 1;',
@@ -313,7 +329,7 @@ describe('what is refused, with the definition, the file and the reason', () => 
         import { other } from './src/other.js';
         const hook = (name, handler, rest = { capabilities: [] }) => ({ name, object: 'a', events: ['beforeInsert'], handler, ...rest });
         export default {
-          hooks: [hook('member', box.hidden), hook('made', make()), hook('elsewhere', other), hook('inline', () => 1), hook('nolist', run, {})],
+          hooks: [hook('member', box.hidden), hook('made', make()), hook('elsewhere', other), hook('inline', () => 1)],
           jobs: [{ name: 'job', handler: run }, { name: 'inlinejob', handler: () => 1, capabilities: [] }],
           actions: [{ name: 'action', type: 'script', handler: run }],
         };`,
@@ -326,7 +342,6 @@ describe('what is refused, with the definition, the file and the reason', () => 
       elsewhere: [`hook "elsewhere": ${notExported}`],
       inline: [`hook "inline": ${notExported}`],
       inlinejob: [`job "inlinejob": ${notExported}`],
-      nolist: [`hook "nolist" (src/logic/a.ts, run): ${noList}`],
       job: [`job "job" (src/logic/a.ts, run): ${noList}`],
       action: [`action "action" (src/logic/a.ts, run): ${noList}`],
     });

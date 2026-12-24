@@ -44,6 +44,17 @@ describe('`handler` as a function, with `capabilities` beside it', () => {
     expect(problems(slot, { handler: fn, capabilities: ['api.reed'] })).not.toEqual([]);
   });
 
+  it('an action answers a permission of the caller in `capabilities` with `requiredPermissions`', () => {
+    const gate = expect.stringMatching(/^capabilities.*Who may run the action is `requiredPermissions`\./);
+    for (const rest of [{ handler: fn }, { body }, { target: 'post_order' }, {}]) {
+      expect(problems('action', { ...rest, capabilities: ['manage_orders'] }), JSON.stringify(rest)).toContainEqual(gate);
+      if (!('handler' in rest)) expect(problems('action', { ...rest, capabilities: ['api.read'] })).toContainEqual(gate);
+    }
+    // The retired token keeps the answer it has in a `body`.
+    expect(problems('action', { handler: fn, capabilities: ['crypto.hash'] })).toEqual(
+      problems('hook', { handler: fn, capabilities: ['crypto.hash'] }));
+  });
+
   it.each(slots)('%s: a memory limit is refused in words, never dropped', (slot) => {
     expect(problems(slot, { handler: fn, capabilities: [], memoryMb: 64 }))
       .toEqual([expect.stringMatching(/`memoryMb` is a key of `body` only.*default limit of 32 MB/)]);
