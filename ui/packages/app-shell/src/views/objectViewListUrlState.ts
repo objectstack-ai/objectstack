@@ -24,6 +24,7 @@ import {
     acceptGroupingConfig,
     type ListStatePatch,
     listFieldGate,
+    type ListUrlFieldGate,
     type ListUrlState,
     type ListUrlStateSchemas,
     type ListSortRule,
