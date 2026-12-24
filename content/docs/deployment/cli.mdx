@@ -4783,10 +4783,12 @@ the command prints that order too, and never re-sorts what the read answered.
   capabilities, the count and the reason are always shown. A file from an older version has no `leftOut` list, so its
   absence there does not mean that the file is complete.
 - **Menu entries in other apps travel.** The entries an installed app adds to
-  another app's menu (`navigationContributions`) are in the file, and a managed
-  install adds them to the same app. If that app is not installed on the target,
-  the install does not say so; the entries show once it is. An unmanaged install
-  refuses an app that has such entries.
+  another app's menu (`navigationContributions`) are in the file as the
+  exporting account is served them: a caller without `manage_metadata` carries
+  only the entries that account's own menu would show, and nothing in the file
+  marks one it lacks. A managed install adds them to the same app. If that app
+  is not installed on the target, the install does not say so; the entries show
+  once it is. An unmanaged install refuses an app that has such entries.
 - **A customization package keeps some work for you.** A `.custom` package names
   its translations as left out, because its install does not accept them. Its
   starting data is in the file, but the install does not load it and says so.

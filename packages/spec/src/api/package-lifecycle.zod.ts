@@ -303,7 +303,8 @@ export const PackageExportManifestSchema = lazySchema(() => z.object({
   ),
   contributes: ManifestSchema.shape.contributes.describe('The metadata kinds the package registers.'),
   navigationContributions: z.array(z.unknown()).optional().describe(
-    'The menu entries the package adds to apps of other packages, as its manifest declares them. A managed install '
+    'The menu entries the package adds to apps of other packages, as its manifest declares them, pruned to the '
+    + 'entries the reading account is served, as an app\'s own menu is. A managed install '
     + 'adds them to the same apps; an entry for an app that is not installed is kept and does not show. An unmanaged '
     + 'install refuses a package that has them.',
   ),

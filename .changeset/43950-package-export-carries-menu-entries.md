@@ -1,6 +1,7 @@
 ---
 '@objectstack/spec': minor
 '@objectstack/runtime': patch
+'@objectstack/rest': patch
 '@objectstack/cli': patch
 '@object-ui/app-shell': patch
 ---
