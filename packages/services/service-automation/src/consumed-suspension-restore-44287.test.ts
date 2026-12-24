@@ -234,6 +234,35 @@ describe('a restore while another process resumes the run: two engines, one data
         expect(await pausesOf(a, runId)).toHaveLength(0);
     });
 
+    it('a KV that cannot be read leaves "is it being resumed" unknown: refused, nothing written', async () => {
+        const kv = sharedKv();
+        const [a, b] = await twoReplicas(kv);
+        const started = await a.engine.execute('strand_flow', CTX);
+        const runId = started.runId as string;
+        expect((await a.engine.resume(runId)).success).toBe(false);
+        await terminalLanded(b, runId, 'failed');
+
+        const get = kv.get.bind(kv);
+        kv.get = async () => { throw new Error('kv down'); };
+        const refused = await b.engine.restoreConsumedSuspension(runId);
+        expect(refused).toMatchObject({ restored: false, runId, refusal: 'STORE_UNAVAILABLE' });
+        expect(await pausesOf(a, runId)).toHaveLength(0);
+
+        // Nothing was spent by the refusal: the same call restores once the KV answers.
+        kv.get = get;
+        expect((await b.engine.restoreConsumedSuspension(runId)).restored).toBe(true);
+    });
+
+    it('with no shared KV a restore reads the store alone, as before', async () => {
+        const [a, b] = await twoReplicas();
+        const started = await a.engine.execute('strand_flow', CTX);
+        const runId = started.runId as string;
+        expect((await a.engine.resume(runId)).success).toBe(false);
+        await terminalLanded(b, runId, 'failed');
+
+        expect((await b.engine.restoreConsumedSuspension(runId)).restored).toBe(true);
+    });
+
     it('a single restore, with no resume in flight, answers as before', async () => {
         const [a, b] = await twoReplicas(sharedKv());
         const started = await a.engine.execute('strand_flow', CTX);
