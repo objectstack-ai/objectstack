@@ -20,7 +20,7 @@
  * - Works with object/value data providers
  */
 
-import React, { useEffect, useState, useMemo, useRef, useCallback } from 'react';
+import React, { useEffect, useLayoutEffect, useState, useMemo, useRef, useCallback } from 'react';
 import type { ObjectMapSchema, ObjectMapConfig, DataSource, ViewData } from '@object-ui/types';
 import { ObjectMapConfigSchema } from '@object-ui/types/zod';
 import {
@@ -56,7 +56,7 @@ import {
   type NonGridCeilingResult,
 } from '@object-ui/core';
 import MapGL, { NavigationControl, Marker, Popup } from 'react-map-gl/maplibre';
-import type { MapRef } from 'react-map-gl/maplibre';
+import type { MapRef, ViewState } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
   computeMarkerBounds,
@@ -653,6 +653,35 @@ function clusterMarkers(markers: MarkerData[], zoom: number, radius: number = 50
   return clusters;
 }
 
+/** One string for all the words a map is built with, so a change of any of them shows. */
+function wordsKeyOf(words: Record<string, string>): string {
+  return Object.values(words).join('|');
+}
+
+/**
+ * `MapGL` in the reader's language. MapLibre reads its `locale` once, when it
+ * builds the map, so new words need a new map. That map starts from the camera
+ * the last one stood at: switching the language is no reason to lose the place.
+ * The camera is held here, below the `loading` gate, so a new query still
+ * starts from `initialViewState`.
+ */
+function MapInWords({
+  locale,
+  initialViewState,
+  ...props
+}: React.ComponentProps<typeof MapGL> & { locale: Record<string, string> }) {
+  const [camera, setCamera] = useState<ViewState | null>(null);
+  return (
+    <MapGL
+      {...props}
+      key={wordsKeyOf(locale)}
+      locale={locale}
+      initialViewState={camera ?? initialViewState}
+      onMoveEnd={(e) => setCamera(e.viewState)}
+    />
+  );
+}
+
 export const ObjectMap: React.FC<ObjectMapProps> = ({
   schema,
   dataSource,
@@ -694,10 +723,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
   const [geoBusy, setGeoBusy] = useState(false);
   const { t } = useObjectTranslation();
   // MapLibre writes these words itself (the zoom buttons, the canvas, the
-  // popup's close button), so they go in through its `locale` option. The
-  // option is read once, when the map is built; `mapWordsKey` keys `MapGL`, so
-  // a language switch builds a map that speaks the new language. That new map
-  // starts at the initial camera, with no popup open.
+  // popup's close button), so they go in through its `locale` option.
   const mapWords: Record<string, string> = {
     'NavigationControl.ZoomIn': t('gantt.toolbar.zoomIn', { defaultValue: 'Zoom in' }),
     'NavigationControl.ZoomOut': t('gantt.toolbar.zoomOut', { defaultValue: 'Zoom out' }),
@@ -706,7 +732,14 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
     'Map.Title': t('element.map.canvasLabel', { defaultValue: 'Map' }),
     'Popup.Close': t('element.map.closePopup', { defaultValue: 'Close popup' }),
   };
-  const mapWordsKey = Object.values(mapWords).join('|');
+  // A popup closes itself when its map goes away. That is the reader closing it
+  // only while the map speaks the language on screen; when the language is what
+  // changed, the record stays chosen and the new map opens its popup again.
+  const mapWordsKey = wordsKeyOf(mapWords);
+  const wordsOnScreen = useRef(mapWordsKey);
+  useLayoutEffect(() => {
+    wordsOnScreen.current = mapWordsKey;
+  }, [mapWordsKey]);
   const untitledMarker = t('element.map.untitledMarker', { defaultValue: 'Marker' });
   // Style/tile load failures (bad network, unreachable style server, a tile
   // host the deployment's network blocks) don't throw from react-map-gl — they
@@ -1358,9 +1391,8 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
    * Initial camera. Read once, when `MapGL` mounts — which is also every time
    * the query changes, because the `loading` gate below unmounts the map for
    * the duration of each fetch the query's inputs cause. So the one-shot
-   * camera always reflects the records that query returned, and only a language
-   * switch, which builds a new map (`mapWordsKey`), takes a camera the user has
-   * since panned back to it. A re-read of the query
+   * camera always reflects the records that query returned, and nothing here
+   * ever yanks a camera the user has since panned. A re-read of the query
    * already on screen, caused by the data-invalidation bus (objectui#10623), is
    * silent and keeps the map mounted, whether it succeeds or fails: the markers
    * move and the camera stays where the user left it.
@@ -1585,8 +1617,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
              </ul>
            </div>
          ) : (
-         <MapGL
-            key={mapWordsKey}
+         <MapInWords
             locale={mapWords}
             ref={(r) => { mapRef.current = r as any; }}
             initialViewState={initialViewState}
@@ -1678,7 +1709,9 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
                     longitude={selectedMarker.coordinates[0]}
                     latitude={selectedMarker.coordinates[1]}
                     anchor="top"
-                    onClose={() => setSelectedMarkerId(null)}
+                    onClose={() => {
+                      if (wordsOnScreen.current === mapWordsKey) setSelectedMarkerId(null);
+                    }}
                     closeOnClick={false}
                 >
                     <div className="p-2 min-w-[150px] sm:min-w-[200px]">
@@ -1697,7 +1730,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
                     </div>
                 </Popup>
             )}
-         </MapGL>
+         </MapInWords>
          )}
          {/* Mobile UX (round 3) — bottom-sheet record card replaces the
              Popup on small viewports for a native-feeling mobile pattern. */}

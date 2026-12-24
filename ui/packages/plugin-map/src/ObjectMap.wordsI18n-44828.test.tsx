@@ -22,19 +22,40 @@ import './__tests__/webgl2Available';
 
 type Slot = { children?: React.ReactNode };
 
+type MapStubProps = Slot & {
+  locale?: Record<string, string>;
+  initialViewState?: Record<string, unknown>;
+  onMoveEnd?: (e: { viewState: Record<string, unknown> }) => void;
+};
+
 vi.mock('react-map-gl/maplibre', () => ({
-  // Keeps the words it was built with, as MapLibre does: only a new map reads new ones.
-  default: function MapStub({ children, locale }: Slot & { locale?: Record<string, string> }) {
-    const [words] = React.useState(() => Object.values(locale ?? {}).join('|'));
-    return <div data-testid="map" data-words={words}>{children}</div>;
+  // Keeps the words and the camera it was built with, as MapLibre does: only a
+  // new map reads new ones.
+  default: function MapStub({ children, locale, initialViewState, onMoveEnd }: MapStubProps) {
+    const [built] = React.useState({
+      words: Object.values(locale ?? {}).join('|'),
+      camera: JSON.stringify(initialViewState),
+    });
+    return (
+      <div data-testid="map" data-words={built.words} data-camera={built.camera}>
+        <button onClick={() => onMoveEnd?.({ viewState: PANNED })}>pan</button>
+        {children}
+      </div>
+    );
   },
   NavigationControl: () => null,
   Marker: ({ children, onClick }: Slot & { onClick?: (e: unknown) => void }) => (
     <div data-testid="map-marker" onClick={() => onClick?.({ originalEvent: { stopPropagation() {} } })}>{children}</div>
   ),
-  Popup: ({ children }: Slot) => <div data-testid="map-popup">{children}</div>,
+  // Closes itself when its map goes away, as MapLibre's popup does.
+  Popup: function PopupStub({ children, onClose }: Slot & { onClose?: () => void }) {
+    const close = React.useRef(onClose);
+    React.useEffect(() => () => close.current?.(), []);
+    return <div data-testid="map-popup"><button onClick={onClose}>x</button>{children}</div>;
+  },
 }));
 
+const PANNED = { longitude: 9, latitude: 50, zoom: 7 };
 const schema: ObjectMapSchema = { type: 'object-map', map: { locationField: 'location', titleField: 'title' } };
 const row = { id: 't1', title: 'Rooftop unit', location: { lat: 47.6, lng: -122.3 } };
 const twoClose = [row, { id: 't2', title: 'Boiler', location: { lat: 47.6001, lng: -122.3001 } }];
@@ -143,14 +164,24 @@ function SwitchTo({ language }: { language: string }) {
   return <button onClick={() => void changeLanguage(language)}>switch</button>;
 }
 
-it('a language switch builds a map that speaks the new language (objectstack#44828)', async () => {
+it('a language switch builds a map that speaks the new language, where the reader left it (objectstack#44828)', async () => {
   render(
     <I18nProvider persistLanguage={false} config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
       <SwitchTo language="de" />
-      <ObjectMap schema={schema} data={[row]} />
+      <ObjectMap schema={schema} data={[row]} onEdit={() => {}} />
     </I18nProvider>,
   );
   await vi.waitFor(() => expect(screen.getByTestId('map').dataset.words).toBe(WORDS.en.maplibre.join('|')));
+  fireEvent.click(screen.getByRole('button', { name: 'pan' }));
+  fireEvent.click(screen.getByTestId('map-marker'));
+  expect(await screen.findByText(WORDS.en.edit)).toBeInTheDocument();
+
   fireEvent.click(screen.getByRole('button', { name: 'switch' }));
   await vi.waitFor(() => expect(screen.getByTestId('map').dataset.words).toBe(WORDS.de.maplibre.join('|')));
+  expect(screen.getByTestId('map').dataset.camera).toBe(JSON.stringify(PANNED));
+  expect(screen.getByText(WORDS.de.edit)).toBeInTheDocument();
+
+  // The reader's own close still closes.
+  fireEvent.click(screen.getByRole('button', { name: 'x' }));
+  await vi.waitFor(() => expect(screen.queryByTestId('map-popup')).not.toBeInTheDocument());
 });

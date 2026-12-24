@@ -95,10 +95,13 @@ interface GroupState {
 
 /**
  * A group's heading. The built-in groups are named in the console's language;
- * a type a plugin anchors keeps the label its registration declares.
+ * a registration that declares a label of its own keeps it.
  */
 function groupHeading(g: Pick<GroupState, 'anchor' | 'childType'>, locale: string): string {
-  return tOptional(`engine.related.group.${g.childType}`, locale) ?? g.anchor.groupLabel ?? g.childType;
+  const key = `engine.related.group.${g.childType}`;
+  const declared = g.anchor.groupLabel;
+  if (declared && declared !== tOptional(key, 'en-US')) return declared;
+  return tOptional(key, locale) ?? declared ?? g.childType;
 }
 
 /** The child type inside a sentence: English reads the type id ("New hook"), Chinese the type's label. */

@@ -94,3 +94,14 @@ describe.each(Object.entries(WORDS))('the Related tab in %s (objectstack#44828)'
     expect(container).toHaveTextContent(w.sentence);
   });
 });
+
+// Last: it registers over the built-in `page`.
+it('a built-in type registered with a label of its own reads that label (objectstack#44828)', async () => {
+  registerMetadataResource({
+    type: 'page',
+    anchors: [{ anchorType: 'acme_app', match: () => false, groupLabel: 'Screens' }],
+  });
+  mount('zh-CN', 'acme_app');
+  expect(await screen.findByText('Screens')).toBeInTheDocument();
+  expect(screen.queryByText('页面')).not.toBeInTheDocument();
+});
