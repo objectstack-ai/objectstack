@@ -62,6 +62,7 @@ import { rejectCredentialEvaluation } from './credential-evaluation-guard.js';
 import { assertRecordCurrencyCodes, followParentCurrencyCodes, parentCodeFieldServingOf, recordCurrencyPairs, touchesRecordCurrency } from './validation/record-currency-code.js';
 import { assertUnitCodes, organizationUnitRowsOf, readOrganizationUnits, touchesUnitCodes } from './validation/unit-code-membership.js';
 import { homeAmountsTouched, planHomeAmounts, projectHomeAmounts, settleBulkHomeAmounts } from './home-amount-projection.js';
+import { projectBaseQuantitiesOntoPatch } from './base-quantity-projection.js';
 import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesFollowedCurrencyCode } from './record-currency-parent-lock.js';
 import { stripSearchCompanion } from './search-companion.js';
 import { declaredOptionLabels } from './formula-option-labels.js';
@@ -101,6 +102,7 @@ import { REFERENTIAL_CLEAR_OPTION } from './engine-top-level.js';
 import { judgeCallerUpdatePrecondition } from './update-precondition.js';
 import { CONCURRENT_UPDATE_CODE, ConcurrentUpdateError } from './concurrent-update-error.js';
 import { judgeClosedStateByIdWrite, judgeClosedStatePredicateWrite } from './closed-state-lock.js';
+import { objectNamesADay, withContextTimezone } from './context-timezone.js';
 import { ObjectQLStatics as ObjectQL } from './engine.js';
 import type { ObjectQL as ObjectQLClass } from './engine.js';
 import { attachRuleMessageRendering, rendersRuleMessageHoles } from './engine-rule-message-rendering.js';
@@ -1819,6 +1821,17 @@ export class UpdateFacet {
                    const patch = hookContext.input.data as Record<string, unknown>;
                    const converted = homeAmountPlan.length === 0 ? {}
                      : await this.projectHomeAmountsOntoPatch(object, homeAmountPlan, priorRecord, patch, opCtx.context, hookContext.input.id);
+                   // [ADR-0158 U7 R2] The write-time base quantity, at the home
+                   // amount's point and for its reasons, over the same stored row.
+                   // The patch comes back as it is unless it touches a declaration.
+                   // Before the report below: a row it refuses is not reported as converted.
+                   hookContext.input.data = await projectBaseQuantitiesOntoPatch(
+                     object, updateSchema, hookContext.input.data as Record<string, unknown>, async () => [priorRecord],
+                     {
+                       readUnitRows: organizationUnitRowsOf({ _registry: this._registry, find: (o, q) => this.facade.find(o, q as never) }, opCtx.context as Record<string, unknown> | undefined),
+                       organizationOf: (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context),
+                     },
+                   ) as any;
                    // [#44307] An open roll-up batch may defer the next recompute of a row it has converted.
                    this.facade['summaryBatchStore'].getStore()?.rowConverted(object, hookContext.input.id, { ...priorRecord, ...patch }, converted, opCtx.context);
                }
@@ -2344,6 +2357,15 @@ export class UpdateFacet {
                        hookContext.input.data = settleBulkHomeAmounts(touched, homePatch, projected, object) as any;
                    }
                }
+               // [ADR-0158 U7 R2] The predicate-path twin of the base quantity:
+               // refused when the matched rows would come out different.
+               hookContext.input.data = await projectBaseQuantitiesOntoPatch(
+                 object, updateSchema, hookContext.input.data as Record<string, unknown>, readPriorRows,
+                 {
+                   readUnitRows: organizationUnitRowsOf({ _registry: this._registry, find: (o, q) => this.facade.find(o, q as never) }, opCtx.context as Record<string, unknown> | undefined),
+                   organizationOf: (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context),
+                 },
+               ) as any;
                // [#21663] The predicate-path twin of the by-id second pass, at the
                // same point and for the same reason: the readonly values left on
                // the final payload are stored, so their SHAPE is judged — before
@@ -2932,7 +2954,12 @@ export async function loadSummaryFoldDependents(
     formulaLabels: ReturnType<UpdateHost['formulaOptionLabels']>;
     calendars: Awaited<ReturnType<typeof formulaWorkCalendarsFor>>;
   }>();
-  const systemCtx = { ...(context ?? {}), isSystem: true } as typeof context;
+  // [#44419] The recompute writes a parent that names a day as a system write,
+  // on the organization's day; the values judged here name the same one.
+  const asSystem = { ...(context ?? {}), isSystem: true } as typeof context;
+  const systemCtx = [...folded.keys()].some((object) => objectNamesADay(host.getSchema(object)))
+    ? await withContextTimezone(host.facade, asSystem)
+    : asSystem;
   const systemResolution = host.permissionResolution(systemCtx);
   for (const [object, { fields, parentIds }] of folded) {
     const schema = host.getSchema(object) as any;

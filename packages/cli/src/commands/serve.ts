@@ -7,7 +7,7 @@ import net from 'net';
 import chalk, { chalkStderr } from 'chalk';
 import { stampDatasourceEnvCredentialsDefault } from '../utils/datasource-env-credentials-default.js';
 import { loadConfig, bundleConfigModule, stopConfigBundler } from '../utils/config.js';
-import { bundleHandlers, unbundledHandlers } from '../utils/bundle-handlers.js';
+import { bundledBodyProblems, bundleHandlers, unbundledHandlers } from '../utils/bundle-handlers.js';
 import { mergeBootConfig } from '../utils/merge-boot-config.js';
 import { legacyTelemetrySiblingPath, provisionTelemetryDatasource, standaloneTelemetryPrimary } from '../utils/telemetry-datasource.js';
 import { describeLegacyTelemetryMerge, LegacyTelemetryMergeError, mergeLegacyTelemetrySibling } from '../utils/telemetry-merge-back.js';
@@ -2914,9 +2914,9 @@ export default class Serve extends Command {
         // The bundler's service child would otherwise outlive this process and
         // be found in `os start`'s process group after `start` exits (#34337).
         await stopConfigBundler();
-        if (bundling.refusals.length > 0) {
-          throw new Error(`${bundling.refusals.length} \`handler\` function problem(s):\n`
-            + bundling.refusals.map((r) => `  • ${r.message}`).join('\n'));
+        const problems = [...bundling.refusals.map((r) => r.message), ...bundledBodyProblems(bundling.bundled)];
+        if (problems.length > 0) {
+          throw new Error(`${problems.length} \`handler\` function problem(s):\n${problems.map((p) => `  • ${p}`).join('\n')}`);
         }
         for (const warning of bundling.warnings) printWarning(warning.message);
         config = withBodies;
