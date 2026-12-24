@@ -79,6 +79,8 @@ export interface ExternalScopeInstallRefusal {
 interface DeliveredExtension {
     readonly entry: Rec;
     readonly packageId?: string;
+    /** The package that owns what no inner package of the artifact claims. Its install reads no boot disable record. */
+    readonly residual?: true;
 }
 
 interface DeliveredObject {
@@ -145,7 +147,9 @@ function deliveredObjects(artifact: Rec): { objects: DeliveredObject[]; extensio
     try { residual = unclaimedTopLevel(artifact); } catch { residual = undefined; }
     if (residual?.ownerId !== undefined) packageIds.add(residual.ownerId);
     for (const { field, index, type, item } of residual?.items ?? []) {
-        if (type === 'object_extension') pushExtension(item, residual?.ownerId);
+        if (type === 'object_extension' && isRec(item)) {
+            extensions.push({ entry: item, residual: true, ...(residual?.ownerId !== undefined ? { packageId: residual.ownerId } : {}) });
+        }
         if (type !== 'object' || !isRec(item) || typeof item.name !== 'string') continue;
         objects.push({
             object: item,
@@ -172,6 +176,14 @@ function withFields(object: Rec, added: Rec): Rec {
     return { ...object, fields: { ...added, ...(isRec(own) ? own : {}) } };
 }
 
+/** Why a field that package `from` would add does not count, and what can be done about it. */
+function withheldFieldHint(from: string, recorded: boolean): string {
+    return `Package '${from}' adds the organization field to this object, but ${recorded
+        ? 'this deployment holds a record that disables it, so the install would leave it disabled and the field would not count. '
+            + 'The package is not installed, so it cannot be enabled first: state the scope on the object itself.'
+        : 'it is disabled, so the field does not count until it is enabled.'}`;
+}
+
 /**
  * The refusal rows for the external objects of `artifact` (the CONVERTED one,
  * which is the body that registers) that state no organization scope the wall
@@ -191,8 +203,11 @@ export function externalScopeInstallRefusals(
 
         const added: Rec = {};
         // What a disabled package's extension would add, by package: it counts for the hint alone.
-        const withheld = new Map<string, Rec>();
-        const withhold = (from: string, fields: unknown): void => { if (isRec(fields)) withheld.set(from, fields); };
+        // `recorded`: the package has no row to enable, only the boot's disable record.
+        const withheld = new Map<string, { fields: Rec; recorded: boolean }>();
+        const withhold = (from: string, fields: unknown, recorded = false): void => {
+            withheld.set(from, { fields: isRec(fields) ? fields : {}, recorded });
+        };
         for (const contribution of registry?.getObjectContributors?.(name) ?? []) {
             // A package this install delivers is replaced by the delivered version.
             if (contribution.ownership !== 'extend' || delivered.packageIds.has(contribution.packageId)) continue;
@@ -201,15 +216,18 @@ export function externalScopeInstallRefusals(
             else if (isRec(fields)) Object.assign(added, fields);
         }
         const held = new Map<string | undefined, Rec>();
-        for (const { entry, packageId: from } of delivered.extensions) {
+        for (const { entry, packageId: from, residual } of delivered.extensions) {
             if (entry.extend !== name) continue;
-            if (from !== undefined && registry?.isPackageDisabled?.(from, true)) withhold(from, entry.fields);
-            else held.set(from, entry);
+            if (from !== undefined && registry?.isPackageDisabled?.(from, !residual)) {
+                withhold(from, entry.fields, !registry.isPackageDisabled(from));
+            } else {
+                held.set(from, entry);
+            }
         }
         for (const { fields } of held.values()) if (isRec(fields)) Object.assign(added, fields);
         const findings = judge(withFields(object, added));
         const cure = findings.length === 0 ? undefined
-            : [...withheld].find(([, fields]) => judge(withFields(object, { ...added, ...fields })).length === 0)?.[0];
+            : [...withheld].find(([, { fields }]) => judge(withFields(object, { ...added, ...fields })).length === 0);
         return findings.map((finding) => ({
             ...(packageId !== undefined ? { packageId } : {}),
             rule: finding.rule,
@@ -218,7 +236,7 @@ export function externalScopeInstallRefusals(
             message: finding.message,
             ...(cure !== undefined || finding.hint !== undefined ? {
                 hint: [
-                    ...(cure !== undefined ? [`Package '${cure}' adds the organization field to this object, but it is disabled, so the field does not count until it is enabled.`] : []),
+                    ...(cure !== undefined ? [withheldFieldHint(cure[0], cure[1].recorded)] : []),
                     ...(finding.hint !== undefined ? [finding.hint] : []),
                 ].join(' '),
             } : {}),

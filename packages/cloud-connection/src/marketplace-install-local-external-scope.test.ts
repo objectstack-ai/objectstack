@@ -127,7 +127,7 @@ describe('externalScopeInstallRefusals', () => {
         const extension = { extend: 'berth', fields: ORGANIZATION_ID };
         const off = (disabled: string): ExternalScopeInstallRegistry => ({
             getObjectContributors: () => [],
-            isPackageDisabled: (packageId, onInstall) => onInstall === true && packageId === disabled,
+            isPackageDisabled: (packageId) => packageId === disabled,
         });
         const single = { id: APP, objects: [external('berth')], objectExtensions: [extension] };
         expect(judge(single, 'isolated', off(APP))).toEqual([['berth', 'objects[0].tenancy', undefined]]);
@@ -154,10 +154,14 @@ describe('externalScopeInstallRefusals', () => {
         registry.setInitialDisabledPackageIds([APP]);
         const artifact = { id: APP, name: 'Port', version: '1.0.0', type: 'app', objects: [external('berth')], objectExtensions: [{ extend: 'berth', fields: ORGANIZATION_ID }] };
         expect(judge(artifact, 'isolated', registry)).toHaveLength(1);
+        const hint = () => externalScopeInstallRefusals(artifact, services('isolated'), registry)[0]?.hint;
+        // Nothing can be enabled before the install, so the hint sends the author to the object.
+        expect(hint()).toMatch(/holds a record that disables it.* cannot be enabled first: state the scope on the object itself\. .*organization_id/s);
         // The install lands the row disabled, as the door judged it; enabled, the row decides.
         registry.installPackage({ id: APP, name: 'Port', version: '1.0.0', type: 'app' } as any, 'marketplace' as any);
         expect(registry.isPackageDisabled(APP)).toBe(true);
         expect(judge(artifact, 'isolated', registry)).toHaveLength(1);
+        expect(hint()).toMatch(/but it is disabled, so the field does not count until it is enabled\./);
         registry.enablePackage(APP);
         expect(judge(artifact, 'isolated', registry)).toEqual([]);
     });
@@ -168,6 +172,11 @@ describe('externalScopeInstallRefusals', () => {
         const artifact = (...objectExtensions: unknown[]) => ({ id: APP, objects: [external('berth')], objectExtensions });
         expect(judge(artifact(adds, later))).toHaveLength(1);
         expect(judge(artifact(later, adds))).toEqual([]);
+        // …and promises nothing of an enable that would not add the field.
+        const off: ExternalScopeInstallRegistry = { getObjectContributors: () => [], isPackageDisabled: () => true };
+        const hint = (body: unknown) => externalScopeInstallRefusals(body as any, services('isolated'), off)[0]?.hint;
+        expect(hint(artifact(later, adds))).toContain('until it is enabled');
+        expect(hint(artifact(adds, later))).not.toContain('until it is enabled');
     });
 });
 

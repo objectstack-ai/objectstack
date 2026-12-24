@@ -40,7 +40,7 @@
  */
 
 import { ITEM_KEY_DISCRIMINATORS, readDiscriminatorValue as discriminatorValue, isCodeArtifactBody, isTenantAuthored } from '@objectstack/metadata-core';
-import { customizationBasePackageId } from '@objectstack/spec/kernel';
+import { customizationBasePackageId, isOrganizationCustomizationPackage } from '@objectstack/spec/kernel';
 import type { InstalledPackage } from '@objectstack/spec/kernel';
 import { PackageScopedNameRefusedError, packageScopedRefusalMessage } from '@objectstack/core';
 import type { PackageScopedResolvableType } from '@objectstack/core';
@@ -778,10 +778,11 @@ export class PackageAddressingFacet {
   static isPackageDisabled(this: Pick<PackageAddressingHost, 'getPackage' | 'initialDisabledPackageIds'>, packageId?: string, onInstall = false): boolean {
     if (!packageId) return false;
     const pkg = this.getPackage(packageId);
-    // The seed `installPackage` reads for the first install of an id. The
-    // organization customization package, whose seed is not replayed, is never
-    // delivered through a door that asks this.
-    if (onInstall && pkg === undefined) return this.initialDisabledPackageIds.has(packageId);
+    // The seed `installPackage` reads for the first install of an id, which it
+    // never replays for the organization customization package.
+    if (onInstall && pkg === undefined) {
+      return this.initialDisabledPackageIds.has(packageId) && !isOrganizationCustomizationPackage(packageId);
+    }
     return isDisabledPackageRow(pkg);
   }
 
