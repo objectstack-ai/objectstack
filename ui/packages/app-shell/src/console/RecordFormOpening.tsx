@@ -49,7 +49,7 @@ function OpeningDialog({ objectDef, flow, onClose }: RecordFormOpeningProps) {
           (event.currentTarget as HTMLElement).focus({ preventScroll: true });
         }}
         onCloseAutoFocus={onCloseAutoFocus}
-        className={cn(formWidthClass(objectDef, flow), DIALOG_VIEWPORT_GUTTER, 'flex flex-col overflow-hidden p-0 sm:p-0 h-[100dvh] sm:h-auto sm:max-h-[90vh]')}
+        className={cn(formWidthClass(objectDef, flow), DIALOG_VIEWPORT_GUTTER, 'flex flex-col overflow-hidden outline-none p-0 sm:p-0 h-[100dvh] sm:h-auto sm:max-h-[90vh]')}
       >
         <DialogHeader className="shrink-0 border-b px-4 pb-3 pt-4 sm:px-5">
           <DialogTitle className="sr-only">{t('common.loading', { defaultValue: 'Loading…' })}</DialogTitle>
