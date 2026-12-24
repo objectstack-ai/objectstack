@@ -132,7 +132,7 @@ const callerEnvelope = { userId: CALLER, positions: ['org_member'], permissions:
 const hookCtx = (event: string, input: Record<string, unknown>, visible: string[] = [`${PARENT}/${PARENT_ID}`]) => ({
   object: 'sys_comment',
   event,
-  input: { ...input, options: { ...((input.options as object) ?? {}), context: { ...callerEnvelope, __writeScope: 'org' } } },
+  input: { ...input, options: { ...((input.options as object) ?? {}), context: { ...callerEnvelope, __writeScope: { scope: 'org' } } } },
   session: { userId: CALLER },
   api: apiReading(visible),
 });

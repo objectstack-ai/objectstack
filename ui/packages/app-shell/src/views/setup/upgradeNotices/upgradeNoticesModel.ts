@@ -198,6 +198,18 @@ export function findingsFor(answer: UpgradeFindingsAnswer | null, type: Adjustme
 }
 
 /**
+ * The tightenings lost because the app renamed their position to `name`: each
+ * stands under the old name, whose page is gone, so the page of the new name
+ * is where the administrator meets it.
+ */
+export function lostToRename(answer: UpgradeFindingsAnswer | null, name: string): UpgradeFinding[] {
+  if (!answer) return [];
+  return openNotices(answer).filter(
+    (f) => f.type === 'position_extension' && f.class === 'orphan_tightening_lost' && f.renamedTo === name,
+  );
+}
+
+/**
  * Whether the page lists the finding. Not when the app's upgrades left the cell
  * as it was: the page lists what the app changed. Otherwise when its row
  * records no `basedOn`, the app's installed version is not known, or the row

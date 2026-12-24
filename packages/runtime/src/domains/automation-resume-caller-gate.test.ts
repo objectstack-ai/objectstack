@@ -91,6 +91,8 @@ interface Options {
     result?: unknown;
     /** [ADR-0090 D10] What `suspendedRunDelegation` answers; omitted, the service has no such member. */
     delegation?: unknown;
+    /** [ADR-0093 D8.1] What `suspendedRunOrganization` answers, an `Error` to throw; omitted, the service has no such member. */
+    organization?: unknown;
 }
 
 /**
@@ -124,6 +126,12 @@ function makeDispatcher(
     };
     if (!options.withoutGetRun) automation.getRun = getRun;
     if ('delegation' in options) automation.suspendedRunDelegation = async () => options.delegation;
+    if ('organization' in options) {
+        automation.suspendedRunOrganization = async () => {
+            if (options.organization instanceof Error) throw options.organization;
+            return options.organization;
+        };
+    }
 
     const services: Record<string, unknown> = { automation };
     if (security === 'partial') {
@@ -494,6 +502,64 @@ describe('[ADR-0090 D10] the resume door — a delegated agent resumes only a ru
             const h = makeDispatcher('refusing', { delegation: OWN });
             await resumeAs(h, ctx);
             expect(h.resume).toHaveBeenCalledTimes(1);
+        }
+    });
+});
+
+describe('[ADR-0093 D8.1] who continues a paused run of an organization, or reads its screen, is a member of it', () => {
+    const IN_A = { organizationId: 'org_a' };
+    const OF_NONE = { organizationId: null };
+    /** The run's own starter, a member of `memberOf`. */
+    const starter = (memberOf: string[], extra: Record<string, unknown> = {}): HttpProtocolContext =>
+        ({ request: {}, executionContext: { userId: 'u1', positions: [], accessible_org_ids: memberOf, ...extra } } as unknown as HttpProtocolContext);
+    const answers = async (security: 'granting' | 'refusing', organization: unknown, ctx: () => HttpProtocolContext) => {
+        const read = makeDispatcher(security, { organization });
+        const screen = await read.dispatcher.handleAutomation(SCREEN_PATH, 'GET', undefined, ctx(), undefined);
+        const write = makeDispatcher(security, { organization });
+        const resumed = await resumeAs(write, ctx());
+        expect(write.resume).toHaveBeenCalledTimes(statusOf(resumed.response) === 200 ? 1 : 0);
+        return { screen: screen.response, resumed: resumed.response, resume: write.resume };
+    };
+
+    for (const [who, organization, ctx] of [
+        ['the starter, a member of no organization', IN_A, () => starter([])],
+        ['the starter, a member of another organization', IN_A, () => starter(['org_b'])],
+        ['the starter, a member of another organization and active in it', IN_A, () => starter(['org_b'], { tenantId: 'org_b' })],
+        ['a member of no organization, on a run that names none', OF_NONE, () => starter([])],
+        ['the starter, on a run whose organization cannot be read', new Error('store down'), () => starter(['org_a'])],
+    ] as const) {
+        // The run-state grant is the door's other half; it is no membership either.
+        for (const security of ['refusing', 'granting'] as const) {
+            it(`${who} · the run-state grant ${security}: both doors refuse 403 PERMISSION_DENIED, and nothing is resumed`, async () => {
+                const { screen, resumed } = await answers(security, organization, ctx);
+                expect([codeOf(screen), statusOf(screen)]).toEqual(['PERMISSION_DENIED', 403]);
+                expect([codeOf(resumed), statusOf(resumed)]).toEqual(['PERMISSION_DENIED', 403]);
+                expect(messageOf(resumed)).toBe(`Resuming a paused run ${REQUIREMENT}`);
+            });
+        }
+    }
+
+    for (const [who, organization, ctx] of [
+        ['a current member who started it', IN_A, () => starter(['org_b', 'org_a'])],
+        ['a member of some organization, on a run that names none', OF_NONE, () => starter(['org_b'])],
+        ['a platform administrator who started it', IN_A, () => starter([], { posture: 'PLATFORM_ADMIN' })],
+        ['a system context', IN_A, SYSTEM_CTX],
+        ['a context that carries no membership set', IN_A, STARTER],
+    ] as const) {
+        it(`CONTROL — ${who}: both doors serve`, async () => {
+            const { screen, resumed } = await answers('refusing', organization, ctx);
+            expect([statusOf(screen), statusOf(resumed)]).toEqual([200, 200]);
+        });
+    }
+
+    it('a service that cannot say a run\'s organization: nobody the rule bounds is admitted; the system and a platform administrator are', async () => {
+        for (const memberOf of [['org_a'], []]) {
+            const h = makeDispatcher('granting');
+            expect(statusOf((await resumeAs(h, starter(memberOf))).response)).toBe(403);
+            expect(h.resume).not.toHaveBeenCalled();
+        }
+        for (const ctx of [SYSTEM_CTX(), starter([], { posture: 'PLATFORM_ADMIN' })]) {
+            expect(statusOf((await resumeAs(makeDispatcher('refusing'), ctx)).response)).toBe(200);
         }
     });
 });

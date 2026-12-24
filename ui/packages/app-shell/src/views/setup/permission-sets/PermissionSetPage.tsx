@@ -669,7 +669,7 @@ export function PermissionSetPage(): React.ReactElement {
           <Route path="apps" element={<AppVisibilityTab definition={current} onChange={onChange} adjust={adjustView} />} />
           <Route path="usage" element={<UsageTab set={set} oneOrganization={oneOrganization} />} />
           {source.kind === 'app' && appDefinition && (
-            <Route path="history" element={<AdjustmentLogTab setName={set.name} pair={pair} app={appDefinition} refreshKey={logKey} />} />
+            <Route path="history" element={<AdjustmentLogTab setName={set.name} pair={pair} refreshKey={logKey} />} />
           )}
           <Route path="*" element={<Navigate to={`${paths.set}/objects`} replace />} />
         </Routes>

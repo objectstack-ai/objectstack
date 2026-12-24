@@ -2481,6 +2481,13 @@ export interface IAutomationService {
      * pull keeping the windows it read to their end. A pull whose rows the
      * import runner refused RESOLVES, and says so in `summary.errors`.
      *
+     * One run of a mapping goes on at a time in an organization ([ADR-0153 D2]).
+     * While another pull of it does, or a purge of its rows, this one rejects
+     * before it reads anything: `RESOURCE_CONFLICT`, 409, `reason`
+     * `'pull_running'` or `'sync_purge_running'`, with the `sys_sync_run` id of
+     * the run in the way as `runId` where its row is known. Nothing failed: a
+     * scheduled caller skips, and one a person waits on names that run.
+     *
      * Optional for the reason {@link getConnectorDescriptors} is: a connector
      * registry is a capability of the flow-engine implementation, not of every
      * automation slot. A caller that finds it absent reports that nothing can
@@ -2714,6 +2721,23 @@ export interface IAutomationService {
      * other non-screen node resolves to `null`.
      */
     getSuspendedScreen?(runId: string): Promise<ScreenSpec | null>;
+
+    /**
+     * The organization a paused run belongs to: the one it is stored under.
+     * `organizationId` is `null` for a run that names none, and the answer is
+     * `null` when no run is suspended under `runId`. Read-only and durable,
+     * like {@link getSuspendedScreen}; a store that cannot be read throws.
+     *
+     * Who continues a run of an organization, or reads the screen it waits on,
+     * is a current member of it (ADR-0093 D8.1). The doors that resume a run
+     * on a caller's request, or serve its screen, read the run's side of that
+     * rule here.
+     *
+     * **Optional, and its absence refuses.** A door cannot judge a run whose
+     * organization it cannot read, so with a service that omits this member
+     * only the system and a platform administrator are admitted there.
+     */
+    suspendedRunOrganization?(runId: string): Promise<{ organizationId: string | null } | null>;
 
     /**
      * **Operator verb — end a suspended run** (ADR-0044's run-cancel

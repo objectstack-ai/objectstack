@@ -154,7 +154,7 @@ import {
 import { objectPermissionGrants, type PermissionSet } from '@objectstack/spec/security';
 import { SecurityPlugin, securityDefaultPermissionSets, appSecurityPluginOptions } from '@objectstack/plugin-security';
 import { declaredCollection } from './artifact-collections.js';
-import { deriveCrudCases, fillRelationalRefs, fixtureBody, type CrudCase } from './derive.js';
+import { USER_OBJECT, deriveCrudCases, fillRelationalRefs, fixtureBody, requiredWhenNote, type CrudCase } from './derive.js';
 import type { VerifyStack } from './harness.js';
 import { declaredPositionNames, provisionRlsPositionPersona } from './rls.js';
 
@@ -554,7 +554,8 @@ const OWNER_EMAIL = 'verify-parent-write-owner@objectstack.test';
  * required reference names outside its master chain: a write may name, in a
  * `lookup` or `user` field, only a record the writer can read (#29029), and
  * the create probe fills those references with records another principal
- * owns.
+ * owns. A reference to a user needs no grant: the create names the persona
+ * itself, which it can read.
  */
 function parentWriteReachPermissionSets(config: any): PermissionSet[] {
   const cases = deriveParentWriteReachCases(config).filter((c) => !c.excluded && !c.notDerivable);
@@ -575,7 +576,7 @@ function parentWriteReachPermissionSets(config: any): PermissionSet[] {
     const referenced = new Set<string>();
     for (const c of of) {
       for (const ref of crud.get(c.object)?.relationalRefs ?? []) {
-        if (ref.required && ref.field !== c.hops[0]!.field && !details.has(ref.target) && !roots.has(ref.target)) referenced.add(ref.target);
+        if (ref.required && ref.target !== USER_OBJECT && ref.field !== c.hops[0]!.field && !details.has(ref.target) && !roots.has(ref.target)) referenced.add(ref.target);
       }
     }
     return {
@@ -854,7 +855,10 @@ export async function runParentWriteReachProofs(stack: VerifyStack, config: any)
 
   // ── Fixtures: through the seed door, as system, owned as each probe needs ──
   let counter = 0;
-  const bases = new Map<string, { id?: string; reason?: string }>();
+  // A seeded record that must name a user names the family's owner, whoever
+  // owns the record: `owner_id` alone then says whose it is, and an app rule
+  // that admits the user a record names admits no persona by it.
+  const bases = new Map<string, { id?: string; reason?: string }>([[USER_OBJECT, { id: ownerId }]]);
 
   async function seedRecord(object: string, overrides: Record<string, unknown>, owner: string): Promise<{ id?: string; reason?: string }> {
     const c = crud.get(object);
@@ -875,7 +879,11 @@ export async function runParentWriteReachProofs(stack: VerifyStack, config: any)
       return written?.id != null ? { id: String(written.id) } : { reason: `the seed of ${object} returned no id` };
     } catch (e) {
       const err = e as { code?: unknown; message?: unknown };
-      return { reason: `the seed of ${object} was refused: ${typeof err?.code === 'string' ? `${err.code} ` : ''}${clip(err?.message, 160)}` };
+      return {
+        reason:
+          `the seed of ${object} was refused: ${typeof err?.code === 'string' ? `${err.code} ` : ''}` +
+          `${requiredWhenNote(objectDefs.get(object), err) ?? clip(err?.message, 160)}`,
+      };
     }
   }
 
@@ -1007,10 +1015,11 @@ export async function runParentWriteReachProofs(stack: VerifyStack, config: any)
     {
       const e = expectNull('create', true);
       const cc = crud.get(c.object)!;
-      const ids = new Map<string, string>();
+      // Written as the persona, which may name only a user it can read: itself.
+      const ids = new Map<string, string>([[USER_OBJECT, p.userId]]);
       let reason: string | undefined;
       for (const ref of cc.relationalRefs ?? []) {
-        if (!ref.required || ref.field === field) continue;
+        if (!ref.required || ref.field === field || ids.has(ref.target)) continue;
         const dep = await baseRecord(ref.target);
         if (!dep.id) {
           reason = `required relation ${ref.field} → ${ref.target}: ${dep.reason}`;
@@ -1160,10 +1169,11 @@ export async function runParentWriteReachProofs(stack: VerifyStack, config: any)
         if (!ownEditOnly) {
           const e = expect('create');
           const cc = crud.get(c.object)!;
-          const ids = new Map<string, string>();
+          // Written as the persona, which may name only a user it can read: itself.
+          const ids = new Map<string, string>([[USER_OBJECT, p.userId]]);
           let reason: string | undefined;
           for (const ref of cc.relationalRefs ?? []) {
-            if (!ref.required || ref.field === field) continue;
+            if (!ref.required || ref.field === field || ids.has(ref.target)) continue;
             const dep = await baseRecord(ref.target);
             if (!dep.id) {
               reason = `required relation ${ref.field} → ${ref.target}: ${dep.reason}`;

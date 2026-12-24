@@ -18,6 +18,7 @@
  */
 
 export const frGeneratedSourceHashes: Readonly<Record<string, string>> = {
+  "objects.sys_assignment_cursor.fields.version.label": "b74a37c0879ec50e",
   "objects.sys_assignment_rule.fields.criteria.label": "bfcca3fe6f93b90c",
   "objects.sys_assignment_rule.fields.description.label": "779a4342c8eb6707",
   "objects.sys_queue.fields.description.label": "779a4342c8eb6707",
