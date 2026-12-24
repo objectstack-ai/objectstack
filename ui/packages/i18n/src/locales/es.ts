@@ -4618,6 +4618,7 @@ const es = {
         placeholder: "Elige un campo",
         addLayer: "Añadir otro nivel",
         removeLayer: "Quitar este nivel",
+        hideZeroRows: "Ocultar las filas cuyos números son todos 0",
       },
       chart: {
         label: "Gráfico",
@@ -6102,6 +6103,7 @@ const es = {
     completed: 'Flujo «{{flow}}» completado',
     alreadySubmitted: 'Su envío anterior se completó. El flujo ha avanzado a este paso.',
     noLongerWaiting: 'Es posible que este paso ya se haya procesado. Cierre este cuadro de diálogo y revise el registro antes de volver a intentarlo.',
+    savedRecordHidden: 'Su registro se guardó, pero no tiene acceso a él, por lo que el flujo no puede continuar. Contacte con su administrador.',
     invalidScreenInput: 'Algunos valores de este paso no se aceptaron. Revíselos e inténtelo de nuevo.',
     fieldNotAccepted: '{{field}}: este valor no se acepta',
   },

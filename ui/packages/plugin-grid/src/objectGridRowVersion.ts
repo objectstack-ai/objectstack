@@ -23,11 +23,14 @@ export function rowVersionOf(row: unknown): string | undefined {
   return typeof v === 'string' && v.length > 0 ? v : undefined;
 }
 
-/** What this grid remembers about its last landed write to one record. */
+/** What this grid remembers about its landed writes to one record. */
 export interface WrittenRowVersion {
-  /** The token the row carried when that write was made: the read it superseded. */
-  readVersion: string;
-  /** The token of the record the server answered that write with. */
+  /**
+   * The tokens those writes superseded, one after another with no other write
+   * between them: an edit begun on any of these rows missed nobody's change.
+   */
+  superseded: ReadonlySet<string>;
+  /** The token of the record the server answered the last of them with. */
   version: string;
 }
 
@@ -37,8 +40,8 @@ export interface WrittenRowVersion {
  *
  * A saved row keeps the token it was READ with until the grid re-reads it, and
  * that token stopped being current the moment this grid's own write landed. So
- * while the row still carries the read a landed write superseded, the version
- * that write answered with is sent. A row carrying any other token is a newer
+ * while the row still carries a token those writes superseded, the version the
+ * last of them answered with is sent. A row carrying any other token is a newer
  * read, and its token wins. A row with no token stays unguarded.
  */
 export function rowVersionToSend(
@@ -46,7 +49,22 @@ export function rowVersionToSend(
   readVersion: string | undefined,
 ): string | undefined {
   if (!readVersion) return undefined;
-  return written && written.readVersion === readVersion ? written.version : readVersion;
+  return written?.superseded.has(readVersion) ? written.version : readVersion;
+}
+
+/**
+ * What to remember once a write sent with `sentVersion`, for a row read at
+ * `readVersion`, was answered with `version`. The earlier writes stay part of
+ * the run when this one went out on the version the last of them answered.
+ */
+export function writtenAfter(
+  before: WrittenRowVersion | undefined,
+  readVersion: string,
+  sentVersion: string | undefined,
+  version: string,
+): WrittenRowVersion {
+  const run = before && before.version === sentVersion ? before.superseded : [];
+  return { superseded: new Set([...run, readVersion, ...(sentVersion ? [sentVersion] : [])]), version };
 }
 
 /** The three ways out of `ConcurrentUpdateDialog`, by its own button names. */

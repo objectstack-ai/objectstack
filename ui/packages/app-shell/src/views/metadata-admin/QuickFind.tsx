@@ -243,7 +243,7 @@ export function MetadataQuickFind({ appSlug }: MetadataQuickFindProps = {}) {
                   onClick={() => navigateTo(r)}
                   onMouseEnter={() => setActiveIdx(i)}
                   className={
-                    'w-full text-left px-3 py-2 flex items-center gap-3 hover:bg-accent ' +
+                    'w-full text-start px-3 py-2 flex items-center gap-3 hover:bg-accent ' +
                     (i === activeIdx ? 'bg-accent' : '')
                   }
                 >
@@ -279,7 +279,7 @@ export function MetadataQuickFind({ appSlug }: MetadataQuickFindProps = {}) {
                           )}
                           {r.name}
                           {r.label && (
-                            <span className="text-muted-foreground font-sans ml-2">
+                            <span className="text-muted-foreground font-sans ms-2">
                               {r.label}
                             </span>
                           )}
@@ -304,7 +304,7 @@ export function MetadataQuickFind({ appSlug }: MetadataQuickFindProps = {}) {
           <span>
             <Kbd>↵</Kbd> open
           </span>
-          <span className="ml-auto">
+          <span className="ms-auto">
             <Kbd>⌘</Kbd>
             <Kbd>⇧</Kbd>
             <Kbd>M</Kbd> toggle

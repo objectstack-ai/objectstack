@@ -181,5 +181,185 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Erstellt am"
       }
     }
+  },
+  sys_automation_run: {
+    label: "Automatisierungslauf",
+    pluralLabel: "Automatisierungsläufe",
+    description: "Angehaltene Automatisierungsläufe, die auf ihre Fortsetzung warten, und der jüngste Verlauf beendeter Läufe.",
+    fields: {
+      id: {
+        label: "Lauf-ID"
+      },
+      display_title: {
+        label: "Titel",
+        help: "Titel des Datensatzes: der Flow und, falls erfasst, sein Knoten. Wird beim Lesen berechnet."
+      },
+      organization_id: {
+        label: "Organisation",
+        help: "Die Organisation des Datensatzes, der diesen Lauf ausgelöst hat. Ohne auslösenden Datensatz die Organisation, in der der Lauf gestartet wurde; fehlt auch diese, bleibt das Feld leer."
+      },
+      flow_name: {
+        label: "Flow"
+      },
+      flow_package: {
+        label: "App des Flows",
+        help: "Die App, aus der der Flow stammt. Wird von der Plattform ausgefüllt; leer bei hier angelegten Flows."
+      },
+      flow_version: {
+        label: "Flow-Version"
+      },
+      flow_checksum: {
+        label: "Prüfsumme des Flows",
+        help: "Prüfsumme der Flow-Definition, mit der der Lauf begonnen hat. Ein angehaltener Lauf wird mit dieser Definition fortgesetzt, auch wenn der Flow inzwischen neu veröffentlicht wurde. Leer bei Läufen, die vor Einführung der Prüfsummen erfasst wurden."
+      },
+      node_id: {
+        label: "Knoten",
+        help: "Bei einem angehaltenen Lauf der Knoten, an dem er wartet; bei einem beendeten Lauf der zuletzt erreichte Knoten. Ist ein Lauf nach dem Fortsetzen fehlgeschlagen, steht hier weiterhin der Knoten, an dem er angehalten war, damit er wiederhergestellt werden kann. Den zuletzt erreichten Knoten zeigt dann der letzte Eintrag unter „Schritte“, die Ursache steht unter „Fehler“."
+      },
+      node_type: {
+        label: "Knotentyp",
+        help: "Der Typ des Knotens, an dem der Lauf angehalten hat, zum Beispiel Genehmigung, Bildschirm oder Warten. Er bestimmt, wer den Lauf fortsetzen darf: Eine Genehmigung wird nur durch die Genehmigung selbst fortgesetzt. Leer bei beendeten Läufen, außer der Lauf ist nach dem Fortsetzen fehlgeschlagen und kann wiederhergestellt werden. Auch bei älteren Einträgen leer."
+      },
+      status: {
+        label: "Status",
+        help: "Ein Lauf mit „Angehalten“ wartet und kann fortgesetzt werden. Läufe mit „Abgeschlossen“, „Fehlgeschlagen“, „Abgebrochen“, „Zeitüberschreitung“, „Abgelehnt“ oder „Verpasst“ sind beendet und bleiben als Verlauf erhalten. „Abgelehnt“ heißt, dass der Flow korrekt gelaufen ist und Nein gesagt hat. Das ist kein Fehler; der Grund steht unter „Ablehnungsmeldung“. „Verpasst“ ist ein geplanter Lauf, der fällig wurde, während die Umgebung nicht lief. Er wird nachträglich erfasst und nie ausgeführt: „Gestartet am“ ist die geplante Zeit, „Beendet am“ der Zeitpunkt, an dem er gefunden wurde.",
+        options: {
+          running: "Wird ausgeführt",
+          paused: "Angehalten",
+          completed: "Abgeschlossen",
+          failed: "Fehlgeschlagen",
+          cancelled: "Abgebrochen",
+          timed_out: "Zeitüberschreitung",
+          refused: "Abgelehnt",
+          missed: "Verpasst"
+        }
+      },
+      correlation: {
+        label: "Zuordnungsschlüssel",
+        help: "Der Schlüssel, den der anhaltende Knoten mitgibt, zum Beispiel die ID der Genehmigungsanfrage."
+      },
+      user_id: {
+        label: "Benutzer",
+        help: "Die ID des Benutzers, der den Lauf ausgelöst hat."
+      },
+      trigger_type: {
+        label: "Auslöser",
+        help: "Das Ereignis, das den Lauf ausgelöst hat, zum Beispiel `record-after-update` (nach dem Ändern eines Datensatzes), `schedule` (Zeitplan), `api`, `time_relative` (Datum eines Datensatzes) oder `manual` (von Hand). Leer bei älteren Einträgen, für die der Auslöser noch nicht erfasst wurde. Das heißt nicht, dass es keinen gab."
+      },
+      trigger_object: {
+        label: "Auslösendes Objekt",
+        help: "Das Objekt des Datensatzes, der den Lauf ausgelöst hat. Leer, wenn kein Datensatz beteiligt war, etwa bei einem Zeitplan."
+      },
+      trigger_record_id: {
+        label: "Auslösender Datensatz",
+        help: "Die ID des Datensatzes, der den Lauf ausgelöst hat. Damit lässt sich die Ursache eines Laufs finden. Leer bei Läufen ohne Datensatz und bei älteren Einträgen."
+      },
+      trigger_origin: {
+        label: "Herkunft des Auslösers",
+        help: "`guest`, wenn ein Gast den Lauf ausgelöst hat: Er hat ein öffentliches Formular abgesendet oder über einen Zugang ohne Anmeldung einen Datensatz geschrieben. Leer bei allen anderen Läufen und bei älteren Einträgen."
+      },
+      variables_json: {
+        label: "Variablen",
+        help: "Die Werte der Flow-Variablen beim Anhalten, als JSON. Bei beendeten Läufen bleiben sie nur erhalten, wenn der Lauf nach dem Fortsetzen fehlgeschlagen ist, damit er wiederhergestellt werden kann. Waren sie zu groß zum Speichern, steht hier nur ein Hinweis darauf. Nach Wiederherstellung und Ende werden sie geleert. Ein leeres Feld heißt also nicht, dass der Lauf nie angehalten hat."
+      },
+      steps_json: {
+        label: "Schritte",
+        help: "Das Schrittprotokoll als JSON. Bei einem angehaltenen Lauf die bisher ausgeführten Schritte, bei einem beendeten Lauf das Protokoll je Knoten in begrenzter Länge."
+      },
+      context_json: {
+        label: "Kontext",
+        help: "Der Kontext, in dem der Lauf ausgelöst wurde, als JSON."
+      },
+      screen_json: {
+        label: "Bildschirm",
+        help: "Der Bildschirm, auf dessen Eingabe der Lauf wartet, als JSON."
+      },
+      started_at: {
+        label: "Gestartet am"
+      },
+      start_time: {
+        label: "Startzeit (Unix-Zeit in ms)",
+        help: "Der Startzeitpunkt des Laufs als Unix-Zeit in Millisekunden. Dient beim Fortsetzen zur Berechnung der Dauer."
+      },
+      active_ms: {
+        label: "Ausführungszeit vor dem Anhalten (ms)",
+        help: "Bei einem angehaltenen Lauf die Millisekunden, die er bis dahin tatsächlich ausgeführt wurde, ohne frühere Pausen. Beim Fortsetzen wird daraus die „Wartezeit“ berechnet. Ist der Lauf nach dem Fortsetzen fehlgeschlagen, bleibt der Wert für eine Wiederherstellung erhalten. Sonst leer, auch bei älteren Einträgen."
+      },
+      finished_at: {
+        label: "Beendet am",
+        help: "Wann der Lauf geendet hat. Leer, solange er ausgeführt wird oder angehalten ist."
+      },
+      duration_ms: {
+        label: "Dauer (ms)",
+        help: "Die gesamte Zeit eines beendeten Laufs vom Start bis zum Ende."
+      },
+      wait_ms: {
+        label: "Wartezeit (ms)",
+        help: "Der Teil der „Dauer“, in dem der Lauf angehalten war, etwa an einem Bildschirm, einer Genehmigung oder einem Warteknoten, über alle Pausen summiert. „Dauer“ minus „Wartezeit“ ist die reine Ausführungszeit. 0 bei einem Lauf ohne Pause. Bei älteren Einträgen leer, was nicht 0 bedeutet."
+      },
+      error: {
+        label: "Fehler",
+        help: "Warum der Lauf fehlgeschlagen ist, damit der Ersteller des Flows das Problem beheben kann."
+      },
+      refusal_message: {
+        label: "Ablehnungsmeldung",
+        help: "Die Meldung eines Laufs mit dem Status „Abgelehnt“: der Text des Endknotens mit den damaligen Werten der Variablen. Bei jedem anderen Status leer. Der Grund für einen Fehlschlag steht unter „Fehler“."
+      },
+      selected_count: {
+        label: "Gelesene Datensätze",
+        help: "Wie viele Datensätze der Lauf in seinen Datenknoten gelesen hat. Bei älteren Einträgen leer, was nicht 0 bedeutet."
+      },
+      acted_count: {
+        label: "Bearbeitete Datensätze",
+        help: "Wie viele Datensätze der Lauf angelegt, geändert und gelöscht hat, plus zugestellte Benachrichtigungen. Wurden Datensätze gelesen, dieser Wert und „Nicht zählbare Aktionen“ sind aber beide 0, stimmt womöglich etwas nicht. Vielleicht waren auch nur alle Datensätze schon bearbeitet. Die „Laufübersicht“ zeigt den Unterschied: Wurde zu Recht übersprungen, ist die Abfrage hinter der Bedingung gelaufen und hat Datensätze gelesen. Ist die Bedingung fehlerhaft, ist die Abfrage nicht gelaufen oder hat nichts gelesen."
+      },
+      skipped_count: {
+        label: "Durch Bedingungen übersprungen",
+        help: "Wie oft ein Knoten nicht ausgeführt wurde, weil eine Bedingung nicht erfüllt war, in einer Schleife je Durchlauf gezählt. Bei vielen übersprungenen Knoten ohne Änderungen prüfen Sie zuerst die Bedingung. Welche Kante wie oft übersprungen wurde, steht in der „Laufübersicht“."
+      },
+      unmeasured_count: {
+        label: "Nicht zählbare Aktionen",
+        help: "Wie viele Aktionen die Plattform nicht zählen kann: Konnektor-Aktionen, schreibende HTTP-Aufrufe ohne erhaltene Antwort und Benachrichtigungen, die noch auf den Versand warten. Ist der Wert größer als 0, ist „Bearbeitete Datensätze“ unvollständig und nicht als 0 zu lesen. Leer bei älteren Einträgen."
+      },
+      summary_json: {
+        label: "Laufübersicht",
+        help: "Die Zusammenfassung als JSON: je Knoten Status, Ausführungen, Fehlschläge sowie gelesene und bearbeitete Datensätze, dazu, welche Bedingungen wie oft übersprungen haben, und die Summen des ganzen Laufs. Die Zahl der fehlgeschlagenen Knotenausführungen (`failed`) steht nur hier und kann auch bei einem abgeschlossenen Lauf vorkommen. Fehlt sie, wurde sie nicht erfasst; das heißt nicht 0. Die Zahlen stimmen auch dann, wenn „Schritte“ gekürzt wurde."
+      },
+      created_at: {
+        label: "Erstellt am"
+      },
+      updated_at: {
+        label: "Aktualisiert am"
+      }
+    }
+  },
+  sys_flow_dispatch: {
+    label: "Flow-Auslösung",
+    pluralLabel: "Flow-Auslösungen",
+    description: "Verzeichnet, welche Auslöser einen Flow bereits gestartet haben, damit er nicht doppelt läuft. Bei Flows, die vom Datum eines Datensatzes abhängen, gibt es einen Eintrag je Flow, Datensatz und Zeitraum, bei geplanten Flows einen je Flow und Termin. Eine erneute Suche, ein Neustart oder eine Wiederholung von Hand startet den Flow für einen bereits erledigten Zeitraum nicht noch einmal.",
+    fields: {
+      id: {
+        label: "Auslösungsschlüssel"
+      },
+      dispatched_at: {
+        label: "Ausgelöst am",
+        help: "Wann die Auslösung eingetragen wurde. Direkt danach startet der Flow."
+      },
+      outcome: {
+        label: "Ergebnis",
+        help: "Nur für geplante Flows. „Erfolgreich“: Der Flow ist gelaufen, und der Zeitraum wird nur wiederholt, wenn man es erzwingt. „Fehlgeschlagen“: Im Flow ist ein Fehler aufgetreten, eine Wiederholung führt ihn erneut aus. Schlägt ein späterer Lauf fehl, bleibt „Erfolgreich“ bestehen. Leer heißt nicht erledigt: Es kam kein Ergebnis zurück, der Eintrag ist älter als dieses Feld, oder der Flow hängt vom Datum eines Datensatzes ab und erhält nie ein Ergebnis.",
+        options: {
+          succeeded: "Erfolgreich",
+          failed: "Fehlgeschlagen"
+        }
+      },
+      settled_at: {
+        label: "Ergebnis erfasst am",
+        help: "Wann das Ergebnis eingetragen wurde, direkt nachdem der gestartete Flow zurückgekehrt ist. Leer, solange „Ergebnis“ leer ist."
+      },
+      created_at: {
+        label: "Erstellt am"
+      }
+    }
   }
 };

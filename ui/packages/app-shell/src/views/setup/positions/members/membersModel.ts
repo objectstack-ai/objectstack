@@ -388,8 +388,11 @@ export function isRowAlreadyGone(err: unknown): boolean {
  * Does the caller's delegable-scope report put `position` outside what it may
  * assign? `true` only where the report names delegated scopes and its
  * `assignablePositions` does not list the position: the server's
- * delegated-administration gate then refuses every add and remove of it
- * (`DELEGATION_SCOPE_VIOLATION`, ADR-0090 D6/D12). No report (in flight, not
+ * delegated-administration gate then refuses every add of it
+ * (`DELEGATION_SCOPE_VIOLATION`, ADR-0090 D6/D12). The tab offers no remove
+ * either, though the gate may admit one: the list is empty while no held
+ * scope's own department is switched on, and the report does not say where a
+ * caller may still take away. No report (in flight, not
  * served, or failed), a tenant-level administrator and a caller holding no
  * delegated scope answer `false` — the server decides.
  */
@@ -403,8 +406,9 @@ export function outsideDelegatedPositionScope(report: DelegableScope | null | un
  * subtree, as the delegable-scope report serves it), or `null` where the
  * caller is not one: no report, a tenant-level administrator, or a caller
  * holding no delegated scope. The server's gate refuses a delegate any new or
- * changed row with no anchor or one outside this list, and any change of a
- * row anchored outside it (ADR-0090 Addendum).
+ * changed row with no anchor or one outside this list (ADR-0090 Addendum). A
+ * switched-off department is not on it: the gate admits a removal there, which
+ * the report does not say, so none is offered.
  */
 export function delegatePlaceableUnits(report: DelegableScope | null | undefined): readonly string[] | null {
   if (!report || report.isTenantAdmin || report.scopes.length === 0) return null;
@@ -414,8 +418,10 @@ export function delegatePlaceableUnits(report: DelegableScope | null | undefined
 /**
  * May the caller change this row (edit, move, re-add, remove, end early)? Any
  * row for a caller who is not a delegate (`placeable` `null`); for a delegate,
- * only a row anchored at one of their departments: an unanchored row, or one
- * anchored elsewhere, is a tenant administrator's to change.
+ * only a row anchored at one of the departments the report lists. An unanchored
+ * row, or one anchored outside the subtree, is an administrator's to change. A
+ * row in a switched-off department of the subtree is offered no change here,
+ * though the server's gate admits its removal, and its move to a listed one.
  */
 export function rowInDelegateScope(row: { businessUnitId: string | null }, placeable: readonly string[] | null): boolean {
   if (placeable === null) return true;

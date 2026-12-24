@@ -67,6 +67,7 @@
     "FlowDecisionEdgeBranch (type)",
     "FlowScreenFieldLike (interface)",
     "FlowScreenFieldOptionLike (interface)",
+    "IMPORT_REQUIRED_HEADER_MARK (const)",
     "INSTALL_MODES (const)",
     "INSTANT_TYPES (const)",
     "InjectedSystemColumnName (type)",

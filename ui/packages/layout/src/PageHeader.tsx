@@ -224,7 +224,7 @@ export function PageHeader({
                         size="icon"
                         onClick={handleBack}
                         aria-label="Back to list"
-                        className="flex-shrink-0 -ml-2"
+                        className="flex-shrink-0 -ms-2"
                     >
                         <ArrowLeft className="size-4" />
                     </Button>
@@ -240,7 +240,7 @@ export function PageHeader({
                     ) : null}
                     {resolvedSecondary && <p className="text-sm text-muted-foreground truncate">{resolvedSecondary}</p>}
                 </div>
-                {slot && <div className="flex items-center gap-2 ml-auto">{slot}</div>}
+                {slot && <div className="flex items-center gap-2 ms-auto">{slot}</div>}
             </div>
         </div>
     );

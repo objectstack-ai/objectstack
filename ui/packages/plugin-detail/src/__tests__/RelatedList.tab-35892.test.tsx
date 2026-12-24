@@ -80,8 +80,9 @@ function dataSourceFor() {
 
 const renderCapturing = (props: RelatedListConditionsProps) => <CapturingConditions {...props} />;
 
-function Tab({ parentId = 'O-1', dataSource, onTotal, onRowDelete, slot = renderCapturing, reader = 'u-1' }: {
+function Tab({ parentId = 'O-1', object = 'quote', dataSource, onTotal, onRowDelete, slot = renderCapturing, reader = 'u-1' }: {
   parentId?: string;
+  object?: string;
   reader?: string;
   dataSource: ReturnType<typeof dataSourceFor>;
   onTotal?: (n: number) => void;
@@ -96,8 +97,8 @@ function Tab({ parentId = 'O-1', dataSource, onTotal, onRowDelete, slot = render
         <RelatedList
           title="Quotes"
           type="table"
-          api="quote"
-          objectName="quote"
+          api={object}
+          objectName={object}
           referenceField="opportunity"
           parentId={parentId}
           pageSize={5}
@@ -237,12 +238,27 @@ describe('the related tab is the child object\'s full list (objectstack#35892)',
     await waitFor(() => expect(grid()?.schema.data.items).toHaveLength(12));
     const reads = ds.find.mock.calls.length;
     act(() => grid().props.onBulkDelete(ROWS.slice(0, 3)));
-    expect(await screen.findByText('3 records will be deleted. This cannot be undone.')).toBeInTheDocument();
+    expect(await screen.findByText('Delete 3 selected records?')).toBeInTheDocument();
     expect(onRowDelete).not.toHaveBeenCalled();
     fireEvent.click(document.querySelector('[data-related-bulk-delete-confirm]')!);
     await waitFor(() => expect(onRowDelete).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(ds.find.mock.calls.length).toBeGreaterThan(reads));
     expect((await screen.findByRole('status')).textContent).toBe('Deleted 3 quote records');
+  });
+
+  it('the bulk question says a delete is permanent only for a child that never enters the recycle bin (objectstack#42846)', async () => {
+    const view = render(<Tab dataSource={dataSourceFor()} onRowDelete={vi.fn()} />);
+    await waitFor(() => expect(grid()?.schema.data.items).toHaveLength(12));
+    act(() => grid().props.onBulkDelete(ROWS.slice(0, 2)));
+    expect(await screen.findByText('Delete 2 selected records?')).toBeInTheDocument();
+    expect(screen.queryByText(/cannot be undone/)).toBeNull();
+    view.unmount();
+    h.byType = {};
+    // A platform object (`recordDelete.entersRecycleBin`) keeps the sentence.
+    render(<Tab dataSource={dataSourceFor()} onRowDelete={vi.fn()} object="sys_quote" />);
+    await waitFor(() => expect(grid()?.schema.data.items).toHaveLength(12));
+    act(() => grid().props.onBulkDelete(ROWS.slice(0, 2)));
+    expect(await screen.findByText('2 records will be deleted. This cannot be undone.')).toBeInTheDocument();
   });
 
   it('with the data source\'s batch delete, the selection goes in ONE call, not row by row', async () => {

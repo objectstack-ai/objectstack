@@ -28,13 +28,14 @@ import { zhHantObjects } from './zh-Hant.objects.generated.js';
 import { AutomationServicePlugin, type AutomationServicePluginOptions } from '../plugin.js';
 
 // Objects the extract config (scripts/i18n-extract.config.ts) imports —
-// keep the two lists in sync when adding/moving objects.
-const OWNED_OBJECTS = new Set(['sys_connector_connection', 'sys_connector_credential', 'sys_flow_credential']);
+// keep the two lists in sync when adding/moving objects. The run objects are
+// not registered under `suspendedRunStore: 'memory'`; the credential ones always are.
+const CREDENTIAL_OBJECTS = ['sys_connector_connection', 'sys_connector_credential', 'sys_flow_credential'];
+const RUN_OBJECTS = ['sys_automation_run', 'sys_flow_dispatch'];
+const OWNED_OBJECTS = new Set([...CREDENTIAL_OBJECTS, ...RUN_OBJECTS]);
 
 /** Objects this package registers that its bundles leave out, each with the reason. */
 const NOT_TRANSLATED: Readonly<Record<string, string>> = {
-  sys_automation_run: 'translated in a later part of #44311 (all six at once would pass the size limit of one pull request)',
-  sys_flow_dispatch: 'translated in a later part of #44311 (all six at once would pass the size limit of one pull request)',
   sys_sync_run: 'translated in a later part of #44311 (all six at once would pass the size limit of one pull request)',
 };
 
@@ -80,8 +81,9 @@ describe('objects translation bundle ownership (ADR-0029 D8)', () => {
     expect(new Set(Object.keys(enObjects))).toEqual(OWNED_OBJECTS);
   });
 
-  it('both compositions register the three owned objects', () => {
-    for (const composition of [FULL, MEMORY]) expect(composition).toEqual(expect.arrayContaining([...OWNED_OBJECTS]));
+  it('the full composition registers every owned object, the memory one all but the run objects', () => {
+    expect(FULL).toEqual(expect.arrayContaining([...OWNED_OBJECTS]));
+    expect(MEMORY.filter((o) => OWNED_OBJECTS.has(o)).sort()).toEqual(CREDENTIAL_OBJECTS);
   });
 
   it('every object this package registers is translated, or named as left out with a reason', () => {
@@ -107,6 +109,12 @@ const SAME: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>
   sys_connector_connection: { de: ['fields/status/label', 'fields/revision/label'], 'pt-BR': ['fields/status/label'] },
   sys_connector_credential: { de: ['fields/revision/label', 'fields/status/label'], 'pt-BR': ['fields/status/label'] },
   sys_flow_credential: { de: ['fields/flow_name/label'] },
+  sys_automation_run: {
+    de: ['fields/flow_name/label', 'fields/status/label'],
+    'es-ES': ['fields/variables_json/label', 'fields/error/label'],
+    fr: ['fields/variables_json/label'],
+    'pt-BR': ['fields/status/label'],
+  },
 };
 
 describe.each([...OWNED_OBJECTS])('%s reads in every translated locale', (object) => {

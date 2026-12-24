@@ -172,7 +172,7 @@ export function SharingRuleCloneDialog({
                 disabled={switchState === 'busy'}
                 data-testid="sharing-rule-clone-disable-source"
               >
-                {switchState === 'busy' && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}
+                {switchState === 'busy' && <Loader2 className="h-4 w-4 me-1 animate-spin" />}
                 {tFormat('engine.sharingRule.clone.disableSource', locale, { source })}
               </Button>
             )}
@@ -261,7 +261,7 @@ export function SharingRuleCloneDialog({
                 {t('engine.cancel')}
               </Button>
               <Button type="submit" disabled={!ready || busy}>
-                {busy && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}
+                {busy && <Loader2 className="h-4 w-4 me-1 animate-spin" />}
                 {served?.criteria != null
                   ? t('engine.sharingRule.clone.confirm')
                   : t('engine.sharingRule.clone.continueInForm')}

@@ -14,7 +14,7 @@ import {
   EngineCountOptions,
   type DroppedFieldsEvent,
 } from '@objectstack/spec/data';
-import type { DeletePreconditionOptions, UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
+import type { DeletePreconditionOptions, UpdateIncrementOptions, UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
 // The validate-only result IS the protocol's response shape (commit 18189983d): the
 // engine is what `metadata-protocol.validateData` returns, so letting the two
 // drift would put a translation layer between a verdict and its contract.
@@ -2647,7 +2647,7 @@ export class ObjectQL implements IObjectQLEngine {
     context: ExecutionContext | undefined,
     recordId: unknown,
     serving?: HomeAmountServing,
-  ): Promise<void> {
+  ): Promise<Record<string, unknown>> {
     // [#29986 codemod] The body moved to `engine-references-and-master-detail.ts`, its docblock with it (see `ReferencesAndMasterDetailHost`).
     return ReferencesAndMasterDetailFacet.projectHomeAmountsOntoPatch.call(referencesAndMasterDetailHost.of(this), object, plan, prior, patch, context, recordId, serving);
   }
@@ -4561,9 +4561,9 @@ export class ObjectQL implements IObjectQLEngine {
    * quietly executes. So the gap is documented rather than closed: audit and
    * ownership stamps are `system`/`readonly`, so validation never requires
    * them, and (#21663) the only thing it asks of a readonly value is its
-   * shape, which a platform stamp always has — so what remains is the narrow
-   * case of a hook deriving a *business* field that its object also
-   * validates.
+   * shape, which a platform stamp always has. What remains is a hook deriving
+   * a *business* field its object validates: where the app declares a hook for
+   * the write, a BLANK field is a warning, no refusal ([#44465], `appMayFillBlanks`).
    *
    * ## An `update`-mode preview judges the stored row (#22445)
    *
@@ -4680,7 +4680,7 @@ export class ObjectQL implements IObjectQLEngine {
       homeAmountServing: (...a) => this.homeAmountServing(...a),
       find: (...a) => this.find(...a),
       getDriver: (...a) => this.getDriver(...a),
-      buildDriverOptions: (...a) => this.buildDriverOptions(...a),
+      buildDriverOptions: (...a) => this.buildDriverOptions(...a), hooks: this.hooks, // [#44465]
     };
     return validate.call(host, object, data, options);
   }
@@ -4861,7 +4861,7 @@ export class ObjectQL implements IObjectQLEngine {
    * `catch` also sees the `afterUpdate` dispatch and the roll-up recompute, and
    * a violation raised by a nested driver call in there is not this object's.
    */
-  update(object: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions): Promise<Record<string, any> | number | null> {
+  update(object: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & UpdateIncrementOptions): Promise<Record<string, any> | number | null> {
     // [#29986 codemod] The body moved to `engine-update.ts` (see `UpdateHost`).
     return UpdateFacet.update.call(updateHost.of(this), object, data, options);
   }

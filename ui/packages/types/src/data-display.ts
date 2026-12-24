@@ -1838,8 +1838,12 @@ export interface DataTableSchema extends BaseSchema {
    * `rowIndex` is the row's global index when the call is made
    * (objectui#12310), or `-1` when the rows the table holds no longer include
    * the record.
+   *
+   * `startedOn` is handed over only when the table has taken a newer row for
+   * the record since the oldest of these edits began (objectstack#44385): the
+   * row as it was then, whose version guards the write.
    */
-  onRowSave?: (rowIndex: number, changes: Record<string, any>, row: any) => void | Promise<void>;
+  onRowSave?: (rowIndex: number, changes: Record<string, any>, row: any, startedOn?: any) => void | Promise<void>;
   /**
    * RETIRED (objectstack#35827, ADR-0049; the zod twin refuses it by name) —
    * the batch save handler of the staged editing model, which "Save All"

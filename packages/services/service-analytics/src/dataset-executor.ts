@@ -28,6 +28,7 @@ import { explicitDateRangeWindow } from './date-range-array-arm.js';
 import { datasetInvalidError } from './dataset-refusal.js';
 import { durationMeasureIn } from './duration-measure-sql.js';
 import type { OrderLabelResolver } from './dimension-labels.js';
+import { assertHideZeroRowsBySelected, withoutZeroRows, type ZeroDecimals } from './zero-rows.js';
 import { noteWholeRead, withGroupCountRequest, type GroupCountRequest, type WholeGridProof } from './dataset-group-count.js';
 
 // Re-export the shared protocol shapes so existing importers keep working.
@@ -1227,10 +1228,13 @@ export class DatasetExecutor {
    *   by its display label instead of the stored value. Omit to sort by stored
    *   values everywhere (e.g. the draft-preview path, whose seed rows already
    *   carry display names).
+   * @param zeroDecimals - The decimal places each measure is zero at, for
+   *   `hideZeroRowsBy` (`zero-rows.ts`). Omit for the undeclared answer.
    */
   constructor(
     private readonly service: IAnalyticsService,
     private readonly orderLabels?: OrderLabelResolver,
+    private readonly zeroDecimals?: ZeroDecimals,
   ) {}
 
   /**
@@ -1257,6 +1261,7 @@ export class DatasetExecutor {
     // placeholders BEFORE any query is shaped, once for the whole call so every
     // sub-query (measure-scoped, totals, compareTo) shares one instant.
     const { compiled, selection } = resolveSelectionTokens(compiledInput, selectionInput, context);
+    assertHideZeroRowsBySelected(selection);
 
     // [query_dataset totalGroups] The count reaches the caller's slot only once
     // the whole call has answered. The `totals` reads below can still throw — a
@@ -1273,6 +1278,7 @@ export class DatasetExecutor {
     // measure-scoped filters, derived measures, and compareTo consistent with
     // the primary grid. order/limit/offset are dropped: totals cover the whole
     // selection, and an order key may reference a dimension the grouping drops.
+    // So is hideZeroRowsBy: a total does not change with the rows listed.
     const groupings = selection.totals?.groupings;
     if (groupings?.length) {
       const selected = new Set(selection.dimensions ?? []);
@@ -1293,6 +1299,7 @@ export class DatasetExecutor {
           order: undefined,
           limit: undefined,
           offset: undefined,
+          hideZeroRowsBy: undefined,
         }, context);
         totals.push({ dimensions: grouping, rows: sub.rows });
       }
@@ -1341,10 +1348,15 @@ export class DatasetExecutor {
     // grid is assembled from several results — a sub-query LIMIT would drop rows
     // before the merge and an ORDER BY would name a column that sub-query never
     // selects. Those cases order in memory below instead.
+    // hideZeroRowsBy drops rows of the assembled grid, so a SQL LIMIT would cut a
+    // page that the drop then leaves short. Not a HAVING: one statement does not
+    // see every number of a drawn row (a filtered or derived measure, a compare
+    // column, a row that spans groups), and zero has one judge (`zero-rows.ts`).
+    const hideZeroRowsBy = selection.hideZeroRowsBy;
     const singleQuery = filtered.length === 0 && !selection.compareTo && selectedDerived.length === 0;
     const pushDownKeys = new Set<string>([...dimensions, ...unfiltered]);
     const canPushDownWindow =
-      singleQuery && labelOrderKeys.length === 0 &&
+      singleQuery && !hideZeroRowsBy && labelOrderKeys.length === 0 &&
       Object.keys(order ?? {}).every((k) => pushDownKeys.has(k));
     const windowQuery = canPushDownWindow
       ? { order, limit: selection.limit, offset: selection.offset }
@@ -1429,6 +1441,13 @@ export class DatasetExecutor {
     result.rows = evaluateDerivedMeasures(result.rows, selectedDerived);
     for (const d of selectedDerived) result.fields.push({ name: d.name, type: 'number' });
 
+    // Every number a row will show exists by now, and the page is not cut yet.
+    if (hideZeroRowsBy) {
+      result.rows = withoutZeroRows(
+        result.rows, selection.measures, (row) => dimensionKeyOf(row, hideZeroRowsBy), this.zeroDecimals,
+      );
+    }
+
     // Order + window the assembled grid (#3588). Every column the caller may
     // sort by exists by now — merged measure-scoped values, `__compare`
     // columns, and derived measures included. When the window could not be
@@ -1458,8 +1477,9 @@ export class DatasetExecutor {
     result.rows = applyOrdering(result.rows, order, sortKeys);
     // [query_dataset totalGroups] The grid in hand is every group the selection
     // formed — each read that built it answered whole, and every merge and
-    // derived pass above keeps or appends rows, never drops one — so its
-    // length before the window is the count. Not for a grid the time-bucket
+    // derived pass above keeps or appends rows, never drops one — less the
+    // groups hideZeroRowsBy asked to leave out, so its length before the
+    // window is the count. Not for a grid the time-bucket
     // fill grew: an invented bucket is no group any read formed.
     if (groupCount && wholeness?.whole && !bucketFill) groupCount.outcome = { groupCount: result.rows.length };
     if (!canPushDownWindow) result.rows = applyWindow(result.rows, selection.limit, selection.offset);
