@@ -123,8 +123,8 @@ fan-out.
   starts a system flow only as `screen` / `api`, or through a `subflow` node.
 - **Elevation stops at identity assignment**: a `runAs: 'system'` flow or a
   job writing `sys_user_position`, `sys_user_permission_set`, `sys_invitation`
-  or `sys_member` is refused `PERMISSION_DENIED`. Grant from a `runAs: 'user'`
-  flow: delegated administration judges the user it acts for (past an
+  or `sys_member` gets `PERMISSION_DENIED`. Grant from a `runAs: 'user'` flow:
+  the delegated-administration gate judges the user it acts for (after
   approval, the decider), named in `granted_by`. A permission set needs
   `reason` and a future `valid_until`.
 - **A guest's write (public form, anonymous door) keeps the `runAs: 'system'`
