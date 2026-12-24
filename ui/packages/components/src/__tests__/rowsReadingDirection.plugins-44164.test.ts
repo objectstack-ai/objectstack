@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+// @ts-expect-error -- plain-JS shared helper, intentionally untyped (`allowJs: false`)
 import { stripComments } from '../../../../scripts/js-comment-mask.mjs';
 
 const PACKAGES = path.resolve(import.meta.dirname, '../../..');

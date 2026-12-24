@@ -8,12 +8,13 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+// @ts-expect-error -- plain-JS shared helper, intentionally untyped (`allowJs: false`)
 import { stripComments } from '../../../../scripts/js-comment-mask.mjs';
 
 const SRC = path.resolve(import.meta.dirname, '..');
 
 /** The code without its comments, which may name the old spelling. */
-const code = (file: string) =>
+const code = (file: string): string =>
   stripComments(readFileSync(path.join(SRC, file), 'utf-8'));
 
 const MARGIN_PADDING_TEXT = /(?<=[\s"'`:])(?:-?[mp][lr]-(?:\d[\w.]*|auto)|text-(?:left|right))(?=[\s"'`])/g;
