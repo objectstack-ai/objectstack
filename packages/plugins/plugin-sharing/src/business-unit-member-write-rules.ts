@@ -47,9 +47,9 @@
  *
  * The door reads in the caller's scope first ({@link unitTheWriterReads},
  * inside the write's transaction), and rule 2 judges the units that read
- * returns. A system write whose context names no organization reads every unit;
- * one whose context names an organization is judged inside that organization
- * only.
+ * returns. For a system write that is every unit when its context names no
+ * organization, or where no wall stands between organizations; behind a wall,
+ * the units of the organization its context names.
  *
  * Limits: any other unit is left to the engine's own reference check
  * (`engine-referential-integrity.ts`, `reference_not_found`), where that check
