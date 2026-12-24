@@ -100,8 +100,8 @@ function textOrUnset(raw: string): string | null {
  * or a grid of its own, declares one.
  */
 export function sliderMovement(min: number, max: number): number {
-  const window = max - min;
-  return window > 0 && window < 5 ? 10 ** Math.floor(Math.log10(window / 5)) : 1;
+  const span = max - min;
+  return span > 0 && span < 5 ? 10 ** Math.floor(Math.log10(span / 5)) : 1;
 }
 
 export interface SettingsFieldProps {

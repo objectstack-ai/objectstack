@@ -24,9 +24,9 @@ import type { Specifier } from '../types';
 afterEach(cleanup);
 
 /** What one arrow key makes of `value` on a slider of this window. */
-function afterArrow(key: 'ArrowRight' | 'ArrowLeft', value: number | undefined, window: Partial<Specifier>) {
+function afterArrow(key: 'ArrowRight' | 'ArrowLeft', value: number, range: Partial<Specifier>) {
   const onChange = vi.fn();
-  const spec = { type: 'slider', key: 'temperature', label: 'Temperature', ...window } as Specifier;
+  const spec = { type: 'slider', key: 'temperature', label: 'Temperature', ...range } as Specifier;
   render(<SettingsField spec={spec} value={value} onChange={onChange} />);
   fireEvent.keyDown(screen.getByRole('slider'), { key });
   expect(onChange).toHaveBeenCalledTimes(1);
