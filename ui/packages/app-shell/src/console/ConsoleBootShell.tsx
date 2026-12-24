@@ -152,8 +152,8 @@ export function ConsoleBootShell() {
         navbar={
           <div className="flex w-full items-center gap-3">
             <Skeleton className="h-7 w-28 rounded-md" />
-            <Skeleton className="ml-auto hidden h-8 w-64 rounded-md sm:block" />
-            <Skeleton className="ml-auto size-8 rounded-full sm:ml-0" />
+            <Skeleton className="ms-auto hidden h-8 w-64 rounded-md sm:block" />
+            <Skeleton className="ms-auto size-8 rounded-full sm:ms-0" />
           </div>
         }
         sidebar={
@@ -166,7 +166,7 @@ export function ConsoleBootShell() {
                 <div className={cn('flex shrink-0 items-center gap-2 border-b pl-3.5 pr-2', PAGE_BAR_HEIGHT)}>
                   <Skeleton className="size-5 rounded-md" />
                   <Skeleton className="h-4 w-24" />
-                  <Skeleton className="ml-auto size-7 rounded-md" />
+                  <Skeleton className="ms-auto size-7 rounded-md" />
                 </div>
                 <div className="flex items-center gap-1.5 px-2 pb-1 pt-2">
                   <Skeleton className="h-7 flex-1 rounded-md" />

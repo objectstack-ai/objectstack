@@ -116,6 +116,7 @@ import {
   PASSED_DATES_INTERVAL_MS,
   PASSED_DATES_JOB_NAME,
   PassedDateRecompute,
+  passedDatesJobOutcome,
   type PassedDateEngine,
 } from './passed-date-recompute.js';
 import { bindRecordShareCascade } from './record-share-cascade.js';
@@ -227,7 +228,8 @@ export interface SharingPluginOptions {
    * object with no owner field (`owner_id`): on an object that has an owner,
    * whatever its sharing model, it removes no row scoping, and a kernel whose
    * entries name an owned object registered at boot is refused
-   * (`bypass-objects.ts`).
+   * (`bypass-objects.ts`). The entry opens the object to external members as
+   * well: they need no row rule there.
    */
   bypassObjects?: string[];
   /**
@@ -925,9 +927,9 @@ export class SharingServicePlugin implements Plugin {
       return;
     }
     try {
-      await jobs.schedule(PASSED_DATES_JOB_NAME, { type: 'interval', intervalMs: PASSED_DATES_INTERVAL_MS }, async () => {
-        await recompute.run();
-      });
+      await jobs.schedule(PASSED_DATES_JOB_NAME, { type: 'interval', intervalMs: PASSED_DATES_INTERVAL_MS }, async () => (
+        passedDatesJobOutcome(await recompute.run())
+      ));
       this.passedDatesJobs = jobs;
     } catch (err: any) {
       ctx.logger.warn(

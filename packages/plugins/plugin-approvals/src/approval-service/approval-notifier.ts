@@ -25,6 +25,7 @@ import type { ApprovalDisplay } from './approval-display.js';
 import { recordedActor } from './actors.js';
 import { approvalNotice, type ApprovalNoticeInput, type ApprovalNotificationPayload } from './notice.js';
 import type { ApprovalEngine, ApprovalMessagingSurface, ApprovalServiceOptions } from './options.js';
+import { addressesOutsideOrganization } from './person-address.js';
 
 /**
  * [#40763] The notices that ask their recipient to act on a request: the
@@ -144,8 +145,16 @@ export class ApprovalNotifier {
     const { actorContext, organizationId, about, text, payload: built, keyedText, ...event } = input;
     const organization =
       organizationId != null && String(organizationId) !== '' ? String(organizationId) : undefined;
-    const audience = event.audience.filter(a => a && !a.includes(':'));
-    if (!this.messaging || !audience.length) return 0;
+    const named = event.audience.filter(a => a && !a.includes(':'));
+    if (!this.messaging || !named.length) return 0;
+    // [ADR-0093 D8.1] Whoever gets a request's notices is a member of its
+    // organization, a person whose slot is stored as their e-mail address
+    // included. The slot stays as it is: this is about who is told.
+    const outside = await addressesOutsideOrganization(
+      { engine: this.engine, logger: this.logger, systemContext: this.systemContext }, named, organization,
+    );
+    const audience = named.filter(a => !outside.has(a));
+    if (!audience.length) return 0;
     const person = actorContext ? recordedActor(actorContext) : null;
     // [#26181] A notice about a record goes out once per NAME its recipients
     // read for it: the recipients who read the same name share one emit, and a

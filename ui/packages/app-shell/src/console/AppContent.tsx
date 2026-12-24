@@ -12,6 +12,7 @@ import { Routes, Route, Navigate, matchRoutes, useNavigate, useLocation, usePara
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense, useMemo, createElement, type ComponentType, type ReactNode } from 'react';
 import { useAssistant } from '../assistant/assistantBus.js';
 import { LazyModalForm } from '../views/lazyFormSurfaces.js';
+import { RecordFormOpening } from './RecordFormOpening.js';
 import { ConsoleFormOwnerLine } from '../views/consoleFormOwnerLine.js';
 import { Empty, EmptyTitle, EmptyDescription, Button, cn } from '@object-ui/components';
 import { toast } from 'sonner';
@@ -1212,6 +1213,14 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // every object page. Closed, it drew nothing, yet its lazy chunk (the whole of
   // `@object-ui/plugin-form`) was fetched before a list's first screen.
   const recordFormMounted = useOpenedOnce(recordFormShown);
+  // objectstack#44504 — the form is on its way: asked for, and not drawn yet,
+  // because the registry still has to bring its object or its code still loads.
+  // An object the settled registry does not hold is not coming.
+  const [recordFormCodeDrawn, setRecordFormCodeDrawn] = useState(false);
+  const recordFormOnItsWay =
+    isDialogOpen && !genericCreateClosed && routeReadsSettled && routeSlotShown && recordDrawersOpening.size === 0 &&
+    (!!formObjectDef || !overlayRegistrySettled) &&
+    !(recordFormShown && recordFormCodeDrawn);
 
   // objectstack#27138 — the record the overlay edits may be held by a pending
   // approval that locks it. The record's field projection leaves that lock out
@@ -1989,6 +1998,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
               </RouteFader>
             </Suspense>
           </ErrorBoundary>
+          {recordFormOnItsWay && (
+            <RecordFormOpening objectDef={formObjectDef} flow={editingRecord ? 'edit' : 'create'} onClose={closeRecordForm} />
+          )}
           {formObjectDef && recordFormMounted && (
             // objectstack#35403 — an edit draws the record's owner read-only,
             // with Change Owner beside it where the caller may transfer it.
@@ -2080,7 +2092,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                 ...(formLockedFields ? { customFields: formLockedFields } : {}),
               }}
               dataSource={formDataSource ?? undefined}
-            />
+            >
+              <RouteSlotShown onShownChange={setRecordFormCodeDrawn} />
+            </LazyModalForm>
             </ConsoleFormOwnerLine>
           )}
       </ConsoleLayout>
@@ -2551,6 +2565,8 @@ function withoutRecordFormParams(search: string): string {
 /**
  * objectstack#32685 — reports whether the route slot's element is shown: from
  * the commit that shows it until it is hidden (unmounted, or suspended).
+ * objectstack#44504 — and, inside the record form's boundary, whether the
+ * form's code is in.
  */
 function RouteSlotShown({ onShownChange }: { onShownChange: (shown: boolean) => void }) {
   useLayoutEffect(() => {

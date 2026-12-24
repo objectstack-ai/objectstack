@@ -485,7 +485,7 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
         // An approved call writes on the server by this request, outside any
         // turn, and one that failed or lost its answer may have written first
         // (objectstack#44165). A rejected one writes nothing.
-        if (approved) announceActionWrite();
+        if (approved) announceActionWrite({ reread: true });
         inflightRef.current -= 1;
         if (inflightRef.current <= 0) {
           inflightRef.current = 0;

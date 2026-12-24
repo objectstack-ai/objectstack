@@ -556,7 +556,6 @@ export const fr: PlatformTranslationData = {
           title: 'Valeurs de génération par défaut',
           description: 'Appliquées lorsqu’une requête d’agent ou de chat ne précise pas sa propre valeur.',
         },
-        observability: { title: 'Observabilité' },
         embedder: {
           title: 'Embedder',
           description:
@@ -653,16 +652,9 @@ export const fr: PlatformTranslationData = {
           label: 'Température',
           help: '0 = déterministe, 2 = très créatif. L’assistant intégré utilise 0.2 tant que cette valeur n’est pas modifiée. Un agent ou une requête qui a sa propre température la conserve. Certains modèles ignorent ce réglage, surtout ceux qui raisonnent avant de répondre.',
         },
-        max_tokens: { label: 'Jetons de sortie max.', help: 'Plafond strict de jetons générés par réponse.' },
-        request_timeout_ms: { label: 'Délai d’expiration de la requête (ms)' },
-        trace_enabled: {
-          label: 'Enregistrer les traces',
-          help: 'Conserve une trace de chaque requête IA et de sa réponse, pour pouvoir inspecter et rejouer une conversation en cas de problème.',
-        },
-        log_prompts: {
-          label: 'Journaliser les prompts complets',
-          help: 'Inclut les prompts rendus (et pas seulement les métadonnées) dans les lignes de trace.',
-        },
+        max_tokens: { label: 'Jetons de sortie max.', help: 'Nombre maximal de jetons que le modèle peut produire en un appel, réflexion comprise. Une valeur basse coupe les réponses. Laissez vide pour utiliser la limite propre au modèle. Un agent ou une requête qui a sa propre limite la conserve.' },
+        request_timeout_ms: { label: 'Délai d’expiration de la requête (ms)',
+          help: 'Durée maximale d’un appel au modèle avant son arrêt. Une réponse peut demander plusieurs appels. Laissez vide pour utiliser la limite propre au service d’IA.' },
         default_model: { label: 'Modèle par défaut', help: 'L\'un des modèles du fournisseur par défaut. Laissez vide pour utiliser son premier modèle.' },
         gateway_enabled: { label: 'Vercel AI Gateway' },
         openai_enabled: { label: 'OpenAI' },
@@ -734,12 +726,6 @@ export const fr: PlatformTranslationData = {
         test_openrouter: { label: 'Tester la connexion' },
         test_embedder: { label: 'Tester l’Embedder' },
         reset: { label: 'Rétablir les valeurs de l’environnement' },
-      },
-      banners: {
-        log_prompts_warning: {
-          title: 'Les prompts peuvent contenir des données personnelles',
-          text: 'Risque de fuite de données personnelles — à désactiver dans les environnements réglementés.',
-        },
       },
     },
     knowledge: {
