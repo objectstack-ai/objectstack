@@ -129,6 +129,25 @@ describe('what New dataset writes (objectstack#27518)', () => {
     expect(DatasetSchema.safeParse(body).success).toBe(true);
   });
 
+  it('a date or datetime field is offered and grouped by month (objectstack#44779)', () => {
+    const { groupBy } = datasetCandidateFields([
+      { name: 'due_date', label: 'Due Date', type: 'date', hidden: false },
+      { name: 'visited_at', label: 'Visited At', type: 'datetime', hidden: false },
+      { name: 'created_at', label: 'Created At', type: 'datetime', hidden: false, system: true },
+      // The one hiding rule the dialog has: a system column that is also hidden.
+      { name: 'stamped_at', label: 'Stamped At', type: 'datetime', hidden: true, system: true },
+      { name: 'opens', label: 'Opens', type: 'time', hidden: false },
+    ]);
+    expect(groupBy.map((f) => f.name)).toEqual(['due_date', 'visited_at', 'created_at']);
+
+    const body = buildDatasetSkeleton('work_orders', 'Work orders', 'fs_work_order', groupBy.slice(0, 2), []);
+    expect(body.dimensions).toEqual([
+      { name: 'due_date', label: 'Due Date', field: 'due_date', type: 'date', dateGranularity: 'month' },
+      { name: 'visited_at', label: 'Visited At', field: 'visited_at', type: 'date', dateGranularity: 'month' },
+    ]);
+    expect(DatasetSchema.safeParse(body).success).toBe(true);
+  });
+
   it('with no field picked it is a count over the object, and the spec takes it', () => {
     const body = buildDatasetSkeleton('work_orders', 'Work orders', 'fs_work_order', [], []);
     expect(body.dimensions).toEqual([]);

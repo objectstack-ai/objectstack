@@ -4640,7 +4640,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.interfaces.newDataset.object': 'Object',
   'engine.studio.interfaces.newDataset.needsObject': 'Choose the object this dataset reads.',
   'engine.studio.interfaces.newDataset.groupBy': 'Group by',
-  'engine.studio.interfaces.newDataset.groupByHint': 'A chart draws one bar or slice for each value of these fields.',
+  'engine.studio.interfaces.newDataset.groupByHint': 'A chart draws one bar or slice for each value of these fields. A date is grouped by month.',
   'engine.studio.interfaces.newDataset.totals': 'Totals',
   'engine.studio.interfaces.newDataset.totalsHint':
     'Each number field picked here is summed. Every dataset also counts its records.',
