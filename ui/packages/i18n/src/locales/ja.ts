@@ -4533,6 +4533,7 @@ const ja = {
         placeholder: "項目を選択",
         addLayer: "さらにグループ化",
         removeLayer: "このグループ化を削除",
+        hideZeroRows: "すべての数値が 0 の行を表示しない",
       },
       chart: {
         label: "グラフ",

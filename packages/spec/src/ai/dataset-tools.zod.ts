@@ -380,7 +380,8 @@ const SELECTION_MEMBERS_AT_TOP_LEVEL = {
   name: 'SELECTION_MEMBERS_AT_TOP_LEVEL',
   keys: [
     'measures', 'dimensions', 'runtimeFilter', 'where', 'filter', 'filters', 'timeDimensions',
-    'dateGranularity', 'order', 'orderBy', 'limit', 'offset', 'compareTo', 'totals', 'timezone',
+    'dateGranularity', 'order', 'orderBy', 'limit', 'offset', 'compareTo', 'totals', 'hideZeroRowsBy',
+    'timezone',
   ],
   prescription: 'Selection members go inside `selection`, not beside it: '
     + '`{ datasetName, selection: { measures: [...], dimensions: [...] } }`. A filter is '
