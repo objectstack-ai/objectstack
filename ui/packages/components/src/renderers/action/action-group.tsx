@@ -197,9 +197,9 @@ const InlineActionButton: React.FC<{
       aria-describedby={disabledReason?.id}
       onClick={handleClick}
     >
-      {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+      {loading && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
       {/* eslint-disable-next-line react-hooks/static-components -- resolveIcon returns a stable icon component from a static registry, not one created during render */}
-      {!loading && Icon && <Icon className={cn('h-4 w-4', action.label && 'mr-2')} />}
+      {!loading && Icon && <Icon className={cn('h-4 w-4', action.label && 'me-2')} />}
       {action.label}
     </Button>
   );
@@ -280,7 +280,7 @@ export const DropdownActionItem: React.FC<{
       >
         {/* Dynamic icon resolution from Lucide, not component creation during render */}
         {/* eslint-disable-next-line react-hooks/static-components */}
-        {Icon && <Icon className="mr-2 h-4 w-4" />}
+        {Icon && <Icon className="me-2 h-4 w-4" />}
         <DisabledReasonMenuLabel reason={disabledReason}>{action.label || action.name}</DisabledReasonMenuLabel>
       </DropdownMenuItem>
     </>
@@ -510,11 +510,11 @@ const ActionGroupRenderer = forwardRef<HTMLDivElement, { schema: ActionGroupSche
               disabled={hostDisabled || dropdownLoading}
               {...{ 'data-obj-id': dataObjId, 'data-obj-type': dataObjType, style }}
             >
-              {dropdownLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {dropdownLoading && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
               {/* eslint-disable-next-line react-hooks/static-components -- resolveIcon returns a stable icon component from a static registry, not one created during render */}
-              {!dropdownLoading && TriggerIcon && <TriggerIcon className="mr-2 h-4 w-4" />}
+              {!dropdownLoading && TriggerIcon && <TriggerIcon className="me-2 h-4 w-4" />}
               {schema.label || 'Actions'}
-              <ChevronDown className="ml-2 h-3 w-3 opacity-50" />
+              <ChevronDown className="ms-2 h-3 w-3 opacity-50" />
             </Button>
           </DropdownMenuTrigger>
 

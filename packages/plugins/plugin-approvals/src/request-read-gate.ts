@@ -61,6 +61,11 @@
  *  - any other read keeps `id` among the visible set; an empty set keeps
  *    nothing.
  *
+ * Beside it, the rows are confined to the organizations the caller is a member
+ * of ({@link RequestVisibilitySource.organizationsFor}), the unrestricted
+ * answer included: an organization's administrator is served the requests of
+ * the organizations they belong to.
+ *
  * Fails CLOSED: a failed visibility answer denies the read (logged), and a
  * row with no participant and no admitted record is simply not in the set.
  * A context-less programmatic call on a bare kernel is not narrowed, as for
@@ -178,6 +183,13 @@ export interface RequestVisibilitySource {
    * under nothing.
    */
   waitingOnCallerIds(context: ExecutionContext): Promise<readonly string[]>;
+  /**
+   * The conjunct on `organization_id` that keeps the rows of the organizations
+   * the caller is a member of (`ApprovalOrgScope.memberships`), or `null` for a
+   * caller the membership rule does not bound: a system context, a platform
+   * administrator, a context that carries no membership set.
+   */
+  organizationsFor(context: ExecutionContext): Promise<Readonly<Record<string, unknown>> | null>;
 }
 
 /** The column whose `$contains` of the caller's own id asks "waiting on me". */
@@ -302,6 +314,10 @@ function bindVisibilityGate(
       }
       const visible = await source.visibleRequestIdsFor(context, targetOf(ast.where));
       filter = requestVisibilityFilter(visible, pinnedEquality(ast.where, column), column);
+      if (filter !== REQUEST_READ_DENY_ALL) {
+        const organizations = await source.organizationsFor(context);
+        if (organizations) filter = filter ? { $and: [filter, organizations] } : organizations;
+      }
     } catch (err: any) {
       logger?.warn?.('[approvals] request read gate could not resolve which approval requests the caller may see — the read is denied (fail closed)', {
         object, operation: opCtx.operation, error: err?.message ?? String(err),

@@ -78,7 +78,7 @@ import {
 // the declared endpoint share (the maintainer's rulings, letters B and A, and
 // the flow's own `requiredPermissions`).
 import { flowDeclaredRecordReads, flowRunsElevated, flowStartRefusal, systemStartMark, type FlowWalkReads } from './flow-start-admission.js';
-import { flowRunPrincipal } from './flow-run-principal.js';
+import { flowRunPermissionSetAddresses, flowRunPrincipal } from './flow-run-principal.js';
 // [#31696] A flow action's `target` resolves from the action's own package,
 // and its start admission walks callees from the calling flow's package.
 import { flowServiceForCaller, flowWalkReads } from './flow-slot-view.js';
@@ -3051,6 +3051,7 @@ export async function dispatchFlowAction(deps: ActionExecutionDeps,
         userId: ec?.userId,
         ...(Array.isArray(ec?.positions) && ec.positions.length ? { positions: ec.positions } : {}),
         ...(Array.isArray(ec?.permissions) && ec.permissions.length ? { permissions: ec.permissions } : {}),
+        ...flowRunPermissionSetAddresses(ec),
         ...(ec?.tenantId ? { tenantId: ec.tenantId } : {}),
         // [ADR-0093 D8.1, as amended] The caller's already-resolved membership
         // set, the trigger door's twin (`buildAutomationContext`): forwarded

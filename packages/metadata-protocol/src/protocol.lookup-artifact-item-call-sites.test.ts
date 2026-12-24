@@ -173,7 +173,7 @@ const SITES: ReadonlyArray<Site & { readonly noPackage: boolean; readonly dispos
     { file: 'protocol-registry-hydration.ts', member: 'packagedArtifactStands', args: 'type, name, undefined, member', noPackage: true, disposition: 'no',
         why: '[#42793] a boolean predicate: whether the delete heal has a baseline to register at all; the artifact only names the item the registry\'s binding question is asked over' },
     { file: 'protocol-exact-qualifier.ts', member: 'declinedCopyReplaced', args: 'request.type, request.name, holder, wantedMember', noPackage: false, disposition: 'no',
-        why: '[#32568] the admitted holder\'s own shipped item, served in place of a declined package-less copy at that holder\'s exact address: body and envelope are one artifact of the address\'s holder' },
+        why: '[#32568] the admitted holder\'s own shipped item, served in place of a declined package-less copy at that holder\'s exact address: body and envelope are one artifact of the address\'s holder; [#43523] for a read naming no package, the one enabled holder of the name, and only that package\'s own artifact is taken (`declinedStoredEntryReplaced`)' },
     { file: 'protocol-registry-hydration.ts', member: 'expandRuntimeViewContainer', args: 'type, String(item.name), ownPackageId', noPackage: false, disposition: 'no',
         why: 'not called without a package, and kept only when it is the container\'s own package\'s' },
     { file: 'protocol-registry-hydration.ts', member: 'shippedViewContainerOf', args: 'type, name, packageId', noPackage: false, disposition: 'no',

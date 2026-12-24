@@ -127,6 +127,7 @@ import { ConnectorPullError, type ConnectorPullRefusalReason } from './pull-refu
 import { carriesSyncProvenanceColumns, mappedSyncProvenanceTarget, stampSyncProvenance } from './sync-provenance-stamp.js';
 import { DatasourceDriftJudge, mappedSourceFields, type SyncDriftNote } from './source-drift.js';
 import { syncSourceOf, syncSourceRowsOf } from './sync-source-identity.js';
+import { writesInOrganization } from './sync-organization-wall.js';
 import { SyncDeleteMarker, syncDeletePolicyOf, syncDeletePolicyRefusal, type SyncDeletesNote } from './sync-delete-mark.js';
 
 /** [ADR-0153 D3] What one pull did about deletes: the run record's `deletes` and counts. */
@@ -421,11 +422,13 @@ export async function pullDatasourceSource(
     // caller handed no context (as the reads do): the provenance columns are
     // `readonly`, which only a system write keeps.
     const writeContext = stampsProvenance ? markSyncPullWrite(context ?? { isSystem: true }) : context;
+    // [ADR-0153 D8] A row that names another organization than the job's is refused.
+    const writes = writesInOrganization(protocol, target, writeContext, mapping);
     // [ADR-0153 D3] Taken before the first write: every row this run writes is stamped at or after it.
     const runStartedAt = new Date().toISOString();
     const marker = new SyncDeleteMarker({
         protocol, ...(environmentId ? { environmentId } : {}), rows: syncSourceRowsOf(run), targetObject, policy: deletePolicy,
-        readContext, writeContext, runStartedAt,
+        readContext, writeContext, runStartedAt, exclusively: run.exclusively,
     });
     // Invariant 7 at the write: the number fields that hold the source's key, or that a copy is matched by.
     const keyCopies = artifact.fieldMapping
@@ -437,6 +440,7 @@ export async function pullDatasourceSource(
     const drift = new DatasourceDriftJudge({
         mapping, object: sourceObject, source, external, datasource, readPath,
         fields: mappedSourceFields(artifact),
+        ...(deletePolicy.policy === 'mark' && deletePolicy.deletedField !== undefined ? { deletedField: deletePolicy.deletedField } : {}),
         readOne: (where) => {
             const parts = [scope, where].filter((p): p is SyncWindowQuery['where'] => p !== undefined);
             return find({ where: (parts.length === 1 ? parts[0] : { $and: parts }) as SyncWindowQuery['where'], limit: 1 });
@@ -446,6 +450,9 @@ export async function pullDatasourceSource(
     });
     const write = async (rows: Rec[]): Promise<boolean[]> => {
         await drift.judge(rows);
+        // A gone column is read as empty, so only a value, or the judgment, shows the field is there.
+        const flag = deletePolicy.deletedField;
+        if (flag !== undefined && (drift.hasDeletedField || rows.some((row) => row[flag] !== null && row[flag] !== undefined))) marker.sawDeletedField();
         const applied = applyMappingToRows(rows, artifact, { objectSchema: target, trimWhitespace });
         if (!applied.ok) {
             return refuse(applied.code, applied.status, 'mapping_apply_refused', `Mapping "${mapping}": ${applied.error}`);
@@ -461,39 +468,42 @@ export async function pullDatasourceSource(
         const stamped = stampsProvenance
             ? stampSyncProvenance(applied.rows, matchFields, { source: syncSourceOf(mapping, run.scope.mappingPackage), runId: run.id, pulledAt: new Date().toISOString() })
             : applied.rows;
-        const ran = await runImport({
-            p: protocol,
-            objectName: targetObject,
-            environmentId,
-            context: writeContext,
-            rows: stamped as Array<Record<string, any>>,
-            metaMap,
-            writeMode: 'upsert',
-            matchFields,
-            dryRun: false,
-            runAutomations: true,
-            treatAsHistorical: false,
-            trimWhitespace,
-            createMissingOptions: false,
-            skipBlankMatchKey: true,
+        return run.exclusively(async () => {
+            const ran = await runImport({
+                p: writes,
+                objectName: targetObject,
+                environmentId,
+                context: writeContext,
+                rows: stamped as Array<Record<string, any>>,
+                metaMap,
+                writeMode: 'upsert',
+                matchFields,
+                dryRun: false,
+                runAutomations: true,
+                treatAsHistorical: false,
+                trimWhitespace,
+                createMissingOptions: false,
+                skipBlankMatchKey: true,
+            });
+            const batch = refuseBlankMatchKeys(ran, mapping, matchFields).summary;
+            addBatch(summary, batch);
+            run.refused.add(stamped, matchFields, batch.results);
+            const written = rows.map((_, i) => isWritten(batch.results[i]));
+            // [D7] What a run that stops part-way is closed with.
+            run.progress.read += rows.length;
+            run.progress.created = summary.created;
+            run.progress.updated = summary.updated;
+            run.progress.refused = summary.errors;
+            // [D3] `deletedField` marks and clears, row by row.
+            try {
+                await marker.afterBatch(rows, stamped, written);
+            } finally {
+                // Counted also where the marking stopped part-way: those rows stay marked.
+                run.progress.marked = marker.marked;
+                run.progress.cleared = marker.cleared;
+            }
+            return written;
         });
-        const batch = refuseBlankMatchKeys(ran, mapping, matchFields).summary;
-        addBatch(summary, batch);
-        run.refused.add(stamped, matchFields, batch.results);
-        const written = rows.map((_, i) => isWritten(batch.results[i]));
-        // [D7] What a run that stops part-way is closed with.
-        run.progress.read += rows.length;
-        run.progress.created = summary.created;
-        run.progress.updated = summary.updated;
-        run.progress.refused = summary.errors;
-        // [D3] `deletedField` marks and clears, row by row.
-        try {
-            await marker.afterBatch(rows, stamped, written);
-        } finally {
-            // Counted also where the marking stopped part-way: those rows stay marked.
-            run.progress.marked = marker.marked;
-        }
-        return written;
     };
     // [D7, invariant 8] Called only at a window's end: the position is stored
     // before the next window is read, so a run that stops keeps it.
@@ -528,9 +538,11 @@ export async function pullDatasourceSource(
         } finally {
             // Counted also where the marking stopped part-way: those rows stay marked.
             run.progress.marked = marker.marked;
+            run.progress.cleared = marker.cleared;
         }
         note = 'judged';
     }
+    note = marker.noteOf(note);
 
     return {
         source: 'datasource',

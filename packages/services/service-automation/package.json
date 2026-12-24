@@ -33,6 +33,7 @@
     "@objectstack/objectql": "workspace:*",
     "@objectstack/platform-objects": "workspace:*",
     "@objectstack/plugin-auth": "workspace:*",
+    "@objectstack/service-cluster": "workspace:*",
     "@objectstack/spec": "workspace:*",
     "@objectstack/types": "workspace:*"
   },
@@ -44,7 +45,6 @@
     "@objectstack/plugin-sharing": "workspace:*",
     "@objectstack/refd-timer-testkit": "workspace:*",
     "@objectstack/service-cache": "workspace:*",
-    "@objectstack/service-cluster": "workspace:*",
     "@objectstack/service-cluster-redis": "workspace:*",
     "@objectstack/service-job": "workspace:*",
     "@objectstack/service-messaging": "workspace:*",
