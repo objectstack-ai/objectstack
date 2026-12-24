@@ -13,7 +13,8 @@
  *     Click a field to append it as a column. Already-used fields are
  *     tagged "Added" but stay clickable (a table may show a field
  *     twice). Removal is explicit via the chip × so column-level config
- *     (label, width, sortable…) is never silently dropped.
+ *     (label, width, sortable…) is never silently dropped. With `related`,
+ *     a lookup's row opens to the fields of the record it points at.
  */
 
 import * as React from 'react';
@@ -24,6 +25,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@object-ui/components';
+import { useRelatedFieldGroups, type RelatedFieldGroup } from '@object-ui/plugin-list';
 import { resolveFieldTypeMeta, resolveCategoryTone } from './field-types.js';
 import type { ObjectFieldInfo } from './useObjectFields.js';
 import { useMetadataLocale, t, tFormat } from '../i18n.js';
@@ -302,6 +304,8 @@ export function FieldListRow({
 
 /* ─────────────────────────── Add-field popover ────────────────────────── */
 
+const NO_RELATED_GROUPS: ReadonlyArray<RelatedFieldGroup> = [];
+
 export function AddFieldPopover({
   fields,
   usedNames,
@@ -309,6 +313,7 @@ export function AddFieldPopover({
   error,
   onAdd,
   nameOnHover = false,
+  related,
 }: {
   fields: ObjectFieldInfo[];
   usedNames: Set<string>;
@@ -320,6 +325,16 @@ export function AddFieldPopover({
    * option's title) — for the panels that speak business wording.
    */
   nameOnHover?: boolean;
+  /**
+   * objectstack#43833 — the fields of the records the lookups point at, for a
+   * host whose columns can show one. `onOpen`: the picker is open, which is
+   * when the host reads them. `onAdd` gets the column (`account.industry`).
+   */
+  related?: {
+    groups: ReadonlyArray<RelatedFieldGroup>;
+    onOpen: () => void;
+    onAdd: (name: string, label: string) => void;
+  };
 }) {
   const locale = useMetadataLocale();
   const [open, setOpen] = React.useState(false);
@@ -341,8 +356,53 @@ export function AddFieldPopover({
     );
   }, [ordered, query]);
 
+  const relatedRows = useRelatedFieldGroups(related?.groups ?? NO_RELATED_GROUPS, query, 'add-field');
+
+  const optionRow = (
+    { name, label, type }: Pick<ObjectFieldInfo, 'name' | 'label' | 'type'>,
+    add: () => void,
+    code: string = name,
+  ) => (
+    <button
+      key={name}
+      type="button"
+      onClick={add}
+      className="flex w-full min-w-0 items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-accent"
+    >
+      <FieldIcon type={type} />
+      <span
+        className="min-w-0 flex-1 truncate font-medium"
+        title={(nameOnHover || code !== name) && name !== label ? name : undefined}
+      >
+        {label}
+      </span>
+      {code !== label && !nameOnHover && (
+        <code className="max-w-[6rem] truncate text-[10px] text-muted-foreground">
+          {code}
+        </code>
+      )}
+      {usedNames.has(name) && (
+        <Badge variant="secondary" className="px-1 py-0 text-[9px]">
+          {t('engine.form.added', locale)}
+        </Badge>
+      )}
+    </button>
+  );
+  /** One field of a related record: under its open lookup by its own name, in a search by its whole one. */
+  const relatedRow = (f: RelatedFieldGroup['fields'][number], label: string, code: string) => (
+    <li key={f.value}>
+      {optionRow({ name: f.value, label, type: f.type ?? 'text' }, () => related?.onAdd(f.value, f.label), code)}
+    </li>
+  );
+
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) related?.onOpen();
+      }}
+    >
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -367,38 +427,42 @@ export function AddFieldPopover({
             <Hint>{t('engine.form.loadingFields', locale)}</Hint>
           ) : error ? (
             <Hint tone="warn">{tFormat('engine.form.noObjectFields', locale, { error })}</Hint>
-          ) : filtered.length === 0 ? (
-            <Hint>{query ? t('engine.form.noMatchingFields', locale) : t('engine.form.noFieldsOnObject', locale)}</Hint>
+          ) : filtered.length === 0 && relatedRows.matches.length === 0 ? (
+            <Hint>
+              {relatedRows.searchPending
+                ? t('engine.form.loadingFields', locale)
+                : query ? t('engine.form.noMatchingFields', locale) : t('engine.form.noFieldsOnObject', locale)}
+            </Hint>
           ) : (
-            filtered.map((f) => {
-              const used = usedNames.has(f.name);
-              return (
-                <button
-                  key={f.name}
-                  type="button"
-                  onClick={() => onAdd(f)}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-accent"
-                >
-                  <FieldIcon type={f.type} />
-                  <span
-                    className="min-w-0 flex-1 truncate font-medium"
-                    title={nameOnHover && f.name !== f.label ? f.name : undefined}
-                  >
-                    {f.label}
-                  </span>
-                  {f.name !== f.label && !nameOnHover && (
-                    <code className="max-w-[6rem] truncate text-[10px] text-muted-foreground">
-                      {f.name}
-                    </code>
-                  )}
-                  {used && (
-                    <Badge variant="secondary" className="px-1 py-0 text-[9px]">
-                      {t('engine.form.added', locale)}
-                    </Badge>
-                  )}
-                </button>
-              );
-            })
+            <>
+              {filtered.map((f) => {
+                const toggle = relatedRows.renderToggle(f.name, f.label, 'h-7');
+                const opened = relatedRows.openGroup(f.name);
+                if (!toggle) return optionRow(f, () => onAdd(f));
+                return (
+                  <React.Fragment key={f.name}>
+                    <div className="flex items-center">
+                      {optionRow(f, () => onAdd(f))}
+                      {toggle}
+                    </div>
+                    {opened && (
+                      <div className="ps-5" data-testid={`add-field-related-${f.name}`}>
+                        {relatedRows.renderOpen(opened, f.label, (r) =>
+                          relatedRow(r, r.shortLabel, r.value.slice(f.name.length + 1)))}
+                      </div>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+              {relatedRows.matches.length > 0 && (
+                <div data-testid="add-field-related">
+                  <div className="px-2 pb-1 pt-2 text-xs font-medium text-muted-foreground">
+                    {relatedRows.matchesHeading}
+                  </div>
+                  <ul role="list">{relatedRows.matches.map((r) => relatedRow(r, r.label, r.value))}</ul>
+                </div>
+              )}
+            </>
           )}
         </div>
       </PopoverContent>
