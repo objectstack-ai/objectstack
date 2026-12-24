@@ -17,6 +17,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { SchemaRegistry } from '@objectstack/objectql';
 import { CommitRevertConfirmationDetailsSchema, RevertPackageCommitRequestSchema } from '@objectstack/spec/api';
+// Clocked windows measure behaviour, never loading: the source under test loads this
+// package lazily, so its first load is paid here, during collection.
+import '@objectstack/metadata';
 import { HttpDispatcher } from '../http-dispatcher.js';
 import { ROUTE_LEDGER } from '../route-ledger.js';
 

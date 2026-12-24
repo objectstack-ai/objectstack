@@ -101,6 +101,9 @@ import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFin
 // against a literal is what makes section 1 a contract test: whatever lands on
 // the wire has to parse, whoever changes the catalog next.
 import { ErrorCode } from '@objectstack/spec/api';
+// Clocked windows measure behaviour, never loading: the source under test loads this
+// package lazily, so its first load is paid here, during collection.
+import '@objectstack/lint';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 
 // ---------------------------------------------------------------------------

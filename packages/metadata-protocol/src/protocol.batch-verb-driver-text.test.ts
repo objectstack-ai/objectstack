@@ -95,6 +95,9 @@ import { describe, expect, it, vi } from 'vitest';
 // #5480 update). From `@objectstack/metadata-core`, never `@objectstack/objectql`
 // — objectql depends on THIS package, so that import would close a cycle.
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate } from '@objectstack/metadata-core';
+// Clocked windows measure behaviour, never loading: the source under test loads this
+// package lazily, so its first load is paid here, during collection.
+import '@objectstack/lint';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 
 // ---------------------------------------------------------------------------
