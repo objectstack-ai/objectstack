@@ -313,9 +313,8 @@ door, `os validate` and `os build` all refuse it, naming the field.
 ## Customizing an installed package's object
 
 A customer adds to an object an installed package ships — HotCRM's `crm_account` — from
-the base's paired customization package `hotcrm.custom`
-([ADR-0146](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md)
-D10). The object is extended, never replaced:
+the base's paired customization package `hotcrm.custom`.
+The object is extended, never replaced:
 
 - **Every field the pair adds to a base object ends in `__c`** (`region__c`); an unsuffixed field in a
   `.custom` extension is refused with the suffixed name to use. A field the base
@@ -448,9 +447,8 @@ vendor's, another package's extension's, the pair's own `__c` fields. A group's
 An object declares who sees its records by default with `sharingModel`
 ([organization-wide defaults](/docs/permissions/sharing-rules#organization-wide-defaults-owd)).
 On an object an installed package ships, the customer sets a value of their own, tighter
-or wider than the app's, and that value is served
-([ADR-0168](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)
-D3.1). It is stored as one key on the pair's extension, with the app's version beside it
+or wider than the app's, and that value is served.
+It is stored as one key on the pair's extension, with the app's version beside it
 (`basedOn`). This is the row as the pair holds
 it, and as an export of the pair carries it:
 
@@ -496,14 +494,14 @@ export const OpportunityVisibilityExtension = defineObjectExtension({
 - **Setup records the app's version beside it.** Each write of the key stamps `basedOn`
   with the version of the app the object belongs to, and taking the key off takes
   `basedOn` with it. It gates nothing: the upgrade notice reads it to tell a value set
-  under the installed version from one set before an upgrade (ADR-0168 D3, ADR-0146 D2).
+  under the installed version from one set before an upgrade.
 - **A value equal to the app's is not stored.** Setup takes the key off instead, and a
   row left with nothing but its target is deleted. The object then follows the app again,
   its later versions included. Restoring the app's value is the same act: there is no
   separate restore.
 - **An unreadable value serves the object `private`.** A stored `sharingModel` that is
   none of the three never falls back to the app's value, which could be wider: the object
-  is served `private` until the row is repaired or deleted (ADR-0168 D4.7).
+  is served `private` until the row is repaired or deleted.
 - **Disabling the pair serves the app's value**, and enabling it again serves the
   customer's.
 
@@ -518,9 +516,8 @@ A **kernel object** is one a kernel package owns: a package whose manifest decla
 `system` or `cloud` — `sys_user`, `sys_session` and the other objects of plugin-auth, the
 platform objects package and the control plane. The kernel ships with the runtime at the
 runtime's version. A package you ship as code may add fields to one; the tools that change a
-running environment may not
-([ADR-0146](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md)
-D3). Which door you write through decides whether an extension of one is accepted:
+running environment may not.
+Which door you write through decides whether an extension of one is accepted:
 
 | Door | An extension whose `extend` names a kernel object |
 |:---|:---|

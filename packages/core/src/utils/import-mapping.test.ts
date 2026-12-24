@@ -51,6 +51,50 @@ describe('applyMappingToRows — transform semantics', () => {
         expect(r).toEqual({ ok: true, rows: [{ s: 'draft' }, { s: 'Weird' }] });
     });
 
+    it('each row gets its own copy of an object or a list the mapping declares, under `constant` and under `valueMap`', () => {
+        const declared = () => [
+            { source: 'A', target: 'preset', transform: 'constant' as const, params: { value: { steps: [{ n: 1 }] } } },
+            { source: 'S', target: 'marks', transform: 'map' as const, params: { valueMap: { x: ['a'] } } },
+        ];
+        const mapping = artifact(declared());
+        const apply = () => {
+            const r = applyMappingToRows([{ S: 'x' }, { S: 'x' }], mapping);
+            if (!r.ok) throw new Error(r.error);
+            return r.rows as any[];
+        };
+        const [first, second] = apply();
+        first.preset.steps[0].n = 9;
+        first.marks.push('b');
+        expect(second).toEqual({ preset: { steps: [{ n: 1 }] }, marks: ['a'] });
+        expect(apply()).toEqual([second, second]);
+        expect(mapping.fieldMapping).toEqual(declared());
+    });
+
+    it('a value written in code keeps a function and an instance of a class as they are, and a date is copied', () => {
+        class Token { constructor(readonly hex: string) {} }
+        const value = { token: new Token('ab'), format: () => 'x', at: new Date(0) };
+        const r = applyMappingToRows([{ S: 'x' }], artifact([
+            { source: 'A', target: 'preset', transform: 'constant', params: { value } },
+            { source: 'S', target: 'listed', transform: 'map', params: { valueMap: { x: value } } },
+        ]));
+        if (!r.ok) throw new Error(r.error);
+        for (const taken of [r.rows[0]!.preset, r.rows[0]!.listed] as Array<typeof value>) {
+            expect(taken).toEqual(value);
+            expect(taken).not.toBe(value);
+            expect(taken.token).toBe(value.token);
+            expect(taken.format).toBe(value.format);
+            expect(taken.at).not.toBe(value.at);
+        }
+    });
+
+    it('a value map translates only the values it lists; any other cell passes through as it is', () => {
+        const cells = ['x', 'constructor', 'toString', '__proto__', 'y'];
+        const r = applyMappingToRows(cells.map((S) => ({ S })), artifact([
+            { source: 'S', target: 'code', transform: 'map', params: { valueMap: { x: 'listed' } } },
+        ]));
+        expect(r.ok && r.rows.map((row) => row.code)).toEqual(['listed', 'constructor', 'toString', '__proto__', 'y']);
+    });
+
     it('split fans one column into positional targets (missing parts → undefined)', () => {
         const r = applyMappingToRows(
             [{ Name: 'John Doe' }, { Name: 'Cher' }],

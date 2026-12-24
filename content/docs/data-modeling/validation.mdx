@@ -9,7 +9,7 @@ description: Define data integrity rules — formula conditions, format, cross-f
 <Callout type="info">
 Three patterns that look like validation rules are deliberately **not** rule types, because each needs I/O or is a client-side concern. Use the layer that already does each one correctly:
 
-- **Uniqueness** → a unique index (`ObjectSchema.indexes`, `{ fields, unique: 'organization' | 'global' }` — state the scope, [ADR-0120](/docs/data-modeling/indexing)) or field-level `unique`. A SELECT-then-INSERT rule is inherently racy (TOCTOU); a DB unique constraint is not.
+- **Uniqueness** → a unique index (`ObjectSchema.indexes`, `{ fields, unique: 'organization' | 'global' }` — state the scope, see [Indexing](/docs/data-modeling/indexing)) or field-level `unique`. A SELECT-then-INSERT rule is inherently racy (TOCTOU); a DB unique constraint is not.
 - **Async / remote validation** → a client-form concern, and an SSRF/latency hazard on the server write path. Keep it in the form layer, or enforce the invariant with a `unique` index / lifecycle hook.
 - **Custom handler** → a `beforeInsert` / `beforeUpdate` lifecycle hook, the supported extension point for arbitrary validation code.
 - **Delete-time guards** → a `beforeDelete` lifecycle hook. Validation rules run only on insert/update (a delete carries no record payload to validate), so there is no `'delete'` validation event — block or gate deletions from a `beforeDelete` hook.
@@ -60,7 +60,7 @@ Condition expressions are **CEL** (evaluated by `@objectstack/formula`), not Sal
 </Callout>
 
 <Callout type="warn">
-**`has(x)` is not a null guard.** Predicates see a record that is *total* over the object's declared fields, so `has(record.end_date)` is true even when the value is `NULL` — `has(a) && has(b) && a < b` then reaches `null < null`, CEL has no overload, and the whole rule aborts (the write is rejected fail-closed). Write `record.start_date != null && record.end_date != null && record.end_date < record.start_date` instead. Since #4763 the `has()` form is **rejected at build/publish**: an ordering or arithmetic operator over a declared nullable field needs a real `!= null` guard. `has()` over an *undeclared* key — "was this in the PATCH at all?" — is untouched.
+**`has(x)` is not a null guard.** Predicates see a record that is *total* over the object's declared fields, so `has(record.end_date)` is true even when the value is `NULL` — `has(a) && has(b) && a < b` then reaches `null < null`, CEL has no overload, and the whole rule aborts (the write is rejected fail-closed). Write `record.start_date != null && record.end_date != null && record.end_date < record.start_date` instead. The `has()` form is **rejected at build/publish**: an ordering or arithmetic operator over a declared nullable field needs a real `!= null` guard. `has()` over an *undeclared* key — "was this in the PATCH at all?" — is untouched.
 </Callout>
 
 ## Common Properties
@@ -87,7 +87,7 @@ All validation types share these base properties:
 | `warning` | Allows the save; advisory only — returned to the caller in the write answer's `warnings`, and logged server-side |
 | `info` | Informational message, no blocking; returned and logged the same way as `warning` |
 
-Advisory rules (`warning` / `info`) are reported, never enforced: on an ordinary write each hit is logged as it happens; on a seed/boot load a run's hits are folded into **one summary line per rule**; and an `update` touching only platform-injected system columns does not re-evaluate them at all, so a row is reported once rather than once per write (#13889).
+Advisory rules (`warning` / `info`) are reported, never enforced: on an ordinary write each hit is logged as it happens; on a seed/boot load a run's hits are folded into **one summary line per rule**; and an `update` touching only platform-injected system columns does not re-evaluate them at all, so a row is reported once rather than once per write.
 
 The write's caller sees them too. A create, an update or a clone whose record trips an advisory rule still succeeds, and its answer carries `warnings`, one entry per rule hit: the rule's `name` as `rule`, its `severity`, the `field` it is about (`_record` for an object-level rule), the finding `code` and your `message`. A client shows that message to the person who saved. A write with no hit has no `warnings` key at all.
 
@@ -135,7 +135,7 @@ rule and — when the fault is a missing key — the key the predicate read and 
 fix it. Until protocol 17 such a rule was logged at WARN and *skipped*, so the write
 went through while the rule stayed declared and enforced nothing; a validation exists
 to reject a write, and "the rule could not be checked" must never resolve to
-"allowed" (#4649). `severity` still governs blocking — an unevaluable `warning` /
+"allowed". `severity` still governs blocking — an unevaluable `warning` /
 `info` rule is logged and does not throw, on the writes where advisory rules are
 evaluated at all (see above).
 
@@ -159,7 +159,7 @@ indexes: [
 ]
 ```
 
-`type` and `partial` were **retired at protocol 17** (#5248, #4943) — `IndexSchema` is a
+`type` and `partial` were **retired at protocol 17** — `IndexSchema` is a
 strict object declaring exactly `name` / `fields` / `unique`, so authoring either is now a
 rejection with guidance, not a silent strip. A **partial** index is built at the database
 layer (a runtime migration issuing `CREATE UNIQUE INDEX … WHERE`), not on the declaration
@@ -231,7 +231,7 @@ Enforce allowed state transitions:
 
 `transitions` governs updates; `initialStates` governs entry into the machine — the create, and an update that writes a state onto an empty stored state. A rule may declare either or both.
 
-**Seed data is exempt from the state machine** (#3433). Curated fixtures loaded by `SeedLoaderService` may be born in any declared state — a project seeded `completed`, an opportunity `closed_won` — without `initialStates` or `transitions` being enforced. Seeds are established facts, not lifecycle events. Every other validation still applies, and `os lint` warns if a seeded value is not a state the machine declares, so typos surface before boot.
+**Seed data is exempt from the state machine**. Curated fixtures loaded by `SeedLoaderService` may be born in any declared state — a project seeded `completed`, an opportunity `closed_won` — without `initialStates` or `transitions` being enforced. Seeds are established facts, not lifecycle events. Every other validation still applies, and `os lint` warns if a seeded value is not a state the machine declares, so typos surface before boot.
 
 ### Cross-Field Validation
 
