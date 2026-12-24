@@ -143,6 +143,12 @@ under its real name, but drafting an object from it is refused with
 reason `table_name_dotted`. To bind it, rename the table in the remote database to a name
 without a dot.
 
+**`includeColumns` names columns the table has.** A draft or an import over the API can limit
+the object to some of the table's columns with `includeColumns`. If the list names a column the
+table does not have, both are refused with the same two codes and the reason
+`column_not_found`, and `details.columns` lists the names. Upper and lower case must match the
+remote column.
+
 The object's **own** `datasource` must name a datasource declared
 `schemaMode: 'external'` or `'validate-only'` (ADR-0015 §4.2). An `external` binding on
 `'default'` (also the value when `datasource` is omitted) is refused by `ObjectSchema.create()`,

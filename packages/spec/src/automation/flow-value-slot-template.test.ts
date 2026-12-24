@@ -277,7 +277,9 @@ describe('the date macros are refused, each with its CEL string form', () => {
   ])('%s → %s', (token, source) => {
     const message = refusalOf(token);
     expect(message).toContain(`Write \`${token}\` as { dialect: 'cel', source: '${source}' }`);
-    expect(message).toContain('on the UTC calendar');
+    const now = token.startsWith('{NOW');
+    expect(message.includes('on the UTC calendar')).toBe(now);
+    expect(message.includes('`today()` names the day in the organization\'s time zone')).toBe(!now);
   });
 
   it('`{NOW() ± N}` keeps the time of day: the remedy says why it is not `daysFromNow`', () => {

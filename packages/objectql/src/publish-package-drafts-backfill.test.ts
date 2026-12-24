@@ -368,4 +368,22 @@ describe('publishPackageDrafts backfill (#24253)', () => {
         expect(res.backfillApplied?.fields[0]?.updated).toBe(0);
         expect(res.backfillApplied?.fields[0]?.error).toContain('left empty');
     });
+
+    it('each row is given its own copy of an object default', async () => {
+        const rig = await makeRig();
+        await liveObjectWithRows(rig, 3);
+        const PRESET = { preset: { name: 'preset', label: 'Preset', type: 'json', defaultValue: { list: [1] } } };
+        await draftObject(rig.protocol, { ...TITLE, ...PRESET });
+        let given = 0;
+        rig.engine.registerHook('beforeUpdate', (ctx: any) => {
+            if (ctx.input?.data?.preset && given++ === 0) ctx.input.data.preset.list.push(2);
+        }, { object: OBJ });
+
+        const res = await rig.protocol.publishPackageDrafts({
+            packageId: PKG, backfill: [{ object: OBJ, field: 'preset' }], context: CALLER,
+        });
+
+        expect(res.backfillApplied).toEqual({ success: true, fields: [{ object: OBJ, field: 'preset', updated: 3 }] });
+        expect((await rows(rig)).map((r) => r.preset)).toEqual([{ list: [1, 2] }, { list: [1] }, { list: [1] }]);
+    });
 });

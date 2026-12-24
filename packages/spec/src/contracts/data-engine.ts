@@ -376,8 +376,9 @@ export interface UpdatePreconditionOptions {
  *   });
  *
  * Reading the number, subtracting and writing the result back sells more than
- * there is when two callers read the same number. Here the row is locked, the
- * new number is judged on it, and the database adds the amount.
+ * there is when two callers read the same number. Here no other writer can move
+ * the number unseen between the judgement and the write, and the database adds
+ * the amount.
  *
  * ## Semantics
  *
@@ -390,7 +391,9 @@ export interface UpdatePreconditionOptions {
  * - **The new number is judged like any written value.** Hooks see it in
  *   `ctx.input.data`, and field rules, validation rules, stored expressions
  *   and field permissions apply to it: a declared `min` it breaks is the
- *   ordinary `VALIDATION_FAILED`. A `beforeUpdate` hook may not change it.
+ *   ordinary `VALIDATION_FAILED`. A `beforeUpdate` hook may not change it, nor
+ *   move the write to another transaction: either is the code
+ *   `ERR_HOOK_MOVED_INCREMENT`, a fault of the hook.
  * - **A read-only field is refused**, never dropped: a caller must not believe
  *   the stock was taken.
  * - **An empty (null) field is refused**, never read as 0. Declare
@@ -403,24 +406,55 @@ export interface UpdatePreconditionOptions {
  *   the answer carries the new number, and a refusal tells about the old one.
  * - **With `expect`**, both conditions hold in the one statement. An `expect`
  *   miss is still `409 CONCURRENT_UPDATE`.
- * - **It runs in a transaction**: the caller's own when there is one, else one
- *   the engine opens. The row stays locked until that transaction ends. A
- *   `beforeUpdate` hook may not move the write to another one.
+ * - **On the default datasource it locks the row** in a transaction (a remote
+ *   Turso database has none, and the in-memory driver locks no row: next
+ *   point): the caller's own when there is one,
+ *   else one the engine opens. The row stays locked until that transaction
+ *   ends, and a `beforeUpdate` hook may not move the write to another one. The
+ *   same holds in an open transaction of the object's own datasource. A driver transaction passed as the call's own
+ *   `transaction` option carries the lock and the write, but not the roll-ups:
+ *   as for every update with that option, they run on another connection.
+ * - **Where no lock can be held** (a remote Turso database, the default one
+ *   included; the in-memory driver; an object outside the default datasource
+ *   with no transaction open; a system log object inside a transaction of ANOTHER datasource, which
+ *   is written outside that transaction as every write of it there is, so the
+ *   amount stays taken when that transaction is undone) the
+ *   statement compares the number with the one that was judged. If another
+ *   writer moved it, nothing is written and the answer is
+ *   `409 CONCURRENT_UPDATE`; repeating the call helps.
+ *   - Only the numbers of `increment` are compared. Another field that a rule or
+ *     a stored expression reads can move between the read and the write, as in
+ *     any update without a lock. Name it in `expect` to guard it as well.
+ *   - Calls with `increment` on one record, in one server process, first wait
+ *     for each other, each at most 10 seconds, so they seldom meet that answer
+ *     among themselves. They can after those 10 seconds, and when one does not
+ *     wait: one made in a hook of a write whose turn it is, and one made inside
+ *     an open transaction, whose rows the others may need.
+ *   - A write without `increment` and another server process are not waited for.
+ *   - It is also the answer when a `beforeUpdate` hook writes the same number
+ *     itself. With no transaction open, the hook's own writes stay.
+ *   - **The in-memory driver keeps no transaction apart from other callers.** One
+ *     that is undone takes back what every caller wrote since it began, their
+ *     increments included. The engine opens one itself around an update of an
+ *     object that has an update hook. So with a hook, callers at the same time
+ *     can be served more than there is: test that on a database.
+ *   - The parent's roll-ups are worked out after the write, outside that wait.
+ *     Two writes of one record can store them in the other order, as any two
+ *     writes without a transaction can.
  * - **Digits.** Hooks and rules read a JavaScript number, exact up to 15 digits
  *   (counted at the longer scale of the stored number and the amount) and, for
  *   whole numbers, up to 2^53. Past that the number the database stores can
  *   differ from the one they judged in its last digit, and at a bound the call
- *   can answer `409 CONCURRENT_UPDATE` on every try. A column that keeps fewer
+ *   can answer `409 CONCURRENT_UPDATE` on every try; where the statement
+ *   compares, any such number on PostgreSQL or MySQL does. A column that keeps fewer
  *   decimals than the sum (a table the platform did not create) rounds it as it
  *   rounds any write. The row answered always carries the stored number.
  * - **Where it does not work.** `501 NOT_IMPLEMENTED`: a driver that does not
- *   declare `supports.atomicIncrement` and `supports.lockRows`, a field stored
- *   in a 4-byte float column (`real`, `FLOAT`), and, with no transaction open,
- *   an object outside the default datasource or a default driver that has no
- *   transactions. Inside a transaction of ANOTHER datasource the update is
- *   refused as every write there is, or `428 PRECONDITION_REQUIRED` for a
- *   system log object, which may be written there but not locked. The engine
- *   never falls back to reading the number and writing the sum. An
+ *   declare `supports.atomicIncrement`, a field stored in a 4-byte float column
+ *   (`real`, `FLOAT`), and the call's own `transaction` option on a remote Turso
+ *   database. Inside a transaction of ANOTHER datasource the update of a
+ *   business object is refused as every write there is. The engine never falls
+ *   back to reading the number and writing the sum. An
  *   `IDataEngine` implementation that cannot honour `increment` must refuse a
  *   call that carries it, never ignore it.
  *

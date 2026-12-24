@@ -551,8 +551,8 @@ export function RequireOrganization({ children }: { children: ReactNode }) {
  * (MIT, runtime-gated): a Community Edition runtime serves no AI agent, so a
  * stale `/ai` bookmark or external link must not land on a broken/empty chat.
  * When the server serves no agent it shows `AiUnavailable` in place of the
- * chat: one line saying this deployment has no AI assistant enabled, the way
- * home, and Studio's new-package flow for a session that may author.
+ * chat: one line saying this account has no AI assistant to use here (no
+ * access, or no AI on the system), the way home, and Studio's new-package flow for a session that may author.
  *
  * It used to redirect home there (objectstack#26614), which read exactly like
  * a broken link: the visitor arrived on Home with no word of why. Saying so in

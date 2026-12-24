@@ -34,7 +34,7 @@
  * the spec refuses such an action without a `target`, so it is held HERE, in
  * the panel, until it has one — listed and edited like any action, marked as
  * not saved, with the line the Data pillar uses for an edit it holds
- * (objectui#11786, `engine.studio.held.line`) naming the input. The first edit
+ * (objectui#11786, `engine.studio.held.lineExplicit`) naming the input. The first edit
  * that gives it a target writes it to the draft; from then on it is an ordinary
  * action. Same hold, and same known cost, as a new validation rule waiting for
  * its condition (objectui#11820, `ObjectValidationsPanel.tsx`): leaving the
@@ -743,7 +743,7 @@ export function ObjectActionsPanel({
             role="status"
             className="m-2 shrink-0 rounded-md border bg-muted/40 px-3 py-1.5 text-[11px] text-muted-foreground"
           >
-            {tFormat('engine.studio.held.line', locale, {
+            {tFormat('engine.studio.held.lineExplicit', locale, {
               clause: tFormat('engine.studio.actions.heldNeeds', locale, {
                 action: labelText(sel.label, String(sel.name ?? ''), locale),
                 input: t(selHeldInput, locale),

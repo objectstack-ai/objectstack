@@ -23,7 +23,7 @@ import { ActiveListRow, listRecordIdOf } from '../../custom/record-list-face';
 import { describeIgnoredBind, describeNonArrayData, describeUnsavableEditable } from './dataTableBindDiagnostic';
 import { CellOverlay } from './dataTableCellOverlay';
 import { CELL_OVERLAY_HOST_CLASS, isCellContentTruncated, type CellOverlaySize } from './dataTableCellOverlayDom';
-import { ComponentRegistry, compareSortValues, csvBlob, evalRowPredicate, formatDate, hasDeclaredPredicate, isActionSwitchedOff, formatDateTime, fromDateTimeInputValue, getSortValue, isEmptyValue, isImpossibleStoredDay, toDateInputValue, toDateTimeInputValue } from '@object-ui/core';
+import { ComponentRegistry, compareByOptionOrder, compareSortValues, csvBlob, evalRowPredicate, formatDate, hasDeclaredPredicate, isActionSwitchedOff, formatDateTime, fromDateTimeInputValue, getSortValue, isEmptyValue, isImpossibleStoredDay, optionRanksOf, toDateInputValue, toDateTimeInputValue } from '@object-ui/core';
 import type { DataTableSchema, TableColumn, TableSortItem, TableColumnType } from '@object-ui/types';
 import type { SortDirection } from '@objectstack/spec/shared';
 import { SchemaRenderer, toRenderableSchema, useCapabilityGate, useRowPredicate, usePredicateScope, extractFieldErrors, notExecutedSaveMessage, unmarkedRefusalLines, OpenRowEditsContext } from '@object-ui/react';
@@ -204,8 +204,8 @@ function isSameCellScalar(a: unknown, b: unknown): boolean {
  * `@object-ui/plugin-form` says of its own rule: "unchanged" about a changed
  * pair drops the user's edit, "changed" about an equal pair costs one redundant
  * write. So nothing else is equal — in particular a select's stored code is
- * never compared with an option LABEL: the table holds no options, and the
- * option widgets hand back `option.value`, the code the row stores.
+ * never compared with an option LABEL: the option widgets hand back
+ * `option.value`, the code the row stores.
  */
 function isUnchangedCellValue(staged: unknown, loaded: unknown): boolean {
   if (isEmptyValue(staged) && isEmptyValue(loaded)) return true;
@@ -2462,8 +2462,12 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     if (isMaskedColumnKey(rawColumns, sortColumn)) return filteredData;
 
     const keyed = filteredData.map((row) => ({ row, key: getSortValue(sortRowOf(row)[sortColumn]) }));
+    // objectstack#43735 — a column that lists its options sorts in their order,
+    // as the server sorts it, not in the order of the stored codes.
+    const ranks = optionRanksOf(rawColumns.find((col) => col?.accessorKey === sortColumn)?.options);
     // Array#sort is stable, so rows with equal keys keep their incoming order.
     keyed.sort((a, b) => {
+      if (ranks) return compareByOptionOrder(a.key, b.key, ranks, sortDirection);
       const comparison = compareSortValues(a.key, b.key);
       return sortDirection === 'asc' ? comparison : -comparison;
     });

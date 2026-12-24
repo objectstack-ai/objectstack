@@ -18,6 +18,11 @@
  *     file of another package that is on list 1 or 2. Each is the platform's
  *     own, and says why.
  *
+ *  4. **Who says whose body it is** — every call of the two functions that name
+ *     an owner (`app-automation-owner.ts`). The owner lets an app's body insert
+ *     into the app's own append-only object, so each place says which fact of
+ *     the server it is read from.
+ *
  * A new place on any list is red until it is added here with its reason. The
  * reason a new place that starts app code may give is that it builds the
  * context through the constructor, or takes one that was.
@@ -177,7 +182,21 @@ const HAND_WRITTEN: Rows = {
   'packages/runtime/src/security/oauth-subject-ban.ts': [1, "a read of the subject's ban"],
   'packages/runtime/src/seed-locale.ts': [1, "a read of the organization's locale"],
   'packages/runtime/src/stored-pull-jobs.ts': [1, 'reads of the stored jobs and of the organization one names; the pull itself runs under `jobExecutionContext`'],
+  'packages/services/service-automation/src/plugin.ts': [1, "the question which time zone `today()` has in a run, for its organization and user; only the zone is taken from the answer"],
   'packages/services/service-automation/src/runtime-identity.ts': [1, "a `runAs: 'system'` run's data context, which `flowRunId` identifies"],
+};
+
+/** 4. The places that name an owner, and the server's fact each reads it from. */
+const OWNER_NAMERS: Rows = {
+  'packages/core/src/security/app-automation-owner.ts': [2, 'their declarations'],
+  'packages/objectql/src/hook-binder.ts': [1, 'the package a hook is bound under (`app:PACKAGE`)'],
+  'packages/objectql/src/plugin.ts': [2, "`package_id` of the row a stored hook, a stored action or a stored object's action is read from"],
+  'packages/plugins/plugin-security/src/own-ledger-insert.ts': [2, "the object's side: the registry's owner of the object and its provenance"],
+  'packages/runtime/src/app-artifact-handlers.ts': [2, 'the package a declared job is scheduled for'],
+  'packages/runtime/src/pull-job-start.ts': [3, 'the package a pull is started for, once the registry holds the job as its own'],
+  'packages/runtime/src/sandbox/body-runner.ts': [2, 'the package whose bundle the action or job body is bound from'],
+  'packages/runtime/src/stored-pull-jobs.ts': [1, 'the package of the row a stored job is read from'],
+  'packages/services/service-automation/src/flow-body-owner.ts': [3, 'the slot a flow is armed from: its package, the pair its override is stored in, or the stored row'],
 };
 
 /** `isSystem: true`, `'isSystem': true`, `ctx.isSystem = true`, `ctx['isSystem'] = true`. */
@@ -249,6 +268,10 @@ describe("one constructor builds the system context of app-authored code", () =>
       .filter((file) => !file.startsWith('packages/runtime/'));
     const files = [...new Set([...gitGrepFiles(':(glob)packages/runtime/**/*.ts', 'isSystem'), ...elsewhere])];
     expect(census(files, SYSTEM_LITERAL)).toEqual(countsOf(HAND_WRITTEN));
+  }, SCAN_TIMEOUT_MS);
+
+  it('every place that says whose body it is, is listed', () => {
+    expect(census(gitGrepFiles(EVERY_SOURCE, 'shippedByPackage', 'storedInEnvironment'), /\b(?:shippedByPackage|storedInEnvironment)\(/g)).toEqual(countsOf(OWNER_NAMERS));
   }, SCAN_TIMEOUT_MS);
 
   it('CONTROL: the literal is read in each of its spellings, and a test of the flag is not one', () => {

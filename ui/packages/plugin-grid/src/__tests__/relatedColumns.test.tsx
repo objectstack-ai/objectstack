@@ -349,7 +349,7 @@ describe('the rows after a save', () => {
   it('a row just pointed at another record draws nothing, not a refusal, until it is read again', () => {
     const face: RelatedColumnFace = {
       lookup: 'account', field: 'industry', target: 'account', status: 'ready', readable: true, label: 'Account › Industry',
-      def: { name: 'industry', type: 'text' }, declared: true, targetFields: {},
+      def: { name: 'industry', type: 'text' }, declared: true, targetFields: {}, targetListed: true,
     };
     const saved = { id: 'd1', account: 'a9' };
     awaitRelatedRecords(saved, ['account']);
