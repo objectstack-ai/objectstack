@@ -329,6 +329,23 @@ export function listedCustomizationPairOf(
   return pair.ok && manifests.has(pair.value) ? pair.value : null;
 }
 
+/** Manifest scopes of the packages the platform itself ships (ADR-0016 §3.8). */
+const KERNEL_SCOPES: ReadonlySet<unknown> = new Set(['system', 'cloud']);
+
+/**
+ * [objectstack#42776] The package a customer's own additions to a listed
+ * package are saved in, by id: its customization pair (`<base>.custom`), and
+ * for a package the platform ships, which has no pair, the organization
+ * customization package. `null` for an id no pair can be named for. An id
+ * rule on the listed row, like {@link customizationPackageId}: whether the
+ * answered package is installed is the list's question.
+ */
+export function customerPackageOf(listed: { manifest?: { scope?: unknown } }, packageId: string): string | null {
+  if (KERNEL_SCOPES.has(listed.manifest?.scope)) return ORGANIZATION_CUSTOMIZATION_PACKAGE_ID;
+  const pair = customizationPackageId(packageId);
+  return pair.ok ? pair.value : null;
+}
+
 /**
  * [objectstack#28562] The answer of the ensure door, as Studio reads it. The
  * spec's own declaration (`EnsureCustomizationPackageResponseSchema`) judges it.

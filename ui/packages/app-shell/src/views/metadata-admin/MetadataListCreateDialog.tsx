@@ -40,15 +40,16 @@ import { fetchPackageSummaries } from '../studio-design/packageSummaryRead.js';
 import { publishCreated, publishSavedItem } from '../studio-design/studioSaveBar.js';
 import { draftReceiptVersion, isDraftVersionConflict } from './DraftConflictDialog.js';
 import { loadPackageSurfaces } from '../studio-design/packageSurfaces.js';
-import { studioItemPath } from '../studio-design/studioAddress.js';
+import { studioItemPath, studioMetadataTypePath } from '../studio-design/studioAddress.js';
 import { plainRefusal, type StudioRefusal } from '../studio-design/metadataError.js';
 import { addNewObjectToAppMenu } from '../studio-design/newObjectJoinsAppMenu.js';
 import { withHeldSaveAdvisories } from '../../providers/saveAdvisoryToast.js';
 import { readAppReturnPage } from '../../utils/appReturnPage.js';
 import { FLOW_PRESETS, flowPresetTrigger, type FlowPreset } from '../studio-design/flowPresets.js';
-import { newFlowTriggerFields, withStartTrigger, type NewFlowTrigger } from '../studio-design/AutomationsFlowRail.js';
+import { newFlowTriggerFields, pairIdOf, withStartTrigger, type NewFlowTrigger } from '../studio-design/AutomationsFlowRail.js';
 import { ObjectPicker } from './inspectors/ObjectPicker.js';
 import { navItemLabelText } from './previews/navItemLabel.js';
+import { ObjectCreateKind } from '../sync-wizard/ObjectCreateKind.js';
 import { useMetadataClient } from './useMetadata.js';
 import { t, tFormat, type SupportedLocale } from './i18n.js';
 
@@ -65,7 +66,7 @@ export interface MetadataListCreateDialogProps {
   inPair: boolean;
   locale: SupportedLocale;
   /** The item is live: where it was created. */
-  onCreated: (created: { name: string; packageId: string }) => void;
+  onCreated: (created: { name: string; packageId: string; tab?: string }) => void;
   /**
    * objectstack#36903, objectstack#36904 — open the item already holding the
    * identifier, at its address (`studioItemPath`), when the package the create
@@ -73,6 +74,8 @@ export interface MetadataListCreateDialogProps {
    */
   onOpenExisting?: (path: string) => void;
 }
+
+const SyncWizard = React.lazy(() => import('../sync-wizard/SyncWizard.js').then((m) => ({ default: m.SyncWizard })));
 
 type Taken = { name: string; label: string };
 
@@ -99,6 +102,8 @@ async function createTarget(packageId: string, inPair: boolean, namespace: strin
 
 function ObjectCreate({ open, onOpenChange, packageId, inPair, locale, onCreated, onOpenExisting }: MetadataListCreateDialogProps) {
   const client = useMetadataClient();
+  const [syncing, setSyncing] = React.useState(false);
+  React.useEffect(() => { if (!open) setSyncing(false); }, [open]);
   const [owd, setOwd] = React.useState<OwdCreateModel>(OWD_DEFAULT);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<StudioRefusal | null>(null);
@@ -131,6 +136,35 @@ function ObjectCreate({ open, onOpenChange, packageId, inPair, locale, onCreated
   }, [open, packageId]);
   const pairNamespace = customizationNamespace(namespace ?? null);
   const previewNamespace = inPair ? (pairNamespace.ok ? pairNamespace.value : null) : (namespace ?? null);
+
+  const joinMenu = async (name: string, label: string, into: string) => {
+    // objectstack#36748 — a new object joins the menu of its package's one app; a
+    // failure keeps the object and says the menu was left as it was.
+    // objectstack#40373 — in a pair (a code-defined or installed base), the
+    // menu of the base's app Studio was opened from, else the base's one app.
+    const join = await addNewObjectToAppMenu(
+      client as unknown as Parameters<typeof addNewObjectToAppMenu>[0],
+      { packageId: into, objectName: name, openedIn: readAppReturnPage()?.app ?? null },
+      {
+        notListed: t('engine.studio.data.appMenu.unreadable', locale),
+        pendingDraft: t('engine.studio.data.appMenu.pendingDraft', locale),
+        noVersion: t('engine.studio.data.appMenu.unreadable', locale),
+        notWritable: t('engine.studio.data.appMenu.unreadable', locale),
+      },
+    );
+    if (join.kind === 'failed') {
+      const reason = plainRefusal(join.error).message;
+      toast.warning(
+        join.app
+          ? tFormat('engine.studio.data.appMenu.failed', locale, {
+              object: label,
+              app: navItemLabelText(join.app.label, locale) || join.app.name,
+              reason,
+            })
+          : tFormat('engine.studio.data.appMenu.failedNoApp', locale, { object: label, reason }),
+      );
+    }
+  };
 
   const create = async (label: string, rawName: string) => {
     setBusy(true);
@@ -185,32 +219,7 @@ function ObjectCreate({ open, onOpenChange, packageId, inPair, locale, onCreated
       }
       toast.success(tFormat('engine.studio.save.done', locale, { items: label }));
       onCreated({ name, packageId: target.packageId });
-      // objectstack#36748 — and it joins the menu of its package's one app; a
-      // failure keeps the object and says the menu was left as it was.
-      // objectstack#40373 — in a pair (a code-defined or installed base), the
-      // menu of the base's app Studio was opened from, else the base's one app.
-      const join = await addNewObjectToAppMenu(
-        client as unknown as Parameters<typeof addNewObjectToAppMenu>[0],
-        { packageId: target.packageId, objectName: name, openedIn: readAppReturnPage()?.app ?? null },
-        {
-          notListed: t('engine.studio.data.appMenu.unreadable', locale),
-          pendingDraft: t('engine.studio.data.appMenu.pendingDraft', locale),
-          noVersion: t('engine.studio.data.appMenu.unreadable', locale),
-          notWritable: t('engine.studio.data.appMenu.unreadable', locale),
-        },
-      );
-      if (join.kind === 'failed') {
-        const reason = plainRefusal(join.error).message;
-        toast.warning(
-          join.app
-            ? tFormat('engine.studio.data.appMenu.failed', locale, {
-                object: label,
-                app: navItemLabelText(join.app.label, locale) || join.app.name,
-                reason,
-              })
-            : tFormat('engine.studio.data.appMenu.failedNoApp', locale, { object: label, reason }),
-        );
-      }
+      await joinMenu(name, label, target.packageId);
     } catch (e) {
       setError(plainRefusal(e));
     } finally {
@@ -218,10 +227,23 @@ function ObjectCreate({ open, onOpenChange, packageId, inPair, locale, onCreated
     }
   };
 
+  const onSyncCreated = ({ name, packageId: into, label }: { name: string; packageId: string; label: string }) => {
+    onCreated({ name, packageId: into, tab: 'sync' });
+    void joinMenu(name, label, into).catch(() => undefined);
+  };
+  const toDatasources = () => { onOpenChange(false); onOpenExisting?.(studioMetadataTypePath(packageId, 'datasource')); };
+  if (syncing) {
+    return (
+      <React.Suspense fallback={null}>
+        <SyncWizard open={open} onOpenChange={onOpenChange} onBack={() => setSyncing(false)} onConnect={toDatasources} packageId={(inPair && pairIdOf(packageId)) || packageId} target={() => createTarget(packageId, inPair, namespace)} namespace={previewNamespace} locale={locale} onCreated={onSyncCreated} />
+      </React.Suspense>
+    );
+  }
   return (
     <CreateItemDialog
       open={open}
       onOpenChange={onOpenChange}
+      lead={<ObjectCreateKind locale={locale} onSync={() => setSyncing(true)} onVirtual={toDatasources} />}
       title={t('engine.studio.data.newObject', locale)}
       labelFieldLabel={t('engine.studio.data.nameLabel', locale)}
       labelPlaceholder={t('engine.studio.data.labelPlaceholder', locale)}

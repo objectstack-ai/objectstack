@@ -3,8 +3,9 @@
 /**
  * What a duplicate did, in the Duplicate dialog once the server has answered
  * (objectstack#43598): the copy exists, what it does not carry over, which of
- * its webhooks (objectstack#43631) and of its flows (objectstack#43947) are
- * switched off, what was not copied, and the way to the copy.
+ * its webhooks (objectstack#43631), its flows (objectstack#43947) and its jobs
+ * (objectstack#44525) are switched off, what was not copied, and the way to the
+ * copy.
  *
  * Drawn for every answer, a partial one too: the server writes the copy's
  * package before its items, so whatever failed, there is a package to open.
@@ -38,6 +39,11 @@ function flowPlace(locale: string): string {
   return `${studioMenuGroupLabel('automation', locale)} › ${translateMetadataType('flow', locale)}`;
 }
 
+/** Where the copy lists its jobs: the menu's Advanced fold, then the group, then the type. */
+function jobPlace(locale: string): string {
+  return [t('engine.studio.menu.advanced', locale), studioMenuGroupLabel('automation', locale), translateMetadataType('job', locale)].join(' › ');
+}
+
 export function DuplicatePackageOutcome({
   answer,
   name,
@@ -55,6 +61,7 @@ export function DuplicatePackageOutcome({
   const forms = notedItems(answer, 'form_public_link_removed', locale);
   const webhooks = notedItems(answer, 'webhook_switched_off', locale);
   const flows = notedItems(answer, 'flow_switched_off', locale);
+  const jobs = notedItems(answer, 'job_switched_off', locale);
   const headline =
     answer.failedCount > 0
       ? tFormat('engine.studio.packageMenu.duplicatePartial', locale, { name, count: answer.failedCount })
@@ -89,6 +96,11 @@ export function DuplicatePackageOutcome({
       {flows && (
         <p className="text-muted-foreground" data-testid="studio-package-menu-duplicate-flows">
           {tFormat('engine.studio.packageMenu.duplicateFlowsOff', locale, { flows, place: flowPlace(locale) })}
+        </p>
+      )}
+      {jobs && (
+        <p className="text-muted-foreground" data-testid="studio-package-menu-duplicate-jobs">
+          {tFormat('engine.studio.packageMenu.duplicateJobsOff', locale, { jobs, place: jobPlace(locale) })}
         </p>
       )}
       <div className="flex items-center gap-1.5">

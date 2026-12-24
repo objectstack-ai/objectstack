@@ -1139,6 +1139,11 @@ const ar = {
     readOnly: {
       short: "للقراءة فقط",
     },
+    synced: {
+      title: 'متزامن من نظام آخر',
+      body: 'تكتب المزامنة هذه السجلات، لذا فهي للقراءة فقط هنا. عدّلها في النظام المصدر، وستنقل المزامنة التالية التعديل.',
+      note: 'متزامن من نظام آخر، للقراءة فقط هنا. عدّله في النظام المصدر',
+    },
     systemWritable: {
       short: "مضمَّن · قابل للتعديل",
       title: "تحدده المنصة وقابل للكتابة من المسؤول",
@@ -2040,13 +2045,14 @@ const ar = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: "لا توجد بيانات بعد",
-      message: "تم تحميل هذه الأداة بنجاح، لكن الاستعلام لم يُرجع أي سجلات بعد.",
+      title: "لا يوجد ما يمكن عرضه",
+      message: "لا يوجد شيء هنا في الوقت الحالي.",
       sourceLabel: "مصدر البيانات:",
     },
     loading: "جارٍ التحميل…",
@@ -3865,7 +3871,7 @@ const ar = {
         submitting: "جارٍ التحديث…",
         mismatch: "كلمتا المرور الجديدتان غير متطابقتين.",
         sameAsTemporary: "اختر كلمة مرور جديدة تختلف عن كلمة المرور المؤقتة.",
-        wrongPassword: "كلمة المرور التي أدخلتها غير صحيحة. تحقق منها وحاول مرة أخرى.",
+        wrongPassword: "كلمة المرور الحالية غير صحيحة. تحقق منها وحاول مرة أخرى.",
         failed: "تعذّر تغيير كلمة المرور.",
       },
       mfa: {
@@ -4029,6 +4035,13 @@ const ar = {
     docConflictTitle: 'اختر حزمة',
     docConflictDescription: 'توفّر أكثر من حزمة مثبّتة مستندًا باسم {{name}}. افتح المستند الذي تريد قراءته.',
     docConflictCandidates: 'الحزم التي توفّر هذا المستند',
+    docAccessDenied: 'ليس لديك حق الوصول إلى هذه الوثائق',
+    docNotFoundTitle: 'لم يتم العثور على الوثائق',
+    docNotFoundDescription: 'لا يوجد مستند مثبّت باسم {{name}}. قد يكون تابعًا لحزمة غير مثبّتة، أو أُزيل في إصدار أحدث.',
+    bookNotFoundTitle: 'لم يتم العثور على الدليل',
+    bookNotFoundDescription: 'لا يوجد دليل مثبّت باسم {{name}}.',
+    bookOrDocNotFoundDescription: 'لا يوجد دليل أو مستند مثبّت باسم {{name}}.',
+    bookEmpty: 'لا يحتوي هذا الدليل على أي مستندات بعد.',
     documentation: 'الوثائق',
     uncategorized: 'غير مصنف',
     backToApp: 'العودة إلى {{app}}',

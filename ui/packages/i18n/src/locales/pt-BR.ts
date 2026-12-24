@@ -1073,6 +1073,11 @@ const pt = {
     readOnly: {
       short: "Somente leitura",
     },
+    synced: {
+      title: 'Sincronizado de outro sistema',
+      body: 'Uma sincronização grava estes registros, por isso aqui eles são somente leitura. Altere-os no sistema de origem; a próxima sincronização traz a alteração.',
+      note: 'Sincronizado de outro sistema, aqui somente leitura. Edite lá',
+    },
     systemWritable: {
       short: "Integrado · editável",
       title: "Definido pela plataforma, gravável pelo administrador",
@@ -1887,13 +1892,14 @@ const pt = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: "Ainda sem dados",
-      message: "Este widget foi carregado com sucesso, mas a consulta ainda não retornou nenhum registro.",
+      title: "Nada para mostrar",
+      message: "Não há nada aqui no momento.",
       sourceLabel: "Fonte de dados:",
     },
     loading: "Carregando…",
@@ -3655,7 +3661,7 @@ const pt = {
         submitting: "Atualizando…",
         mismatch: "As novas senhas não coincidem.",
         sameAsTemporary: "Escolha uma nova senha diferente da sua senha temporária.",
-        wrongPassword: "A senha que você digitou está incorreta. Verifique-a e tente novamente.",
+        wrongPassword: "A senha atual está incorreta. Verifique-a e tente novamente.",
         failed: "Não foi possível alterar a senha.",
       },
       mfa: {
@@ -3819,6 +3825,13 @@ const pt = {
     docConflictTitle: 'Escolha um pacote',
     docConflictDescription: 'Mais de um pacote instalado fornece um documento chamado {{name}}. Abra o que você quer ler.',
     docConflictCandidates: 'Pacotes que fornecem este documento',
+    docAccessDenied: 'Você não tem acesso a esta documentação',
+    docNotFoundTitle: 'Documentação não encontrada',
+    docNotFoundDescription: 'Não há nenhum documento instalado com o nome {{name}}. Ele pode pertencer a um pacote que não está instalado ou ter sido removido em uma versão mais recente.',
+    bookNotFoundTitle: 'Manual não encontrado',
+    bookNotFoundDescription: 'Não há nenhum manual instalado com o nome {{name}}.',
+    bookOrDocNotFoundDescription: 'Não há nenhum manual nem documento instalado com o nome {{name}}.',
+    bookEmpty: 'Este manual ainda não tem documentos.',
     documentation: 'Documentação',
     uncategorized: 'Sem categoria',
     backToApp: 'Voltar para {{app}}',

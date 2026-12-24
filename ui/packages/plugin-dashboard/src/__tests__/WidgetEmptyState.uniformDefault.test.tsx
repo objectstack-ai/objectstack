@@ -25,11 +25,9 @@
  *   - `ObjectDataTable` -> `dashboard.noDataAvailable` ('No data available')
  *   - `PivotTable`      -> `dashboard.noDataAvailable`
  *
- * `emptyState` — the authored override the card assumes exists — appears ZERO
- * times in `packages/plugin-dashboard` and `packages/plugin-charts` (control in
- * the same sweep: `widget`, 1154 hits). It is a LIST-view contract
- * (`ObjectGridSchema` / `NamedListView`, honoured in `plugin-list`), and
- * `@objectstack/spec`'s `DashboardWidgetSchema` declares no such key at all.
+ * A widget had no `emptyState` of its own at the time; since objectstack#44680
+ * it has one, pinned in `WidgetEmptyState.authored-44680.test.tsx`. This file is
+ * about the default, which has to stay good enough without it.
  *
  * So there was no seam to fix; `WidgetEmptyState` IS the seam. This file pins
  * that all three surfaces reach it, which is the property that decays first: a
@@ -76,7 +74,7 @@ describe('objectui#7063 — one self-explaining default across the dashboard sur
     );
     const panel = await screen.findByTestId('widget-empty-state');
     expect(panel).toHaveAttribute('role', 'status');
-    expect(panel.textContent).toContain('No data yet');
+    expect(panel.textContent).toContain('Nothing to show');
     expect((await screen.findByTestId('widget-empty-source')).textContent).toBe('Source: Forecast');
     expect(panel.textContent).not.toContain('crm_forecast');
   });
@@ -95,7 +93,7 @@ describe('objectui#7063 — one self-explaining default across the dashboard sur
       const panel = await screen.findByTestId('widget-empty-state');
       await waitFor(() => expect(source.getDataset).toHaveBeenCalledWith('crm_forecast', { callerPackage: 'com.example.crm' }));
       await Promise.resolve();
-      expect(panel.textContent).toContain('No data yet');
+      expect(panel.textContent).toContain('Nothing to show');
       expect(panel.textContent).not.toContain('crm_forecast');
       expect(screen.queryByTestId('widget-empty-source')).toBeNull();
       unmount();
@@ -123,7 +121,7 @@ describe('objectui#7063 — one self-explaining default across the dashboard sur
     expect(panel).toHaveAttribute('role', 'status');
     // The pivot used to suppress its title outright (`title=""` plus a
     // `[&>h3]:hidden` rule), leaving only the terse description.
-    expect(panel.textContent).toContain('No data yet');
+    expect(panel.textContent).toContain('Nothing to show');
     expect(screen.getByTestId('widget-empty-source').textContent).toBe('Source: Forecast');
   });
 
@@ -154,8 +152,8 @@ describe('objectui#7063 — one self-explaining default across the dashboard sur
       </I18nProvider>,
     );
     const panel = await screen.findByTestId('widget-empty-state');
-    await waitFor(() => expect(panel.textContent).toContain('暂时还没有数据'));
-    expect(panel.textContent).toContain('已成功加载');
+    await waitFor(() => expect(panel.textContent).toContain('没有可显示的内容'));
+    expect(panel.textContent).toContain('目前这里没有任何内容。');
     // The bare placeholder this card replaces must be gone from the rendered
     // output — not merely joined by better copy.
     expect(panel.textContent).not.toContain('暂无数据行');

@@ -88,7 +88,8 @@ const FIELDS: Record<string, Record<string, unknown>> = {
   status: { type: 'text', label: 'Status' },
   region: { type: 'text', label: 'Region' },
   note: { type: 'text', label: 'Note' },
-  // A line amount in the page record's currency (ADR-0144 D2 as amended).
+  // A line amount in the page record's currency (ADR-0144 D2 as amended). Its
+  // total is the quote's stored one: the engine refuses the sum itself.
   line_amount: { type: 'currency', label: 'Line amount', currencyConfig: { currencyMode: 'record', currencyField: 'quote.currency_code' } },
   tax: { type: 'currency', label: 'Tax', currencyConfig: usd },
 };
@@ -112,7 +113,7 @@ function renderLines(keys: readonly string[]) {
   const aggregate = serverAggregate(ROWS);
   render(
     <LocalizationProvider value={{ locale: 'en-US', currency: 'USD' }}>
-      <RecordContextProvider objectName="quote" recordId="q1" objectSchema={QUOTE} data={{ id: 'q1', currency_code: 'EUR' }}>
+      <RecordContextProvider objectName="quote" recordId="q1" objectSchema={QUOTE} data={{ id: 'q1', currency_code: 'EUR', amount_total: 1334.5 }}>
         <RecordBodyTablesContext.Provider value={new Set(['quote_line.quote'])}>
           <RelatedEnlargeContext.Provider value={vi.fn()}>
             <RelatedList

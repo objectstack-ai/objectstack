@@ -1054,6 +1054,11 @@ const ja = {
     readOnly: {
       short: "読み取り専用",
     },
+    synced: {
+      title: '外部システムから同期',
+      body: 'これらのレコードは同期によって書き込まれるため、ここでは読み取り専用です。変更は元のシステムで行ってください。次の同期で反映されます。',
+      note: '外部システムから同期（ここでは読み取り専用）。変更は元のシステムで',
+    },
     systemWritable: {
       short: "組み込み · 編集可",
       title: "プラットフォーム定義・管理者が編集可能",
@@ -1840,13 +1845,14 @@ const ja = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: "まだデータがありません",
-      message: "このウィジェットは正常に読み込まれましたが、クエリはまだレコードを返していません。",
+      title: "表示する内容はありません",
+      message: "現在、ここには何もありません。",
       sourceLabel: "データソース:",
     },
     loading: "読み込み中…",
@@ -3592,7 +3598,7 @@ const ja = {
         submitting: "更新しています…",
         mismatch: "新しいパスワードが一致しません。",
         sameAsTemporary: "仮パスワードとは異なる新しいパスワードを設定してください。",
-        wrongPassword: "入力したパスワードが正しくありません。確認してもう一度お試しください。",
+        wrongPassword: "現在のパスワードが正しくありません。確認してもう一度お試しください。",
         failed: "パスワードを変更できませんでした。",
       },
       mfa: {
@@ -3756,6 +3762,13 @@ const ja = {
     docConflictTitle: 'パッケージを選択',
     docConflictDescription: '{{name}} という名前のドキュメントを提供するパッケージが複数インストールされています。読みたいものを開いてください。',
     docConflictCandidates: 'このドキュメントを提供するパッケージ',
+    docAccessDenied: 'このドキュメントへのアクセス権がありません',
+    docNotFoundTitle: 'ドキュメントが見つかりません',
+    docNotFoundDescription: '{{name}} という名前のドキュメントはインストールされていません。インストールされていないパッケージのものか、新しいバージョンで削除された可能性があります。',
+    bookNotFoundTitle: 'ブックが見つかりません',
+    bookNotFoundDescription: '{{name}} という名前のブックはインストールされていません。',
+    bookOrDocNotFoundDescription: '{{name}} という名前のブックまたはドキュメントはインストールされていません。',
+    bookEmpty: 'このブックにはまだドキュメントがありません。',
     documentation: 'ドキュメント',
     uncategorized: '未分類',
     backToApp: '{{app}}に戻る',

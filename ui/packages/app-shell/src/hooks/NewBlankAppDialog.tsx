@@ -172,12 +172,13 @@ export function NewBlankAppDialog({
           { door: 'publish', type: 'app', name: appName, rule: NEW_APP_SEED_FINDING },
           () => step.create(packageId, appName, label),
         );
-        toast.success(t('home.build.blankApp.created', { name: label }));
       } catch (e) {
         app = null;
         toast.error(t('home.build.blankApp.appFailed', { name: label, reason: reasonOf(e) }));
       }
       await onCreated({ packageId, app });
+      // Said once the app is open: this dialog reads "Creating" until then.
+      if (app) toast.success(t('home.build.blankApp.created', { name: label }));
     } catch (e) {
       setError(refusalText(e, t));
     } finally {

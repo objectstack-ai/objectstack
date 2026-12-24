@@ -30,6 +30,7 @@ import { createMemoryI18n, currentCredentialUseClient, hashApiKey } from '@objec
 import { PREFERENCE_OPTIONS_ROUTE, registerPreferenceOptionsRoutes } from './preference-options-routes.js';
 import { MessagingService } from './messaging-service.js';
 import { readPreferenceOptions } from './preference-options.js';
+import { flowTopicNameSources, readFlowTopicNames } from './flow-topic-names.js';
 import { TEMPLATE_CHANNELS } from './objects/notification-template.object.js';
 import type { MessagingChannel } from './channel.js';
 import type { NotificationTopicDescriptor, NotificationTopicI18n } from './notification-topic-registry.js';
@@ -56,6 +57,12 @@ const FLOWS = [
     { name: 'deal_won', nodes: [{ id: 'n', type: 'notify', config: { topic: 'deal.won' } }, { id: 'e', type: 'end' }] },
     { item: { name: 'plain', nodes: [{ id: 'n', type: 'notify', config: {} }] } },
     { name: 'update', nodes: [{ id: 'u', type: 'update_record', config: { topic: 'not.a.notify.topic' } }] },
+];
+
+/** The email template the flow's step names, one item per language, as the protocol lists it. */
+const WON_TEMPLATE = [
+    { name: 'deal_won_mail', locale: 'en-US', label: 'Deal won' },
+    { name: 'deal_won_mail', locale: 'zh-CN', label: '商机赢单' },
 ];
 
 /** The one topic a sending feature of this composition registered. */
@@ -121,6 +128,8 @@ interface DoorSetup {
     settings?: unknown;
     /** The topics the composition's sending features register; the three above when absent. */
     topics?: readonly NotificationTopicDescriptor[];
+    /** The served `email_template` list. */
+    templates?: () => Promise<{ items: unknown[] }>;
 }
 
 function door(setup: DoorSetup) {
@@ -174,6 +183,13 @@ function door(setup: DoorSetup) {
         getData: () => setup.ql as never,
         readFlows: flows,
         registeredTopics: (locale) => service.notificationTopics.render(setup.i18n, locale),
+        flowTopicNames: (steps, locale) =>
+            readFlowTopicNames(
+                flowTopicNameSources(<T>(name: string) =>
+                    (name === 'protocol' && setup.templates ? { getMetaItemsForExecution: setup.templates } : undefined) as T | undefined),
+                steps,
+                locale,
+            ),
     });
 
     async function call(opts: { bearer?: string; query?: Record<string, string>; acceptLanguage?: string } = {}) {
@@ -348,6 +364,37 @@ describe("the preference options door — the topic texts in the caller's langua
         // The request's own header still wins over the setting.
         const english = await d.call({ bearer: 'alice', acceptLanguage: 'en' });
         expect(approved(english)).toMatchObject({ label: 'Request approved' });
+    });
+});
+
+describe("the preference options door — a flow topic's name", () => {
+    const flows = async () => [
+        { name: 'won', nodes: [{ id: 'n', type: 'notify', config: { topic: 'deal.won', template: 'deal_won_mail' } }] },
+        { name: 'inline', nodes: [{ id: 'n', type: 'notify', config: { topic: 'deal.lost', title: 'Lost' } }] },
+        // A flow may send under a platform topic; the platform's own words stay.
+        { name: 'nudge', nodes: [{ id: 'n', type: 'notify', config: { topic: 'approval.reminder', template: 'deal_won_mail' } }] },
+    ];
+
+    it("is its template's, in the caller's language, with no description; every other topic is unchanged", async () => {
+        const d = door({ ql: await boot(), flows, templates: async () => ({ items: WON_TEMPLATE }) });
+        const topics = async (acceptLanguage: string) =>
+            new Map<string, any>((await d.call({ bearer: 'alice', acceptLanguage })).body.data.topics.map((t: any) => [t.value, t]));
+        const chinese = await topics('zh-CN,zh;q=0.9');
+        expect(chinese.get('deal.won')).toEqual({ value: 'deal.won', wildcard: false, sources: ['flow'], label: '商机赢单' });
+        expect(chinese.get('deal.lost')).toEqual({ value: 'deal.lost', wildcard: false, sources: ['flow'] });
+        expect(chinese.get('approval.reminder')).toMatchObject({
+            sources: ['platform', 'flow'],
+            label: REMINDER.label.fallback,
+            description: REMINDER.description.fallback,
+        });
+        expect((await topics('en')).get('deal.won')).toMatchObject({ label: 'Deal won' });
+    });
+
+    it('a template list that cannot be read is a fault, as the flow list is', async () => {
+        const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const d = door({ ql: await boot(), flows, templates: async () => { throw new Error('the template list could not be read'); } });
+        expect(envelope(await d.call({ bearer: 'alice' }))).toEqual(['INTERNAL_ERROR', 500]);
+        error.mockRestore();
     });
 });
 

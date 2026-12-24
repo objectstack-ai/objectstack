@@ -1073,6 +1073,11 @@ const fr = {
     readOnly: {
       short: "Lecture seule",
     },
+    synced: {
+      title: 'Synchronisé depuis un autre système',
+      body: 'Une synchronisation écrit ces enregistrements, ils sont donc en lecture seule ici. Modifiez-les dans le système source ; la prochaine synchronisation reprendra la modification.',
+      note: 'Synchronisé d’un autre système, lecture seule ici. À modifier là-bas',
+    },
     systemWritable: {
       short: "Intégré · modifiable",
       title: "Défini par la plateforme, modifiable par l'administrateur",
@@ -1888,13 +1893,14 @@ const fr = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: "Pas encore de données",
-      message: "Ce widget s'est chargé correctement, mais la requête n'a encore renvoyé aucun enregistrement.",
+      title: "Rien à afficher",
+      message: "Il n'y a rien ici pour le moment.",
       sourceLabel: "Source de données :",
     },
     loading: "Chargement…",
@@ -3656,7 +3662,7 @@ const fr = {
         submitting: "Mise à jour…",
         mismatch: "Les nouveaux mots de passe ne correspondent pas.",
         sameAsTemporary: "Choisissez un nouveau mot de passe différent de votre mot de passe temporaire.",
-        wrongPassword: "Le mot de passe saisi est incorrect. Vérifiez-le et réessayez.",
+        wrongPassword: "Le mot de passe actuel est incorrect. Vérifiez-le et réessayez.",
         failed: "Impossible de changer le mot de passe.",
       },
       mfa: {
@@ -3820,6 +3826,13 @@ const fr = {
     docConflictTitle: 'Choisissez un package',
     docConflictDescription: 'Plusieurs packages installés fournissent un document nommé {{name}}. Ouvrez celui que vous voulez lire.',
     docConflictCandidates: 'Packages qui fournissent ce document',
+    docAccessDenied: 'Vous n’avez pas accès à cette documentation',
+    docNotFoundTitle: 'Documentation introuvable',
+    docNotFoundDescription: 'Aucun document nommé {{name}} n’est installé. Il appartient peut-être à un package qui n’est pas installé, ou il a été supprimé dans une version plus récente.',
+    bookNotFoundTitle: 'Manuel introuvable',
+    bookNotFoundDescription: 'Aucun manuel nommé {{name}} n’est installé.',
+    bookOrDocNotFoundDescription: 'Aucun manuel ni document nommé {{name}} n’est installé.',
+    bookEmpty: 'Ce manuel ne contient encore aucun document.',
     documentation: 'Documentation',
     uncategorized: 'Non classé',
     backToApp: 'Retour à {{app}}',

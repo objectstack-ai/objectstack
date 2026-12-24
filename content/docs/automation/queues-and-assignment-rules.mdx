@@ -12,8 +12,8 @@ description: Declare an ownership queue and an assignment rule, park new records
 
 Two declarations, both in your stack, and no hook:
 
-1. A **queue** — a named set of people that records can wait in (ADR-0142 D1).
-2. An **assignment rule** — per object, which inserted rows go to which queue (or user), and how one member is chosen (ADR-0142 D5).
+1. A **queue** — a named set of people that records can wait in.
+2. An **assignment rule** — per object, which inserted rows go to which queue (or user), and how one member is chosen.
 
 The platform does the rest: it stamps the record's owner or parks it in the queue, lets the queue's members see what is parked, and turns "I'll take this one" into one ordinary update that only one person can win.
 

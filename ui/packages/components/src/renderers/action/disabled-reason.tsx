@@ -72,24 +72,27 @@ export interface DisabledReason {
  *
  * `disabledByPredicate` is the caller's DECLARED-`disabled` verdict alone, never
  * the OR it hands the control's `disabled` prop. `declaredReason` is the
- * action's `disabledReason` as authored (a string or an inline locale map). A
+ * action's `disabledReason` as authored (a string or an inline locale map).
+ * `heldReason` is why the page holds the action (`useRecordActionHold`,
+ * objectstack#44855), shown when the action's own predicate gives none. A
  * hook, so call it with the other hooks, ahead of any early return.
  */
 export function useDisabledReason(
   disabledByPredicate: boolean,
   declaredReason?: unknown,
+  heldReason?: string,
 ): DisabledReason | undefined {
   const tt = useSafeTranslate();
   const { language } = useObjectTranslation();
   const id = React.useId();
-  if (!disabledByPredicate) return undefined;
+  const ids = { id: `${id}-reason`, labelId: `${id}-label` };
+  if (!disabledByPredicate) return heldReason ? { text: heldReason, ...ids } : undefined;
   const declared = pickLocalized(declaredReason, language);
   return {
     text: declared.trim() !== ''
       ? declared
       : tt('actions.notAvailableForRecord', 'Not available for this record'),
-    id: `${id}-reason`,
-    labelId: `${id}-label`,
+    ...ids,
   };
 }
 

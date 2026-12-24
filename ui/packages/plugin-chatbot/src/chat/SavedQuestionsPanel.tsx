@@ -29,7 +29,7 @@ import {
 import { useObjectTranslation } from '@object-ui/i18n';
 import { SchemaRendererContext, type ApiFetch } from '@object-ui/react';
 import { BookmarkCheck, Loader2, Play, Trash2 } from 'lucide-react';
-import { SmartToolOutput } from './toolSummary';
+import { SavedRunResult } from './SavedRunResult';
 import {
   DEFAULT_ANSWER_SAVE_BASE,
   deleteSavedQuestion,
@@ -227,7 +227,7 @@ export function SavedQuestionsPanel({ apiBase = DEFAULT_ANSWER_SAVE_BASE }: Save
                     ) : null}
                     {runState?.state === 'done' ? (
                       <div data-saved-question-result className="overflow-x-auto rounded-md bg-muted/30">
-                        <SmartToolOutput output={runState.result.result} />
+                        <SavedRunResult result={runState.result.result} />
                       </div>
                     ) : null}
                   </li>

@@ -1098,6 +1098,11 @@ const ru = {
     readOnly: {
       short: "Только чтение",
     },
+    synced: {
+      title: 'Синхронизировано из другой системы',
+      body: 'Эти записи создаёт синхронизация, поэтому здесь они доступны только для чтения. Измените их в исходной системе; следующая синхронизация перенесёт изменение.',
+      note: 'Из другой системы, здесь только чтение. Изменяйте там',
+    },
     systemWritable: {
       short: "Встроенный · можно изменять",
       title: "Определено платформой, доступно администратору для записи",
@@ -1944,13 +1949,14 @@ const ru = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: "Данных пока нет",
-      message: "Виджет успешно загружен, но запрос пока не вернул ни одной записи.",
+      title: "Нечего показать",
+      message: "Сейчас здесь ничего нет.",
       sourceLabel: "Источник данных:",
     },
     loading: "Загрузка…",
@@ -3735,7 +3741,7 @@ const ru = {
         submitting: "Обновление…",
         mismatch: "Новые пароли не совпадают.",
         sameAsTemporary: "Выберите новый пароль, отличный от временного.",
-        wrongPassword: "Введён неверный пароль. Проверьте его и попробуйте снова.",
+        wrongPassword: "Текущий пароль введён неверно. Проверьте его и попробуйте снова.",
         failed: "Не удалось изменить пароль.",
       },
       mfa: {
@@ -3899,6 +3905,13 @@ const ru = {
     docConflictTitle: 'Выберите пакет',
     docConflictDescription: 'Документ с именем {{name}} есть в нескольких установленных пакетах. Откройте нужный.',
     docConflictCandidates: 'Пакеты, в которых есть этот документ',
+    docAccessDenied: 'У вас нет доступа к этой документации',
+    docNotFoundTitle: 'Документация не найдена',
+    docNotFoundDescription: 'Документ с именем {{name}} не установлен. Возможно, он относится к пакету, который не установлен, или был удалён в более новой версии.',
+    bookNotFoundTitle: 'Руководство не найдено',
+    bookNotFoundDescription: 'Руководство с именем {{name}} не установлено.',
+    bookOrDocNotFoundDescription: 'Руководство или документ с именем {{name}} не установлены.',
+    bookEmpty: 'В этом руководстве пока нет документов.',
     documentation: 'Документация',
     uncategorized: 'Без категории',
     backToApp: 'Назад в {{app}}',
