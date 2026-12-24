@@ -52,6 +52,12 @@ import names no organization, or the host has no `sys_unit`, a cell is a code on
 could be one of those units. The import template offers names only where that person's import
 reads them.
 
+Names are read among the units the person may read. Where permissions withhold one of the
+organization's units from them, or its `code`, that unit is reached by its code only: its
+label names nothing, and a cell with that text is judged by the other units alone. An
+organization's own "Pallet" that the person may not read is then not a second match, and the
+cell is read as the standard pallet. To avoid that, write the code.
+
 ## Converting a field that already holds rows
 
 A `text` column holds whatever its writers typed: `kg`, `KG`, `公斤`, `pcs`. Making that

@@ -228,13 +228,13 @@ describe('[#44370] a code of the organization is itself, whatever its reader may
     expect(stored).toEqual({ ROLL: 'ROLL', piece: 'H87', 'box of 12': 'BOX_12' });
   });
 
-  it('a withheld `code` field: the same', async () => {
+  it('a withheld `code` field: the same, and an own label names nothing, so only the standard unit answers to it', async () => {
     const { readable, report, stored } = await importNarrowed(
       { fields: { 'sys_unit.code': { readable: false, editable: false } } },
-      ['ROLL', 'piece'],
+      ['ROLL', 'piece', 'Pallet'],
     );
     expect(readable).toEqual([undefined, undefined, undefined]);
-    expect(report).toMatchObject({ ok: 2, errors: 0 });
-    expect(stored).toEqual({ ROLL: 'ROLL', piece: 'H87' });
+    expect(report).toMatchObject({ ok: 3, errors: 0 });
+    expect(stored).toEqual({ ROLL: 'ROLL', piece: 'H87', Pallet: 'XPX' });
   });
 });
