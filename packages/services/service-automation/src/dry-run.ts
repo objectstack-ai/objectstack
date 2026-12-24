@@ -651,7 +651,7 @@ function setAtPath(root: Record<string, unknown>, path: string, value: unknown):
  *
  * Each text slot renders as its live executor renders it, in the same locale
  * (`options.locale`, on the run's context). Measured: the `notify` executor
- * renders `title`, `message` and `actionUrl`, and the `http` executor `url`
+ * renders `title`, `message`, `actionUrl` and `dedupKey`, and the `http` executor `url`
  * and each `headers` value, through `renderTextSlot` with no translation, so
  * they render the authored text here too. The `save_notice` executor
  * translates its `message` (`flows.<flow>.notices.<node_id>.message`), so it

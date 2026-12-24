@@ -387,7 +387,7 @@ export interface FlowConfigField {
    *     token there, so the picker inserts `{{ x }}` and the inline check flags
    *     a single brace with the double-brace fix. Set on the slots the spec's
    *     `FLOW_NODE_TEXT_SLOTS` names: `notify` `title` / `message` /
-   *     `actionUrl`, `screen` `title` / `description`, `end` `message`, `http`
+   *     `actionUrl` / `dedupKey`, `screen` `title` / `description`, `end` `message`, `http`
    *     `url`, and `http` `headers`, a key/value map whose every value is one
    *     (objectui#12101) — and carried onto a served field of the same key by
    *     `mergeServerFlowFields`, since the published descriptor marks none of
@@ -1336,6 +1336,11 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
     // `actionUrl`; a stored `url` shows in the Advanced (JSON) block.
     cfg('actionUrl', 'Click-through URL', 'text', {
       help: 'Explicit link; overrides the one synthesized from Link object/record. Renders {{ }} holes.',
+      refMode: 'hole',
+    }),
+    cfg('dedupKey', 'Send once per', 'text', {
+      placeholder: 'low-stock-{{ record.id }}',
+      help: 'Stops this step from sending the same notification twice. A later run whose text here comes out the same sends nothing. Add what makes a notification new, such as a date or a status. Leave empty to send on every run.',
       refMode: 'hole',
     }),
   ],
