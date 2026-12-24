@@ -1,5 +1,6 @@
 ---
 '@objectstack/spec': minor
+'@objectstack/lint': patch
 '@object-ui/i18n': patch
 '@object-ui/plugin-chatbot': patch
 '@object-ui/app-shell': patch
@@ -17,5 +18,7 @@ The console's chat draws one line above the first message the assistant sees dir
 `useObjectChat` takes the host's last read as the new option `conversationRead`. A chat message may carry two new fields: `rowIds`, the ids of the stored rows it was folded from, and `windowStart`, which marks the message the line is drawn above.
 
 The platform tool list (`PLATFORM_TOOLS_BY_PACKAGE`) gains `search_conversation`, the tool the assistant looks earlier parts up with, and every locale pack labels its step: "Look back in this conversation" (「翻查这个对话」).
+
+`os validate`, `os lint` and `os build` now warn about a skill offered over MCP that binds `search_conversation`, because no MCP connection serves the tool.
 
 **BREAKING** accept-set narrowing for anyone who authors tool records (`stack.tools`, `*.tool.ts`, a `defineTool` call, a `tool` item saved in an environment): every name in the platform tool list is a reserved tool-record name, so an authored tool record named `search_conversation` is now refused at parse, at `name`. Fix: rename that tool record, and the name in every skill that grants it.
