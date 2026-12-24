@@ -3364,3 +3364,30 @@ describe('audit writers — an activity row never carries a platform-maintained 
     expect(Object.keys(JSON.parse(activity.metadata).new)).not.toContain('__search');
   });
 });
+
+describe('audit writers — the working state of an import job (#44861)', () => {
+  const JOB = { id: 'job-1', object_name: 'crm_lead', status: 'running', processed_rows: 200, undo_log: { created: ['a'], updated: [] } };
+  const update = async (result: Record<string, unknown>, object = 'sys_import_job') => {
+    const { engine, fire, created } = makeEngine({
+      ...SINGLE_TENANT, sys_import_job: Object.keys(JOB), crm_lead: Object.keys(JOB),
+    });
+    installAuditWriters(engine as any, 'test.audit');
+    await fire('afterUpdate', { object, input: { id: JOB.id }, previous: JOB, result: { ...JOB, ...result }, session: { userId: 'u_alice' } });
+    return created.filter((c) => c.object === 'sys_audit_log').map((c) => c.row);
+  };
+
+  it('a write that only stores the undo log so far writes no row', async () => {
+    expect(await update({ undo_log: { created: ['a', 'b'], updated: [] } })).toEqual([]);
+  });
+
+  it('a progress write records its counts and status, not the log', async () => {
+    const [row] = await update({ processed_rows: 400, status: 'succeeded', undo_log: { created: ['a', 'b'], updated: [] } });
+    expect(JSON.parse(row.old_value)).toEqual({ processed_rows: 200, status: 'running' });
+    expect(JSON.parse(row.new_value)).toEqual({ processed_rows: 400, status: 'succeeded' });
+  });
+
+  it('a field of that name on another object is recorded', async () => {
+    const [row] = await update({ undo_log: { created: [], updated: [] } }, 'crm_lead');
+    expect(JSON.parse(row.new_value)).toEqual({ undo_log: { created: [], updated: [] } });
+  });
+});

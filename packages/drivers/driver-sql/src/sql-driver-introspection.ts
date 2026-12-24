@@ -248,6 +248,9 @@ export async function introspectColumns(this: Pick<IntrospectionHost, 'introspec
       primaryKey: false,
       isUnique: false,
       maxLength,
+      ...(info.numericScale === undefined
+        ? {}
+        : { numericPrecision: info.numericPrecision, numericScale: info.numericScale }),
     });
   }
 
