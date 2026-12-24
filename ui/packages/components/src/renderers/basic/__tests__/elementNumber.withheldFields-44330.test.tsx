@@ -25,6 +25,12 @@ import { render, cleanup, waitFor } from '@testing-library/react';
 import { AdapterCtx, SchemaRenderer } from '@object-ui/react';
 // Registers every `element:*` renderer at module scope (objectui#3010).
 import '../../../renderers';
+// [#44330] The source under test (`layout/react-page.tsx`) loads
+// `@object-ui/react-runtime` through a dynamic `import()` inside a handler, so
+// the first case to reach it would pay that transform inside a clocked
+// `testTimeout` window (check:test-source-alias). Pay it at module top during
+// COLLECTION instead — this only moves WHERE the load happens, not whether.
+import '@object-ui/react-runtime';
 
 afterEach(cleanup);
 
