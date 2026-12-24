@@ -200,6 +200,58 @@ for (const cell of CELLS) {
   );
 }
 
+describe('[#44638] what runs after the write', () => {
+  it('the after hook, the event and the roll-up see the row as this write stored it', async () => {
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true } as any);
+    const engine = new ObjectQL();
+    try {
+      engine.registerDriver(driver as never, true);
+      await engine.init();
+      const SHEET = 'rest_fresh_row_sheet_44638';
+      engine.registry.registerObject({
+        name: SHEET, label: 'Count sheet',
+        fields: {
+          name: { name: 'name', type: 'text' },
+          off: { name: 'off', type: 'summary', summaryOperations: { object: LINE, field: 'difference', function: 'sum' } },
+        },
+      } as any);
+      engine.registry.registerObject({ ...OBJECT, fields: { ...OBJECT.fields, sheet: { name: 'sheet', type: 'master_detail', reference: SHEET } } } as any);
+      await engine.syncSchemas();
+      await installDefaultOrganization(engine);
+      const numbers = (row: any) => [row.counted, row.system, row.difference].map(Number);
+      const held = new AsyncLocalStorage<ReturnType<typeof gate>>();
+      const hooks: number[][][] = [];
+      const events: number[][] = [];
+      await engine.insert(SHEET, { id: 's1', name: 'Shelf' } as never, SYS as never);
+      await engine.insert(LINE, { id: 'l1', sheet: 's1', counted: 97, system: 100 } as never, SYS as never);
+      await engine.insert(LINE, { id: 'l2', sheet: 's1', counted: 9, system: 10 } as never, SYS as never);
+      engine.registerHook('beforeUpdate', async () => { await held.getStore()?.pass(); }, { object: LINE, packageId: PACKAGE });
+      engine.registerHook('afterUpdate', async (ctx: any) => { hooks.push([numbers(ctx.previous), numbers(ctx.result)]); }, { object: LINE, packageId: PACKAGE });
+      engine.setRealtimeService({
+        publish: async (event: any) => { if (event.object === LINE) events.push(numbers(event.payload.after)); },
+        subscribe: async () => 'none', unsubscribe: async () => {},
+      } as any);
+
+      const g = gate();
+      const first = held.run(g, () => engine.update(LINE, { id: 'l1', counted: 98 }, SYS as never));
+      await g.at;
+      await engine.update(LINE, { id: 'l1', system: 105 }, SYS as never);
+      g.open();
+      const answer = await first;
+
+      const row = await engine.findOne(LINE, { where: { id: 'l1' } } as never);
+      expect(numbers(row)).toEqual([98, 105, -7]);
+      expect(numbers(answer)).toEqual([98, 105, -7]);
+      expect(hooks).toEqual([[[97, 100, -3], [97, 105, -8]], [[97, 105, -8], [98, 105, -7]]]);
+      expect(events).toEqual([[97, 105, -8], [98, 105, -7]]);
+      const sheet = (await engine.findOne(SHEET, { where: { id: 's1' } } as never)) as Data;
+      expect(Number(sheet.off)).toBe(-8);
+    } finally {
+      await engine.destroy().catch(() => {});
+    }
+  });
+});
+
 describe('[#44638] an object on a second datasource', () => {
   it('is held on its own datasource, and its inner reads do not wait for the held connection', async () => {
     const sqlite = () => ({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });

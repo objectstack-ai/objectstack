@@ -33,7 +33,7 @@
  */
 
 import { formulaWorkCalendarsFor } from './formula-work-calendars.js';
-import type { DroppedFieldsEvent, EngineUpdateOptions, HookContext, QueryAST } from '@objectstack/spec/data';
+import type { DriverOptions, DroppedFieldsEvent, EngineUpdateOptions, HookContext, QueryAST } from '@objectstack/spec/data';
 import type { UpdateIncrementOptions, UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
 import { collectComposableReadableIds } from './filter-comparand-shape.js';
 import { refuseHookSyncProvenanceWrite, refuseSyncProvenanceWrite, snapshotSyncKeys } from './sync-provenance-write.js';
@@ -50,6 +50,7 @@ import { mergeDriverOptionsIntoHookView } from './engine-driver-options.js';
 import { recordNotFoundError } from '@objectstack/core';
 import { SummaryRecomputeError } from './summary-errors.js';
 import { ReadonlyFieldRejectedError } from './readonly-strict-errors.js';
+import { enrolSecretRows, onFreshRow, storesAnExpression } from './stored-expression-fresh-row.js';
 import { HookTargetRebindError } from './hook-target-rebind-errors.js';
 import { UpdateHookResultNotWriteShapeError, isUpdateResultShape } from './verb-hook-result-shape.js';
 import { DuplicateRecordError } from './duplicate-record-error.js';
@@ -1752,6 +1753,11 @@ export class UpdateFacet {
                    && holdsOnlyFederatedAddress(updateSchema, hookContext.input.data as Record<string, unknown>, hookContext.input.id));
                // Both strips are done: wrap and judge what is left.
                judgeStrippedPayload(hookContext.input.data as Record<string, unknown>);
+               // [#44638] From here to the statement, one step over `priorRecord`
+               // and the options the statement rides: a write that stores a
+               // computed value runs it on a row read again under a lock, in a
+               // transaction of its own (the call below the step's end).
+               const settleAndWrite = async (driverOptions: DriverOptions | undefined): Promise<void> => {
                // [#5126] Both strip passes are done; refuse now if the caller
                // asked for loud. Before `evaluateValidationRules` deliberately:
                // strict is about the payload the caller SENT, and reporting
@@ -1929,7 +1935,7 @@ export class UpdateFacet {
                // can refuse this write and immediately before the statement; a
                // statement that fails takes it back (the outer `catch`). Only the
                // rows the payload still names: a key a strip took out takes its row.
-               await this.persistSecretRows(sealedSecretsNamedBy(sealedSecrets, hookContext.input.data as Record<string, unknown>), writtenSecrets);
+               await this.persistSecretRows(enrolSecretRows(this.facade, driver, sealedSecretsNamedBy(sealedSecrets, hookContext.input.data as Record<string, unknown>), driverOptions), writtenSecrets);
                try {
                    // [ADR-0142 D4] A write under a precondition is the driver's
                    // conditional update plus a readback — see
@@ -1959,6 +1965,24 @@ export class UpdateFacet {
                      throw new ConcurrentUpdateError(object, String(hookContext.input.id), 'changed');
                    }
                    throw envelopeDriverWriteRefusal(driverError, object, this.getSchema(object), 'update', updateMsgCtx);
+               }
+               };
+               // [#44638] An `increment` has read this row again already
+               // (`lockedRow`), and a no-op stores nothing: both keep their row.
+               if (!lockedRow && !noOpUpdate && storesAnExpression(storedExpressionPlan, hookContext.input.data as Record<string, unknown>)) {
+                   await onFreshRow({
+                     engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions,
+                     read: async (locked) => {
+                       const row = await this.readUpdatePriorRow(object, id, opCtx.context, { ...(hookContext.input.options as object | undefined), ...(locked ? { lockRows: true } : {}) }, opCtx.driverTenantScopeCheck);
+                       if (!row) throw recordNotFoundError(object, id, opCtx.context);
+                       return row;
+                     },
+                   }, async (row, options) => {
+                     priorRecord = row;
+                     await settleAndWrite(options);
+                   });
+               } else {
+                   await settleAndWrite(driverOptions);
                }
                // [#21613] The by-id update returns the driver's post-write
                // readback (`select *` on driver-sql), so a column no metadata
