@@ -381,7 +381,7 @@ isolation (`tenancy.enabled` + `tenancy.tenantField`).
 | `ExecutionContext.isSystem === true` | No (auto-`bypassTenantAudit`) | Kernel-internal mirrors, scheduled hooks |
 | Explicit `organization_id` on insert row | Wins | Admin tooling can target a specific tenant |
 | `driver.execute()` / `engine.execute(sql)` | No | Raw SQL is on you |
-| `driver.bulkUpdate` | Yes (it loops `update`) | Same scope as `update` |
+| `driver.bulkUpdate` | Yes (one statement on PostgreSQL, else it loops `update`) | Same scope as `update` |
 
 ### Audit warning
 

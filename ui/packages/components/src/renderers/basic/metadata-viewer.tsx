@@ -696,7 +696,7 @@ function PermissionView({ name }: ViewerProps) {
         <table className="w-full border-separate border-spacing-0 text-xs">
           <thead>
             <tr className="text-muted-foreground">
-              <th className="border-b px-2 py-1.5 text-left font-medium">
+              <th className="border-b px-2 py-1.5 text-start font-medium">
                 {t('element.metadataViewer.object', { defaultValue: 'Object' })}
               </th>
               {CRUD.map((c) => (

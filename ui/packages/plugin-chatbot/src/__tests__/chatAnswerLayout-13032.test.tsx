@@ -131,7 +131,7 @@ describe('an assistant answer in the side panel (objectui#13032)', () => {
     const firstHeader = await screen.findByRole('columnheader', { name: 'Account' });
     const firstCell = screen.getByRole('cell', { name: 'Acme Corporation' });
     for (const cell of [firstHeader, firstCell]) {
-      expect(cell).toHaveClass('first:sticky', 'first:left-0');
+      expect(cell).toHaveClass('first:sticky', 'first:start-0');
       expect(fontSizePx(cell)).toBe(13);
       expect(cell.parentElement!.firstElementChild).toBe(cell);
     }
