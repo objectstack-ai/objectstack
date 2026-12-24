@@ -31,6 +31,15 @@ function eventType(handlerName: string): string {
   return handlerName.slice(2).toLowerCase();
 }
 
+/**
+ * Passive for touch, as React listens to it. A hover card cancels `touchstart`
+ * on its trigger; were that to take effect, a tap would send no click and the
+ * page would not scroll from there. A menu needs its other cancels to work.
+ */
+function listenOptions(type: string): AddEventListenerOptions {
+  return { passive: type.startsWith('touch') };
+}
+
 function isElement(value: unknown): value is Element {
   // Not `instanceof`: a preview may draw into the document of another frame.
   return !!value && (value as Partial<Node>).nodeType === 1;
@@ -111,10 +120,12 @@ export function OverlayTriggerNode(props: OverlayTriggerNodeProps) {
   // After every render too: the primitive's handlers are new functions each time.
   React.useLayoutEffect(() => {
     if (!element) return;
-    const listened = Object.entries(props).filter(isInputHandler);
-    for (const [key, handler] of listened) element.addEventListener(eventType(key), handler);
+    const listened = Object.entries(props)
+      .filter(isInputHandler)
+      .map(([key, handler]) => [eventType(key), handler] as const);
+    for (const [type, handler] of listened) element.addEventListener(type, handler, listenOptions(type));
     return () => {
-      for (const [key, handler] of listened) element.removeEventListener(eventType(key), handler);
+      for (const [type, handler] of listened) element.removeEventListener(type, handler, listenOptions(type));
     };
   });
 

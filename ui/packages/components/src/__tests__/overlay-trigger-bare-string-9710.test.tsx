@@ -563,6 +563,17 @@ describe('an authored trigger hands its element to the primitive (objectstack#44
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['hover-card', 'touchstart', {}, false],
+    ['dropdown-menu', 'pointerdown', { button: 0 }, true],
+    ['dropdown-menu', 'keydown', { key: 'Enter' }, true],
+  ])('on the button of a `%s`, `%s` with %j is cancelled: %s', (type, eventName, init, takesEffect) => {
+    render(<OpenBlock type={type} trigger={button} />);
+    const event = Object.assign(new Event(eventName, { bubbles: true, cancelable: true }), init);
+    act(() => void drawn('button').dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(takesEffect);
+  });
+
   it('follows a trigger whose renderer arrives late, and one that draws another element', async () => {
     let arrive = () => {};
     ComponentRegistry.registerLazy(
