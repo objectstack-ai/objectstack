@@ -613,6 +613,9 @@ describe('a screen answer named like a later loop or map variable is read the sa
         for (const flow of Object.keys(ITERATING_FIELDS)) {
             expect(await readsOf(FLOWS[flow])).toEqual({ [ITERATING_FIELDS[flow]!]: [screenField] });
         }
+        // The rebound name is the flow's only input.
+        const onlyInput = { ...FLOWS.resolve_loop_item, variables: [{ name: 'article', type: 'text', isInput: true }] };
+        expect(await readsOf(onlyInput)).toEqual({ article: [screenField] });
         // A `get_record` by the rebound name is not the caller's value once the loop has run: undeclared, as before.
         const getByRebound = {
             ...FLOWS.resolve_loop_item,
