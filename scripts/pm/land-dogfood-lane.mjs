@@ -60,7 +60,7 @@
  *            the verdict's roster loop, its credential file names and its success line — is the matrix size. A verdict
  *            whose roster is shorter than the matrix passes a battery with a shard it never counted.
  *
- * The self-test reads the live pair (no drift) and mutated copies of it, among them the lane put back to three shards.
+ * The self-test reads the live pair (no drift) and mutated copies of it, among them the lane put back one shard.
  */
 
 import { existsSync, readFileSync } from 'node:fs';

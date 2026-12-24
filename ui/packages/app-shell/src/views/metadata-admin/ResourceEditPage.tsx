@@ -191,6 +191,7 @@ import { OPEN_ROW_LIST_REASON, brokenOpenRowLists } from './OpenRowListEditor.js
 import { buildCreateModeBody, namedCreateBody, seedStructuralDefaults, unsetSeedPlaceholders } from './createBody.js';
 import { errorCodeIs, errorCodeIsAnyOf } from '@object-ui/types';
 import { useCanAuthorMetadata, useCanReadAuthoringTrail } from '../../hooks/useCanAuthorMetadata.js';
+import { usePhoneViewport } from '../../hooks/usePhoneViewport.js';
 import { environmentScopeSuffix, isEnvironmentScope, useWalledCatalogReadOnly } from './catalog-scope.js';
 import { PositionHoldersSection } from './PositionHoldersSection.js';
 import { PositionPermissionSetsSection } from './PositionPermissionSetsSection.js';
@@ -1900,6 +1901,11 @@ function MetadataResourceEditPageImpl({
   // navigations since most users live in the form 99% of the time.
   const [inspectorTab, setInspectorTab] =
     React.useState<'properties' | 'source'>('properties');
+
+  // Below the phone breakpoint the preview stacks above the inspector. Only the
+  // group's orientation follows the width, never the tree: crossing the
+  // breakpoint must not remount the form.
+  const phone = usePhoneViewport();
 
   // Designer-style split-panel state. The inspector (right form panel)
   // can collapse to give the preview the full canvas. The collapsed
@@ -4189,11 +4195,14 @@ function MetadataResourceEditPageImpl({
                 className={
                   isFullscreen
                     ? 'fixed inset-0 z-50 bg-background flex flex-col p-3'
-                    : 'relative flex-1 min-h-0 flex'
+                    : phone
+                      ? // Stacked, two parts share the height: the page scrolls rather than starve them.
+                        'relative flex-1 min-h-144 flex'
+                      : 'relative flex-1 min-h-0 flex'
                 }
               >
                 <ResizablePanelGroup
-                  orientation="horizontal"
+                  orientation={phone ? 'vertical' : 'horizontal'}
                   className="flex-1 min-h-0 rounded-md border bg-background overflow-hidden"
                   id={`metadata-edit-${type}`}
                 >
@@ -4340,7 +4349,9 @@ function MetadataResourceEditPageImpl({
                     className={
                       inspectorCollapsed
                         ? 'hidden'
-                        : 'w-1.5 bg-border/40 hover:bg-primary/40 active:bg-primary/60 transition-colors'
+                        : 'w-1.5 bg-border/40 hover:bg-primary/40 active:bg-primary/60 transition-colors' +
+                          // Stacked: as thick as the side-by-side one, its grip above the inspector's sticky header.
+                          (phone ? ' aria-[orientation=horizontal]:h-1.5 z-20' : '')
                     }
                   />
                   <ResizablePanel
