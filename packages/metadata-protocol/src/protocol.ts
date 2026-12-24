@@ -635,6 +635,7 @@ import { ProtocolHistoryAndPublishFacet } from './protocol-history-and-publish.j
 import type { RegistryQuestion } from './registry-question.js';
 // [#29985 codemod] Package revert, duplicate, import, orphans, commits, revertCommit, rollback: the members below delegate to its facet, `ProtocolPackageCommitsFacet`.
 import { ProtocolPackageCommitsFacet } from './protocol-package-commits.js';
+import type { ChangedSinceItem, LaterEdits } from './protocol-commit-changed-since.js';
 import { ProtocolPackageMoveInFacet, type MoveIntoPackageRequest } from './protocol-package-move-in.js';
 // [#29985 codemod] Diff, deleteMetaItem, loadMetaFromDb, load reports, findReferencesToMeta: the members below delegate to its facet, `ProtocolDiffDeleteLoadFacet`.
 import { ProtocolDiffDeleteLoadFacet } from './protocol-diff-delete-load.js';
@@ -10830,9 +10831,11 @@ export class ObjectStackProtocolImplementation implements
         /**
          * [#23073] `member` — the bundle member the item is (`'zh-CN'`, the
          * canonical `'en-US'`), as the stored revert plan records it; absent
-         * for a type with no members.
+         * for a type with no members. [ADR-0067 D3] `writtenVersion` — the
+         * history version the item stood at once the commit was made (`null`:
+         * the commit left no row); absent on a commit recorded before it.
          */
-        items: Array<{ type: string; name: string; member?: string; existedBefore: boolean; prevVersion: number | null }>;
+        items: Array<{ type: string; name: string; member?: string; existedBefore: boolean; prevVersion: number | null; writtenVersion?: number | null }>;
         createdAt?: string;
     }>> {
         // [#29985 codemod] The body moved to `protocol-package-commits.ts`; it reaches this class through `protocol-host.ts`.
@@ -10924,6 +10927,24 @@ export class ObjectStackProtocolImplementation implements
      * is filled over its existing rows by the save door's fill
      * (`protocol-stored-expression-fill.ts`), each field reported on
      * `advisories`, omitted when empty.
+     *
+     * [ADR-0067 D3, amendment of 2026-12-24] The revert compares every item
+     * with the version the commit wrote before it writes anything
+     * (`protocol-commit-changed-since.ts` holds the rule). When an item was
+     * edited, deleted or created again since, or the commit does not say
+     * which version it wrote, and the request carries no `laterEdits`, the
+     * revert is refused `409 COMMIT_REVERT_CONFIRMATION_REQUIRED` with
+     * nothing written: `details.findings` names each such item (what, who,
+     * when), `details.findingSet` is the token of that set and
+     * `details.confirmWith` names the member that answers it. `laterEdits:
+     * 'keep'` leaves those items as they are and reverts the rest (`kept[]`);
+     * `'replace'` reverts them too (`replaced[]`). A `findingSet` that is not
+     * the set standing now is refused the same way. When every item is kept,
+     * nothing is written, no revert commit is recorded and `success` is true.
+     * A kept `view` row counts as not put back for the `form` rule above.
+     * Each write is pinned to the row version that was compared: a save that
+     * lands in between is reported in `failed[]` (`METADATA_CONFLICT`) and is
+     * not overwritten. The items of one revert are still not one transaction.
      */
     async revertCommit(request: {
         commitId: string;
@@ -10934,12 +10955,20 @@ export class ObjectStackProtocolImplementation implements
          */
         packageId?: string;
         actor?: string;
+        /** [ADR-0067 D3] What to do with the items changed since the commit; without it such a revert is refused and asks. */
+        laterEdits?: LaterEdits;
+        /** [ADR-0067 D3] The `findingSet` of the refusal this call answers; another set standing now asks again. */
+        findingSet?: string;
     }): Promise<{
         success: boolean;
         revertedCount: number;
         failedCount: number;
         reverted: Array<{ type: string; name: string; action: 'removed' | 'restored' }>;
         failed: Array<{ type: string; name: string; error: string; code?: string }>;
+        /** [ADR-0067 D3] The items changed since that `laterEdits: 'keep'` left as they are; omitted when none. */
+        kept?: ChangedSinceItem[];
+        /** [ADR-0067 D3] The items changed since that `laterEdits: 'replace'` reverted with the rest; omitted when none. */
+        replaced?: ChangedSinceItem[];
         revertCommitId?: string;
         /** [#32700] What the revert did to the rows of an object it restored; omitted when nothing to report. */
         advisories?: RuntimeAuthoringIssue[];
@@ -10970,6 +10999,13 @@ export class ObjectStackProtocolImplementation implements
      * [#32700] `advisories` carries every step's own `advisories` (its storage
      * sync refusals and stored-expression fill notices), in step order;
      * omitted when no step raised one.
+     *
+     * [ADR-0067 D3] A rollback takes later edits back: each step reverts with
+     * `laterEdits: 'replace'`, which this method states itself, so its callers
+     * send nothing new. `replaced[]` names every item whose later edit a step
+     * replaced, with the step's commit; omitted when none. An item saved
+     * without a commit, and in no commit newer than the target, is not
+     * reached.
      */
     async rollbackToPackageCommit(request: {
         commitId: string;
@@ -10984,6 +11020,8 @@ export class ObjectStackProtocolImplementation implements
         success: boolean;
         revertedCommits: string[];
         failed: Array<{ commitId: string; error: string }>;
+        /** [ADR-0067 D3] Every item whose later edit a step replaced, with the step's commit; omitted when none. */
+        replaced?: Array<ChangedSinceItem & { commitId: string }>;
         /** [#32700] Every step's `advisories`, in step order; omitted when none has any. */
         advisories?: RuntimeAuthoringIssue[];
     }> {

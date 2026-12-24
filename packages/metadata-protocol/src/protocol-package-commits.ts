@@ -84,6 +84,7 @@ import {
 import { zodIssuesToMetadataIssues } from './protocol-metadata-issues.js';
 import {
     bundleMemberDiscriminator,
+    commitPlanKey,
     memberOption,
     mutationEventMember,
     resolveBundleMemberSelector,
@@ -113,6 +114,14 @@ import { objectDefaultVisibilityAppDefault, objectDefaultVisibilityChange, objec
 import { permissionSetAdjustmentChanges, permissionSetAdjustmentDoorRefusalError } from './protocol-permission-set-adjustment-judge.js';
 import { positionAdjustmentChanges, positionAdjustmentDoorRefusalError } from './protocol-position-adjustment-judge.js';
 import { historyRowAttribution } from '@objectstack/metadata';
+import {
+    commitRevertConfirmationRequired,
+    compareCommitWithLive,
+    refuseRowCreatedSinceComparison,
+    REVERT_COMMIT_SOURCE,
+    type ChangedSinceItem,
+    type LaterEdits,
+} from './protocol-commit-changed-since.js';
 
 /**
  * [#30319] The grant keys of a stored permission set's `objects` map: what a
@@ -1197,7 +1206,7 @@ export class ProtocolPackageCommitsFacet {
              * canonical `'en-US'`), as the stored revert plan records it; absent
              * for a type with no members.
              */
-            items: Array<{ type: string; name: string; member?: string; existedBefore: boolean; prevVersion: number | null }>;
+            items: Array<{ type: string; name: string; member?: string; existedBefore: boolean; prevVersion: number | null; writtenVersion?: number | null }>;
             createdAt?: string;
         }>> {
         try {
@@ -1328,7 +1337,7 @@ export class ProtocolPackageCommitsFacet {
      *   nothing written, and stays as published; the commit's other items,
      *   of every other type, are still reverted.
      */
-    static async revertCommit(host: Pick<ProtocolHost, 'authoringChannel' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'applyRegistryWriteThrough' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findEnvironmentRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'namedBaseOverlayWriteRefusal' | 'parseCommitItems' | 'readRevertableCommit' | 'recordPackageCommit' | 'refuseOrganizationScopedWrite' | 'restoreArtifactRegistryView' | 'restoreWriteFor' | 'runMutationProjector'>, request: {
+    static async revertCommit(host: Pick<ProtocolHost, 'authoringChannel' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'applyRegistryWriteThrough' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo' | 'isArtifactBacked' | 'namedBaseOverlayWriteRefusal' | 'parseCommitItems' | 'readRevertableCommit' | 'recordPackageCommit' | 'refuseOrganizationScopedWrite' | 'restoreArtifactRegistryView' | 'restoreWriteFor' | 'runMutationProjector'>, request: {
             commitId: string;
             /**
              * The package the commit must belong to (ADR-0067): a commit of any
@@ -1337,12 +1346,18 @@ export class ProtocolPackageCommitsFacet {
              */
             packageId?: string;
             actor?: string;
+            /** [ADR-0067 D3] The caller's choice for the items changed since the commit; see the method's docblock. */
+            laterEdits?: LaterEdits;
+            /** [ADR-0067 D3] The `findingSet` of the refusal the caller answers: another set standing now asks again. */
+            findingSet?: string;
         }): Promise<{
             success: boolean;
             revertedCount: number;
             failedCount: number;
             reverted: Array<{ type: string; name: string; action: 'removed' | 'restored' }>;
             failed: Array<{ type: string; name: string; error: string; code?: string }>;
+            kept?: ChangedSinceItem[];
+            replaced?: ChangedSinceItem[];
             revertCommitId?: string;
             advisories?: RuntimeAuthoringIssue[];
         }> {
@@ -1356,6 +1371,20 @@ export class ProtocolPackageCommitsFacet {
         // item's rows are read, removed and restored under it below.
         const commitPackageId: string = row.package_id;
         const items = host.parseCommitItems(row.items);
+        // [ADR-0067 D3] Every item is compared with what stands now BEFORE
+        // the first write (`protocol-commit-changed-since.ts`). One changed
+        // since, or one the commit cannot be compared for, refuses the whole
+        // revert until the caller chooses; so does a choice that names a set
+        // of findings other than the one standing now.
+        const compared = await compareCommitWithLive(host, row, items);
+        const staleFindingSet = request.findingSet !== undefined && request.findingSet !== compared.findingSet;
+        if (compared.findings.length > 0 && (request.laterEdits === undefined || staleFindingSet)) {
+            throw commitRevertConfirmationRequired(request.commitId, compared, staleFindingSet);
+        }
+        // The items changed since that the caller kept, and those it had
+        // reverted with the rest: named on the answer, omitted when empty.
+        const kept: ChangedSinceItem[] = [];
+        const replaced: ChangedSinceItem[] = [];
         // #4556 — threaded into repo.put/delete → `recorded_by`; NULL when the
         // revert carries no human actor.
         const actor = request.actor ?? null;
@@ -1382,20 +1411,35 @@ export class ProtocolPackageCommitsFacet {
         // a new object) are removed before the thing they reference; every
         // `form` item after the `view` rows the commit edited (ADR-0159 D5).
         for (const it of revertWalkOrder(items)) {
+            // [ADR-0067 D3] What the comparison found for this item, and the
+            // live version it was compared at: each write below is pinned to it.
+            const planKey = commitPlanKey(it);
+            const changedSince = compared.changed.get(planKey);
+            const changedItem = (): ChangedSinceItem => ({
+                type: it.type, name: it.name, ...(it.member !== undefined ? { member: it.member } : {}), change: changedSince!,
+            });
+            if (changedSince !== undefined && request.laterEdits === 'keep') {
+                kept.push(changedItem());
+                continue;
+            }
             // [ADR-0159 D5, ADR-0067 D3] A `form` item is taken back only once
             // every `view` row the commit edited stands again: one that could
-            // not be put back keeps the form as published, reported here with
-            // nothing written for it.
-            const notPutBack = singularPlanType(it) === 'form' ? editedViewsNotPutBack(items, failed) : [];
+            // not be put back, or that the caller kept, keeps the form as
+            // published, reported here with nothing written for it.
+            const notPutBack = singularPlanType(it) === 'form' ? editedViewsNotPutBack(items, [...failed, ...kept]) : [];
             if (notPutBack.length > 0) {
+                const keptView = notPutBack.some((n) => kept.some((k) => singularPlanType(k) === 'view' && k.name === n));
                 failed.push({
                     type: it.type,
                     name: it.name,
                     error: `Commit item '${it.type}/${it.name}' was not reverted: the view row${notPutBack.length > 1 ? 's' : ''} `
-                        + `${notPutBack.map((n) => `'${n}'`).join(', ')} this commit also edited could not be put back, and a `
+                        + `${notPutBack.map((n) => `'${n}'`).join(', ')} this commit also edited `
+                        + `${keptView ? (notPutBack.length > 1 ? 'were not put back' : 'was not put back') : 'could not be put back'}, and a `
                         + 'form is taken back only once every view row its commit edited stands again. Nothing was written '
-                        + 'for it, so the form stays as published. The entry for each such row here says why it was '
-                        + 'not put back.',
+                        + 'for it, so the form stays as published. '
+                        + (keptView
+                            ? 'Each such row is named in `kept` or `failed` here, with why it was not put back.'
+                            : 'The entry for each such row here says why it was not put back.'),
                 });
                 continue;
             }
@@ -1604,7 +1648,14 @@ export class ProtocolPackageCommitsFacet {
                 // beside a row bound to its read-only base addressed whichever
                 // row the driver returned first — the base row, refused below
                 // or restored in the pair's name.
+                // [ADR-0067 D3] A row the comparison could not read is this
+                // item's failure, as its read here always was.
+                if (compared.unread.has(planKey)) throw compared.unread.get(planKey);
+                const pinned = compared.pins.get(planKey) ?? null;
                 const current = await repo.get(ref, { state: 'active', packageId: commitPackageId, ...memberOption(member) });
+                // …and a row that stands where the comparison read none was
+                // created in between: refused, nothing written for it.
+                refuseRowCreatedSinceComparison(ref, pinned, current);
                 if (!it.existedBefore) {
                     // [ADR-0168 D3.1] Removing an object extension's row takes its
                     // default visibility with it, and only the Setup door moves
@@ -1695,19 +1746,27 @@ export class ProtocolPackageCommitsFacet {
                     const removedVersion = current ? await replacedVersion() : null;
                     if (current) {
                         await repo.delete(ref, {
-                            parentVersion: current.hash,
+                            // [ADR-0067 D3] The version that was compared, not
+                            // the one read just now: a save in between is
+                            // refused by the store's lock (`METADATA_CONFLICT`).
+                            // (`pinned` is a version here: a row the
+                            // comparison did not read was refused above.)
+                            parentVersion: pinned ?? current.hash,
                             actor,
-                            source: 'protocol.revertCommit',
+                            source: REVERT_COMMIT_SOURCE,
                             intent,
                             state: 'active',
                             packageId: commitPackageId,
                             ...memberOption(member),
                         });
                         rowWritten = 'its row was removed from sys_metadata';
+                        if (changedSince !== undefined) replaced.push(changedItem());
                     }
                     revertPlan.push({
                         type: it.type, name: it.name, existedBefore: current !== null, prevVersion: removedVersion,
                         ...(member !== undefined ? { member } : {}),
+                        // The revert left no row.
+                        writtenVersion: null,
                     });
                     // [#6621] The registry must stop serving what the revert
                     // just removed — the #4521 rule on the DELETE side of it.
@@ -1922,7 +1981,11 @@ export class ProtocolPackageCommitsFacet {
                     const restoreReplaces = current ? await replacedVersion() : null;
                     const restored = await repo.restoreVersion(ref, restoreToVersion, {
                         actor,
-                        source: 'protocol.revertCommit',
+                        source: REVERT_COMMIT_SOURCE,
+                        // [ADR-0067 D3] The version that was compared (`null`:
+                        // no row stood): a save in between is refused by the
+                        // store's lock (`METADATA_CONFLICT`), never overwritten.
+                        expectedActiveHash: pinned,
                         // [#29414] The row restored is the committing package's.
                         packageId: commitPackageId,
                         message: `revert commit ${request.commitId}`,
@@ -1947,10 +2010,16 @@ export class ProtocolPackageCommitsFacet {
                         refusePlatformRecord: true,
                     });
                     rowWritten = `its row was restored to the body of version ${restoreToVersion}`;
-                    revertPlan.push({
+                    if (changedSince !== undefined) replaced.push(changedItem());
+                    const planned: CommitPlanItem = {
                         type: it.type, name: it.name, existedBefore: current !== null, prevVersion: restoreReplaces,
                         ...(member !== undefined ? { member } : {}),
-                    });
+                    };
+                    revertPlan.push(planned);
+                    // [ADR-0067 D3] The version the restore left the row at,
+                    // read back: what a revert of this revert compares with.
+                    const writtenVersion = await replacedVersion();
+                    if (writtenVersion !== null) planned.writtenVersion = writtenVersion;
                     // [#6621] #4521 — a revert is a live write like any other: the
                     // restored body must be the one the runtime dispatches on
                     // immediately, not after someone lists the type.
@@ -2099,7 +2168,9 @@ export class ProtocolPackageCommitsFacet {
 
         // Record the revert as its own commit (append-only history),
         // environment-wide like the commit it reverts (ADR-0131 D6/D7).
-        const revertCommit = await host.recordPackageCommit({
+        // [ADR-0067 D3] A revert that kept items and changed no row wrote
+        // nothing: it records no commit.
+        const revertCommit = kept.length > 0 && revertPlan.length === 0 ? null : await host.recordPackageCommit({
             packageId: row.package_id,
             operation: 'revert',
             message: `Revert: ${row.message ?? request.commitId}`,
@@ -2126,11 +2197,15 @@ export class ProtocolPackageCommitsFacet {
         }
 
         return {
-            success: failed.length === 0 && reverted.length > 0,
+            // [ADR-0067 D3] A revert that kept every item changed since and
+            // had nothing else to revert did what was asked.
+            success: failed.length === 0 && (reverted.length > 0 || kept.length > 0),
             revertedCount: reverted.length,
             failedCount: failed.length,
             reverted,
             failed,
+            ...(kept.length > 0 ? { kept } : {}),
+            ...(replaced.length > 0 ? { replaced } : {}),
             ...(revertCommit ? { revertCommitId: revertCommit.commitId } : {}),
             // Omitted, never `[]`, when there is nothing to report: a clean
             // revert's answer bytes are unchanged.
@@ -2152,6 +2227,7 @@ export class ProtocolPackageCommitsFacet {
             success: boolean;
             revertedCommits: string[];
             failed: Array<{ commitId: string; error: string }>;
+            replaced?: Array<ChangedSinceItem & { commitId: string }>;
             advisories?: RuntimeAuthoringIssue[];
         }> {
         // [ADR-0131 D6] FIRST: an organization-scoped rollback is refused.
@@ -2183,14 +2259,20 @@ export class ProtocolPackageCommitsFacet {
         // refused storage sync), in step order: dropped here, a fill a step
         // could not finish would be told to nobody.
         const advisories: RuntimeAuthoringIssue[] = [];
+        // [ADR-0067 D3] A rollback takes later edits back: each step reverts
+        // with the choice `replace`, stated here and by no caller, and the
+        // answer names every item whose later edit a step replaced.
+        const replaced: Array<ChangedSinceItem & { commitId: string }> = [];
         for (const c of toRevert) {
             try {
                 const step = await host.revertCommit({
                     commitId: c.id,
+                    laterEdits: 'replace',
                     ...(request.actor ? { actor: request.actor } : {}),
                 });
                 revertedCommits.push(c.id);
                 if (step.advisories) advisories.push(...step.advisories);
+                for (const item of step.replaced ?? []) replaced.push({ commitId: c.id, ...item });
                 // An item the step refused is returned, never thrown; its
                 // `error` is already client-facing (P11).
                 for (const item of step.failed) {
@@ -2221,7 +2303,13 @@ export class ProtocolPackageCommitsFacet {
             }
         }
         // Omitted, never `[]`, when no step had anything to report.
-        return { success: failed.length === 0, revertedCommits, failed, ...(advisories.length > 0 ? { advisories } : {}) };
+        return {
+            success: failed.length === 0,
+            revertedCommits,
+            failed,
+            ...(replaced.length > 0 ? { replaced } : {}),
+            ...(advisories.length > 0 ? { advisories } : {}),
+        };
     }
 
     /** The body of `ObjectStackProtocolImplementation#rollbackMetaItem`; the method's docblock there is its contract. */

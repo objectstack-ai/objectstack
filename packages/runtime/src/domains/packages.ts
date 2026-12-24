@@ -195,6 +195,8 @@ import {
     PackageInstallRequestSchema,
     PublishPackageDraftsRequestSchema,
     MoveIntoPackageRequestSchema,
+    RevertPackageCommitRequestSchema,
+    CommitRevertConfirmationDetailsSchema,
 } from '@objectstack/spec/api';
 // [#28640 ruling ③A] The export names each connector map the served read
 // withheld: the declaration of that list, and the redactor that decided it.
@@ -4014,15 +4016,46 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                 if (packageIsUnknown(registry, id)) {
                     return { handled: true, response: deps.error(`Package '${id}' not found`, 404) };
                 }
+                // [ADR-0067 D3] The caller's choice for items changed since
+                // the commit (`RevertPackageCommitRequestSchema`). A body that
+                // is no object, and every member the schema does not declare,
+                // is read as before: not at all.
+                const choice = RevertPackageCommitRequestSchema.safeParse(
+                    body && typeof body === 'object' && !Array.isArray(body) ? body : {},
+                );
+                if (!choice.success) {
+                    const located = choice.error.issues
+                        .map((issue) => `${issue.path.map(String).join('.') || '(body)'}: ${issue.message}`)
+                        .join('; ');
+                    return {
+                        handled: true,
+                        response: deps.error(
+                            `Invalid revert body — ${located}. Nothing was reverted: the body is `
+                            + '{ "laterEdits"?: "keep" | "replace", "findingSet"?: string }.',
+                            400,
+                        ),
+                    };
+                }
                 try {
                     const actor = resolvePackageWriteActor(_context);
                     const result = await protocol.revertCommit({
                         commitId,
                         packageId: id,
                         ...(actor !== undefined ? { actor } : {}),
+                        ...(choice.data.laterEdits !== undefined ? { laterEdits: choice.data.laterEdits } : {}),
+                        ...(choice.data.findingSet !== undefined ? { findingSet: choice.data.findingSet } : {}),
                     });
                     return { handled: true, response: deps.success(result) };
                 } catch (e: any) {
+                    // [ADR-0067 D3] The confirmation refusal, recognised by
+                    // its declared details BEFORE the generic catch: the
+                    // shared `resolveThrownHttpError` builds `details` from a
+                    // closed list and would drop the findings a caller chooses
+                    // by. `code` rides `details` into the promotion slot.
+                    const asks = e?.status === 409 ? CommitRevertConfirmationDetailsSchema.safeParse(e?.details) : undefined;
+                    if (asks?.success) {
+                        return { handled: true, response: deps.error(e.message, 409, { code: e.code, ...asks.data }) };
+                    }
                     return { handled: true, response: deps.errorFromThrown(e, 500) };
                 }
             }

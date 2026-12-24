@@ -61,6 +61,7 @@ import type { PreflightViolationCode } from './protocol-audit-entry.js';
 import { isNonCanonicalStoredType } from './protocol-stored-overlay-types.js';
 import { heldNameCreateRefusal } from './protocol-held-name.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { withWrittenVersions } from './protocol-commit-changed-since.js';
 import type { SeedAppliedLandedParsed } from '@objectstack/spec/api';
 // [#29985 codemod] `ObjectStackProtocolImplementation` here is `ObjectStackProtocolImplementationStatics` (imported AS the class): forwarders to its statics (#30147).
 import { ObjectStackProtocolImplementationStatics as ObjectStackProtocolImplementation } from './protocol.js';
@@ -2722,7 +2723,10 @@ export class ProtocolHistoryAndPublishFacet {
                         ...(request.message ? { message: request.message } : {}),
                         ...(request.actor ? { actor: request.actor } : {}),
                         ...(request.aiModel ? { aiModel: request.aiModel } : {}),
-                        items: committedItems,
+                        // [ADR-0067 D3] Each item with the version its row
+                        // stands at now, read back inside this transaction:
+                        // what a revert of this commit compares with.
+                        items: await withWrittenVersions(this, request.packageId, committedItems),
                         ...(publishedSeqs.length
                             ? { eventSeqStart: Math.min(...publishedSeqs), eventSeqEnd: Math.max(...publishedSeqs) }
                             : {}),

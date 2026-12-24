@@ -223,7 +223,7 @@ describe('a new position starts with no holders', () => {
     const published = await protocol.publishPackageDrafts({ packageId: PKG } as never) as { commitId?: string };
     await protocol.deleteMetaItem({ type: 'position', name: NAME, packageId: PKG } as never);
     await assign('org_a');
-    const answer = await protocol.revertCommit({ commitId: published.commitId } as never) as { failed?: unknown[] };
+    const answer = await protocol.revertCommit({ commitId: published.commitId, laterEdits: 'replace' } as never) as { failed?: unknown[] };
     expect(answer.failed).toEqual([expect.objectContaining({ name: NAME, error: expect.stringContaining('assignments still name it') })]);
     expect(await storedRows()).toHaveLength(0);
   });
@@ -393,7 +393,7 @@ describe('a position or permission set that people hold is not deleted', () => {
     await save('position', NAME, { mode: 'draft' });
     const published = await protocol.publishPackageDrafts({ packageId: PKG } as never) as { commitId?: string };
     await assign('org_a');
-    const answer = await protocol.revertCommit({ commitId: published.commitId } as never) as { failed?: unknown[] };
+    const answer = await protocol.revertCommit({ commitId: published.commitId, laterEdits: 'replace' } as never) as { failed?: unknown[] };
     expect(answer.failed).toEqual([expect.objectContaining({ name: NAME, code: 'RESOURCE_CONFLICT', error: expect.stringContaining('Cannot delete the position') })]);
     expect(await storedRows()).toHaveLength(1);
   });

@@ -306,7 +306,7 @@ describe('dogfood: package commit revert and rollback act only on a commit of th
     expectRefused(rollback.json.data.failed[0].error);
     expect(await served()).toBe('Before close 2');
 
-    const removal = await call('POST', `/packages/${SHOWCASE}/commits/${created}/revert`, {});
+    const removal = await call('POST', `/packages/${SHOWCASE}/commits/${created}/revert`, { laterEdits: 'replace' });
     expect(removal.status, JSON.stringify(removal.json)).toBe(200);
     expect(removal.json?.data).toMatchObject({
       success: true, revertedCount: 1, reverted: [{ type: 'view', name: OVERLAY, action: 'removed' }],
@@ -377,7 +377,7 @@ describe('dogfood: package commit revert and rollback act only on a commit of th
     expect(cleared.status, JSON.stringify(cleared.json)).toBe(200);
     expect(await servedLabel()).toBe(shipped);
 
-    const res = await call('POST', `/packages/${SHOWCASE}/commits/${edited}/revert`, {});
+    const res = await call('POST', `/packages/${SHOWCASE}/commits/${edited}/revert`, { laterEdits: 'replace' });
     expect(res.status, JSON.stringify(res.json)).toBe(200);
     expect(res.json?.data).toMatchObject({ success: false, revertedCount: 0, failedCount: 1 });
     expect(res.json?.data?.failed?.[0]).toMatchObject({ type: 'view', name: OVERLAY, code: 'NOT_OVERRIDABLE' });

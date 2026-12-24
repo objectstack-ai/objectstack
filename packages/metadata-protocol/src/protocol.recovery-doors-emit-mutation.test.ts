@@ -420,7 +420,7 @@ describe('[#14179] door 2 — revertCommit', () => {
             { type: 'object', name: 'ticket', existedBefore: true, prevVersion: 1 },
         ]));
 
-        const res = await protocol.revertCommit({ commitId: 'c1' });
+        const res = await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         expect(res.revertedCount).toBe(1);
         expect(res.reverted[0].action).toBe('restored');
@@ -439,7 +439,7 @@ describe('[#14179] door 2 — revertCommit', () => {
             { type: 'object', name: 'ticket', existedBefore: false },
         ]));
 
-        const res = await protocol.revertCommit({ commitId: 'c1' });
+        const res = await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         expect(res.revertedCount).toBe(1);
         expect(res.reverted[0].action).toBe('removed');
@@ -468,7 +468,7 @@ describe('[#14179] door 2 — revertCommit', () => {
             { type: 'object', name: 'invoice', existedBefore: false },
         ]));
 
-        const res = await protocol.revertCommit({ commitId: 'c1' });
+        const res = await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         expect(res.revertedCount).toBe(2);
         expect(seen).toEqual([

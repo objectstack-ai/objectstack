@@ -1,6 +1,6 @@
 # ADR-0067: Commit history and rollback for AI authoring — turns become atomic, revertible commits
 
-**Status**: Accepted (2026-06-24; completed 2026-07-16) · **Amended** (2026-08-06, #5351/#5696 — the D2 join is now distinguishable (`owned`), and Decision-2's atomicity is enforced as a ONE-datasource promise, with audit rows carved out and possibly orphaned; see the Amendment at the end) — fully implemented: commit grouping (`sys_metadata_commit`), `revertCommit`/`rollbackToPackageCommit`/`listCommits`, REST routes; **Decision-2 landed via #3066**: `publishPackageDrafts` runs every promotion + the commit record inside ONE `engine.transaction()` (two-phase — side effects post-commit), so a commit cannot half-land; `engine.transaction()` joins ambient transactions to make nested repository writes participate. Locked by `protocol-publish-package-drafts.test.ts` (all-or-nothing + rollback tracking) and `engine-ambient-transaction.test.ts`. **Letter index** (2026-08-29, #12786): the Decision headings are relabeled `1.`–`6.` → `D1`–`D6` so `Dk` citations verify — recognition of the record's own numbering (this status line and the Amendment already say "D2"); no decision is renumbered, reordered, or rewritten. · **Amended** (2026-11-12, #32396/#32480 — Decision-2's atomicity holds where the engine can roll back (`engineCanRollBack`), which is not the same line as "a SQL driver"; elsewhere a package publish is judged first and undone by compensation, best effort; see the 2026-11-12 Amendment at the end). · **Amended** (2026-11-14, #32504 — Decision-3's revert doors are not atomic across items: `revertCommit` reverts item by item and reports `reverted[]` and `failed[]`, and `rollbackToPackageCommit` runs one `revertCommit` per commit; neither opens a transaction around the whole; see the 2026-11-14 Amendment at the end). · **Amended** (2026-11-15, #33850 — after PR #33805 and PR #33979, the faults a revert reads after an item's row write (the registry write-through's answer, a storage advisory, the projector's `success: false`, the heal's answered stop where a row was removed, a later throw) are named in `failed[]` with the row state and make `success` false, while a heal outcome that answers no stop is still not reported; the revert commit is written from the revert's own plan and records the version each row held, so reverting a revert restores; an item recorded as existing with no version to restore is named in `failed[]`; the doors are still not atomic across items; see the 2026-11-15 Amendment at the end).
+**Status**: Accepted (2026-06-24; completed 2026-07-16) · **Amended** (2026-08-06, #5351/#5696 — the D2 join is now distinguishable (`owned`), and Decision-2's atomicity is enforced as a ONE-datasource promise, with audit rows carved out and possibly orphaned; see the Amendment at the end) — fully implemented: commit grouping (`sys_metadata_commit`), `revertCommit`/`rollbackToPackageCommit`/`listCommits`, REST routes; **Decision-2 landed via #3066**: `publishPackageDrafts` runs every promotion + the commit record inside ONE `engine.transaction()` (two-phase — side effects post-commit), so a commit cannot half-land; `engine.transaction()` joins ambient transactions to make nested repository writes participate. Locked by `protocol-publish-package-drafts.test.ts` (all-or-nothing + rollback tracking) and `engine-ambient-transaction.test.ts`. **Letter index** (2026-08-29, #12786): the Decision headings are relabeled `1.`–`6.` → `D1`–`D6` so `Dk` citations verify — recognition of the record's own numbering (this status line and the Amendment already say "D2"); no decision is renumbered, reordered, or rewritten. · **Amended** (2026-11-12, #32396/#32480 — Decision-2's atomicity holds where the engine can roll back (`engineCanRollBack`), which is not the same line as "a SQL driver"; elsewhere a package publish is judged first and undone by compensation, best effort; see the 2026-11-12 Amendment at the end). · **Amended** (2026-11-14, #32504 — Decision-3's revert doors are not atomic across items: `revertCommit` reverts item by item and reports `reverted[]` and `failed[]`, and `rollbackToPackageCommit` runs one `revertCommit` per commit; neither opens a transaction around the whole; see the 2026-11-14 Amendment at the end). · **Amended** (2026-11-15, #33850 — after PR #33805 and PR #33979, the faults a revert reads after an item's row write (the registry write-through's answer, a storage advisory, the projector's `success: false`, the heal's answered stop where a row was removed, a later throw) are named in `failed[]` with the row state and make `success` false, while a heal outcome that answers no stop is still not reported; the revert commit is written from the revert's own plan and records the version each row held, so reverting a revert restores; an item recorded as existing with no version to restore is named in `failed[]`; the doors are still not atomic across items; see the 2026-11-15 Amendment at the end). · **Amended** (2026-12-24, #44256 — `revertCommit` compares every item of the commit with the version the commit wrote before it writes anything; where an item was changed since, or that cannot be told, it writes nothing and answers `409 COMMIT_REVERT_CONFIRMATION_REQUIRED` naming each item, and the caller chooses for the whole revert with `laterEdits`: `keep` or `replace`; the answer names `kept[]` and `replaced[]`; a commit without such an item reverts as before; `rollbackToPackageCommit` passes `replace` itself and names what it replaced; see the 2026-12-24 Amendment at the end).
 **Deciders**: ObjectStack Protocol Architects
 **Builds on / amends**: [ADR-0045](./0045-additive-materialization-and-visibility-gate.md) (**amended**: ADR-0045 keeps a *draft + human-confirm* gate on mutations as the safety mechanism; this ADR replaces *confirm-before* with *revert-after* for everything except irreversible data loss, and unifies the two authoring regimes under one primitive — the commit), [ADR-0027](./0027-metadata-authoring-lifecycle.md) (draft workspace — retained as a *review affordance*, demoted from *safety mechanism*), [ADR-0033](./0033-ai-assisted-metadata-authoring.md) ("AI never publishes — it drafts" → **AI commits; commits are revertible**), [ADR-0034](./0034-transactional-writes-and-ambient-transaction.md) (per-write transaction — **extended to span a whole turn**), [ADR-0038](./0038-build-verification-loop.md) (machine gate — runs per commit, before it lands)
 **Consumers**: `@objectstack/objectql` (commit grouping, atomic turn-apply, `revertCommit`, history query — built on the existing `sys_metadata_history` + `restoreVersion`), `@objectstack/runtime` + `@objectstack/rest` (commit/revert routes), `../cloud/service-ai-studio` (turn = commit; auto-commit policy; data-loss confirmation), `../objectui` (commit timeline + "revert to here")
@@ -80,7 +80,7 @@ All metadata writes in a turn execute inside **one `engine.transaction()`**; any
 
 ### D3 — Rollback is first-class and append-only
 
-- `revertCommit(commitId)` — restore every item the commit touched to its **pre-commit** body, atomically (reuse `restoreVersion` per item inside one transaction). Recorded as a **new forward commit** (`operation_type='revert'`), so history is never rewritten and a revert is itself revertible. *(Amended 2026-11-14: no transaction spans the items; the revert runs per item and reports `reverted[]` and `failed[]`; and reverting a revert commit restores nothing today — see the Amendment of that date at the end.)* *(⚠️ Amended 2026-11-15, #33850: "reverting a revert commit restores nothing today" no longer holds. Since PR #33805 a revert commit records the version each row held, and reverting it restores — see the Amendment of 2026-11-15 at the end.)*
+- `revertCommit(commitId)` — restore every item the commit touched to its **pre-commit** body, atomically (reuse `restoreVersion` per item inside one transaction). Recorded as a **new forward commit** (`operation_type='revert'`), so history is never rewritten and a revert is itself revertible. *(Amended 2026-11-14: no transaction spans the items; the revert runs per item and reports `reverted[]` and `failed[]`; and reverting a revert commit restores nothing today — see the Amendment of that date at the end.)* *(⚠️ Amended 2026-11-15, #33850: "reverting a revert commit restores nothing today" no longer holds. Since PR #33805 a revert commit records the version each row held, and reverting it restores — see the Amendment of 2026-11-15 at the end.)* *(Amended 2026-12-24, #44256: the revert compares first, and stops and asks where an item was changed since the commit — see the Amendment of that date at the end.)*
 - `rollbackToPackageCommit(commitId)` — revert the package's HEAD back through every commit after the target, as one transaction. This is the "一层一层回退" the founder described — **commit-granular, not per-artifact** (§Resolved-1). *(Amended 2026-11-14: not one transaction; one `revertCommit` per commit, each step's failures collected — see the Amendment of that date at the end.)*
 - Revert restores **metadata** deterministically. Its effect on **data** is governed by §5.
 
@@ -654,3 +654,109 @@ limb, and "an item recorded as existing with no version is named in failed[],
 never skipped, and nothing is written"), "[#33851] revertCommit reports a
 non-object write-through fault in failed[]" and "[#33851] revertCommit
 reports a removed item whose registry heal stops in failed[]".
+
+## Amendment (2026-12-24, #44256) — a revert compares first, and stops and asks where an item was changed since the commit
+
+Until this amendment `revertCommit` restored each item of a commit to its
+pre-commit body whatever had happened to the item afterwards: a colleague's
+later save was replaced without a word, and the answer said `success: true`.
+The maintainer ruled on #44256 (ruling 8014211428, with the points of record
+8019027687) that the door stops first and lets the person choose. Decision-3
+is otherwise unchanged: a revert is still a new forward commit, and it is
+still not atomic across items.
+
+### What the door does
+
+The rule is `packages/metadata-protocol/src/protocol-commit-changed-since.ts`;
+the door is
+`packages/metadata-protocol/src/protocol-package-commits.ts#revertCommit`.
+
+- **It compares first and writes nothing.** Before any write the door reads
+  every item of the commit and compares what stands now with the version the
+  commit wrote. Where at least one item was changed since, and the request
+  makes no choice, nothing is written and the answer is `409
+  COMMIT_REVERT_CONFIRMATION_REQUIRED`. Its `details` name the commit, each
+  such item (`findings[]`: the item, `change`, `by` as a user id, `at`, and
+  one sentence), a `findingSet` token, and `confirmWith: 'laterEdits'`.
+- **The comparison is by content, not by version number.** An item whose
+  content equals what the commit wrote is unchanged, whatever its version
+  counter says (`edited` otherwise). An item that is gone is `deleted`. An
+  item deleted and created again counts as changed (`recreated`), also when
+  the new content equals the old. An app's published mark is left out of the
+  comparison: publishing or unpublishing an app is no change since.
+- **Nothing to lose, no question.** The door does not ask about an item the
+  commit created that has been deleted since, nor about an item that already
+  has its content from before the commit.
+- **The caller chooses for the whole revert.** The same call with
+  `laterEdits: 'keep'` leaves those items as they are and reverts the rest;
+  `laterEdits: 'replace'` reverts them too. The answer names them in `kept[]`
+  or `replaced[]`, each absent when empty. A revert that keeps every item
+  answers `success: true`, writes nothing and records no revert commit. The
+  request may carry the `findingSet` of the refusal it answers: when another
+  set stands by then (an item was saved once more), the door asks again.
+- **A commit without such an item reverts as before**, in one call, whatever
+  `laterEdits` says.
+- **Each write is pinned to what was compared.** The removal and the restore
+  of an item carry the version the comparison read as the expected version
+  of the row, so a save that lands between the comparison and the write puts
+  the item in `failed[]` and is not replaced. This pins each item's own
+  write. It does not make the revert atomic: whether a revert should be
+  atomic is still open, exactly as the 2026-11-14 Amendment leaves it.
+- **The `form` rule counts a kept row.** The 2026-11-28 Note holds a `form`
+  item back while a `view` row the commit edited is not put back. A `view`
+  row that is kept is such a row: the `form` item goes to `failed[]`, and the
+  form stays as published.
+
+### The plan records the version the commit wrote
+
+Each item of a commit's plan now carries `writtenVersion`: the version the
+item's row held after the commit's writes, read back by all three writers of
+a plan (a package publish, a revert, a move into a package); `null` where
+the commit left no row.
+
+A commit recorded before this field has none. For such a commit the version
+is worked out where the commit's event range and the item's history give
+exactly one answer: the one `publish` row in the range, or, where the range
+holds none, the version before the commit when every row in the range has
+that content. A package publish stores its range, so its older commits are
+mostly answered. A revert commit and a move into a package store no range:
+for them, and wherever the history gives no single answer, the door cannot
+tell (`change: 'unknown'`), says so, and asks.
+
+### The platform's own rewrites are no change since
+
+A history row the platform writes on its own, marked by its `source` (the
+stored-form migration, `migrate-stored`), is not a change a person made: an
+item with only such rows after the commit is unchanged. With a person's save
+in between, or without the mark, the item is changed.
+
+### The rollback
+
+`rollbackToPackageCommit` exists to take later commits back, so it passes
+`laterEdits: 'replace'` to each step itself and never asks. Its answer names
+the items whose later change it replaced, with the commit of each
+(`replaced[]`). It reaches the items of the commits it reverts and no
+others: an item saved without a commit, and named in none of those commits,
+is not touched.
+
+### What this amendment does not decide
+
+- **Whether a revert should be atomic.** Still open.
+- **The revert of a move into a package** that deletes the moved item is
+  #44491's subject. This amendment changes nothing in it beyond the
+  question above.
+- It changes nothing in Decision-2 or the package-publish door, beyond the
+  field the publish now records.
+
+**Decided by**: the maintainer, ruling 8014211428 on #44256 (stop first and
+let the person choose), with record 8019027687 (older commits, nothing to
+lose, the platform's own rewrites, the rollback's explicit value).
+**Implemented in** `packages/metadata-protocol/src/protocol-commit-changed-since.ts`,
+`packages/metadata-protocol/src/protocol-package-commits.ts` (`revertCommit`,
+`rollbackToPackageCommit`), `packages/metadata-protocol/src/sys-metadata-repository.ts`
+(`restoreVersion`'s `expectedActiveHash`), the route in
+`packages/runtime/src/domains/packages.ts`, and the contract in
+`packages/spec/src/api/package-lifecycle.zod.ts`. Pinned by
+`packages/metadata-protocol/src/protocol-commit-changed-since.test.ts` and,
+through the HTTP door,
+`packages/qa/dogfood/test/package-commit-revert-changed-since.dogfood.test.ts`.

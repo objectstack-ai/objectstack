@@ -398,6 +398,26 @@ id. A save, move-in or rollback of another type into it is refused
 `422 WRITABLE_PACKAGE_REQUIRED`. See
 [Package Management](/docs/api/metadata-api#package-management).
 
+`packages.revertCommit(id, commitId)` reverts one commit. When an item of the commit was
+changed since, it rejects with `code: 'COMMIT_REVERT_CONFIRMATION_REQUIRED'`
+(`httpStatus: 409`) and nothing is written; `details.findings` names each item, who changed
+it and when. Call it again with the choice:
+
+```typescript
+try {
+  await client.packages.revertCommit(packageId, commitId);
+} catch (error) {
+  if (!isApiError(error) || error.code !== 'COMMIT_REVERT_CONFIRMATION_REQUIRED') throw error;
+  const { findingSet } = error.details as { findingSet: string };
+  // 'keep' leaves the items changed since as they are; 'replace' reverts them too.
+  const answer = await client.packages.revertCommit(packageId, commitId, { laterEdits: 'keep', findingSet });
+  console.log(answer.kept); // [{ type, name, change }]
+}
+```
+
+`isApiError` is the guard declared under [Error Handling](#error-handling).
+`packages.rollback(id, commitId)` never asks; its answer lists what it replaced in `replaced`.
+
 ### Additional Namespaces
 
 The client also provides full implementations for:

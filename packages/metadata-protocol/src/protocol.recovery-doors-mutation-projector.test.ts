@@ -364,7 +364,7 @@ describe('door 2 — revertCommit, RESTORE limb projects the pre-commit body', (
             { type: 'object', name: 'ticket', existedBefore: true, prevVersion: 1 },
         ]));
 
-        const res = await protocol.revertCommit({ commitId: 'c1' });
+        const res = await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         expect(res.reverted[0].action).toBe('restored');
         expect(projected).toEqual([
@@ -386,7 +386,7 @@ describe('door 2 — revertCommit, SOFT-REMOVE limb projects state: deleted', ()
             { type: 'object', name: 'ticket', existedBefore: false },
         ]));
 
-        const res = await protocol.revertCommit({ commitId: 'c1' });
+        const res = await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         expect(res.reverted[0].action).toBe('removed');
         expect(projected).toEqual([

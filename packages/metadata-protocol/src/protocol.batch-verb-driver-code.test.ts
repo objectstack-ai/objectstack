@@ -309,7 +309,7 @@ describe('[#8441] a raw driver `code` is withheld from the batch verbs’ `faile
         ]));
         failHistoryRead(engine, driverFault);
 
-        const r = await protocol.revertCommit({ commitId: 'c1' });
+        const r = await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         expect(r.failedCount).toBe(1);
         expect(r.failed[0].error).toBe('revert failed');
@@ -349,7 +349,7 @@ describe('[#8441] [GUARD] a catalogued code reaches the caller unchanged — red
             { type: 'view', name: 'acct_view', existedBefore: true, prevVersion: 99 },
         ]));
 
-        const r = await protocol.revertCommit({ commitId: 'c1' });
+        const r = await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         expect(r.failed[0].code).toBe('VERSION_NOT_FOUND');
         expect(r.failed[0].error).toContain('No history row at version 99');
@@ -396,7 +396,7 @@ describe('[#8441] [GUARD] a catalogued code reaches the caller unchanged — red
             status: 503,
         }));
 
-        const r = await protocol.revertCommit({ commitId: 'c1' });
+        const r = await protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
 
         expect(r.failed[0].code).toBe('ERR_DATASOURCE_UNAVAILABLE');
         expectNothingLeaked(r);

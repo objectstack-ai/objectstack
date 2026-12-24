@@ -98,6 +98,7 @@ import { extensionFieldSuffixRefusalError, judgeExtensionFieldSuffix } from './p
 import { clientFacingFailureCode, clientFacingFailureText, declaresClientRefusal } from './protocol-client-failures.js';
 import { mutationEventPackage, projectorEventPackage } from './protocol-mutation-package.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { withWrittenVersions } from './protocol-commit-changed-since.js';
 
 /** What the door is asked, after the route parsed the body. */
 export interface MoveIntoPackageRequest {
@@ -557,10 +558,13 @@ export class ProtocolPackageMoveInFacet {
                 operation: 'apply',
                 message: `Move ${items.length} loose item(s) into package '${target}'`,
                 ...(request.actor ? { actor: request.actor } : {}),
-                items: [...objects, ...others].filter((i) => i.active).map((i) => ({
+                // [ADR-0067 D3] Each item with the version its row in the
+                // target stands at now, read back: what a revert of this
+                // commit compares with.
+                items: await withWrittenVersions({ findEnvironmentRow: async (table, query) => (await host.findEnvironmentRows(table, query))[0] ?? null }, target, [...objects, ...others].filter((i) => i.active).map((i) => ({
                     type: i.type, name: i.name, existedBefore: false, prevVersion: null,
                     ...(i.bundleMember ? { member: i.bundleMember } : {}),
-                })),
+                }))),
             });
             commitId = commit?.commitId;
         };
