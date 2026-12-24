@@ -5,13 +5,18 @@
  * naming no package. Where the app's package (or its customization package)
  * cannot be had, the person is asked to pick or create one; a system app and
  * a caller the ensure door refuses are refused instead, with nothing written
- * (decisions Q-b of topic objectstack#37424, answered C).
+ * (decisions Q-b of topic objectstack#37424, answered C). objectstack#42776:
+ * a system app refuses only what the organization customization package does
+ * not take; a view is saved into that package.
  *
  * Controls: an app whose package is writable saves there with no ask (the
  * objectstack#35624 path), and a write that creates nothing (no app: an
  * in-place save of an existing row) names no package and asks nothing.
  */
+// Reached on demand by the source under test; the first load is paid here (`pnpm check:test-source-alias`).
+import '@objectstack/spec/kernel';
 import { describe, it, expect, vi } from 'vitest';
+import { ORGANIZATION_CUSTOMIZATION_PACKAGE_ID } from '@objectstack/spec/browser-safe';
 import {
   createRuntimeMetadata,
   isRuntimeCreateNotSaved,
@@ -26,9 +31,20 @@ const APP = 'com.example.crm';
 function doors(
   listed: Record<string, { writable: boolean; manifest?: Record<string, unknown> }>,
   ensure: RuntimeCreatePackageDoors['ensureCustomization'] = async () => ({ packageId: `${APP}.custom`, writable: true }),
+  ensureOrganization: RuntimeCreatePackageDoors['ensureOrganizationCustomization'] = async () => ({
+    packageId: ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
+    writable: true,
+  }),
 ): RuntimeCreatePackageDoors {
-  return { listPackages: async () => new Map(Object.entries(listed)), ensureCustomization: vi.fn(ensure) };
+  return {
+    listPackages: async () => new Map(Object.entries(listed)),
+    ensureCustomization: vi.fn(ensure),
+    ensureOrganizationCustomization: vi.fn(ensureOrganization),
+  };
 }
+
+const SETUP = 'com.objectstack.setup';
+const setupListed = (scope = 'system') => ({ [SETUP]: { writable: false, manifest: { scope } } });
 
 const refusal = (status: number, message: string) => Object.assign(new Error(message), { status });
 
@@ -48,10 +64,41 @@ describe('resolveRuntimeCreatePackage: where a console create goes (objectstack#
     expect(await resolveRuntimeCreatePackage(APP, 'view', d)).toEqual({ kind: 'ask', preselect: null });
   });
 
-  it('a system app: refused, and the ensure door is never asked', async () => {
-    const d = doors({ 'com.objectstack.setup': { writable: false, manifest: { scope: 'system' } } });
-    expect(await resolveRuntimeCreatePackage('com.objectstack.setup', 'view', d)).toEqual({ kind: 'refused', reason: 'system-app' });
+  it.each(['system', 'cloud'])('a view in a system app (scope %s): the organization customization package (objectstack#42776)', async (scope) => {
+    const d = doors(setupListed(scope));
+    expect(await resolveRuntimeCreatePackage(SETUP, 'view', d)).toEqual({
+      kind: 'package',
+      packageId: ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
+    });
+    expect(d.ensureOrganizationCustomization).toHaveBeenCalledTimes(1);
     expect(d.ensureCustomization).not.toHaveBeenCalled();
+  });
+
+  it.each(['report', 'mapping', 'page', 'dashboard'])('a %s in a system app: refused, and no ensure door is asked', async (type) => {
+    const d = doors(setupListed());
+    expect(await resolveRuntimeCreatePackage(SETUP, type, d)).toEqual({ kind: 'refused', reason: 'system-app' });
+    expect(d.ensureCustomization).not.toHaveBeenCalled();
+    expect(d.ensureOrganizationCustomization).not.toHaveBeenCalled();
+  });
+
+  it('a view in a system app, by a caller the organization door refuses (403): refused with its reason', async () => {
+    const d = doors(setupListed(), undefined, async () => {
+      throw refusal(403, 'Only the platform operator may customize the platform here.');
+    });
+    expect(await resolveRuntimeCreatePackage(SETUP, 'view', d)).toEqual({
+      kind: 'refused',
+      reason: 'caller-refused',
+      message: 'Only the platform operator may customize the platform here.',
+    });
+  });
+
+  it('a view in a system app, where that package cannot be written or had: ask', async () => {
+    const readOnly = doors(setupListed(), undefined, async () => ({ packageId: ORGANIZATION_CUSTOMIZATION_PACKAGE_ID, writable: false }));
+    expect(await resolveRuntimeCreatePackage(SETUP, 'view', readOnly)).toEqual({ kind: 'ask', preselect: null });
+    const failing = doors(setupListed(), undefined, async () => {
+      throw refusal(500, 'boom');
+    });
+    expect(await resolveRuntimeCreatePackage(SETUP, 'view', failing)).toEqual({ kind: 'ask', preselect: null });
   });
 
   it('the ensure door refusing the caller itself (403): refused with its reason', async () => {
@@ -67,8 +114,9 @@ describe('resolveRuntimeCreatePackage: where a console create goes (objectstack#
 
   it('control: a writable app package is the answer, a read-only base its pair', async () => {
     expect(await resolveRuntimeCreatePackage(APP, 'view', doors({ [APP]: { writable: true } }))).toEqual({ kind: 'package', packageId: APP });
-    expect(await resolveRuntimeCreatePackage(APP, 'view', doors({ [APP]: { writable: false, manifest: { scope: 'project' } } })))
-      .toEqual({ kind: 'package', packageId: `${APP}.custom` });
+    const d = doors({ [APP]: { writable: false, manifest: { scope: 'project' } } });
+    expect(await resolveRuntimeCreatePackage(APP, 'view', d)).toEqual({ kind: 'package', packageId: `${APP}.custom` });
+    expect(d.ensureOrganizationCustomization).not.toHaveBeenCalled();
   });
 });
 
@@ -84,10 +132,10 @@ describe('pickRuntimeCreatePackage: the ask answers, or nothing is written (obje
     expect(isRuntimeCreateNotSaved(err) && err.reason).toBe('cancelled');
   });
 
-  it('a system app throws not-saved (system-app) and never asks', async () => {
+  it('a report in a system app throws not-saved (system-app) and never asks', async () => {
     const askPackage = vi.fn(async () => 'app.chosen');
-    const d = doors({ 'com.objectstack.setup': { writable: false, manifest: { scope: 'system' } } });
-    const err = await pickRuntimeCreatePackage({ packageId: 'com.objectstack.setup', askPackage }, 'view', d).catch((e) => e);
+    const d = doors(setupListed());
+    const err = await pickRuntimeCreatePackage({ packageId: SETUP, askPackage }, 'report', d).catch((e) => e);
     expect(isRuntimeCreateNotSaved(err) && err.reason).toBe('system-app');
     expect(askPackage).not.toHaveBeenCalled();
   });

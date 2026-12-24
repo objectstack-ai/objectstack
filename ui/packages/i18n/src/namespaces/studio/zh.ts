@@ -4323,7 +4323,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.packageAsk.createNew': '新建软件包…',
   'engine.packageAsk.cancel': '取消',
   'engine.packageAsk.continue': '继续',
-  'engine.packageAsk.systemApp.view': '系统应用里不能保存共享视图：系统应用随平台提供，没有存放你改动的软件包。请改存到「我的视图」，或者到你的业务应用里添加这个视图。',
   'engine.packageAsk.systemApp.report': '系统应用里不能保存报表：系统应用随平台提供，没有存放你改动的软件包。请到你的业务应用里新建这份报表。',
   'engine.packageAsk.callerRefused': '无法替你存进这个应用的软件包：{reason}',
   // objectstack#38150 — the move door's console half: the "Loose" list's selection, the confirm step, the Packages page banner.
