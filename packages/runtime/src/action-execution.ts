@@ -2694,10 +2694,11 @@ function flowActionCallerParamKeys(action: any, objectName: string, params: Reco
  * [#43185, ruling 8013996529] The caller's keys that answer the flow's screens
  * ahead of their pause, as flow start admission reads them
  * ({@link refuseUnreadableFlowStartRecords}): the keys the run is told its
- * caller supplied ({@link flowActionCallerParamKeys}), so what is read and what
- * can skip a screen are one list. Whatever type a declared param has, its value
- * is read against the screen's field. A param declaring `checkAsCaller: false`
- * is left out: the author's exemption (#40212, ruling 7879706667).
+ * caller supplied ({@link flowActionCallerParamKeys}), so what is read is what
+ * can skip a screen, less the params that declare `checkAsCaller: false`.
+ * Whatever type a declared param has, its value is read against the screen's
+ * field. A param declaring `checkAsCaller: false` is left out: the author's
+ * exemption (#40212, ruling 7879706667).
  */
 function flowActionScreenAnswers(action: any, objectName: string, params: Record<string, unknown>): string[] {
     const exempt = new Set((Array.isArray(action?.params) ? action.params : [])
@@ -5389,6 +5390,20 @@ function writeAnswerFeedback(written: unknown): Pick<DeclarativeUpdateResult, 'w
 }
 
 /**
+ * A value an action's `patch` declares, as one run writes it: objects, arrays
+ * and dates are copied, and every other value (a primitive, a function or an
+ * instance of a class in an action written in code) is taken as it is.
+ */
+function ownCopy(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(ownCopy);
+    if (value instanceof Date) return new Date(value.getTime());
+    if (typeof value !== 'object' || value === null) return value;
+    const proto: unknown = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return value;
+    return Object.fromEntries(Object.entries(value).map(([key, member]) => [key, ownCopy(member)]));
+}
+
+/**
  * [#15079] The write bag of a declarative update: `{ ...patch, ...params }`.
  *
  * Contract point 4, and the precedence is the whole content of it — the static
@@ -5402,11 +5417,14 @@ function writeAnswerFeedback(written: unknown): Pick<DeclarativeUpdateResult, 'w
  * action is merged: not `bodyExtra` (refused beside `operation`), not
  * `recordIdField`, not the route's own `objectName`/`recordId` stamps — those
  * are handler plumbing, and a declarative update has no handler.
+ *
+ * Each run writes its own copy of the action's `patch`, the objects and lists
+ * in it included.
  */
 export function declarativeUpdateWrite(action: any, params: Record<string, unknown> | undefined): Record<string, unknown> {
     const patch = action?.patch;
     const base: Record<string, unknown> =
-        patch && typeof patch === 'object' && !Array.isArray(patch) ? { ...patch } : {};
+        patch && typeof patch === 'object' && !Array.isArray(patch) ? ownCopy({ ...patch }) as Record<string, unknown> : {};
     return { ...base, ...(params && typeof params === 'object' ? params : {}) };
 }
 

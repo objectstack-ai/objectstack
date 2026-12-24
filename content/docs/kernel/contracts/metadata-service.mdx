@@ -130,7 +130,7 @@ missing answer means.
 `load` returns `null` for **both** "no loader has this item" and "every loader
 failed" — a loader that throws is warn-logged and skipped, so the two collapse
 into the same value. `loadDiagnosed` returns the same data plus `degraded` and
-`errors`, which is what tells them apart (ADR-0110 D3).
+`errors`, which is what tells them apart.
 
 Reach for `loadDiagnosed` whenever the difference could change a decision.
 Treating a degraded read as an absence is how a store being down turns into an
@@ -174,7 +174,7 @@ silently. Reach for the keyed read wherever the set you are assembling is
 addressed by key.
 
 <Callout type="warn">
-Not to be confused with the **customization overlay**, which is ADR-0005's
+Not to be confused with the **customization overlay**, which is the
 `sys_metadata` mechanism described under "Overlay Management" below — a
 different thing entirely.
 </Callout>
@@ -235,7 +235,7 @@ metadata name by stripping the extension from a flat file's basename, so two
 files under one type directory sharing a stem produce one name that is listed
 twice while only one of them is reachable under that name. Instead of picking a
 winner by extension precedence, the loader throws, and both plural reads
-re-raise it. The error carries the ADR-0112 envelope — code
+re-raise it. The error carries the standard envelope — code
 `AMBIGUOUS_METADATA_STEM`, status `500` (the request is well formed and no
 caller can fix it by sending something else; only deleting or renaming a file
 does), plus the metadata `type`, the `stem`, and **every** colliding path,
@@ -341,12 +341,11 @@ const validation = await metadataService.validate('object', definition);
 ## Overlay Management — removed
 
 The optional `getOverlay` / `saveOverlay` / `removeOverlay` / `getEffective`
-members and their `MetadataOverlay` record were removed in #13135 (ADR-0049
-enforce-or-remove): they belonged to a paper customization protocol no route
-ever served, and ADR-0126 supersedes it on the record. Environment
-customization is [ADR-0005's metadata overlay](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0005-metadata-customization-overlay.md)
+members and their `MetadataOverlay` record were removed: they belonged to a paper customization protocol no route
+ever served. Environment
+customization is the metadata overlay
 — opt-in per type via `allowEnvironmentOverlay`, written environment-wide
-through the metadata write doors (ADR-0131 D6), and read back through the
+through the metadata write doors, and read back through the
 layered read (`code` / `overlay` / `effective`).
 
 ---
@@ -437,24 +436,24 @@ const dashboard = await metadataService.get('dashboard', 'sales_overview');
 
 ### Environment Customization
 
-View customization rides ADR-0005's metadata overlay (opt-in per type via
+View customization rides the metadata overlay (opt-in per type via
 `allowEnvironmentOverlay`, `view` among the overlay types): a write through the
 `/meta` doors stores a `sys_metadata` row, and the layered read returns
-`code` / `overlay` / `effective` for it. Since ADR-0131 D6 the per-organization
+`code` / `overlay` / `effective` for it. The per-organization
 overlay axis is retired: the doors carry no organization, so the overlay is
 **environment-wide** (the `sys_metadata` family declares no organization
-column, ADR-0131 D7) and served to every organization
+column) and served to every organization
 of the deployment, whatever the author's active organization. Every protocol
 read is environment → code, whatever organization a caller names. An overlay
 row an earlier release stored under an organization is served by no read. On a
 SQL database (SQLite, PostgreSQL, MySQL) still holding one, a v18 `os serve`
 refuses to start, because the `sys_metadata` family there still carries its
-`organization_id` column, until the v18 migration ceremony (ADR-0131 C7) has
+`organization_id` column, until the v18 migration ceremony has
 carried such a row to the environment layer. The anonymous form doors read the
 environment alone too; the ceremony carries every organization-layer
 public-form withdrawal onto the environment, fail-closed. The per-user,
 per-field patch overlay a previous revision of this page taught here was
-removed in #13135 — it was never served by any route.
+removed — it was never served by any route.
 
 ### Permission-Based UI Filtering
 

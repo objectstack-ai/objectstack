@@ -113,7 +113,7 @@ export const pageForm = defineMetadataForm({
     {
       name: 'interface',
       label: 'Interface (list pages)',
-      description: 'Interface mode (Airtable parity): the page defines its own data surface directly — columns, filters, visualizations and toolbar — no inheriting from a separate view.',
+      description: 'Interface mode: the page defines its own data surface directly — columns, filters, visualizations and toolbar — no inheriting from a separate view.',
       collapsible: true,
       // Primary content for a list page — open by default (still collapsible).
       collapsed: false,
