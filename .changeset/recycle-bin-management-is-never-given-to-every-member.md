@@ -11,7 +11,7 @@ Skills-docs: none — no published skill lists the grants an `isDefault` set may
 
 <!-- adr-0087: registered default-permission-set-holds-no-recycle-bin-management -->
 
-**BREAKING** The rule (ADR-0090 D5): a delete, purge or transfer class grant never sits on an audience anchor, the `everyone` and `guest` positions. `manageRecycleBin` is the purge grant (ADR-0148 D5), so it belongs to that class, beside `allowDelete` and `allowTransfer`. `describeHighPrivilegeBits`, `highPrivilegeBitOf`, `describeAnchorForbiddenBits` and `anchorForbiddenBitOf` judge it as `delete_transfer`.
+**BREAKING** The rule (ADR-0090 D5): a delete, purge or transfer class grant never sits on an audience anchor: the `everyone` position, which every member holds, and the `guest` position, which every visitor holds. `manageRecycleBin` is the purge grant (ADR-0148 D5), so it belongs to that class, beside `allowDelete` and `allowTransfer`. `describeHighPrivilegeBits`, `highPrivilegeBitOf`, `describeAnchorForbiddenBits` and `anchorForbiddenBitOf` judge it as `delete_transfer`.
 
 What an administrator sees, the same as for a set that carries `allowDelete`:
 
@@ -26,8 +26,8 @@ What to do: move `manageRecycleBin` out of the set every member holds and into a
 - `{ name: 'crm_member', isDefault: true, objects: { crm_account: { allowRead: true } } }`
 - `{ name: 'crm_recycle_bin', objects: { crm_account: { allowRead: true, manageRecycleBin: true } } }`, assigned directly or through a position.
 
-The administrator of an installed app does not edit the app's own set: save an adjustment of it (`permission_extension`) that sets `manageRecycleBin: false` on the object, or revoke its acceptance in Setup.
+The administrator of an installed app does not edit the app's own set: save an adjustment of it (`permission_extension`) that sets `manageRecycleBin: false` on the object, or revoke its acceptance on the page of the installed app.
 
-An accepted set is carried again from the next publish or restart after the grant is gone from it; its acceptance stays recorded.
+The acceptance of a withheld set stays recorded. Once the grant is gone from the set, `everyone` carries it again from the next publish of a permission set or the next restart; saving an adjustment does not bring it back before then.
 
 `allowRestoreOwnDeleted`, which restores the records a person deleted, is not affected: a set every member holds may carry it.

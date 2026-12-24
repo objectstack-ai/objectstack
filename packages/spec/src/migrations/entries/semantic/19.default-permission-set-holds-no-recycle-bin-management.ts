@@ -15,8 +15,8 @@ export const entry: SemanticMigration = {
   replacement:
     'Move `manageRecycleBin` into a permission set of its own, without `isDefault`, and assign that set to the people '
     + 'who manage the recycle bin, directly or through a position. Where an installed app ships the set, save an adjustment '
-    + '(`permission_extension`) that sets `manageRecycleBin: false`, or revoke the acceptance of the set in Setup. '
-    + '`allowRestoreOwnDeleted` stays where it is',
+    + '(`permission_extension`) that sets `manageRecycleBin: false`, or revoke the acceptance of the set on the page '
+    + 'of the installed app. `allowRestoreOwnDeleted` stays where it is',
   reason:
     'ADR-0090 D5: a delete, purge or transfer class grant never sits on an audience anchor, and `manageRecycleBin` is '
     + 'the purge grant (ADR-0148 D5). `os validate`, `os build`, `os lint` and the metadata publish door (422 '
