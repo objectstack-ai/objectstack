@@ -35,6 +35,7 @@ import { buildMasterDetailEditBatch, editBatchParentIndex, sumRows } from './mas
 import { masterDetailBaseRecords } from './masterDetailVersions';
 import { useOccSave } from './occSave';
 import { applyColumnPermissions } from './fieldWriteGate';
+import { servedAmountField, servedColumns } from './servedColumns';
 import { hydrateColumns, lockColumnsByParentHandLock, parentHandLockHolds } from './deriveMasterDetail';
 import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies } from './parentCurrencyColumns';
 import {
@@ -791,11 +792,16 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
           `[LineItemsPanel] totalField "${schema.totalField}" is set with no amountField — the parent total is not written. Set amountField to the child column to sum.`,
         );
       }
-      const canRollup = !!(parentObject && schema.totalField && schema.amountField);
+      // A sum over a column this reader has no values for is 0, and would
+      // replace the stored total (objectstack#44800).
+      const amountField = servedAmountField(schema.amountField, visibleColumns, {
+        objectName: schema.childObject, objectSchema: childSchema, perms,
+      });
+      const canRollup = !!(parentObject && schema.totalField && amountField);
       // With no parent object / rollup to write, the batch carries no parent
       // operation at all.
       const parentPatch = canRollup
-        ? { [schema.totalField!]: sumRows(rows, schema.amountField!, schema.relationshipField) }
+        ? { [schema.totalField!]: sumRows(rows, amountField!, schema.relationshipField) }
         : null;
       const ops = buildMasterDetailEditBatch(parentObject ?? '', parentId, parentPatch, [
         {
@@ -834,7 +840,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     } finally {
       setSaving(false);
     }
-  }, [dataSource, parentId, heldForAnotherParent, rows, original, schema, parentObject, childSchema, recordIsParent, record?.data, saveBatchWithOcc]);
+  }, [dataSource, parentId, heldForAnotherParent, rows, original, schema, parentObject, childSchema, recordIsParent, record?.data, saveBatchWithOcc, visibleColumns, perms]);
 
   // objectui#12082 — adding and removing a line are rows of the
   // affordance-to-grant map (`resolveAffordance` in `@object-ui/core`), asked
@@ -911,8 +917,12 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   );
 
   const gridField = useMemo(
-    () =>
-      ({
+    () => {
+      // objectstack#44800 — a column on a field this reader is not served is
+      // left out before anything else reads the list (see `servedColumns`).
+      const served = { objectSchema: childSchema, perms, objectName: schema.childObject };
+      const columns = hydrateColumns(servedColumns(visibleColumns, served), childSchema ?? undefined, { booleanLabel });
+      return ({
         // FLS gate, through the ONE render pass the record-form containers
         // share: a column the caller may not read is omitted, and one they may
         // read but not edit renders its cells locked — on the same page where
@@ -936,9 +946,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
         // pass; an authored column no child schema has answered for carries
         // no mark yet and is locked too (the hand lock fails closed).
         columns: applyColumnPermissions(
-          parentHandLocked
-            ? lockColumnsByParentHandLock(hydrateColumns(visibleColumns, childSchema ?? undefined, { booleanLabel }))
-            : hydrateColumns(visibleColumns, childSchema ?? undefined, { booleanLabel }),
+          parentHandLocked ? lockColumnsByParentHandLock(columns) : columns,
           { perms, objectName: schema.childObject },
         ),
         // The grid's `totalField` is the CHILD column summed (this block's
@@ -946,8 +954,9 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
         // `MasterDetailForm` maps it. This block's own `totalField` is only
         // the PARENT field the sum is written to on save, so the two
         // same-named keys carry different values (objectui#11070 round 8).
-        // No column is summed for its name (objectstack#41466).
-        totalField: schema.amountField || undefined,
+        // No column is summed for its name (objectstack#41466), and none this
+        // reader has no values for (objectstack#44800).
+        totalField: servedAmountField(schema.amountField, visibleColumns, served),
         minRows: schema.minRows,
         maxRows: schema.maxRows,
         // The parent's hand lock withholds add (and Duplicate), remove and
@@ -958,7 +967,8 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
         // Checked against the grid's published type (objectui#11610), so a key
         // the grid does not declare, or one of its retired snake_case
         // spellings, fails to compile here.
-      } satisfies Partial<GridFieldMetadata>) as GridFieldMetadata,
+      } satisfies Partial<GridFieldMetadata>) as GridFieldMetadata;
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `booleanLabel` keyed on its WORDS, see above
     [schema, visibleColumns, childSchema, perms, lineAddGranted, lineRemoveGranted, parentHandLocked, booleanTrueWord, booleanFalseWord],
   );
