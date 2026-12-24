@@ -10,7 +10,7 @@ export const salesUser = definePermissionSet({
   name: 'crm_sales_user',
   objects: {
     account: { allowRead: true, allowCreate: true, allowEdit: true }, // edits accounts it owns
-    lead: { allowRead: true, allowEdit: true, writeScope: 'org' }, // edits leads others own too
+    lead: { allowRead: true, allowEdit: true, readScope: 'org', writeScope: 'org' }, // edits leads others own
     contact: { allowRead: true, allowExport: true },
   },
 });
@@ -22,18 +22,18 @@ export const salesUser = definePermissionSet({
 - **Three axes.** Object permission: `allowCreate` / `allowRead` /
   `allowEdit` / `allowDelete` (plus `allowTransfer`, ownership change) open the
   object. Record scope: `viewAllRecords` (reads only) / `modifyAllRecords` bypass
-  sharing and widen the records reached; from v19 they open no field (use
+  sharing; from v19 they open no field (use
   `viewAllFields`). Fields: § Field visibility.
 - **Whose rows.** On `private` / `public_read`, `allowEdit` alone edits only rows the
   caller owns. A position the description gives work on others' rows
-  (organization-wide) takes `writeScope: 'org'` beside it: ⛔ never one kept to its own
-  or its team's rows. A `controlled_by_parent` detail follows its master's row: the
-  scope goes on the master; its verbs are its own.
-- `allowDelete` likewise removes only rows the caller owns, `public_read_write`
-  included: ⚠️ not a creator who no longer owns it; no `edit` share widens it.
-  `writeScope: 'org'` beside it or `modifyAllRecords: true` (alone reaches an ownerless
-  row) does. No owner field: only the creator
-  (`owner_only_deletes`). An authored `delete` policy widens either:
+  (organization-wide) takes `writeScope: 'org'` beside it, with `readScope: 'org'` on
+  `private`: ⛔ never one kept to its own or its team's rows. A `controlled_by_parent`
+  detail follows its master's row: scopes go on the master; its verbs are its own.
+- `allowDelete` removes only the caller's rows, `public_read_write` included: ⚠️ not a
+  creator no longer owning it; no `edit` share widens it. `writeScope: 'org'` beside
+  it, `readScope` as above, or `modifyAllRecords` (alone reaches ownerless rows) does.
+  No owner field: only the creator (`owner_only_deletes`). An authored `delete` policy
+  widens either:
   `{ name: 'hr_deletes', object: 'leave_request', operation: 'delete', using: "status != 'approved'" }`.
   A `cascade` child needs its own `allowDelete` and row rule; a `controlled_by_parent`
   detail, however deleted, by default edit on its master row.
@@ -75,7 +75,7 @@ passed; `organization_id` mismatch; then explain (step 3 below).
 
 ## Built from a description? Check every position's writes
 
-Refused writes: the commonest build miss. After writing the sets, in order:
+Refused writes: the commonest build miss. After writing the sets:
 
 1. List each position's writes from the description: object, verb,
    **whose rows** (above).
@@ -86,7 +86,7 @@ Refused writes: the commonest build miss. After writing the sets, in order:
    `GET /api/v1/security/explain?object=&operation=&userId=` (`create`, `update`,
    `delete`): it answers from the enforcing code path; `allowed: false` names the
    layer that `denies`. That is the object: for `update` / `delete` add `&recordId=` of
-   another user's row and read `record.visible` (sharing, `writeScope`). Explaining
+   another user's row and read `record.visible` (sharing, scopes). Explaining
    another user takes `manage_users`, administering one of their organizations, or a
    delegated `adminScope` covering them.
 
