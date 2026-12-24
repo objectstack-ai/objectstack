@@ -387,6 +387,48 @@ describe('the declared-rule pass', () => {
     expect(w.held()).toEqual([]);
   });
 
+  describe.each([['revoke'], ['grant']] as const)('the %s half, on a grant to someone the people did not name', (half) => {
+    /** The people as `answers` gives them, one per read, the last one from there on. */
+    const people = (...answers: Array<string[] | Error>) => {
+      const asked = { reads: 0 };
+      const expandRecipient = async () => {
+        const answer = answers[Math.min(asked.reads++, answers.length - 1)]!;
+        if (answer instanceof Error) throw answer;
+        return answer;
+      };
+      return { asked, expandRecipient };
+    };
+
+    it('keeps it when the people read after it name them', async () => {
+      const w = world(won(2), []);
+      w.store(recordId(0), 'usr_a');
+      for (const id of [recordId(0), recordId(1)]) w.store(id, 'usr_joined');
+      const { asked, expandRecipient } = people(['usr_a'], ['usr_a', 'usr_joined']);
+
+      expect(await w.declared(half, rule(), { expandRecipient })).toMatchObject({ grantsRevoked: 0 });
+      expect(w.held()).toEqual(expect.arrayContaining([0, 1].map((i) => `${recordId(i)}:usr_joined:read`)));
+      expect(asked.reads).toBe(2);
+    });
+
+    it('withdraws it when they do not', async () => {
+      const w = world(won(1), []);
+      for (const user of ['usr_a', 'usr_former']) w.store(recordId(0), user);
+      const { expandRecipient } = people(['usr_a']);
+
+      expect(await w.declared(half, rule(), { expandRecipient })).toMatchObject({ grantsRevoked: 1 });
+      expect(w.held()).toEqual([`${recordId(0)}:usr_a:read`]);
+    });
+
+    it('keeps it when they cannot be read again, and the pass ends with that error', async () => {
+      const w = world(won(1), []);
+      w.store(recordId(0), 'usr_former');
+      const { expandRecipient } = people(['usr_a'], new Error('no answer'));
+
+      await expect(w.declared(half, rule(), { expandRecipient })).rejects.toThrow('no answer');
+      expect(w.held()).toEqual([`${recordId(0)}:usr_former:read`]);
+    });
+  });
+
   it('a level lowered on the stored row alone brings nothing back, and its record is read once', async () => {
     const records = won(2);
     const w = world(records, ['usr_a']);

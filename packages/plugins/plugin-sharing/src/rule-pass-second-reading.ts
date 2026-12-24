@@ -73,9 +73,12 @@ export interface RulePassEngine {
   runAwaitedAfterOpenUnitsCommit?(body: () => Promise<void>): Promise<void>;
 }
 
-/** What an administrator does when a pass could not confirm its grants. */
-export const RULE_PASS_REMEDY =
-  'evaluate the rule again (POST /api/v1/sharing/rules/:idOrName/evaluate), save the rule, or restart the server';
+/**
+ * What an administrator does when a pass could not confirm its grants. It holds
+ * for every rule: one declared in code cannot be saved, and a restart does not
+ * read its records again (`declared-rule-backfill.ts`).
+ */
+export const RULE_PASS_REMEDY = 'evaluate the rule again (POST /api/v1/sharing/rules/:idOrName/evaluate)';
 
 /** A pass wrote grants of `rule` and a read it confirms them with failed. */
 export class RulePassUnconfirmedError extends Error {

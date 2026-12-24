@@ -46,7 +46,9 @@
  * candidate list, never the truth it acts on. For each group the grant half
  * reads the current grants of its record ids and then the records themselves
  * (in that order: a write the hooks make between the two reads is then seen on
- * the record side, and the pass converges to it). It derives what those records
+ * the record side, and the pass converges to it). An organization's people are
+ * kept from page to page, and read again before a grant on an owed record is
+ * withdrawn from someone they do not name. It derives what those records
  * are owed now, and writes the difference: per organization, revokes before
  * grants. It then reads the records it wrote to once more and settles any
  * difference a concurrent write left. The service confirms every grant the pass
@@ -855,13 +857,33 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
     owes.get(recordKey(grant.organization, grant.recordId))?.recipients.has(grant.recipientId) ?? false;
 
   /**
+   * What the records `ids`, on which the grants `current` stand, are owed now,
+   * and the rows read beside it. The people of an organization are read once and kept,
+   * so where they do not name the holder of a grant on a record that is owed,
+   * they are read again: a grant is withdrawn only on people read after it.
+   */
+  async function owedBeside(
+    current: readonly Current[],
+    ids: string[],
+  ): Promise<{ owes: Map<string, Owed>; rows: Record<string, unknown>[] }> {
+    const { owes, rows } = await owedNow(ids);
+    if (fieldRule) return { owes, rows };
+    const unnamed = new Set(current
+      .filter((have) => owes.has(recordKey(have.organization, have.recordId)) && !isOwed(owes, have))
+      .map((have) => have.organization));
+    if (unnamed.size === 0) return { owes, rows };
+    for (const organization of unnamed) expansions.delete(organization);
+    return { owes: await owed(rows), rows };
+  }
+
+  /**
    * Revoke or lower the grants among `rows` the rule no longer warrants.
    * Answers the ones it lowered through {@link DeclaredRuleReconcilePort.grant}.
    */
   async function narrow(rows: readonly Record<string, unknown>[]): Promise<Desired[]> {
     const current = [...heldGrants(rows).values()];
     if (current.length === 0) return [];
-    const { owes } = await owedNow([...new Set(current.map((have) => have.recordId))]);
+    const { owes } = await owedBeside(current, [...new Set(current.map((have) => have.recordId))]);
     // An organization whose expansion just failed is owed an unknown set: `apply` skips it.
     const revokes = current.filter((have) => !isOwed(owes, have));
     const lowers = current
@@ -899,7 +921,7 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
     const current = heldGrants(await reading(
       'sys_record_share', readGroupGrants(port, grantScope, first.object_name, ids, pairs, GRANT_FIELDS),
     ));
-    const { owes, rows } = await owedNow(ids);
+    const { owes, rows } = await owedBeside([...current.values()], ids);
     const revokes = [...current.values()].filter((have) => !isOwed(owes, have));
     const writes: Write[] = [];
     for (const { organization, recordId, recipients } of owes.values()) {

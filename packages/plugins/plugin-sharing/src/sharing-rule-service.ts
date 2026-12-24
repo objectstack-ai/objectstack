@@ -79,7 +79,7 @@ import { reconcileRuleInPages, type DesiredRecipients } from './rule-page-reconc
 import { withdrawRetiredRecipientsOfDeclaredRule, type RecipientReach } from './declared-rule-recipient-check.js';
 import { ActivationLedgerUnreadError, type FailedLedgerReadAnswer } from './ownership-queue-service.js';
 import { repeatAfterCommit, reportError } from './after-commit-repeat.js';
-import { RULE_PASS_REMEDY, RulePassUnconfirmedError, runRulePass, type RulePassRun } from './rule-pass-second-reading.js';
+import { RulePassUnconfirmedError, runRulePass, type RulePassRun } from './rule-pass-second-reading.js';
 import { recordGrantKey } from './record-pass-after-commit.js';
 
 /**
@@ -1388,7 +1388,7 @@ export class SharingRuleService implements ISharingRuleService {
         reportError(
           this.logger,
           `[sharing-rule] declared sharing rule '${name}' was switched, and reconciling its grants after the commit ` +
-            `failed, so they may not match the rule until a pass confirms them. Remedy: ${RULE_PASS_REMEDY}.`,
+            'failed, so they may not match the rule until a pass confirms them. Remedy: send the same switch again.',
           { rule: name, error: err?.message },
         );
       }
