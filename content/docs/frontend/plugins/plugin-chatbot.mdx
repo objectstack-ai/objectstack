@@ -896,7 +896,8 @@ export function AskChat({ api, conversationId }: { api: string; conversationId: 
 - The "Saved questions" panel reads `GET {answerSaveApiBase}/saved-questions`
   each time it opens. Each question runs again with `POST
   {answerSaveApiBase}/saved-questions/:id/run`, the fresh result drawn under
-  it, or is deleted with `DELETE {answerSaveApiBase}/saved-questions/:id`.
+  it (a summary as a table, with "How this was computed" below), or is deleted
+  with `DELETE {answerSaveApiBase}/saved-questions/:id`.
 - When the server refuses a draft action with 403 and the reason
   `report_authoring_requires_manage_metadata`, the chat says that saving report and
   dashboard drafts needs permission to manage metadata, and stops offering the
