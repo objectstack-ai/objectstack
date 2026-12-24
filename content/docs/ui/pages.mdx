@@ -20,14 +20,13 @@ const homePage = {
       width: 'full',
       components: [
         {
-          type: 'metric_card',
+          type: 'object-metric',
           id: 'total_revenue',
           label: 'Total Revenue',
           properties: {
-            object: 'opportunity',
-            field: 'amount',
-            aggregate: 'sum',
-            format: 'currency',
+            objectName: 'opportunity',
+            aggregate: { field: 'amount', function: 'sum' },
+            currency: 'USD',
           },
         },
       ],
@@ -36,10 +35,10 @@ const homePage = {
       name: 'main',
       components: [
         {
-          type: 'list_view',
+          type: 'list-view',
           id: 'recent_deals',
           label: 'Recent Deals',
-          properties: {
+          dataSource: {
             object: 'opportunity',
             view: 'recent_open',
             limit: 10,
@@ -50,6 +49,9 @@ const homePage = {
   ],
 };
 ```
+
+The `opportunity` object, its `amount` field and its saved view `recent_open` must already exist:
+the list takes its columns, filter and sort from that view.
 
 ## Page Properties
 
@@ -547,20 +549,18 @@ Components are the building blocks placed inside regions.
 
 ```typescript
 {
-  type: 'chart',
+  type: 'object-chart',
   id: 'revenue_chart',
   label: 'Revenue Trend',
   properties: {
     chartType: 'line',
-    object: 'opportunity',
-    categoryField: 'close_date',
-    valueField: 'amount',
-  },
-  events: {
-    onClick: "navigate_to('opportunity_detail', { id: $event.id })",
+    objectName: 'opportunity',
+    aggregate: { field: 'amount', function: 'sum', groupBy: 'close_date' },
+    series: [{ name: 'amount' }],
+    height: 400,
+    drillDown: {}, // clicking a point opens its records
   },
   visibleWhen: "'sales_manager' in current_user.positions",
-  style: { height: '400px' },
 }
 ```
 
@@ -1074,10 +1074,11 @@ const accountRecordPage = {
         },
         // Record actions are their own component — `record:highlights` renders
         // field chips and nothing else.
+        // Each name is an action the `account` object declares. Edit and Delete are not actions.
         {
           type: 'record:quick_actions',
           properties: {
-            actionNames: ['edit', 'delete', 'clone'],
+            actionNames: ['send_statement', 'request_review'],
           },
         },
       ],
