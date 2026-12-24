@@ -310,6 +310,14 @@ export interface ConnectorPullOptions {
      */
     jobRunId?: string;
     trigger?: SyncRunOrigin['trigger'];
+    /** [ADR-0153 D7] Who asked for a pull no schedule drove: kept on the run record, and grants nothing. */
+    requestedBy?: string;
+    /**
+     * [ADR-0153 D7] Called once, with the run's id, when nothing ahead of the
+     * first read of the source can refuse the pull any more
+     * (`./sync-pull-start.ts`).
+     */
+    onReading?: (runId: string | undefined) => void;
     /** Automation context handed to the connector action, as a flow node would hand it. */
     automation?: AutomationContext;
 }
@@ -671,22 +679,25 @@ function servedHolderPackage(answer: Record<string, unknown> | undefined): strin
     return id;
 }
 
-/** The longest `job_run_id` the run record holds (its `maxLength`). */
-const JOB_RUN_ID_MAX = 255;
+/** The longest `job_run_id` and `requested_by` the run record holds (their `maxLength`). */
+const ORIGIN_TEXT_MAX = 255;
 
 /**
- * The job run that drove the pull, as the request carries it: only what it
+ * What drove the pull, a job run or a person, as the request carries it: only what it
  * says, and only what the run record can hold. A `trigger` outside the
- * record's two values, or a `jobRunId` longer than its column, is left out
+ * record's two values, or a `jobRunId` or `requestedBy` longer than its column, is left out
  * rather than failing the run record's open (and so the pull) on the store's
- * validation: the record then reads as a pull no job named.
+ * validation: the record then reads as a pull no job, or nobody, named.
  */
 function originOf(opts: ConnectorPullOptions): SyncRunOrigin {
-    const jobRunId = typeof opts.jobRunId === 'string' && opts.jobRunId.length > 0 && opts.jobRunId.length <= JOB_RUN_ID_MAX
-        ? opts.jobRunId : undefined;
+    const kept = (value: unknown): string | undefined =>
+        typeof value === 'string' && value.length > 0 && value.length <= ORIGIN_TEXT_MAX ? value : undefined;
+    const jobRunId = kept(opts.jobRunId);
+    const requestedBy = kept(opts.requestedBy);
     const trigger = opts.trigger === 'schedule' || opts.trigger === 'manual' ? opts.trigger : undefined;
     return {
         ...(jobRunId ? { jobRunId } : {}),
+        ...(requestedBy ? { requestedBy } : {}),
         ...(trigger ? { trigger } : {}),
     };
 }
@@ -1247,6 +1258,8 @@ async function pullOnce(
             deletedField,
         ));
     }
+
+    opts.onReading?.(run.id);
 
     // 7. Read each page, project it and write it — the import door's pipeline
     //    and runner, with the door's defaults for every knob `connectorSource`

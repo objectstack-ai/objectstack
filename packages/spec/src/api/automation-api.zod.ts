@@ -1027,6 +1027,45 @@ export type PurgeSyncedRowsResponse = z.input<typeof PurgeSyncedRowsResponseSche
 /** Post-parse shape of {@link PurgeSyncedRowsResponse} — defaults applied, transforms run (ADR-0122). */
 export type PurgeSyncedRowsResponseParsed = z.infer<typeof PurgeSyncedRowsResponseSchema>;
 
+/**
+ * Request body for starting one pull job now (ADR-0153 D7), outside its
+ * schedule. The job is addressed by its package and its name; what it pulls and
+ * the organization it runs in are the job's own, so a key that would name
+ * either is refused like any other unknown key. Needs the `setup.write`
+ * capability, held by the person asking, in the organization the job runs in.
+ *
+ * @example POST /api/v1/automation/_sync-run
+ * { package: 'com.example.erp', job: 'orders_pull_hourly' }
+ */
+export const RunPullJobRequestSchema = lazySchema(() => z.object({
+  package: z.string({
+    error: 'Name the package that holds the job, or `_env` for a job the environment holds.',
+  }).min(1).describe('The package that holds the job: a package id, or `_env` for a job the environment holds.'),
+  job: z.string().min(1).describe('Machine name of a job that declares a `pull`.'),
+}).strict());
+export type RunPullJobRequest = z.input<typeof RunPullJobRequestSchema>;
+export type RunPullJobRequestParsed = z.infer<typeof RunPullJobRequestSchema>;
+
+/**
+ * Response of a started pull: `202`. Every check that comes before the first
+ * read of the source has passed, and the pull goes on in the background. How it
+ * goes and how it ends is the `sys_sync_run` record `data.runId`. A pull that
+ * cannot start answers an error and wrote nothing.
+ */
+export const RunPullJobResponseSchema = lazySchema(() => BaseResponseSchema.extend({
+  data: z.object({
+    runId: z.string().describe('Id of the `sys_sync_run` record that says how the pull goes: `status`, the counts and, when it failed, `failure`.'),
+    package: z.string().describe('The package that holds the job, or `_env` for the environment.'),
+    job: z.string().describe('The job that was started.'),
+    mapping: z.string().describe('The mapping it pulls.'),
+    scheduled: z.boolean().describe('Whether this deployment also runs jobs on their schedule. When false, this job runs only when somebody starts it.'),
+    message: z.string().describe('What was started, in words, and that nothing runs on a schedule here when that is so.'),
+  }),
+}));
+export type RunPullJobResponse = z.input<typeof RunPullJobResponseSchema>;
+/** Post-parse shape of {@link RunPullJobResponse} — defaults applied, transforms run (ADR-0122). */
+export type RunPullJobResponseParsed = z.infer<typeof RunPullJobResponseSchema>;
+
 // ==========================================
 // 11. Automation API Error Codes
 // ==========================================
@@ -1107,6 +1146,12 @@ export const AutomationApiContracts = {
     path: '/api/v1/automation/_sync-purge',
     input: PurgeSyncedRowsRequestSchema,
     output: PurgeSyncedRowsResponseSchema,
+  },
+  runPullJob: {
+    method: 'POST' as const,
+    path: '/api/v1/automation/_sync-run',
+    input: RunPullJobRequestSchema,
+    output: RunPullJobResponseSchema,
   },
   listRuns: {
     method: 'GET' as const,

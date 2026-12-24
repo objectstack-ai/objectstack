@@ -660,6 +660,27 @@ describe('[ADR-0153 D7] the run record keeps the job run that drove the pull', (
         expect([r.status, r.job_run_id, r.trigger]).toEqual(['failed', 'run_job_3', 'manual']);
     });
 
+    it('a pull somebody started: who, and the run is named once nothing ahead of the first read can refuse it', async () => {
+        const h = await harness(THREE, { runs: true });
+        const reads = vi.spyOn(h.erp, 'find');
+        const seen: Array<[string | undefined, number]> = [];
+        const start = (source?: Rec) => {
+            if (source) h.meta.mapping.set(MAPPING.name, { ...MAPPING, datasourceSource: { ...MAPPING.datasourceSource, ...source } });
+            return pullConnectorSource(h.deps, {
+                mapping: MAPPING.name, context: JOB, trigger: 'manual', requestedBy: 'usr_1',
+                onReading: (runId) => { seen.push([runId, reads.mock.calls.length]); },
+            });
+        };
+        await start();
+        const [r] = await runRows(h.ql);
+        expect([r.requested_by, r.trigger, r.job_run_id ?? null]).toEqual(['usr_1', 'manual', null]);
+        expect(seen).toEqual([[r.id, 0]]);
+        expect(reads).toHaveBeenCalled();
+        // A refused one names none.
+        await refusalOf(start({ watermark: { field: 'nope', start: '2026-01-01' } }));
+        expect(seen).toHaveLength(1);
+    });
+
     it('a trigger with no job run id (a job service that keeps no run history) is kept alone', async () => {
         const h = await harness(THREE, { runs: true });
         await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: JOB, trigger: 'schedule' });

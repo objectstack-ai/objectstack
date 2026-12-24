@@ -1946,6 +1946,16 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                     }
                 });
 
+                // [ADR-0153 D7] One pull job started now, another such literal.
+                server!.post(`${base}/automation/_sync-run`, async (req: any, res: any) => {
+                    try {
+                        const result = await dispatcher.dispatch('POST', '/automation/_sync-run', deferRequestBody(req), req.query, { request: req });
+                        sendResult(result, res);
+                    } catch (err: any) {
+                        errorResponse(err, res);
+                    }
+                });
+
                 server!.get(`${base}/automation/:name`, async (req: any, res: any) => {
                     try {
                         const result = await dispatcher.dispatch('GET', `/automation/${req.params.name}`, undefined, req.query, { request: req });

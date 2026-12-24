@@ -119,6 +119,8 @@ export interface SyncRunScope {
 export interface SyncRunOrigin {
     /** The job service's run-history row, on the shipped adapters a `sys_job_run` id. */
     jobRunId?: string;
+    /** The user who started the run by hand. */
+    requestedBy?: string;
     trigger?: JobRunTrigger;
 }
 
@@ -254,6 +256,7 @@ export class ObjectStoreSyncRunLedger implements SyncRunLedger {
             mapping_package: scope.mappingPackage ?? null,
             target_object: targetObject ?? null,
             job_run_id: origin?.jobRunId ?? null,
+            requested_by: origin?.requestedBy ?? null,
             trigger: origin?.trigger ?? null,
             status: 'running',
             started_at: startedAt.toISOString(),
