@@ -488,9 +488,10 @@ describe('a page block\'s object under the written package\'s closure (#44031)',
         expect(activePages(rows)).toEqual([]);
     });
 
-    // The Console leaves out a related list and a rail entry whose object the
-    // deployment does not hold (#26988), so a page naming a module that is not
-    // installed saves; every other block on such an object draws nothing right.
+    // On a record page the Console leaves out a related list and a rail entry
+    // whose object the deployment does not hold (#26988), so a record page naming
+    // a module that is not installed saves; every other block on such an object,
+    // and these two on any other page, draw nothing right.
     describe('an object no installed package holds', () => {
         const ABSENT = 'com.acme.absent';
         const PART = 'pages[0].regions[0].components';
@@ -561,6 +562,23 @@ describe('a page block\'s object under the written package\'s closure (#44031)',
             const err = await savePage(protocol, pageOn('absent_quote'), { packageId: OWN }).catch((e: any) => e);
             expect(issuesOf(err)).toEqual([['page-object-outside-closure', 'error', AT]]);
             expect(activePages(rows)).toEqual([]);
+        });
+
+        it('saves a slotted record page with both on it, and refuses an app page with them', async () => {
+            const { protocol, rows } = makeProtocol();
+            const both = [list('absent_quote'), rail('absent_quote')];
+            quiet(await savePage(protocol, {
+                name: 'crm_slotted', label: 'Slotted', type: 'record', object: 'crm_account', kind: 'slotted', slots: { details: both },
+            }, { packageId: OWN }));
+            expect(activePages(rows)).toHaveLength(1);
+
+            const app = { name: 'crm_board', label: 'Board', type: 'app', regions: [{ name: 'main', components: both }] };
+            const err = await savePage(protocol, app, { packageId: OWN }).catch((e: any) => e);
+            expect(issuesOf(err)).toEqual([
+                ['page-object-outside-closure', 'error', `${PART}[0].properties.objectName`],
+                ['page-object-outside-closure', 'error', `${PART}[1].properties.entries[0].objectName`],
+            ]);
+            expect(activePages(rows)).toHaveLength(1);
         });
 
         it('saves the platform\'s user page where the security plugin\'s objects are absent', async () => {

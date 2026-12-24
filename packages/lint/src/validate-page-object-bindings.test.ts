@@ -125,10 +125,10 @@ describe('the page door with no package named (#44031)', () => {
   });
 });
 
-// The Console leaves out a related list and a rail entry whose object the
-// deployment does not hold (`pruneUnregisteredRecordPageObjects`, #26988), so
-// such a page works and saves.
-describe('the two arms the Console leaves out for an object nobody installed', () => {
+// On a record page the Console leaves out a related list and a rail entry whose
+// object the deployment does not hold (`pruneUnregisteredRecordPageObjects`,
+// #26988), so such a page works and saves. No other page leaves them out.
+describe('the two arms the Console leaves out of a record page for an object nobody installed', () => {
   const list = (properties: AnyRec, extra: AnyRec = {}): AnyRec => ({ type: 'record:related_list', properties: { relationshipField: 'name', ...properties }, ...extra });
   const rail = (...names: string[]): AnyRec =>
     ({ type: 'record:reference_rail', properties: { entries: names.map((objectName) => ({ objectName, relationshipField: 'name' })) } });
@@ -161,6 +161,36 @@ describe('the two arms the Console leaves out for an object nobody installed', (
       list({ objectName: 'absent_quote', parentDataSource: { object: 'ghost' } }, { dataSource: { object: 'showcase_project' } })],
   ])('says nothing of any other name of a list it leaves out: %s', (_label, component) => {
     for (const [, scope] of WAYS) expect(door(recordPage(component), scope)).toMatchObject({ errors: [], advisories: [] });
+  });
+
+  it.each<[string, (component: AnyRec) => AnyRec]>([
+    ['a slotted record page', (component) => ({ name: 'p', label: 'P', type: 'record', object: 'ops_ticket', kind: 'slotted', slots: { details: [component] } })],
+    ['a page with no type, a record page by default', (component) => pageOf([component], { type: undefined, object: 'ops_ticket' })],
+  ])('says nothing on %s either', (_label, on) => {
+    for (const component of [list({ objectName: 'absent_quote', add: { picker: { object: 'ghost' } } }), rail('absent_quote')]) {
+      for (const [, scope] of WAYS) expect(ours(door(on(component), scope).errors)).toEqual([]);
+    }
+  });
+
+  // `RecordDetailView` alone leaves the list out, and it draws the record pages of the record's object only.
+  it.each<[string, AnyRec]>([
+    ['an app page', { type: 'app' }],
+    ['an app page bound to a record', { type: 'app', record: { object: 'ops_ticket' } }],
+    ['a home page', { type: 'home' }],
+    ['a utility page', { type: 'utility' }],
+    ['a list page', { type: 'list', object: 'ops_ticket' }],
+    ['a slotted page of another type', { type: 'app', object: 'ops_ticket', kind: 'slotted' }],
+    ['a record page bound to no object', { type: 'record' }],
+  ])('refuses both arms, and the list\'s other names, on %s', (_label, extra) => {
+    const picker = list({ objectName: 'absent_quote', add: { picker: { object: 'ghost' } } });
+    for (const [, scope] of WAYS) {
+      expect(ours(door(pageOf([picker, rail('absent_invoice')], extra), scope).errors)
+        .map((f) => [f.rule, f.path.replace(/^.*\.components/, 'components')])).toEqual([
+        'components[0].properties.objectName',
+        'components[0].properties.add.picker.object',
+        'components[1].properties.entries[0].objectName',
+      ].map((path) => [scope ? PAGE_OBJECT_OUTSIDE_CLOSURE : PAGE_OBJECT_UNKNOWN, path]));
+    }
   });
 
   it('refuses both arms on an object that IS installed and not declared', () => {

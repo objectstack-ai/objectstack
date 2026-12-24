@@ -30,13 +30,15 @@
  * that names the object itself keeps its own finding. The block's fields stay
  * unjudged while its object does not resolve.
  *
- * One exception at the save door: a related list's own object and a reference
- * rail entry's object are not reported when no package of the deployment holds
- * the object. The Console leaves such a list out of the page
- * (`pruneUnregisteredRecordPageObjects`, #26988), so an app's record page may
- * list an object of a module that is not installed. No other name of that list
- * (its Add picker's, its parent's) is reported then either: the whole block is
- * left out. An object that IS installed and not declared is refused there too.
+ * One exception at the save door, on a record page: a related list's own object
+ * and a reference rail entry's object are not reported when no package of the
+ * deployment holds the object. The Console leaves such a list out of a record
+ * page, slotted or not (`pruneUnregisteredRecordPageObjects`, #26988), so an
+ * app's record page may list an object of a module that is not installed. No
+ * other name of that list (its Add picker's, its parent's) is reported then
+ * either: the whole block is left out. An object that IS installed and not
+ * declared is refused there too, and every other page draws the list and its
+ * failed reads, so there it is refused like any block.
  *
  * Not judged: a component type outside the field check's two tables, rows
  * written into the page or read from an API, a name filled in at render time
@@ -57,7 +59,8 @@
  *      the ones its host holds. A miss is
  *      - `warning` where another package of the artifact holds it and this
  *        package does not declare that package: the page works where both are
- *        installed, and the save door refuses its next save;
+ *        installed, and the save door may refuse its next save (not when the
+ *        page's package reaches the holder through one not loaded here);
  *      - `info` where a package this command did not load could hold the object
  *        (a declared dependency outside the artifact, a plugin that is not the
  *        platform's), so `--strict` never fails a correct stack: the reading
@@ -115,7 +118,7 @@ interface NamedObject {
   where: string;
   /** What the message calls the thing that binds it. */
   subject: 'page' | 'block';
-  /** The Console leaves the part of the page this name is on out when no package holds one of these objects. */
+  /** On a record page: the Console leaves the part this name is on out when no package holds one of these objects. */
   leftOutWithout?: readonly string[];
 }
 
@@ -127,6 +130,15 @@ function isRec(v: unknown): v is AnyRec {
 
 function strName(v: unknown): string | undefined {
   return typeof v === 'string' && v.length > 0 ? v : undefined;
+}
+
+/**
+ * Is `page` one the Console's record view draws, the only view that leaves a
+ * list on an absent object out? The reading of its `isRecordPageOf`: a record
+ * page (the type a page has when it states none) bound to an object.
+ */
+function isRecordViewPage(page: AnyRec): boolean {
+  return (page.type === undefined || page.type === 'record') && strName(page.object) !== undefined;
 }
 
 /** Every object name `page` writes: one per object for the page's own keys, one per block and object. */
@@ -143,6 +155,7 @@ function namedObjects(page: AnyRec, pagePath: string, pageName: string): NamedOb
   if (isRec(page.interfaceConfig)) ofPage(page.interfaceConfig.source, 'interfaceConfig.source', ' · interfaceConfig');
   if (isRec(page.record)) ofPage(page.record.object, 'record.object', ' · record');
 
+  const listsLeftOut = isRecordViewPage(page);
   for (const { component, path } of walkPageComponents(page, pagePath)) {
     const type = strName(component.type);
     if (!type) continue;
@@ -152,7 +165,7 @@ function namedObjects(page: AnyRec, pagePath: string, pageName: string): NamedOb
     const dataSource = isRec(component.dataSource) ? component.dataSource : undefined;
 
     // The two names the Console's `relatedListObjects` reads: either one unregistered leaves the whole list out.
-    const listObjects = type === RELATED_LIST_TYPE
+    const listObjects = listsLeftOut && type === RELATED_LIST_TYPE
       ? [props.objectName, dataSource?.object].flatMap((name) => strName(name) ?? [])
       : undefined;
     const named = new Map<string, Pick<NamedObject, 'path' | 'leftOutWithout'>>();
@@ -168,7 +181,8 @@ function namedObjects(page: AnyRec, pagePath: string, pageName: string): NamedOb
           if (!isRec(entry.value)) continue;
           const name = strName(entry.value[object]);
           // A rail entry names one object, and the Console leaves out that entry alone.
-          note(name, `${entry.path}.${object}`, name && type === 'record:reference_rail' ? [name] : listObjects);
+          const alone = listsLeftOut && name !== undefined && type === 'record:reference_rail';
+          note(name, `${entry.path}.${object}`, alone ? [name] : listObjects);
         }
       }
       if (type === 'record:line_items') note(props.parentObject, `${path}.properties.parentObject`);
@@ -284,7 +298,7 @@ function commandLineJudge(stack: AnyRec) {
         rule: PAGE_OBJECT_OUTSIDE_CLOSURE,
         message:
           `binds object "${object}" of package "${holder}", which package "${caller}" does not declare in its ` +
-          '`dependencies`, so the next save of this page into that package is refused.',
+          '`dependencies`, so the next save of this page into that package may be refused.',
         hint: cyclic
           ? `"${holder}" already depends on "${caller}", so move the page into "${holder}"`
           : `Add "${holder}" to the \`dependencies\` of "${caller}"'s manifest, or bind the ${subject} to an object inside its closure`,

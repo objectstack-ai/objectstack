@@ -17,10 +17,11 @@ const PAGE_BINDING_SCOPE =
 
 /** The save's one exception, the same for both ids. */
 const LEFT_OUT_WHEN_ABSENT =
-  'One exception at the save: a related list (`record:related_list`), or an entry of a reference rail ' +
-  '(`record:reference_rail`), on an object that no installed package holds is accepted, because the Console leaves ' +
-  'it out of the page. The whole list is left out, so its Add picker\'s object and its `parentDataSource.object` are ' +
-  'not reported then either. So the record page of an app can list an object of a module that is not installed.';
+  'One exception at the save, on a record page (`type: \'record\'`, bound to an `object`): a related list ' +
+  '(`record:related_list`), or an entry of a reference rail (`record:reference_rail`), on an object that no installed ' +
+  'package holds is accepted, because the Console leaves it out of a record page. The whole list is left out, so its ' +
+  'Add picker\'s object and its `parentDataSource.object` are not reported then either. So the record page of an app ' +
+  'can list an object of a module that is not installed. On any other page the same list is refused.';
 
 export const PAGE_OBJECT_OUTSIDE_CLOSURE_EXPLANATION: RuleExplanation = {
   rule: 'page-object-outside-closure',
@@ -37,7 +38,7 @@ export const PAGE_OBJECT_OUTSIDE_CLOSURE_EXPLANATION: RuleExplanation = {
     PAGE_BINDING_SCOPE,
     '`os validate`, `os build` and `os lint` report it as a warning when another package of the same artifact holds ' +
       'the object and this one does not declare it: the page works where both are installed, and its next save into ' +
-      'the package is refused.',
+      'the package may be refused.',
     'To fix it, declare a dependency on the package that defines the object in the `dependencies` of the written ' +
       'package\'s manifest, or bind the block to an object inside the closure. Where that package already depends on ' +
       'this one, the page belongs in that package instead.',

@@ -545,8 +545,8 @@ export interface AuthoringRuleContext {
    * does not declare. Set by the runtime publish gate on a `page` write under
    * a closure only; ABSENT everywhere else. Read by
    * `validatePageObjectBindings` only (through the reference-integrity suite),
-   * which leaves a related list and a reference rail entry on an object nobody
-   * installed alone, as the Console leaves them out of the page.
+   * which on a record page leaves a related list and a reference rail entry on
+   * an object nobody installed alone, as the Console leaves them out there.
    */
   deploymentObjectNames?: ReadonlySet<string>;
   /**
