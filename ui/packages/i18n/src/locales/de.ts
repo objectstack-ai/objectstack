@@ -5616,6 +5616,9 @@ const de = {
         translation: '{{count}} Übersetzungen',
         translation_one: '{{count}} Übersetzung',
         translation_other: '{{count}} Übersetzungen',
+        job: '{{count}} Hintergrundjobs',
+        job_one: '{{count}} Hintergrundjob',
+        job_other: '{{count}} Hintergrundjobs',
         mapping: '{{count}} Feldzuordnungen',
         mapping_one: '{{count}} Feldzuordnung',
         mapping_other: '{{count}} Feldzuordnungen',
@@ -6170,6 +6173,7 @@ const de = {
       noDataSource: "Keine Datenquelle aufgelöst",
       apiRefused: "Die API-Datenquelle dieser Komponente wurde abgelehnt",
       apiUnreadable: "Die API-Datenquelle dieser Komponente konnte nicht gelesen werden",
+      unavailable: "Dieser Teil der Seite kann nicht angezeigt werden.",
     },
     metadataViewer: {
       missingKey: "{{key}} fehlt für diese Ansicht.",

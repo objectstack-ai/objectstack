@@ -900,6 +900,7 @@
     "isPlatformProvidedObjectName (function)",
     "isPlatformProvidedToolName (function)",
     "isPublicAudience (function)",
+    "isPullOnlyJob (function)",
     "itemOwnerPackageId (function)",
     "itemTranslateOptions (function)",
     "minioStorageExample (const)",

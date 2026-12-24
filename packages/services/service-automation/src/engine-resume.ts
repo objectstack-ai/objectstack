@@ -861,6 +861,16 @@ export interface SuspendedRunStore {
     save(run: SuspendedRun): Promise<void>;
     /** Load a suspended run by id, or `null` if not stored. */
     load(runId: string): Promise<SuspendedRun | null>;
+    /**
+     * [#43126] The suspended runs stored under these ids, in one read; an id
+     * with no stored run has no entry in the answer. An implementation MUST
+     * answer every such run or throw, as {@link listByFlow} does: a run left
+     * out reads as "not suspended", and the engine drops its own held copy of
+     * that run, as it does after a {@link load} that answers `null`.
+     *
+     * OPTIONAL: a store without it is asked through {@link load}, once per run.
+     */
+    loadMany?(runIds: readonly string[]): Promise<SuspendedRun[]>;
     /** Remove a suspended run's durable record (idempotent). */
     delete(runId: string): Promise<void>;
     /**

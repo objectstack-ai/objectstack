@@ -5242,6 +5242,9 @@ const en = {
         translation: '{{count}} translations',
         translation_one: '{{count}} translation',
         translation_other: '{{count}} translations',
+        job: '{{count}} background jobs',
+        job_one: '{{count}} background job',
+        job_other: '{{count}} background jobs',
         mapping: '{{count}} field mappings',
         mapping_one: '{{count}} field mapping',
         mapping_other: '{{count}} field mappings',
@@ -7153,6 +7156,9 @@ const en = {
       // or read and failed.
       apiRefused: 'This component’s API data source is refused',
       apiUnreadable: 'This component’s API data source could not be read',
+      // objectstack#43572 — what the user of a published page reads where a
+      // block of an unknown type stands.
+      unavailable: 'This part of the page can’t be shown.',
     },
     // objectui#12910 — `element:metadata_viewer` (the ```metadata doc fence).
     // A `{{name}}`-style slot that the renderer draws as a `<code>` chip is

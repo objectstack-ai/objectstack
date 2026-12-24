@@ -2253,7 +2253,11 @@ export class SeedLoaderService implements ISeedLoaderService {
               let k = 0;
               return rows.map((r) => {
                 const key = extIdOf(r);
-                if (key && existing.has(key)) return { ok: true, record: existing.get(key) };
+                if (key && existing.has(key)) {
+                  const record = existing.get(key);
+                  this.totals.noteStored(objectName, record, opts); // [#44359]
+                  return { ok: true, record };
+                }
                 return freshOutcomes[k++];
               });
             } catch (e) {
@@ -2269,12 +2273,8 @@ export class SeedLoaderService implements ISeedLoaderService {
           writeOne: async (row, { attempt }) => {
             alone = row;
             if (attempt > 1 || lastBatchUncertain) {
-              const key = extIdOf(row);
-              if (key) {
-                const existing = await this.loadExistingRecords(objectName, externalId, config.organizationId);
-                const hit = existing.get(key);
-                if (hit) return hit; // already committed by a prior attempt
-              }
+              const hit = await this.rowOfPriorAttempt(objectName, row, opts, externalId, config.organizationId);
+              if (hit) return hit; // already committed by a prior attempt
             }
             return this.writeRecoveringSummary(objectName, () => this.insertRecord(objectName, row, opts));
           },
@@ -3417,7 +3417,7 @@ export class SeedLoaderService implements ISeedLoaderService {
           // against an earlier one via `insertedRecords` — see `hasSelfRef`.
           try {
             const result = await this.writeRecord(
-              objectName, record, mode, externalId, existingRowsFor(), comparands, record[organizationColumn],
+              objectName, record, mode, externalId, existingRowsFor(), comparands, record[organizationColumn], config.organizationId,
             );
 
             if (result.action === 'inserted') {
@@ -4712,19 +4712,23 @@ export class SeedLoaderService implements ISeedLoaderService {
     const conflict = await match(refusal);
     if (conflict) return { conflict };
     const plain = this.loadOwner?.unmark(this.engineSchemaOf(objectName), record, options, refusal);
-    if (!plain) return { error: refusal };
+    // [#44359] A stored row counts in its parents' totals, though it is an error and no write computed them.
+    const refused = (error: unknown) => {
+      if (this.storedRows.has(record)) this.totals.noteStored(objectName, record, options);
+      return { error };
+    };
+    if (!plain) return refused(refusal);
     try {
       return {
         inserted: await withTransientRetry(async (attempt) => {
-          const key = attempt > 1 ? this.externalIdKey(record, externalId) : '';
-          const landed = key ? (await this.loadExistingRecords(objectName, externalId, organizationId)).get(key) : undefined;
+          const landed = attempt > 1 ? await this.rowOfPriorAttempt(objectName, record, options, externalId, organizationId) : undefined;
           return landed ?? this.writeRecoveringSummary(objectName, () => this.insertRecord(objectName, record, plain));
           // A validation refusal is no lost connection, whatever its author wrote in it.
         }, { isTransientError: (e) => (e as { code?: unknown } | null)?.code !== 'VALIDATION_FAILED' && this.isRetryableInsert(record, e) }),
       };
     } catch (error) {
       const second = await match(error);
-      return second ? { conflict: second } : { error };
+      return second ? { conflict: second } : refused(error);
     }
   }
 
@@ -4733,9 +4737,37 @@ export class SeedLoaderService implements ISeedLoaderService {
     return this.storedRows.insertOne(record, options, (asking) => this.engine.insert(objectName, record, asking as any));
   }
 
-  /** {@link insertRecord}, tried again when the connection was lost before the row was stored. */
-  private insertRetrying(objectName: string, record: Record<string, unknown>, options: { readonly context: Record<string, unknown> }): Promise<unknown> {
-    return withTransientRetry(() => this.insertRecord(objectName, record, options), { isTransientError: (e) => this.isRetryableInsert(record, e) });
+  /**
+   * The row an insert of `record` stored although its answer was lost, looked
+   * up by the record's key before a retry inserts again. The lost answer was
+   * also the end of that write, so its parents' totals are still to be
+   * computed: it counts as a row this load found ([#44359]).
+   */
+  private async rowOfPriorAttempt(
+    objectName: string,
+    record: Record<string, unknown>,
+    options: { readonly context: Record<string, unknown> },
+    externalId: string | string[],
+    organizationId: string | undefined,
+  ): Promise<any> {
+    const key = this.externalIdKey(record, externalId);
+    const row = key ? (await this.loadExistingRecords(objectName, externalId, organizationId)).get(key) : undefined;
+    if (row) this.totals.noteStored(objectName, row, options);
+    return row;
+  }
+
+  /** {@link insertRecord}, tried again when the connection was lost, unless that lost only the answer and the row is there. */
+  private insertRetrying(
+    objectName: string,
+    record: Record<string, unknown>,
+    options: { readonly context: Record<string, unknown> },
+    externalId: string | string[],
+    organizationId: string | undefined,
+  ): Promise<unknown> {
+    return withTransientRetry(async (attempt) =>
+      (attempt > 1 ? await this.rowOfPriorAttempt(objectName, record, options, externalId, organizationId) : undefined)
+        ?? this.insertRecord(objectName, record, options),
+    { isTransientError: (e) => this.isRetryableInsert(record, e) });
   }
 
   /** [#44337] May the insert of `record` be tried again after `error`? Not when its row is stored: a hook's error can read as a lost connection. */
@@ -4751,6 +4783,7 @@ export class SeedLoaderService implements ISeedLoaderService {
     existingRecords: Map<string, any> | undefined,
     comparands: ReplayComparands,
     rowOrganization: unknown,
+    organizationId: string | undefined,
   ): Promise<{ action: 'inserted'; record: unknown } | { action: 'updated' | 'skipped'; id?: string; uncompared?: readonly string[] }> {
     const existing = existingRecords?.get(this.externalIdKey(record, externalId));
     // [#33206] The organization the row carries, read from its tenant column by the caller.
@@ -4778,7 +4811,7 @@ export class SeedLoaderService implements ISeedLoaderService {
           await this.writeRecoveringSummary(objectName, () => withTransientRetry(() => this.engine.update(objectName, { ...record, id }, opts)));
           return { action: 'updated', id };
         } else {
-          const result = await this.writeRecoveringSummary(objectName, () => this.insertRetrying(objectName, record, opts));
+          const result = await this.writeRecoveringSummary(objectName, () => this.insertRetrying(objectName, record, opts, externalId, organizationId));
           return { action: 'inserted', record: result };
         }
       }
@@ -4787,14 +4820,14 @@ export class SeedLoaderService implements ISeedLoaderService {
         if (existing) {
           return { action: 'skipped', id: this.extractId(existing) };
         }
-        const result = await this.writeRecoveringSummary(objectName, () => this.insertRetrying(objectName, record, opts));
+        const result = await this.writeRecoveringSummary(objectName, () => this.insertRetrying(objectName, record, opts, externalId, organizationId));
         return { action: 'inserted', record: result };
       }
 
       // The retired `insert` / `replace` (#34613) never reach here:
       // `loadDataset` refuses a mode outside the live set before any write.
       default: {
-        const result = await this.writeRecoveringSummary(objectName, () => this.insertRetrying(objectName, record, opts));
+        const result = await this.writeRecoveringSummary(objectName, () => this.insertRetrying(objectName, record, opts, externalId, organizationId));
         return { action: 'inserted', record: result };
       }
     }

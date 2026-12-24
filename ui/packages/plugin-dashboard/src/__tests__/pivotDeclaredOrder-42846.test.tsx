@@ -206,3 +206,104 @@ describe('object pivot — declared option order (objectstack#42846)', () => {
     expect(rowLabels(container).slice(1)).toEqual(['backlog', 'done', 'legacy', 'todo']);
   });
 });
+
+/**
+ * Two customers named Acme (c1, c2) and Globex (c3), by stage. The server groups
+ * by the stored id and answers the label, so c1 and c2 are rows that read alike.
+ */
+describe('dataset pivot — two records of one name stay two groups (objectstack#44356)', () => {
+  const NAME: Row = { c1: 'Acme', c2: 'Acme', c3: 'Globex' };
+  const label = (row: Row): Row => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, NAME[String(v)] ?? v]));
+  const without = (row: Row): Row => Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'amount'));
+  const RAW: Row[] = [
+    { stage: 'won', customer: 'c1', amount: 200 },
+    { stage: 'won', customer: 'c2', amount: 45 },
+    { stage: 'proposal', customer: 'c1', amount: 120 },
+    { stage: 'proposal', customer: 'c2', amount: 81 },
+    { stage: 'proposal', customer: 'c3', amount: 60 },
+  ];
+  const STAGES: Row[] = [{ stage: 'won', amount: 245 }, { stage: 'proposal', amount: 261 }];
+  const CUSTOMERS: Row[] = [{ customer: 'c1', amount: 320 }, { customer: 'c2', amount: 126 }, { customer: 'c3', amount: 60 }];
+
+  function draw(dimensions: string[], raw: Row[], totals: Array<{ dimensions: string[]; rows: Row[] }>, sidecars: Row = {}, fields: Row = {}) {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ item: { name: 'deal', fields } }) })));
+    const dataSource = {
+      queryDataset: vi.fn(async () => ({
+        rows: raw.map(label),
+        fields: [...dimensions, 'amount'].map((name) => ({ name, type: name === 'amount' ? 'number' : 'string' })),
+        object: 'deal',
+        dimensionFields: Object.fromEntries(dimensions.map((d) => [d, d])),
+        drillScopes: { amount: {} },
+        totals: totals.map((t) => ({ ...t, rows: t.rows.map(label) })),
+        drillRawRows: raw.map(without),
+        drillRawTotals: totals.map((t) => t.rows.map(without)),
+        ...sidecars,
+      })),
+    };
+    return render(
+      <DatasetWidget widget={{ type: 'pivot', dataset: 'deals', dimensions, values: ['amount'], drillDown: { enabled: true } }} dataSource={dataSource as never} />,
+    ).container;
+  }
+  const body = (c: HTMLElement) =>
+    [...c.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent));
+  const GRAND = { dimensions: [], rows: [{ amount: 506 }] };
+
+  it('across: a column each, every cell and total right, and a cell opens its own record', async () => {
+    const c = draw(['stage', 'customer'], RAW, [{ dimensions: ['stage'], rows: STAGES }, { dimensions: ['customer'], rows: CUSTOMERS }, GRAND]);
+    await waitFor(() => expect(headers(c, 1)).toEqual(['Acme', 'Acme', 'Globex', 'Total']));
+    expect(body(c)).toEqual([
+      ['won', '200', '45', '—', '245'],
+      ['proposal', '120', '81', '60', '261'],
+      ['Total', '320', '126', '60', '506'],
+    ]);
+    for (const [i, customer] of [[0, 'c1'], [1, 'c2']] as const) {
+      fireEvent.click(c.querySelectorAll('[data-testid="dataset-drill-cell"]')[i]);
+      await waitFor(() => expect(drawerFilters.at(-1)).toEqual({ stage: 'won', customer }));
+    }
+  });
+
+  it('down: a row each, every cell and total right', async () => {
+    const c = draw(['customer', 'stage'], RAW, [{ dimensions: ['customer'], rows: CUSTOMERS }, { dimensions: ['stage'], rows: STAGES }, GRAND]);
+    await waitFor(() => expect(rowLabels(c)).toEqual(['Acme', 'Acme', 'Globex', 'Total']));
+    expect(body(c)).toEqual([
+      ['Acme', '200', '120', '320'],
+      ['Acme', '45', '81', '126'],
+      ['Globex', '—', '60', '60'],
+      ['Total', '245', '261', '506'],
+    ]);
+  });
+
+  it('both axes: neither side merges', async () => {
+    const raw: Row[] = [
+      { customer: 'c1', partner: 'c1', amount: 1 },
+      { customer: 'c1', partner: 'c2', amount: 2 },
+      { customer: 'c2', partner: 'c1', amount: 4 },
+      { customer: 'c2', partner: 'c2', amount: 8 },
+    ];
+    const c = draw(['customer', 'partner'], raw, [
+      { dimensions: ['customer'], rows: [{ customer: 'c1', amount: 3 }, { customer: 'c2', amount: 12 }] },
+      { dimensions: ['partner'], rows: [{ partner: 'c1', amount: 5 }, { partner: 'c2', amount: 10 }] },
+      { dimensions: [], rows: [{ amount: 15 }] },
+    ]);
+    await waitFor(() => expect(headers(c, 1)).toEqual(['Acme', 'Acme', 'Total']));
+    expect(body(c)).toEqual([['Acme', '1', '2', '3'], ['Acme', '4', '8', '12'], ['Total', '5', '10', '15']]);
+  });
+
+  it('a declared option order inside a stacked axis keeps each record\'s rows together', async () => {
+    const options = ['proposal', 'won'].map((value) => ({ value, label: value }));
+    const raw = RAW.map((r) => ({ ...r, partner: 'c3' }));
+    const c = draw(['customer', 'stage', 'partner'], raw, [], {}, { stage: { type: 'select', options } });
+    await waitFor(() =>
+      expect(rowLabels(c, 2)).toEqual(['Acme / proposal', 'Acme / won', 'Acme / proposal', 'Acme / won', 'Globex / proposal']));
+    expect(body(c).map((r) => r[2])).toEqual(['120', '200', '81', '45', '60']);
+  });
+
+  it.each([
+    ['no stored values', { drillRawRows: undefined, drillRawTotals: undefined }],
+    ['stored values for the rows alone', { drillRawTotals: undefined }],
+  ])('with %s it draws what it always drew, its totals not blank', async (_name, sidecars) => {
+    const c = draw(['stage', 'customer'], RAW, [{ dimensions: ['stage'], rows: STAGES }, { dimensions: ['customer'], rows: CUSTOMERS }, GRAND], sidecars);
+    await waitFor(() => expect(headers(c, 1)).toEqual(['Acme', 'Globex', 'Total']));
+    expect(body(c)[2]).toEqual(['Total', '126', '60', '506']);
+  });
+});
