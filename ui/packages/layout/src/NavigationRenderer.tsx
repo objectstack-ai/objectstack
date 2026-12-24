@@ -1976,7 +1976,7 @@ export function NavigationGroupSection({
                 variant="secondary"
                 aria-hidden="true"
                 className={cn(
-                  'ml-auto px-1.5 py-0 text-[10px] font-medium tabular-nums',
+                  'ms-auto px-1.5 py-0 text-[10px] font-medium tabular-nums',
                   HIDDEN_ICON_LABEL_NO_POINTER,
                   HIDDEN_ICON_LABEL_NOT_FOCUSABLE,
                 )}
@@ -1985,7 +1985,7 @@ export function NavigationGroupSection({
               </Badge>
             )}
             <ChevronRight
-              className={cn(open ? 'ml-auto' : 'ml-1', 'transition-transform', isMobile ? 'h-5 w-5' : 'h-4 w-4', open && 'rotate-90')}
+              className={cn(open ? 'ms-auto' : 'ms-1', 'transition-transform', isMobile ? 'h-5 w-5' : 'h-4 w-4', open && 'rotate-90')}
             />
           </CollapsibleTrigger>
         </SidebarGroupLabel>
@@ -2207,7 +2207,7 @@ function NavigationItemRow({
           <NeutralIconTile glyph={Icon} size={isMobile ? 'md' : 'sm'} className="-mx-0.5" />
           <span>{actionLabel}</span>
           {item.badge != null && (
-            <Badge variant={item.badgeVariant ?? 'default'} className="ml-auto text-[10px] px-1.5 py-0">
+            <Badge variant={item.badgeVariant ?? 'default'} className="ms-auto text-[10px] px-1.5 py-0">
               {item.badge}
             </Badge>
           )}
@@ -2269,7 +2269,7 @@ function NavigationItemRow({
       )}
       <span>{itemLabel}</span>
       {item.badge != null && (
-        <Badge variant={item.badgeVariant ?? 'default'} className="ml-auto text-[10px] px-1.5 py-0">
+        <Badge variant={item.badgeVariant ?? 'default'} className="ms-auto text-[10px] px-1.5 py-0">
           {item.badge}
         </Badge>
       )}
@@ -2545,7 +2545,7 @@ export function NavigationRenderer({
             {favoritesTitle}
             <ChevronRight
               aria-hidden="true"
-              className={cn('ml-auto h-4 w-4 transition-transform', favoritesOpen && 'rotate-90')}
+              className={cn('ms-auto h-4 w-4 transition-transform', favoritesOpen && 'rotate-90')}
             />
           </button>
         </SidebarGroupLabel>

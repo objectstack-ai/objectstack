@@ -21,6 +21,7 @@ import {
   type PassedDateRecomputeDeps,
 } from './passed-date-recompute.js';
 import { SharingServicePlugin } from './sharing-plugin.js';
+import { SharingRuleService } from './sharing-rule-service.js';
 import { bootDatedUnits, DAY, SYSTEM, type DatedUnits } from './__tests__/unit-membership-dates.testkit.js';
 
 const START = Date.parse('2026-03-02T08:00:00.000Z');
@@ -390,6 +391,40 @@ describe('the plugin', () => {
 
     await plugin.destroy();
     expect(jobs.cancel).toHaveBeenCalledWith(PASSED_DATES_JOB_NAME);
+  });
+
+  it('answers the job service with an unfinished run and its count, and with nothing once a run is complete', async () => {
+    await deployment();
+    let tick: (() => Promise<unknown>) | undefined;
+    const { plugin } = await started({
+      schedule: vi.fn(async (_name: string, _schedule: unknown, handler: () => Promise<unknown>) => { tick = handler; }),
+      cancel: vi.fn(async () => undefined),
+    });
+    vi.setSystemTime(START + HOUR);
+
+    // Two people fail, one of them through a unit and through a position.
+    await t.assignment('p4', 'u_ends', 'p_post', { valid_until: at(HOUR) });
+    const real = SharingRuleService.prototype.reconcileRuleForUser;
+    const failing = vi.spyOn(SharingRuleService.prototype, 'reconcileRuleForUser')
+      .mockImplementation(async function (this: SharingRuleService, rule, user) {
+        if (user === 'u_ends' || user === 'u_low_ends') throw new Error('deadlock');
+        return real.call(this, rule, user);
+      });
+    expect(await tick!()).toEqual({
+      outcome: 'degraded',
+      reason: 'people who could not be recomputed: 2. The next run repeats what is left.',
+    });
+    failing.mockRestore();
+
+    const unread = vi.spyOn(SharingRuleService.prototype, 'listEveryRule').mockRejectedValue(new Error('connection reset'));
+    const unfinished = await tick!() as { outcome: string; reason: string };
+    expect(unfinished.outcome).toBe('degraded');
+    expect(unfinished.reason).toMatch(/^the run did not finish \(dated rows read: [1-9]\d*\)\. The next run repeats what is left\.$/);
+    unread.mockRestore();
+
+    expect(await tick!()).toBeUndefined();
+    expect(await t.sharedWith('u_ends')).toEqual([]);
+    await plugin.destroy();
   });
 
   it('says so when there is no job service to schedule it on', async () => {

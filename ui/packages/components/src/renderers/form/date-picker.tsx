@@ -88,7 +88,7 @@ ComponentRegistry.register('date-picker',
               )}
               {...toFormControlDomProps(triggerProps)}
             >
-              <CalendarIcon className="mr-2 h-4 w-4" />
+              <CalendarIcon className="me-2 h-4 w-4" />
               {day ? format(day, schema.format || 'PPP', { locale }) : <span>{schema.placeholder || 'Pick a date'}</span>}
             </Button>
           </PopoverTrigger>
