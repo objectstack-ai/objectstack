@@ -57,6 +57,8 @@ import { createHash } from 'node:crypto';
 // the row that holds them; an id-shaped file value that names no file refused.
 import { SeedDatasetFiles, type SeedFileClaims } from './seed-files.js';
 import type { SeedLandingResult } from './seed-applied-landed.js';
+// [#44314] The totals of the parents a load's found rows point to.
+import { SeedLoadTotals, uncheckedTotalsLine } from './seed-load-totals.js';
 // [#41938] A record that repeats the key of an earlier record of its dataset.
 import {
   SeedDatasetKeys, SeedLoadKeys, aheadSeedClaims, crossDatasetSeedKeyRefusal, repeatedSeedKeyRefusal, seedDatasetsAhead, seedLoadKeySlot,
@@ -1013,6 +1015,8 @@ export class SeedLoaderService implements ISeedLoaderService {
    * so the sampling is exact.
    */
   private summariesStale = 0;
+  /** [#44314] The rows the CURRENT {@link load} found already there, whose parents' totals it checks at its end. */
+  private totals = new SeedLoadTotals();
   /**
    * [#9071] Per-{@link load} memo of "does this object declare a `name`
    * column?", keyed by object name — the question {@link resolveFromDatabase}
@@ -1448,6 +1452,7 @@ export class SeedLoaderService implements ISeedLoaderService {
     this.loadProgress = { finished: allResults };
     // Per-load counter — a service instance can be reused across loads.
     this.summariesStale = 0;
+    this.totals = new SeedLoadTotals();
     // [#9071] Same per-load lifetime, same reason: a publish between two loads
     // can add (or drop) the `name` column this memo answers about.
     this.declaresNameColumnCache.clear();
@@ -1641,6 +1646,9 @@ export class SeedLoaderService implements ISeedLoaderService {
       await this.resolveDeferredUpdates(deferredUpdates, insertedRecords, allResults, allErrors, config.organizationId);
     }
 
+    // [#44314] Every row is written: bring the totals over the rows found up to date.
+    await this.repairFoundTotals(allResults);
+
     // [#24624] The rule the replay applied to credential fields, said once.
     this.reportUncomparedCredentials();
     // [#31021] The seed rows this load did not insert again, said once.
@@ -1649,6 +1657,27 @@ export class SeedLoaderService implements ISeedLoaderService {
     // 7. Build final result
     const durationMs = Date.now() - startTime;
     return this.buildResult(config, graph, allResults, allErrors, durationMs);
+  }
+
+  /**
+   * [#44314] Bring the roll-ups of the parents this load's FOUND rows point to
+   * up to date (`seed-load-totals.ts`). A total that cannot be repaired, or
+   * checked, never fails the load: it is counted on its object's result and in
+   * the load's total, and said, as one a write left stale is.
+   */
+  private async repairFoundTotals(results: SeedLoadResultParsed[]): Promise<void> {
+    await this.totals.repair(this.engine, (objectName, failures, wrong) => {
+      const before = this.summariesStale;
+      const cause = failures[0]?.error instanceof Error ? failures[0].error : undefined;
+      if (wrong) {
+        this.reportStaleSummaries(objectName, { message: cause?.message, failures });
+      } else {
+        this.summariesStale += failures.length;
+        this.logger.error(uncheckedTotalsLine(objectName, failures), cause, { object: objectName, summariesStale: failures.length });
+      }
+      const result = results.filter((r) => r.object === objectName).pop();
+      if (result) result.summariesStale += this.summariesStale - before;
+    });
   }
 
   /**
@@ -3581,6 +3610,9 @@ export class SeedLoaderService implements ISeedLoaderService {
         .sort(([a], [b]) => a - b)
         .map(([, id]) => id),
     )];
+    // [#44314] The rest were there: their parents' totals are checked once every dataset is in.
+    this.totals.noteFound(objectName, [existingRecords, existingRowsById], landedIds, insertedIds,
+      (row) => this.writeOptionsFor(row[organizationColumn]));
 
     // [#35655] Once per dataset, naming the object, the fields and the count:
     // the seed asked for a total the platform did not store. This notice IS
@@ -4614,7 +4646,7 @@ export class SeedLoaderService implements ISeedLoaderService {
       `duplicate them), so this load still reports success: true with every row counter clean — ` +
       `the machine-readable trace is summariesStale on this object's result ` +
       `(summary.totalSummariesStale for the load). Fix the recompute error below and re-run the ` +
-      `seed, or trigger any write on the affected parent record(s) to force a recompute. ` +
+      `seed, or write any child record of the affected parent record(s): either one recomputes them. ` +
       `Cause: ${e?.message ?? 'unknown'}`,
       e instanceof Error ? e : undefined,
       {

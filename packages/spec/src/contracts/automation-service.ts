@@ -2481,6 +2481,13 @@ export interface IAutomationService {
      * pull keeping the windows it read to their end. A pull whose rows the
      * import runner refused RESOLVES, and says so in `summary.errors`.
      *
+     * One run of a mapping goes on at a time in an organization ([ADR-0153 D2]).
+     * While another pull of it does, or a purge of its rows, this one rejects
+     * before it reads anything: `RESOURCE_CONFLICT`, 409, `reason`
+     * `'pull_running'` or `'sync_purge_running'`, with the `sys_sync_run` id of
+     * the run in the way as `runId` where its row is known. Nothing failed: a
+     * scheduled caller skips, and one a person waits on names that run.
+     *
      * Optional for the reason {@link getConnectorDescriptors} is: a connector
      * registry is a capability of the flow-engine implementation, not of every
      * automation slot. A caller that finds it absent reports that nothing can
