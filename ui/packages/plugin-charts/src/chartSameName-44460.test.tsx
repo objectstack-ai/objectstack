@@ -196,14 +196,19 @@ describe('two records of one name on a real chart (objectstack#44460)', () => {
 });
 
 const RecordList = ({ schema }: { schema: { filter: Row } }) => <output>{JSON.stringify(schema.filter)}</output>;
-/** The heading and the filter of the drawer that is open. */
+/** The heading and the filter of the drawer that is open, its conditions side by side. */
 const opened = async () => {
   const dialog = await waitFor(() => {
     const found = document.querySelector('[role="dialog"]');
     expect(found).toBeTruthy();
     return found!;
   });
-  return [dialog.querySelector('h2')!.textContent, JSON.parse(dialog.querySelector('output')!.textContent!)];
+  const filter = JSON.parse(dialog.querySelector('output')!.textContent!);
+  const conditions: Row = {};
+  for (const [field, value] of (filter.$and ?? [filter]).flatMap(Object.entries)) {
+    conditions[field] = field in conditions ? { ...(conditions[field] as Row), ...value } : value;
+  }
+  return [dialog.querySelector('h2')!.textContent, conditions];
 };
 
 describe('an object chart\'s own drill over a dataset (objectstack#44460)', () => {
@@ -246,8 +251,9 @@ describe('a split chart\'s own drill opens the clicked segment (objectstack#4462
   async function openEach(raw: Row[], extra: Row, answer: Row = FIELDS, dimensions = ['stage', 'customer']) {
     const { container } = await draw('bar', dimensions, raw, RECT, extra, false, answer);
     const drawers: unknown[] = [];
-    for (const bar of container.querySelectorAll(RECT)) {
-      await clickRect(bar);
+    for (let i = 0; i < raw.length; i += 1) {
+      // Read again: the chart redraws when a drawer opens.
+      await clickRect(container.querySelectorAll(RECT)[i]);
       drawers.push(await opened());
       fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
       await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
@@ -301,7 +307,7 @@ describe('a split chart\'s own drill opens the clicked segment (objectstack#4462
       ['month', 'region'],
     );
     expect(drawers).toEqual([
-      ['2026-11 × emea', { $and: [{ customer: { region: 'emea' } }, { closed_on: { $gte: '2026-11-01' } }, { closed_on: { $lt: '2026-12-01' } }] }],
+      ['2026-11 × emea', { customer: { region: 'emea' }, closed_on: { $gte: '2026-11-01', $lt: '2026-12-01' } }],
     ]);
   });
 
