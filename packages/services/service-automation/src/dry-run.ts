@@ -59,6 +59,8 @@ import type {
     FlowDryRunStep,
     FlowDryRunStopStep,
     FlowDryRunWritePermission,
+    ISecurityService,
+    SecurityContext,
 } from '@objectstack/spec/contracts';
 import { aiAccountElevatedStartRefusal, requiredPermissionsStartRefusal } from '@objectstack/core';
 import {
@@ -235,6 +237,9 @@ type DataEngineLike = Record<string, unknown> & {
     findOne?: (object: string, query?: Record<string, unknown>) => Promise<unknown>;
 };
 
+/** The slice of the security service a simulated write asks; absent, the write is `'not_judged'`. */
+type DryRunWriteCheck = Pick<ISecurityService, 'canWriteObject'>;
+
 /**
  * The data engine a CRUD node reaches while a dry run is in progress, or
  * `undefined` outside one (the node then uses `real` as always). Called by the
@@ -254,7 +259,7 @@ type DataEngineLike = Record<string, unknown> & {
  *    is a denial (`'refused'`); with none installed, or for a delete, the
  *    write answers `'not_judged'`.
  */
-export function dryRunDataEngine(real: unknown, security: () => unknown): unknown {
+export function dryRunDataEngine(real: unknown, security: () => DryRunWriteCheck | undefined): unknown {
     const frame = frames.getStore();
     if (!frame) return undefined;
     const { state } = frame;
@@ -266,13 +271,11 @@ export function dryRunDataEngine(real: unknown, security: () => unknown): unknow
         context: unknown,
         data: unknown,
     ): Promise<FlowDryRunWritePermission> => {
-        let svc: unknown;
+        let svc: DryRunWriteCheck | undefined;
         try { svc = security(); } catch { svc = undefined; }
-        const check = (svc as { canWriteObject?: unknown } | undefined)?.canWriteObject;
-        if (typeof check !== 'function') return 'not_judged';
+        if (typeof svc?.canWriteObject !== 'function') return 'not_judged';
         try {
-            const allowed = await (check as (o: string, op: string, c: unknown, d: unknown) => Promise<boolean>)
-                .call(svc, object, operation, context, data);
+            const allowed = await svc.canWriteObject(object, operation, context as SecurityContext | undefined, data);
             return allowed ? 'allowed' : 'refused';
         } catch {
             // The check's own contract: a throw is a denial.
@@ -749,6 +752,13 @@ function finishStep(segment: Segment): FlowDryRunStep {
     return out as unknown as FlowDryRunStep;
 }
 
+/**
+ * The one answer when the named user's grants are needed and could not be
+ * read, whichever question needed them. The contract's Admission paragraph
+ * names this text.
+ */
+const UNREAD_GRANTS_MESSAGE = "The named user's grants could not be read, so the dry run did not start.";
+
 /** The body of {@link AutomationEngine.dryRun}; that method's docblock is its contract. */
 export async function dryRun(this: DryRunHost, definition: unknown, options: FlowDryRunOptions): Promise<FlowDryRunResult> {
     // "In what order it answers" — the acting user first, before the definition is read.
@@ -770,11 +780,17 @@ export async function dryRun(this: DryRunHost, definition: unknown, options: Flo
         try {
             grants = (await resolver(userId, tenantId)) ?? undefined;
         } catch {
-            // Unread grants admit nothing below: refused, never admitted on a guess.
+            // Unread grants: refused below, never admitted on a guess.
             grants = undefined;
         }
     }
     const refused = (message: string): FlowDryRunResult => ({ status: 'refused', steps: [], refusal: { code: 'PERMISSION_DENIED', message } });
+    // Every question below reads the grants: the tenant (membership),
+    // `requiredPermissions` (capabilities), and the AI service account rule,
+    // which cannot tell an account from a person without them. Unread, none
+    // can be judged, so the answer says that and never "not a member" or
+    // "missing a capability".
+    if (needsGrants && grants === undefined) return refused(UNREAD_GRANTS_MESSAGE);
     if (tenantId !== undefined && !(Array.isArray(grants?.accessible_org_ids) && grants.accessible_org_ids.includes(tenantId))) {
         return refused(`The named user is not a member of organization '${tenantId}', so a dry run cannot run in it.`);
     }
@@ -783,13 +799,6 @@ export async function dryRun(this: DryRunHost, definition: unknown, options: Flo
     // the definition against the named user. A dry run starts with no action
     // in hand, so no AI opt-in stands. The elevated self-triggered rule is the
     // by-name doors' alone (ruling B, record 6917953931).
-    // Every arm fails closed on unread grants: the tenant above (no
-    // membership read), `requiredPermissions` (no capability read), and the AI
-    // service account rule, which cannot tell an account from a person
-    // without them, so a `runAs: 'system'` definition is refused here.
-    if (needsGrants && grants === undefined && flow.runAs === 'system') {
-        return refused("The named user's grants could not be read, so a dry run cannot admit a definition that runs as the system.");
-    }
     const caller = {
         ...(grants?.principalKind ? { principalKind: grants.principalKind } : {}),
         systemPermissions: Array.isArray(grants?.systemPermissions) ? grants.systemPermissions : [],
