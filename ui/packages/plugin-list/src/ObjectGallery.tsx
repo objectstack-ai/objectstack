@@ -718,7 +718,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
 
     const groupedItems = useMemo(() => {
         if (!isGrouped || !groupingFields) return [];
-        const map = new Map<string, { label: string; labels: string[]; segments: React.ReactNode[]; items: Record<string, unknown>[] }>();
+        const map = new Map<string, { keys: string[]; labels: string[]; segments: React.ReactNode[]; items: Record<string, unknown>[] }>();
         const keyOrder: string[] = [];
         // [#38794, #40807] Only a reference field's cell is a referenced record:
         // keyed by its id and named by the target's `displayField` / `nameField`
@@ -763,7 +763,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
             const key = parts.map((p) => p.key).join(' / ');
             if (!map.has(key)) {
                 map.set(key, {
-                    label: parts.map((p) => p.label).join(' / '),
+                    keys: parts.map((p) => p.key),
                     labels: parts.map((p) => p.label),
                     segments: parts.map((p) => p.node ?? p.label),
                     items: [],
@@ -772,33 +772,36 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
             }
             map.get(key)!.items.push(item);
         }
-        const primaryOrder = groupingFields[0]?.order ?? 'asc';
-        const byLabel = (a: string, b: string): number => {
-            const cmp = a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
-            return primaryOrder === 'desc' ? -cmp : cmp;
-        };
-        // [#43735] A level on a single-choice field places its sections in the
-        // order the field declares its options, as the grid's groups and the
-        // server's sort do; the empty section is last. With no such level the
-        // sections keep the order of their whole label.
+        // [#44921] The sections are placed level by level, each in its own
+        // `order`, as the grid's nested groups are. [#43735] A level on a
+        // single-choice field follows the order its options are declared, the
+        // empty section last. Any other level goes by its label, the empty
+        // section first ascending and last descending.
         const ranks = groupingFields.map((f) => optionRanksOf(singleChoiceOptions(objectDef?.fields?.[f.field])));
+        // Two groups of one level can compare equal (two records of one name):
+        // the one met first goes first, so the sections of each stay together.
+        const metAt = groupingFields.map(() => new Map<string, number>());
+        for (const key of keyOrder) map.get(key)!.keys.forEach((k, i) => { if (!metAt[i].has(k)) metAt[i].set(k, metAt[i].size); });
+        const byLabel = (a: string, b: string): number => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
         keyOrder.sort((a, b) => {
             const left = map.get(a)!;
             const right = map.get(b)!;
-            if (!ranks.some(Boolean)) return byLabel(left.label, right.label);
             for (const [i, level] of groupingFields.entries()) {
+                const [leftKey, rightKey] = [left.keys[i], right.keys[i]];
+                if (leftKey === rightKey) continue;
+                const order = level.order ?? 'asc';
                 const rank = ranks[i];
                 const cmp = rank
-                    ? compareByOptionOrder(getSortValue(left.items[0][level.field]), getSortValue(right.items[0][level.field]), rank, primaryOrder)
-                    : byLabel(left.labels[i], right.labels[i]);
-                if (cmp !== 0) return cmp;
+                    ? compareByOptionOrder(getSortValue(left.items[0][level.field]), getSortValue(right.items[0][level.field]), rank, order)
+                    : (order === 'desc' ? -1 : 1) * (leftKey === '' ? -1 : rightKey === '' ? 1 : byLabel(left.labels[i], right.labels[i]));
+                return cmp || metAt[i].get(leftKey)! - metAt[i].get(rightKey)!;
             }
             return 0;
         });
         return keyOrder.map((key) => {
             const entry = map.get(key)!;
             const collapsed = key in collapsedGroups ? collapsedGroups[key] : defaultCollapsed;
-            return { key, label: entry.label, segments: entry.segments, items: entry.items, collapsed };
+            return { key, segments: entry.segments, items: entry.items, collapsed };
         });
     }, [items, groupingFields, isGrouped, collapsedGroups, defaultCollapsed, objectDef, heldTargetDefs, buildEnrichedField, displayLocale]);
     // Each level's own heading, drawn before its value in every section header;
