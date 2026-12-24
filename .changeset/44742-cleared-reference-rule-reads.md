@@ -4,7 +4,7 @@
 
 feat(lint): warn when a delete that clears a reference will be refused by a validation rule that reads through a reference
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 A new advisory, `cleared-reference-rule-reads`. Deleting a record clears the `set_null` references to it with an update of the records that hold them, and that update gives their validation rules no related record. A rule that reads through a reference (`record.contract.status`) then cannot be evaluated, and the delete is refused. Until now the person deleting was the first to hear of it.
