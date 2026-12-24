@@ -13,4 +13,6 @@ The restore now takes the snapshot off the row in the same decision as it parks 
 
 A run that was restored, and whose process stops in the middle of the resume that follows, has no snapshot any more: `restoreConsumedSuspension` and `inspectConsumedSuspension` answer `NO_CONSUMED_SUSPENSION` for it, as they do for a run that never stranded and whose process stops in the middle of a resume.
 
+The history row of a run that was started without an organization now takes the run's later ends too. The row is given an organization when it is inserted, and the next write, for a run that was restored and ended again, tried to clear it and was refused, so the row went on telling the earlier end.
+
 Suspended-run stores of your own need no change. A store without the new optional member is used as before.

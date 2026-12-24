@@ -1011,7 +1011,13 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore, ParksSus
       where: { id }, limit: 1, context: SYSTEM_CTX,
     });
     if (Array.isArray(existing) && existing[0]) {
-      await this.engine.update(TABLE, { ...row, updated_at: now }, { where: { id }, context: SYSTEM_CTX });
+      // A run about no organization's record, started without one, resolves
+      // none here, and its row was given one when it was inserted. That one
+      // stays: a store that requires it refuses the whole update otherwise,
+      // and the row would go on telling the run's earlier end.
+      const { organization_id, ...rest } = row;
+      const patch = { ...rest, ...(organization_id != null ? { organization_id } : {}), updated_at: now };
+      await this.engine.update(TABLE, patch, { where: { id }, context: SYSTEM_CTX });
     } else {
       await this.engine.insert(TABLE, { ...row, created_at: now, updated_at: now }, { context: SYSTEM_CTX });
       // Write-time retention (#2585): keep only the newest N terminal rows per
