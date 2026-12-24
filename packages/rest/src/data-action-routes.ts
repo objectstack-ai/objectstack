@@ -1421,8 +1421,9 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
 
                 let filter: any = undefined;
                 // [#44286] The caller's own text, when it is JSON but holds no
-                // filter (`null`, `0`, `""`, `"open"`).
-                let unusableFilterText: string | undefined;
+                // filter (`null`, `0`, `""`, `"open"`). Untyped, as the list
+                // route's `req.query` is: `QueryWithTransport` declares no text.
+                let unusableFilterText: any = undefined;
                 if (typeof q.filter === 'string' && q.filter.length > 0) {
                     try { filter = JSON.parse(q.filter); }
                     catch {
