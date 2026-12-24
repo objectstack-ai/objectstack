@@ -1,0 +1,71 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#43139] A uuid kept in a MySQL or MariaDB `BINARY(16)` column.
+ *
+ * MySQL has no uuid type, and its manual stores one as the 16 bytes of
+ * `UUID_TO_BIN()`. The client answers such a column as a `Buffer` and compares
+ * a text with it byte by byte, so an imported table keyed that way was listed
+ * with an unusable id, and no id opened, changed or deleted a row.
+ *
+ * The driver presents the column as lower-case hyphenated uuid text and binds
+ * uuid text to it as its 16 bytes, which is what it does for Oracle's `RAW(16)`
+ * (`sql-driver-oracle-dialect.ts`, whose text rules are used here).
+ *
+ * Which columns these are comes from the database's catalog, never from a
+ * value: `sql-driver-federated-key-text.ts` reads it, for external tables only.
+ * `VARBINARY(16)` is not one of them. It is the usual column for an IP address,
+ * and only a fixed width says that every value has 16 bytes.
+ *
+ * Not told apart: 16 bytes that are no uuid (an MD5 digest), which read as uuid
+ * text, and the swapped order of `UUID_TO_BIN(x, 1)`, which reads as the uuid
+ * the bytes spell and not as `x`. Either text still names its own row.
+ */
+
+import { StandardErrorCode } from '@objectstack/spec/api';
+import type { Knex } from 'knex';
+import { ORACLE_UUID_TEXT_PATTERN, isOracleUuidText } from './sql-driver-oracle-dialect.js';
+
+/** Why a value cannot be compared with such a column or written to it. */
+export const NOT_A_BINARY_UUID =
+  'is not a uuid. The column is a BINARY(16) uuid in the database, and only uuid text ' +
+  '(8-4-4-4-12 hexadecimal digits, the form the column reads back as, or the same 32 digits undashed) ' +
+  'can be bound to it.';
+
+/** The 16 bytes `value` names, or `undefined` when it names none. Bytes are taken as they are. */
+export function binaryUuidBytes(value: unknown): Buffer | undefined {
+  if (isOracleUuidText(value)) return Buffer.from(value.replace(/-/g, ''), 'hex');
+  return value instanceof Uint8Array && value.length === 16 ? Buffer.from(value) : undefined;
+}
+
+/** The bytes to write to `field`: `VALIDATION_ERROR` / 400 where `value` is no uuid, as MySQL would pad or cut it. */
+export function writtenUuidBytes(field: string, value: unknown): Buffer {
+  const bytes = binaryUuidBytes(value);
+  if (bytes !== undefined) return bytes;
+  const err = new Error(`The value written to field "${field}" ${NOT_A_BINARY_UUID}`) as Error & { code?: string; status?: number };
+  err.code = StandardErrorCode.enum.VALIDATION_ERROR;
+  err.status = 400;
+  throw err;
+}
+
+/**
+ * {@link binaryUuidBytes} over a text COLUMN: what a fixed-read leaf's inner
+ * read projects when the column it is compared with is `BINARY(16)`
+ * (ADR-0155 O2, as `oracleUuidRawProjection` does it for Oracle).
+ *
+ * A text that is no uuid must fail the statement, as the list refuses it before
+ * SQL: read as NULL or as other bytes, it would change the answer of a negated
+ * filter without a word. MySQL has no function that raises in a SELECT, so such
+ * a text reads a scalar subquery of two rows, which MySQL and MariaDB both
+ * refuse (error 1242).
+ *
+ * `LOWER` because a `_bin` collation matches a pattern by case. The length is
+ * asked too because `$` also matches before a final line break.
+ */
+export function binaryUuidProjection(knex: Knex, column: string): Knex.Raw {
+  return knex.raw(
+    `CASE WHEN CHAR_LENGTH(??) IN (32, 36) AND LOWER(??) REGEXP '${ORACLE_UUID_TEXT_PATTERN}' ` +
+      `THEN UNHEX(REPLACE(??, '-', '')) ELSE (SELECT X'00' UNION SELECT X'01') END`,
+    [column, column, column],
+  );
+}

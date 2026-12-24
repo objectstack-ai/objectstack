@@ -41,6 +41,8 @@ import type { SqlDriver } from './sql-driver.js';
 import { fixedInnerReadPredicates } from './fixed-read-leaf-compile.js';
 import { castFixedReadLeafColumn, fixedReadLeafKeyReading, refuseFixedReadLeafKey } from './fixed-read-leaf-key-type.js';
 import { oracleUuidRawProjection } from './sql-driver-oracle-dialect.js';
+import { binaryUuidProjection } from './mysql-binary-uuid.js';
+import { isBinaryUuidColumn } from './sql-driver-federated-key-text.js';
 import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
 import { forObject } from './builder-object.js';
 
@@ -226,6 +228,9 @@ export class InternalHelpersFacet {
    *   Any other Oracle key projects `record_id` as before (a `NUMBER` key
    *   converts it the way it converts the list's text binds). Oracle has no
    *   no-reading refusal: an unprimed key compiles as the list's text binds do.
+   * - **MySQL, a `BINARY(16)` uuid key (#43139).** The same again: a grant that
+   *   is uuid text is the 16 bytes the list binds, any other fails the
+   *   statement (`binaryUuidProjection`). An unprimed key compiles as on Oracle.
    */
   static fixedReadLeafSubquery(this: Pick<InternalHelpersHost, 'getBuilder' | 'isOracle' | 'knex' | 'logger' | 'physicalSchemaByObject' | 'physicalTableByObject'>, leaf: FixedReadLeaf, outer?: FixedReadLeafOuter): Knex.QueryBuilder {
     const read = fixedInnerReadPredicates(leaf, { emptyStringIsNull: this.isOracle });
@@ -246,6 +251,8 @@ export class InternalHelpersFacet {
     }
     // [ADR-0155 O2, ruling A carried to Oracle] A RAW(16) uuid key: the list's `HEXTORAW` conversion over the column.
     if (this.isOracle && outer?.oracleRawUuid === true) projection = oracleUuidRawProjection(this.knex, read.column);
+    // [#43139] MySQL's uuid kept as bytes: the list's conversion over the column.
+    if (outer?.object && isBinaryUuidColumn(this.knex.client, outer.object, outer.column)) projection = binaryUuidProjection(this.knex, read.column);
     const inner = this.getBuilder(read.table).select(projection);
     for (const [column, value] of read.equals) inner.where(column, value);
     for (const [column, values] of read.memberOf) inner.whereIn(column, [...values]);

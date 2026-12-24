@@ -37,13 +37,13 @@ import {
   isUnresolvableColumnError,
 } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
-import { oracleUuidReadForm } from './sql-driver-oracle-dialect.js';
+import { oracleRaw16AsUuid, oracleUuidReadForm } from './sql-driver-oracle-dialect.js';
 import { writeValueRefusal } from './sql-driver-value-refusal.js';
 import { assignInsertKey, insertKeySource, insertLearningKeys } from './sql-driver-federated-key.js';
 import { textKeyFromNumber } from './text-key-number.js';
 import { instantColumnsRetyped } from './sql-driver-instant-order.js';
 import { readStatement } from './sql-driver-read-statement.js';
-import { assertExactKeys } from './sql-driver-federated-key-text.js';
+import { assertExactKeys, isBinaryUuidColumn } from './sql-driver-federated-key-text.js';
 
 /**
  * The `SqlDriver` members the bodies of {@link CrudFacet} read — every one of
@@ -384,7 +384,7 @@ export class CrudFacet {
    * Refused with {@link insertedRowsNotReadBackError}, never answered with the
    * payload: see that function for why.
    */
-  static async readBackInsertedRows(this: Pick<CrudHost, 'applyTenantScope' | 'formatOutput' | 'getBuilder' | 'oracleUuidBinding' | 'remoteColumn' | 'resolveTenantField'>, object: string, writeTable: string, written: Record<string, any>[], options?: DriverOptions): Promise<Record<string, unknown>[]> {
+  static async readBackInsertedRows(this: Pick<CrudHost, 'applyTenantScope' | 'formatOutput' | 'getBuilder' | 'knex' | 'oracleUuidBinding' | 'remoteColumn' | 'resolveTenantField'>, object: string, writeTable: string, written: Record<string, any>[], options?: DriverOptions): Promise<Record<string, unknown>[]> {
     if (written.length === 0) return [];
     const idColumn = this.remoteColumn(object, 'id', 'id');
     const tenantField = this.resolveTenantField(object);
@@ -409,11 +409,14 @@ export class CrudFacet {
     // [#31390] On Oracle a RAW(16) uuid key binds each id as `HEXTORAW(?)`, and
     // reads back in the lowercase hyphenated form whatever form it was written in.
     const keys = written.map((row) => this.oracleUuidBinding(object, 'id', row.id, 'comparand'));
+    // [#43139] MySQL answers a uuid kept as bytes as those bytes, so both sides are read as its text.
+    const keyIsBytes = isBinaryUuidColumn(this.knex.client, object, idColumn);
+    const keyText = (key: unknown): string => String(keyIsBytes ? oracleRaw16AsUuid(key) : key);
     const writtenKey = (row: Record<string, any>, i: number): string =>
-      keys[i] === row.id ? String(row.id) : oracleUuidReadForm(String(row.id));
+      keyIsBytes ? keyText(keys[i]) : keys[i] === row.id ? String(row.id) : oracleUuidReadForm(String(row.id));
     const stored: Record<string, any>[] = await builder.whereIn(idColumn, keys as any[]);
     const byId = new Map<string, Record<string, any>>();
-    for (const row of stored) byId.set(String(row[idColumn]), row);
+    for (const row of stored) byId.set(keyText(row[idColumn]), row);
     const missing = written.filter((row, i) => !byId.has(writtenKey(row, i))).map((row) => row.id);
     if (missing.length > 0) throw insertedRowsNotReadBackError(object, missing, written.length);
     return written.map((row, i) => this.formatOutput(object, byId.get(writtenKey(row, i))));

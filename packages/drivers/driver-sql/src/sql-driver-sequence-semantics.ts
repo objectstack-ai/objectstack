@@ -48,7 +48,7 @@ import { withUpsertConflictClause } from './upsert-conflict-clause.js';
 import { orValueRefusal, writeValueRefusal } from './sql-driver-value-refusal.js';
 import { applyExactTextCollation, resolveExactTextCollation } from './mysql-text-collation.js';
 import type { Knex } from 'knex';
-import { assignInsertKey, insertKeySource, insertLearningKeys } from './sql-driver-federated-key.js';
+import { assignInsertKey, dropEmptyKey, insertKeySource, insertLearningKeys } from './sql-driver-federated-key.js';
 import { textKeyFromNumber } from './text-key-number.js';
 import {
   AUDIT_TIMESTAMP_COLUMNS, AUTONUMBER_COLLISION_RETRIES, LIKE_ESCAPE_CHARACTER,
@@ -455,7 +455,7 @@ export class SequenceSemanticsFacet {
    * row must be looked for. Reading the unsharded name would report every
    * rotated write as a cross-row merge.
    */
-  static async assertMergeLandedOnSuppliedIdentity(this: Pick<SequenceSemanticsHost, 'applyTenantScope' | 'getBuilder' | 'physicalTableByObject' | 'remoteColumn'>, object: string, writeTable: string, id: string | number, rivals: PhysicalIndex[], writtenTenant: unknown, options?: DriverOptions): Promise<void> {
+  static async assertMergeLandedOnSuppliedIdentity(this: Pick<SequenceSemanticsHost, 'applyTenantScope' | 'getBuilder' | 'oracleUuidBinding' | 'physicalTableByObject' | 'remoteColumn'>, object: string, writeTable: string, id: string | number, rivals: PhysicalIndex[], writtenTenant: unknown, options?: DriverOptions): Promise<void> {
     const builder = this.getBuilder(writeTable, options);
     // Scoped to the tenant this row was written under (see the docblock): the
     // caller's org on an ordinary call, the explicitly named one on an admin
@@ -473,7 +473,7 @@ export class SequenceSemanticsFacet {
     // The key's column: its `external.columnMap` remote column on a federated
     // object, `id` otherwise.
     const idColumn = this.remoteColumn(object, 'id', 'id');
-    const landed = await builder.where(idColumn, id).first(idColumn);
+    const landed = await builder.where(idColumn, this.oracleUuidBinding(object, 'id', id, 'comparand') as any).first(idColumn);
     if (landed) return;
     const tableName = this.physicalTableByObject[writeTable] ?? writeTable;
     throw refuseCrossRowIdentityMerge(object, tableName, id, rivals);
@@ -567,14 +567,17 @@ export class SequenceSemanticsFacet {
   }
 
   /** The body of `SqlDriver#upsert`; the method's docblock there is its contract. */
-  static async upsert(this: Pick<SequenceSemanticsHost, 'applyTenantScope' | 'applyWriteColumnMap' | 'assertConflictTargetBackedWithoutClause' | 'assertConflictTargetHonoured' | 'assertMergeLandedInWrittenOrganization' | 'assertMergeLandedOnSuppliedIdentity' | 'auditMissingTenant' | 'collidingAutoNumberReservations' | 'fillAutoNumberFields' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'injectTenantOnInsert' | 'insertOnlyUpsertColumns' | 'isMssql' | 'isMysql' | 'isOracle' | 'knex' | 'mergeLandsInWrittenOrganization' | 'physicalTableByObject' | 'remoteColumn' | 'resolveTenantField' | 'resyncSequenceToDataMax' | 'rotationWriteTarget' | 'stampInsertTimestamps' | 'stampUpsertUpdatedAt' | 'upsertTenantGuard' | 'valueShapeFields'>, object: string, data: Record<string, any>, conflictKeys?: string[], options?: DriverOptions): Promise<Record<string, unknown>> {
+  static async upsert(this: Pick<SequenceSemanticsHost, 'applyTenantScope' | 'applyWriteColumnMap' | 'assertConflictTargetBackedWithoutClause' | 'assertConflictTargetHonoured' | 'assertMergeLandedInWrittenOrganization' | 'assertMergeLandedOnSuppliedIdentity' | 'auditMissingTenant' | 'collidingAutoNumberReservations' | 'fillAutoNumberFields' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'injectTenantOnInsert' | 'insertOnlyUpsertColumns' | 'isMssql' | 'isMysql' | 'isOracle' | 'knex' | 'mergeLandsInWrittenOrganization' | 'oracleUuidBinding' | 'physicalTableByObject' | 'remoteColumn' | 'resolveTenantField' | 'resyncSequenceToDataMax' | 'rotationWriteTarget' | 'stampInsertTimestamps' | 'stampUpsertUpdatedAt' | 'upsertTenantGuard' | 'valueShapeFields'>, object: string, data: Record<string, any>, conflictKeys?: string[], options?: DriverOptions): Promise<Record<string, unknown>> {
     if (this.isOracle) throw oracleUpsertUnsupportedError(object);
     const { _id, ...rest } = data;
     const toUpsert = { ...rest };
 
     if (_id !== undefined && toUpsert.id === undefined) {
       toUpsert.id = _id;
-    } else if (toUpsert.id === undefined) {
+    }
+    // [#43139] An external table may store an empty key, which no id reaches again.
+    dropEmptyKey(this, object, toUpsert);
+    if (toUpsert.id === undefined) {
       // [#43023] In the form the key column holds, as in `create`. Not on SQL
       // Server, where knex refuses the conflict clause of every upsert (#43049):
       // a key left to the database would go out below as a plain INSERT instead.
@@ -829,7 +832,7 @@ export class SequenceSemanticsFacet {
           // identity verdict rides on it when a rival key made one owed.
           const matchOn: Record<string, unknown> = conflictColumns.every((c) => formatted[c] !== undefined && formatted[c] !== null)
             ? Object.fromEntries(conflictColumns.map((c) => [c, formatted[c]]))
-            : { [idColumn]: toUpsert.id };
+            : { [idColumn]: this.oracleUuidBinding(object, 'id', toUpsert.id, 'comparand') };
           await this.assertMergeLandedInWrittenOrganization(
             object,
             writeTable,
@@ -954,7 +957,7 @@ export class SequenceSemanticsFacet {
     const matchedOn = conflictColumns.every((c) => sent[c] !== undefined && sent[c] !== null);
     const readback = this.getBuilder(object, options);
     if (matchedOn) for (const c of conflictColumns) readback.where(c, sent[c]);
-    else readback.where(idColumn, toUpsert.id);
+    else readback.where(idColumn, this.oracleUuidBinding(object, 'id', toUpsert.id, 'comparand') as any);
     if (tenantGuard) {
       // [#21185] A fenced call reads back under the WRITTEN organization
       // EXACTLY: the chokepoint scope for that tenant (`tenantIds` dropped, as

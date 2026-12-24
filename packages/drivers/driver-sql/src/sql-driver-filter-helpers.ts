@@ -66,12 +66,14 @@ import {
   isOracleUuidText,
   oracleDayBinding,
   oracleInstantBinding,
+  oracleRaw16AsUuid,
   oracleUuidRawBinding,
 } from './sql-driver-oracle-dialect.js';
 import type { OracleUuidBindingRole } from './sql-driver-oracle-dialect.js';
 import { jsonMembershipUnsupportedOnOracleError } from './sql-driver-predicate-emitters.js';
 import { oneTypeList, presentRecordKey } from './exact-integer-read.js';
-import { assertExactKeyText } from './sql-driver-federated-key-text.js';
+import { assertExactKeyText, isBinaryUuidColumn } from './sql-driver-federated-key-text.js';
+import { binaryUuidBytes, writtenUuidBytes } from './mysql-binary-uuid.js';
 import { integerColumnComparand } from './sql-driver-integer-column-comparand.js';
 import type { ReadPresentationKind } from './sql-driver-top-level.js';
 import { objectOf } from './builder-object.js';
@@ -154,7 +156,14 @@ export interface FilterHelpersHost {
 /** The bodies of the "Filter helpers" section of `SqlDriver`: a stateless facet, called by the class's stubs. */
 export class FilterHelpersFacet {
   /** The body of `SqlDriver#oracleUuidBinding`; the method's docblock there is its contract. */
-  static oracleUuidBinding(this: Pick<FilterHelpersHost, 'isOracle' | 'knex' | 'oracleRawUuidFieldsByObject'>, object: string | null | undefined, field: string, value: unknown, role: OracleUuidBindingRole): unknown {
+  static oracleUuidBinding(this: Pick<FilterHelpersHost, 'isMysql' | 'isOracle' | 'knex' | 'oracleRawUuidFieldsByObject' | 'remoteColumn'>, object: string | null | undefined, field: string, value: unknown, role: OracleUuidBindingRole): unknown {
+    // [#43139] MySQL's uuid kept as bytes, for the same callers: a `BINARY(16)`
+    // column is bound the 16 bytes. A comparand that is no uuid was refused
+    // before this (`assertExactKeys`, `assertExactKeyText`).
+    if (this.isMysql && object && value !== null && value !== undefined) {
+      if (!isBinaryUuidColumn(this.knex.client, object, this.remoteColumn(object, field, field))) return value;
+      return role === 'write' ? writtenUuidBytes(field, value) : binaryUuidBytes(value) ?? value;
+    }
     if (!this.isOracle || !object || value === null || value === undefined) return value;
     if (this.oracleRawUuidFieldsByObject.get(object)?.has(field) !== true) return value;
     return oracleUuidRawBinding(this.knex, field, value, role);
@@ -214,6 +223,13 @@ export class FilterHelpersFacet {
     // computed here too but never bound as the value, so it is left as it is.
     if (this.isOracle && this.oracleRawUuidFieldsByObject.get(table)?.has(field) === true) {
       return isOracleUuidText(value) ? this.oracleUuidBinding(table, field, value, 'comparand') : value;
+    }
+
+    // [#43139] MySQL: uuid text against a `BINARY(16)` column binds as its bytes. A
+    // pattern operator's text is computed here too, and is left as it is.
+    if (this.isMysql) {
+      const bound = this.oracleUuidBinding(table, field, value, 'comparand');
+      if (bound !== value) return bound;
     }
 
     const kind = this.temporalFieldKind(table, field);
@@ -307,8 +323,10 @@ export class FilterHelpersFacet {
   }
 
   /** The body of `SqlDriver#readPresentationKind`; the method's docblock there is its contract. */
-  static readPresentationKind(this: Pick<FilterHelpersHost, 'booleanFields' | 'isMysql' | 'isOracle' | 'isSqlite' | 'numericFields' | 'temporalFieldKind'>, table: string | null | undefined, field: string): ReadPresentationKind | null {
+  static readPresentationKind(this: Pick<FilterHelpersHost, 'booleanFields' | 'isMysql' | 'isOracle' | 'isSqlite' | 'knex' | 'numericFields' | 'remoteColumn' | 'temporalFieldKind'>, table: string | null | undefined, field: string): ReadPresentationKind | null {
     if (!table) return null;
+    // [#43139] By the column, not the declared type: `formatOutput` asks it first too.
+    if (this.isMysql && isBinaryUuidColumn(this.knex.client, table, this.remoteColumn(table, field, field))) return 'binary_uuid';
     const temporal = this.temporalFieldKind(table, field);
     if (temporal) return temporal;
     if ((AUDIT_TIMESTAMP_COLUMNS as readonly string[]).includes(field)) return 'audit_timestamp';
@@ -370,6 +388,9 @@ export class FilterHelpersFacet {
       case 'record_key':
         // A numeric `id`, as `formatOutput` presents it on a `find()` row.
         return presentRecordKey(value);
+      case 'binary_uuid':
+        // [#43139] The 16 bytes as uuid text, as `formatOutput` presents them.
+        return oracleRaw16AsUuid(value);
     }
   }
 
