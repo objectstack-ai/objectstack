@@ -794,6 +794,17 @@ describe('a position\'s name has one definition', () => {
             expect(storedPositions(h)).toEqual([{ state: 'active', binding: PAIR, label: 'Two' }]);
         });
 
+        it.each([true, false])('a rollback of the name with the pair\'s row deleted keeps the shipped item\'s refusal (listed: %s)', async (listed) => {
+            const h = makeProtocol();
+            const [first] = await shippedSince(h, listed);
+            await h.protocol.deleteMetaItem({ type: 'position', name: POSITION, packageId: PAIR });
+
+            const { error } = await attempt(() => h.protocol.rollbackMetaItem({ type: 'position', name: POSITION, toVersion: first }));
+
+            expect([error?.code, error?.status], error?.message).toEqual(['NOT_OVERRIDABLE', 403]);
+            expect(storedPositions(h)).toEqual([]);
+        });
+
         it.each([
             ['stored', true, true], ['stored', true, false], ['deleted', false, true], ['deleted', false, false],
         ] as const)('a revert of the pair\'s commit is refused with its row %s (kept: %s, listed: %s)', async (_row, kept, listed) => {
