@@ -332,9 +332,10 @@ Replaces both the `member_default` builtin-set fallback and ADR-0056 D7's defaul
 > **Note (2026-12-24, [#40588](https://github.com/objectstack-ai/objectstack/issues/40588)) — a member's own-row delete may be
 > granted, by its own bit.** The maintainer, 2026-12-09, verbatim: 「认所有者，配套恢复」: "own" is the
 > record's owner, and the grant is paired with restoring what one deleted. On 2026-12-24 he was asked
-> 「员工删自己的单据时,可以连明细行一起删吗?」 and chose 「连明细一起删」 (recorded on the
-> card above): the detail lines go with the record. The rest of this note is the design that carries
-> those words, accepted when this note lands.
+> 「员工删自己的单据时,可以连明细行一起删吗?」 and chose 「连明细一起删」 (ruling record
+> [`8035501209`](https://github.com/objectstack-ai/objectstack/issues/40588#issuecomment-8035501209)):
+> the detail lines go with the record. The rest of this note is the design that carries those words,
+> accepted when this note lands.
 >
 > `allowDeleteOwn` admits a by-id delete of a row whose `owner_id` names the caller and nothing else: no
 > write depth, share or queue; nothing on a `controlled_by_parent` detail or an object without an owner
@@ -356,7 +357,8 @@ Replaces both the `member_default` builtin-set fallback and ADR-0056 D7's defaul
 > What it changes in [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md):
 > the closed list of operation bits in its D3 gains `allowDeleteOwn`, so a customer adjusts it on an
 > installed app's set as they adjust `allowDelete`. That record gets its own dated note no later than the
-> key ships.
+> key ships. Turning `allowDelete` off on a line's object does not keep a line from going with its
+> record; the cell that does is `allowDeleteOwn` on the record's object.
 >
 > D9's `guest` tier, D10's agent rules and the non-goal "Per-privilege depth" stand as written:
 > `allowDeleteOwn` is one fixed reach, not a depth for delete. Under D10's ceiling an agent may hold a
@@ -380,20 +382,29 @@ Replaces both the `member_default` builtin-set fallback and ADR-0056 D7's defaul
 >   delete that names the detail: this bit still deletes no line by itself. When the bit admits the delete
 >   of a record, a `controlled_by_parent` line that the engine's own cascade deletes with it needs no
 >   `allowDelete` on the line's object. Five limits hold:
->   - the line's master is a row this same delete removes: the record itself, or a line of it that goes by
->     this same rule, level by level;
+>   - the line's one master, the one its access derives from (ADR-0055), is a row this same delete removes:
+>     the record itself, or a line of it that goes by this same rule, level by level. A second
+>     `master_detail` parent is not that master;
 >   - only the cascade the engine issues counts, never a delete a caller, a hook or a flow issues;
 >   - the caller's right to edit the master is asked of each line as today, and so is everything else that
 >     refuses a line's delete, a lock on it included;
->   - a line the bin would not keep does not go by this rule;
+>   - a line that the record's own entry would not hold does not go by this rule;
 >   - it needs the key itself, granted on the record's object. A person who holds only `allowDelete` there,
->     which implies the bit, deletes a record with lines exactly as today.
+>     which implies the bit, deletes a record with lines exactly as today. A person who holds both is
+>     judged by this rule on a record they own.
 >
->   So a line a colleague added to the record is deleted with it, whoever owns the line, and comes back with
->   it: both are in the one entry the delete leaves.
+>   So a line a colleague added to the record is deleted with it, whoever owns the line. It is in the one
+>   entry the delete leaves and comes back with the record.
 > - **No other cascade is widened.** Any other row that a cascading relation deletes with the record is
->   judged, as today, by the caller's own right to delete it, and this bit is no such right. One row
->   refused, a line or any other, refuses the whole delete, and nothing is deleted.
+>   judged, as today, by the caller's own right to delete it, and this bit is no such right.
+> - **The whole set is judged before the first row goes.** The engine collects every row a delete would
+>   remove before it writes. For a delete that the key itself admits, not `allowDelete` alone, each of
+>   those rows is judged there, where
+>   [ADR-0162](./0162-an-object-declares-its-closed-states-the-record-and-its-lines-are-closed-to-change.md)
+>   D6 judges a closed record, and one refused, a line or any other, refuses the delete with nothing
+>   removed. This holds on a store that cannot roll back too. A later failure, such as a hook that refuses,
+>   ends as it does in every cascade today: undone where the store rolls back; elsewhere the rows already
+>   removed stay removed, with no entry.
 > - **Never past the bin.** The bit never admits a permanent delete, and where the bin would not keep the
 >   row ([ADR-0148](./0148-recycle-bin-separate-store-restore-under-original-ids-retention-in-days.md) D4, D5)
 >   it admits nothing.
