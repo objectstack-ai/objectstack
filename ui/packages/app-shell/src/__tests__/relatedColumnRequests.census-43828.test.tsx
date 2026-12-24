@@ -58,6 +58,9 @@ const FIELDS = {
   site: { type: 'lookup', reference: 'crm_site', label: 'Site' },
 };
 
+/** What every related object declares. */
+const RELATED_FIELDS = { industry: { type: 'text', label: 'Industry' }, total: { type: 'number', label: 'Total' } };
+
 const ROWS = Array.from({ length: 60 }, (_, i) => ({
   id: `c${i}`,
   name: `Case ${i}`,
@@ -89,7 +92,7 @@ function recorder() {
     create: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
-    getObjectSchema: vi.fn(async (name: string) => ({ name, label: name, fields: name === OBJECT ? FIELDS : {} })),
+    getObjectSchema: vi.fn(async (name: string) => ({ name, label: name, fields: name === OBJECT ? FIELDS : RELATED_FIELDS })),
   };
   return { calls, dataSource: dataSource as any };
 }
@@ -436,6 +439,8 @@ describe('a dotted column no request can carry', () => {
 /**
  * Lists with no related column: the object's own, and one with a column a host
  * joined on its own, whose dotted name starts at nothing the object declares.
+ * The export door refuses a file that names such a column, so the export goes
+ * without it and says so (#43831).
  */
 const PLAIN: Column[] = [{ field: 'name' }, { field: 'customer', width: 200 }, { field: 'amount' }];
 const HOST_JOINED: Column[] = ['name', 'customer', 'joined.total'];
@@ -495,7 +500,7 @@ const UNCHANGED: Record<string, unknown> = {
     ],
     joined: [
       { door: 'find', select: ['id', 'name', 'customer', 'joined.total', 'updated_at'], expand: ['customer'] },
-      { door: 'exportDownload', fields: ['name', 'customer', 'joined.total'] },
+      { door: 'exportDownload', fields: ['name', 'customer'] },
     ],
   },
   "grid's own load": {
@@ -523,7 +528,7 @@ const UNCHANGED: Record<string, unknown> = {
     ],
     joined: [
       { door: 'find', select: ['id', 'name', 'customer', 'joined.total'], expand: ['customer'] },
-      { door: 'exportDownload', fields: ['name', 'customer', 'joined.total'] },
+      { door: 'exportDownload', fields: ['name', 'customer'] },
     ],
   },
   'related list': {

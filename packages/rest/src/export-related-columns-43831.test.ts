@@ -553,14 +553,20 @@ describe('[#43831] a dotted name that is no related column is a 400 before anyth
     ['two relationships', 'account.parent_account.name'],
     ['a path past the related field', 'account.industry.label'],
     ['a related reference', 'account.parent_account'],
+    ['the id of the related record', 'account.id'],
     ['a field that is no reference', 'name.length'],
     ['an undeclared lookup', 'acount.industry'],
     ['no field', 'account.'],
   ])('%s: %s', async (_what, name) => {
-    for (const format of ['csv', 'xlsx', 'json']) {
-      const { status, body, headers, buffer } = await ask({ format, fields: `name,${name}` });
+    const requests = [
+      ...['csv', 'xlsx', 'json'].map((format) => () => ask({ format, fields: `name,${name}` })),
+      () => post({ format: 'csv', fields: ['name', name] }),
+    ];
+    for (const request of requests) {
+      const { status, body, headers, buffer } = await request();
       expect({ status, code: body?.error?.code }).toEqual({ status: 400, code: 'INVALID_FIELD' });
       expect(body.error.message).toContain(JSON.stringify(name));
+      expect(body.error.details, 'the column, for a client to name in its own words').toEqual({ column: name });
       expect(headers).not.toHaveProperty('Content-Disposition');
       expect(buffer).toHaveLength(0);
     }

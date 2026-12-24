@@ -1368,8 +1368,11 @@ const es = {
     malformedFilter: "El filtro de esta vista no es válido, por lo que no se muestra ningún registro: la condición {{subject}} no se puede aplicar.",
     exportNotPermitted: "No tiene permiso para exportar estos registros. Contacte a su administrador si cree que debería poder hacerlo.",
     exportColumnsLeftOut: "El archivo exportado no incluye estas columnas: {{columns}}. No tiene permiso para exportar los registros de los que provienen. Contacte a su administrador si cree que debería poder hacerlo.",
-    exportColumnsNotPermitted: "No se exportó ningún archivo. No tiene permiso para exportar los registros de los que provienen estas columnas: {{columns}}. Contacte a su administrador si cree que debería poder hacerlo.",
+    exportColumnsNotPermitted: "No tiene permiso para exportar los registros de los que provienen estas columnas: {{columns}}. Contacte a su administrador si cree que debería poder hacerlo.",
     exportColumnsSwitchedOff: "Estas columnas no se pueden exportar: {{columns}}. Los registros de los que provienen no están disponibles para exportación.",
+    exportColumnsNotServed: "El archivo exportado no incluye estas columnas: {{columns}}. El registro relacionado ya no contiene esta información, o la información de este tipo no se puede exportar. Oculte o quite estas columnas para no volver a ver este mensaje.",
+    exportColumnsNothingToWrite: "Estas columnas no contienen nada que se pueda exportar: {{columns}}. El registro relacionado ya no contiene esta información, o la información de este tipo no se puede exportar. Ocúltelas o quítelas, muestre al menos otra columna y vuelva a exportar.",
+    exportNoFile: "No se exportó ningún archivo. {{reasons}}",
     noObject: "No se ha indicado ningún objeto: define {{property}} o dataSource.object.",
   },
   designer: {

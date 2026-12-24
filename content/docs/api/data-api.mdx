@@ -276,7 +276,9 @@ Both answer alike:
   `405 OBJECT_API_METHOD_NOT_ALLOWED` for `enable.apiMethods` without the
   export) and names the column in `column`. A caller who may not read the
   object gets the empty cell.
-- Any other dotted name answers `400 INVALID_FIELD`, before any row is written.
+- Any other dotted name answers `400 INVALID_FIELD`, before any row is written,
+  and names it in `error.details.column`. That includes `account.id`, unless
+  the related object declares an `id` field of its own.
 
 The export's `filter` and `orderby` do not take the dotted form.
 

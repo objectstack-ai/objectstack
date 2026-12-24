@@ -72,7 +72,7 @@ import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
 import type { DataTableSchema, DependsOnInput, HeldListAsk, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
-import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsNotExportable, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
+import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLocale, pickLocalized, recordCurrencyField, recordCurrencyReadField } from '@object-ui/i18n';
 // Two resolvers, two vocabularies — the repo spells the distinction into the
 // NAMES (objectui#4167). `resolveInlineI18nLabel` is the spec's own
@@ -1688,9 +1688,12 @@ export const LIST_DEFAULT_TRANSLATIONS: Record<string, string> = {
   // `RelatedList`. Byte-identical to the `en` pack.
   'view.exportNotPermitted': 'You don’t have permission to export these records. Contact your administrator if you think you should be able to.',
   'view.exportColumnsLeftOut': 'The exported file leaves out {{columns}}. You don’t have permission to export the records these columns come from. Contact your administrator if you think you should be able to.',
-  'view.exportColumnsNotPermitted': 'No file was exported. You don’t have permission to export the records these columns come from: {{columns}}. Contact your administrator if you think you should be able to.',
+  'view.exportColumnsNotPermitted': 'You don’t have permission to export the records these columns come from: {{columns}}. Contact your administrator if you think you should be able to.',
   'view.exportColumnsSwitchedOff': 'These columns can’t be exported: {{columns}}. The records they come from are not open to export.',
-  // Between the column names of the three sentences above.
+  'view.exportColumnsNotServed': 'The exported file leaves out {{columns}}. The related record no longer holds this information, or information of this kind can’t be exported. Hide or remove these columns to stop seeing this message.',
+  'view.exportColumnsNothingToWrite': 'These columns hold nothing that can be exported: {{columns}}. The related record no longer holds this information, or information of this kind can’t be exported. Hide or remove them, show at least one other column, and export again.',
+  'view.exportNoFile': 'No file was exported. {{reasons}}',
+  // Between the column names of the sentences above.
   'validation.formInvalidJoiner': ', ',
   'list.color': 'Color',
   'list.rowColor': 'Row Color',
@@ -6892,12 +6895,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       && exportConfig?.streaming !== false;
     if (serverEligible) {
       // A draft-only column (objectstack#34807) is drawn empty, never asked for.
-      const listed = columnExportFields(effectiveFields, objectDef?.fields)
-        .filter((f) => !refersToDraftOnlyField(f, queryDropFields));
-      const leftOut = columnsNotExportable(listed, objectDef?.fields, affordancePerms);
-      const fields = listed.filter((f) => !leftOut.notPermitted.includes(f) && !leftOut.switchedOff.includes(f));
-      if (listed.length > 0 && fields.length === 0) {
-        sayExportFailure(columnsLeftOutText(leftOut, false, t, labelsOf));
+      const { fields, leftOut } = columnExportFields(
+        effectiveFields.filter((f) => !refersToDraftOnlyField(columnIdentity(f), queryDropFields)),
+        objectDef?.fields, relatedColumn, affordancePerms,
+      );
+      const nothingToExport = fields.length === 0 && columnsLeftOutText(leftOut, false, t, labelsOf);
+      if (nothingToExport) {
+        sayExportFailure(nothingToExport);
         return;
       }
 
@@ -7032,7 +7036,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     })();
     // `searchTerm` / `searchableFields` belong here: the export now narrows by
     // the active search, so a stale closure would export the wrong row set.
-  }, [data, gridOwnsGroupedFetch, lastFindParams, effectiveFields, resolvedExportOptions, schema.objectName, authoredFilter, searchFieldsSent, exportPermitted, dataSource, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, serverSort, searchTerm, objectDef, resolveObjectLabel, t, queryDropFields, affordancePerms]);
+  }, [data, gridOwnsGroupedFetch, lastFindParams, effectiveFields, resolvedExportOptions, schema.objectName, authoredFilter, searchFieldsSent, exportPermitted, dataSource, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, serverSort, searchTerm, objectDef, resolveObjectLabel, t, queryDropFields, affordancePerms, relatedColumn]);
 
   // All available fields for hide/show (with i18n)
   //

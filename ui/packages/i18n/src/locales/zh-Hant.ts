@@ -1359,8 +1359,11 @@ const zhHant = {
     malformedFilter: '此檢視的篩選條件有誤，因此不顯示任何記錄：無法應用 {{subject}} 條件。',
     exportNotPermitted: '你沒有匯出這些記錄的權限。如需匯出，請聯絡管理員。',
     exportColumnsLeftOut: '匯出的檔案不含這些列：{{columns}}。你沒有匯出它們所屬記錄的權限。如需匯出，請聯絡管理員。',
-    exportColumnsNotPermitted: '沒有匯出檔案。你沒有匯出這些列所屬記錄的權限：{{columns}}。如需匯出，請聯絡管理員。',
+    exportColumnsNotPermitted: '你沒有匯出這些列所屬記錄的權限：{{columns}}。如需匯出，請聯絡管理員。',
     exportColumnsSwitchedOff: '這些列不能匯出：{{columns}}。它們所屬的記錄不開放匯出。',
+    exportColumnsNotServed: '匯出的檔案不含這些列：{{columns}}。關聯的記錄裡已經沒有這項內容，或者這類內容不能匯出。隱藏或移除這些列後，不會再出現此提示。',
+    exportColumnsNothingToWrite: '這些列沒有可以匯出的內容：{{columns}}。關聯的記錄裡已經沒有這項內容，或者這類內容不能匯出。請隱藏或移除這些列，保留至少一個其他列，再重新匯出。',
+    exportNoFile: '沒有匯出檔案。{{reasons}}',
     noObject: '未指定物件：請設定 {{property}} 或 dataSource.object。',
   },
   designer: {

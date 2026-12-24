@@ -6190,8 +6190,10 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       const err = new Error(envelope.message ?? res.statusText) as any;
       err.status = res.status;
       err.code = envelope.code;
-      // The related column an export was refused for, when it was one.
-      if (typeof errorBody?.column === 'string') err.column = errorBody.column;
+      // The column an export was refused for, when it was one: beside the code
+      // in a permission or exposure refusal, in `details` in an `INVALID_FIELD`.
+      const column = errorBody?.column ?? errorBody?.error?.details?.column;
+      if (typeof column === 'string') err.column = column;
       Object.assign(err, envelope.retry);
       throw err;
     }

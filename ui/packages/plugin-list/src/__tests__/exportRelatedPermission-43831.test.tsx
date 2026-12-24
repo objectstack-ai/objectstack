@@ -7,16 +7,20 @@
  */
 
 /**
- * [#43831] The export of a list that shows columns of a related object the
- * user may read but not export. The export door refuses a whole file that
- * names one, so the list and the grid leave those columns out and say which.
- * The same for an object whose own API settings switch its export off, which
- * reaches the Console as an operation set without `export`.
+ * [#43831] The export of a list that shows columns the export door refuses a
+ * whole file for: the list and the grid leave them out and say which.
+ *
+ *  - Columns of a related object the user may read but not export. The same for
+ *    an object whose own API settings switch its export off, which reaches the
+ *    Console as an operation set without `export`.
+ *  - Columns the door has nothing to write for: a field the related object no
+ *    longer declares, one that is a reference itself, and a dotted name that is
+ *    no related column.
  */
 
 import type React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, render, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { SchemaRendererProvider, ActionProvider } from '@object-ui/react';
 import { MePermissionsProvider, type MePermissionsResponse } from '@object-ui/permissions';
 import { Toaster, toast } from '@object-ui/components';
@@ -27,28 +31,45 @@ import { ListView, type ListExportDoor, type ListToolbarTrailingState } from '..
 const FIELDS = {
   name: { type: 'text', label: 'Name' },
   customer: { type: 'lookup', label: 'Customer', reference: 'crm_account' },
+  contacts: { type: 'lookup', label: 'Contacts', reference: 'crm_contact', multiple: true },
+  owner: { type: 'user', label: 'Owner' },
+  'legacy.code': { type: 'text', label: 'Legacy code' },
+};
+/** What the related object declares. No `gone`, which a view may still show, and no `id`. */
+const ACCOUNT_FIELDS = {
+  industry: { type: 'text', label: 'Industry' },
+  city: { type: 'text', label: 'City' },
+  parent: { type: 'lookup', label: 'Parent', reference: 'crm_account' },
 };
 const INDUSTRY = { field: 'customer.industry', label: 'Customer › Industry' };
 const CITY = { field: 'customer.city', label: 'Customer › City' };
+const ROW = { id: '1', name: 'Acme', customer: { id: 'a1', industry: 'Retail', city: 'Oslo' } };
 const COLUMNS = [{ field: 'name', label: 'Name' }, INDUSTRY, CITY];
 const ALL = ['name', 'customer.industry', 'customer.city'];
 
 const READ_ONLY = { allowRead: true, allowExport: false };
 const EXPORTABLE = { allowRead: true, allowExport: true };
 const SWITCHED_OFF = { ...EXPORTABLE, apiOperations: ['get'] };
+const NO_FILE = 'No file was exported. ';
 const SWITCHED_OFF_WORDS = 'These columns can’t be exported: Customer › Industry, Customer › City. The records they come from are not open to export.';
 
-type Access = { account?: Record<string, unknown>; fields?: Record<string, unknown> };
+type Access = {
+  account?: Record<string, unknown>;
+  fields?: Record<string, unknown>;
+  /** How the related object's definition is answered; in hand by default. */
+  definition?: () => Promise<unknown>;
+};
 
-function mount(kind: 'list' | 'grid', { account, fields }: Access, columns: unknown[] = COLUMNS, failure?: unknown, listProps: Record<string, unknown> = {}, language = 'en') {
+function mount(kind: 'list' | 'grid', { account, fields, definition }: Access, columns: unknown[] = COLUMNS, failure?: unknown, listProps: Record<string, unknown> = {}, language = 'en') {
   const exportDownload = vi.fn(async (_object: string, _request: { fields?: string[] }) => {
     if (failure) throw failure;
     return new Blob(['x'], { type: 'text/csv' });
   });
   const dataSource = {
-    find: vi.fn(async () => ({ data: [{ id: '1', name: 'Acme' }], total: 1, hasMore: false })),
+    find: vi.fn(async () => ({ data: [ROW], total: 1, hasMore: false })),
     findOne: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn(),
-    getObjectSchema: async (name: string) => ({ name, fields: FIELDS }),
+    getObjectSchema: vi.fn(async (name: string) => (name === 'crm_opportunity' ? { name, fields: FIELDS }
+      : definition ? definition() : { name, fields: ACCOUNT_FIELDS })),
     exportDownload,
   } as any;
   const permissions = {
@@ -70,7 +91,12 @@ function mount(kind: 'list' | 'grid', { account, fields }: Access, columns: unkn
       <Toaster />
     </SchemaRendererProvider>,
   ));
-  return { exportDownload, asked: () => exportDownload.mock.calls.map(([, request]) => request.fields) };
+  /** Resolves once the list holds the related object's definition. */
+  const definitionRead = async () => {
+    await waitFor(() => expect(dataSource.getObjectSchema).toHaveBeenCalledWith('crm_account'));
+    await act(async () => { await Promise.all(dataSource.getObjectSchema.mock.results.map((read: { value: unknown }) => read.value)); });
+  };
+  return { exportDownload, definitionRead, asked: () => exportDownload.mock.calls.map(([, request]) => request.fields) };
 }
 
 async function exportCsv() {
@@ -116,7 +142,7 @@ describe.each(['list', 'grid'] as const)('[#43831] the %s\'s export of related c
     const { exportDownload } = mount(kind, { account: SWITCHED_OFF }, [INDUSTRY, CITY]);
     fireEvent.click(await screen.findByRole('button', { name: /^export$/i }));
     fireEvent.click(await screen.findByRole('button', { name: /export as csv/i }));
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(SWITCHED_OFF_WORDS));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(NO_FILE + SWITCHED_OFF_WORDS));
     expect(exportDownload).not.toHaveBeenCalled();
   });
 
@@ -124,7 +150,7 @@ describe.each(['list', 'grid'] as const)('[#43831] the %s\'s export of related c
     'reads the server\'s %i %s of a related column the same way', async (status, code) => {
       mount(kind, { account: EXPORTABLE }, COLUMNS, Object.assign(new Error('refused'), { status, code, column: 'customer.industry' }));
       await exportCsv();
-      await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(SWITCHED_OFF_WORDS.replace(', Customer › City', '')));
+      await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(NO_FILE + SWITCHED_OFF_WORDS.replace(', Customer › City', '')));
     });
 
   it.each<[string, Access, string[]]>([
@@ -180,16 +206,84 @@ describe.each(['list', 'grid'] as const)('[#43831] the %s\'s export of related c
   });
 });
 
+describe.each(['list', 'grid'] as const)('[#43831] the %s\'s export of columns the door has nothing to write for', (kind) => {
+  const LEFT = (labels: string) => `The exported file leaves out ${labels}. The related record no longer holds this information, or information of this kind can’t be exported. Hide or remove these columns to stop seeing this message.`;
+  const NONE = (labels: string) => `${NO_FILE}These columns hold nothing that can be exported: ${labels}. The related record no longer holds this information, or information of this kind can’t be exported. Hide or remove them, show at least one other column, and export again.`;
+  const NOT_SERVED = [
+    ['a field the related object no longer declares', 'customer.gone'],
+    ['the id of the related record', 'customer.id'],
+    ['a related field that is a reference itself', 'customer.parent'],
+    ['a name that starts at nothing the object declares', 'joined.total'],
+    ['a field of a list of records', 'contacts.email'],
+    ['a field of a person', 'owner.name'],
+    ['a field two relationships away', 'customer.parent.name'],
+  ];
+  const labelled = (field: string) => ({ field, label: `Column ${field}` });
+
+  it.each(NOT_SERVED)('leaves out %s, makes the file with the other columns and names it', async (_what, field) => {
+    const { asked, definitionRead } = mount(kind, { account: EXPORTABLE }, [...COLUMNS, labelled(field), { field: 'legacy.code', label: 'Legacy code' }]);
+    await definitionRead();
+    await exportCsv();
+    await waitFor(() => expect(toasts()).toEqual([LEFT(`Column ${field}`)]));
+    expect(asked()).toEqual([[...ALL, 'legacy.code']]);
+  });
+
+  it('makes no file when only such columns are listed, and says so', async () => {
+    const { exportDownload, definitionRead } = mount(kind, { account: EXPORTABLE }, NOT_SERVED.map(([, field]) => labelled(field)));
+    await definitionRead();
+    fireEvent.click(await screen.findByRole('button', { name: /^export$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /export as csv/i }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(NONE(NOT_SERVED.map(([, field]) => `Column ${field}`).join(', '))));
+    expect(exportDownload).not.toHaveBeenCalled();
+  });
+
+  it('draws the id of the related record as an empty cell', async () => {
+    mount(kind, { account: EXPORTABLE }, [...COLUMNS, labelled('customer.id')]);
+    const row = (await screen.findByText('Acme')).closest('tr')!;
+    await within(row).findByText('Retail');
+    expect(within(row).queryByText('a1')).toBeNull();
+  });
+
+  it('gives each column its own reason, the missing one before the permission', async () => {
+    const { asked, definitionRead } = mount(kind, { account: READ_ONLY }, [...COLUMNS, labelled('customer.gone')]);
+    await definitionRead();
+    await exportCsv();
+    await waitFor(() => expect(toasts()).toEqual([
+      `${LEFT('Column customer.gone')} The exported file leaves out Customer › Industry, Customer › City. You don’t have permission to export the records these columns come from. Contact your administrator if you think you should be able to.`,
+    ]));
+    expect(asked()).toEqual([['name']]);
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['is still being read', () => new Promise(() => {})],
+    ['could not be read', () => Promise.reject(new Error('down'))],
+  ])('sends the column while the related object\'s definition %s, and says the server\'s refusal in the reader\'s words', async (_what, definition) => {
+    const refusal = Object.assign(new Error('The "fields" query parameter names "customer.gone", which is no column of this export.'), {
+      status: 400, code: 'INVALID_FIELD', column: 'customer.gone',
+    });
+    const { asked } = mount(kind, { account: EXPORTABLE, definition }, [...COLUMNS, labelled('customer.gone')], refusal, {}, 'zh');
+    await screen.findByText('Acme');
+    fireEvent.click(screen.getByRole('button', { name: /^导出$/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /导出为 CSV/i }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(
+      '没有导出文件。这些列没有可以导出的内容：Column customer.gone。关联的记录里已经没有这项内容，或者这类内容不能导出。请隐藏或移除这些列，保留至少一个其他列，再重新导出。',
+    ));
+    expect(asked()).toEqual([[...ALL, 'customer.gone']]);
+  });
+});
+
 describe('[#43831] an export run from a menu that closes with the pick', () => {
   it.each<[string, Access, unknown[], unknown, string]>([
     ['the server\'s refusal of a related column', { account: EXPORTABLE }, COLUMNS,
       Object.assign(new Error('refused'), { status: 403, code: 'EXPORT_NOT_PERMITTED', column: 'customer.city' }), 'come from: Customer › City.'],
+    ['a column that no longer exists alone', { account: EXPORTABLE }, [{ field: 'customer.gone', label: 'Gone' }], undefined, 'No file was exported. These columns hold nothing that can be exported: Gone.'],
     ['no column left', { account: READ_ONLY }, [CITY], undefined, 'come from: Customer › City.'],
     ['any other failure', {}, COLUMNS, new Error('Export timed out'), 'Export timed out'],
   ])('says %s on a toast', async (_what, access, columns, failure, words) => {
     let door: ListExportDoor | undefined;
-    mount('list', access, columns, failure, { toolbarTrailing: (_tools: unknown, state: ListToolbarTrailingState) => { door = state.export; return null; } });
+    const { definitionRead } = mount('list', access, columns, failure, { toolbarTrailing: (_tools: unknown, state: ListToolbarTrailingState) => { door = state.export; return null; } });
     await waitFor(() => expect(door?.formats).toEqual(['csv']));
+    await definitionRead();
     act(() => door!.run('csv'));
     await waitFor(() => expect(toasts()).toEqual([expect.stringContaining(words)]));
     expect(toasts()).toEqual([door!.error]);

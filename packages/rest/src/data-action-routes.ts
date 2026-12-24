@@ -1588,7 +1588,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                         this.translateMetaItem(req, 'object', environmentId, await readObjectSchema(target), i18n))
                     : undefined;
                 if (related && 'refused' in related) {
-                    sendEnvelopeError(res, 400, 'INVALID_FIELD', relatedColumnRefusal(related.refused));
+                    sendEnvelopeError(res, 400, 'INVALID_FIELD', relatedColumnRefusal(related.refused), { details: { column: related.refused } });
                     return;
                 }
                 // What a direct export of each object those columns read answers this caller.

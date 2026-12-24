@@ -1341,8 +1341,11 @@ const ko = {
     malformedFilter: "이 뷰의 필터가 잘못되어 레코드를 표시하지 않습니다: {{subject}} 조건을 적용할 수 없습니다.",
     exportNotPermitted: "이 레코드를 내보낼 권한이 없습니다. 내보내기가 필요하면 관리자에게 문의하세요.",
     exportColumnsLeftOut: "내보낸 파일에 다음 열이 포함되지 않았습니다: {{columns}}. 이 열이 속한 레코드를 내보낼 권한이 없습니다. 내보내기가 필요하면 관리자에게 문의하세요.",
-    exportColumnsNotPermitted: "파일을 내보내지 않았습니다. 다음 열이 속한 레코드를 내보낼 권한이 없습니다: {{columns}}. 내보내기가 필요하면 관리자에게 문의하세요.",
+    exportColumnsNotPermitted: "다음 열이 속한 레코드를 내보낼 권한이 없습니다: {{columns}}. 내보내기가 필요하면 관리자에게 문의하세요.",
     exportColumnsSwitchedOff: "다음 열은 내보낼 수 없습니다: {{columns}}. 이 열이 속한 레코드는 내보내기가 허용되지 않습니다.",
+    exportColumnsNotServed: "내보낸 파일에 다음 열이 포함되지 않았습니다: {{columns}}. 관련 레코드에 이 정보가 더 이상 없거나, 이 종류의 정보는 내보낼 수 없습니다. 이 열을 숨기거나 제거하면 이 메시지가 더 이상 표시되지 않습니다.",
+    exportColumnsNothingToWrite: "다음 열에는 내보낼 수 있는 내용이 없습니다: {{columns}}. 관련 레코드에 이 정보가 더 이상 없거나, 이 종류의 정보는 내보낼 수 없습니다. 이 열을 숨기거나 제거하고 다른 열을 하나 이상 표시한 다음 다시 내보내세요.",
+    exportNoFile: "파일을 내보내지 않았습니다. {{reasons}}",
     noObject: "개체가 지정되지 않았습니다. {{property}} 또는 dataSource.object를 설정하세요.",
   },
   designer: {
