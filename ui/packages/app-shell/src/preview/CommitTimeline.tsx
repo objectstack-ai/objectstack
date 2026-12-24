@@ -136,16 +136,16 @@ function ChangedSinceDialog({
                     {f.type}/{f.name}
                     {f.member ? ` · ${f.member}` : ''}
                   </p>
-                  <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                    <span>{changeLabel[f.change]}</span>
-                    {who ? <span>· {who}</span> : null}
-                    {f.at ? <span>· {formatDateTimeStamp(f.at, { locale })}</span> : null}
-                  </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                    <Badge tone="neutral" className="whitespace-normal">{changeLabel[f.change]}</Badge>
+                    {who ? <span>{who}</span> : null}
+                    {f.at ? <span>{formatDateTimeStamp(f.at, { locale })}</span> : null}
+                  </div>
                 </li>
               );
             })}
           </ul>
-          <DialogFooter>
+          <DialogFooter className="gap-2 sm:gap-0">
             <Button variant="ghost" disabled={busy} onClick={onCancel} data-testid="commit-changed-cancel">
               {t('common.cancel', { defaultValue: 'Cancel' })}
             </Button>
