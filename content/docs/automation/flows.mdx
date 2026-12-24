@@ -1180,7 +1180,9 @@ second terminal node type).
   `outcome`).
 - A runner shows `refusalMessage` with **Close only** — no Submit, no
   `Flow "…" completed` toast; the invoking action's own `successMessage` stays
-  suppressed exactly as it is behind a paused run.
+  suppressed, as it is while the run is paused at a screen. A pause without a
+  screen (a wait, an approval) shows that `successMessage`, or, when there is
+  none, that the flow is waiting.
 
 Reach the refusing `end` from a `decision` edge like any other branch, and keep
 every write behind the branch the refusal never takes. Because `end` is

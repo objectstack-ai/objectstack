@@ -6056,7 +6056,7 @@ const zh = {
     saveAndContinue: '保存并继续',
     nextStep: '已保存 — 下一步',
     completed: '流程「{{flow}}」已完成',
-    waiting: '流程「{{flow}}」尚未结束，正在等待。等待结束后会自动继续。',
+    waiting: '流程「{{flow}}」尚未结束，正在等待。等待结束后会继续。',
     alreadySubmitted: '上一步已提交成功，流程已进入当前步骤。',
     noLongerWaiting: '这一步可能已经处理完成。请关闭对话框，确认记录后再重试。',
     savedRecordHidden: '记录已保存，但您没有查看它的权限，因此流程无法继续。请联系管理员。',

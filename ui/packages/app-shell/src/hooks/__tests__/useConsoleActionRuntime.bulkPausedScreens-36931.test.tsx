@@ -55,6 +55,7 @@ vi.mock('sonner', () => ({
   }),
 }));
 
+import { toast } from 'sonner';
 import { ObjectGrid } from '@object-ui/plugin-grid';
 import { registerAllFields } from '@object-ui/fields';
 import { I18nProvider } from '@object-ui/i18n';
@@ -115,7 +116,7 @@ const ACCOUNT = { id: 'acc_1', name: 'Acme' };
  * route and lets the console route to `crm_account`, so a screen's record
  * link is drawn as a link; otherwise the console holds no object at all.
  */
-function renderGridInConsole({ atApp = false }: { atApp?: boolean } = {}) {
+function renderGridInConsole({ atApp = false, action = QUALIFY }: { atApp?: boolean; action?: Record<string, unknown> } = {}) {
   const dataSource = {
     find: vi.fn(async () => ({ data: LEADS.map((r) => ({ ...r })), total: LEADS.length, hasMore: false, pageSize: 50 })),
     findOne: vi.fn(async (object: string, id: string) => (object === ACCOUNT_OBJECT && id === ACCOUNT.id ? ACCOUNT : null)),
@@ -127,7 +128,7 @@ function renderGridInConsole({ atApp = false }: { atApp?: boolean } = {}) {
       : {
         name,
         fields: { id: { type: 'text' }, name: { type: 'text', label: 'Name' } },
-        actions: [QUALIFY],
+        actions: [action],
       })),
   };
   const onRefresh = vi.fn();
@@ -300,5 +301,29 @@ describe('a queued run stays on screen when the run before it completes after it
     // Its completion settled its own run only: the second screen is still up.
     await new Promise((r) => setTimeout(r, 50));
     expect(shownScreen()).toBe(second);
+  });
+});
+
+/**
+ * The grid dispatches every record with the runner's success toast off, so the
+ * action's own copy is never spoken there and the wait has to be told by the
+ * waiting sentence. The toast library draws one toast per `id`.
+ */
+describe('a per-record bulk flow whose runs wait off screen (objectstack#44726)', () => {
+  it('says that the flow is waiting, as one toast for the three records, though the action has copy of its own', async () => {
+    for (const spy of [toast.info, toast.success]) vi.mocked(spy).mockClear();
+    authFetchSpy.mockImplementation(async (_url: string, init?: RequestInit) => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true, data: { success: true, status: 'paused', runId: `run-${recordOf(init)}`, flowLabel: 'Qualify lead' } }),
+    }));
+    renderGridInConsole({ action: { ...QUALIFY, successMessage: 'Sent for approval' } });
+    await runBulkOverAll();
+
+    await waitFor(() => expect(toast.info).toHaveBeenCalledTimes(LEADS.length));
+    const ids = vi.mocked(toast.info).mock.calls.map(([, options]) => options?.id);
+    expect(new Set(ids)).toEqual(new Set([`flow-waiting:${FLOW}`]));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(shownScreen()).toBeNull();
   });
 });

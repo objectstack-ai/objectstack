@@ -6056,7 +6056,7 @@ const zhHant = {
     saveAndContinue: '儲存並繼續',
     nextStep: '已儲存 — 下一步',
     completed: '流程「{{flow}}」已完成',
-    waiting: '流程「{{flow}}」尚未結束，正在等待。等待結束後會自動繼續。',
+    waiting: '流程「{{flow}}」尚未結束，正在等待。等待結束後會繼續。',
     alreadySubmitted: '上一步已提交成功，流程已進入當前步驟。',
     noLongerWaiting: '這一步可能已經處理完成。請關閉對話方塊，確認記錄後再重試。',
     savedRecordHidden: '記錄已儲存，但您沒有檢視它的權限，因此流程無法繼續。請聯絡管理員。',

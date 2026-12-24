@@ -111,20 +111,24 @@
  *
  * A run also pauses at a node that opens no screen: a `wait` (a timer or a
  * named signal), an `approval`, a connector call that is answered later, a
- * `subflow` or `map` whose child is parked on one of those. The answer is
- * `status: 'paused'` with no `screen`, and it used to fall into `done`: the
+ * `subflow` or `map` whose child is parked on one of those, or a `map` whose
+ * item is parked on a `screen`, which `map` does not pass up as `subflow` does.
+ * The answer is `status: 'paused'` with no `screen`, and it used to fall into `done`: the
  * user read `Flow "…" completed`, or the flow's own success copy, while the
  * later steps had not run. It is its own kind, `waiting`: nothing to render,
- * nothing failed, and the run goes on without the console. The host refreshes,
+ * nothing failed, and nothing for this console to resume. The host refreshes,
  * since the steps before the pause may have written, and the launch is
  * `handedOff`, so the action's post-success hop does not run.
  *
  * What the user reads is {@link flowWaitingCopy}, on a launch and on a resume.
  * The invoking ACTION's `successMessage` is spoken: its author knows what the
  * click starts, and writes it for this moment ("Submitted for approval").
- * Without one, `announceFlowWaiting` (`utils/flowLaunch`) says that the flow is
- * waiting, in the tone of information, naming no time and no cause, because the
- * answer carries neither. The FLOW's own `successMessage` is never spoken here:
+ * Without one, or on a launch whose action turns the runner's success toast off
+ * (`toast.showOnSuccess: false`, as every per-record bulk dispatch does),
+ * `announceFlowWaiting` (`utils/flowLaunch`) says that the flow is waiting, in
+ * the tone of information, naming no time and no cause, because the answer
+ * carries neither. Nor does it say that the run goes on by itself: a manual
+ * `wait`, an approval and a parked screen each need a person. The FLOW's own `successMessage` is never spoken here:
  * it states the end of the run.
  *
  * ⚠️ **The authorable `errorMessage` needs a slot on the wire.** A flow declares
@@ -827,8 +831,8 @@ export interface FlowLaunchJudgement<S = unknown> {
      */
     successToast?: string;
     /**
-     * The run paused with no screen to answer and the action has no copy for it
-     * (objectstack#44726 — see the header); carries the flow's served label.
+     * The run paused with no screen to answer and the runner has no action copy
+     * to speak for it (objectstack#44726 — see the header); carries the flow's served label.
      * Set only on a `silent` result. Like `successToast` it is spoken by
      * `launchConsoleFlow` (`announceFlowWaiting`), so a host does nothing with
      * it.
@@ -841,8 +845,11 @@ export interface FlowLaunchJudgement<S = unknown> {
 /**
  * Judge a flow LAUNCH: the one decision both console launch handlers
  * (`useConsoleActionRuntime`'s and `RecordDetailView`'s) act on, so they cannot
- * drift apart again (objectui#9973 — see the header). `refreshAfter` and
- * `actionSuccessMessage` are the invoking action's own flag and copy.
+ * drift apart again (objectui#9973 — see the header). `refreshAfter`,
+ * `actionSuccessMessage` and `showOnSuccess` are the invoking action's own
+ * flag, copy and `toast.showOnSuccess`. The last is read on the `waiting` arm
+ * alone: on `done` it silences the runner and must not make the flow's own copy
+ * speak in place of the action's.
  *
  * Each arm also decides whether the action's post-success hop
  * (`ActionSchema.onSuccess`, objectstack#25800 — see the header) fires: only
@@ -858,11 +865,11 @@ export interface FlowLaunchJudgement<S = unknown> {
  *   run has not answered with the output the hop reads. `FlowRunner` finishing
  *   the run later does not hop either.
  * - `waiting` — the run paused with no screen to answer (objectstack#44726). It
- *   started and goes on without the console, so the result is `handedOff` (no
- *   hop: the run has not completed). By {@link flowWaitingCopy} the runner
- *   speaks the action's `successMessage`, over the same `data` the `done` arm
- *   hands it; without one the result is `silent` and the waiting notice is
- *   spoken instead. The host refreshes as on `done`: the steps before the pause
+ *   started and goes on later, so the result is `handedOff` (no hop: the run
+ *   has not completed). By {@link flowWaitingCopy} the runner speaks the
+ *   action's `successMessage`, filled from the paused answer. Without one, or
+ *   when `showOnSuccess` is `false` and the runner would say nothing, the
+ *   result is `silent` and the waiting notice is spoken instead. The host refreshes as on `done`: the steps before the pause
  *   may have written.
  * - `refused` — the run ENDED, deliberately, and the answer was no
  *   (objectstack#14945). The result is the paused arm's, byte for byte:
@@ -886,6 +893,7 @@ export function judgeFlowLaunch<S = unknown>(
     outcome: FlowResponseOutcome<S>,
     refreshAfter: boolean | undefined,
     actionSuccessMessage?: unknown,
+    showOnSuccess?: boolean,
 ): FlowLaunchJudgement<S> {
     switch (outcome.kind) {
         case 'failed':
@@ -904,7 +912,7 @@ export function judgeFlowLaunch<S = unknown>(
         case 'waiting': {
             const refresh = refreshAfter !== false;
             const result: ActionResult = { success: true, handedOff: true, reload: refresh };
-            if (flowWaitingCopy(actionSuccessMessage) !== undefined) {
+            if (showOnSuccess !== false && flowWaitingCopy(actionSuccessMessage) !== undefined) {
                 return { result: { ...result, data: outcome.data }, refresh };
             }
             return {

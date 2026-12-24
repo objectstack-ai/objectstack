@@ -81,8 +81,9 @@
  * A run paused with no screen has not completed. The invoking action's
  * `successMessage` still speaks, through the ActionRunner, since its author
  * wrote it for what the click starts (`flowWaitingCopy` in
- * `utils/flowResponse`). Without one, {@link announceFlowWaiting} says that the
- * run goes on later, and `FlowRunner` speaks the same sentence through it when a
+ * `utils/flowResponse`). Without one, or when the dispatch turns that toast off
+ * (a per-record bulk run does), {@link announceFlowWaiting} says that the run
+ * goes on later, and `FlowRunner` speaks the same sentence through it when a
  * resume ends in such a pause. Both name the flow by
  * {@link displayFlowLabel}, the one label rule. The launch hosts hand over no
  * i18next instance, so a launch reads the one react-i18next holds
@@ -313,9 +314,9 @@ export function displayFlowLabel(
 
 /**
  * Tell the person who started or resumed a run that it is not finished: it
- * waits, and goes on by itself (objectstack#44726). Information, not success.
- * What it waits for is not on the answer (a timer, a signal, an approval), so
- * the sentence promises no time and names no cause.
+ * waits, and continues when the wait is over (objectstack#44726). Information,
+ * not success. What it waits for is not on the answer (a timer, a signal, a
+ * person), so the sentence promises no time and names no cause.
  *
  * One toast per flow at a time (`id`): a per-record bulk run that leaves many
  * runs waiting says it once.
@@ -333,7 +334,7 @@ export function announceFlowWaiting(input: {
   toast.info(
     t('flowRunner.waiting', {
       flow: displayFlowLabel(flowName, flowLabel, bundle, flowsResolveOptions(resources, language)),
-      defaultValue: 'Flow "{{flow}}" is not finished yet. It is waiting, and goes on by itself when the wait is over.',
+      defaultValue: 'Flow "{{flow}}" is not finished yet. It is waiting, and will continue when the wait is over.',
     }),
     { id: `flow-waiting:${flowName}` },
   );
@@ -412,11 +413,10 @@ export interface ConsoleFlowLaunch<S = unknown> {
 
 /**
  * Hand the launch back to its host, first speaking the success toast the
- * ActionRunner cannot (see the header). The result is `silent` exactly when
- * `successToast` is set, so the user reads one toast either way.
- *
- * A run that waits off screen, started by an action with no copy of its own, is
- * told as waiting instead (objectstack#44726).
+ * ActionRunner cannot (see the header), or that the run waits off screen, when
+ * the runner has no action copy to speak for it (objectstack#44726). The result
+ * is `silent` whenever `successToast` or `waiting` is set, so the user reads one
+ * toast either way.
  *
  * Then the answer's `droppedFields` (objectstack#33009): a write step that
  * dropped a read-only field ran and the run succeeded, so the user is warned
@@ -446,14 +446,15 @@ function settled<S>(
 }
 
 /**
- * A handed-off run answers which hand-off it was on its result, beside the
- * follow-up that opens the host's surface: a run that ended `refused` carries
+ * A run handed off to a follow-up answers which hand-off it was on its result,
+ * beside the follow-up that opens the host's surface: a run that ended `refused` carries
  * `ActionResult.refusal`, and a run that paused at a screen carries
  * `ActionResult.paused` (objectstack#36931). The judged results of those two
  * arms are byte for byte the same `{ success, silent, handedOff }`, so without
  * the member a caller that counts outcomes (the grid's per-record bulk
  * fan-out) could tell neither from a completed run: a refused record would
- * read as done, and so would one whose run still waits at a screen.
+ * read as done, and so would one whose run still waits at a screen. A run that
+ * waits off screen (objectstack#44726) has no follow-up and carries neither.
  */
 function withHandOffVerdict<S>(launch: ConsoleFlowLaunch<S>): ConsoleFlowLaunch<S> {
   const followUp = launch.judged.followUp;
@@ -504,6 +505,7 @@ export async function launchConsoleFlow<S = unknown>(
         interpretFlowResponse<S>(answered.res, answered.json, `Flow "${flowName}"`, input.language),
         action.refreshAfter,
         action.successMessage,
+        action.toast?.showOnSuccess,
       ),
     }, answered.json, input.droppedFields, input.language);
   }
@@ -524,6 +526,7 @@ export async function launchConsoleFlow<S = unknown>(
       interpretFlowResponse<S>(res, json, `Flow "${clickedFlow}"`, input.language),
       action.refreshAfter,
       action.successMessage,
+      action.toast?.showOnSuccess,
     ),
   }, json, input.droppedFields, input.language);
 }

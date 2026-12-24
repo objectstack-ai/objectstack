@@ -4,7 +4,8 @@
  * A flow run paused with no screen to answer (a `wait`, an approval, a call
  * answered later) is told as waiting, never as completed (objectstack#44726).
  * The invoking action's own `successMessage` outranks that sentence, since its
- * author knows what the click starts; the flow's own never speaks here.
+ * author knows what the click starts, unless the dispatch turns the runner's
+ * success toast off; the flow's own never speaks here.
  *
  * Both doors are driven from the wire body: the launch through
  * `launchConsoleFlow`, on the trigger route and on the action door, and the
@@ -38,7 +39,7 @@ const ZH_CN: TranslationData = { flows: { [FLOW]: { label: '合同续签' } } };
 /** The answer of a run parked off screen. It carries a flow's own copy here to prove that copy is never read. */
 const WAITING = {
   success: true,
-  data: { success: true, status: 'paused', runId: 'run-1', flowLabel: SERVED_LABEL, successMessage: 'Renewal finished', output: { number: 'R-1' } },
+  data: { success: true, status: 'paused', runId: 'run-1', flowLabel: SERVED_LABEL, successMessage: 'Renewal finished' },
 };
 
 function i18nZh() {
@@ -55,13 +56,13 @@ beforeEach(() => {
 });
 
 describe('a LAUNCH that waits before any screen (objectstack#44726)', () => {
-  function launch(instance: ReturnType<typeof createI18n>, over: { objects?: unknown[]; refreshAfter?: boolean; successMessage?: string; answer?: unknown } = {}) {
+  function launch(instance: ReturnType<typeof createI18n>, over: { objects?: unknown[]; refreshAfter?: boolean; successMessage?: string; toast?: { showOnSuccess?: boolean }; answer?: unknown } = {}) {
     return launchConsoleFlow({
       fetch: answering(over.answer ?? WAITING),
       baseUrl: '',
       action: {
         name: 'start_renewal', type: 'flow', target: FLOW,
-        successMessage: over.successMessage, refreshAfter: over.refreshAfter,
+        successMessage: over.successMessage, refreshAfter: over.refreshAfter, toast: over.toast,
       },
       objectName: 'crm_contract',
       recordId: 'c1',
@@ -99,27 +100,41 @@ describe('a LAUNCH that waits before any screen (objectstack#44726)', () => {
   });
 
   /** Launch, then hand the judgement to a real ActionRunner, as both hosts do. */
-  async function spoken(successMessage: string | undefined, answer: unknown) {
-    const { judged } = await launch(i18nZh(), { successMessage, answer });
+  async function spoken(successMessage: string | undefined, answer: unknown, toast?: { showOnSuccess?: boolean }) {
+    const { judged } = await launch(i18nZh(), { successMessage, answer, toast });
     const runnerToast = vi.fn();
     const runner = new ActionRunner({} as never);
     runner.setToastHandler(runnerToast as never);
     runner.registerHandler('flow', async () => judged.result);
-    await runner.execute({ name: 'start_renewal', type: 'flow', target: FLOW, successMessage } as never);
+    await runner.execute({ name: 'start_renewal', type: 'flow', target: FLOW, successMessage, toast } as never);
     return { judged, runnerToast };
   }
 
-  it('speaks the action\'s own copy instead, once, filled as on a completed run', async () => {
-    const copy = 'Request {{ result.output.number }} submitted for approval.';
-    const { judged, runnerToast } = await spoken(copy, WAITING);
-    const completed = await spoken(copy, { ...WAITING, data: { ...WAITING.data, status: 'completed' } });
+  it('speaks the action\'s own copy instead, once, filled from the paused answer', async () => {
+    const { judged, runnerToast } = await spoken('Request {{ result.runId }} submitted for approval.', WAITING);
     expect(runnerToast).toHaveBeenCalledTimes(1);
-    expect(runnerToast.mock.calls[0][0]).toBe('Request R-1 submitted for approval.');
-    expect(runnerToast.mock.calls).toEqual(completed.runnerToast.mock.calls);
+    expect(runnerToast.mock.calls[0][0]).toBe('Request run-1 submitted for approval.');
     expect(judged.result.handedOff).toBe(true);
     expect(judged.refresh).toBe(true);
     expect(toasts.info).not.toHaveBeenCalled();
     expect(toasts.success).not.toHaveBeenCalled();
+  });
+
+  it('says the waiting sentence alone when the dispatch turns the runner\'s success toast off', async () => {
+    const { judged, runnerToast } = await spoken('Submitted for approval', WAITING, { showOnSuccess: false });
+    expect(runnerToast).not.toHaveBeenCalled();
+    expect(toasts.info).toHaveBeenCalledTimes(1);
+    expect(toasts.success).not.toHaveBeenCalled();
+    expect(judged.result).toEqual({ success: true, silent: true, handedOff: true, reload: true });
+  });
+
+  it('control: with that toast off, a completed run says nothing, and the flow\'s own copy does not speak', async () => {
+    const completed = { ...WAITING, data: { ...WAITING.data, status: 'completed' } };
+    const { judged, runnerToast } = await spoken('Submitted for approval', completed, { showOnSuccess: false });
+    expect(runnerToast).not.toHaveBeenCalled();
+    expect(toasts.info).not.toHaveBeenCalled();
+    expect(toasts.success).not.toHaveBeenCalled();
+    expect(judged.result).toEqual({ success: true, data: completed.data, reload: true });
   });
 
   it.each([undefined, '  '])('says the waiting sentence alone when the action copy is %j', async (successMessage) => {
