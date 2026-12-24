@@ -291,7 +291,8 @@ export interface TursoDriverConfig {
    * database waits while one is open. Default: `false`.
    *
    * It has no effect in local and replica mode, which have ordinary
-   * transactions.
+   * transactions. The host that builds the driver sets it; the `config` of a
+   * datasource does not take the key.
    */
   shortTransactions?: boolean;
 }

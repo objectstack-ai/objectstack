@@ -623,13 +623,15 @@ describe('#7314 — the shared libSQL config builder against the real TursoDrive
   /** Compile-time `T must be never`; the alias is only satisfiable when it is. */
   type AssertNever<T extends never> = T;
   /** A key the DRIVER accepts that the shared builder does not read. */
-  type UnreadByBuilder = Exclude<keyof Omit<TursoDriverConfig, 'client'>, keyof TursoDriverConfigInput>;
+  type UnreadByBuilder = Exclude<keyof Omit<TursoDriverConfig, 'client' | 'shortTransactions'>, keyof TursoDriverConfigInput>;
   /** A key the builder emits that the driver does not declare. */
   type UnknownToDriver = Exclude<keyof TursoDriverConfigInput, keyof TursoDriverConfig>;
 
   it('reads every authorable key of the driver config, and emits none it does not know', () => {
     // `client` is excluded from the driver side: a pre-built `@libsql/client`
     // instance is a host-composition escape hatch, never authorable config.
+    // So is `shortTransactions`: the host that builds the driver switches it on,
+    // and `TursoConfigSchema` refuses the key in a datasource (#44542).
     const unreadByBuilder: AssertNever<UnreadByBuilder>[] = [];
     const unknownToDriver: AssertNever<UnknownToDriver>[] = [];
     expect([...unreadByBuilder, ...unknownToDriver]).toEqual([]);
