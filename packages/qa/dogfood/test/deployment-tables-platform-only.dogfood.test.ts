@@ -18,7 +18,7 @@
 //     the column does not exist on these tables.
 //
 // And the permission map tells each persona the same: for every registered
-// object declaring `requiredPermissions`, `/auth/me/permissions` says
+// object declaring `requiredPermissions` that it names, `/auth/me/permissions` says
 // "readable" exactly where this door serves the read.
 //
 // Isolated boot: the file promotes a membership.
@@ -93,7 +93,7 @@ describe('deployment-level tables are the platform administrator\'s alone', () =
     expect([res.status, codeOf(body)], JSON.stringify(body)).toEqual([400, 'INVALID_FIELD']);
   });
 
-  it('the permission map says readable exactly where the door serves the read, for a member, the org admin and the platform admin', async () => {
+  it('for every gated object their map names, a member, the org admin and the platform admin are told readable exactly where the door serves the read', async () => {
     expect(gated, 'the sign-in methods and the seven tables declare a capability').toEqual(expect.arrayContaining(['sys_sso_provider', ...TABLES]));
     for (const [who, token] of [['member', member], ['org admin', orgAdmin], ['platform admin', admin]] as const) {
       const body = (await (await stack.apiAs(token, 'GET', '/auth/me/permissions')).json()) as any;
