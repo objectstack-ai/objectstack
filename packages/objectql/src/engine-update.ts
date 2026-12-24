@@ -209,6 +209,11 @@ export class UpdateFacet {
        ownUnit ? () => this.inAfterAbortUnit(body) : body;
      this.logger.debug('Update operation starting', { object });
      this.assertWriteAllowed(object, 'update');
+     // A check judges the row that is written, so reduce the patch to its own
+     // columns (`writeDataOwnKeys`): the dispatch that reads `data.id` to route
+     // a by-id patch from a multi then reads an own id, not one a row only
+     // presents through its prototype. An ordinary patch is the same reference.
+     data = writeDataOwnKeys(data);
      // [ADR-0153 D4] The insert face's rule: a `_sync_` provenance column is the
      // sync-in pull's alone, judged on the caller's payload before anything
      // runs, and the pull's mark does not travel past this write.
@@ -270,10 +275,6 @@ export class UpdateFacet {
      // `normalizeNumericStringValues`).
      data = normalizeBlankTypedValues(this._registry.getObject(object), data);
      data = normalizeNumericStringValues(this._registry.getObject(object), data);
-     // As on insert: a check judges the row that is written, so reduce the
-     // patch to its own columns (`writeDataOwnKeys`); an ordinary patch is the
-     // same reference.
-     data = writeDataOwnKeys(data);
      // A payload `id` the caller wrote identically to `where.id` takes the form
      // the `where` doors gave that one, so the engine's own rewrite is never
      // read below as two different rows.

@@ -8,22 +8,18 @@
  * readable column is one of its own, so the write chain and the stored record
  * read one image of the row.
  *
- * It is a no-op — the same reference, no allocation — for the rows every
- * ordinary write carries: a plain object, a null-prototype object, or a class
- * instance (its methods are not enumerable data). It copies, shallowly, only a
- * row that would present an enumerable readable column that is not its own; a
- * nested value (a `Date`, a nested object, a nested array) stays the same
- * reference. A column that is already the row's own column is kept as its own.
+ * A plain record — one whose prototype is `Object.prototype` or `null` —
+ * already meets that, so it is handed back as the same reference, at one
+ * constant-time check and no allocation. Any other row is copied shallowly
+ * into a plain record, which keeps its own columns and drops what it only
+ * reads through its prototype; a nested value (a `Date`, a nested object, a
+ * nested array) stays the same reference. A column that is already the row's
+ * own column is kept as its own.
  */
 export function writePayloadOwnKeys<T>(row: T): T {
   if (row === null || typeof row !== 'object' || Array.isArray(row)) return row;
-  let proto: unknown = Object.getPrototypeOf(row as object);
-  let shadowsData = false;
-  while (proto !== null && proto !== Object.prototype) {
-    if (Object.keys(proto as object).length > 0) { shadowsData = true; break; }
-    proto = Object.getPrototypeOf(proto as object);
-  }
-  if (!shadowsData) return row;
+  const proto = Object.getPrototypeOf(row as object);
+  if (proto === Object.prototype || proto === null) return row;
   return { ...(row as Record<string, unknown>) } as T;
 }
 

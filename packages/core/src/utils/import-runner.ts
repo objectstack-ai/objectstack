@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { randomUUID } from 'node:crypto';
-import { coerceRow, type CoerceContext, type ReferenceMaster, type RefResolver, type RefMatch } from './import-coerce.js';
+import { coerceRow, defineOwnColumn, type CoerceContext, type ReferenceMaster, type RefResolver, type RefMatch } from './import-coerce.js';
 import type { ExportFieldMeta } from './import-field-meta.js';
 import { createUnitResolver } from './import-unit-names.js';
 import { renderValidationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
@@ -975,7 +975,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     if (createOnly.size === 0) return data;
     const patch: Record<string, any> = {};
     for (const [k, v] of Object.entries(data)) {
-      if (!createOnly.has(k) || keySet.includes(k)) patch[k] = v;
+      if (!createOnly.has(k) || keySet.includes(k)) defineOwnColumn(patch, k, v);
     }
     return patch;
   };

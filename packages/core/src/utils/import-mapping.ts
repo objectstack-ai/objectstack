@@ -409,7 +409,7 @@ export function applyMappingToRows(
             }
         }
         for (const [field, value] of compound.values) {
-            if (Object.keys(value).length > 0) mapped[field] = value;
+            if (Object.keys(value).length > 0) defineOwnColumn(mapped, field, value);
         }
         out.push(mapped);
     }

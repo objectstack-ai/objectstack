@@ -44,10 +44,23 @@ describe('writePayloadOwnKeys — a row reduced to the keys that are its own', (
         expect(writePayloadOwnKeys(row)).toBe(row);
     });
 
-    it('leaves a class instance as the same reference (its methods are not enumerable data)', () => {
-        class Token { readonly kind = 'token'; hex() { return 'ab'; } }
-        const row = new Token();
-        expect(writePayloadOwnKeys(row)).toBe(row);
+    it('reduces a class instance to a plain record, keeping its own data and dropping what it reads through its prototype', () => {
+        class Token { readonly kind = 'token'; get owner_id() { return 'x'; } hex() { return 'ab'; } }
+        const row = new Token() as unknown as Record<string, unknown>;
+        const out = writePayloadOwnKeys(row) as Record<string, unknown>;
+        expect(out).not.toBe(row);
+        expect(Object.getPrototypeOf(out)).toBe(Object.prototype);
+        expect(Object.keys(out)).toEqual(['kind']);
+        expect(out.owner_id, 'a value read only through the prototype is not carried').toBeUndefined();
+    });
+
+    it('reduces a row whose prototype is an empty array (no enumerable own keys on the chain)', () => {
+        const row: Record<string, unknown> = { code: 'a' };
+        Object.setPrototypeOf(row, []);
+        const out = writePayloadOwnKeys(row) as Record<string, unknown>;
+        expect(out).not.toBe(row);
+        expect(Object.getPrototypeOf(out)).toBe(Object.prototype);
+        expect(Object.keys(out)).toEqual(['code']);
     });
 
     it('copies to own columns when the row would present a readable column that is not its own, dropping that value', () => {
@@ -110,6 +123,11 @@ describe('the engine reads a written row by its own columns', () => {
         await next();
     }, { object: 'wpk_doc' });
 
+    // A row that carries `owner_id` only through its prototype (a getter, not an
+    // own column) — the kind a prototype-with-enumerable-keys check lets through.
+    class Shadow { get owner_id() { return 'x'; } }
+    const instanceRow = (code: string) => Object.assign(new Shadow(), { code }) as unknown as Record<string, unknown>;
+
     it('insert: the middleware reading the column, and the row the driver writes, read one image', async () => {
         const { ql, creates } = await engine();
         const seen: unknown[] = [];
@@ -148,5 +166,25 @@ describe('the engine reads a written row by its own columns', () => {
         await ql.insert('wpk_doc', [shadowed('a'), shadowed('b')], SYS);
         expect(seen).toEqual([undefined, undefined]);
         expect(creates.slice(-2).every((c) => ((c as any).owner_id ?? null) === null)).toBe(true);
+    });
+
+    it('insert: a row that reads its owner only through its prototype reaches the judge and the driver as its own columns', async () => {
+        const { ql, creates } = await engine();
+        const seen: unknown[] = [];
+        recordOwner(ql, seen);
+        await ql.insert('wpk_doc', instanceRow('a'), SYS);
+        expect(seen).toEqual([undefined]);
+        expect((creates.at(-1) as any).owner_id ?? null).toBeNull();
+    });
+
+    it('update by id: the same, through the update door', async () => {
+        const { ql, updates } = await engine();
+        await ql.insert('wpk_doc', { id: 'r1', code: 'a' }, SYS);
+        const seen: unknown[] = [];
+        recordOwner(ql, seen);
+        await ql.update('wpk_doc', instanceRow('b'), { where: { id: 'r1' }, context: { isSystem: true } });
+        expect(seen).toEqual([undefined]);
+        expect((updates.at(-1) as any).code).toBe('b');
+        expect((updates.at(-1) as any).owner_id ?? null).toBeNull();
     });
 });
