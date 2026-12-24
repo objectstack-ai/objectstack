@@ -5690,6 +5690,16 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         <ActionProvider
           context={{
             record: pageRecord || {},
+            // The page's own id, known from its address before the record's
+            // read answers: `${ctx.recordId}` in a target is it from the first
+            // moment (objectstack#44417).
+            recordId: pureRecordId,
+            // Present only while `record` is not this page's record: the read
+            // has not answered, or a step to another record still shows the
+            // one left behind. The runner then opens no target that reads a
+            // field of the record (`readsPendingRecord`). It leaves in the
+            // render the record lands in, so it adds no runner build.
+            ...(pageRecord && pageRecordFor === `${objectName}:${pureRecordId}` ? {} : { recordPending: true }),
             objectName,
             // This object's field definitions, published beside `objectName`
             // (objectui#11122): the runner's `operation: 'update'` Undo capture

@@ -36,6 +36,8 @@
 // wrong body" from "did not refuse at all", and the WRONG BODY is this defect:
 // the pre-fix answer was a perfectly well-formed 200.
 
+// Pays the source's first dynamic load at collection, never inside a clocked case.
+import '@objectstack/objectql';
 import { describe, it, expect, vi } from 'vitest';
 import { RestServer } from './rest-server.js';
 
@@ -105,10 +107,10 @@ function setup(overrides: Record<string, unknown> = {}) {
     // datasource-family type (`external_catalogs` below) is admitted on that
     // capability before any handler runs, and this file is about the verdict
     // a type NAME earns from the handler — so its caller holds what every
-    // declared type's read requires.
+    // declared type's read requires, `studio.access` for the package list among it.
     (rest as any).resolveExecCtx = async () => ({
         userId: 'u1',
-        systemPermissions: ['manage_metadata', 'manage_platform_settings'],
+        systemPermissions: ['manage_metadata', 'manage_platform_settings', 'studio.access'],
     });
     rest.registerRoutes();
     return { rest, protocol };

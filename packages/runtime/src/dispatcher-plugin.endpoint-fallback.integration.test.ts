@@ -491,7 +491,9 @@ describe('the wired chain — policies, then the real pipeline (#5129)', () => {
         // fail-closed (#3760) or runs as somebody else (#1888).
         expect(flowRuns[0]!.context).toMatchObject({
             object: 'showcase_inquiry',
-            event: 'manual',
+            // [#43807, ruling A] An endpoint run carries the webhook's event,
+            // not the trigger route's 'manual': no person is behind it.
+            event: 'api',
             userId: 'admin1',
             params: { olderThanDays: 30, recordId: 'inq_1', showcaseInquiryId: 'inq_1' },
         });

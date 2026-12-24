@@ -225,6 +225,24 @@ which package to save into.
 
 Get package details.
 
+Every answer that carries a package follows one rule, on `/packages`, its export and
+`GET /meta/package` alike:
+
+- **No credential, for any caller.** Each item in the manifest comes without the values its own
+  type withholds. The `config` of a datasource whose driver this deployment ships no contract
+  for, an undeclared key and the install's `settings` are left out whole. A seed keeps its
+  object, key and mode, without its records; only an export carries those.
+- **Each item as its own door serves it.** An item the caller may not open is left out. An
+  export counts such items by type in its `leftOut` list.
+- **Saving it back keeps what was left out.** A `POST /packages` overwrite or a
+  `POST /packages/publish` of the same id and version keeps the stored value wherever the
+  manifest carries that place as it was served and the next read withholds it again. A flow node
+  that changed its kind, or a datasource that names another driver, does not get it back,
+  and nothing is completed inside a part your own answer did not carry.
+
+Reading a package takes `studio.access` or `setup.access`, on `GET /meta/package` too; any other
+caller is refused `403 PERMISSION_DENIED`.
+
 ### `DELETE /packages/:id`
 
 Uninstall a package.
@@ -282,12 +300,13 @@ requests it covers:
   - **Name the package** (`?package=`), where that reaches the row or draft. A
     delete of some types, `view` and `object` among them, offers this beside
     enabling the package. A rollback offers it only for a type whose rollback
-    takes `?package=`, `action` and `doc` among them.
+    takes `?package=`, `action`, `doc`, `view`, `form`, `position` and
+    `translation` among them.
   - **Enable the package first** (`PATCH /packages/:id/enable`), then send the
     same request, where the row or draft is stored under no package: naming the
     package does not reach it. A rollback of a type whose rollback takes no
-    `?package=` (`object`, `view`, `position`, `translation`, `form` and
-    `capability` among them) asks for this too, for the package's own row.
+    `?package=` (`object` and `capability` among them) asks for this too, for
+    the package's own row.
   - **Save the content as a draft of the package it is for**, then publish
     naming that package. Only a per-item publish asks for this, where its draft
     is stored under no package and an enabled package holds the name too.

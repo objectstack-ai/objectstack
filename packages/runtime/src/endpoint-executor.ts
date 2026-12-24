@@ -12,11 +12,14 @@
  * operation drift, and an endpoint whose semantics cannot be read off the
  * existing docs is a hidden dialect (Prime Directive #12).
  *
- * So there is **zero new execution semantics** here. `object_operation`
+ * So there is no new execution semantics here but one. `object_operation`
  * delegates to `action-execution.callData` — the same call `/data` makes, with
  * the same argument shape, cited line by line below — and `flow` delegates to
  * `IAutomationService.execute` with the context `buildAutomationContext`
- * builds, the same one `POST /automation/:name/trigger` sends. What this module
+ * builds, the same one `POST /automation/:name/trigger` sends, except for its
+ * trigger event: an endpoint run carries the webhook's `'api'` rather than
+ * `'manual'` ({@link ENDPOINT_RUN_EVENT}, #43807 ruling A), so it reads as a
+ * run with no person behind it. What this module
  * contributes is only: which pipeline, with which arguments, and how its answer
  * (or its throw) becomes an HTTP response.
  *
@@ -72,6 +75,14 @@ import { flowStartRefusal, membershipStartRefusal, type FlowStartDoor } from './
 import { endpointPackageOf, flowServiceForCaller, flowWalkReads } from './flow-slot-view.js';
 import type { PackageScopedRegistry } from '@objectstack/objectql';
 import type { HttpProtocolContext } from './http-dispatcher.js';
+
+/**
+ * The trigger event a run started through a declared `type: 'flow'` endpoint
+ * carries: the webhook's own `'api'`, so the run reads as one with no person
+ * behind it (#43807, the maintainer's ruling A) and its run log records
+ * `trigger.type: 'api'`.
+ */
+export const ENDPOINT_RUN_EVENT = 'api';
 
 // ============================================================================
 // Request → execution context
@@ -655,7 +666,17 @@ async function executeFlow(
         });
     }
 
-    const automationContext = buildAutomationContext(ctx.body, ctx.protocolContext) as AutomationContext;
+    // [#43807, the maintainer's ruling A, 2026-12-24] A call to a flow
+    // published as an endpoint, signed-in or guest, is a run with no person
+    // behind it, as a webhook run is: it carries the webhook's `'api'` event,
+    // so a text-only screen passes through it (`runHasPerson`) where the
+    // trigger route's `'manual'` would stop it and hand an API caller a run it
+    // may not be able to continue. Everything else is the trigger route's
+    // context, as #5040 §4 asks; a body `event` was already reserved.
+    const automationContext = {
+        ...(buildAutomationContext(ctx.body, ctx.protocolContext) as AutomationContext),
+        event: ENDPOINT_RUN_EVENT,
+    } as AutomationContext;
     // The third question every door that starts a flow by name asks, after the
     // two above and before `execute()`: each row slot the built context carries
     // (the same builder, so the same slots the trigger route judges) is loaded
@@ -709,8 +730,9 @@ async function executeFlow(
     // the TRIGGER door's way, not `/actions`'s, and the difference is decided
     // by what a declared endpoint IS. #5040 §4 (this module's opening rule)
     // makes a `type: 'flow'` endpoint a stable URL plus a policy layer over
-    // `POST /automation/:name/trigger`: same context builder, same `execute`
-    // call, so the same answer, or the alias has become the second execution
+    // `POST /automation/:name/trigger`: same context builder (only its trigger
+    // event differs, `ENDPOINT_RUN_EVENT`), same `execute` call, so the same
+    // answer to the same run, or the alias has become the second execution
     // dialect the whole module exists to prevent. `/actions` refuses the
     // residual under its own #3962 ruling about ITS route; adopting that here
     // would PROMOTE an exit the producer never classified — the one thing the

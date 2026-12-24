@@ -49,7 +49,7 @@ function createFakeEngine(
     schemas?: Record<string, any>,
 ): SuspendedRunStoreEngine & { rows: Map<string, any> } {
     const rows = new Map<string, any>();
-    // Equality, the `$lt` / `$gt` field operators, and `$and` — [#20725] the
+    // Equality, the `$lt` / `$gt` / `$in` field operators, and `$and` — [#20725] the
     // last two are what a seek walk (`keysetWalk`) sends: `{ $and: [where,
     // { id: { $gt: cursor } }] }`. `$and` is ANDed with its siblings, as a
     // driver does; any other combinator or field operator is REFUSED rather
@@ -66,6 +66,7 @@ function createFakeEngine(
                 const ops = Object.keys(v as object);
                 if (ops.length === 1 && ops[0] === '$lt') return row[k] < (v as any).$lt;
                 if (ops.length === 1 && ops[0] === '$gt') return row[k] > (v as any).$gt;
+                if (ops.length === 1 && ops[0] === '$in') return (v as any).$in.includes(row[k]);
                 throw new Error(`fake driver: unsupported field operator ${ops.join(', ')} on ${k}`);
             }
             return row[k] === v;
@@ -156,7 +157,29 @@ describe('ObjectStoreSuspendedRunStore', () => {
 
         const loaded = await store.load('run_abc');
         expect(loaded).not.toBeNull();
-        expect(loaded).toEqual(run);
+        // Beside the run, the organization the row it was read off names.
+        expect(loaded).toEqual({ ...run, organizationId: 'org_1' });
+    });
+
+    it('[#43126] loads many runs in one find: those that wait, as `load` answers each, and nothing for the other ids', async () => {
+        const engine = createFakeEngine();
+        const store = new ObjectStoreSuspendedRunStore(engine, createTestLogger());
+        const ids = Array.from({ length: 501 }, (_, i) => `run_${i}`);
+        for (const runId of ids) await store.save({ ...baseRun(), runId });
+        engine.rows.get('run_1').status = 'completed';
+        expect(await store.load('run_1'), 'an ended run does not wait').toBeNull();
+
+        const find = vi.spyOn(engine, 'find');
+        const two = await store.loadMany(['run_0', 'run_1', 'run_2', 'run_unknown']);
+        expect(find).toHaveBeenCalledTimes(1);
+        expect(two).toEqual([await store.load('run_0'), await store.load('run_2')]);
+
+        find.mockClear();
+        expect((await store.loadMany(ids)).map((run) => run.runId)).toEqual(ids.filter((id) => id !== 'run_1'));
+        expect(find, 'every id is asked for, 500 to a statement').toHaveBeenCalledTimes(2);
+
+        find.mockRejectedValue(new Error('store down'));
+        await expect(store.loadMany(['run_0'])).rejects.toThrow('store down');
     });
 
     it('upserts on re-save rather than duplicating', async () => {

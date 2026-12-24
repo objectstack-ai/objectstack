@@ -1473,6 +1473,12 @@ export const SaveMetaItemResponseSchema = lazySchema(() => z.object({
   projectionApplied: z.object({
     success: z.boolean().describe('False when the projector threw; the metadata write itself still succeeded.'),
     error: z.string().optional().describe('Projector failure message, present only when `success` is false.'),
+    notice: z.string().optional().describe(
+      'What the projector has to tell the writer, in one sentence: something it did not do on purpose and why, or '
+      + 'what the write changed beyond the item itself. Nothing failed: '
+      + '`success` is true. Example: a saved pull `job` that is not scheduled because the deployment runs no '
+      + 'scheduled work.',
+    ),
   }).optional().describe(
     'Outcome of the awaited ADR-0094 mutation projector — the post-persist step '
     + 'that materializes this metadata into its derived data-plane read model '
@@ -1974,6 +1980,12 @@ export const PublishMetaItemResponseSchema = lazySchema(() => z.object({
   projectionApplied: z.object({
     success: z.boolean().describe('False when the projector threw; the metadata promotion itself still succeeded.'),
     error: z.string().optional().describe('Projector failure message, present only when `success` is false.'),
+    notice: z.string().optional().describe(
+      'What the projector has to tell the writer, in one sentence: something it did not do on purpose and why, or '
+      + 'what the write changed beyond the item itself. Nothing failed: '
+      + '`success` is true. Example: a saved pull `job` that is not scheduled because the deployment runs no '
+      + 'scheduled work.',
+    ),
   }).optional().describe(
     'Outcome of the awaited ADR-0094 mutation projector — the post-persist step '
     + 'that materializes this metadata into its derived data-plane read model. '
@@ -2330,7 +2342,10 @@ export const PublishPackageDraftsResponseSchema = lazySchema(() => z.object({
       + 'construction: every entry is `warning`/`info`, because an `error` '
       + 'finding refuses the promotion and — the batch being all-or-nothing '
       + '— aborts the whole batch as `failed[]` instead; `failed[]` '
-      + 'elements never carry this key.',
+      + 'elements never carry this key. For a published `job` it also says what '
+      + 'the single-item doors answer as `projectionApplied`: '
+      + '`job-not-scheduled` (`warning`) when the job is stored and may not run, '
+      + '`job-schedule-notice` (`info`) for a notice.',
     ),
   })).describe(
     'Every draft promoted to active, in publish order. Empty on every '
@@ -2743,6 +2758,12 @@ export const DeleteMetaItemResponseSchema = lazySchema(() => z.object({
   projectionApplied: z.object({
     success: z.boolean().describe('False when the projector threw; the metadata delete itself still succeeded.'),
     error: z.string().optional().describe('Projector failure message, present only when `success` is false.'),
+    notice: z.string().optional().describe(
+      'What the projector has to tell the writer, in one sentence: something it did not do on purpose and why, or '
+      + 'what the write changed beyond the item itself. Nothing failed: '
+      + '`success` is true. Example: a saved pull `job` that is not scheduled because the deployment runs no '
+      + 'scheduled work.',
+    ),
   }).optional().describe(
     'Outcome of the awaited ADR-0094 mutation projector — the post-persist step '
     + 'that materializes this metadata into its derived data-plane read model. '

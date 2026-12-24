@@ -9,6 +9,9 @@ import {
   admitsOrganizationRecord,
   memberOrganizationsOf,
   memberOrganizationsWhere,
+  servedOrganizations,
+  servedOrganizationsWhere,
+  servesOrganization,
 } from './organization-membership.js';
 
 const person = (accessible_org_ids: unknown, extra: Record<string, unknown> = {}) =>
@@ -68,5 +71,52 @@ describe('memberOrganizationsWhere — the same rule as a filter', () => {
 
   it('keeps only the rows of no organization for a member of none', () => {
     expect(memberOrganizationsWhere([])).toEqual({ $and: [{ organization_id: null }] });
+  });
+});
+
+describe('servedOrganizations — whose records a door that asks a grant serves', () => {
+  const both = (tenantId?: string) => person(['org_a', 'org_b'], { tenantId });
+
+  it.each([['single'], [undefined]] as const)('where no wall stands (%s) the memberships decide, and a record of none is for a member of any', (posture) => {
+    for (const active of ['org_a', 'org_b', undefined]) {
+      const served = servedOrganizations(both(active), posture)!;
+      expect(served).toEqual(['org_a', 'org_b', null]);
+      for (const id of ['org_a', 'org_b', 'org_c', '', null, undefined]) {
+        expect(servesOrganization(served, id)).toBe(admitsOrganizationRecord(both(active), id));
+      }
+    }
+    expect(servedOrganizations(person([]), posture)).toEqual([]);
+    expect(servedOrganizations({ userId: 'u1', tenantId: 'org_a' }, posture)).toBeUndefined();
+  });
+
+  it('under `isolated`, the active organization alone, and no record that names none', () => {
+    expect(servedOrganizations(both('org_a'), 'isolated')).toEqual(['org_a']);
+    expect(servedOrganizations(both('org_b'), 'isolated')).toEqual(['org_b']);
+    expect(servedOrganizations(both(), 'isolated')).toEqual([]);
+    expect(servedOrganizations(person([], { tenantId: 'org_a' }), 'isolated')).toEqual([]);
+    expect(servedOrganizations({ userId: 'u1', tenantId: 'org_a' }, 'isolated')).toEqual(['org_a']);
+    expect(servedOrganizations(undefined, 'isolated')).toEqual([]);
+    expect(servesOrganization(['org_a'], null)).toBe(false);
+  });
+
+  it('an active organization is no membership of it', () => {
+    expect(servedOrganizations(person(['org_b'], { tenantId: 'org_a' }), 'isolated')).toEqual([]);
+  });
+
+  it('under `group`, every organization of the caller, and no record that names none', () => {
+    expect(servedOrganizations(both('org_a'), 'group')).toEqual(['org_a', 'org_b']);
+    expect(servedOrganizations(person([]), 'group')).toEqual([]);
+  });
+
+  it.each(['single', 'group', 'isolated'] as const)('does not bound the system or platform standing (%s)', (posture) => {
+    expect(servedOrganizations(person([], { isSystem: true }), posture)).toBeUndefined();
+    expect(servedOrganizations(person([], { posture: 'PLATFORM_ADMIN' }), posture)).toBeUndefined();
+  });
+
+  it('as a filter, one $and member', () => {
+    expect(servedOrganizationsWhere(['org_a', null])).toEqual(memberOrganizationsWhere(['org_a']));
+    expect(servedOrganizationsWhere([null])).toEqual({ $and: [{ organization_id: null }] });
+    expect(servedOrganizationsWhere(['org_a'])).toEqual({ $and: [{ organization_id: 'org_a' }] });
+    expect(servedOrganizationsWhere(['org_a', 'org_b'], 'org')).toEqual({ $and: [{ org: { $in: ['org_a', 'org_b'] } }] });
   });
 });

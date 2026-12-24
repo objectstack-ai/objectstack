@@ -11,8 +11,8 @@ import { cn,
   PopoverContent,
   Drawer,
   DrawerTrigger,
-  DrawerContent,
   DrawerTitle,
+  FocusedDrawerContent,
   ObjectIconTile,
   useIsMobile, EmptyValue } from '@object-ui/components';
 import { Search, X, Loader2, AlertCircle, Plus, TableProperties, Check, Lock } from 'lucide-react';
@@ -2755,9 +2755,9 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
         // layer, so the list scrolls by touch even when the field sits in a
         // modal form. The search row stays at the top, the list takes the
         // height between it and the pinned footer, and the drawer follows the
-        // on-screen keyboard (vaul's `repositionInputs`). The search box is not
-        // focused on open, so the keyboard does not cover the list until the
-        // user asks to type.
+        // on-screen keyboard (vaul's `repositionInputs`). The drawer takes the
+        // focus itself, not its search box, so the keyboard does not cover the
+        // list until the user asks to type.
         <Drawer
           open={isOpen}
           onOpenChange={(o) => {
@@ -2768,8 +2768,8 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
           <DrawerTrigger asChild>
             {triggerButton}
           </DrawerTrigger>
-          <DrawerContent
-            className="h-[85dvh] max-h-[85dvh] outline-none"
+          <FocusedDrawerContent
+            className="h-[85dvh] max-h-[85dvh]"
             aria-describedby={undefined}
             data-testid="lookup-drawer"
           >
@@ -2779,7 +2779,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
             <div className="flex min-h-0 flex-1 flex-col">
               {lookupPanelBody}
             </div>
-          </DrawerContent>
+          </FocusedDrawerContent>
         </Drawer>
       ) : (
       // `modal`: the popover is its own scroll-lock layer. Portalled out of

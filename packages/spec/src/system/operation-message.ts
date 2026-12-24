@@ -643,6 +643,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     automation_screen_lookup_unsupported: 'Screen lookup not supported',
     automation_runs_list_unsupported:
       'Listing the runs of a flow is not supported by the automation service this deployment mounts — it does not implement `listRunsPage`, an optional member of `IAutomationService`. No runs were listed.',
+    automation_run_reads_within_unsupported:
+      'The runs of a flow cannot be served to a member of an organization by the automation service this deployment mounts — it does not implement `runReadsWithin`, an optional member of `IAutomationService`. No runs were read.',
     action_activation_ledger_unsupported:
       "This deployment's data engine does not implement the packaged-metadata activation ledger (ADR-0126 §8), so a packaged action cannot be switched off here.",
     catalog_activation_ledger_missing_on:
@@ -784,6 +786,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       '此部署挂载的自动化服务不支持恢复已消费的挂起：它未实现 `IAutomationService` 的可选成员 `restoreConsumedSuspension`。没有恢复任何挂起。',
     automation_screen_lookup_unsupported: '不支持查询屏幕。',
     automation_runs_list_unsupported: '此部署挂载的自动化服务不支持列出流程的运行：它未实现 `IAutomationService` 的可选成员 `listRunsPage`。没有列出任何运行。',
+    automation_run_reads_within_unsupported:
+      '此部署挂载的自动化服务无法向组织成员提供流程的运行：它未实现 `IAutomationService` 的可选成员 `runReadsWithin`。没有读取任何运行。',
     action_activation_ledger_unsupported: '此部署的数据引擎未实现软件包元数据的启用台账（ADR-0126 §8），因此无法在这里停用软件包中的动作。',
     catalog_activation_ledger_missing_on: "此部署没有启用台账（{{table}}，ADR-0126 §4），因此无法在这里启用{{noun}} '{{name}}'。",
     catalog_activation_ledger_missing_off: "此部署没有启用台账（{{table}}，ADR-0126 §4），因此无法在这里停用{{noun}} '{{name}}'。",
@@ -949,6 +953,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     automation_screen_lookup_unsupported: '画面の参照はサポートされていません。',
     automation_runs_list_unsupported:
       'このデプロイメントに組み込まれた自動化サービスはフローの実行一覧をサポートしていません。`IAutomationService` の任意メンバー `listRunsPage` を実装していません。実行は一覧表示されていません。',
+    automation_run_reads_within_unsupported:
+      'このデプロイメントに組み込まれた自動化サービスは組織のメンバーにフローの実行を提供できません。`IAutomationService` の任意メンバー `runReadsWithin` を実装していません。実行は読み取られていません。',
     action_activation_ledger_unsupported:
       'このデプロイメントのデータエンジンはパッケージ化されたメタデータの有効化台帳（ADR-0126 §8）を実装していないため、ここではパッケージ化されたアクションを無効にできません。',
     catalog_activation_ledger_missing_on:
@@ -1134,6 +1140,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     automation_screen_lookup_unsupported: 'No se admite consultar la pantalla.',
     automation_runs_list_unsupported:
       'El servicio de automatización que monta esta implementación no admite listar las ejecuciones de un flujo: no implementa `listRunsPage`, un miembro opcional de `IAutomationService`. No se listó ninguna ejecución.',
+    automation_run_reads_within_unsupported:
+      'El servicio de automatización que monta esta implementación no puede servir las ejecuciones de un flujo a un miembro de una organización: no implementa `runReadsWithin`, un miembro opcional de `IAutomationService`. No se leyó ninguna ejecución.',
     action_activation_ledger_unsupported:
       'El motor de datos de esta implementación no implementa el registro de activación de metadatos empaquetados (ADR-0126 §8), por lo que aquí no se puede desactivar una acción empaquetada.',
     catalog_activation_ledger_missing_on:

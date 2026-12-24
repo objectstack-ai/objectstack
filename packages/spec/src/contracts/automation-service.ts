@@ -575,8 +575,10 @@ export interface ScreenSpec {
  * party that holds the graph — so a client ⛔ never walks the flow itself.
  *
  * "Another screen" means another `screen` node this run can still pause on
- * and serve before it ends. A screen that never pauses (no fields and no
- * `waitForInput`) does not count. A pause that serves no screen (an approval,
+ * and serve before it ends. A screen that does not pause on this run does
+ * not count: a flat screen with `waitForInput: false`, or one with no fields,
+ * `waitForInput` unset and either no title or text or no person behind the run
+ * (an object form always counts). A pause that serves no screen (an approval,
  * a wait) may end the stretch of screens a runner draws, so a screen that can
  * only be reached past one counts as possible, never as certain.
  */
@@ -2429,6 +2431,36 @@ export interface IAutomationService {
      * @returns Execution log or null if not found
      */
     getRun?(runId: string): Promise<ExecutionLog | null>;
+
+    /**
+     * {@link listRunsPage} and {@link getRun} for a reader who is served the
+     * runs of exactly `organizations`. A `null` in the list stands for the runs
+     * that name no organization; without it, those are not served.
+     *
+     * Who reads a flow's runs is a member of their organization (ADR-0093
+     * D8.1), and where the organization wall stands on the active organization
+     * (`isolated`), of that one. A door that serves runs to a person reads them
+     * here, with the organizations the caller is served. The organization of a
+     * run is the one it is stored under, as {@link suspendedRunOrganization}
+     * answers it.
+     *
+     * An implementation keeps three things:
+     *  - The window is taken after the narrowing: a page holds `limit` runs
+     *    where the reader has that many, and `hasMore` speaks of the runs this
+     *    reader may be served and of no others.
+     *  - `getRun` answers `null` for a run outside `organizations`, as for an
+     *    unknown id, and for a run whose organization it cannot tell.
+     *  - An empty list serves nothing.
+     *
+     * **Optional, and its absence refuses.** A door cannot hand its caller's
+     * organizations to a service that omits this member, so with such a service
+     * the run reads are served to the system and a platform administrator
+     * alone. In-process callers that act for no reader use {@link listRunsPage}
+     * and {@link getRun}, which are not narrowed.
+     */
+    runReadsWithin?(
+        organizations: ReadonlyArray<string | null>,
+    ): Required<Pick<IAutomationService, 'listRunsPage' | 'getRun'>>;
 
     /**
      * Get the action descriptors published by registered node executors
