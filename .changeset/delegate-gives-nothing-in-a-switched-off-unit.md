@@ -11,7 +11,7 @@ Skills-docs: none — the published skills teach the `adminScope` keys and not w
 
 <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or export is removed or re-shaped, and no stored row is converted: every `adminScope` parses and names its unit as before. What narrows is which units of the subtree a scope gives in; whether a unit is on is the deployment's own data, set by hand on the unit -->
 
-**BREAKING** a delegated scope (`adminScope`) does not reach into a business unit whose **Active** is off, nor through it to the units below. It is the rule sharing rules, queues and approval steps follow: a unit that is off contributes nothing, and neither does what lies below it.
+**BREAKING** a delegated scope (`adminScope`) does not reach into a business unit whose **Active** is off, nor through it to the units below. Sharing rules, queues and approval steps read a unit that is off in the same way. Positions and permission sets people already hold there stay as they are.
 
 **Where a delegate gives nothing,** in a unit that is off or that lies in the subtree only below one:
 
