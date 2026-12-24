@@ -177,10 +177,13 @@ const NAME_SHAPED = /^[A-Za-z_][\w.:-]*$/;
  * name (so a reference that finds nothing in a one-item stack finds something
  * here) and refers back to the item wherever the item referred to it. A rule
  * whose verdict on the item differs beside them resolves against other items.
+ *
+ * An item whose `name` is not a string is given a stand-in one here, so that a
+ * rule which resolves the names it mentions is measured all the same.
  */
 export function siblingsOf(item: AnyRec): AnyRec[] {
   const own = item.name;
-  if (typeof own !== 'string') return [];
+  if (typeof own !== 'string') return siblingsOf({ ...item, name: 'unnamed_item' });
   const names = new Set<string>();
   const collect = (value: unknown): void => {
     if (typeof value === 'string') {

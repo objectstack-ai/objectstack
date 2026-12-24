@@ -156,10 +156,28 @@ describe('[#44108] judgeItemAlone — no finding is made up from an item alone',
     expect(judgeItemAlone(tree(), 'object', 'objects').judged).toContain('validateFunctionalCompleteness');
   });
 
+  // Without a name of its own the item still names others, and the rule still
+  // finds nothing under those names in a one-item stack: its silence is no verdict.
+  it.each([['no name', undefined], ['a name that is not a string', 5]])('an object with %s that reads another object is not judged by that rule either', (_, name) => {
+    const nameless = {
+      ...(name === undefined ? {} : { name }), label: 'Invoice',
+      fields: { title: { type: 'text', label: 'T' }, account: { type: 'lookup', label: 'A', reference: 'account' } },
+      listViews: { t: { type: 'tree', label: 'T', columns: ['title'], data: { provider: 'object', object: 'account' } } },
+    };
+    const result = judgeItemAlone(nameless, 'object', 'objects');
+    expect(result.judged).not.toContain('validateFunctionalCompleteness');
+    expect(result.notJudged.find((n) => n.rule === 'validateFunctionalCompleteness')).toEqual({
+      rule: 'validateFunctionalCompleteness', reads: ['objects'], otherItems: true,
+    });
+  });
+
   it('siblingsOf: one other item per name the item mentions, which refers back to it', () => {
     const [sibling, ...rest] = siblingsOf({ name: 'line', label: 'A line', fields: { inv: { reference: 'invoice' } } });
     expect(rest).toEqual([]);
     expect(sibling).toEqual({ name: 'invoice', label: 'A line', fields: { inv: { reference: 'line' } } });
+    expect(siblingsOf({ label: 'A line', fields: { inv: { reference: 'invoice' } } })).toEqual([
+      { name: 'invoice', label: 'A line', fields: { inv: { reference: 'unnamed_item' } } },
+    ]);
   });
 
   // The declaration at each read (`subjectCollection`) is what lets a rule be
