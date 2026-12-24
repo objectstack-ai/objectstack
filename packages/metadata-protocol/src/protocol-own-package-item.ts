@@ -317,11 +317,17 @@ type HolderNamespaceRegistry = PackageClosureRegistry & {
  * alone (`namespace-co-owner-names.ts`, the same package), which passes over a
  * holder with no namespace; the seal refuses beside one, a stack's or an
  * ordinary package's.
- * A record always answers for its id, also with none declared. Two readings
+ * A record always answers for its id, also with none declared. Three readings
  * keep to the record alone. `permission`, as its install gate and its save
- * gate do: a stack's own permission set shares its name with nobody. And the
- * types the seal never judges ({@link OVERLAY_PACKAGE_ITEM_TYPES}): their
- * saves are not refused, and the holder count of a door naming no package
+ * gate do: a stack's own permission set shares its name with nobody.
+ * [#44079 M2] `action`, until #44492 gives a stack's own action a namespace
+ * address: were the stack's item read here, a bare call of it would go from a
+ * run to `409` with no address to move to (`getNamespaceOwners` lists no
+ * stack's own id, and `/actions/NS/global/ACTION` answers 404). So a save of
+ * an action beside a stack's keeps today's refusal, as `permission` does, and
+ * the account of it follows once #44492 builds the address. And the types the
+ * seal never judges ({@link OVERLAY_PACKAGE_ITEM_TYPES}): their saves are not
+ * refused, and the holder count of a door naming no package
  * ({@link isNameHolderRow}) keeps the answer it gives beside a stack's item.
  */
 function overridesShippedItem(
@@ -329,7 +335,7 @@ function overridesShippedItem(
 ): boolean {
     if (shippers.size === 0) return true;
     const registry = (engine as { registry?: HolderNamespaceRegistry } | null)?.registry;
-    const readsStackNamespace = type !== 'permission' && ownPackageItemType(type) !== undefined;
+    const readsStackNamespace = type !== 'permission' && type !== 'action' && ownPackageItemType(type) !== undefined;
     const namespaceOf = (packageId: string): string | undefined => {
         const record = registry?.getPackage?.(packageId);
         const namespace = record === undefined && readsStackNamespace

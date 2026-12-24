@@ -88,9 +88,11 @@ export const entry: SemanticMigration = {
     + 'effect, re-author it under a name the shipper does not ship, as its package\'s own item where its package '
     + 'has no claim on the shipper, or as the shipper\'s pair\'s declared override. Where the shipper is a stack of '
     + 'several packages that holds the item itself, ?package= takes the stack\'s own id. A flow (its inbound hook '
-    + 'included), an action or a connector saved before the stack shipped the name stopped being served with that upgrade and '
+    + 'included) or a connector saved before the stack shipped the name stopped being served with that upgrade and '
     + 'is served again, beside the stack\'s: check that both are wanted, and delete the saved one naming its package '
-    + 'if not. A caller of the stack\'s flow, inbound hook or connector by its bare name moves to the stack\'s '
+    + 'if not. An action saved in a package of another namespace, under a name a stack holds itself, stays refused as '
+    + 'before (NOT_OVERRIDABLE): a stack\'s own action has no namespace address until a later change gives it one, so '
+    + 'action is left out of this move, as a permission set is. A caller of the stack\'s flow, inbound hook or connector by its bare name moves to the stack\'s '
     + 'namespace address: /api/v1/automation/NAMESPACE/FLOW, /api/v1/automation/hooks/NAMESPACE/FLOW/HOOK_ID, '
     + '/api/v1/automation/connectors/NAMESPACE/CONNECTOR/connection.',
   reason:

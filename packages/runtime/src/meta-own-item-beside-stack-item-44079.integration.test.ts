@@ -21,7 +21,10 @@
  * Refused as before, and pinned here: a writer of the stack's own namespace or
  * of none; a stack that declares none; the stack's own customization package; a
  * package that depends on the stack, for a type a declared override applies
- * to; a permission set, which the install keeps refusing too.
+ * to; a permission set, which the install keeps refusing too; and an `action`,
+ * taken out of this change ([#44079 M2]) because a stack's own action has no
+ * namespace address until #44492, so a bare call of it could not move off the
+ * `409` — its account follows once #44492 builds the address.
  *
  * The composition is a REAL `ObjectKernel` with the REAL `ObjectQLPlugin`, the
  * stack registered through its `manifest` service, a REAL `SqlDriver`
@@ -58,22 +61,26 @@ const NAME = 'suite_welcome';
 
 /**
  * Every type a package's own item is judged for (`OWN_PACKAGE_ITEM_TYPES`) and
- * the registry holds at a stack's top level: `permission` has its own case, and
+ * the registry holds at a stack's top level: `permission` and `action` have
+ * their own cases ([#44079 M2]: `action` is taken out of this change), and
  * a `job` there reaches no registry (`ARTIFACT_FIELD_TO_TYPE`,
  * `@objectstack/metadata`), so no save was refused beside one.
  */
 const TYPES = [
-  'skill', 'agent', 'flow', 'action', 'page', 'webhook', 'mapping', 'dataset',
-  'hook', 'connector', 'app', 'analytics_cube', 'book', 'tool', 'ai_context', 'knowledge_source',
+  'skill', 'agent', 'flow', 'page', 'webhook', 'mapping', 'dataset', 'hook',
+  'connector', 'app', 'analytics_cube', 'book', 'tool', 'ai_context', 'knowledge_source',
 ] as const;
-/** The types the second kernel and the refused writers are run for: each case is up to four boots, and the verdict is one for every type. */
-const SAMPLED = TYPES.slice(0, 8);
+/**
+ * The types the second kernel and the refused writers are run for: each case is up to four boots, and the verdict is one for every type.
+ * These are the eight the sample held before `action` was taken out of this change ([#44079 M2]), less `action`: `hook` sat at the next index and is left unsampled, as it was, so this rework adds no type to the refused-writer cases. (A rotation of `hook` into the customization-pair case shows its pair's row laid over, unlike flow/page/mapping/dataset — a gap for #44079's owner to judge, not this rework.)
+ */
+const SAMPLED = TYPES.slice(0, 7);
 /** The types whose history doors ask which package, once two hold a name; the others answer the one row there is. */
 const HISTORY_BY_PACKAGE: readonly string[] = [
   'skill', 'agent', 'flow', 'webhook', 'mapping', 'dataset', 'connector', 'tool', 'ai_context', 'knowledge_source',
 ];
 /** The types whose delete a kernel bound to an environment refuses `403` by type, beside any package's item. */
-const DELETE_SEALED_BY_TYPE: readonly string[] = ['agent', 'flow', 'action', 'webhook', 'mapping', 'hook', 'connector', 'analytics_cube'];
+const DELETE_SEALED_BY_TYPE: readonly string[] = ['agent', 'flow', 'webhook', 'mapping', 'hook', 'connector', 'analytics_cube'];
 const KERNELS: ReadonlyArray<readonly [string, string | undefined]> = [['environment kernel', 'env_qa'], ['kernel with no environment', undefined]];
 
 const quiet = { debug() {}, info() {}, warn() {}, error() {} };
@@ -380,7 +387,7 @@ describe('a package\'s own item beside one a stack holds at its top level (#4407
       it.each(SAMPLED)('%s: the stack\'s own customization package is refused, its earlier row stays no item of its own', async (type) => {
         const pair = `${SUITE}.custom`;
         // A customization's row of these types is laid over the item it customizes (measured FROM and TO).
-        const laidOver = ['skill', 'agent', 'action', 'webhook'].includes(type);
+        const laidOver = ['skill', 'agent', 'webhook'].includes(type);
         await expectRefusedAndDeclined(type, manifestOf(pair, 'suitex', onSuite), {}, false, laidOver ? `${pair} item` : 'suite item');
       }, 60_000);
 
@@ -393,6 +400,16 @@ describe('a package\'s own item beside one a stack holds at its top level (#4407
         await install(p, OTHER, 'other');
         expect(await save(p, 'permission', OTHER)).toBe('403 NOT_OVERRIDABLE');
         expect(await storedRows(p)).toEqual([]);
+      }, 60_000);
+
+      // [#44079 M2] `action` is taken out of this change. For every other type
+      // of another namespace OTHER's save beside the stack's is accepted and
+      // both are served; an action keeps today's refusal, as `permission` does,
+      // and a row saved before the stack shipped the name stays declined after
+      // the restart. A stack's own action has no namespace address until #44492,
+      // so a bare call of it could not move off the 409 the change would add.
+      it('action: another namespace\'s save of the stack\'s own name stays refused, as permission does (no address until #44492)', async () => {
+        await expectRefusedAndDeclined('action', manifestOf(OTHER, 'other', onCrm), {}, true);
       }, 60_000);
     });
   }
