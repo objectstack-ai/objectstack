@@ -283,7 +283,7 @@ describe('objectui#3546 slice two — the organization namespace', () => {
     const THREE: Record<LocaleCode, readonly RegExp[]> = {
       en: [/API keys/, /calendar links/, /connected apps/],
       'zh-Hans': [/API 密钥/, /日历链接/, /已连接的应用/],
-      'zh-Hant': [/API 金鑰/, /行事曆連結/, /已連接的應用程式/],
+      'zh-Hant': [/API 金鑰/, /日曆連結/, /已連線的應用/],
       ja: [/API キー/, /カレンダーリンク/, /接続済みアプリ/],
       ko: [/API 키/, /캘린더 링크/, /연결된 앱/],
       de: [/API-Schlüssel/, /Kalenderlinks/, /verbundenen? Apps/],
