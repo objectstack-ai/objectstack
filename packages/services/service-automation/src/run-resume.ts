@@ -75,6 +75,7 @@ import {
     type SuspensionReleaseReason,
 } from './engine.js';
 import { isEngineBuilt, tellsEndOf } from './engine-resume.js';
+import { handedOverBy, keptResultSignal } from './handed-over-result.js';
 import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { RunModule } from './engine-run.js';
@@ -856,8 +857,8 @@ function refuseMovedPause(run: SuspendedRun): AutomationResult {
 /**
  * A calling flow waits for the flow it called: the answer of a resume of `run`
  * while run `childRunId`, which it called, has no pause to read and is not
- * known to have ended. Nothing was taken from either. `null` when the called
- * run has ended and `run` may go on.
+ * known to have ended without a result. Nothing was taken from either. `null`
+ * when the called run has ended with none and `run` may go on.
  */
 async function refuseUnendedCalledRun(
     this: Pick<RunResumeHost, 'calledRunStanding' | 'logger'>,
@@ -877,6 +878,20 @@ async function refuseUnendedCalledRun(
         };
     }
     if (standing === 'ended') return null;
+    if (standing === 'completed') {
+        this.logger.warn(
+            `[automation] refused resume of run '${run.runId}': parked on subflow node '${run.nodeId}', and run ` +
+                `'${childRunId}', which it called, completed with a result that is not kept. End the waiting run with ` +
+                `cancelRun('${run.runId}') and start it again.`,
+        );
+        return {
+            success: false,
+            code: MAP_ITEM_PENDING_REFUSAL_CODE,
+            error:
+                `Run '${run.runId}' is waiting on run '${childRunId}', which completed with a result that is not kept for ` +
+                `it — nothing was changed. To end it, cancel run '${run.runId}' and start it again`,
+        };
+    }
     const why = standing === 'advancing'
         ? `which is being resumed and has neither parked again nor ended`
         : `which is no longer suspended and has no end on record`;
@@ -935,6 +950,11 @@ function refuseMapItemSkip(this: Pick<RunResumeHost, 'logger'>, runId: string, c
     return null;
 }
 
+/** Whether `signal` names no key a caller may not set: one that does is refused, never set aside. */
+function setsNothingReserved(signal: ResumeSignal | undefined, nodeId: string): boolean {
+    return !signal || (applyResumeSignal(new Map(), signal, nodeId).length === 0 && reservedResumeSignalKeys(signal).length === 0);
+}
+
 /** What `signal` says about who resumes and which pause it answers, without the values and the branch it carries. */
 function whoResumes(signal: ResumeSignal | undefined): ResumeSignal {
     const { output: _output, variables: _variables, branchLabel: _branchLabel, ...who } = signal ?? {};
@@ -964,6 +984,8 @@ function clearCallResult(variables: Map<string, unknown>, flow: FlowParsed, node
  *  - `cancelled` (an operator's `cancelRun`, which never touches the parent):
  *    the map may go on, and the continuation tells it to record the item's
  *    {@link MapItemCancelledMarker} in its slot;
+ *  - completed, with its output kept with the pause ({@link SuspendedRun.handedOver}):
+ *    the map records that output;
  *  - anything else — no history row, an unreadable store (`getRun` degrades to
  *    `null`), a run that completed without bubbling, a consumed strand: the map
  *    cannot record what happened to the item, so the resume is refused with
@@ -988,6 +1010,10 @@ async function continuePastCancelledMapItem(
     if (typeof link.correlation !== 'string' || !link.correlation.startsWith('map:')) return null;
     const itemRunId = link.correlation.slice('map:'.length);
     if (!itemRunId) return null;
+
+    // The item completed and its output is kept with this pause.
+    const kept = keptResultSignal(link, whoResumes(signal));
+    if (kept) return setsNothingReserved(signal, link.nodeId) ? { continueWith: kept } : null;
 
     const item = await this.getRun(itemRunId);
     if (item?.status !== 'cancelled') {
@@ -2096,17 +2122,25 @@ export async function resumeInternal(
                 // Nothing suspended under the child id AND no carried output.
                 // A called run that is still going on, or whose end is not
                 // known, keeps this run waiting.
-                const waiting = await refuseUnendedCalledRun.call(this, run, childRunId);
-                if (waiting) return { ...waiting, durationMs: Date.now() - run.startTime };
-                // The genuinely degraded case, and the only one the
-                // sentence below was ever true of: the child has ended and
-                // left no output to carry, so this run really does continue
-                // without it. #4632 verdict: FUNCTIONAL — stays `warn`.
-                calledRunGaveNothing = true;
-                this.logger.warn(
-                    `[automation] run '${runId}' is paused at subflow node '${run.nodeId}' but child run '${childRunId}' ` +
-                        `is gone — continuing without child output`,
-                );
+                // The result it handed over before is taken again. A
+                // caller's signal that names what no caller may set is left
+                // as it is, and refused below.
+                const kept = keptResultSignal(run, whoResumes(signal));
+                if (kept) {
+                    if (setsNothingReserved(signal, run.nodeId)) signal = kept;
+                } else {
+                    const waiting = await refuseUnendedCalledRun.call(this, run, childRunId);
+                    if (waiting) return { ...waiting, durationMs: Date.now() - run.startTime };
+                    // The genuinely degraded case, and the only one the
+                    // sentence below was ever true of: the child has ended and
+                    // left no output to carry, so this run really does continue
+                    // without it. #4632 verdict: FUNCTIONAL — stays `warn`.
+                    calledRunGaveNothing = true;
+                    this.logger.warn(
+                        `[automation] run '${runId}' is paused at subflow node '${run.nodeId}' but child run '${childRunId}' ` +
+                            `is gone — continuing without child output`,
+                    );
+                }
             }
         }
 
@@ -2262,6 +2296,7 @@ export async function resumeInternal(
         // throw the operator's repair away. Here it is on the happy path,
         // where a throw is just a value we decline to copy.
         const variablesAtPause = this.cloneVariablesAtPause(run, runId);
+        const handedOver = handedOverBy(run, signal);
 
         // Ruling A on `FlowSchema.runAs`: who runs the nodes after this
         // pause — the decider, when the owning service's signal names one
@@ -2674,6 +2709,8 @@ export async function resumeInternal(
                 const variablesSnapshot = Object.fromEntries(variables);
                 await this.persistSuspendedRun({
                     ...run,
+                    // Taken by this resume: the next pause does not find it.
+                    handedOver: undefined,
                     // [#28405] The body this segment ran on: the pinned one,
                     // or — for a run with none recorded, or one whose pinned
                     // body was lost — the armed definition it continued on.
@@ -2732,7 +2769,8 @@ export async function resumeInternal(
             // needs, written at the only moment it still exists.
             const consumed = this.journalConsumedSuspension(
                 // [ADR-0090 D10] A parent woken bounded is journalled bounded.
-                journalledRunOf(run, signal, context),
+                // And with the result it took, which nothing else holds.
+                { ...journalledRunOf(run, signal, context), handedOver },
                 stepCountAtPause,
                 errorMessage,
                 variablesAtPause,
