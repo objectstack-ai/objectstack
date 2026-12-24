@@ -46,9 +46,11 @@ import {
   TableHeader,
   TableRow,
 } from '@object-ui/components';
-import { resolveAffordance } from '@object-ui/core';
+import { resolveAffordance, type SchemaLike } from '@object-ui/core';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
+import { findByName } from '../../hooks/useNavTargetLabel.js';
+import { readObjectsByName } from '../../hooks/useObjectPresence.js';
 import { usePhoneViewport } from '../../hooks/usePhoneViewport.js';
 import { PageHeader } from '../../layout/PageHeader.js';
 import { useMetadata } from '../../providers/MetadataProvider.js';
@@ -260,9 +262,12 @@ function Nobody({ term, onClear }: { term: string; onClear: () => void }) {
 
 /** Whether this reader may open the task form, by the rule the form's own door asks. */
 function useMayAssignTask(): boolean {
-  const { objects } = useMetadata();
+  const metadata = useMetadata();
   const perms = usePermissions();
-  const objectSchema = objects?.find((object) => object?.name === WORKBENCH_TASK_OBJECT);
+  // The task object alone, by name: the page needs no other object's definition.
+  const objectSchema = findByName(readObjectsByName(metadata, [WORKBENCH_TASK_OBJECT]), WORKBENCH_TASK_OBJECT) as
+    | SchemaLike
+    | undefined;
   return (
     perms.isLoaded &&
     !!objectSchema &&

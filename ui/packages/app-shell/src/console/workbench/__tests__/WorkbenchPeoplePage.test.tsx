@@ -43,9 +43,10 @@ vi.mock('@object-ui/permissions', async (importOriginal) => ({
 }));
 
 const objects = [{ name: 'sys_task', fields: {} }];
+const registry: { current: Record<string, unknown> } = { current: { objects } };
 vi.mock('../../../providers/MetadataProvider', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useMetadata: () => ({ objects }),
+  useMetadata: () => registry.current,
 }));
 
 const find = vi.fn();
@@ -112,6 +113,7 @@ beforeEach(() => {
   grant.withheld = [];
   viewport.phone = false;
   grant.create = true;
+  registry.current = { objects };
   find.mockReset();
   aggregate.mockReset();
   aggregate.mockResolvedValue([{ primary_business_unit_id: 'sales', people: 1 }]);
@@ -251,6 +253,30 @@ describe('the card of one colleague', () => {
     expect(address().get('formObject')).toBe('sys_task');
     expect(address().get('formLink')).toBe('assignee_id:ann');
     expect(address().get('person')).toBe('ann');
+  });
+
+  it('asks for the task object alone, never for the list of every object', async () => {
+    const everyObject = vi.fn(() => objects);
+    const readObjectScope = vi.fn(() => ({ objects, status: 'ready' }));
+    registry.current = {
+      readObjectScope,
+      getTypeStatus: () => 'idle',
+      get objects() {
+        return everyObject();
+      },
+    };
+    open('?person=ann');
+    await screen.findByTestId('workbench-person-assign');
+    expect(readObjectScope).toHaveBeenCalledWith({ names: ['sys_task'], views: false });
+    expect(everyObject).not.toHaveBeenCalled();
+  });
+
+  it.each(['error', 'ready'])('offers no task when the object did not arrive (%s), and still shows the people', async (status) => {
+    registry.current = { objects, getTypeStatus: () => 'idle', readObjectScope: () => ({ objects: [], status }) };
+    open('?person=ann');
+    await screen.findByTestId('workbench-person-name');
+    expect(screen.queryByTestId('workbench-person-assign')).toBeNull();
+    expect(listed()).toEqual(['ann', 'bob', 'zoe']);
   });
 
   it('offers no task to a reader who may not create one', async () => {
