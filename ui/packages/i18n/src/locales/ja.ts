@@ -185,6 +185,7 @@ const ja = {
     completedNamed: '「{{action}}」が完了しました',
     failed: '操作に失敗しました',
     parallelFailed: '1 つ以上の並列操作が失敗しました',
+    recordStillLoading: 'このレコードはまだ読み込み中です。しばらくしてからもう一度お試しください。',
     serviceUnavailable: 'この操作に必要なサービスは、このシステムでは有効になっていません。管理者にお問い合わせください。',
     printInBrowser: 'ここではファイルへの印刷が設定されていないため、このページを開きました。ブラウザーから印刷してください。',
     selectExactlyOneRow: 'この操作は 1 件のレコードに対して実行されます。行を 1 つだけ選択してください。',

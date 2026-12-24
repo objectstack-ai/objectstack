@@ -185,6 +185,7 @@ const de = {
     completedNamed: 'Aktion abgeschlossen: {{action}}',
     failed: 'Aktion fehlgeschlagen',
     parallelFailed: 'Eine oder mehrere parallele Aktionen sind fehlgeschlagen',
+    recordStillLoading: 'Dieser Datensatz wird noch geladen. Versuchen Sie es in einem Moment erneut.',
     serviceUnavailable: 'Diese Aktion benötigt einen Dienst, der in diesem System nicht verfügbar ist. Wenden Sie sich an Ihren Administrator.',
     printInBrowser: 'Das Drucken in eine Datei ist hier nicht eingerichtet, deshalb wurde diese Seite geöffnet: Drucken Sie sie aus Ihrem Browser.',
     selectExactlyOneRow: 'Diese Aktion gilt für einen einzelnen Datensatz – wählen Sie genau eine Zeile aus.',

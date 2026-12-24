@@ -231,6 +231,9 @@ const en = {
     // handler for an undoable success toast.
     failed: 'Action failed',
     parallelFailed: 'One or more parallel actions failed',
+    // A link action whose address reads a field of the page's record, pressed
+    // while that record is still being read: nothing opens (objectstack#44417).
+    recordStillLoading: 'This record is still loading. Try again in a moment.',
     // A `type: 'api'` action whose backing service this deployment does not
     // run or cannot reach (503 SERVICE_UNAVAILABLE, 501 NOT_IMPLEMENTED, a route
     // miss), shown instead of the server's operator prose (objectstack#36840).

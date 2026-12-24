@@ -719,6 +719,9 @@ export type ToastHandler = (message: string, options?: {
  *   one of its own (objectui#10969).
  * - `undo` — the label the runner hands the toast handler for an undoable
  *   success toast's Undo affordance (objectui#10969).
+ * - `recordStillLoading` — the refusal of a navigation whose target reads a
+ *   field of the page's record while that record is still being read
+ *   (objectstack#44417, `readsPendingRecord`).
  *
  * The translator is also asked for one text this table does not hold: a
  * handler's early refusal that names an `errorKey` (`ActionRunnerHandler`'s
@@ -750,6 +753,10 @@ const RUNNER_TEXT = {
   undo: {
     key: 'actions.undo',
     defaultValue: 'Undo',
+  },
+  recordStillLoading: {
+    key: 'actions.recordStillLoading',
+    defaultValue: 'This record is still loading. Try again in a moment.',
   },
 } as const;
 
@@ -1377,6 +1384,24 @@ function dispatchRow(action: ActionDef): Record<string, unknown> | undefined {
     : undefined;
   return row && typeof row === 'object' && !Array.isArray(row) ? row as Record<string, unknown> : undefined;
 }
+
+/** The raw target a `type: 'url'` action opens. */
+function urlTargetOf(action: ActionDef): string | undefined {
+  return action.target || action.redirect;
+}
+
+/** The raw target a `navigation` action (or a legacy `navigate` block) opens. */
+function navigationTargetOf(action: ActionDef): string | undefined {
+  const nav = (action.navigate || action) as ActionDef;
+  return nav.to || nav.target || nav.redirect;
+}
+
+/**
+ * A `${…}` hole that reads a field of the record: `${ctx.record.FIELD}`, or
+ * `${record.FIELD}` through the evaluator `navigateTo` runs after it.
+ * `ctx.recordId` and a dialog value (`param.record…`) are neither.
+ */
+const RECORD_FIELD_HOLE = /\$\{[^}]*(?<![\w.])(?:ctx\.)?record(?:\.|\?|\[)/;
 
 /**
  * Whether the action declares its own success copy, read the way
@@ -2217,9 +2242,16 @@ export class ActionRunner {
    * this action to, in the translator's language when it names a key —
    * `undefined` when there is none. An update-operation action never reaches
    * a registered handler, so it is never asked.
+   *
+   * The runner's own refusal comes first: a navigation that needs the page's
+   * record while it is still loading (objectstack#44417). It is asked here and
+   * not in `navigateTo` because a host builds a new runner when the record
+   * lands: a param dialog opened before that retries on THIS runner, whose
+   * record never arrives, so it must not open at all.
    */
   private refusalBeforeInput(action: ActionDef, actionType: string): string | undefined {
     if (isUpdateOperationAction(action)) return undefined;
+    if (this.readsPendingRecord(action, actionType)) return this.runnerText(RUNNER_TEXT.recordStillLoading);
     const handler = actionType ? this.handlers.get(actionType) : undefined;
     const refusal = handler?.refuseBeforeInput?.(action, this.context);
     if (!refusal?.error) return undefined;
@@ -2979,11 +3011,49 @@ export class ActionRunner {
    * Uses navigationHandler for SPA routing, falls back to window.location.
    */
   private async executeUrl(action: ActionDef): Promise<ActionResult> {
-    const rawUrl = action.target || action.redirect;
+    const rawUrl = urlTargetOf(action);
     if (!rawUrl) {
       return { success: false, error: 'No URL provided for url action' };
     }
     return this.announceNavigation(action, await this.navigateTo(action, rawUrl, action));
+  }
+
+  /**
+   * Whether this dispatch would navigate to a target that reads a field of the
+   * page's record while the host says that record is not there yet
+   * (`context.recordPending`, objectstack#44417). Filled now, the hole would be
+   * empty, or name the record a step to another one left behind. The sign is
+   * the host's and not read off `record`: an empty hole on a record that HAS
+   * loaded is the author's address and still opens with `''`. A dispatch that
+   * carries its own row reads that row, whatever the page is doing; the record
+   * left behind is no such row ({@link withoutRecordLeftBehind}).
+   */
+  private readsPendingRecord(action: ActionDef, actionType: string): boolean {
+    if (this.context.recordPending !== true || dispatchRow(this.withoutRecordLeftBehind(action))) return false;
+    if (this.handlers.has(actionType)) return false;
+    let target: unknown;
+    if (actionType === 'url') target = urlTargetOf(action);
+    else if (actionType === 'navigation' || action.navigate) target = navigationTargetOf(action);
+    return typeof target === 'string' && RECORD_FIELD_HOLE.test(target);
+  }
+
+  /**
+   * `action` as its target is to be read. A record header stashes the page's
+   * record as the dispatch's row, so while a step to another record is being
+   * read that row is the record LEFT BEHIND, and `${ctx.recordId}` would open
+   * it instead of the page's own record (objectstack#44417). Such a row is
+   * taken off; every other row, and every row once the record is there, stays.
+   */
+  private withoutRecordLeftBehind(action: ActionDef): ActionDef {
+    if (this.context.recordPending !== true) return action;
+    const row = dispatchRow(action);
+    const held = this.context.record;
+    if (!row || !held || row.id == null || row.id !== held.id) return action;
+    // The header may hand fewer fields (field permissions), never other values:
+    // another object's row can share the id, not the values.
+    if (Object.keys(row).some((key) => JSON.stringify(row[key]) !== JSON.stringify(held[key]))) return action;
+    const { _rowRecord, ...params } = action.params as Record<string, unknown>;
+    return { ...action, params };
   }
 
   /**
@@ -3032,7 +3102,7 @@ export class ActionRunner {
     // `param.provider` and either error or substitute undefined. Doing it
     // here also URL-encodes values (required for query-position params
     // like `?provider=foo+bar`).
-    const interpolated = this.interpolateTarget(rawUrl as string, action);
+    const interpolated = this.interpolateTarget(rawUrl as string, this.withoutRecordLeftBehind(action));
     let url = this.evaluator.evaluate(interpolated) as string;
 
     const kind = classifyNavigationTarget(url);
@@ -3296,7 +3366,7 @@ export class ActionRunner {
    */
   private async executeNavigation(action: ActionDef): Promise<ActionResult> {
     const nav = (action.navigate || action) as ActionDef;
-    const rawUrl = nav.to || nav.target || nav.redirect;
+    const rawUrl = navigationTargetOf(action);
     if (!rawUrl) {
       return { success: false, error: 'No URL provided for navigation action' };
     }
@@ -3650,7 +3720,7 @@ export class ActionRunner {
    * shared rather than copied, so the dispatch confirms, collects params,
    * toasts and navigates exactly as this runner does.
    *
-   * Two keys follow the merge rather than the base:
+   * Some keys follow the merge rather than the base:
    *
    *  - `ctx`, the `ctx.*` mirror `ActionProvider` publishes beside the flat
    *    keys. A `${ctx.record.…}` hole has to read the same record as a
@@ -3662,8 +3732,12 @@ export class ActionRunner {
    *    types and declarations must not answer for the child's record. That is
    *    what a dispatch with no `callContext` already gets for a retargeted
    *    action, so the update path's capture sees the same input either way.
+   *
+   * And `recordId` / `recordPending` describe the base's `record`
+   * (objectstack#44417), so a `callContext` that brings its own drops them.
    */
   private scopedTo(callContext: Partial<ActionContext>): ActionRunner {
+    const recordChanged = 'record' in callContext;
     const objectChanged =
       'objectName' in callContext &&
       readContextObjectName(callContext as ActionContext) !== readContextObjectName(this.context);
@@ -3672,6 +3746,10 @@ export class ActionRunner {
       if (objectChanged) {
         if (!('objectFields' in callContext)) delete merged.objectFields;
         if (!('objectActions' in callContext)) delete merged.objectActions;
+      }
+      if (recordChanged) {
+        if (!('recordId' in callContext)) delete merged.recordId;
+        if (!('recordPending' in callContext)) delete merged.recordPending;
       }
       return merged;
     };
