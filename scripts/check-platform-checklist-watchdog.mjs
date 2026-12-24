@@ -59,13 +59,13 @@
  * PURPOSE is untouched; only its letter changed. Widen the filter by one path
  * and that stops being true, which is exactly what clause 4 refuses.
  *
- * ## Why the allowed list is more than one entry (five jobs, one file)
+ * ## Why the allowed list is more than one entry (four jobs, one file)
  *
- * The watchdog is one of five jobs in `fleet-patrols.yml`: the four daily
+ * The watchdog is one of four jobs in `fleet-patrols.yml`: the three daily
  * patrols the ruling folded into one workflow, and the weekly
  * `governed-merges-audit` born there, which names no path of its own. A
  * workflow has ONE `pull_request:` trigger, so its filter is the UNION of the
- * four retired files' own: this file, plus the scripts the three sibling
+ * three retired files' own: this file, plus the scripts the two sibling
  * patrol jobs run. A pull request editing one of those scripts therefore runs
  * the watchdog job too -- a job that publishes no required context and never
  * reds on checklist drift, so no pull request is blocked by it, which is the
@@ -98,7 +98,7 @@
  *
  * ## Clause 7: one cron, spelled twice
  *
- * The workflow is five jobs on five clocks. A `schedule` event carries the
+ * The workflow is four jobs on four clocks. A `schedule` event carries the
  * cron that fired it (`github.event.schedule`), and each job's `if:` compares
  * against its own, so one cron string lives in two places: under
  * `on.schedule`, and in exactly one job's `if:`. Edit one side alone and
@@ -143,7 +143,7 @@ export const REFUSED_TRIGGERS = Object.freeze(['pull_request_target', 'merge_gro
 /**
  * The only paths a `pull_request:` trigger on this workflow may name: the
  * workflow file itself, then each sibling patrol job's own inputs -- the union
- * of the four retired files' filters. The gate compares the declared list to
+ * of the three retired files' filters. The gate compares the declared list to
  * it as a SET -- not a prefix, not a subset -- so neither widening it nor
  * swapping an entry for some other file passes. ⛔ A new entry is a reviewed
  * edit HERE, in the same PR that adds it to the workflow.
@@ -154,10 +154,6 @@ export const PR_TRIGGER_ALLOWED_PATHS = Object.freeze([
   'scripts/check-required-contexts.mjs',
   // `release-coverage-patrol`
   'scripts/check-release-section-coverage.mjs',
-  // `board-snapshot`
-  'scripts/pm/board-snapshot.mjs',
-  'scripts/pm/check-half-states.mjs',
-  'scripts/invoked-as.mjs',
 ]);
 
 /** The `if:` condition a board-writing step must carry. */
@@ -482,9 +478,6 @@ on:
       - '.github/workflows/fleet-patrols.yml'
       - 'scripts/check-required-contexts.mjs'
       - 'scripts/check-release-section-coverage.mjs'
-      - 'scripts/pm/board-snapshot.mjs'
-      - 'scripts/pm/check-half-states.mjs'
-      - 'scripts/invoked-as.mjs'
 permissions:
   contents: read
   issues: write
@@ -597,8 +590,8 @@ export function selfTest(parse) {
       && fires(text, 'does not name `.github/workflows/fleet-patrols.yml`');
   })());
   t('⭐ the frozen list MINUS one sibling input ⇒ fires on the missing half', fires(
-    withPullRequest(PR_BLOCK.replace("      - 'scripts/invoked-as.mjs'\n", '')),
-    'does not name `scripts/invoked-as.mjs`'));
+    withPullRequest(PR_BLOCK.replace("      - 'scripts/check-release-section-coverage.mjs'\n", '')),
+    'does not name `scripts/check-release-section-coverage.mjs`'));
   t('a `paths-ignore:` filter ⇒ fires, and is called the complement', fires(
     withPullRequest("  pull_request:\n    paths-ignore:\n      - 'README.md'\n"), "filter's COMPLEMENT"));
   t('the bare flow-sequence spelling `on: [pull_request]` ⇒ fires', fires(

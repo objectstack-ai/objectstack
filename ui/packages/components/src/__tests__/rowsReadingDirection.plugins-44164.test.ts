@@ -39,6 +39,21 @@ describe('the rows of the plugin packages read with the page (objectstack#44164)
     expect(src.match(PHYSICAL_SIDE) ?? []).toEqual([]);
   });
 
+  // A line that stays in view while the table scrolls sideways sticks to the pane's
+  // left edge: the pinned columns are measured from there.
+  it('plugin-grid/src/ObjectGrid.tsx: every side but the lines that stay in view', () => {
+    const src = stripComments(read('plugin-grid/src/ObjectGrid.tsx'));
+    expect(src).toContain('<Download className="h-3.5 w-3.5 me-2" />');
+    expect(src.replace(/sticky left-0/g, 'sticky').match(PHYSICAL_SIDE) ?? []).toEqual([]);
+  });
+
+  // A chart keeps its time axis from left to right. Its three context menus are menus.
+  it('plugin-gantt/src/GanttView.tsx: the context menus', () => {
+    const src = read('plugin-gantt/src/GanttView.tsx');
+    expect(src.match(/const itemCls = "w-full text-start px-3 /g)).toHaveLength(3);
+    expect(src).not.toMatch(/const itemCls = "[^"]*text-left/);
+  });
+
   // The board's own geometry stays physical: the lane indent and the card's
   // coloured edge. Its lane menu is a menu like any other, and the head of a lane
   // is a line of text.

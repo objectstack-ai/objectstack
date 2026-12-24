@@ -56,7 +56,7 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { APP_AUTOMATION_ELEVATION } from '@objectstack/core';
+import { appAuthoredSystemContext, shippedByPackage } from '@objectstack/core';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -79,7 +79,7 @@ import {
 import { withScheduledWorkOn } from './scheduled-work.test-support.js';
 
 /** What every run form of a declared job runs as, before an organization: system, marked as the app's job. */
-const JOB_CONTEXT = { isSystem: true, [APP_AUTOMATION_ELEVATION]: 'job' };
+const JOB_CONTEXT = appAuthoredSystemContext('job', undefined, shippedByPackage('com.test.job-reach'));
 
 /** The record a scheduled sweep is supposed to be able to write. */
 const NOTE = {
