@@ -797,7 +797,7 @@ overlay exists it *becomes* the base the extensions fold onto, so extension fiel
 survive a customized object rather than being dropped by it.
 
 <Callout type="warn">
-  One deliberate asymmetry, ruled 2026-08-13: an extension's `label`, `pluralLabel` and
+  One deliberate asymmetry: an extension's `label`, `pluralLabel` and
   `description` apply only while the base still carries the **packaged owner's** value.
   Once a tenant has renamed the object, the extension's packaged default yields and the
   tenant's name stands. A `fieldPatches` key yields the same way, one field (and option)

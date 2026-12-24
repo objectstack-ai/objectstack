@@ -374,7 +374,7 @@ The strips these two options cover are the engine's legal ones:
 
 | Strip | `reason` | Verbs | Writers it skips |
 |:---|:---|:---|:---|
-| Static `readonly: true` (on `insert` too since the 2026-09-03 ruling) | `readonly` | `insert` **and** `update` | `isSystem` |
+| Static `readonly: true` (on `insert` too) | `readonly` | `insert` **and** `update` | `isSystem` |
 | A TRUE `readonlyWhen` predicate | `readonly_when` | `update` | none at the API boundary — every caller, `isSystem` included; a value a `beforeUpdate` hook derived or overwrote is not a caller write and is never stripped |
 | Implicitly-readonly runtime-owned type (`RUNTIME_OWNED_FIELD_TYPES`, today `autonumber`) | `readonly` | `insert` **and** `update` | `isSystem`, `preserveAudit` |
 | Primary-key strip of a payload `id` the update dispatch already ruled is not an identifier | `primary_key` | `update` | none |
@@ -391,7 +391,7 @@ reported nor refused.
 
 Of the two AUTHOR-DECLARED strips only `readonlyWhen` is insert-exempt at this seam
 (a conditional lock has no prior record on a create); the static `readonly` strip runs
-on `insert` too since the 2026-09-03 ruling — see **On `insert`** below.
+on `insert` too — see **On `insert`** below.
 
 {/* os:check */}
 ```typescript
@@ -479,8 +479,8 @@ that insert throws (`operation: 'insert'`, every taken field in one list) and
 nothing is written; without it the values are stripped, the write completes, a
 stripped `readonly` field falls back to its `defaultValue`, and `onFieldsDropped`
 fires once with `reason: 'readonly'`. The writers exempt — and therefore never
-refused — differ per strip, and that difference is the 2026-08-08 ruling, not this
-one: `isSystem` exempts both; the `preserveAudit` historical import reinstating
+refused — differ per strip, and that difference is deliberate:
+`isSystem` exempts both; the `preserveAudit` historical import reinstating
 legacy record numbers exempts the runtime-owned strip only, and a
 non-system create that asks for it still has its static `readonly` fields stripped,
 with a `warn` saying the exemption is UPDATE-only.
@@ -569,7 +569,7 @@ the message as `notice`, on the requester's own answer to that request only and
 present only when a hook set one. Nothing is stored on the record.
 
 <Callout type="warn">
-**Layering — this is the engine seam, and since the 2026-09-03 ruling the only
+**Layering — this is the engine seam, and the only
 one.** The DataProtocol create faces (`createData`, `cloneData`, `createManyData`,
 `insertManyData`, `batchData`) forward the caller's payload whole and surface this
 seam's `onFieldsDropped` as their response `droppedFields` wherever their contract

@@ -1150,9 +1150,8 @@ Every `end` used to mean "completed". The terminal node now declares its
 **outcome**, so a flow can say *refuse this, and here is why, for this record*
 instead of dressing a refusal up as a message-only `screen` — an input step that
 renders **Submit** and, on submit, resumes to `end`, whose runner then toasts
-`Flow "…" completed` at a user who was just told the opposite (maintainer
-ruling 2026-09-05, option 2′: a first-class outcome on the existing node, not a
-second terminal node type).
+`Flow "…" completed` at a user who was just told the opposite. The refusal is a
+first-class outcome on the existing node, not a second terminal node type.
 
 ```typescript
 {

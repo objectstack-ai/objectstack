@@ -854,7 +854,7 @@ except where a row says so (the page-component row does, for `count.field`). The
 deliberate exceptions are the two rows whose inputs are facts about the
 **deployment**, and a build machine's environment is a false signal for those —
 so `os build` must not judge them at all. The platform-schedule row is
-runtime-only by ruling: its inputs are the organization this write lands in and
+runtime-only: its inputs are the organization this write lands in and
 whether this deployment walls organizations. The public-form intake row
 reads the tenancy posture **in force**: on a walled posture, an open public form
 whose object is walled by an organization column cannot take an anonymous

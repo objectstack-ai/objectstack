@@ -2770,7 +2770,7 @@ either way takes it off the list.
 Modify All stopped reading fields at protocol 19.** Before protocol 19,
 `viewAllRecords` and `modifyAllRecords` also opened every field of the object;
 from 19 they widen records only. A stored permission set takes that new meaning
-as it stands, by ruling, and no pass rewrites it. So the report lists each
+as it stands, and no pass rewrites it. So the report lists each
 `objects` entry (the `'*'` entry included) that carries View All or Modify All
 and no `viewAllFields` under `viewAllFieldsReview`: the set's name, its scope
 (organization or env-wide, package, draft), the object entry and which of the
@@ -3159,7 +3159,7 @@ the platform's. To extend chat, author a skill as
 <Callout type="warn" title="`os generate schema` is retired">
 There is no `schema` type. Running `os generate schema` (or `os g schema`) fails
 and writes nothing, not even `objectstack.schema.json`. The message says it was
-retired by maintainer ruling and points at [`os validate`](#os-validate) and the
+retired and points at [`os validate`](#os-validate) and the
 per-type schemas `@objectstack/spec` publishes, rather than the generic "unknown
 type" listing. No replacement file is generated.
 
