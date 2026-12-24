@@ -212,7 +212,7 @@ for (const cell of [...DIALECT_CELLS, MSSQL_CELL, ORACLE_CELL]) {
           ['delete', 'id', (o) => driver.delete('ext_field', 'r1', o)],
           ...(cell === ORACLE_CELL ? [] : [
             ['upsert', 'id', (o) => driver.upsert('ext_field', { id: 'r1', beta: 'x' }, undefined, o)],
-            ['upsert by a conflict key', 'gamma', (o) => driver.upsert('ext_field', { code: 'r1', beta: 'x' }, ['gamma'], o)],
+            ['upsert by a conflict key', 'gamma', (o) => driver.upsert('ext_field', { beta: 'x' }, ['gamma'], o)],
           ] as Array<[string, string, (options?: DriverOptions) => Promise<unknown>]>),
         ];
         const filters: Array<[string, (options?: DriverOptions) => Promise<unknown>]> = [
