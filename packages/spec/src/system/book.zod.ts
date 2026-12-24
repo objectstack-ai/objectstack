@@ -205,7 +205,8 @@ export const BookAudienceSchema = lazySchema(() =>
     z.literal('org'), // default — inherits the package grant (§3.6)
     z.literal('public'), // ≡ the built-in `guest` position (ADR-0090 D9): anonymous, indexable
     z.object({
-      permissionSet: z.string(), // gated on one named set, e.g. { permissionSet: 'crm_admin' }
+      // `xReference: 'permission'`: read by the reference index, as a group's `pages` is.
+      permissionSet: z.string().meta({ xReference: 'permission' }), // gated on one named set, e.g. { permissionSet: 'crm_admin' }
       // Declared only to be refused: see BOOK_AUDIENCE_ONE_GATE. Without it this
       // plain arm accepted `{ permissionSet, systemPermission }` and stripped the
       // capability, so the book was gated on the set alone.

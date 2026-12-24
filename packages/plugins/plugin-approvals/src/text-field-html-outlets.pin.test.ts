@@ -180,16 +180,16 @@ const REQUEST: ApprovalRequestRow = {
 };
 
 function pinActionLinkPages(): void {
-  it('the confirm page escapes every request text field, the acting address and the form attributes', () => {
+  it('the confirm page escapes every request text field, the acting person and the form attributes', () => {
     const page = renderConfirmPage({
       request: REQUEST,
       action: 'approve',
-      approverId: PERSON,
+      approverName: PERSON,
       token: PERSON,
       actPath: '/api/v1/approvals/act',
     });
 
-    // Four request fields, the acting address, and the hidden token's value attribute.
+    // Four request fields, the acting person, and the hidden token's value attribute.
     expect(page.split(PERSON_IN_HTML).length - 1).toBe(6);
     expect(page).toContain(`value="${PERSON_IN_HTML}"`);
     expect(page).not.toContain(PERSON_MARKUP);

@@ -4874,6 +4874,7 @@ const ar = {
         placeholder: "اختر حقلًا",
         addLayer: "إضافة مستوى آخر",
         removeLayer: "إزالة هذا المستوى",
+        hideZeroRows: "إخفاء الصفوف التي تكون كل أرقامها 0",
       },
       chart: {
         label: "المخطط",
