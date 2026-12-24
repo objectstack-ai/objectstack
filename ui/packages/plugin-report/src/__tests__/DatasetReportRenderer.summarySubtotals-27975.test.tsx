@@ -526,6 +526,16 @@ describe('two records of one name stay two groups (objectstack#44356)', () => {
     await vi.waitFor(() => expect(bodyCells().slice(0, 6)).toEqual(expected));
   });
 
+  it('a plain list in a declared option order keeps each record\'s rows together', async () => {
+    const options = ['lost', 'proposal', 'won'].map((value) => ({ value, label: value }));
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true, status: 200, json: async () => ({ item: { fields: { stage: { type: 'select', options } } } }),
+    })));
+    draw({ ...summary, type: 'tabular' }, answer(byCustomer, []));
+    await screen.findByRole('table');
+    await vi.waitFor(() => expect(bodyCells().map((r) => r[2])).toEqual(['120', '200', '30', '81', '45', '60']));
+  });
+
   it('an answer without the stored values draws what it always drew, its totals not blank', async () => {
     draw(matrix(['stage'], ['customer']), answer(byCustomer, [['stage'], ['customer'], []], false));
     await screen.findByTestId('matrix-total-row');
