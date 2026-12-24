@@ -22,8 +22,11 @@
 
 import '@testing-library/jest-dom/vitest';
 // Paid at collection, not inside a clocked case (check:test-source-alias):
-// the source under test loads `@objectstack/lint` lazily.
+// the source under test loads these lazily.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // Module scope as well as in the `vi.mock` factory below: the cold transform is paid

@@ -17,6 +17,11 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// Paid at collection, not inside a clocked case (check:test-source-alias): the
+// source under test loads these lazily.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
