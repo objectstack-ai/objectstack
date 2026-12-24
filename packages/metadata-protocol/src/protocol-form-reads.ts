@@ -46,13 +46,13 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { deriveViewContainerObject } from '@objectstack/spec';
 import { pairsOf, type InstalledManifestLookup } from '@objectstack/metadata-core';
 import { DATA_MIGRATION_FLAG_OBJECT, FORM_TYPE_SWITCH_MIGRATION_ID, isDataMigrationFlagVerified, type DataMigrationFlag } from '@objectstack/spec/system';
-import { PROJECTED_FORM_SOURCE_KEY, isAggregatedViewContainer, isServedViewItem, projectViewForms, type UnreadableFormBody } from '@objectstack/spec/ui';
+import { PROJECTED_FORM_SOURCE_KEY, anonymousFormIntakeSlug, formExplicitlyWithdraws, isAggregatedViewContainer, isServedViewItem, projectViewForms, type UnreadableFormBody } from '@objectstack/spec/ui';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { holdsServedOverlayCandidate, servedOverlayRowCandidates } from './protocol-overlay-merge.js';
 import { declarationOf, formDoorOf, shippedFormPairOf, type ShippedFormPair } from './protocol-shipped-form-pair.js';
 import type { ShipsName } from './suite-moved-overlay.js';
-import type { StoredOverlayEntry } from './protocol-stored-overlay-types.js';
+import { storedEntryRow, type StoredOverlayEntry } from './protocol-stored-overlay-types.js';
 
 /** What one stored row holds at a form's name, as the `form` read reads it. */
 export type StoredHolding =
@@ -966,6 +966,56 @@ export function withProjectedPerPackageForms(forms: readonly unknown[], views: r
             held.add(key);
             out.push(projectedServed(form, pkg));
         }
+    }
+    return out;
+}
+
+/**
+ * [#43916, ADR-0159 D6] The stored `form` rows the reads decline because an
+ * installed package ships the form (`declinesStoredRow`, ADR-0131 D6), as the
+ * public form doors' withdrawal layer holds them: a stored body of the name that
+ * withdraws a form closes its public address, whichever body the reads serve.
+ * Two readings, one per rule:
+ *
+ * - **Rules 4 and 6.** A row that explicitly withdraws (it keeps a link with a
+ *   switch off) is held as stored, whatever package it is bound to: "a
+ *   withdrawal of a name closes that name in every package".
+ * - **Rule 11.** A row that stands over a shipping package's form, first in
+ *   the served-row order at that package's address ({@link servedFormHolding}),
+ *   with a body that leaves none of the public addresses the packages open for
+ *   the name open: no link, no switch on, or a link to another address. It is
+ *   held as the withdrawal it amounts to. A row behind a declared override, or
+ *   bound to a package that does not ship the form, stands over nothing.
+ *
+ * Items for the withdrawal layer alone: they only ever close a form, and no
+ * read that serves a document lists them. Inside a form request the stored
+ * rows are the request's own reading ({@link formRequestScope}).
+ */
+export async function declinedFormWithdrawals(
+    host: FormReadHost & Pick<ProtocolHost, 'declinesStoredRow' | 'shippedArtifactsOf'>,
+): Promise<Record<string, unknown>[]> {
+    const declines = (entry: StoredOverlayEntry, name: unknown): boolean => host.declinesStoredRow('form', name, storedEntryRow(entry));
+    if (!(await storedEntries(host, 'form')).some((entry) => declines(entry, entry.data?.name ?? entry.name))) return [];
+    const installed = installedManifestsOfEngine(host.engine);
+    const places = await storedFormPlaces(host);
+    const out: Record<string, unknown>[] = [];
+    for (const place of places) {
+        const [name] = place.holds.keys();
+        if (place.type !== 'form' || name === undefined || !declines(place.entry, name)) continue;
+        const body: Record<string, unknown> = { ...place.entry.data, name };
+        if (formExplicitlyWithdraws(body) !== undefined) {
+            out.push(body);
+            continue;
+        }
+        const open = (host.shippedArtifactsOf('form', name) as { sharing?: unknown }[])
+            .filter((form) => anonymousFormIntakeSlug(form.sharing) !== null);
+        const own = anonymousFormIntakeSlug(body.sharing);
+        if (open.some((form) => anonymousFormIntakeSlug(form.sharing) === own)) continue;
+        const replaced = open.find((form) => {
+            const packageId = packageOf(form);
+            return packageId !== undefined && servedFormHolding(places, name, packageId, installed)?.place === place;
+        });
+        if (replaced !== undefined) out.push({ ...body, sharing: { ...(replaced.sharing as object), enabled: false } });
     }
     return out;
 }
