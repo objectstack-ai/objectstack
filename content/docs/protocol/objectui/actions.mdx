@@ -632,7 +632,7 @@ preflight:
 
 ## AI Tool Exposure (ADR-0011)
 
-An action can be exposed as an AI-callable tool. Exposure is **opt-in and default off** — set `ai.exposed: true`, which then **requires** `ai.description` (≥ 40 chars, the LLM-facing contract). For the in-product assistant there is a second opt-in: a [tool record](/docs/ai/tools) bound to the action offers it there without this flag. Over MCP this flag alone decides.
+An action can be exposed as an AI-callable tool. Exposure is **opt-in and default off** — set `ai.exposed: true`, which then **requires** `ai.description` (≥ 40 chars, the LLM-facing contract). For the in-product assistant there is a second opt-in: a [tool record](/docs/ai/tools) bound to the action offers it there without this flag, unless the action is on a system object (`sys_*`), which always needs the flag. Over MCP this flag alone decides.
 
 ```yaml
 name: merge_duplicate_customers

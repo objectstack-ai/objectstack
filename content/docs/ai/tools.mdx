@@ -102,7 +102,9 @@ export const CaseTriageSkill = defineSkill({
 ```
 
 The record is the author's opt-in, so the action it binds needs no
-`ai.exposed`. Bind only what is safe to run on behalf of anyone the target's
+`ai.exposed`. One exception: an action on a system object (`sys_*`) still needs
+its own `ai.exposed: true`. Without it the record publishes, and every call is
+refused. Bind only what is safe to run on behalf of anyone the target's
 own permissions let through: a `script` action's body
 [runs as trusted code](/docs/ai/actions-as-tools).
 

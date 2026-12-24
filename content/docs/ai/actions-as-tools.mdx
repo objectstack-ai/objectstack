@@ -116,7 +116,8 @@ path (`list_actions` / `run_action`) serves an action, and the ObjectOS
 in-product chat runtime generates a tool from it, **only** when
 `ai.exposed === true` (and then `ai.description` is required, ≥ 40 chars). In the
 ObjectOS assistant, and only there, a [tool record](/docs/ai/tools) bound to the
-action is an opt-in too, and it needs no flag. An action with neither is
+action is an opt-in too, and it needs no flag, unless the action is on a system
+object (`sys_*`). An action with neither is
 invisible to agents and fail-closed at invocation, even for a caller who holds
 every required capability — because the body runs trusted, author opt-in, not a
 data-layer backstop, is the boundary (#2849).
