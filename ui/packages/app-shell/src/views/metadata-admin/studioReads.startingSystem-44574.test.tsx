@@ -159,11 +159,6 @@ const pagePreview: Read = () => {
   return () => sentTo('/api/v1/data/ticket').length > 0 && document.body.textContent?.includes('Broken lamp');
 };
 
-/** The changes panel over one draft; `confirm` opens the draft's row. */
-const changesPanel = (posture: 'review' | 'confirm', shown: () => unknown): Read => () => {
-  render(<DraftChangesPanel open onOpenChange={() => {}} posture={posture} onPublish={() => {}} />);
-  return shown;
-};
 const explainPanel: Read = () => {
   render(<AccessExplainPanel open onOpenChange={() => {}} defaultObject="ticket" />);
   fireEvent.click(screen.getByRole('button', { name: /explain$/i }));
@@ -190,8 +185,6 @@ const READS: Array<[string, Read, string, (got: any) => boolean]> = [
   ["an agent's background state", calling(() => fetchAgentBackground('helper')), `${AGENT}/background`, (result) => !!result],
   ["an agent's web search", calling(() => fetchAgentWebSearch('helper')), `${AGENT}/web-search`, (result) => !!result],
   ["an agent's batches", calling(() => fetchAgentBatches({ agentName: 'helper' })), `${AGENT}/batches`, (result) => result?.kind === 'ok'],
-  ['whether a pending change is new', changesPanel('review', () => screen.queryByText('New')), '/api/v1/meta/dashboard', (badge) => !!badge],
-  ["a pending change's contents", changesPanel('confirm', () => screen.queryByText('label')), '/api/v1/meta/dashboard/sales', (row) => !!row],
   ["what a flow draft's publish would say", calling(() => readDraftChecks([{ type: 'flow', name: 'nightly', packageId: null }])), '/api/v1/meta/flow/nightly', (checks) => checks?.length === 1],
   ["a package's own row", calling(() => readPackageLifecycle('app.crm')), '/api/v1/packages/app.crm', (facts) => facts?.writable === true],
   ['why a person has access', explainPanel, EXPLAIN, (verdict) => !!verdict],
@@ -248,6 +241,20 @@ it("the page preview's sample records wait too", async () => {
   await pass(200);
   expect(shown()).toBe(true);
   expect(sentTo('/api/v1/meta/object/ticket')).toHaveLength(1);
+});
+
+it.each([
+  ['whether a pending change is new', 'review', '/api/v1/meta/dashboard', 'New'],
+  ["a pending change's contents", 'confirm', '/api/v1/meta/dashboard/sales', 'Publishing adds this item.'],
+] as const)('the changes panel, its list read: %s waits too', async (_name, posture, path, text) => {
+  server.answer = (p) => (p === path && sentTo(path).length < 2 ? starting() : up(p));
+  render(<DraftChangesPanel open onOpenChange={() => {}} posture={posture} onPublish={() => {}} />);
+  await pass(4_900);
+  expect(sentTo(path)).toHaveLength(1);
+  expect(screen.queryByText(text)).toBeNull();
+  await pass(5_000);
+  expect(sentTo(path)).toHaveLength(2);
+  expect(screen.queryByText(text)).not.toBeNull();
 });
 
 const REQUEST = { object: 'ticket', recordIds: ['t1'] } as never;

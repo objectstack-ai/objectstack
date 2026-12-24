@@ -55,6 +55,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { t, tFormat, useMetadataLocale } from './i18n.js';
+import { consoleApiFetch } from './metadataClientFactory.js';
 import { useMetadataClient } from './useMetadata.js';
 import { readEnvelopeFailureText } from '../../utils/apiErrorEnvelope.js';
 import { DisabledControlReason } from './inspectors/_shared.js';
