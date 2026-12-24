@@ -198,7 +198,7 @@ function LoadingRows() {
     <div
       className="space-y-3 p-4"
       role="status"
-      aria-label={t('common.loading', { defaultValue: 'Loading' })}
+      aria-label={t('common.loading', { defaultValue: 'Loading…' })}
       data-testid="workbench-people-loading"
     >
       {[0, 1, 2, 3, 4, 5].map((row) => (
