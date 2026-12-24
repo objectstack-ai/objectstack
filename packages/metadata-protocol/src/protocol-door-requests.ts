@@ -55,9 +55,10 @@ type SaveMetaItemRequest = {
     /**
      * This save writes back an item the same step removed from another
      * address (the package move-in), so it carries a definition over and
-     * creates none. Read by the held-name refusal alone
-     * (`protocol-held-name.ts`); every other judge still runs. Set by server
-     * code only; no HTTP door forwards it.
+     * creates none. Read by the held-name refusal (`protocol-held-name.ts`)
+     * and by the per-save announcement of a position, which stands down: the
+     * step runs in one transaction, and its door announces once after it. Every
+     * other judge still runs. Set by server code only; no HTTP door forwards it.
      */
     carriesDefinitionOver?: true,
     /**
