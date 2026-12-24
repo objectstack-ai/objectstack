@@ -678,6 +678,15 @@ export class ObjectQLPlugin implements Plugin {
   private readonly extendedObjectCopies = new Map<string, Set<string>>();
 
   /**
+   * [#43677] The object bodies the bridges wrote into the metadata service: the
+   * MERGED definition, extension fields included. Held by body, not by name: a
+   * boot can put the artifact's own definition over a bridged copy without an
+   * announce, and that one is a code layer. Read by
+   * {@link followObjectExtensionCopy}.
+   */
+  private readonly bridgedObjectCopies = new WeakSet<object>();
+
+  /**
    * [#24400] Set at `kernel:ready` beside the registry's picklist seal
    * (`SchemaRegistry.sealPicklistVocabulary`),
    * once the boot audit has found the target object of every bound top-level
@@ -869,6 +878,9 @@ export class ObjectQLPlugin implements Plugin {
           // the registry the moment the authoring door lands. See
           // {@link followRuntimeObjectCopy}.
           if (evt?.type === 'object') this.followRuntimeObjectCopy(ctx, evt);
+          // …and the copy of an extended object follows its extension. See
+          // {@link followObjectExtensionCopy}.
+          if (evt?.type === 'object_extension') this.followObjectExtensionCopy(ctx, evt);
           if (evt?.type === 'hook') {
             void this.resyncAuthoredHooks(ctx).catch((e: any) => {
               ctx.logger.warn('[ObjectQLPlugin] authored-hook rebind after mutation failed', {
@@ -3458,7 +3470,8 @@ export class ObjectQLPlugin implements Plugin {
    *
    * One-shot: what the registry holds AFTER this pass reaches the service
    * through {@link followRuntimeObjectCopy} (a runtime-authored object saved or
-   * deleted through an authoring door) and
+   * deleted through an authoring door), {@link followObjectExtensionCopy} (an
+   * object extension saved or deleted through one) and
    * {@link bridgeManifestObjectsToMetadataService} (a package registered late).
    */
   private async bridgeObjectsToMetadataService(ctx: PluginContext): Promise<void> {
@@ -3483,6 +3496,7 @@ export class ObjectQLPlugin implements Plugin {
           const existing = await metadataService.getObject(obj.name);
           if (!existing) {
             // Register object that exists in SchemaRegistry but not in metadata service
+            this.bridgedObjectCopies.add(obj);
             await metadataService.register('object', obj.name, obj, { notify: false });
             bridged++;
           }
@@ -3660,6 +3674,64 @@ export class ObjectQLPlugin implements Plugin {
     if (state !== 'deleted') return;
     await metadataService.unregister('object', name, { notify: false });
     await this.mirrorRuntimeObject(metadataService, name);
+  }
+
+  /**
+   * [#43677] Keep a bridged copy of an object current when an
+   * `object_extension` of it is saved, published, rolled back or deleted (a
+   * pair's uninstall deletes its rows through the same event).
+   *
+   * A bridge copies the registry's MERGED object, so after a restart the copy
+   * holds the fields and validation rules the extension had at boot. The
+   * by-name read (`GET /meta/object/NAME`, `/layers`, `/published`) takes that
+   * copy as its base and folds the current extensions onto it: a field the
+   * administrator had since removed stayed in the base, so forms kept offering
+   * it, and a create that filled it in was refused as an unknown field.
+   *
+   * The event's `name` is the row's, which is the extended object's. Written:
+   *
+   *  - a RUNTIME-AUTHORED object's copy, as {@link followRuntimeObjectCopy}
+   *    writes it;
+   *  - a copy a bridge wrote ({@link bridgedObjectCopies}), through the
+   *    bridge's own verb: a copy the bridge stored through a writable loader
+   *    is stored again.
+   *
+   * Any other copy is the code layer the protocol restores baselines from,
+   * carries no extension, and is left as it is.
+   */
+  private followObjectExtensionCopy(ctx: PluginContext, evt: { name: string }): void {
+    if (typeof evt?.name !== 'string' || evt.name === '') return;
+    void this.settleExtendedObjectCopy(ctx, evt.name).catch((e: unknown) => {
+      ctx.logger.error(
+        `[ObjectQLPlugin] an extension of object '${evt.name}' was saved or deleted, but the metadata service's copy of the `
+        + 'object could not be brought up to date: the object listing and the data door already serve the new definition, '
+        + `while GET /api/v1/meta/object/${evt.name} and the forms built from it can keep fields the extension no longer has, `
+        + 'and a create that fills one in is refused. Nothing retries. Fix: save the extension again, or restart this '
+        + 'process; if it recurs, check that the metadata service accepts registration.',
+        e instanceof Error ? e : new Error(String(e)),
+        { object: evt.name },
+      );
+    });
+  }
+
+  /** @see followObjectExtensionCopy */
+  private async settleExtendedObjectCopy(ctx: PluginContext, name: string): Promise<void> {
+    if (!this.ql?.registry) return;
+    let metadataService: IMetadataService | undefined;
+    try {
+      metadataService = ctx.getService<IMetadataService>('metadata');
+    } catch {
+      return; // no metadata service on this kernel — there is no copy to keep
+    }
+    if (!metadataService) return;
+    if (await this.mirrorRuntimeObject(metadataService, name)) return;
+    const existing = await metadataService.getObject(name);
+    if (typeof existing !== 'object' || existing === null || !this.bridgedObjectCopies.has(existing)) return;
+    // Read after the await, so of two quick saves the later definition is written.
+    const served = this.currentObjectCopyBody(name);
+    if (!served) return;
+    this.bridgedObjectCopies.add(served);
+    await metadataService.register('object', name, served, { notify: false });
   }
 
   /**
@@ -4042,6 +4114,7 @@ export class ObjectQLPlugin implements Plugin {
             (obj as any)._packageId !== undefined &&
             (existing as any)._packageId === (obj as any)._packageId;
           if (!existing || ownPreviousCopy) {
+            this.bridgedObjectCopies.add(obj);
             await metadataService.register('object', obj.name, obj, { notify: false });
             bridged++;
             // [#24182] Another package owns this object: the copy just written
@@ -4135,6 +4208,7 @@ export class ObjectQLPlugin implements Plugin {
         if (!served || owner === undefined) continue;
         const existing = await metadataService.getObject(name);
         if (existing == null || (existing as any)._packageId !== owner) continue;
+        this.bridgedObjectCopies.add(served);
         await metadataService.register('object', name, served, { notify: false });
       } catch {
         failed.push(name);
