@@ -232,6 +232,65 @@ const DOORS: Array<[string, (h: Rig, flow: string, runId: string, values: Record
     }],
 ];
 
+/** The member as the platform builds a person's context: with the organizations they are a member of. */
+const PERSON = ec(MEMBER, { accessible_org_ids: ['org_1'] });
+/** Each door as that person, and what it answers one whose membership it could not read. */
+const PERSON_DOORS: Array<[string, { status: number; code?: string }, (h: Rig, runId: string, values: Record<string, unknown>) => Promise<{ status: unknown; code?: unknown }>]> = [
+    ['REST resume', { status: 403, code: 'PERMISSION_DENIED' }, async (h, runId, values) =>
+        served(await h.restResume('resolve_system', runId, { inputs: values }, PERSON))],
+    ['MCP resume_run', { status: 404 }, async (h, runId, values) => {
+        try {
+            await h.bridge(PERSON).resumeRun(runId, { values });
+            return { status: 200 };
+        } catch (err: any) {
+            return { status: err?.status, code: err?.code };
+        }
+    }],
+];
+
+describe.each(PERSON_DOORS)('[#43185] %s asks a person\'s membership of the run\'s organization before it reads the screen', (_door, unread, resume) => {
+    const outage = () => { throw Object.assign(new Error('The store could not be read.'), { code: 'STORE_UNAVAILABLE', status: 503 }); };
+    const bootStored = () => {
+        const h = boot();
+        const organization = vi.fn(async (_runId: string): Promise<{ organizationId: string }> => ({ organizationId: 'org_1' }));
+        Object.assign(h.automation, { suspendedRunOrganization: organization });
+        return { ...h, organization };
+    };
+
+    it('a store that is down refuses the person there: no screen and no record is read, and the run stays paused', async () => {
+        const h = bootStored();
+        const runId = await h.pause('resolve_system');
+        const read = h.automation.getSuspendedScreen.getMockImplementation()!;
+        h.organization.mockImplementation(async () => outage());
+        h.automation.getSuspendedScreen.mockImplementation(async () => outage());
+
+        const refused = await resume(h, runId, { article: HIDDEN });
+        expect(refused).toMatchObject(unread);
+        expect(refused.code).not.toBe('RECORD_NOT_FOUND');
+        expect(h.automation.getSuspendedScreen).not.toHaveBeenCalled();
+        expect(h.articleReads()).toEqual([]);
+        expect(h.automation.resume).not.toHaveBeenCalled();
+        expect(h.runs.get(runId)?.status).toBe('paused');
+
+        h.organization.mockImplementation(async () => ({ organizationId: 'org_1' }));
+        h.automation.getSuspendedScreen.mockImplementation(read);
+        expect(await resume(h, runId, { article: MINE })).toMatchObject({ status: 200 });
+    });
+
+    it('a store that fails after that check is 503, and a hidden record is 404', async () => {
+        const h = bootStored();
+        const runId = await h.pause('resolve_system');
+        const read = h.automation.getSuspendedScreen.getMockImplementation()!;
+        h.automation.getSuspendedScreen.mockImplementation(async () => outage());
+        expect(await resume(h, runId, { article: MINE })).toMatchObject({ status: 503, code: 'STORE_UNAVAILABLE' });
+
+        h.automation.getSuspendedScreen.mockImplementation(read);
+        expect(await resume(h, runId, { article: HIDDEN })).toMatchObject({ status: 404, code: 'RECORD_NOT_FOUND' });
+        expect(h.organization).toHaveBeenCalledTimes(2);
+        expect(h.automation.resume).not.toHaveBeenCalled();
+    });
+});
+
 describe.each(DOORS)('[#43185] %s reads the records a screen\'s answer names as the caller', (_door, resume) => {
     it.each(['resolve_system', 'resolve_user'])('%s: a hidden record is 404, the run stays paused, and a readable one then completes it', async (flow) => {
         const h = boot();

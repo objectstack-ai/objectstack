@@ -5169,8 +5169,8 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 // `404 RECORD_NOT_FOUND`. Last before the engine, so the run
                 // stays parked. A service that serves no screen declares none;
                 // a store that cannot answer which screen it is refuses `503`,
-                // for a caller the gate's membership question does not bound:
-                // it reads that store first, so anyone else has its `403`.
+                // to a caller the gate's membership question does not bound, or
+                // admitted before the store failed; anyone else has its `403`.
                 if (inputs !== undefined && typeof automationService.getSuspendedScreen === 'function') {
                     try {
                         await refuseUnreadableScreenInput(

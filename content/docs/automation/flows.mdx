@@ -1620,7 +1620,8 @@ the run stays parked. A person is refused by the membership check above, which
 reads the same store first: `403` `PERMISSION_DENIED` from the resume route, and
 the `404` of a run that cannot be resumed from `resume_run`. The system and a
 platform administrator, whom that check does not judge, get `503`
-`STORE_UNAVAILABLE`.
+`STORE_UNAVAILABLE`, and so does a person whose check was answered before the
+store failed.
 
 An object form saves its record **before** the run resumes. When the person who
 fills it in cannot read the record it just saved (it is routed to another owner
