@@ -166,7 +166,7 @@ function hookNotBuiltRefusal(hookName: string, packageId: string | undefined): H
   const err = new Error(
     `Hook '${hookName}' was not bound: its \`handler\` is a function with \`capabilities\`, which runs in the sandbox `
     + 'as the `body` that `os build` writes from it, and this app was not built. Build the app or the package that '
-    + 'declares the hook, and load what the build wrote.',
+    + 'declares the hook and load what the build wrote, or write a `body`.',
   ) as HookRegistrationRefusal;
   err.code = 'INVALID_REQUEST';
   err.status = 400;

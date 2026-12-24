@@ -292,6 +292,9 @@ describe('what is refused, with the definition, the file and the reason', () => 
       .map((id) => `src/logic/members.ts:1: ${sandboxRefusalReason(id)}`)));
     expect(reasons.reads).toEqual([expect.stringMatching(/^src\/logic\/web\.ts:2: calls `.+`, which needs `api\.read`\. Add 'api\.read' to `capabilities`\.$/)]);
     expect(reasons.mail).toEqual([expect.stringMatching(/needs `email\.send`\. A hook cannot send mail/)]);
+    // Off a hook there is no write that `onError` could abort.
+    expect(sandboxRefusalReason('ql')).toContain('under a hook');
+    for (const id of ['ql', 'create', 'transaction'] as const) expect(sandboxRefusalReason(id, 'job')).not.toMatch(/a hook/);
   });
 
   it('does not mistake a string, a field or an array method for one of them', async () => {

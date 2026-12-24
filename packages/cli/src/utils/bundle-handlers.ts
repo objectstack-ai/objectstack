@@ -501,19 +501,19 @@ function judge(source: string, map: unknown, slot: HandlerSlot, declared: readon
   const missing = new Set(free);
   const visit = (node: ts.Node, ownArguments: boolean): void => {
     if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-      problem('import', node.getStart(sf), sandboxRefusalReason('import'));
+      problem('import', node.getStart(sf), sandboxRefusalReason('import', slot));
     } else if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
       const { text: name } = node.expression;
-      if (name === 'globalThis') problem(name, node.getStart(sf), sandboxRefusalReason('globalThis'));
+      if (name === 'globalThis') problem(name, node.getStart(sf), sandboxRefusalReason('globalThis', slot));
       const read = `${name}.${node.name.text}`;
       if (missing.has(read)) problem(read, node.getStart(sf), missingName(read));
     } else if ((ts.isNewExpression(node) || ts.isCallExpression(node)) && ts.isIdentifier(node.expression)
       && node.expression.text === 'Function') {
-      problem('Function', node.getStart(sf), sandboxRefusalReason('new Function'));
+      problem('Function', node.getStart(sf), sandboxRefusalReason('new Function', slot));
     } else if (ts.isIdentifier(node) && missing.has(node.text) && isNameUse(node)
       && !(node.text === 'arguments' && ownArguments)) {
       const refusal = Object.prototype.hasOwnProperty.call(NAMED_REFUSALS, node.text) ? NAMED_REFUSALS[node.text] : undefined;
-      problem(node.text, node.getStart(sf), refusal ? sandboxRefusalReason(refusal) : missingName(node.text));
+      problem(node.text, node.getStart(sf), refusal ? sandboxRefusalReason(refusal, slot) : missingName(node.text));
     }
     const inner = ownArguments || (ts.isFunctionLike(node) && !ts.isArrowFunction(node));
     ts.forEachChild(node, (child) => visit(child, inner));
@@ -524,7 +524,7 @@ function judge(source: string, map: unknown, slot: HandlerSlot, declared: readon
   for (const { member, id, hookContext } of MEMBER_REFUSALS) {
     if (hookContext && slot === 'action') continue;
     const use = trace.members.find((m) => m.name === member);
-    if (use) problem(member, use.offset, sandboxRefusalReason(id));
+    if (use) problem(member, use.offset, sandboxRefusalReason(id, slot));
   }
   for (const { name, spelled, offset } of trace.capabilities) {
     if (declared.includes(name)) continue;

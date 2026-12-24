@@ -526,11 +526,13 @@ const FORBIDDEN_PATTERNS: Array<{ id: SandboxRefusalId; rx: RegExp; reason: stri
 
 /**
  * The reason of one refusal, for a function that has no in-process form to fall
- * back to: the remedy "leave this handler bundled" is left out.
+ * back to: the remedy "leave this handler bundled" is left out, and off a hook
+ * what a hook's `onError` makes of the failure.
  */
-export function sandboxRefusalReason(id: SandboxRefusalId): string {
-  const reason = FORBIDDEN_PATTERNS.find((p) => p.id === id)?.reason ?? id;
-  return reason.replace(/(?:, or|\. Alternatively) leave this handler bundled[\s\S]*$/, '');
+export function sandboxRefusalReason(id: SandboxRefusalId, face: 'hook' | 'action' | 'job' = 'hook'): string {
+  const reason = (FORBIDDEN_PATTERNS.find((p) => p.id === id)?.reason ?? id)
+    .replace(/(?:, or|\. Alternatively) leave this handler bundled[\s\S]*$/, '');
+  return face === 'hook' ? reason : reason.replace(/ \(and under a hook's default[^)]*\)/, '');
 }
 
 /**
