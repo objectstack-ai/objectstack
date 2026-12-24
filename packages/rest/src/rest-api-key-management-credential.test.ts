@@ -15,6 +15,8 @@
 // + `code`) with the protocol never asked, and the served write's arguments.
 
 import { describe, it, expect, vi } from 'vitest';
+// Loads the engine at collection, not inside a case's timeout.
+import '@objectstack/objectql';
 import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { RestServer } from './rest-server';
 
