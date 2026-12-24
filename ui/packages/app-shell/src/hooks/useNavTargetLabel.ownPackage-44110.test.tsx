@@ -18,6 +18,8 @@ import { MetadataCtx } from '@object-ui/react';
 import type { NavLabelTarget } from '@object-ui/layout';
 import { ExpressionProvider } from '../providers/ExpressionProvider';
 import { useNavTargetLabel } from './useNavTargetLabel';
+// The provider's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 const SALES = 'com.acme.sales';
 const STORE = 'com.acme.store';
