@@ -1,4 +1,7 @@
 ---
+'@objectstack/objectql': patch
+'@objectstack/types': patch
+'@object-ui/app-shell': patch
 '@object-ui/core': patch
 '@object-ui/i18n': patch
 '@object-ui/plugin-list': patch
@@ -13,6 +16,12 @@ The filter panel now offers the fields of the record a lookup points at, the sam
 
 "Is not", "does not contain" and "is empty" leave out the records whose lookup is empty. The panel says so, and offers the records with no related record as a condition of its own.
 
+The address of an object's list carries such a condition, so an opened link, Back and a view a person saved for themselves show it as they do a condition on the list's own field, and it can be changed and saved again. Before, the address and the personal view dropped it.
+
+Two answers of the server have words of their own now. When more than 1,000 related records match, the list says which lookup's condition to narrow. When the database cannot answer such a filter, it says to remove the condition. In both the filter stays open to change.
+
 When a condition uses a related field that was deleted, or that the reader may not see, the list opens without that condition, says so, and marks it so it can be removed. Before, the list showed an error. A view's own filter that reaches a related record through an operator is now shown in words.
 
-`@object-ui/core` exports the functions that read and write such a condition: `relatedConditionRow`, `lowerRelatedConditions`, `relatedConditionPaths` and `omitRelatedConditions`. Nothing to migrate.
+`@object-ui/core` exports the functions that read and write such a condition: `relatedConditionRow`, `lowerRelatedConditions`, `relatedConditionPaths` and `omitRelatedConditions`.
+
+The server's `400 INVALID_FILTER` for those two answers carries `details` beside its sentence: `reason` (`relation_filter_limit` or `relation_filter_unsupported`), `field`, the reference field the request named, and `limit`. `@objectstack/types` exports the reader, `relationFilterRefusal`. Code, status and sentence are unchanged. Nothing to migrate.
