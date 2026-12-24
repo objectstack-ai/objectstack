@@ -310,11 +310,12 @@ function CellAdornment({
   adornment: string;
   children: (insetClass: string) => React.ReactNode;
 }): React.ReactElement {
-  const inset = useAdornmentInset(adornment, { floor: 'pl-6', startRem: 0.5, gapRem: 0.25 });
+  const inset = useAdornmentInset(adornment, { floor: 'ps-6', startRem: 0.5, gapRem: 0.25 });
   return (
     <div className="relative">
       {adornment && (
-        <span ref={inset.ref} dir="auto" className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{adornment}</span>
+        // `<bdi>`: the symbol's own order inside, the page's side for the span.
+        <span ref={inset.ref} className="pointer-events-none absolute start-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground"><bdi>{adornment}</bdi></span>
       )}
       {children(inset.insetClass)}
     </div>
