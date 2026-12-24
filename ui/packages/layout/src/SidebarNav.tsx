@@ -78,11 +78,11 @@ function NavItemRenderer({ item, pathname }: { item: NavItem; pathname: string }
               {item.icon && <item.icon />}
               <span>{item.title}</span>
               {item.badge != null && (
-                <Badge variant={item.badgeVariant || 'default'} className="ml-auto mr-1 h-5 min-w-5 px-1 text-xs">
+                <Badge variant={item.badgeVariant || 'default'} className="ms-auto me-1 h-5 min-w-5 px-1 text-xs">
                   {item.badge}
                 </Badge>
               )}
-              <ChevronRight className="ml-auto h-4 w-4 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
+              <ChevronRight className="ms-auto h-4 w-4 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
             </SidebarMenuButton>
           </CollapsibleTrigger>
           <CollapsibleContent className="motion-safe:data-[state=open]:animate-in motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=closed]:fade-out-0 motion-safe:data-[state=open]:fade-in-0 motion-safe:data-[state=closed]:slide-out-to-top-1 motion-safe:data-[state=open]:slide-in-from-top-1 motion-safe:duration-150">
@@ -98,7 +98,7 @@ function NavItemRenderer({ item, pathname }: { item: NavItem; pathname: string }
                       {child.icon && <child.icon />}
                       <span>{child.title}</span>
                       {child.badge != null && (
-                        <Badge variant={child.badgeVariant || 'default'} className="ml-auto h-5 min-w-5 px-1 text-xs">
+                        <Badge variant={child.badgeVariant || 'default'} className="ms-auto h-5 min-w-5 px-1 text-xs">
                           {child.badge}
                         </Badge>
                       )}
@@ -127,7 +127,7 @@ function NavItemRenderer({ item, pathname }: { item: NavItem; pathname: string }
           {item.icon && <item.icon />}
           <span>{item.title}</span>
           {item.badge != null && (
-            <Badge variant={item.badgeVariant || 'default'} className="ml-auto h-5 min-w-5 px-1 text-xs">
+            <Badge variant={item.badgeVariant || 'default'} className="ms-auto h-5 min-w-5 px-1 text-xs">
               {item.badge}
             </Badge>
           )}

@@ -2277,7 +2277,7 @@ function DeveloperSection({ title, hint, children }: { title: string; hint: stri
         className="flex w-full items-center justify-between border-b pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
       >
         {title}
-        <ChevronRight className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-90')} aria-hidden="true" />
+        <ChevronRight className={cn('h-3.5 w-3.5 transition-transform', open ? 'rotate-90' : 'rtl:rotate-180')} aria-hidden="true" />
       </button>
       <p className="text-[11px] leading-snug text-muted-foreground">{hint}</p>
       <div id={bodyId} hidden={!open} className="space-y-2">
@@ -2338,7 +2338,7 @@ function FieldMoreMenu({
             className="text-destructive focus:text-destructive"
             onSelect={() => setConfirming(true)}
           >
-            <Trash2 className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+            <Trash2 className="me-2 h-3.5 w-3.5" aria-hidden="true" />
             {removeLabel}
           </DropdownMenuItem>
         </DropdownMenuContent>

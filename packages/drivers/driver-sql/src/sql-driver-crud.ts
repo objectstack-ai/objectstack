@@ -258,12 +258,11 @@ export class CrudFacet {
     // {@link collidingAutoNumberReservations} for how that is decided and why
     // it cannot be decided from the error text alone.
     //
-    // Retrying is confined to the no-caller-transaction case on purpose. Inside
-    // a caller's transaction there is nothing to repair here — the sequence
-    // UPDATE shares that transaction and rolls back with the refused INSERT, so
-    // no number is burned (measured) — and there is something to break: on
-    // Postgres a constraint failure aborts the whole transaction, so a retry
-    // issued on it could not succeed anyway. The caller owns that retry.
+    // Retrying is confined to the no-caller-transaction case on purpose: on
+    // Postgres a constraint failure aborts the caller's whole transaction, so a
+    // retry issued on it could not succeed. Inside one, `fillAutoNumberFields`
+    // looks for a stale counter BEFORE the write instead (#44558), so a refusal
+    // that still arrives here is the caller's.
     const mayRetry = options?.transaction === undefined;
     for (let attempt = 0; ; attempt++) {
       const reservations = await this.fillAutoNumberFields(object, toInsert, options);

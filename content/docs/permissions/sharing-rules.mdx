@@ -42,11 +42,14 @@ export const LeaveRequest = ObjectSchema.create({
 > additionally makes an unset OWD a *build error* (`security-owd-unset` in
 > `os compile`), so the baseline is always an authored decision.
 
-> **A private object needs an owner the platform can read.** `private` with
-> `ownership: 'business_unit'` is refused where the object is saved live or
-> published (Studio, the metadata API, MCP) and by `os validate`, `os build`
-> and `os lint` (`security-private-no-readable-owner`), until the platform can
-> read the owning unit of a record. Declare `ownership: 'user'` to keep the
+> **A private object needs an owner the platform can read.** `private` is
+> refused on an object whose records have none: `ownership: 'org'`, `'none'` or
+> `'business_unit'` (until the platform can read the owning unit of a record),
+> and an object that gets no `owner_id` from the platform (`managedBy:
+> 'synced'`, `systemFields: false`) and declares none itself. It is refused
+> where the object is saved live or published (Studio, the metadata API, MCP)
+> and by `os validate`, `os build` and `os lint`
+> (`security-private-no-readable-owner`). Declare `ownership: 'user'` to keep the
 > object private to each record's owner, or one of the other three models. An
 > object already stored or installed that way still loads, and the server names
 > it in a warning at start.
@@ -198,6 +201,63 @@ the rows it owns and the rows granted to it:
   the object (for example `supplier in current_user.<key>`). Such a policy
   lifts the owner-only floor for that object, and the policy bounds the rows.
 
+### Records without an owner: open a catalogue to a portal
+
+Some objects keep records that belong to no person: a product catalogue, a
+price list, a synced copy (`ownership: 'org'`, `'none'` or `'business_unit'`, or
+an object that gets no `owner_id`). **An external member reads and writes a
+record without an owner only by a row rule**, on every sharing model. Read on the
+object alone shows them an empty list, and shares do not apply there. Members of the
+organization keep what the sharing model gives them.
+
+The rule is about business objects. A platform object, one whose name starts
+with `sys_` or that declares `isSystem: true`, is outside it: its
+access is what the object itself and the permission sets that grant it say. So
+do not declare `isSystem: true` on a business object you show in a portal.
+
+To open a business object without an owner to a portal, declare it `public_read`
+and add a row rule to the permission set the portal users hold:
+
+```typescript
+import { definePermissionSet } from '@objectstack/spec';
+
+// crm_product: sharingModel 'public_read', ownership 'none'
+export const PortalCatalogue = definePermissionSet({
+  name: 'crm_portal_catalogue',
+  label: 'Portal catalogue',
+  objects: { crm_product: { allowRead: true } },
+  rowLevelSecurity: [
+    // Every product. For some of them, write a condition: "status == 'published'".
+    { name: 'portal_products', object: 'crm_product', operation: 'select', using: '1 == 1' },
+  ],
+});
+```
+
+- **Name the object.** A rule on `object: '*'` opens every object the external
+  member's sets grant, those whose records have an owner included.
+- **Leave `allowEdit` out of a read-only portal.** On a `public_read_write`
+  object a row rule beside `allowEdit` also lets the external member edit the
+  rows it opens.
+- A `controlled_by_parent` detail follows its master: the rule goes on the
+  master and opens the details with it.
+- **A portal form needs a rule too.** An external member who may create a
+  record of such an object cannot read, edit or delete it afterwards without a
+  row rule, and `created_by` naming them opens nothing by itself. To give them
+  their own entries back, write the rule on that object:
+  `using: 'created_by == current_user.id'`.
+- View All, Modify All and the access depth `org` open every record of the
+  object to an external member too, when a permission set they hold declares it
+  for the object or for `'*'`. View All opens reading only; editing and deleting
+  every record takes Modify All or a declared `writeScope: 'org'`, beside
+  `allowEdit` or `allowDelete`. No set the platform gives an external member by
+  default declares any of them.
+- An object the deployment lists in the sharing plugin's `bypassObjects` is open
+  to external members as well: record sharing does not scope it for anyone.
+- An external member who is the pending approver of a record reads that record
+  while the step waits on them.
+- The server names, in one warning at start, each object without an owner that
+  an external member holds read on with no row rule.
+
 On a `public_read_write` object, or a system object with no `sharingModel`,
 whose `owner_id` is real, a share or sharing rule takes effect for external
 recipients only: the grant is accepted for a recipient who is an `external` member of the record's
@@ -230,6 +290,31 @@ organization where its user is not one the rule could share with, whether the
 edit names that user again or not. An edit that keeps both the rule's user and
 its organization is not judged, so a rule saved before this check keeps its row
 and can still be switched off.
+
+A rule that names something else the deployment does not have is refused the
+same way, `VALIDATION_FAILED` (400), because it would share nothing:
+
+| What the rule names | Accepted |
+| :--- | :--- |
+| The object | A registered object |
+| A position | One a package or the environment defines, a membership level such as `owner` or `member`, or a name somebody in the rule's organization holds |
+| A team | A team of the rule's organization, or one with a member who belongs to it |
+| A business unit, with or without its subordinates | One of the rule's organization |
+| A queue | A queue a package declares, or one of the rule's organization |
+| A recipient field | A field of the object that holds users |
+| The criteria | Fields of the object, at any depth under `$and`, `$or` and `$not`; a dotted path by its first name |
+
+Being switched off or having no members is not a reason to refuse. A recipient
+of another organization gets the same answer as one that does not exist.
+Setup's form and the `/data` door put the `fields` entry under `object_name`,
+`recipient_id` or `criteria_json`; `POST /api/v1/sharing/rules` answers the
+same code and sentence, without `fields`.
+
+An edit is judged on what it changes, so a rule whose team or field has since
+gone can still be renamed or switched off. An edit that moves the rule to
+another object judges its criteria and recipient field there, and one that
+moves it to another organization judges its recipient there. Rules a package
+declares are not judged by this check.
 
 `externalSharingModel`, the external dial ADR-0090 D11 declared, was removed
 in `@objectstack/spec` 18 (ADR-0049 enforce-or-remove): while it existed no

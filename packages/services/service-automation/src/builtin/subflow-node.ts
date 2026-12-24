@@ -115,10 +115,13 @@ export function registerSubflowNode(engine: AutomationEngine, ctx: PluginContext
           ? {
               $parentRunId: String(parentRunId),
               $parentNodeId: node.id,
-              ...(outVar ? { $parentOutputVariable: outVar } : {}),
+              $parentOutputVariable: outVar,
             }
           : {}),
-      } as AutomationContext;
+      } as AutomationContext & { $parentOutputVariable?: string };
+      // The caller's own link names the variable of ITS caller's step. A step
+      // that names none hands none down: its result is at `${node.id}.output`.
+      if (!outVar) delete childContext.$parentOutputVariable;
       // [#19846] `callerParamKeys` names keys of the PARENT's params bag, and
       // `params` was just replaced by this node's mapped inputs — inherited, a
       // child screen would judge its own bag against the parent caller's list.

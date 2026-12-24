@@ -146,12 +146,12 @@ export function PositionWhatTab({ position, source }: PositionTabProps): React.R
         </label>
       ) : null}
       {adjust.adjustable ? (
-        <Button size="sm" variant="outline" className="sm:ml-auto" onClick={() => setAdding(true)} data-testid="position-single-add">
-          <Plus className="mr-1.5 h-4 w-4" />
+        <Button size="sm" variant="outline" className="sm:ms-auto" onClick={() => setAdding(true)} data-testid="position-single-add">
+          <Plus className="me-1.5 h-4 w-4" />
           {c('single.add')}
         </Button>
       ) : (
-        <span className="text-xs text-muted-foreground sm:ml-auto">{c('what.readOnlyHint')}</span>
+        <span className="text-xs text-muted-foreground sm:ms-auto">{c('what.readOnlyHint')}</span>
       )}
     </div>
   );

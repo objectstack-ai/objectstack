@@ -50,9 +50,9 @@ import { registryObjectPackageDisabled, relationConditionSites } from '@objectst
 // identity mount). One module in `@objectstack/rest`, which all three reach.
 import { FORWARD_CREDENTIAL_HEADER, withForwardCredential, type ForwardAgentProvenance } from '@objectstack/rest';
 import { MCP_OAUTH_SCOPE_ACTIONS, MCP_OAUTH_SCOPE_DATA_READ, MCP_OAUTH_SCOPE_DATA_WRITE, MCP_OAUTH_SCOPE_METADATA_WRITE } from '@objectstack/spec/ai';
-// [#25653] The app-automation elevation mark an action body's context carries
-// — see `buildActionExecutionContext`.
-import { markAppAutomationElevation } from '@objectstack/core';
+// The one constructor of app-authored code's system context, which carries the
+// app-automation elevation mark — see `buildActionExecutionContext`.
+import { appAuthoredSystemContext } from '@objectstack/core';
 // Managing API keys is a signed-in-session act: the one rule this door's
 // per-object gate asks beside the exposure decision, shared with `RestServer`.
 import { apiKeyManagementCredentialRefusal } from '@objectstack/core';
@@ -2691,6 +2691,22 @@ function flowActionCallerParamKeys(action: any, objectName: string, params: Reco
 }
 
 /**
+ * [#43185, ruling 8013996529] The caller's keys that answer the flow's screens
+ * ahead of their pause, as flow start admission reads them
+ * ({@link refuseUnreadableFlowStartRecords}): the keys the run is told its
+ * caller supplied ({@link flowActionCallerParamKeys}), so what is read and what
+ * can skip a screen are one list. Whatever type a declared param has, its value
+ * is read against the screen's field. A param declaring `checkAsCaller: false`
+ * is left out: the author's exemption (#40212, ruling 7879706667).
+ */
+function flowActionScreenAnswers(action: any, objectName: string, params: Record<string, unknown>): string[] {
+    const exempt = new Set((Array.isArray(action?.params) ? action.params : [])
+        .filter((p: any) => p?.checkAsCaller === false)
+        .map((p: any) => p.name ?? p.field));
+    return flowActionCallerParamKeys(action, objectName, params).filter((key) => !exempt.has(key));
+}
+
+/**
  * The row slots the CALLER's own `params` fill at this door, as flow start
  * admission's third question reads them ({@link refuseUnreadableFlowStartRecords}):
  * each row-id key ({@link flowActionRowIdKeys}) the caller's bag names, whose
@@ -3028,6 +3044,8 @@ export async function dispatchFlowAction(deps: ActionExecutionDeps,
             objectName,
             recordKeys: flowActionCallerRecordKeys(action, objectName, params, recordId, subject),
             inputs: flowActionStartInputs(action, objectName, params, runParams),
+            // [#43185, ruling 8013996529] The caller's keys that answer the flow's screens.
+            screenAnswers: flowActionScreenAnswers(action, objectName, params),
         },
         ec,
         (object, id) => callData(deps, requestContext, 'get', { object, id }, requestContext?.dataDriver, envId, ec),
@@ -4186,8 +4204,7 @@ export function buildActionSession(_deps: ActionExecutionDeps, ec: any): ActionS
  * `main` found none that writes those objects.
  */
 export function buildActionExecutionContext(ec: any): Record<string, unknown> {
-    const base = ec && typeof ec === 'object' ? { ...(ec as Record<string, unknown>) } : {};
-    return markAppAutomationElevation({ ...base, isSystem: true }, 'action');
+    return appAuthoredSystemContext('action', ec && typeof ec === 'object' ? (ec as Record<string, unknown>) : undefined);
 }
 
 /**
@@ -4881,6 +4898,17 @@ export type FlowStartRecordKeys = ReadonlyArray<readonly [key: string, value: un
  * or the start is refused `404 RECORD_NOT_FOUND` for that object. This holds
  * whether or not the start names an object, and whatever object it names.
  *
+ * ## The screen a start answers
+ *
+ * [#43185, ruling 8013996529] A headless start fills a screen's fields ahead of
+ * its pause, and the run skips the screen. `start.screenAnswers` names the
+ * inputs a door hands on as such answers: each is judged against the
+ * `reference` object of the screen's `lookup` field of that name too, by the
+ * same load and the same refusals, as the resume doors judge a screen's answer
+ * (`screen-input-caller-reads.ts`), one id or a list of them. Required, so a
+ * door that never considered it does not compile. Every door names the keys its
+ * caller supplied; the action door leaves out a param its author exempted.
+ *
  * ## What stays as it was
  *
  *  - **The system principal** (`isSystem`, never set on inbound HTTP) starts
@@ -4902,7 +4930,7 @@ export type FlowStartRecordKeys = ReadonlyArray<readonly [key: string, value: un
 export async function refuseUnreadableFlowStartRecords(
     automation: unknown,
     flowName: string,
-    start: { objectName: unknown; recordKeys: FlowStartRecordKeys; inputs?: FlowStartRecordKeys },
+    start: { objectName: unknown; recordKeys: FlowStartRecordKeys; inputs?: FlowStartRecordKeys; screenAnswers: readonly string[] },
     executionContext: { isSystem?: boolean } | null | undefined,
     readRecord: (objectName: string, recordId: string) => Promise<unknown>,
     walk?: FlowWalkReads,
@@ -4938,7 +4966,8 @@ export async function refuseUnreadableFlowStartRecords(
     const reads = await flowDeclaredRecordReads(automation, flowName, walk);
     for (const [key, value] of inputs) {
         for (const read of reads.get(key) ?? []) {
-            const ids = read.many ? recordIdListOrRefuse(key, value) : [oneRecordIdOrRefuse(key, value)];
+            if (read.screenField && !start.screenAnswers.includes(key)) continue;
+            const ids = read.many || (read.screenField && Array.isArray(value)) ? recordIdListOrRefuse(key, value) : [oneRecordIdOrRefuse(key, value)];
             for (const recordId of ids) await loadOrRefuse(read.object, recordId);
         }
     }

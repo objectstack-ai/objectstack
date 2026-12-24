@@ -153,36 +153,115 @@ names, so a name resolving nowhere is always an **error**.
 
 ### 5. Page components bound to fields that don't exist
 
-A page component's `properties` is an untyped bag, so a highlights strip, a KPI
-card, or a details section can name a field the bound object does not have. The
-component silently skips it and the page renders one item short.
+A page component's `properties` is an untyped bag, so the schema accepts a column,
+a filter or a card title that names a field the bound object does not have.
+`os validate` checks each name (`page-field-unknown`). One rule sets the grade:
+
+- **Error**, where the server refuses the block's read. The user would see an
+  error in place of the records.
+- **Warning**, where the block still draws. Only that title, lane or value is
+  missing. In a form, the name may instead make the server refuse the user's save.
 
 ```ts
-// page.object = 'crm_lead'
+// object crm_lead declares name, status, revenue
+
+// The grid asks the server for the column, and the server refuses → error
+{ type: 'object-grid', properties: { objectName: 'crm_lead', columns: ['name', 'total_revenue'] } }
+
+// The highlights strip skips the name and shows the rest → warning
+// (on a page whose object is crm_lead)
 { type: 'record:highlights', properties: { fields: ['status', 'total_revenue'] } }
-//                                                    ↑ not a crm_lead field → warning
 ```
 
-Which object a component binds follows `dataSource.object` → `properties.object`
-→ the page's `object`, so a multi-object page is checked per element rather than
-against one page-wide guess. A `record:related_list`'s `columns`/`filter`
-resolve against its **related** object (`objectName`), and its add-picker against
-its own. Advisory, like form-layout field references — every consumer degrades
-rather than failing. The same descriptor table drives the react page surface
-(§10), so a component is described once and checked wherever it is authored.
+The first one fails `os validate`:
 
-A page **sort** is the exception, because no consumer degrades it: the list door
-answers an unknown sort field `400 INVALID_SORT` on every load. So every stored
-page sort (an element's `dataSource.sort`, a related list's `sort` and
-`parentDataSource.sort`, a list block's own `sort`, `interfaceConfig.sort`, an app
-page's `record.sort`) naming a field the bound object lacks is a
-`page-field-unknown` **error**, and the page publish door refuses the save with
-`422 INVALID_METADATA`.
+```text
+• page "lead_page" · object-grid: `columns`: field "total_revenue" is not a field on object "crm_lead" — the server refuses to read it, so the block shows an error in place of its records.
+    fix: Fix the field name, or add "total_revenue" to crm_lead. Did you mean "revenue"?
+```
+
+A page save runs the same check. An error refuses the save with
+`422 INVALID_METADATA`, and nothing is stored. A warning lets the page save and
+comes back under `advisories`. A draft is not checked when it is saved, only when
+it is published.
+
+| Block | Error | Warning |
+|---|---|---|
+| `object-grid` | `columns`, `fields`, `filter`, `searchableFields`, `grouping`, an `aggregations` total under a grouping, a column's `summary.field` | a column's `prefix.field`, `rowColor`, an `aggregations` total with no grouping, the field of any `count` |
+| `object-metric` | `aggregate.field`, `aggregate.groupBy`, `filter`, `drillDown.columns` | `aggregate.field` of a `count` |
+| `object-kanban`, `object-calendar`, `object-gantt`, `object-map`, `object-tree`, `object-timeline` | `filter` | every other field: lanes, titles, dates, colors, places |
+| `list-view`, in every layout | `columns`, `filter` | every field not named in the next row |
+| `list-view`, only in the layout that reads it | `grouping` (grid), `kanban.groupByField`, `calendar.startDateField` and `endDateField`, `timesheet.dateField`, `searchableFields` (kanban, calendar, gantt, timeline, gallery), `userFilters.tabs[].filter` (the same five, map and timesheet) | the same names in any other layout |
+| `record:related_list` | `columns`, `filter`, `relationshipField`, `add.picker.filter`, `parentDataSource.filter` | `relationshipValueField`, `add.linkField`, the picker's `valueField` and `labelField`, `redactFields` |
+| `record:line_items` | `filter`, `relationshipField` | `columns`, `amountField`, `totalField` |
+| `record:reference_rail` | `relationshipField` | `displayField` |
+| `element:number` | `field` | `field` of a `count`, or of a block that names no object |
+| `object-form`, `object-master-detail-form`, `element:repeater`, `element:record_picker`, `record:highlights`, `record:path` | none | every field |
+| `record:details` | a section's `count.field`, in the three commands only | every other field, and `count.field` at the page save |
+| A list page's `interfaceConfig` | `columns`, `filterBy`, `userFilters.tabs[].filter` | `userFilters.fields`, a column's `summary.field` and `prefix.field` |
+| An app page's `record` | `filter` | none |
+
+Two more positions follow the same rule:
+
+- **An unknown `sort` field is an error.** The server answers it with
+  `400 INVALID_SORT` on every load. This covers any node's `dataSource.sort`, a
+  related list's `parentDataSource.sort`, `interfaceConfig.sort`, an app page's
+  `record.sort`, and the own `sort` of `object-grid`, `object-calendar`,
+  `object-gantt`, `object-map`, `object-timeline`, `list-view`,
+  `record:related_list` and `record:line_items`.
+- **`dataSource.filter` is an error** on a block that reads its records through
+  `dataSource`.
+
+**A section's `count.field` depends on the door.** It must name a field that
+exists and that holds several values. `os validate`, `os lint` and `os build`
+report either miss as an error (`page-field-unknown`, or
+`page-section-count-not-multi-value` for a field with one value). A page save
+only warns, because the section still draws, with 0 or 1 in its heading.
+
+**Which object the names are checked against** follows what each block reads. The
+first one that is set wins:
+
+| Block | Order |
+|---|---|
+| `object-grid`, `object-gantt`, `object-map` | `data.object`, then the node's `dataSource.object`, then `objectName` |
+| `object-tree` | `data.object`, then `objectName`; it never reads `dataSource.object` |
+| `list-view` | `dataSource.object`, then `data.object`; it never reads `objectName` |
+| Other `object-*` blocks and `record:related_list` | `dataSource.object`, then `objectName` |
+| `record:line_items` | `dataSource.object`, then `childObject` |
+| `record:reference_rail` | each entry's `objectName` |
+| `element:*` | `dataSource.object`, then `object` |
+| `record:highlights`, `record:details`, `record:path` | `dataSource.object`, then the object of the container around the block, then the page's `object` |
+| `interfaceConfig` | `source`, then the page's `object` |
+
+The own `sort` of a grid, gantt or map is checked against the last two only, not
+against `data.object`.
+
+A related list's `columns` and `filter` therefore name fields of the **related**
+object, not of the page's object. Its picker is checked against `add.picker.object`,
+and its `relationshipValueField` against the parent record's object.
+
+An `element:*` block that names no object is checked less. The `field` of an
+`element:number` and the `labelField` of an `element:record_picker` are checked
+against the object of the container around the block, then the page's `object`,
+and a miss only warns. Once the `element:number` names its object, an unknown
+`field` is an error, unless it belongs to a `count`.
+
+At the page save, a field of a package that is switched off still counts as a
+field, as it does when you save a view. A misspelled name is refused either way.
 
 Skipped, to keep false positives at zero: relationship paths (`account.name`,
 resolved by the query engine), registry-injected system fields (`created_at`,
-`owner_id`, …), components bound to an object another package defines, and
+`owner_id`, …), rows written into the page or read from an API, a control that a
+form defines inline, components bound to an object another package defines, and
 unregistered component types.
+
+An object that declares no field list is skipped as well, but not for every block.
+`record:highlights`, `record:path` and `record:details` are still checked: on a
+page whose object declares no `fields`, each field name in them gets the warning,
+and a section's `count.field` is an error in the three commands. An `element:*`
+block that names no object warns there too.
+
+A `kind:'react'` page has grades of its own: see §10.
 
 ### 6. Chart axes naming raw fields instead of dataset measures
 
@@ -443,8 +522,9 @@ filter chip, or one form field short.
 Checked on every injected block: `<ListView>`'s
 `fields`/`columns`/`sort`/`grouping`/`userFilters`, `<ObjectForm>`'s `fields`,
 `initialValues` keys, `sections[].fields[]` and `subforms` (each against its own
-`childObject`). `<Block type="…">` reaches the §5 descriptor table by the type
-the author writes, so the escape hatch is covered rather than left as a hole.
+`childObject`). Behind `<Block type="…">`, two types are checked:
+`element:number` (`field`) and `element:record_picker` (`labelField`). The field
+names of any other type written there are not checked.
 
 ### 10b. A `record:*` block on a react page
 
@@ -537,7 +617,7 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | Object & action name references (#3583) — and the object a seed dataset, a flow `get_record` / `create_record` / `update_record` / `delete_record` / object-form `screen` node or a standalone action is bound to (`object-reference-unknown`, #35143); a flow node's miss is a warning on the CLI, where a declared dependency may define the object, and an error at the publish door; at the publish door a seed over an unknown object is the save door's own refusal (#34864); and the declared action a page `row-table` row action of `type: 'object_action'` runs (`action-name-undefined`, #41401), refused on the CLI for an object the stack defines, a warning there on a platform object the stack does not define (another installed package may bind an action to it), an information line saying the name was not checked for any other object, one the cloud runtime provides included, and a warning on a page write, because a package publish can write the page before the action it names | ✓ | ✓ | ✓ | ✓ᶠᵈᵗᵃᶜᵖ |
 | Reference integrity — flow node writes, template paths, read-only writes (#3583); at the publish door each write type runs only the members that declare it, and the flow members run on `flow` alone (#9313); a `translation` write runs only the translation-key member, advisory only and never a 422, on the families the per-write snapshot carries (objects, their fields and inline options, validation rules, milestones, permission sets) (#38623), and the apps and their navigation items against the apps the environment serves, navigation contributions included, so a platform app this deployment does not serve is reported too (#38649) | ✓ | ✓ | ✓ | ✓ᶠᵛᵒᵈᵗʳᵖᵃᶜᵗ |
 | List-view field members — a list view's `sort` (a `sortable: false` field, a `formula`, an unknown name: `sort-field-unsortable`), its `searchableFields` (`searchable-field-unknown`) and its field references, columns, filter keys, grouping and the board bindings (`list-view-field-unknown`); a filter key on a `formula` field, which the engine refuses to filter by (`list-view-filter-field-virtual`, #35143), a grid list view's grouping level over a multi-valued, JSON-stored or `formula` field, which the engine refuses to group by (`list-view-group-field-ungroupable`, #38433), and, advisory, a board grouped by a field with no fixed set of lanes (`list-view-kanban-group-field-uncategorical`, #35143); the row merges three members, so its codes follow no one rule's order, and the `page` door runs the sort member only (#9313, #15495, #30095) | ✓ | ✓ | ✓ | ✓ᶠᵛᵒᵖ |
-| Page-component field bindings (#3583) | ✓ | ✓ | ✓ | ✓ᶠ |
+| Page-component field bindings — §5 (`page-field-unknown`, #3583, #44030); on a page write the two findings on a section's `count.field` are warnings, and errors in the three commands | ✓ | ✓ | ✓ | ✓ᶠᵖ |
 | React page block field bindings — §10 (#4340) | ✓ | ✓ | ✓ | ✓ᶠ |
 | Chart bindings outside dashboards (#3583) | ✓ | ✓ | ✓ | ✓ᶠʳᵛᵒ |
 | Navigation vs. granted access (ADR-0090 D6) | ✓ | ✓ | ✓ | ✓ᶠ |
@@ -675,7 +755,11 @@ target already serves included), another package's where that one outranks it.
 On a declared object neither judges a field two packages add at the priority
 that decides it. A field the entry adds under a label the target already shows,
 the platform's `owner_id` included, or under the label of another field of the
-same entry, is refused as `field-label-duplicate` (#33644), judged on the target as it will be served after the write, so only a
+same entry, is refused as `field-label-duplicate` (#33644), and so is a
+`fieldPatches` entry that relabels one of the target's fields into a label the
+target already shows (#44107). The labels compared are the ones the target
+serves once the patches are applied, so a field added under a label whose holder
+the same entry patches away is accepted. Both are judged on the target as it will be served after the write, so only a
 clash the entry creates is charged: not one the target already carried, nor
 what is left of one after the entry took a field out of it.
 
@@ -759,7 +843,8 @@ through the one command that happens to skip a check.
 The fourth door does not weaken that, because it is held to the CLI's verdicts
 rather than to its own: a test fails if a rule runs at the runtime publish gate
 but not on `os build` — the two publish verbs must not disagree. What that
-column narrows is which *types* it judges, never which *verdict* it reaches. The
+column narrows is which *types* it judges, never which *verdict* it reaches,
+except where a row says so (the page-component row does, for `count.field`). The
 deliberate exceptions are the two rows whose inputs are facts about the
 **deployment**, and a build machine's environment is a false signal for those —
 so `os build` must not judge them at all. The platform-schedule row (#6285) is
@@ -909,7 +994,7 @@ A clean run walks the registry and reports timing:
   Config: /path/to/support-desk/objectstack.config.ts
   Load time: 21ms
   → Validating against ObjectStack Protocol...
-  → Running author-time rules (103)...
+  → Running author-time rules (104)...
   → Checking that every required capability has a provider installable in this edition...
   → Checking package docs (ADR-0046)...
 

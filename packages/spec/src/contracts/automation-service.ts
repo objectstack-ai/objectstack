@@ -698,6 +698,9 @@ export interface AutomationResult {
      *    names the item run and the remedy, which is cancelling the parent run
      *    to end the batch, or retrying once the store is readable. A cancelled
      *    item is not refused: the map records it and goes on.
+     *    And it answers a run parked on a `subflow` node whose called run
+     *    completed with a result that is not kept for it. Nothing moves; the
+     *    remedy is cancelling the parked run.
      *  - `'INVALID_SCREEN_INPUT'` — the run is parked on a `screen` node and
      *    the submitted bag violates that screen's declared field contract: a
      *    `required` field the caller WAS asked for is missing, or a key the
@@ -1365,6 +1368,25 @@ export interface RunListResult {
      * what a wider `limit` would reveal, never as a count of the whole set.
      */
     hasMore: boolean;
+}
+
+/** A pull that started: every check ahead of the first read passed, and it now runs in the background. */
+export interface SyncRunStarted {
+    /** The pull's `sys_sync_run` row: its status, its counts and, when it failed, why. */
+    runId: string;
+}
+
+/** Whether this deployment runs package-authored work on a schedule. */
+export interface ScheduledWorkState {
+    enabled: boolean;
+    /** Why not, in one sentence for the operator; absent when it does. Consumers render it and never parse it. */
+    reason?: string;
+    /**
+     * `true` when the HOST turned scheduled work off for this kernel, for a
+     * reason of its own (a plan, say), and not the deployment's own switch.
+     * Then nobody starts a pull job by hand either; `reason` is the host's.
+     */
+    hostDisabled?: true;
 }
 
 /**
@@ -2537,6 +2559,29 @@ export interface IAutomationService {
     pullConnectorSource?(request: ConnectorSourcePullRequest): Promise<ConnectorSourcePullResult>;
 
     /**
+     * Start {@link pullConnectorSource} and answer once nothing ahead of the
+     * first read of the source can refuse it; the pull goes on in the
+     * background and its `sys_sync_run` row says how it ends. Rejects as
+     * `pullConnectorSource` does, `409 RESOURCE_CONFLICT` included when a pull
+     * or a purge of the mapping is running, and with `503 SERVICE_UNAVAILABLE`
+     * where no run record is served, or while the server stops: there would be
+     * no run to answer with. `requestedBy` is who asked, for the record; it
+     * grants nothing.
+     *
+     * Optional: absent on an implementation that serves no pull.
+     */
+    startConnectorSourcePull?(request: ConnectorSourcePullRequest & { requestedBy?: string }): Promise<SyncRunStarted>;
+
+    /**
+     * Whether this deployment runs package-authored scheduled work, read now
+     * from the policy the engine binds time-triggered flows by. A surface that
+     * creates scheduled work says it before the person saves.
+     *
+     * Optional: absent on an implementation that cannot say.
+     */
+    getScheduledWorkState?(): ScheduledWorkState;
+
+    /**
      * [ADR-0153 D4] Remove the rows one mapping wrote into a `synced` object,
      * in one organization, for good: no recycle bin holds a copy. Drops the
      * mapping's read position, so its next pull reads from the start.
@@ -2859,7 +2904,10 @@ export interface IAutomationService {
      *    screen — and nothing else; ⚠️ the resume signal is NOT replayed (the
      *    continuation must be re-issued through {@link resume}, through the
      *    same authority gate as any other), and ⚠️ the failed attempt is NOT
-     *    undone — this re-arms a pause, it does not roll a transaction back;
+     *    undone — this re-arms a pause, it does not roll a transaction back. A
+     *    pause that waited for a called run or a batch item goes back with the
+     *    result that run handed over: resume it with nothing, and the run goes
+     *    on with that result, not with what the resume carries;
      *  - it does not resume: it re-arms the pause and stops;
      *  - it is idempotent by construction: a suspension is keyed by run id,
      *    so a second restore finds one live and is refused (`RUN_SUSPENDED`),

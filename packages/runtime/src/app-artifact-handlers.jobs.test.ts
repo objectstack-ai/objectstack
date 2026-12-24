@@ -30,6 +30,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { APP_AUTOMATION_ELEVATION } from '@objectstack/core';
 // Paid at collection, not inside a clocked case: `AppPlugin` (imported below)
 // loads `@objectstack/metadata` dynamically (check:test-source-alias).
 import '@objectstack/metadata';
@@ -39,6 +40,9 @@ import { jobBodyRunnerFactory } from './sandbox/body-runner.js';
 import { QuickJSScriptRunner } from './sandbox/quickjs-runner.js';
 import { AppPlugin } from './app-plugin.js';
 import { withScheduledWorkOn } from './scheduled-work.test-support.js';
+
+/** What every run form of a declared job runs as, before an organization: system, marked as the app's job. */
+const JOB_CONTEXT = { isSystem: true, [APP_AUTOMATION_ELEVATION]: 'job' };
 
 // [#17396] Package-authored jobs are scheduled only where the deployment runs
 // package scheduled work, OFF by default; these suites measure the binder.
@@ -150,7 +154,7 @@ describe('#21489: scheduleAppArtifactJobs — job bodies', () => {
 
         await h.jobs.scheduled.get('tick_job')!.run({ jobId: 'tick_job' });
 
-        expect(h.engine.writes).toEqual([{ object: TICK, data: { name: 'tick' }, context: { isSystem: true } }]);
+        expect(h.engine.writes).toEqual([{ object: TICK, data: { name: 'tick' }, context: JOB_CONTEXT }]);
     });
 
     it('with both keys present the body WINS — the handler beside it is never called', async () => {
@@ -786,6 +790,6 @@ describe('#21489: AppPlugin (the boot door) schedules a body job through the bin
         await jobs.scheduled.get('boot_body')?.run({ jobId: 'boot_body' });
 
         expect([...jobs.scheduled.keys()]).toEqual(['boot_body']);
-        expect(engine.writes).toEqual([{ object: TICK, data: { name: 'tick' }, context: { isSystem: true } }]);
+        expect(engine.writes).toEqual([{ object: TICK, data: { name: 'tick' }, context: JOB_CONTEXT }]);
     });
 });

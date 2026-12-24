@@ -30,6 +30,8 @@ describe('an action that ran on the server', () => {
   it.each(['script', 'api', 'flow'])('a %s action is heard of once, with refreshAfter false', async (type) => {
     await run(type, async () => ({ success: true, reload: false }), { refreshAfter: false });
     expect(heard).toHaveBeenCalledTimes(1);
+    // objectstack#44385 — it has its own refresh, so nobody is asked to read again for it.
+    expect(heard).toHaveBeenCalledWith({});
   });
 
   it('one that failed, or threw, is heard of too: it may have written first', async () => {

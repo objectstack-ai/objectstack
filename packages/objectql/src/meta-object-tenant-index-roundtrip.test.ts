@@ -367,6 +367,8 @@ describe('[#8375] the write path takes back the tenant index the read added (#43
         const authored = {
             ...clone(AUTHORED),
             systemFields: false,
+            // No `owner_id` comes with it, and a private object needs one.
+            sharingModel: 'public_read',
             fields: {
                 ...clone(AUTHORED).fields,
                 organization_id: { type: 'lookup', reference: 'sys_organization', label: 'Org' },

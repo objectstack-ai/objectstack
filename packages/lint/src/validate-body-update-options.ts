@@ -74,9 +74,10 @@
  */
 
 import { RPC_QUERY_ALIAS_SLOTS, type EngineUpdateOptions, type HookDriverPassthroughOptions } from '@objectstack/spec/data';
-import type { UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
+import type { UpdateIncrementOptions, UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
 
 import { recordsOf } from './object-graph.js';
+import { subjectCollection } from './subject-reads.js';
 import { bodyApiWriteCalls, maskBodySource } from './validate-action-body-capabilities.js';
 import { collectActionBodies } from './validate-action-body-writes.js';
 
@@ -103,7 +104,7 @@ export interface BodyUpdateOptionsFinding {
  */
 const DECLARED_UPDATE_OPTIONS: Readonly<
   Record<
-    keyof (EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & HookDriverPassthroughOptions),
+    keyof (EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & UpdateIncrementOptions & HookDriverPassthroughOptions),
     true
   >
 > = {
@@ -118,6 +119,7 @@ const DECLARED_UPDATE_OPTIONS: Readonly<
   onNotice: true,
   strictReadonlyWrites: true,
   expect: true,
+  increment: true,
   transaction: true,
   tenantId: true,
   tenantIds: true,
@@ -484,7 +486,7 @@ export interface BodySite {
 export function actionAndHookBodies(stack: AnyRec): BodySite[] {
   if (!stack || typeof stack !== 'object') return [];
   const sites = collectActionBodies(stack).map(({ source, name, path }): BodySite => ({ source, kind: 'action', name, path }));
-  recordsOf(stack.hooks).forEach((hook, index) => {
+  recordsOf(subjectCollection(stack, 'hooks')).forEach((hook, index) => {
     const body = hook.body as AnyRec | null | undefined;
     if (!body || body.language !== 'js' || typeof body.source !== 'string') return;
     const name = typeof hook.name === 'string' && hook.name ? hook.name : `#${index}`;

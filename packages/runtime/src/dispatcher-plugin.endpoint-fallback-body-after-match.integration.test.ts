@@ -6,6 +6,8 @@ import { HonoServerPlugin } from '@objectstack/plugin-hono-server';
 import { ApiEndpointSchema, type ApiEndpoint } from '@objectstack/spec/api';
 import type { ApiEndpointMatch, IHttpServer } from '@objectstack/spec/contracts';
 
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
 import { createDispatcherPlugin } from './dispatcher-plugin.js';
 
 /**
@@ -85,6 +87,16 @@ function servicesPlugin(): Plugin {
                         return uid ? { user: { id: uid } } : null;
                     },
                 },
+            });
+            // The signed-in caller is a member of an organization, as who starts a flow by name is.
+            ctx.registerService('objectql', {
+                find: async (object: string, query: { where?: Record<string, unknown> }) => {
+                    const user = query?.where?.user_id;
+                    return object === 'sys_member' && typeof user === 'string'
+                        ? [{ id: `m_${user}`, user_id: user, organization_id: 'org_1', role: 'member' }]
+                        : [];
+                },
+                registry: { getObject: () => null, getRegisteredTypes: () => [] },
             });
             ctx.registerService('metadata', {
                 list: async () => [],

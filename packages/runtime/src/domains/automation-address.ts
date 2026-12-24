@@ -16,7 +16,7 @@
  * {@link readAutomationAddress} reads the namespace position in the router's
  * documented order (`readNamespacePositionSegment`, `@objectstack/spec/kernel`):
  * the grammar's literals (`trigger`, `hooks`, `connectors`, `actions`,
- * `_status`, `_record-starts`, `_sync-purge`; `credential-refs` and `oauth` under `connectors`) first, then
+ * `_status`, `_record-starts`, `_sync-purge`, `_sync-run`; `credential-refs` and `oauth` under `connectors`) first, then
  * `_env`, then an installed namespace (the registry's `getNamespaceOwners`,
  * G2's mapping, never a second one), else the bare grammar. An addressed path
  * comes back as the bare path after its qualifier, so every gate of the domain,
@@ -403,6 +403,8 @@ export function automationRouteAllow(parts: readonly string[]): string[] {
             if (a === '_record-starts') allow.add('POST');
             // [ADR-0153 D4] The synced-row purge, another.
             if (a === '_sync-purge') allow.add('POST');
+            // [ADR-0153 D7] A pull job started now, another.
+            if (a === '_sync-run') allow.add('POST');
             break;
         case 2:
             if (a === 'trigger') allow.add('POST');

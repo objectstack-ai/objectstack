@@ -290,7 +290,7 @@ export function DashboardEditButton({ onClick }: { onClick: () => void }) {
       aria-label={tt('dashboard.inPageEdit.editLabel', 'Edit this dashboard')}
       data-testid="dashboard-edit"
     >
-      <Pencil className="mr-2 h-4 w-4" />
+      <Pencil className="me-2 h-4 w-4" />
       {tt('dashboard.inPageEdit.edit', 'Edit')}
     </Button>
   );

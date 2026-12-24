@@ -185,7 +185,7 @@ function FieldListField({ label, objectName, value, onChange, disabled, locale }
       ))}
       {!disabled && (
         <Button type="button" variant="outline" size="sm" onClick={() => onChange([...arr, ''])}>
-          <Plus className="mr-1 h-3.5 w-3.5" /> {t('engine.inspector.pageBlock.list.add', locale)}
+          <Plus className="me-1 h-3.5 w-3.5" /> {t('engine.inspector.pageBlock.list.add', locale)}
         </Button>
       )}
     </LabelledListGroup>
@@ -684,7 +684,7 @@ export function PageBlockInspector({ selection, draft, onPatch, onClearSelection
             ))}
             {!readOnly && (
               <Button type="button" variant="outline" size="sm" onClick={() => write(f.name, [...arr, ''])}>
-                <Plus className="mr-1 h-3.5 w-3.5" /> {t('engine.inspector.pageBlock.list.add', locale)}
+                <Plus className="me-1 h-3.5 w-3.5" /> {t('engine.inspector.pageBlock.list.add', locale)}
               </Button>
             )}
           </LabelledListGroup>
@@ -723,7 +723,7 @@ export function PageBlockInspector({ selection, draft, onPatch, onClearSelection
             })}
             {!readOnly && (
               <Button type="button" variant="outline" size="sm" onClick={() => write(f.name, [...arr, {}])}>
-                <Plus className="mr-1 h-3.5 w-3.5" /> {fieldLabel(f.addLabel)}
+                <Plus className="me-1 h-3.5 w-3.5" /> {fieldLabel(f.addLabel)}
               </Button>
             )}
           </LabelledListGroup>
