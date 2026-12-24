@@ -6,7 +6,7 @@
 
 fix(automation): a publish re-arms only the scheduled flows it changed
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 Every publish, package install and package delete re-reads the flows, and every flow used to be registered again. A scheduled flow's job was cancelled and scheduled again each time, although nothing about it had changed. That was four calls on `sys_job` per scheduled flow and publish, and the row read `active: false` in between. An `interval` schedule also started over with every publish, so an environment that published more often than the interval never ran it.
