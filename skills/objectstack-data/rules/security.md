@@ -9,7 +9,8 @@ import { definePermissionSet } from '@objectstack/spec';
 export const salesUser = definePermissionSet({
   name: 'crm_sales_user',
   objects: {
-    account: { allowRead: true, allowCreate: true, allowEdit: true },
+    account: { allowRead: true, allowCreate: true, allowEdit: true }, // edits accounts it owns
+    lead: { allowRead: true, allowEdit: true, writeScope: 'org' }, // edits leads others own too
     contact: { allowRead: true, allowExport: true },
   },
 });
@@ -17,16 +18,21 @@ export const salesUser = definePermissionSet({
 // defineStack({ permissions: [salesUser], ... })
 ```
 
-- `permissionSets:` is **refused at load** (`Unrecognized key(s) on this stack definition`, naming the key).
+- `permissionSets:` is refused at load (`Unrecognized key(s) on this stack definition`, naming the key).
 - **Three axes.** Object permission: `allowCreate` / `allowRead` /
   `allowEdit` / `allowDelete` (plus `allowTransfer`, ownership change) open the
   object. Record scope: `viewAllRecords` (reads only) / `modifyAllRecords` bypass
   sharing and widen the records reached; from v19 they open no field (use
   `viewAllFields`). Fields: § Field visibility.
-- `allowDelete` removes only rows the caller owns, on `private`, `public_read` and
-  `public_read_write`: ⚠️ not a creator who no longer owns it; no `edit` share widens it.
-  `{ allowRead: true, allowDelete: true, writeScope: 'org' }` or `modifyAllRecords: true`
-  (alone reaches an ownerless row) does. No owner field: only the creator
+- **Whose rows.** On `private` / `public_read`, `allowEdit` alone edits only rows the
+  caller owns. A position the description gives work on others' rows
+  (organization-wide) takes `writeScope: 'org'` beside it: ⛔ never one kept to its own
+  or its team's rows. A `controlled_by_parent` detail follows its master's row: the
+  scope goes on the master; its verbs are its own.
+- `allowDelete` likewise removes only rows the caller owns, `public_read_write`
+  included: ⚠️ not a creator who no longer owns it; no `edit` share widens it.
+  `writeScope: 'org'` beside it or `modifyAllRecords: true` (alone reaches an ownerless
+  row) does. No owner field: only the creator
   (`owner_only_deletes`). An authored `delete` policy widens either:
   `{ name: 'hr_deletes', object: 'leave_request', operation: 'delete', using: "status != 'approved'" }`.
   A `cascade` child needs its own `allowDelete` and row rule; a `controlled_by_parent`
@@ -46,9 +52,9 @@ export const salesUser = definePermissionSet({
 
 ## Assigning a permission set to a user
 
-A declared set grants nobody: an assignment is **data**, a
-**`sys_user_permission_set`** row with `user_id`, `permission_set` (the set's
-machine **`name`**), a future `valid_until`, a `reason`, optional `valid_from`
+A declared set grants nobody: an assignment is data, a
+`sys_user_permission_set` row with `user_id`, `permission_set` (the set's
+machine `name`), a future `valid_until`, a `reason`, optional `valid_from`
 (half-open window) and `organization_id` (`null` = every org context). The gate
 stamps `granted_by` on insert: never author it.
 
@@ -71,14 +77,11 @@ passed; `organization_id` mismatch; then explain (step 3 below).
 
 Refused writes: the commonest build miss. After writing the sets, in order:
 
-1. List each position's writes from the description: object, verb, and whose rows:
-   its own or others' ("organization-wide", "every order").
+1. List each position's writes from the description: object, verb,
+   **whose rows** (above).
 2. Find each in a set it names, or the `isDefault` one:
    `allowCreate` / `allowEdit` / `allowDelete` beside `allowRead`. Missing ⇒ add it,
-   unless only a `runAs: 'system'` flow makes that write. Others' rows on `private` /
-   `public_read` take `writeScope: 'org'` beside `allowEdit`: ⛔ never for a
-   position kept to its own or its team's rows. A `controlled_by_parent` detail takes
-   its own verbs, none from its master, and that `writeScope` on the master.
+   unless only a `runAs: 'system'` flow makes that write.
 3. Once published, ask per position holder and verb
    `GET /api/v1/security/explain?object=&operation=&userId=` (`create`, `update`,
    `delete`): it answers from the enforcing code path; `allowed: false` names the
@@ -89,8 +92,7 @@ Refused writes: the commonest build miss. After writing the sets, in order:
 
 ## Row-Level Security (RLS)
 
-The **enforced** RLS surface is a list of `rowLevelSecurity` policies on a
-**permission set**, *not* a
+RLS is **enforced** as `rowLevelSecurity` policies on a **permission set**, *not* a
 CEL predicate on the object. `using` admits rows: what a `select` policy lets the
 caller read, and the existing rows an `update`/`delete` policy lets it change
 or remove; on a read the applicable `using` OR-combine, then AND into the query.
@@ -100,7 +102,7 @@ operation: when any applicable policy declares `check`, only those decide
 (OR-combined); else each applicable `using` stands in. A non-blank `check` on a
 `select`/`delete` policy is refused. Default deny, among the policies that
 apply: a row none admits is denied, an unevaluable policy fails closed; when
-none applies they restrict nothing — an
+none applies they restrict nothing: an
 `update`/`delete` with no write-class `using` is bounded by the caller's
 `select` policies. But an `update`/`delete` policy only adds rows to those the
 caller could write without it (on a `controlled_by_parent` detail it bounds
@@ -141,9 +143,9 @@ answers 403). Give that field a default the check admits:
 `defaultValue: 'current_user'` fills an omitted `user` field before `check` is
 judged, so `own_tasks` admits a create naming no assignee.
 
-Predicates are **canonical CEL** (ADR-0058): `field == current_user.<prop>`,
+Predicates are canonical CEL (ADR-0058): `field == current_user.<prop>`,
 `field == 'literal'`, `field in current_user.<array>`, comparisons (`>`/`<`/`>=`/`<=`),
-`&&`/`||`/`!`, and `== null` checks all lower to a pushdown filter. **No** cross-object
+`&&`/`||`/`!`, and `== null` checks all lower to a pushdown filter. No cross-object
 traversal or subqueries: a compile error (ADR-0055), never dropped.
 
 | Placeholder | Resolves to |
@@ -151,7 +153,7 @@ traversal or subqueries: a compile error (ADR-0055), never dropped.
 | `current_user.id` | caller's user id (ownership) |
 | `current_user.email` | caller's email (ADR-0056) |
 | `current_user.organization_id` | caller's tenant |
-| `current_user.org_user_ids` | ids of users in the same org |
+| `current_user.org_user_ids` | same-org user ids |
 | `current_user.positions` | caller's positions (ADR-0090 D3) |
 | `current_user.queues` | ownership queues the caller sits in (ADR-0142 D3) |
 | `current_user.KEY` | set an object's `membershipKeys.KEY` declares |
@@ -201,7 +203,7 @@ The person is a record: roster `employee` declares
   placeholder above, `accessible_org_ids`) and a key on an object extension are refused.
 - Read once per request as a system read in the caller's organization, at
   most 1,000 values; more, a failed read or a
-  `filter` that does not compile matches **no rows**. Whoever writes roster
+  `filter` that does not compile matches no rows. Whoever writes roster
   rows grants the key.
 - **Choose by what the rows are keyed on:** the user → owner scoping; a
   position → `positions` on the policy; a named record (the caller's own
@@ -220,7 +222,7 @@ The person is a record: roster `employee` declares
 
 ## Positions grant only what they name; portal users are `external`
 
-- A position distributes **only** the sets its `permissionSets` names
+- A position distributes only the sets its `permissionSets` names
   (ADR-0131 D3/D4): `{ name: 'crm_sales_rep', label: 'Sales Rep', permissionSets:
   ['crm_sales_user'] }`. A set that merely shares the position's name is reported,
   never granted; a name matching no set confers nothing.
@@ -234,7 +236,7 @@ The person is a record: roster `employee` declares
   environment-authored positions, admin overlays of a package position and the
   `everyone`/`guest` anchors resolve environment-wide.
 - A portal or partner user is an organization member on the `external`
-  membership tier (one per member —
+  membership tier (one per member:
   https://objectstack.ai/docs/permissions/authentication#membership-tiers-are-a-closed-list).
   The `everyone` baseline does not reach it, it sees no
   member directory and holds no business unit, and every org-wide default is
@@ -265,7 +267,7 @@ across sets the most permissive wins. Write only exceptions:
 
 A set's `fields` entry (`'OBJECT.FIELD': { readable, editable }`) may carry
 `when`, a row condition in the same canonical CEL as `rowLevelSecurity[].using`.
-**Choose by who loses the edit — one mechanism per need, never both:**
+**Choose by who loses the edit, one mechanism per need, never both:**
 
 - Locked for **everyone** at that stage → a [validation rule](./validation.md)
   on the object.
@@ -292,8 +294,8 @@ an import row naming it fails). Search never scans it: keep it out of
 `filter: [{ field: 'api_key', operator: 'is_not_null' }]` (list view); also
 `null`, `$exists`, `$empty` / `is_not_empty`.
 
-**High-sensitivity fields — `requiredPermissions` (ADR-0066 D3).** The field
-is **stripped on read and denied on write** unless the caller holds ALL listed
+**High-sensitivity fields: `requiredPermissions` (ADR-0066 D3).** The field
+is stripped on read and denied on write unless the caller holds ALL listed
 capabilities (a set's `systemPermissions`): strictest-wins over every field
 row and `viewAllFields`. With `maskingRule`, a caller
 without them reads the partial value:
@@ -301,7 +303,7 @@ without them reads the partial value:
 
 ## Multi-tenancy
 
-Organization count is a **deployment posture** fact, never object metadata.
+Organization count is a deployment posture fact, never object metadata.
 `single` (default) = one logical tenant: the bootstrapped Default Organization
 only, a second refused (`403`); sub-units are business units. Tenants as
 `sys_organization` rows need a walled posture (`isolated`; open core,
@@ -309,24 +311,24 @@ ADR-0132): ⛔ never `single` + your own RLS. See ADR-0093,
 https://objectstack.ai/docs/deployment/tenancy-modes.
 
 Within a posture, `tenancy` on the object is the row-level knob (stamped on
-write, enforced on read); **strict**, two keys: `tenancy: { enabled: true }`,
+write, enforced on read); strict, two keys: `tenancy: { enabled: true }`,
 and `tenantField`, which has no default: omit it ⇒ `organization_id`.
 
 ## Platform-global / admin-only objects (visibility posture)
 
-Some system objects are **env-global**: **platform admin** sees all, members
+Some system objects are env-global: platform admin sees all, members
 none:
 
-- Reads of a tenant object pass the **Layer 0 tenant wall** (ADR-0095 D1):
+- Reads of a tenant object pass the Layer 0 tenant wall (ADR-0095 D1):
   `organization_id == <caller's organization>`, AND-composed ahead of all
-  business RLS. A row with **null or absent** `organization_id`
-  is **denied**.
+  business RLS. A row with null or absent `organization_id`
+  is denied.
   Under `single` the wall is inert.
 - The `viewAllRecords` superuser bit
-  short-circuits **business RLS only**, on objects whose posture allows it
+  short-circuits business RLS only, on objects whose posture allows it
   (`access.default: 'private'`, `tenancy: { enabled: false }`, or a
-  better-auth-managed identity table), and never crosses the Layer 0 wall —
-  that takes a *true platform admin*: the superuser bit **and** a
+  better-auth-managed identity table), and never crosses the Layer 0 wall;
+  that takes a true platform admin: the superuser bit and a
   platform-exclusive capability (`manage_metadata`, `manage_platform_settings`,
   `studio.access`, `manage_users`) on one of those postures.
 
@@ -334,9 +336,9 @@ none:
 `requiredPermissions: ['manage_platform_settings']` (capability AND-gate → members get 403).
 
 > ⚠️ **Both keys are load-bearing.** `tenancy: { enabled:
-> false }` alone switches the wall off for **every** caller, so any set with a
-> wildcard (`'*'`) read grant — the shipped `viewer_readonly`; not
-> `member_default`, which is explicit-allow — reads every row env-wide. `requiredPermissions` alone leaves a
+> false }` alone switches the wall off for every caller, so any set with a
+> wildcard (`'*'`) read grant (the shipped `viewer_readonly`; not
+> `member_default`, which is explicit-allow) reads every row env-wide. `requiredPermissions` alone leaves a
 > tenant object whose untagged rows the wall denies to everyone. Posture model: ADR-0066.
 
 ## An installed app's access is adjusted in Setup, in place
@@ -371,7 +373,7 @@ the person has confirmed.
 
 ## Renaming or removing a shipped access item
 
-Administrators act on a package's access items by **name** (switching a
+Administrators act on a package's access items by name (switching a
 permission set, position or sharing rule off, cloning a set, naming its objects,
 fields and capabilities in their own sets), and an upgrade can undo them:
 a **rename** stops the old switch-off matching and the item arrives switched
@@ -394,8 +396,8 @@ switched off, or a disabled claimant.
 ## Access depth — `readScope` / `writeScope`
 
 Beyond `SKILL.md` § Access depth: a scope widens the owner match
-(ADR-0057 D1), resolving at request time into an `owner_id IN (…)` set and
-AND-injects like RLS. Open-core boundary ADR-0016: the plugin goes in
+(ADR-0057 D1), resolved at request time into an `owner_id IN (…)` set,
+AND-injected like RLS. Open-core boundary ADR-0016: the plugin goes in
 `plugins[]`, and `defineStack` errors unless the stack declares
 `requires: ['hierarchy-security']`. The CLI only advises on a
 missing or unwired plugin: `os validate` warns, `os verify --json` lists it in
@@ -405,7 +407,7 @@ missing or unwired plugin: `os validate` warns, `os verify --json` lists it in
 
 Every `ownership: 'user'` object carries a platform-injected `queue` column
 beside `owner_id` (an object declaring its own `queue` field is refused). A
-record **sits in** a queue when `owner_id` is empty and `queue` names it: its
+record sits in a queue when `owner_id` is empty and `queue` names it: its
 members read and edit it (rows widen, verbs never: no delete). Declare
 the queue on the stack: its declared members are positions only; an
 organization adds users and teams through `sys_queue_member` rows:
