@@ -504,7 +504,7 @@
  *    TEXT. A string written straight into a component has no key, so nothing
  *    above can see it. The rule, its scope and its own shrinking baseline are in
  *    `scripts/i18n-hard-coded-text.mjs`. Removing a text never fails this run;
- *    `--update` drops the rows that are gone.
+ *    `--update` drops the rows that are gone and carries the ones that moved.
  *
  * ## Dynamic keys: the explicit policy
  *
@@ -2895,8 +2895,9 @@ const HINTS = {
   'hard-coded-text':
     'Put the text in `packages/i18n/src/locales/en.ts` and the other packs, and read it with' +
     ' `t(key)` through the package\'s translation hook. A name that is the same in every language' +
-    ' goes in NAMES in `scripts/i18n-hard-coded-text.mjs`, with its reason. If you moved a component,' +
-    ' move its rows in the baseline to the new path. Never add a row for a new text.',
+    ' goes in NAMES in `scripts/i18n-hard-coded-text.mjs`, with its reason. If you only moved the text to' +
+    ' another file, run `pnpm check:i18n-keys --update` and commit the baseline. If you reworded it, this is' +
+    ' the moment to give it a key. Never add a baseline row by hand.',
   'missing-key':
     'The key exists in no locale pack. Add it to `packages/i18n/src/locales/en.ts`' +
     ' — that is the source of truth, and adding it there makes' +
@@ -3143,8 +3144,13 @@ if (invokedDirectly) {
     );
     process.exit(1);
   }
-  const hardCoded = applyHardCodedBaseline(hardCodedFindings, readHardCodedBaseline(root));
-  if (process.argv.includes('--update')) {
+  const update = process.argv.includes('--update');
+  const hardCoded = applyHardCodedBaseline(
+    hardCodedFindings,
+    readHardCodedBaseline(root),
+    (file) => update || !existsSync(join(root, file)),
+  );
+  if (update) {
     writeFileSync(join(root, HARD_CODED_BASELINE), renderHardCodedBaseline(hardCoded.next));
   }
 
@@ -3211,8 +3217,9 @@ if (invokedDirectly) {
 
   console.log(
     `Hard-coded text: ${hardCodedFindings.length} text(s) written straight into a component, ` +
-      `${hardCoded.unexpected.length} of them new, ${hardCoded.gone} gone since the baseline was written` +
-      (hardCoded.gone > 0 && !process.argv.includes('--update') ? ' (`--update` drops those rows).' : '.'),
+      `${hardCoded.unexpected.length} of them new, ${hardCoded.carried} moved from another file, ` +
+      `${hardCoded.gone} gone since the baseline was written` +
+      (hardCoded.gone + hardCoded.carried > 0 && !update ? ' (`--update` rewrites those rows).' : '.'),
   );
 
   // Split by class before printing: the two key classes say "en does not define
@@ -3401,7 +3408,8 @@ if (invokedDirectly) {
         'so every language reads English:',
     );
     for (const finding of hardCoded.unexpected) {
-      console.error(`  ${finding.file}:${finding.line}:${finding.column}  [${finding.reason}]  ${finding.place}  ${quote(finding.detail)}`);
+      const copies = finding.recorded > 0 ? `  (${finding.copies} in this file, ${finding.recorded} recorded)` : '';
+      console.error(`  ${finding.file}:${finding.line}:${finding.column}  [${finding.reason}]  ${finding.place}  ${quote(finding.detail)}${copies}`);
     }
   }
 

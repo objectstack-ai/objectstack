@@ -28,6 +28,12 @@
   "Powered by ObjectStack": 1,
   "Read-only · Shared via ObjectStack": 1
  },
+ "apps/console/src/pages/developer/IntegrationsPage.tsx": {
+  "failed to load objects": 1
+ },
+ "apps/console/src/pages/developer/hooks/useApiDiscovery.ts": {
+  "Failed to discover APIs": 1
+ },
  "apps/console/src/pages/system/ProfilePage.tsx": {
   "User": 2
  },
@@ -40,19 +46,15 @@
   "Action undone": 1,
   "Could not undo": 1
  },
+ "packages/app-shell/src/console/ai/AiChatPage.tsx": {
+  "this conversation": 1
+ },
  "packages/app-shell/src/console/ai/AppAskPage.tsx": {
   "Model": 1
  },
  "packages/app-shell/src/console/blocks/productBlocks.tsx": {
   "avatar-stack: items resolved to ${}, not a list of avatars.": 1,
   "tile-grid: items resolved to ${}, not a list of tiles.": 1
- },
- "packages/app-shell/src/console/connect/ConnectSteps.tsx": {
-  "claude mcp add --transport http objectstack ${}": 1,
-  "claude plugin marketplace add objectstack-ai/claude-plugin": 1
- },
- "packages/app-shell/src/console/connect/NewApiKey.tsx": {
-  "Authorization: Bearer ${}": 1
  },
  "packages/app-shell/src/hooks/useNavActionDispatch.ts": {
   "Action \"${}\" failed to run.": 1,
@@ -62,6 +64,12 @@
  },
  "packages/app-shell/src/layout/AccountMenu.tsx": {
   "User": 4
+ },
+ "packages/app-shell/src/layout/ChatDockConversation.tsx": {
+  "this conversation": 1
+ },
+ "packages/app-shell/src/layout/ContextSelectors.tsx": {
+  "Select ${}…": 1
  },
  "packages/app-shell/src/services/builtinComponents.tsx": {
   "metadata resource": 1,
@@ -79,14 +87,24 @@
   "Component not registered": 1,
   "No component is registered for": 1
  },
+ "packages/app-shell/src/views/DashboardInPageEditor.tsx": {
+  "New ${}": 1,
+  "New widget": 1
+ },
  "packages/app-shell/src/views/InterfaceListPage.tsx": {
   "Record": 1
  },
  "packages/app-shell/src/views/RecordDetailView.tsx": {
   "Delete failed": 1
  },
+ "packages/app-shell/src/views/ReportView.tsx": {
+  "Report Viewer": 1
+ },
  "packages/app-shell/src/views/ScreenView.tsx": {
   "This step renders an object form but no data source is available.": 1
+ },
+ "packages/app-shell/src/views/item-tools/LayeredDiff.tsx": {
+  "No effective value resolved.": 1
  },
  "packages/app-shell/src/views/item-tools/ResourceHistoryPage.tsx": {
   "Back to item": 1,
@@ -142,11 +160,16 @@
  "packages/app-shell/src/views/metadata-admin/datasource/DatasourceResourcePage.tsx": {
   "•••••••• (leave blank to keep)": 1
  },
- "packages/app-shell/src/views/metadata-admin/inspectors/ActionDefaultInspector.tsx": {
-  "// (input, ctx) => result return { ok: true }": 1
+ "packages/app-shell/src/views/metadata-admin/inspectors/DashboardDefaultInspector.tsx": {
+  "New ${}": 1,
+  "New widget": 1
  },
  "packages/app-shell/src/views/metadata-admin/previews/AddWidgetPicker.tsx": {
   "Add widget": 1
+ },
+ "packages/app-shell/src/views/metadata-admin/previews/DashboardPreview.tsx": {
+  "New ${}": 1,
+  "New widget": 1
  },
  "packages/app-shell/src/views/metadata-admin/previews/JobPreview.tsx": {
   "Cron": 1
@@ -161,13 +184,20 @@
   "Add tab": 1,
   "Show “All records” tab": 1
  },
+ "packages/app-shell/src/views/studio-design/StudioGridAddField.tsx": {
+  "Add field": 1
+ },
  "packages/auth/src/ForgotPasswordForm.tsx": {
   "Enter your email address and we'll send you a link to reset your password": 1,
   "Reset your password": 1
  },
  "packages/auth/src/LoginForm.tsx": {
   "Enter your email and password to continue": 1,
+  "No SSO provider is configured for this email domain.": 1,
   "Sign in to your account": 1
+ },
+ "packages/auth/src/PreviewBanner.tsx": {
+  "You are in preview mode.": 1
  },
  "packages/auth/src/RegisterForm.tsx": {
   "Create an account": 1,
@@ -232,7 +262,10 @@
  },
  "packages/components/src/renderers/form/form.tsx": {
   ". Use { name: … }, or an object-bound form with sections.": 1,
-  "A secret is never rendered in a plain text box.": 1
+  "A secret is never rendered in a plain text box.": 1,
+  "Not rendered — spec form-view vocabulary ({ field: … }) in a standalone form:": 1,
+  "Register the field widgets (`registerAllFields()` from `@object-ui/fields`).": 1,
+  "This field was not rendered: its widget `${}` is not registered.": 1
  },
  "packages/components/src/renderers/layout/page.tsx": {
   "HTML page failed to compile (": 1,
@@ -265,11 +298,11 @@
   "[Grid]": 1,
   "[Vector]": 1
  },
+ "packages/fields/src/widgets/BooleanField.tsx": {
+  "Checkbox": 1
+ },
  "packages/fields/src/widgets/CapabilityMultiSelectField.tsx": {
   "Loading capabilities…": 1
- },
- "packages/fields/src/widgets/CodeField.tsx": {
-  "// Write ${} code here...": 1
  },
  "packages/fields/src/widgets/GeolocationField.tsx": {
   "Accuracy: ±": 1,
@@ -439,7 +472,14 @@
  "packages/plugin-dashboard/src/MetricWidget.tsx": {
   "Loading…": 2
  },
+ "packages/plugin-dashboard/src/ObjectDataTable.tsx": {
+  "Failed to load data": 1
+ },
+ "packages/plugin-dashboard/src/ObjectMetricWidget.tsx": {
+  "Failed to load metric": 1
+ },
  "packages/plugin-dashboard/src/ObjectPivotTable.tsx": {
+  "Failed to load data": 1,
   "No data source available for &ldquo;": 1
  },
  "packages/plugin-dashboard/src/PivotTable.tsx": {
@@ -596,13 +636,18 @@
  "packages/plugin-detail/src/renderers/record-related-list.tsx": {
   "Insufficient permissions to view related list.": 1,
   "No host on this page offers an executor for them.": 1,
+  "Related": 1,
   "This list has no parent record in scope, so nothing can run its actions: bind the parent with `parentDataSource`, or place the list on a record page.": 1,
+  "record:related_list — actions not drawn: ${}.": 1,
   "record:related_list — missing objectName": 1
  },
  "packages/plugin-form/src/EmbeddableForm.tsx": {
   "* Required field": 1,
   "Do not fill this field": 1,
+  "Failed to submit form. Please try again.": 1,
   "I agree to the privacy policy.": 1,
+  "Please accept the privacy policy to continue.": 1,
+  "Please take a moment to review your answers before submitting.": 1,
   "Powered by ObjectStack": 1,
   "Privacy policy": 2,
   "Submit Another Response": 1,
@@ -632,7 +677,8 @@
  },
  "packages/plugin-grid/src/InlineEditing.tsx": {
   "Click to edit": 1,
-  "Edit value: ${}": 1
+  "Edit value: ${}": 1,
+  "Save failed": 1
  },
  "packages/plugin-grid/src/ObjectGrid.tsx": {
   "Row height: ${}": 1
@@ -680,10 +726,12 @@
   "Delete": 2,
   "Edit": 2,
   "Error:": 1,
+  "Geolocation is not available in this browser.": 1,
   "Loading map...": 1,
   "Location Details": 1,
   "Map configuration required — declare": 1,
-  "Search locations…": 1
+  "Search locations…": 1,
+  "Unable to retrieve location.": 1
  },
  "packages/plugin-report/src/DatasetReportRenderer.tsx": {
   "&rdquo; is not a spec chart type — the report&rsquo;s table carries its numbers.": 1,
@@ -719,6 +767,7 @@
   "Clear": 1,
   "Clear filters": 1,
   "Enabled": 1,
+  "Filter by ${}": 1,
   "Filters": 3,
   "Refine the data with advanced filters.": 1
  },
@@ -761,5 +810,12 @@
   "Failed to load plugin:": 1,
   "Unknown component type:": 1,
   "— did you mean '": 1
+ },
+ "packages/react/src/context/ActionContext.tsx": {
+  "Action failed": 1,
+  "Chain failed": 1
+ },
+ "packages/react/src/hooks/useActionRunner.ts": {
+  "Action failed": 1
  }
 }
