@@ -3,8 +3,9 @@
 /**
  * The Duplicate dialog after the server answered (objectstack#43598): every
  * answer leads to the copy, a form that lost its public link is named by its
- * title in the reader's language, so is a webhook that arrived switched off
- * (objectstack#43631), and what was not copied keeps its reason.
+ * title in the reader's language, so is a webhook (objectstack#43631) or a flow
+ * (objectstack#43947) that arrived switched off, and what was not copied keeps
+ * its reason.
  */
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -30,6 +31,9 @@ const note = (name: string, label?: string | Record<string, string>) => ({
 const webhook = (name: string, label?: string) => ({
   type: 'webhook', name, ...(label ? { label } : {}), code: 'webhook_switched_off' as const,
 });
+const flow = (name: string, label?: string | Record<string, string>) => ({
+  type: 'flow', name, ...(label ? { label } : {}), code: 'flow_switched_off' as const,
+});
 
 function draw(answer: DuplicatePackageResponse, locale = 'zh-CN') {
   const onOpen = vi.fn();
@@ -44,6 +48,7 @@ describe('DuplicatePackageOutcome', () => {
     expect(draw(WHOLE)).toContain('服务台 副本');
     expect(screen.queryByTestId('studio-package-menu-duplicate-links')).toBeNull();
     expect(screen.queryByTestId('studio-package-menu-duplicate-webhooks')).toBeNull();
+    expect(screen.queryByTestId('studio-package-menu-duplicate-flows')).toBeNull();
     expect(screen.queryByTestId('studio-package-menu-duplicate-failed')).toBeNull();
   });
 
@@ -60,6 +65,15 @@ describe('DuplicatePackageOutcome', () => {
     draw({ ...WHOLE, notes: [webhook('desk_notify', '通知服务台')] }, locale);
     expect(screen.getByTestId('studio-package-menu-duplicate-webhooks').textContent).toBe(sentence);
     expect(screen.queryByTestId('studio-package-menu-duplicate-links')).toBeNull();
+  });
+
+  it.each([
+    ['zh-CN', '以下流程会自动运行，因此在副本中保存为关闭状态：通知负责人、desk_nightly。如需运行，请在副本的「自动化 › 流程」中打开该流程并启用。'],
+    ['en', 'These flows start by themselves, so they were saved switched off in the copy: Tell the owner, desk_nightly. To run one as well, open it in the copy, under Automation › Flow, and switch it on.'],
+  ])('names every flow that arrived switched off, and the step that switches one on (%s)', (locale, sentence) => {
+    draw({ ...WHOLE, notes: [flow('desk_notify', { en: 'Tell the owner', 'zh-CN': '通知负责人' }), webhook('desk_hook'), flow('desk_nightly')] }, locale);
+    expect(screen.getByTestId('studio-package-menu-duplicate-flows').textContent).toBe(sentence);
+    expect(screen.getByTestId('studio-package-menu-duplicate-webhooks')).not.toHaveTextContent('desk_nightly');
   });
 
   it.each([['zh-CN', '、'], ['en', ', ']])('names forms and webhooks apart when the copy has both, several of each (%s)', (locale, separator) => {

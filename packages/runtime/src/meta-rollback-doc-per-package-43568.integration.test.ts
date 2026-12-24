@@ -311,9 +311,9 @@ for (const [kernel, environmentId] of KERNELS) {
       const p = await boot(environmentId);
       await p.install(ORIGINAL, 'handbook');
       for (const answer of [
-        await p.door('GET', '/history', { package: ORIGINAL }, {}, 'view'),
-        await p.door('GET', '/diff', { package: ORIGINAL }, {}, 'view'),
-        await p.door('POST', '/rollback', { package: ORIGINAL }, { toVersion: 1 }, 'view'),
+        await p.door('GET', '/history', { package: ORIGINAL }, {}, 'capability'),
+        await p.door('GET', '/diff', { package: ORIGINAL }, {}, 'capability'),
+        await p.door('POST', '/rollback', { package: ORIGINAL }, { toVersion: 1 }, 'capability'),
       ]) expect({ code: answer.code, status: answer.status }, JSON.stringify(answer.body)).toEqual({ code: 'VALIDATION_ERROR', status: 400 });
     }, LIMIT);
   });

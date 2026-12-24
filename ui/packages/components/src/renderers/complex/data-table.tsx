@@ -710,7 +710,7 @@ export const DataTableRowActionItem: React.FC<{
     >
       {/* Dynamic icon resolution from Lucide, not component creation during render */}
       {/* eslint-disable-next-line react-hooks/static-components */}
-      {ActionIcon && <ActionIcon className="mr-2 h-4 w-4" />}
+      {ActionIcon && <ActionIcon className="me-2 h-4 w-4" />}
       {/* An item with no reason keeps its bare label, as before. */}
       {disabledReason
         ? <DisabledReasonMenuLabel reason={disabledReason}>{action.label || action.name}</DisabledReasonMenuLabel>
@@ -932,7 +932,7 @@ const DataTableRowMenuItems: React.FC<{
         name="edit"
         predicates={schema.rowEditPredicates}
         row={row}
-        icon={<Edit className="mr-2 h-4 w-4" />}
+        icon={<Edit className="me-2 h-4 w-4" />}
         label={t('table.edit')}
         onSelect={(r) => schema.onRowEdit?.(r)}
       />
@@ -956,7 +956,7 @@ const DataTableRowMenuItems: React.FC<{
         name="delete"
         predicates={schema.rowDeletePredicates}
         row={row}
-        icon={<Trash2 className="mr-2 h-4 w-4" />}
+        icon={<Trash2 className="me-2 h-4 w-4" />}
         label={t('table.delete')}
         className="text-destructive focus:text-destructive"
         onSelect={(r) => schema.onRowDelete?.(r)}
@@ -981,7 +981,7 @@ const DataTableRowContextMenuItems: React.FC<{
     <>
       {schema.onRowClick && (
         <DropdownMenuItem onClick={() => schema.onRowClick?.(row)} data-testid="row-context-open">
-          <ChevronRight className="mr-2 h-4 w-4" />
+          <ChevronRight className="me-2 h-4 w-4 rtl:rotate-180" />
           {t('table.open')}
         </DropdownMenuItem>
       )}
@@ -4423,12 +4423,12 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
           <div className="flex items-center gap-2 flex-1">
             {searchEnabled && (
               <div className="relative w-full sm:max-w-sm flex-1">
-                <Search className="absolute left-2 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Search className="absolute start-2 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
                   placeholder={t('table.search')}
                   value={activeSearch}
                   onChange={(e) => applySearch(e.target.value)}
-                  className="pl-8"
+                  className="ps-8"
                 />
               </div>
             )}
@@ -4442,7 +4442,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                 onClick={handleExport}
                 disabled={sortedData.length === 0}
               >
-                <Download className="h-4 w-4 mr-2" />
+                <Download className="h-4 w-4 me-2" />
                 {t('table.exportCSV')}
               </Button>
             )}
@@ -5040,7 +5040,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                               title={t('table.openRecord')}
                             >
                               <span>{t('table.open')}</span>
-                              <ChevronRight className="h-3 w-3" />
+                              <ChevronRight className="h-3 w-3 rtl:rotate-180" />
                             </button>
                           )}
                         </TableCell>
@@ -5809,7 +5809,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                 disabled={effectivePage === 1}
                 aria-label={t('table.firstPage')}
               >
-                <ChevronsLeft className="h-4 w-4" />
+                <ChevronsLeft className="h-4 w-4 rtl:rotate-180" />
               </Button>
               <Button
                 variant="outline"
@@ -5818,7 +5818,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                 disabled={effectivePage === 1}
                 aria-label={t('table.previousPage')}
               >
-                <ChevronLeft className="h-4 w-4" />
+                <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
               </Button>
               <Button
                 variant="outline"
@@ -5827,7 +5827,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                 disabled={effectivePage === totalPages}
                 aria-label={t('table.nextPage')}
               >
-                <ChevronRight className="h-4 w-4" />
+                <ChevronRight className="h-4 w-4 rtl:rotate-180" />
               </Button>
               <Button
                 variant="outline"
@@ -5836,7 +5836,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                 disabled={effectivePage === totalPages}
                 aria-label={t('table.lastPage')}
               >
-                <ChevronsRight className="h-4 w-4" />
+                <ChevronsRight className="h-4 w-4 rtl:rotate-180" />
               </Button>
             </div>
           </div>

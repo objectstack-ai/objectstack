@@ -292,17 +292,21 @@ requests it covers:
   at such a name is that package's customization and is hidden with it, as is a
   draft stored under no package.
 - **Saves and other writes that name no package.** A save, draft save, draft
-  discard, per-item publish or delete is refused `409 RESOURCE_CONFLICT`, and
+  discard, per-item publish, rollback or delete is refused `409 RESOURCE_CONFLICT`, and
   changes nothing, where it would reach a disabled package's row or draft, or a
   row or draft stored under no package that is hidden with it. This covers every
   type that can be written at runtime, except `package`: a disable hides no
   `package` item. The message gives the remedy that works for the request:
   - **Name the package** (`?package=`), where that reaches the row or draft. A
     delete of some types, `view` and `object` among them, offers this beside
-    enabling the package.
+    enabling the package. A rollback offers it only for a type whose rollback
+    takes `?package=`, `action`, `doc`, `view`, `form`, `position` and
+    `translation` among them.
   - **Enable the package first** (`PATCH /packages/:id/enable`), then send the
     same request, where the row or draft is stored under no package: naming the
-    package does not reach it.
+    package does not reach it. A rollback of a type whose rollback takes no
+    `?package=` (`object` and `capability` among them) asks for this too, for
+    the package's own row.
   - **Save the content as a draft of the package it is for**, then publish
     naming that package. Only a per-item publish asks for this, where its draft
     is stored under no package and an enabled package holds the name too.
@@ -317,11 +321,6 @@ requests it covers:
 
   Some requests that name no package are not refused this way and can still
   change a stored row, so check that the package is enabled before you send one:
-  - A rollback of an `object`, `view`, `action`, `position`, `translation`,
-    `form`, `capability` or `doc` (a known defect,
-    [#44182](https://github.com/objectstack-ai/objectstack/issues/44182)). A
-    rollback of an `app`, `page`, `dashboard`, `report`, `skill`, `permission`
-    or `email_template` is refused `409`.
   - A write that reaches a row or draft in the disabled package's paired
     `.custom` package.
   - Some writes to a row or draft stored under no package, where the disabled

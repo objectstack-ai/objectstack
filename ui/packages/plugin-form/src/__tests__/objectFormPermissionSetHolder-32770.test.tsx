@@ -186,7 +186,7 @@ const PERMISSION_ITEMS = [
   { name: 'support_agent', label: 'Support Agent', packageId: 'com.acme.crm' },
 ];
 
-const ENV = 'Sales User (sales_user) · defined in this environment';
+const ENV = 'Sales User (sales_user) · defined in this system';
 const CRM = 'Sales User (sales_user) · package com.acme.crm';
 
 function mount(schema: Record<string, unknown>, stored?: Record<string, unknown>) {

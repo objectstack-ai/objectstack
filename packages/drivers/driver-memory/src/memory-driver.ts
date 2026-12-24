@@ -79,6 +79,7 @@ import {
   uniqueConstraintsFromFields,
   type MemoryUniqueEnforcement,
 } from './memory-unique-constraint.js';
+import { declaredOptionRank, optionOrderDirectiveOf, type OptionOrderDirective } from './memory-option-order.js';
 
 /**
  * [#13524] The canonical rank of an authorable field operator — the tie-break
@@ -752,7 +753,7 @@ export class InMemoryDriver implements IDataDriver {
     // 2. Sort
     if (query.orderBy) {
         const sortFields = Array.isArray(query.orderBy) ? query.orderBy : [query.orderBy];
-        results = this.applySort(results, sortFields);
+        results = this.applySort(results, sortFields, optionOrderDirectiveOf(query));
     }
 
     // 3. Pagination (Offset)
@@ -2581,7 +2582,7 @@ export class InMemoryDriver implements IDataDriver {
   /**
    * Apply manual sorting (Mingo sort has CJS build issues).
    */
-  private applySort(records: any[], sortFields: any[]): any[] {
+  private applySort(records: any[], sortFields: any[], optionOrder?: OptionOrderDirective): any[] {
     const sorted = [...records];
     for (let i = sortFields.length - 1; i >= 0; i--) {
       const sortItem = sortFields[i];
@@ -2595,9 +2596,15 @@ export class InMemoryDriver implements IDataDriver {
       } else {
         continue;
       }
+      const codes = optionOrder?.get(field);
+      const order = direction === 'desc' ? 'desc' : 'asc';
       sorted.sort((a, b) => {
         const aVal = getValueByPath(a, field);
         const bVal = getValueByPath(b, field);
+        if (codes !== undefined) {
+          const byRank = declaredOptionRank(aVal, codes, order) - declaredOptionRank(bVal, codes, order);
+          if (byRank !== 0) return byRank;
+        }
         if (aVal == null && bVal == null) return 0;
         if (aVal == null) return 1;
         if (bVal == null) return -1;
