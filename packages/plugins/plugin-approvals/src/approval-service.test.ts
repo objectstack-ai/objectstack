@@ -8911,6 +8911,26 @@ describe('ApprovalService — who decides on a request is a member of its organi
       expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: true, action: 'approve' });
     });
 
+    // `sys_member` declares no validity bounds today. The rows here carry them,
+    // so the reading is the authorization resolver's (ADR-0091) if it ever does.
+    it.each([
+      ['has ended', { valid_until: '2020-01-01T00:00:00Z' }, false],
+      ['has not begun', { valid_from: '2999-01-01T00:00:00Z' }, false],
+      ['is inside its bounds', { valid_from: '2020-01-01T00:00:00Z', valid_until: '2999-01-01T00:00:00Z' }, true],
+    ] as const)('a membership whose validity %s is read as the resolver reads it, with and without an organization', async (_, bounds, current) => {
+      const { approve } = await linkFor('u9');
+      const free = await svc.openNodeRequest(
+        openInput(['u9'], { recordId: 'opp_free', runId: 'run_free', record: { id: 'opp_free' } }), { userId: 'u1', positions: [], permissions: [] } as any,
+      ) as any;
+      const freeLink = (await svc.issueActionTokens(free.id, 'u9')).approve;
+      engine._tables['sys_member'] = engine._tables['sys_member'].map((m) => (m.user_id === 'u9' ? { ...m, ...bounds } : m));
+      const answer = current ? { ok: true } : { ok: false, reason: 'not_pending' };
+      expect(await svc.peekActionToken(approve)).toMatchObject(answer);
+      expect(await svc.peekActionToken(freeLink)).toMatchObject(answer);
+      const next = await openOn(['u9', 'u1'], 'bounds');
+      expect((await svc.getRequest(next, SYS))!.pending_approvers).toEqual(current ? ['u9', 'u1'] : ['u1']);
+    });
+
     it('an unreadable directory admits nobody and spends nothing', async () => {
       const { approve } = await linkFor('u9');
       const find = engine.find.bind(engine);

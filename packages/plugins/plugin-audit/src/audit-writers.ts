@@ -383,7 +383,7 @@ const SKIP_OBJECTS = new Set<string>([
   // next sweep archives or reaps: cleanup re-feeding the tables it drains.
   // Not an act anyone performed; the ruling that created the object forbids
   // an audit row per sweep.
-  'sys_lifecycle_state',         // sweep watermark (1 write per sweep)
+  'sys_lifecycle_state',         // periodic passes' watermarks (1 write per pass)
   // [ADR-0161] Each knowledge source's sync state (one row per source,
   // `managedBy: 'engine-owned'`, `apiMethods: ['get','list']`), written ONLY
   // by `@objectstack/service-knowledge` under the system context: its row at
