@@ -359,6 +359,22 @@ export class PermissionEvaluator {
 
 
   /**
+   * [ADR-0090 Addendum] Do `permissionSets` state the grant of `operation`, a
+   * write, on the object? Unlike {@link checkObjectPermission} it does not ask
+   * for the read an edit or a delete also needs: that half may come from a set
+   * the caller holds elsewhere. Modify All states every write it implies.
+   */
+  statesWriteGrant(
+    operation: 'update' | 'delete' | 'transfer' | 'purge',
+    objectName: string,
+    permissionSets: PermissionSet[],
+    opts: { isPrivate?: boolean } = {},
+  ): boolean {
+    const merged = mergeResolvedObjectPermissions(objectName, permissionSets, opts.isPrivate ?? false);
+    return merged !== undefined && objectPermissionGrants({ ...merged, allowRead: true }, OPERATION_TO_PERMISSION[operation]!);
+  }
+
+  /**
    * [#40216] Does a set the caller holds grant `transfer` on its own
    * (`allowTransfer`), apart from the transfer `modifyAllRecords` implies?
    * Asked where a Modify All holder writes a row record access alone admitted
