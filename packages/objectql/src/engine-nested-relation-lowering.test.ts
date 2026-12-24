@@ -354,6 +354,11 @@ describe('[#20802] the nested-relation form is lowered at the engine\'s where se
     const write = await refusalOf(engine.update(OBJECT, { title: 'x' }, { where: { owner: { region: 'NA' } }, multi: true }));
     expect(envelopeOf(write)).toEqual(INVALID_FILTER);
     expect(write!.message).toContain('{ "owner": { "$in": [ID, …] } }');
+    // [#43834] The fact a client reads: the reason, the key the filter wrote and
+    // the cap — never the related object, which the caller may not be served.
+    expect(multi).toMatchObject({ refusal: { reason: 'relation_filter_limit', field: 'owners', limit: RELATION_FILTER_ID_CAP } });
+    expect((multi as { refusal?: object }).refusal).not.toHaveProperty('target');
+    expect(write).toMatchObject({ refusal: { reason: 'relation_filter_limit', field: 'owner' } });
   });
 
   // ── what the first cut keeps refusing ────────────────────────────────────
@@ -505,6 +510,7 @@ describe('[#33626] the semi-join falls back to the id read wherever it is not pr
           const err = await refusalOf(run());
           expect(envelopeOf(err), `${label} ${verb}`).toEqual(INVALID_FILTER);
           expect(err?.message, `${label} ${verb}`).toContain(`'${name}'`);
+          expect((err as { refusal?: unknown }).refusal, `${label} ${verb}`).toEqual({ reason: 'relation_filter_unsupported', field: 'owner' });
           expect(rec.reads, `${label} ${verb}: nothing read`).toEqual([]);
         }
         // Inside $or / $not alike — every site is judged before anything is read.

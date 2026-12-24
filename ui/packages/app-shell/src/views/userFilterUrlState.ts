@@ -60,6 +60,8 @@
 import type { GroupingConfig, ViewFilterRule } from '@objectstack/spec/ui';
 import type { SpecUiRenderSchemas } from '@object-ui/react';
 import type { FilterBuilderRowGroup } from '@object-ui/components';
+import { parentRelationshipFieldDef, parseRelatedColumn, type FieldContainerLike } from '@object-ui/core';
+import type { usePermissions } from '@object-ui/permissions';
 import { toFilterGroup } from '@object-ui/plugin-view/core';
 import { foldFilterGroupToSpecRules } from './viewFilterFold.js';
 
@@ -183,7 +185,26 @@ export interface ListUrlState {
  * field the object does not declare (a stale link) or one the user cannot read
  * is refused, and the entry naming it is dropped.
  */
-export type ListUrlFieldGate = (field: string) => boolean;
+export type ListUrlFieldGate = (field: string, axis?: 'filter') => boolean;
+
+/**
+ * The gate over one object's fields for one reader: a field it declares and
+ * the reader may read. A filter may also name a field of a related record
+ * (`account.industry`), judged here by its lookup alone: whether the related
+ * field is still there is for the list to say, which marks the condition
+ * (objectstack#43834). No sort and no grouping reaches one.
+ */
+export function listFieldGate(
+  objectDef: { name: string; fields?: unknown },
+  perms: Pick<ReturnType<typeof usePermissions>, 'isLoaded' | 'checkField'>,
+): ListUrlFieldGate {
+  const fields = objectDef.fields as FieldContainerLike;
+  return (field, axis) => {
+    const own = (axis === 'filter' && parseRelatedColumn(field, fields)?.lookup) || field;
+    return parentRelationshipFieldDef(fields, own) !== undefined
+      && (!perms.isLoaded || perms.checkField(objectDef.name, own, 'read'));
+  };
+}
 
 /**
  * The spec schemas the URL's list state is judged by. They are handed in,
@@ -240,7 +261,7 @@ function parseFilterParam(
   const rules: ViewFilterRule[] = [];
   for (const condition of conditions) {
     const rule = requireSchemas(schemas).ViewFilterRuleSchema.safeParse(condition);
-    if (rule.success && acceptField(rule.data.field)) rules.push(rule.data);
+    if (rule.success && acceptField(rule.data.field, 'filter')) rules.push(rule.data);
   }
   if (rules.length === 0) return undefined;
   // The READ direction a stored view's filter already takes into the builder
