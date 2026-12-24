@@ -34,7 +34,7 @@ import { HistoryTimeline } from '../HistoryTimeline';
 import { RecordActivityTimeline } from '../RecordActivityTimeline';
 import { RecordComments } from '../RecordComments';
 import { RelatedList } from '../RelatedList';
-import { RelatedListCompactContext } from '../relatedColumnContext';
+import { RelatedListCompactContext } from '../relatedListCompact';
 import { ThreadedReplies } from '../ThreadedReplies';
 
 const DRIVEN = process.env.OBJECTUI_DATE_ZONE_CHILD === '1';
@@ -251,7 +251,7 @@ function workspaceCases(browser?: string): void {
       const days = Array.from(document.querySelectorAll('[data-stream-day]')).map((day) => [
         day.getAttribute('data-stream-day'),
         flat(day.querySelector('[data-stream-day-label]')?.textContent),
-        day.querySelectorAll('[data-stream-row]').length,
+        day.querySelectorAll('[data-stream-comment-row]').length,
       ]);
       // In both the first two share a day: March 10th, and the 11th from 7:30 am.
       expect(days).toEqual(
@@ -267,8 +267,8 @@ function workspaceCases(browser?: string): void {
       const change = (id: string, createdAt: string) =>
         feedItem(id, createdAt, {
           type: 'field_change',
-          body: undefined,
-          fieldChanges: [{ field: 'stage', fieldLabel: 'Stage', oldDisplayValue: 'a', newDisplayValue: 'b' }],
+          actorId: 'u1',
+          activityType: 'updated',
         });
       // Two UTC days, one day in either workspace.
       const items = [change('c2', '2020-03-11T06:30:00.000Z'), change('c1', '2020-03-10T23:30:00.000Z')];
