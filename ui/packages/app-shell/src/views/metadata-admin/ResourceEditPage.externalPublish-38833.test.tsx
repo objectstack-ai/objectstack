@@ -377,11 +377,12 @@ describe('a load that got no answer runs again on the pulse, never over an unsav
     await waitFor(() => expect(screen.getAllByText(/down/).length).toBeGreaterThan(0), { timeout: 8000 });
     expect(await source()).toHaveValue('# Live');
     fireEvent.change(await source(), { target: { value: '# Live, my unsaved edit' } });
-    await settle();
+    await waitFor(() => expect(screen.getByTestId('save-status')).toHaveAttribute('data-state', 'unsaved'));
     const loads = server.layerReads;
 
     server.failLayers = false;
     await act(async () => emitMetadataRefresh());
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that no load follows the pulse
     await settle();
     expect(server.layerReads).toBe(loads);
     expect(await source()).toHaveValue('# Live, my unsaved edit');
