@@ -194,9 +194,11 @@ for (const live of [false, true]) {
       vi.spyOn(t.sharing, 'grant').mockRejectedValue(Object.assign(new Error('taken'), { code: 'DUPLICATE_RECORD', cause: { code: 'ER_DUP_ENTRY' } }));
 
       await expect(t.rules.evaluateRule(rule.id, IN_ORG)).rejects.toThrow('taken');
-      expect(await t.rows({ id: 'stale' })).toHaveLength(1);
-      await t.ql.transaction(() => t.rules.evaluateRule(rule.id, IN_ORG), SYSTEM);
+      // Withdrawals come first, so a grant that cannot be written keeps no stale one.
       expect(await t.rows({ id: 'stale' })).toEqual([]);
+      await t.ql.transaction(async () => {
+        expect(await t.rules.evaluateRule(rule.id, IN_ORG)).toMatchObject({ matchedRecords: 2, grantsCreated: 2 });
+      }, SYSTEM);
     });
 
     it('rows with no key are not held apart by the unique index', async () => {

@@ -362,7 +362,7 @@ export const ReportViewer: React.FC<ReportViewerProps> = ({ schema, onRefresh })
                       <thead className="bg-muted">
                         <tr>
                           {section.columns?.map((col: ReportField, idx: number) => (
-                            <th key={idx} className={`px-4 py-2 font-medium ${col.type === 'number' ? 'text-right' : 'text-left'}`}>
+                            <th key={idx} className={`px-4 py-2 font-medium ${col.type === 'number' ? 'text-right' : 'text-start'}`}>
                               {col.label || col.name}
                             </th>
                           ))}
@@ -452,7 +452,7 @@ export const ReportViewer: React.FC<ReportViewerProps> = ({ schema, onRefresh })
                 <thead className="bg-muted">
                   <tr>
                     {report.fields?.map((field: ReportField, idx: number) => (
-                      <th key={idx} className={`px-4 py-2 font-medium ${field.type === 'number' ? 'text-right' : 'text-left'}`}>
+                      <th key={idx} className={`px-4 py-2 font-medium ${field.type === 'number' ? 'text-right' : 'text-start'}`}>
                         {field.label || field.name}
                       </th>
                     ))}

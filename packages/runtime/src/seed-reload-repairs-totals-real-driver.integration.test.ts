@@ -10,6 +10,10 @@
  * not. The next load finds every child unchanged and writes nothing, so it
  * used to recompute nothing: the parents kept the wrong total for good.
  *
+ * The same holds within one load when only the ANSWER to such a batch is lost:
+ * the retry finds the rows, writes nothing, and the load itself has to bring
+ * their parents' totals up to date.
+ *
  * Every expected total here is computed from the stored child rows by the
  * test, never copied from the engine. Statements are counted at the driver.
  */
@@ -258,18 +262,102 @@ describe('loading the same sample data again repairs the totals of a cut-off loa
     await expectTotalsRight();
   });
 
-  it('the answer of the last batch is lost and the retry finds its rows: the second load repairs the totals', async () => {
+  /** The next write of `object`'s rows is stored and its answer lost, once. */
+  const loseAnswerOf = (object: string) => {
     let lost = false;
     wire.after = (verb, on) => {
-      if (lost || verb !== 'bulkCreate' || on !== 'rt_line') return;
+      if (lost || on !== object || (verb !== 'bulkCreate' && verb !== 'create')) return;
       lost = true;
       throw new Error('fetch failed');
     };
-    await load(sampleData());
+    return () => lost;
+  };
+  /** The row `name` of `object`, written alone, is stored and its answer lost, once. */
+  const loseAnswerOfRow = (object: string, name: string) => {
+    let lost = false;
+    const own = (driver as any).create;
+    (driver as any).create = async (on: string, row: Row, ...rest: unknown[]) => {
+      const answer = await own.call(driver, on, row, ...rest);
+      if (lost || on !== object || row.name !== name) return answer;
+      lost = true;
+      throw new Error('fetch failed');
+    };
+    return () => lost;
+  };
+  /** Every record is stored once and counted as inserted, and each total is right after this one load. */
+  async function expectWholeAfterOneLoad(first: Row, records = 26) {
+    expect(first).toMatchObject({
+      success: true, summary: { totalInserted: records, totalUpdated: 0, totalSkipped: 0, totalErrored: 0, totalSummariesStale: 0 },
+    });
+    expect(first.results.flatMap((r: Row) => r.insertedIds)).toHaveLength(records);
+    expect(errors).toEqual([]);
+    expect([...await rows('rt_account'), ...await rows('rt_order'), ...await rows('rt_line')]).toHaveLength(records);
+    await expectTotalsRight();
+  }
+
+  it.each([['rt_line', 3, 26], ['rt_order', 2, 8]])('the answer to a batch of %s is lost and the retry finds its rows: the totals are right after that load', async (object, datasets, records) => {
+    const lost = loseAnswerOf(object);
+    const first = await load(sampleData().slice(0, datasets));
+    expect(lost()).toBe(true);
+    // One read before the write and one by the retry: the check of the totals reads no child row again.
+    expect(only(['find']).filter((c) => c === `find ${object}`)).toHaveLength(2);
+    reconnect();
+    await expectWholeAfterOneLoad(first, records);
+    calls = [];
+    await load(sampleData().slice(0, datasets));
+    expect(only(WRITES)).toEqual([]);
+  });
+
+  it('a load with no lost answer into an empty database asks for no check of its totals', async () => {
+    const asked: unknown[] = [];
+    Object.assign(engine, { repairStaleSummaries: async (request: unknown) => { asked.push(request); return { failures: [], unchecked: [] }; } });
+    await expectWholeAfterOneLoad(await load(sampleData()));
+    expect(asked).toEqual([]);
+  });
+
+  it('the same on an engine without the partial batch insert', async () => {
+    Object.assign(engine, { insertMany: undefined });
+    const lost = loseAnswerOf('rt_line');
+    const first = await load(sampleData());
+    expect(lost()).toBe(true);
+    reconnect();
+    await expectWholeAfterOneLoad(first);
+  });
+
+  it('a batch answered with a row too few, whose rows are then looked up one by one', async () => {
+    const own = (driver as any).bulkCreate;
+    (driver as any).bulkCreate = async (object: string, ...rest: unknown[]) => {
+      const answer = await own.call(driver, object, ...rest);
+      return object === 'rt_line' ? answer.slice(1) : answer;
+    };
+    const first = await load(sampleData());
+    expect(calls.filter((c) => c === 'bulkCreate rt_line')).toHaveLength(1);
+    reconnect();
+    await expectWholeAfterOneLoad(first);
+  });
+
+  it('a lost answer after some rows of the batch were stored: the others go in, and every total is right', async () => {
+    const own = (driver as any).bulkCreate;
+    const batches: number[] = [];
+    (driver as any).bulkCreate = async (object: string, batch: Row[], ...rest: unknown[]) => {
+      if (object !== 'rt_line') return own.call(driver, object, batch, ...rest);
+      batches.push(batch.length);
+      if (batches.length > 1) return own.call(driver, object, batch, ...rest);
+      await own.call(driver, object, batch.slice(0, 8), ...rest);
+      throw new Error('fetch failed');
+    };
+    const first = await load(sampleData());
+    expect(batches).toEqual([18, 10]);
+    reconnect();
+    await expectWholeAfterOneLoad(first);
+  });
+
+  it('a hook that fails once the rows are stored: they are errors, and the totals count them all the same', async () => {
+    engine.registerHook('afterInsert', async () => { throw new Error('The hook failed.'); }, { object: 'rt_line', packageId: PACKAGE } as never);
+    const first = await load(sampleData());
+    expect(first.summary).toMatchObject({ totalInserted: 8, totalErrored: 18, totalSummariesStale: 0 });
     reconnect();
     expect(await rows('rt_line')).toHaveLength(18);
-    expect((await rows('rt_order')).map((o) => o.line_total)).toEqual([0, 0, 0, 0, 0, 0]);
-    await load(sampleData());
     await expectTotalsRight();
   });
 
@@ -454,6 +542,29 @@ describe('loading the same sample data again repairs the totals of a cut-off loa
     reconnect();
     await load(parts);
     expect(only(WRITES)).toEqual([]);
+  });
+
+  describe('an object that totals its own rows, written row by row', () => {
+    const PARTS = [{ name: 'root', weight: 1 }, { name: 'arm', weight: 2, parent: 'root' }, { name: 'hand', weight: 4, parent: 'arm' }];
+    const expectPartsRight = async () => expect((await rows('rt_part')).map((p) => [p.name, p.part_count, p.part_weight]).sort())
+      .toEqual([['arm', 1, 4], ['hand', 0, 0], ['root', 1, 2]]);
+
+    it('a lost answer leaves one row, counted in its parent', async () => {
+      const lost = loseAnswerOfRow('rt_part', 'arm');
+      const first = await load([seed('rt_part', PARTS)]);
+      expect(lost()).toBe(true);
+      reconnect();
+      await expectPartsRight();
+      expect(first.summary).toMatchObject({ totalInserted: 3, totalSkipped: 0, totalErrored: 0, totalSummariesStale: 0 });
+    });
+
+    it('a row that is stored before its hook fails is an error, counted in its parent', async () => {
+      engine.registerHook('afterInsert', async (ctx: any) => { if (ctx.result.name === 'arm') throw new Error('The hook failed.'); },
+        { object: 'rt_part', packageId: PACKAGE } as never);
+      const first = await load([seed('rt_part', PARTS)]);
+      expect(first.summary).toMatchObject({ totalInserted: 2, totalErrored: 1, totalSummariesStale: 0 });
+      await expectPartsRight();
+    });
   });
 
   it('objects that name each other, loaded in two passes, are repaired', async () => {

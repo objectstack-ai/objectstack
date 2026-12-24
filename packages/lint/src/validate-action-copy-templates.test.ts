@@ -19,6 +19,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { runAuthoringRules } from './authoring-rules.js';
 import { runStackExpressionPasses, validateStackExpressions } from './validate-expressions.js';
 import { runRuntimeAuthoringRules } from './runtime-gate.js';
 
@@ -212,6 +213,116 @@ describe('validateStackExpressions — a page action row\'s copy (#24814)', () =
     const issues = runStackExpressionPasses(stack, { runtimeWriteType: 'page' });
     expect(issues).toHaveLength(1);
     expect(issues[0]!.where).toContain('confirmText');
+  });
+});
+
+// #43253 — a page's `row-table` block carries its row actions inline
+// (`RowTableRowActionSchema`, `@object-ui/types`). The block hands each one to
+// the runner with `params` = the entry's `values` (read from the row) and its
+// own `params` as the dialog's inputs, so `values` is what binds `params` here.
+describe('a `row-table` row action\'s copy (#43253)', () => {
+  const api = (patch: Record<string, unknown> = {}) => ({ name: 'drop', type: 'api', label: 'Drop', target: '/api/v1/drop', ...patch });
+  const url = (patch: Record<string, unknown> = {}) => ({ name: 'open', type: 'url', label: 'Open', target: '/open', ...patch });
+  const objectAction = (patch: Record<string, unknown> = {}) => ({ name: 'run', type: 'object_action', object: 'crm_account', action: 'invite', recordId: 'id', ...patch });
+  const table = (...rowActions: unknown[]) => ({
+    type: 'row-table',
+    properties: { rows: '${data.items}', columns: [{ path: 'name', label: 'Name' }], rowActions },
+  });
+  const issuesOf = (...components: unknown[]) => copyIssues({ objects, pages: [pageWith(components)] });
+  const AT = "page 'account_home'.regions[0].components[0] (row-table) · rowActions";
+
+  it('passes every root the runner binds, for each entry type, and an entry with no texts', () => {
+    expect(issuesOf(table(
+      api({ confirmText: 'Drop {{ record.owner.name }}?', successMessage: 'Dropped {{ record.name }}: {{ result.count | number }}' }),
+      api({ confirmText: 'Drop {{ params.id }}?', values: { id: 'id' } }),
+      api({ confirmText: 'Drop {{ record.name }}?', params: [{ name: 'reason', type: 'text', label: 'Reason' }] }),
+      url({ confirmText: 'Open {{ record.name }}?' }),
+      objectAction(),
+      api(),
+      null,
+    ), { type: 'row-table', properties: { rows: [], columns: [] } })).toEqual([]);
+  });
+
+  it('refuses a hole over a root the runner does not bind, at the entry and key', () => {
+    const issues = issuesOf(table(
+      api({ confirmText: 'Drop it, {{ user.name }}?' }),
+      api({ successMessage: 'Dropped by {{ user.name }}' }),
+      url({ confirmText: 'Open as {{ user.name }}?' }),
+      // The answer does not exist before the run.
+      api({ confirmText: 'Drop {{ result.name }}?' }),
+      // The dialog's inputs do not exist yet, and with no `values` nothing binds `params`.
+      api({ confirmText: 'Drop for {{ params.reason }}?', params: [{ name: 'reason', type: 'text', label: 'Reason' }] }),
+      api({ successMessage: 'Dropped {{ params.id }}', values: { id: 'id' } }),
+    ));
+    expect(issues.map((i) => [i.where, i.severity])).toEqual([
+      [`${AT}[0] confirmText`, 'error'],
+      [`${AT}[1] successMessage`, 'error'],
+      [`${AT}[2] confirmText`, 'error'],
+      [`${AT}[3] confirmText`, 'error'],
+      [`${AT}[4] confirmText`, 'error'],
+      [`${AT}[5] successMessage`, 'error'],
+    ]);
+    expect(issues[0]!.message).toContain('`{{ user.name }}`');
+  });
+
+  it('refuses the other misspellings, and each bad value of a locale map at its own locale', () => {
+    expect(issuesOf(table(
+      api({ confirmText: 'Drop ${record.name}?' }),
+      api({ successMessage: 'Dropped {record.name}' }),
+      api({ successMessage: '{{ record.count * 2 }} dropped' }),
+      api({ confirmText: { en: 'Drop {{ record.name }}?', 'zh-CN': '删除 {{ user.name }}？' }, successMessage: { en: ' ', 'zh-CN': '已删除' } }),
+    )).map((i) => [i.where, i.severity])).toEqual([
+      [`${AT}[0] confirmText`, 'error'],
+      [`${AT}[1] successMessage`, 'error'],
+      [`${AT}[2] successMessage`, 'error'],
+      [`${AT}[3] confirmText.zh-CN`, 'error'],
+      [`${AT}[3] successMessage.en`, 'error'],
+    ]);
+  });
+
+  it('refuses a blank sentence with what it costs here: the block refuses to draw the table', () => {
+    const issues = issuesOf(table(api({ confirmText: '', successMessage: '  ' })));
+    expect(issues.map((i) => i.where)).toEqual([`${AT}[0] confirmText`, `${AT}[0] successMessage`]);
+    for (const issue of issues) expect(issue.message).toContain('in place of the table');
+  });
+
+  it('judges only the keys an entry type declares, and only a `row-table`', () => {
+    expect(issuesOf(
+      table(url({ successMessage: 'By {{ user.name }}' }), objectAction({ confirmText: 'By {{ user.name }}', successMessage: 'By {{ user.name }}' })),
+      { type: 'record:highlights', properties: { rowActions: [api({ confirmText: 'By {{ user.name }}' })] } },
+    )).toEqual([]);
+  });
+
+  it('reaches a block nested in tabs and in a section', () => {
+    const bad = table(api({ confirmText: 'Drop it, {{ user.name }}?' }));
+    expect(issuesOf(
+      { type: 'page:tabs', properties: { items: [{ label: 'One', children: [bad] }] } },
+      { type: 'page:section', properties: { children: [bad] } },
+    ).map((i) => i.where)).toEqual([
+      "page 'account_home'.regions[0].components[0].properties.items[0].children[0] (row-table) · rowActions[0] confirmText",
+      "page 'account_home'.regions[0].components[1].properties.children[0] (row-table) · rowActions[0] confirmText",
+    ]);
+  });
+
+  it.each(['validate', 'build'] as const)('fails `os %s` through the authoring suite', (command) => {
+    const run = (confirmText: string) => {
+      const stack = { objects, pages: [pageWith([table(api({ confirmText }))])] };
+      return runAuthoringRules(command, { normalized: stack, parsed: stack })
+        .filter((f) => f.severity === 'error' && f.where.includes('rowActions'));
+    };
+    expect(run('Drop it, {{ user.name }}?').map((f) => f.where)).toEqual([`${AT}[0] confirmText`]);
+    expect(run('Drop {{ record.name }}?')).toEqual([]);
+  });
+
+  it('refuses the page at the publish gate, on the error channel', () => {
+    const publish = (confirmText: string) => {
+      const { errors, advisories } = runRuntimeAuthoringRules({
+        type: 'page', item: pageWith([table(api({ confirmText }))]), context: { objects },
+      });
+      return [errors, advisories].map((list) => list.filter((f) => f.where.includes('rowActions')).map((f) => f.where));
+    };
+    expect(publish('Drop it, {{ user.name }}?')).toEqual([[`${AT}[0] confirmText`], []]);
+    expect(publish('Drop {{ record.name }}?')).toEqual([[], []]);
   });
 });
 

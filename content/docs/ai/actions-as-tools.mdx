@@ -225,7 +225,9 @@ the form it is waiting for:
 ```
 
 `resume_run` submits the screen's values, keyed by the names in `screen.fields`,
-and the run continues from that screen:
+and the run continues from that screen. A screen with no fields (a title or a
+text the flow shows for confirmation) comes back with `fields: []`, and
+`values: {}` continues it:
 
 ```jsonc
 // tools/call → resume_run

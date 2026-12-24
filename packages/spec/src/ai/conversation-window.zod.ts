@@ -42,8 +42,33 @@ import { strictObject } from '../shared/strict-object';
  *   its mark.
  * - **A `stopped` turn end:** nothing ran, and the reader keeps its mark.
  * - **No turn end:** the stream does not say; it can be a replay, or a turn
- *   whose stream broke off. The reader keeps its mark until it next reads the
- *   conversation, and then takes what the read says.
+ *   whose stream broke off or was closed by the person's stop. The reader keeps
+ *   its mark until the read decides (below).
+ *
+ * ## From when the read says it
+ *
+ * The read carries a turn's window, or its absence:
+ *
+ * - no later than that turn's end is sent on the stream;
+ * - for a stopped turn, no later than its stopped end is stored;
+ * - for any turn, one whose stream broke off too, no later than the read's
+ *   `messages` hold that turn's end (`AiConversationMessageSchema.turnEnd`).
+ *
+ * A turn can run again under its id when it already has a stored end: a resume
+ * that runs does so, and a request sent again with the same `turnId` that runs.
+ * The end meant here is then the one THIS run gives the turn. Until it is
+ * stored, `messages` can still hold the end of the earlier run.
+ *
+ * Before those points it may still say what held before the turn: the store can
+ * be behind the stream, most of all right after a stop. So a reader may keep
+ * what a turn's stream said until a read holds that turn's end, or the end of a
+ * turn it sent later, and then take what that read says. The console does. An
+ * end the turn already had when the request was sent does not count, nor does
+ * one equal to it, which a reader cannot tell from it. The console knows an
+ * earlier end only when its thread or a read showed it before the request was
+ * sent; one it never saw counts as new. When no read ever holds an end that
+ * counts, the stream's word, the newest there is, stays until the next turn
+ * says it anew or the conversation is opened again.
  *
  * ## What the id names
  *
@@ -70,8 +95,7 @@ import { strictObject } from '../shared/strict-object';
  *   so a window this schema refuses costs it the mark only. The same goes for
  *   an id that no message has: nothing is marked.
  *
- * Declared ahead of both: no host sends the part or the field yet, and the
- * console does not read them yet.
+ * The console reads both places. No host sends the part or the field yet.
  */
 
 /**

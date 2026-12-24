@@ -145,6 +145,157 @@ describe('collectExpectedEntries: the child-table heading a master-detail block 
     });
   });
 
+  describe('two field groups place one child table: the walk asks for the group the page places FIRST (#43696 shape 2)', () => {
+    // An extension of the owner places a group of its own over the SAME child
+    // table as the owner's `lines`. The page heads the table with whichever of
+    // the two it places first; `servedFieldGroupsByObject` lists the owner's
+    // group first and the placed one after, so before this fix the walk asked
+    // for the owner's key whatever the anchor said.
+    const EARLY = { key: 'early', label: 'Early Lines', relatedList: 'order_line' };
+    const EARLY_HEADING = ['early', 'Early Lines'];
+    const placing = (anchor: Record<string, unknown>) => ({
+      objects: [OPEN, LINE],
+      objectExtensions: [{ extend: 'order', place: [{ group: EARLY, ...anchor }] }],
+    });
+
+    it('the extension anchors its group before the owner group: its heading is the one asked for', () => {
+      expect(headings(placing({ before: 'lines' }))).toEqual([MAIN, EARLY_HEADING]);
+    });
+
+    it('anchored after the owner group, the owner group stays first and keeps the heading', () => {
+      expect(headings(placing({ after: 'lines' }))).toEqual([MAIN, LINES]);
+    });
+
+    it('with no anchor the placed group falls after the owner group, which keeps the heading', () => {
+      expect(headings(placing({}))).toEqual([MAIN, LINES]);
+    });
+
+    const EXTRA = { key: 'extra', label: 'Extra Lines', relatedList: 'order_line' };
+    const EXTRA_HEADING = ['extra', 'Extra Lines'];
+    // Two SEPARATE carriers each extend the owner: one top-level
+    // `objectExtensions` is a single carrier, so two of its entries to one
+    // target collapse to the last — `packages[]` gives each its own carrier.
+    const twoCarriers = (early: Record<string, unknown>, extra: Record<string, unknown>) => ({
+      objects: [OPEN, LINE],
+      packages: [
+        { manifest: { objectExtensions: [{ extend: 'order', place: [{ group: EARLY, ...early }] }] } },
+        { manifest: { objectExtensions: [{ extend: 'order', place: [{ group: EXTRA, ...extra }] }] } },
+      ],
+    });
+
+    it('two extensions place over the one child: the group placed FIRST heads it', () => {
+      // `extra` anchors before the owner group, `early` after it: the page order
+      // is extra, lines, early — so `extra` is the first to place order_line.
+      expect(headings(twoCarriers({ after: 'lines' }, { before: 'lines' }))).toEqual([MAIN, EXTRA_HEADING]);
+    });
+
+    it('an extension anchors on ANOTHER extension\'s placed group, not the owner\'s', () => {
+      // `early` anchors before the owner's `lines`; `extra` anchors before the
+      // placed `early`. The rounds splice resolves the chain: the page order is
+      // extra, early, lines — `extra` first.
+      expect(headings(twoCarriers({ before: 'lines' }, { before: 'early' }))).toEqual([MAIN, EXTRA_HEADING]);
+    });
+
+    // On the RECORD PAGE the group's label is drawn only inside a field tab,
+    // and the tab is titled by the group its OWN `groups` list leads with — NOT
+    // by the form's first-placed collision (#43696 M1). So the two can disagree:
+    // the tab reads whichever of the two groups it lists, even where the form
+    // heads the same table with the other.
+    const closedTab = (tabGroups: string[]) => ({
+      objects: [{ ...OPEN, userActions: { create: false, edit: false }, fieldTabs: [{ key: 'items', groups: tabGroups }] }, LINE],
+      objectExtensions: [{ extend: 'order', place: [{ group: EARLY, before: 'lines' }] }],
+    });
+
+    // A field tab names only the object's OWN field groups (ADR-0085), so to
+    // show a tab led by the first-placed group the OBJECT declares that group
+    // (`early`) and an extension places the colliding `lines` AFTER it: `early`
+    // is first-placed and the tab validly names it. (Naming an extension's group
+    // in a base object's fieldTabs is a shape `os validate` refuses.)
+    const earlyLed = {
+      objects: [{ ...OPEN, userActions: { create: false, edit: false },
+        fieldGroups: [OPEN.fieldGroups[0], EARLY], fieldTabs: [{ key: 'items', groups: ['early'] }] }, LINE],
+      objectExtensions: [{ extend: 'order', place: [{ group: LINES_GROUP, after: 'early' }] }],
+    };
+
+    it('a field tab led by the first-placed group reads that group, on a record page (parent offers no form)', () => {
+      expect(headings(earlyLed)).toEqual([MAIN, EARLY_HEADING]);
+      const translations = [{ 'zh-CN': { objects: { order: { _sections: { early: { label: '明细' } } } } } }];
+      expect(validateTranslationReferences({ ...earlyLed, translations } as any)).toEqual([]);
+    });
+
+    it('a field tab led by the OTHER group reads that one, though the form would head the table with the first-placed (M1)', () => {
+      expect(headings(closedTab(['lines']))).toEqual([MAIN, LINES]);
+    });
+
+    it('an OPEN object draws BOTH: the form heads the table with the first-placed group, its field tab with the one the tab leads', () => {
+      const open = {
+        objects: [{ ...OPEN, fieldTabs: [{ key: 'items', groups: ['lines'] }] }, LINE],
+        objectExtensions: [{ extend: 'order', place: [{ group: EARLY, before: 'lines' }] }],
+      };
+      expect(headings(open)).toEqual([MAIN, EARLY_HEADING, LINES]);
+    });
+
+    it('a master-detail block heads the table with the first-placed group, reading placement order (S1)', () => {
+      // The block is the same `MasterDetailForm`: it heads the collection with
+      // the group that places it FIRST in page order. `early` anchors before the
+      // owner's `lines`, so the block asks for `early` — not `lines`, which the
+      // served order lists first.
+      const config = {
+        objects: [CLOSED, LINE],
+        objectExtensions: [{ extend: 'order', place: [{ group: EARLY, before: 'lines' }] }],
+        pages: [page(block())],
+      };
+      expect(headings(config)).toEqual([MAIN, EARLY_HEADING]);
+    });
+
+    it('asks for a key os validate accepts', () => {
+      const translations = [{ 'zh-CN': { objects: { order: { _sections: { early: { label: '明细' } } } } } }];
+      expect(validateTranslationReferences({ ...placing({ before: 'lines' }), translations } as any)).toEqual([]);
+    });
+  });
+
+  describe('an object the stack only EXTENDS: the splice seeds the unseen owner-group anchors (#43696 S3)', () => {
+    // `order` is never declared in `objects`, so there is no owner baseline. The
+    // splice seeds the anchor names no placed group brings — the unseen owner
+    // groups the extensions anchor on — runs the same splice, and strips the
+    // seeded names. A group anchored on an unseen owner group then stands where
+    // the registry stands it (before a no-anchor group, even when the no-anchor
+    // group is placed first); an anchor on another placed group resolves too.
+    const A = { key: 'a', label: 'Group A', relatedList: 'order_line' };
+    const B = { key: 'b', label: 'Group B', relatedList: 'order_line' };
+    const A_HEADING = ['a', 'Group A'];
+    const B_HEADING = ['b', 'Group B'];
+    // `order` is absent from `objects`; each package is one carrier.
+    const extendOnly = (first: Record<string, unknown>, second: Record<string, unknown>) => ({
+      objects: [LINE],
+      packages: [
+        { manifest: { objectExtensions: [{ extend: 'order', place: [first] }] } },
+        { manifest: { objectExtensions: [{ extend: 'order', place: [second] }] } },
+      ],
+    });
+
+    it('a group anchored before an unseen owner group heads the table, whichever order the two are placed', () => {
+      // `a` anchors `before: 'details'` (an owner group the stack never sees);
+      // `b` has no anchor. Seeding `details` splices `a` before it, and `b` falls
+      // to the end, so `a` heads the table in BOTH placement orders — matching
+      // the registry, where `a` would stand before the owner's `details` and `b`.
+      expect(headings(extendOnly({ group: A, before: 'details' }, { group: B }))).toEqual([A_HEADING]);
+      expect(headings(extendOnly({ group: B }, { group: A, before: 'details' }))).toEqual([A_HEADING]);
+    });
+
+    it('an anchor on another placed group resolves: `b before: a` makes `b` head the table', () => {
+      // `a` has no anchor; `b` anchors `before: 'a'`, which IS a placed group, so
+      // nothing is seeded and the rounds splice resolves the chain to b, a.
+      expect(headings(extendOnly({ group: A }, { group: B, before: 'a' }))).toEqual([B_HEADING]);
+    });
+
+    it('asks for a key os validate accepts', () => {
+      const config = extendOnly({ group: A, before: 'details' }, { group: B });
+      const translations = [{ 'zh-CN': { objects: { order: { _sections: { a: { label: '甲' } } } } } }];
+      expect(validateTranslationReferences({ ...config, translations } as any)).toEqual([]);
+    });
+  });
+
   it('asks for no heading the block does not draw', () => {
     const FEE = { name: 'fee', label: 'Fee', fields: { order: { type: 'lookup', reference: 'order' } } };
     // It lists another child, no child at all, or an entry that names none.

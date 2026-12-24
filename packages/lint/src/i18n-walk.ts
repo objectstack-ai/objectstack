@@ -72,7 +72,9 @@
  *   objects.<name>.fields.<field>.placeholder
  *   objects.<name>.fields.<field>.options.<value>
  *     ^ a field an `objectExtensions` entry adds too, keyed under the TARGET
- *       object, whether or not this stack defines it (#42420)
+ *       object, whether or not this stack defines it (#42420); and the texts
+ *       its `fieldPatches` write on the target's own fields (#44273), except
+ *       a `placeholder`, which no read translates
  *   objects.<name>._sections.<section>.label
  *     ^ the heading a field group gives the child table it places
  *       (`fieldGroups[].relatedList`) too (#43379)
@@ -212,6 +214,7 @@ import { expandViewContainer, InlineLocaleMapSchema } from '@objectstack/spec/ui
 import { authorWarnedProperties } from './lint-liveness-properties.js';
 import { walkPageComponents } from './page-walk.js';
 import { objectExtensionsByTarget, recordsOf, servedFieldGroupsByObject, type VisibleObjectExtension } from './object-graph.js';
+import { extensionFieldsOf } from './i18n-walk-field-patches.js';
 import { addOwnerRelatedLists, emptyRelatedListTitles, foldRelatedListExtensions } from './related-list-titles.js';
 import { actionNoticeTranslationSlots } from './i18n-walk-action-notices.js';
 import { childTableHeadings } from './i18n-walk-child-table-headings.js';
@@ -1050,17 +1053,23 @@ function pushRelatedListLabels(
  * object's own field and a field an `objectExtensions` entry adds to it (#42420)
  * are read by the same resolver at the same address, so they are extracted by
  * the same code.
+ *
+ * [#44273] `patchOnly`: `raw` holds only the texts a `fieldPatches` entry writes
+ * on a field this stack does not define. A missing `label` is then the owner's,
+ * so no key is derived from the field's name.
  */
-function pushFieldEntries(out: ExpectedEntry[], objectName: string, fieldName: string, raw: any): void {
+function pushFieldEntries(out: ExpectedEntry[], objectName: string, fieldName: string, raw: any, patchOnly = false): void {
   const field = raw ?? {};
-  pushDerived(
-    out,
-    ['objects', objectName, 'fields', fieldName, 'label'],
-    inlineText(field.label) ?? fieldName,
-    field.label,
-    'field',
-    { objectName },
-  );
+  if (!patchOnly || field.label !== undefined) {
+    pushDerived(
+      out,
+      ['objects', objectName, 'fields', fieldName, 'label'],
+      inlineText(field.label) ?? fieldName,
+      field.label,
+      'field',
+      { objectName },
+    );
+  }
 
   // `inlineHelpText` is the key `FieldSchema` spells help text with, so it
   // is the authored default-locale text of `help` — after `help`, before
@@ -1125,21 +1134,6 @@ function pushFieldEntries(out: ExpectedEntry[], objectName: string, fieldName: s
       pushOption(value, label);
     }
   }
-}
-
-/**
- * [#42420] The fields `objectExtensions` entries add to one object, by name, as
- * the registry folds them ({@link objectExtensionsByTarget}): each entry in
- * fold order, a later writer replacing the whole field.
- */
-function extensionFieldsOf(exts: readonly VisibleObjectExtension[]): Map<string, Record<string, unknown>> {
-  const fields = new Map<string, Record<string, unknown>>();
-  for (const ext of exts) {
-    for (const field of ext.fields) {
-      if (typeof field.name === 'string' && field.name.length > 0) fields.set(field.name, field);
-    }
-  }
-  return fields;
 }
 
 // ─── Object sections (`objects.<o>._sections.<section>.label`) ─────────
@@ -1810,15 +1804,16 @@ export function collectExpectedEntries(
     // Fields (always a record on normalized schemas), as the registry serves
     // them: the object's own, then the ones an extension adds. An extension
     // field of the same name replaces the object's own whole, so its text is
-    // the text a reader sees and the one seeded, under one key (#42420).
-    const extensionFields = extensionFieldsOf(extensionsByTarget.get(objectName) ?? []);
+    // the text a reader sees and the one seeded, under one key (#42420); so is
+    // a text a `fieldPatches` entry writes on the object's own field (#44273).
+    const extensionFields = extensionFieldsOf(extensionsByTarget.get(objectName) ?? [], obj.fields ?? {});
     if (obj.fields && typeof obj.fields === 'object') {
       for (const [fieldName, raw] of Object.entries<any>(obj.fields)) {
-        pushFieldEntries(out, objectName, fieldName, extensionFields.get(fieldName) ?? raw);
+        pushFieldEntries(out, objectName, fieldName, extensionFields.get(fieldName)?.field ?? raw);
         extensionFields.delete(fieldName);
       }
     }
-    for (const [fieldName, field] of extensionFields) pushFieldEntries(out, objectName, fieldName, field);
+    for (const [fieldName, { field }] of extensionFields) pushFieldEntries(out, objectName, fieldName, field);
 
     // Object-nested listViews (object-protocol view bundle).
     if (obj.listViews && typeof obj.listViews === 'object') {
@@ -1871,13 +1866,16 @@ export function collectExpectedEntries(
 
   // [#42420] An extension of an object this stack does not define (a plugin
   // adding a field to another package's object): the stack ships the field, so
-  // it owns the field's text (ADR-0029 D8). Only what the stack writes is emitted:
+  // it owns the field's text (ADR-0029 D8), and so does the text it patches onto
+  // the owner's field (#44273). Only what the stack writes is emitted:
   // the object's own label, and everything else it declares, belongs to the
   // package that defines it.
   const definedObjects = new Set(objects.map((obj) => obj?.name));
   for (const [objectName, exts] of extensionsByTarget) {
     if (definedObjects.has(objectName)) continue;
-    for (const [fieldName, field] of extensionFieldsOf(exts)) pushFieldEntries(out, objectName, fieldName, field);
+    for (const [fieldName, { field, patchOnly }] of extensionFieldsOf(exts, undefined)) {
+      pushFieldEntries(out, objectName, fieldName, field, patchOnly);
+    }
     // [#43379] …and the tab titles its `.custom` arrangement writes, which are
     // this stack's text too. An entry that writes none keeps the owner's title,
     // which is not visible from here and is the owner's to translate.

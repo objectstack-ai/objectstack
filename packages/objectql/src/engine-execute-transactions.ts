@@ -133,11 +133,12 @@ export interface ExecuteTransactionsHost {
   datasourceNameOf: ObjectQL['datasourceNameOf'];
   isSystemLedgerObject: ObjectQL['isSystemLedgerObject'];
   isClosedUnitHandle: ObjectQL['isClosedUnitHandle'];
+  readonly summaryBatchStore: ObjectQL['summaryBatchStore'];
 }
 
 /** The body of `ObjectQL#execute`; the method's docblock there is its contract. */
 export async function execute(
-  this: Pick<ExecuteTransactionsHost, 'getDriver' | 'drivers' | 'defaultDriver'>,
+  this: Pick<ExecuteTransactionsHost, 'getDriver' | 'drivers' | 'defaultDriver' | 'summaryBatchStore'>,
   command: any,
   options?: Record<string, any>,
 ): Promise<any> {
@@ -169,6 +170,8 @@ export async function execute(
     if (!driver.execute) {
         throw new Error('Selected driver does not implement execute()');
     }
+    // [#44239] A raw command may read a roll-up an open batch has yet to recompute.
+    await this.summaryBatchStore.getStore()?.settle();
 
     // Support both call shapes:
     //   execute('SELECT ...', { args: [...] })

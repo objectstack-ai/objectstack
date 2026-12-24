@@ -30,11 +30,15 @@
  *  6. [#43193] two co-signers whose calls both read the approver index before
  *     either clears it: both get their answer and the run goes on exactly once,
  *     through `decide` and through approval links; an index rebuild that meets
- *     a row another call has taken out finishes.
+ *     a row another call has taken out finishes;
+ *  7. [#43127] a hand-over that lists its approvers late leaves the index as a
+ *     hand-over in between made it; the dead-run sweep and the engine's own close
+ *     do not count a request another call moved first; and a request another
+ *     call moved and that is then deleted answers `REQUEST_NOT_FOUND`.
  *
  * ## The dialect axis
  *
- * Pins 1 to 5 run on SQLite. Pin 6 also runs on PostgreSQL where
+ * Pins 1 to 5 and 7 run on SQLite. Pin 6 also runs on PostgreSQL where
  * `OS_TEST_POSTGRES_URL` is set, in a schema of its own, and is a named skip
  * otherwise. No CI job provisions that variable for this package, so its
  * PostgreSQL cell is red-capable and un-run in CI; the change that landed it
@@ -580,6 +584,112 @@ describe('[#42744] the system’s own doors', () => {
     const at = await opened('first_response');
     await meet(() => handOff(at.request), () => DOORS['ann approves'](at.request), slateWrite);
     expect(await told(at)).toEqual({ ...OUTCOMES.approved, timeline: ['approve', 'escalate'] });
+  });
+});
+
+describe('[#43127] what a call that lost the race leaves and answers', () => {
+  for (const [where, stops] of [
+    ['before it takes the replaced approver out', (w: Write) => w.op === 'delete' && w.object === 'sys_approval_approver'],
+    ['before it lists the new approver', (w: Write) => w.op === 'insert' && w.object === 'sys_approval_approver'],
+  ] as const) {
+    it(`a hand-over held ${where}, while another one moves the slate: the index lists each approver the request waits on, once`, async () => {
+      const at = await opened('first_response');
+      const answers = await meet(
+        () => DOORS['ben hands over to cat'](at.request),
+        () => svc.reassign(at.request, { actorId: 'ann', to: 'ben' }, as('ann')),
+        stops,
+      );
+      expect(answers).toMatchObject({ first: { ok: true }, held: { ok: true } });
+      expect(await told(at)).toMatchObject({
+        request: 'pending', slate: 'ben,cat', index: ['ben', 'cat'], timeline: ['reassign', 'reassign'],
+      });
+    });
+  }
+
+  const claims = (w: Write) => w.op === 'update' && w.object === 'sys_approval_request';
+  /** `call`, reading every run as failed. */
+  async function whereRunsFailed<T>(call: () => Promise<T>): Promise<T> {
+    (automation as any).getRun = async () => ({ status: 'failed' });
+    try { return await call(); } finally { delete (automation as any).getRun; }
+  }
+  /** The request and the rows that name it, gone. */
+  const removed = async (id: string) => {
+    for (const object of ['sys_approval_action', 'sys_approval_approver']) {
+      await ql.delete(object, { where: { request_id: id }, multi: true, context: SYS });
+    }
+    await ql.delete('sys_approval_request', { where: { id }, context: SYS });
+  };
+
+  for (const waits of ['pending', 'returned'] as const) {
+    /** A request in that state, the only open one. */
+    const open = async () => {
+      const at = await opened('first_response');
+      if (waits === 'returned') await DOORS['ben sends back'](at.request);
+      const others = await ql.find('sys_approval_request', { where: { status: { $in: ['pending', 'returned'] } }, context: SYS }) as any[];
+      for (const { id } of others) if (id !== at.request) await removed(id);
+      return at;
+    };
+    /** Another call ends the request while the close is held. */
+    const recalled = (id: string) => () => ql.update('sys_approval_request', { id, status: 'recalled' }, { context: SYS });
+
+    it(`the dead-run sweep counts no ${waits} request another call ended first`, async () => {
+      const at = await open();
+      const lost = await whereRunsFailed(() => meet(() => svc.releaseDeadRunRequests(), recalled(at.request), claims));
+      expect(lost.held).toMatchObject({ ok: true, value: { released: 0 } });
+      expect((await told(at)).request).toBe('recalled');
+
+      await open();
+      expect(await whereRunsFailed(() => svc.releaseDeadRunRequests()), 'CONTROL: one it closes is counted').toMatchObject({ released: 1 });
+    });
+
+    it(`the engine's close of a ${waits} request another call ended first is not answered as closed now`, async () => {
+      const close = (at: { request: string; run: string }) => () => (waits === 'pending'
+        ? svc.closeForEndedRun({ requestId: at.request, runId: at.run, runStatus: 'failed' })
+        : svc.closeReturnedForEndedRun({ runId: at.run, runStatus: 'failed' }));
+      const at = await open();
+      const lost = await meet(close(at), recalled(at.request), claims);
+      expect(lost.held).toEqual({ ok: true, value: 'moved' });
+      expect((await told(at)).request).toBe('recalled');
+      expect(await close(await open())(), 'CONTROL').toBe('closed-now');
+    });
+  }
+
+  for (const door of [
+    'ann approves', 'ben rejects', 'ben sends back', 'the submitter recalls', 'ben hands over to cat', 'the submitter resubmits',
+  ] as const) {
+    it(`${door}, a request another call moved and that is gone when it is read again: REQUEST_NOT_FOUND, as a later call gets`, async () => {
+      const at = await opened('first_response');
+      if (door === 'the submitter resubmits') await DOORS['ben sends back'](at.request);
+      const find = ql.find.bind(ql);
+      const answers = await meet(() => DOORS[door](at.request), async () => {
+        await ql.update('sys_approval_request', { id: at.request, status: 'recalled' }, { context: SYS });
+        // The next read of the request finds it deleted.
+        (ql as any).find = async (object: string, options: any) => {
+          if (object === 'sys_approval_request' && options?.where?.id === at.request) {
+            delete (ql as any).find;
+            await removed(at.request);
+          }
+          return await find(object, options);
+        };
+      }, claims).finally(() => { delete (ql as any).find; });
+      expect(answers.held).toEqual({ ok: false, message: `REQUEST_NOT_FOUND: ${at.request}` });
+      expect(await answered(DOORS[door](at.request))).toMatchObject({ ok: false, message: expect.stringMatching(/^REQUEST_NOT_FOUND/) });
+    });
+  }
+
+  it('a resubmit whose run does not wait on the request: the refusal names the submitter\'s recall, a decision\'s the administrator\'s', async () => {
+    const at = await opened('first_response');
+    const elsewhere = async (call: () => Promise<Answer>) => {
+      const real = automation.suspensionOf.bind(automation);
+      (automation as any).suspensionOf = async (run: string) => ({ ...(await real(run)), correlation: 'areq_other' });
+      try { return await call(); } finally { delete (automation as any).suspensionOf; }
+    };
+    expect(await elsewhere(() => answered(DOORS['ann approves'](at.request))))
+      .toMatchObject({ ok: false, message: expect.stringMatching(/An administrator can recall the request to release the record\.$/) });
+    await DOORS['ben sends back'](at.request);
+    expect(await elsewhere(() => answered(DOORS['the submitter resubmits'](at.request))))
+      .toMatchObject({ ok: false, message: expect.stringMatching(/Only its submitter can recall the request\.$/) });
+    expect(await answered(DOORS['the submitter recalls'](at.request)), 'the way out it names is open').toMatchObject({ ok: true });
   });
 });
 

@@ -826,6 +826,13 @@ function MetadataResourceEditPageImpl({
   // making a transport failure look like a structurally broken item. Set
   // in the load catch block, reset at the start of each load.
   const [loadFailed, setLoadFailed] = React.useState(false);
+  // objectstack#44285 — the client whose LOAD of this item got no answer, `null`
+  // otherwise. ⛔ Set by the load effect alone: `loadFailed` also stands for a
+  // refused draft and for the re-read after a save or a publish, and neither is
+  // a load to run again on the metadata-refresh pulse (see `outsidePulse`).
+  const [unloadedBy, setUnloadedBy] = React.useState<typeof client | null>(null);
+  // The item the edit buffer below is for.
+  const bufferOfRef = React.useRef<string | null>(null);
   // objectstack#29148 — the pending draft's read was REFUSED (`403`), which is
   // not "no draft": a draft nobody here may read still exists. No buffer is
   // installed over it (the published body is not offered to edit), every write
@@ -1665,7 +1672,23 @@ function MetadataResourceEditPageImpl({
     setLoading(true);
     setError(null);
     setLoadFailed(false);
+    setUnloadedBy(null);
     setDraftRefused(null);
+    // objectstack#44285 — another item's content leaves the page before this
+    // one is read, as on a fresh page: if the read fails, what the page holds is
+    // no edit of this item. A re-read of the same item keeps what is on screen.
+    const bufferOf = JSON.stringify([type, name, bundleMember ?? null]);
+    if (bufferOfRef.current !== bufferOf) {
+      bufferOfRef.current = bufferOf;
+      setDraft({});
+      draftSnapshotRef.current = null;
+      setLayered(null);
+      setIssues([]);
+      setHasDraft(false);
+      setDraftChanges(null);
+      setDraftDiagnostics(undefined);
+      setOutsideDraftBehind(false);
+    }
     (async () => {
       try {
         const scope = {
@@ -1718,6 +1741,7 @@ function MetadataResourceEditPageImpl({
             }),
           });
           setLoadFailed(true);
+          setUnloadedBy(client);
           setLoading(false);
           return;
         }
@@ -1799,6 +1823,7 @@ function MetadataResourceEditPageImpl({
           // issues the empty-default form would otherwise produce, and make
           // the top error banner explicit about what actually went wrong.
           setLoadFailed(true);
+          setUnloadedBy(client);
           setError(
             tFormat('engine.edit.loadFailed', locale, {
               type,
@@ -3170,6 +3195,11 @@ function MetadataResourceEditPageImpl({
   //    `hasDraft`: the load clears it).
   // A pulse that arrives while the page loads, saves, publishes or discards is
   // checked after that settles; an unchanged answer changes nothing.
+  // objectstack#44285 — a page whose load got no answer runs that load again on
+  // the pulse instead: there is no loaded draft state to compare. Unsaved edits
+  // (a re-read of the same item failed under them) hold it the same way. A
+  // client that was never answered is replaced on the same pulse
+  // (`useMetadataClient`), and that alone starts the load.
   const [outsidePulse, setOutsidePulse] = React.useState(0);
   const [outsidePulseChecked, setOutsidePulseChecked] = React.useState(0);
   React.useEffect(() => subscribeMetadataRefresh(() => setOutsidePulse((n) => n + 1)), []);
@@ -3180,6 +3210,13 @@ function MetadataResourceEditPageImpl({
     if ((outsidePulse === outsidePulseChecked && !outsideRelease) || outsideCheckHeld || !name) return;
     let cancelled = false;
     const pulse = outsidePulse;
+    if (unloadedBy) {
+      if (unloadedBy !== client) return;
+      setOutsidePulseChecked(pulse);
+      setOutsideDraftBehind(isDirty);
+      if (!isDirty) setReloadKey((k) => k + 1);
+      return;
+    }
     void (async () => {
       const read = await readDraftForSave(client, type, name, readActivePackageBinding(), bundleMember);
       if (cancelled) return;
@@ -3212,7 +3249,7 @@ function MetadataResourceEditPageImpl({
     return () => {
       cancelled = true;
     };
-  }, [outsidePulse, outsidePulseChecked, outsideRelease, outsideCheckHeld, client, type, name, bundleMember, hasDraft, isDirty]);
+  }, [outsidePulse, outsidePulseChecked, outsideRelease, outsideCheckHeld, client, type, name, bundleMember, hasDraft, isDirty, unloadedBy]);
 
   // The write gates — hoisted above the early `loading` return so the
   // keyboard / blocker effects below can read them. The item

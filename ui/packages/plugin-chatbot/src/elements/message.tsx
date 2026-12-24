@@ -371,8 +371,8 @@ const ANSWER_COMPONENTS: NonNullable<MessageResponseProps["components"]> = {
   th: ({ className, node: _node, ...props }) => (
     <th
       className={cn(
-        "whitespace-nowrap bg-muted px-3 py-1.5 text-left font-semibold text-[13px]",
-        "first:sticky first:left-0 first:z-[1] first:border-r first:border-border",
+        "whitespace-nowrap bg-muted px-3 py-1.5 text-start font-semibold text-[13px]",
+        "first:sticky first:start-0 first:z-[1] first:border-e first:border-border",
         className
       )}
       data-streamdown="table-header-cell"
@@ -383,7 +383,7 @@ const ANSWER_COMPONENTS: NonNullable<MessageResponseProps["components"]> = {
     <td
       className={cn(
         "px-3 py-1.5 text-[13px]",
-        "first:sticky first:left-0 first:z-[1] first:border-r first:border-border first:bg-background",
+        "first:sticky first:start-0 first:z-[1] first:border-e first:border-border first:bg-background",
         className
       )}
       data-streamdown="table-cell"

@@ -177,6 +177,10 @@ const requests: Array<{ url: string; method: string; body?: string }> = [];
 import { MetadataResourceListPage } from './ResourceListPage';
 import { registerBuiltinAnchors } from './anchors';
 import { t, tFormat } from './i18n';
+// The page loads these on demand; paying the first load here keeps it out of a case's clock.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 
 registerBuiltinAnchors();
 
@@ -461,11 +465,11 @@ describe("the row's controls stay in reach on a narrow screen (objectui#13091)",
     // The grid holds one column at its right edge: the row's controls are that
     // column, its trailing cell.
     expect(active).toBe(clone);
-    expect(clone).toHaveClass('sticky', 'right-0');
+    expect(clone).toHaveClass('sticky', 'end-0');
     expect(clone.parentElement!.lastElementChild).toBe(clone);
     // Its header cell is pinned the same way, so the column head stays with it.
     const headers = Array.from(scroller.querySelectorAll('thead th'));
-    expect(headers[headers.length - 1]).toHaveClass('sticky', 'right-0');
+    expect(headers[headers.length - 1]).toHaveClass('sticky', 'end-0');
     expect(headers[headers.length - 1]).toHaveTextContent(t('engine.catalog.col.active', ADMIN_LOCALE));
   });
 
@@ -479,7 +483,7 @@ describe("the row's controls stay in reach on a narrow screen (objectui#13091)",
     canCreateRule = false;
     mount();
     const active = cellOf(await screen.findByTestId(`catalog-active-${KEY}`));
-    expect(active).toHaveClass('sticky', 'right-0');
+    expect(active).toHaveClass('sticky', 'end-0');
     expect(active).not.toHaveClass('right-28');
     expect(active.className).toContain('group-data-[overflow-right=true]/hscroll:before:opacity-100');
     expect(active.parentElement!.lastElementChild).toBe(active);

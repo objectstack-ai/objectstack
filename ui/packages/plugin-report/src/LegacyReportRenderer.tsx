@@ -77,7 +77,7 @@ export const LegacyReportRenderer: React.FC<LegacyReportRendererProps> = ({ sche
               ) : (
                  // Simple Fallback Table if Grid plugin missing
                  <div className="overflow-x-auto">
-                     <table className="w-full text-sm text-left">
+                     <table className="w-full text-sm text-left rtl:text-right">
                          <thead className="text-xs uppercase bg-muted">
                              <tr>
                                  {columns?.map((col: any) => (

@@ -166,10 +166,12 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:publish-refuses-views-and-dashboards-that-save-and-do-not-work':
     ['views', 'viewItems', 'objects', 'dashboards', 'apps'],
   '19:pull-job-organization-required-under-walled-posture': ['jobs'],
+  '19:pull-writes-its-jobs-organization-only': ['mappings'],
   '19:record-site-date-number-ordering-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:refusal-reasons-list-literal-judged': ['hooks', 'actions', 'objects'],
   '19:related-lists-declared-is-tab-list': ['objects', 'objectExtensions'],
+  '19:row-table-row-action-copy-templates-refused': ['pages'],
   '19:screen-field-type-closed': ['flows'],
   '19:seal-default-chain-column-refused': ['objects'],
   '19:seed-key-blank-record-refused': ['data'],
@@ -178,6 +180,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:seed-record-refused-before-load': ['data'],
   '19:seed-summary-value-not-stored': ['data'],
   '19:stack-residual-extension-registered-and-jobs-judged': ['jobs', 'objectExtensions'],
+  '19:time-relative-window-counts-from-the-organization-day': ['flows'],
   '19:timestamp-call-number-field-ordering-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:tool-record-binding-required': ['tools'],

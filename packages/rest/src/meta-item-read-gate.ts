@@ -90,6 +90,8 @@ import {
     // [#27884] The type-level read row, shared with the engine's stored-row
     // read gate — see `META_TYPE_READ_CAPABILITIES` below.
     STORED_METADATA_TYPE_READ_CAPABILITIES,
+    // Who may read a package: the cohort `GET /packages` admits.
+    OBJECT_SCHEMA_READ_ONLY_EXEMPT_CAPABILITIES,
 } from '@objectstack/metadata-core';
 import { ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE, ANONYMOUS_DENY_STATUS } from '@objectstack/core';
 // [#22614] The registry's one spelling of a container's binding, through its
@@ -98,6 +100,8 @@ import { deriveViewContainerObject } from '@objectstack/metadata/view-container'
 import type { ExpandedViewItem } from '@objectstack/spec/ui';
 import { isEndpointMatchAuthority, selectServedEndpoints } from './served-endpoints.js';
 import { logError, logWarn } from './log.js';
+import { packageAnswerOf } from './package-answer.js';
+import type { PackageAnswerForm } from './package-answer.js';
 import { listUnopenedBookDocs, warnUnopenedBookDocs, warnUnreachedBookDocs } from './book-unreached-docs.js';
 import type { UnopenedBookDoc } from './book-unreached-docs.js';
 import { metaRepresentationCaching } from './meta-representation-validator.js';
@@ -1924,6 +1928,8 @@ async function docGateKind(
  *    otherwise; holdings that cannot be resolved deny (ADR-0049).
  *  - `skill` — [#40942] served without its `instructions` to a caller
  *    {@link mayReadSkillInstructions} does not admit; never refused.
+ *  - `package` — each item inside it as this gate serves that item, and no
+ *    credential to anyone ({@link createPackageAnswer}); never refused.
  *
  * One audience resolution, the docs reads' own ({@link resolveDocsAudience}),
  * for every door — ⛔ no second resolver. NOT here: the ADR-0106 object mask,
@@ -2190,7 +2196,34 @@ export function createMetaItemReadGate(
         };
     }
 
+    if (metaType === 'package') {
+        // A package is served as every package door serves it
+        // ({@link createPackageAnswer}); it is never refused here, since the
+        // type is refused before the read ({@link metaTypeReadRefusal}).
+        const answer = createPackageAnswer(sources);
+        return async (document) => serve(document == null ? document : await answer(document));
+    }
+
     return async (document) => serve(document);
+}
+
+// ── A package answer ──────────────────────────────────────────────────────────
+
+/**
+ * THE function every package answer goes through — see `./package-answer.ts`
+ * for the rule. Bound here to the item rules of this module, so a rule added to
+ * a type's gate reaches the packages that hold items of the type.
+ *
+ * Called once per request; the returned function answers as many packages as
+ * the request serves, over one reading of the caller, the books and the docs.
+ */
+export function createPackageAnswer(
+    sources: MetaItemReadGateSources,
+): <T>(body: T, form?: PackageAnswerForm) => Promise<T> {
+    return packageAnswerOf(
+        { typeReadRefusal: metaTypeReadRefusal, itemReadGate: createMetaItemReadGate, policy: STORED_VERSION_DOOR_POLICY },
+        sources,
+    );
 }
 
 // ── THE list gate ─────────────────────────────────────────────────────────────
@@ -2250,6 +2283,8 @@ export function createMetaItemReadGate(
  *    every doc.
  *  - `skill` — [#40942] each skill without its `instructions` for a caller
  *    {@link mayReadSkillInstructions} does not admit — the item arm's rule.
+ *  - `package` — each package through {@link createPackageAnswer}, the item
+ *    arm's rule.
  *
  * Every other type is returned as given. One audience resolution, the docs
  * reads' own ({@link resolveDocsAudience}) — ⛔ no second resolver.
@@ -2402,6 +2437,16 @@ export function createMetaListReadGate(
         };
     }
 
+    if (metaType === 'package') {
+        // The list face of the `package` arm above.
+        return async (items) => {
+            const answer = createPackageAnswer(sources);
+            const served: any[] = [];
+            for (const item of items) served.push(await answer(item));
+            return served;
+        };
+    }
+
     return async (items) => items;
 }
 
@@ -2524,6 +2569,26 @@ export function isPublicAudienceRead(
 export const META_TYPE_READ_CAPABILITIES: Readonly<Record<string, string>> = STORED_METADATA_TYPE_READ_CAPABILITIES;
 
 /**
+ * The capabilities ANY of which admits a read of the type `package`: the
+ * cohort of `GET /packages`, `/packages/:id` and `/packages/:id/export`
+ * (`requireReadCapability`, `packages/runtime/src/domains/packages.ts`), read
+ * from the one constant that door reads. The `/meta` doors serve the same
+ * installed packages, so they admit the same callers.
+ *
+ * Beside {@link META_TYPE_READ_CAPABILITIES} and not a row of it: that table is
+ * shared with the engine's stored-row gate and names one capability per type.
+ */
+const PACKAGE_READ_CAPABILITIES: readonly string[] = OBJECT_SCHEMA_READ_ONLY_EXEMPT_CAPABILITIES;
+
+/** The capabilities a read of `folded` asks, any one of which is enough; `undefined` when it asks none. */
+function typeReadCapabilities(folded: string): readonly string[] | undefined {
+    if (folded === 'package') return PACKAGE_READ_CAPABILITIES;
+    return Object.prototype.hasOwnProperty.call(META_TYPE_READ_CAPABILITIES, folded)
+        ? [META_TYPE_READ_CAPABILITIES[folded]]
+        : undefined;
+}
+
+/**
  * [#21087] Why a `/meta` read of a {@link META_TYPE_READ_CAPABILITIES} type is
  * not served — DATA, written by each transport in its own envelope, like
  * {@link MetaItemReadRefusal}. `401 UNAUTHENTICATED` (the shared anonymous-deny
@@ -2547,9 +2612,9 @@ export type MetaTypeReadRefusal =
  *
  * Answers `undefined` — go on, nothing sent — for a write, for an unlisted
  * type, and for a caller whose resolved `systemPermissions` hold the row's
- * capability. Otherwise the refusal. The message names the capability and
- * nothing else: a refused caller learns which grant to ask for, never whether
- * a name exists.
+ * capability (for `package`, one of {@link PACKAGE_READ_CAPABILITIES}).
+ * Otherwise the refusal. The message names the capability and nothing else: a
+ * refused caller learns which grant to ask for, never whether a name exists.
  *
  * ⛔ No `isSystem` arm. Both transports resolve a `/meta` caller from the
  * request itself, and inbound HTTP never carries `isSystem`, so such an arm
@@ -2566,8 +2631,8 @@ export function metaTypeReadRefusal(
     if (verb !== 'GET' && verb !== 'HEAD') return undefined;
     if (typeof type !== 'string' || type.length === 0) return undefined;
     const folded = canonicalMetaUrlType(type);
-    if (!Object.prototype.hasOwnProperty.call(META_TYPE_READ_CAPABILITIES, folded)) return undefined;
-    const capability = META_TYPE_READ_CAPABILITIES[folded];
+    const capabilities = typeReadCapabilities(folded);
+    if (!capabilities) return undefined;
     const ctx = caller && typeof caller === 'object'
         ? caller as { userId?: unknown; systemPermissions?: unknown }
         : undefined;
@@ -2575,11 +2640,11 @@ export function metaTypeReadRefusal(
         return { status: ANONYMOUS_DENY_STATUS, code: ANONYMOUS_DENY_CODE, message: ANONYMOUS_DENY_MESSAGE };
     }
     const held = Array.isArray(ctx.systemPermissions) ? ctx.systemPermissions : [];
-    if (held.includes(capability)) return undefined;
+    if (capabilities.some((capability) => held.includes(capability))) return undefined;
     return {
         status: 403,
         code: 'PERMISSION_DENIED',
-        message: `Reading ${folded} metadata requires the \`${capability}\` capability.`,
+        message: `Reading ${folded} metadata requires the ${capabilities.map((c) => `\`${c}\``).join(' or ')} capability.`,
     };
 }
 

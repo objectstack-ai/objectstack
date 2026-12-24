@@ -580,7 +580,7 @@ export function PeoplePicker({
       {/* Search */}
       <div className="relative">
         <Search
-          className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+          className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
           aria-hidden
         />
         <Input
@@ -597,7 +597,7 @@ export function PeoplePicker({
         />
         {query.loading && (
           <Loader2
-            className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground"
+            className="pointer-events-none absolute end-2.5 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground"
             aria-hidden
           />
         )}
@@ -613,7 +613,7 @@ export function PeoplePicker({
           id="people-picker-list"
           role="listbox"
           aria-busy={query.loading}
-          className={cn('flex flex-col gap-0.5 pr-2 transition-opacity', refetching && 'opacity-70')}
+          className={cn('flex flex-col gap-0.5 pe-2 transition-opacity', refetching && 'opacity-70')}
         >
           {candidateError ? (
             <div
