@@ -384,7 +384,8 @@ describe("objectstack#41808 — the auth client's boot reads are asked at parse 
   const authReads = () => [ORG_LIST, MEMBER, CONFIG].flatMap(calls);
 
   /** `AuthProvider`'s boot reads and the account menu's config read, over the real auth client. */
-  async function authClientReads(): Promise<void> {
+  async function authClientReads(lang: string = LANG): Promise<void> {
+    document.documentElement.lang = lang; // `main.tsx` sets it before render
     const client = createAuthClient({ baseURL: '/api/v1/auth' });
     await Promise.all([client.listOrganizations(), client.getActiveMember(), client.getConfig()]);
     await settle();
@@ -398,7 +399,9 @@ describe("objectstack#41808 — the auth client's boot reads are asked at parse 
       expect(init?.credentials).toBe('include');
       const headers = new Headers(init?.headers);
       expect(headers.get('Authorization')).toBe(`Bearer ${TOKEN}`);
-      expect(headers.has('Accept-Language')).toBe(false);
+      // The bearer fetch states the console's language (objectstack#45074): without it
+      // here none of the three would be adopted, and each would be asked twice.
+      expect(headers.get('Accept-Language')).toBe(LANG);
       expect(headers.has('X-Tenant-ID')).toBe(false);
     }
   });
@@ -408,11 +411,46 @@ describe("objectstack#41808 — the auth client's boot reads are asked at parse 
     readAnswer = (path) => json(path === ORG_LIST ? [{ id: ORG, name: 'Acme', slug: 'acme' }] : { from: 'parse', path });
     parse();
     await settle();
+    document.documentElement.lang = LANG;
     const client = createAuthClient({ baseURL: '/api/v1/auth' });
     expect(await client.listOrganizations()).toEqual([{ id: ORG, name: 'Acme', slug: 'acme' }]);
     expect(await client.getActiveMember()).toMatchObject({ from: 'parse', path: MEMBER });
     await client.getConfig();
     for (const path of [ORG_LIST, MEMBER, CONFIG]) expect(calls(path)).toHaveLength(1);
+  });
+
+  it('objectstack#45074 — the whole boot, both wrappers: every read leaves the page once', async () => {
+    returningVisit();
+    parse();
+    await settle();
+    await consoleReads();
+    await consoleI18nReads();
+    await authClientReads();
+    for (const path of [PERMISSIONS, LAUNCHER, APP_LIST, BUNDLE, TRANSLATIONS, LOCALES, ORG_LIST, MEMBER, CONFIG]) {
+      expect(calls(path), path).toHaveLength(1);
+    }
+  });
+
+  it('objectstack#45074 — first visit, no booted language kept: nothing early, and the client asks each once in its own', async () => {
+    returningVisit();
+    localStorage.removeItem('os:boot:lang');
+    parse();
+    await settle();
+    expect(authReads()).toHaveLength(0);
+    await authClientReads('ja');
+    expect(authReads()).toHaveLength(3);
+    for (const [, init] of authReads()) expect(new Headers(init?.headers).get('Accept-Language')).toBe('ja');
+  });
+
+  it('a language switch since the last load is a different question: the client asks itself', async () => {
+    returningVisit();
+    parse();
+    await settle();
+    await authClientReads('ja');
+    for (const path of [ORG_LIST, MEMBER, CONFIG]) {
+      expect(calls(path)).toHaveLength(2);
+      expect(new Headers(calls(path)[1]![1]?.headers).get('Accept-Language')).toBe('ja');
+    }
   });
 
   it('the member row is dropped when the session names another organization: the client asks itself', async () => {
