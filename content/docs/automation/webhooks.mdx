@@ -104,9 +104,11 @@ A webhook reaches the dispatcher one of two ways:
   Each switch writes that holder's
   own `sys_metadata_activation` row of type `webhook` and overrides the
   declared `isActive` in either direction
-  (ADR-0131 D6, regime C — the door, its authority tiers and its refusals are
-  the ones the declared-sharing-rule switch uses). To change one, author a copy
-  under a new name as a `sys_webhook` row and switch the declared one off.
+  (ADR-0131 D6, regime C — the door and its authority tiers are the ones the
+  declared-sharing-rule switch uses, and so are its refusals, with one more:
+  switching on a webhook that names no trigger is refused). To change one,
+  author a copy under a new name as a `sys_webhook` row and switch the declared
+  one off.
   Deliveries of a declared webhook carry `ref_id = declared:<package>/<name>`,
   or `declared:<name>` for one the environment declares (ADR-0150).
 - **Authored by an organization** — a `sys_webhook` row (§3.1), switched by its
