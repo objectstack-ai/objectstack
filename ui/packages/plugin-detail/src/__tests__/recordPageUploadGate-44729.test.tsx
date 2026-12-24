@@ -61,6 +61,7 @@ const pick = async () => {
   });
 };
 /** Lets a save that WAS accepted reach the data source before "none was" is asserted. */
+// eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing was written
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
 const notice = () => screen.queryByTestId('upload-in-flight-notice');
 
@@ -105,6 +106,7 @@ describe('the save bar waits for an upload (objectstack#44729)', () => {
     await pick();
     fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true });
     fireEvent.click(screen.getAllByRole('button', { name: UPLOADING }).at(-1)!);
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing was written
     await flush();
     expect(ds.update).not.toHaveBeenCalled();
     // The session is still open: an empty draft must not read as "nothing to save".
@@ -152,13 +154,12 @@ describe('the single-field in-place editor waits for an upload (objectstack#4472
   }
   const layer = () => document.querySelector('[data-field-in-place-editor="signed_copy"]') as HTMLElement | null;
   const clickElsewhere = async () => {
-    // The layer listens for an outside press from the tick after it opened.
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- yields a macrotask: the layer listens for an outside press from the tick after it opened
     await flush();
     const target = screen.getByTestId('elsewhere');
     fireEvent.pointerDown(target);
     fireEvent.mouseDown(target);
     fireEvent.click(target);
-    await flush();
   };
 
   it('a click elsewhere and Enter keep the editor open mid-upload, and save the file id after it', async () => {
@@ -168,6 +169,7 @@ describe('the single-field in-place editor waits for an upload (objectstack#4472
     await pick();
     await clickElsewhere();
     fireEvent.keyDown(layer()!, { key: 'Enter' });
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing was written and the editor stayed
     await flush();
     expect(dataSource.update).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
@@ -189,6 +191,7 @@ describe('the single-field in-place editor waits for an upload (objectstack#4472
     fireEvent.keyDown(layer()!, { key: 'Escape' });
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     await settle();
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that the late file is never written
     await flush();
     expect(dataSource.update).not.toHaveBeenCalled();
   });
@@ -204,7 +207,7 @@ describe('the record overlay waits for an upload (objectstack#44729)', () => {
           objectName={OBJECT}
           recordId="r1"
           record={{ ...record, signed_copy: 'file_old' }}
-          objectSchema={{ name: OBJECT, fields: { name: { type: 'text', label: 'Name' }, signed_copy: FIELD } }}
+          objectSchema={{ fields: { name: { type: 'text', label: 'Name' }, signed_copy: FIELD } }}
           onFieldSave={onFieldSave}
         />
       </UploadProvider>,
@@ -213,6 +216,7 @@ describe('the record overlay waits for an upload (objectstack#44729)', () => {
     await waitFor(() => expect(document.querySelector('input[type="file"]')).not.toBeNull());
     await pick();
     fireEvent.keyDown(window, { key: 'Enter', metaKey: true });
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing was written
     await flush();
     expect(onFieldSave).not.toHaveBeenCalled();
     expect(notice()).toHaveTextContent(REASON);

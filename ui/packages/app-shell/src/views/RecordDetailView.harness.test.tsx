@@ -3619,6 +3619,7 @@ describe('RecordDetailView.recordEditState-35599', () => {
       const held = headerSaves();
       expect(held).toHaveLength(1);
       fireEvent.click(held[0]);
+      // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing was written
       await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
       expect(batchTransaction).not.toHaveBeenCalled();
       expect(update).not.toHaveBeenCalled();
