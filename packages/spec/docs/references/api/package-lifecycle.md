@@ -189,7 +189,7 @@ What a refused per-commit revert names: the items changed since, and how to answ
 
 ## EnsureOrganizationCustomizationPackageRequest
 
-Request of the organization customization package's ensure door. It takes no input: the package's id, namespace, name and the two types it takes are fixed constants of the spec, never requested. Any key is refused.
+Request of the organization customization package's ensure door. It takes no input: the package's id, namespace, name and the types it takes are fixed constants of the spec, never requested. Any key is refused.
 
 ### Properties
 

@@ -43,6 +43,8 @@
     "AiAgentBatchProblemReason": "api/AiAgentBatchProblemReason",
     "AiAgentBatchProblemReasonSchema": "api/AiAgentBatchProblemReason",
     "AiAgentBatchProblemSchema": "api/AiAgentBatchProblem",
+    "AiAgentBatchQuery": "api/AiAgentBatchQuery",
+    "AiAgentBatchQuerySchema": "api/AiAgentBatchQuery",
     "AiAgentBatchRefusalReason": "api/AiAgentBatchRefusalReason",
     "AiAgentBatchRefusalReasonSchema": "api/AiAgentBatchRefusalReason",
     "AiAgentBatchRequest": "api/AiAgentBatchRequest",

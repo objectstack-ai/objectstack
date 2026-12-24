@@ -46,6 +46,8 @@
     "AiAgentBatchProblemReason": "src/api/ai-agent-batch.zod.ts#AiAgentBatchProblemReason (type)",
     "AiAgentBatchProblemReasonSchema": "src/api/ai-agent-batch.zod.ts#AiAgentBatchProblemReasonSchema (const)",
     "AiAgentBatchProblemSchema": "src/api/ai-agent-batch.zod.ts#AiAgentBatchProblemSchema (const)",
+    "AiAgentBatchQuery": "src/api/ai-agent-batch.zod.ts#AiAgentBatchQuery (type)",
+    "AiAgentBatchQuerySchema": "src/api/ai-agent-batch.zod.ts#AiAgentBatchQuerySchema (const)",
     "AiAgentBatchRefusalReason": "src/api/ai-agent-batch.zod.ts#AiAgentBatchRefusalReason (type)",
     "AiAgentBatchRefusalReasonSchema": "src/api/ai-agent-batch.zod.ts#AiAgentBatchRefusalReasonSchema (const)",
     "AiAgentBatchRequest": "src/api/ai-agent-batch.zod.ts#AiAgentBatchRequest (type)",

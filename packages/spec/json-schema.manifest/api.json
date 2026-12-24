@@ -23,6 +23,7 @@
     "api/AiAgentBatchPreview",
     "api/AiAgentBatchProblem",
     "api/AiAgentBatchProblemReason",
+    "api/AiAgentBatchQuery",
     "api/AiAgentBatchRefusalReason",
     "api/AiAgentBatchRequest",
     "api/AiAgentBatchStatus",
