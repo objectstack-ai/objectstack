@@ -14,8 +14,9 @@
  *    the package is disabled (#43917). The action served on an object, its
  *    declaration and its body are one item's: the two sides differ in their
  *    label and in the input they ask for, and every run below reads all three.
- *    Every door judges the declaration of the action whose body runs, so what
- *    one side alone declares holds for that side's body only.
+ *    For an environment's own action beside a package's action, every door
+ *    judges the declaration of the action whose body runs, so what one side
+ *    alone declares holds for that side's body only.
  *
  * ## The composition
  *
@@ -91,11 +92,14 @@ const script = (name: string, object: string, ran: string) => ({
     body: { language: 'js', source: `return { ran: '${ran}' };`, capabilities: [] },
 });
 const objectOf = (name: string) => ({ name, label: name, sharingModel: 'private', fields: { name: { name: 'name', type: 'text', label: 'Name' } } });
+/** The package's action on its own object, listed there and as an item, and a stored customization of it that has its own body and requires a permission. */
+const CUSTOMIZED = 'customized_own';
+const customization = { ...script(CUSTOMIZED, INVOICE, 'customization'), requiredPermissions: ['qa_special'], overrides: { package: BETA, basedOn: '1.0.0' } };
 const HOST_MANIFEST = { id: HOST, name: 'host', namespace: 'host', version: '1.0.0', type: 'app' };
 const BETA_MANIFEST = {
     id: BETA, name: 'Beta', namespace: 'beta', version: '1.0.0', type: 'module', dependencies: { [HOST]: '*' },
-    objects: [{ ...objectOf(INVOICE), actions: [script(INSIDE.name, INSIDE.pkg, 'package'), ...JUDGED.filter(({ inside }) => inside).map((p) => judgedOf('package', p))] }],
-    actions: [...ALL.map(({ name, pkg }) => script(name, pkg, 'package')), ...JUDGED.filter(({ inside }) => !inside).map((p) => judgedOf('package', p))],
+    objects: [{ ...objectOf(INVOICE), actions: [script(CUSTOMIZED, INVOICE, 'package'), script(INSIDE.name, INSIDE.pkg, 'package'), ...JUDGED.filter(({ inside }) => inside).map((p) => judgedOf('package', p))] }],
+    actions: [script(CUSTOMIZED, INVOICE, 'package'), ...ALL.map(({ name, pkg }) => script(name, pkg, 'package')), ...JUDGED.filter(({ inside }) => !inside).map((p) => judgedOf('package', p))],
 };
 
 /** How the package reaches the kernel: installed on the running server, or part of the booted app. */
@@ -436,5 +440,24 @@ describe('[#43761, #43917] an action of the environment beside an installed pack
                 await expectJudgedBy(rig, 'environment', `${state}, restarted`);
             }, 60_000);
         });
+
+        it('after a restart, runs a customization\'s body only for a caller who holds the permission it requires', async () => {
+            const root = mkdtempSync(join(base, 'case-'));
+            process.env.OS_HOME = mkdtempSync(join(base, 'home-'));
+            let rig = await boot(root, environmentId, 'installed');
+            try {
+                const { packageId } = (await http(rig, 'POST', `/packages/${BETA}/ensure-customization`, {})).data;
+                await rig.protocol.saveMetaItem({ type: 'action', name: CUSTOMIZED, packageId, item: customization });
+                await rig.kernel.shutdown();
+                rig = await boot(root, environmentId, 'installed');
+                for (const path of [INVOICE, `beta/${INVOICE}`]) for (const input of ['package_input', 'customization_input']) {
+                    const answer = await http(rig, 'POST', `/actions/${path}/${CUSTOMIZED}`, { params: { [input]: 'x' } });
+                    // The caller does not hold it: a refusal, or the package's own action, which requires none.
+                    expect([400, 403, 'package'], `${path}, ${input}: ${answer.message}`).toContain(answer.status === 200 ? ranBy(answer.data) : answer.status);
+                }
+            } finally {
+                await rig.kernel.shutdown();
+            }
+        }, 60_000);
     });
 });
