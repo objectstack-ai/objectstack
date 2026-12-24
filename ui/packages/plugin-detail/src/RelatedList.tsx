@@ -60,6 +60,7 @@ import {
   collectPredicateFieldRefs,
   columnIdentity,
   columnHeader,
+  compareByOptionOrder,
   compareSortValues,
   declaredNameField,
   deriveTitleField,
@@ -70,6 +71,7 @@ import {
   isPlatformSortableField,
   isUnmaterializedFieldType,
   listViewPredicates,
+  optionRanksOf,
   parentRelationshipFieldDef,
   parseRelatedColumn,
   type FieldContainerLike,
@@ -78,6 +80,7 @@ import {
   declaresQuantityUnit,
   withObjectUnitCode,
   recordDisplayValueAt,
+  singleChoiceOptions,
   resolveNameField,
   composeParentScopeFilter,
   isMultiValueRelationship,
@@ -3767,8 +3770,17 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       row,
       keys: levels.map((level) => getSortValue(row[level.field], { labels: lookupLabels[level.field] })),
     }));
+    // objectstack#43735 — a single-choice field sorts in the order of its
+    // options, as the windowed list's server sort does.
+    const ranks = levels.map((level) => optionRanksOf(singleChoiceOptions(objectSchema?.fields?.[level.field])));
     keyed.sort((a, b) => {
       for (let i = 0; i < levels.length; i += 1) {
+        const rank = ranks[i];
+        if (rank) {
+          const placed = compareByOptionOrder(a.keys[i], b.keys[i], rank, levels[i].order === 'asc' ? 'asc' : 'desc');
+          if (placed !== 0) return placed;
+          continue;
+        }
         const cmp = compareSortValues(a.keys[i], b.keys[i]);
         if (cmp !== 0) return levels[i].order === 'asc' ? cmp : -cmp;
       }
@@ -3777,7 +3789,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     return keyed.map((entry) => entry.row);
     // `sortKey` is the content of `sortSpec`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filteredData, sortKey, windowed, lookupLabels, unmaskedColumnKeysKey]);
+  }, [filteredData, sortKey, windowed, lookupLabels, objectSchema, unmaskedColumnKeysKey]);
 
   // Paginate data. Windowed mode already holds exactly one page; client mode
   // slices the in-memory collection as before.

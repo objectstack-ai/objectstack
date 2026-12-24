@@ -105,6 +105,8 @@ import {
   bindRuleReferenceGuard,
   RULE_REBIND_TRIGGER_PACKAGE,
 } from './rule-hooks.js';
+import { repeatAfterCommit, reportError } from './after-commit-repeat.js';
+import { RULE_PASS_REMEDY, RulePassUnconfirmedError } from './rule-pass-second-reading.js';
 import { bindRuleProvenanceStamp, unbindRuleProvenanceStamp } from './sharing-rule-provenance.js';
 import { mergeRepeatedManualGrants } from './repeated-manual-grants.js';
 import { bindPrimaryBuHooks, backfillPrimaryBu } from './primary-bu-projection.js';
@@ -220,6 +222,24 @@ function createdOrganizationId(opCtx: any): string | undefined {
     if (typeof c === 'string' && c !== '') return c;
   }
   return undefined;
+}
+
+/**
+ * [#44727] The kernel service through which a host that owns the HTTP socket
+ * for a kernel with no HTTP server of its own (a hosted environment kernel)
+ * mounts this package's HTTP doors: `GET /api/v1/sharing/shareable-objects`.
+ * The route registered is the one {@link SharingServicePlugin} mounts on its
+ * own kernel's HTTP server, bound to the same kernel's services (auth, data
+ * engine, tenancy, the sharing-rule service) and read per request. The
+ * share-link routes are not among them: `registerShareLinkRoutes` decides
+ * those, and the runtime dispatcher serves them on a host.
+ */
+export const SHARING_HTTP_DOORS_SERVICE = 'sharing-http-doors';
+
+/** What {@link SHARING_HTTP_DOORS_SERVICE} carries. */
+export interface SharingHttpDoors {
+  /** Register every sharing door on `http`, bound to the registering kernel. */
+  mount(http: IHttpServer): void;
 }
 
 export interface SharingPluginOptions {
@@ -565,6 +585,11 @@ export class SharingServicePlugin implements Plugin {
    * backfill then only walked ACTIVE rules, the orphaned grant outlived every
    * restart. Boot phase is the honest predicate — before it, the backfill owes
    * this table a pass; after it, nothing else will do the work.
+   *
+   * An update or a delete made inside a transaction can end access, so the
+   * rebind and the reconcile run once more after its commit
+   * (`after-commit-repeat.ts`). An insert ends nobody's access, and the pass
+   * confirms the grants it writes itself (`rule-pass-second-reading.ts`).
    */
   private bindRuleRebindTriggers(engine: any, ctx: PluginContext): void {
     const scheduleRebind = (): Promise<void> => {
@@ -579,12 +604,16 @@ export class SharingServicePlugin implements Plugin {
      * rapid writes can't interleave their reconciles. Best-effort: a failure
      * logs and leaves the previous grants alone — it must never fail the
      * authoring write.
+     *
+     * `committed` is the repeat after a commit. A rule that is gone by then was
+     * deleted after this write, and that delete withdraws its grants.
      */
     const scheduleReconcile = (
       ruleId: string,
       deleted: boolean,
       previous: Record<string, unknown> | null,
       current: Record<string, unknown> | null,
+      committed = false,
     ): Promise<void> => {
       const run = this.ruleRebindChain.then(async () => {
         const ruleService = this.ruleService;
@@ -592,7 +621,11 @@ export class SharingServicePlugin implements Plugin {
         if (deleted) {
           await ruleService.revokeRuleGrants(ruleId);
         } else {
-          await ruleService.evaluateRule(ruleId, { isSystem: true } as any);
+          try {
+            await ruleService.evaluateRule(ruleId, { isSystem: true } as any);
+          } catch (err: any) {
+            if (!committed || err?.message !== 'RULE_NOT_FOUND') throw err;
+          }
         }
         // A row that held a declared rule's name there and no longer does:
         // the declaration is served there again (`declared-rule-backfill.ts`).
@@ -602,7 +635,7 @@ export class SharingServicePlugin implements Plugin {
       return run;
     };
 
-    const makeHandler = (deleted: boolean) => async (hookCtx: any) => {
+    const rebindOrWarn = async (): Promise<void> => {
       try {
         await scheduleRebind();
       } catch (err: any) {
@@ -610,6 +643,11 @@ export class SharingServicePlugin implements Plugin {
           error: err?.message,
         });
       }
+    };
+
+    const makeHandler = (event: string) => async (hookCtx: any) => {
+      const deleted = event === 'afterDelete';
+      await rebindOrWarn();
       // [#4433] Skip only while the boot backfill still owes this table a
       // pass. Declared-rule seeding and package bootstrap run before
       // `kernel:bootstrapped`, and that pass reconciles every rule, so
@@ -625,9 +663,27 @@ export class SharingServicePlugin implements Plugin {
         ? hookCtx.previous as Record<string, unknown>
         : null;
       const current = deleted ? null : { ...(previous ?? {}), ...(data && typeof data === 'object' ? data : {}) };
+      if (event !== 'afterInsert') {
+        await repeatAfterCommit(engine, hookCtx, `rule-rebind:${ruleId}`, [], async () => {
+          await rebindOrWarn();
+          try {
+            await scheduleReconcile(ruleId, deleted, previous, current, true);
+          } catch (err: any) {
+            if (err instanceof RulePassUnconfirmedError) return; // already reported, naming the rule and the remedy
+            const rule = String((current ?? previous)?.name ?? ruleId);
+            reportError(
+              ctx.logger,
+              `SharingServicePlugin: a write to sharing rule '${rule}' committed, and reconciling its grants failed, so ` +
+                `they may not match the rule until a pass confirms them. Remedy: ${deleted ? 'restart the server' : RULE_PASS_REMEDY}.`,
+              { rule, id: ruleId, error: err?.message },
+            );
+          }
+        });
+      }
       try {
         await scheduleReconcile(ruleId, deleted, previous, current);
       } catch (err: any) {
+        if (err instanceof RulePassUnconfirmedError) return; // already reported, naming the rule and the remedy
         ctx.logger.warn('SharingServicePlugin: sharing-rule grant reconcile failed — grants left unchanged', {
           rule: ruleId,
           error: err?.message,
@@ -636,7 +692,7 @@ export class SharingServicePlugin implements Plugin {
     };
 
     for (const event of ['afterInsert', 'afterUpdate', 'afterDelete']) {
-      engine.registerHook(event, makeHandler(event === 'afterDelete'), {
+      engine.registerHook(event, makeHandler(event), {
         object: 'sys_sharing_rule',
         packageId: RULE_REBIND_TRIGGER_PACKAGE,
         priority: 200,
@@ -729,7 +785,9 @@ export class SharingServicePlugin implements Plugin {
    * list is `SharingRuleService.listShareableObjects`, read at request time,
    * so a rule service that never started answers 501 there instead of the
    * path going unmounted. Canonical `http.server` first, the deprecated
-   * `http-server` alias second, as the share-link mount reads them.
+   * `http-server` alias second, as the share-link mount reads them. A kernel
+   * with neither leaves the mount to its host, through
+   * {@link SHARING_HTTP_DOORS_SERVICE}.
    */
   private mountShareableObjectsRoute(ctx: PluginContext): void {
     const readServer = (name: string): IHttpServer | null => {
@@ -738,12 +796,24 @@ export class SharingServicePlugin implements Plugin {
     const http: IHttpServer | null = readServer('http.server') ?? readServer('http-server');
     if (!http) {
       ctx.logger.warn(
-        'SharingServicePlugin: no HTTP server — GET ' + SHAREABLE_OBJECTS_ROUTE + ' (the sharing-rule object '
-          + 'picker list) not registered. SharingRuleService.listShareableObjects is still reachable via '
+        'SharingServicePlugin: no HTTP server is registered on this kernel; unless the host mounts it through the '
+          + `'${SHARING_HTTP_DOORS_SERVICE}' service, GET ${SHAREABLE_OBJECTS_ROUTE} (the sharing-rule object picker `
+          + 'list) is served nowhere. SharingRuleService.listShareableObjects is still reachable via '
           + 'kernel.getService("sharingRules").',
       );
       return;
     }
+    this.mountHttpDoorsOn(http, ctx);
+    ctx.logger.info(`SharingServicePlugin: shareable objects list mounted at GET ${SHAREABLE_OBJECTS_ROUTE}`);
+  }
+
+  /**
+   * Register the package's HTTP doors on `http`, every one of them reading this
+   * kernel's services per request: the kernel's own HTTP server
+   * ({@link mountShareableObjectsRoute}), or the route table of a host that
+   * owns the socket for this kernel ({@link SHARING_HTTP_DOORS_SERVICE}).
+   */
+  private mountHttpDoorsOn(http: IHttpServer, ctx: PluginContext): void {
     const optional = <T>(name: string): T | undefined => {
       try { return ctx.getService<T>(name); } catch { return undefined; }
     };
@@ -761,7 +831,6 @@ export class SharingServicePlugin implements Plugin {
         return this.ruleService.listShareableObjects(context);
       },
     });
-    ctx.logger.info(`SharingServicePlugin: shareable objects list mounted at GET ${SHAREABLE_OBJECTS_ROUTE}`);
   }
 
   async init(ctx: PluginContext): Promise<void> {
@@ -866,6 +935,11 @@ export class SharingServicePlugin implements Plugin {
       logger: ctx.logger as any,
     });
     ctx.registerService(OWNERSHIP_QUEUE_SERVICE, this.queues);
+    // [#44727] The package's HTTP doors, for a host that owns the socket on this
+    // kernel's behalf: a hosted environment kernel registers no HTTP server, so
+    // the `kernel:ready` mount finds none and the doors would be served nowhere.
+    const doors: SharingHttpDoors = { mount: (http) => this.mountHttpDoorsOn(http, ctx) };
+    ctx.registerService(SHARING_HTTP_DOORS_SERVICE, doors);
     ctx.logger.info('SharingServicePlugin: schema registered');
   }
 

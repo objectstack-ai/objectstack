@@ -986,13 +986,13 @@ export const EnsureCustomizationPackageResponseSchema = lazySchema(() => z.objec
  * package records none, as every package install does.
  *
  * Everything the package is made of is a FIXED CONSTANT of the spec, never
- * requested: its id, its namespace, its name and the two types it takes
+ * requested: its id, its namespace, its name and the types it takes
  * (`@objectstack/spec/kernel` `ORGANIZATION_CUSTOMIZATION_*`). A request that
  * could name them would be a second spelling of the package.
  */
 export const EnsureOrganizationCustomizationPackageRequestSchema = lazySchema(() => z.object({}).strict().describe(
   'Request of the organization customization package\'s ensure door. It takes no input: the package\'s id, '
-  + 'namespace, name and the two types it takes are fixed constants of the spec, never requested. Any key is '
+  + 'namespace, name and the types it takes are fixed constants of the spec, never requested. Any key is '
   + 'refused.',
 ));
 
