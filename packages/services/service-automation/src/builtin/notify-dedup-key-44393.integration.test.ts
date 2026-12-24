@@ -45,7 +45,7 @@ import {
 import type { AutomationContext, IDataEngine } from '@objectstack/spec/contracts';
 import { AutomationEngine } from '../engine.js';
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from '../default-organization.testkit.js';
-import { DUPLICATE_PART_SKIP_WARNING, DUPLICATE_SKIP_WARNING, scopedDedupKey } from './notify-dedup-key.js';
+import { DUPLICATE_SKIP_WARNING, scopedDedupKey } from './notify-dedup-key.js';
 import { registerNotifyNode } from './notify-node.js';
 
 const PG_URL = process.env.OS_TEST_POSTGRES_URL;
@@ -158,7 +158,10 @@ async function boot(dialect: 'sqlite' | 'postgres') {
 
     return {
         ql, overlap, mailed,
-        flow(name: string, ...steps: Array<Record<string, unknown>>) {
+        servers,
+        flow(name: string, ...steps: Array<Record<string, unknown>>) { this.shippedFlow(null, name, ...steps); },
+        /** The flow as `packageId` ships it, in that package's own slot; `null`: no package's. */
+        shippedFlow(packageId: string | null, name: string, ...steps: Array<Record<string, unknown>>) {
             const nodes = steps.map((config, index) => ({
                 id: `tell_${index + 1}`, type: 'notify', label: 'Tell',
                 config: { recipients: ['usr_ann'], title: 'Low stock', ...config },
@@ -169,13 +172,17 @@ async function boot(dialect: 'sqlite' | 'postgres') {
                     name, label: name, type: 'autolaunched',
                     nodes: [{ id: 'start', type: 'start', label: 'Start' }, ...nodes, { id: 'end', type: 'end', label: 'End' }],
                     edges: ids.slice(1).map((target, index) => ({ id: `e${index}`, source: ids[index]!, target })),
-                } as any);
+                } as any, packageId === null ? undefined : { source: 'package', packageId, holder: packageId });
             }
         },
-        async run(name: string, context: Record<string, unknown> = { tenantId: DEFAULT_ORGANIZATION_ID }, server: 0 | 1 = 0) {
+        async run(
+            name: string, context: Record<string, unknown> = { tenantId: DEFAULT_ORGANIZATION_ID }, server: 0 | 1 = 0, packageId?: string,
+        ) {
             const engine = servers[server]!;
-            const run = await engine.execute(name, context as unknown as AutomationContext);
-            const log = run.runId ? await engine.getRun(run.runId) : (await engine.listRuns(name))[0];
+            const run = await (packageId === undefined
+                ? engine.execute(name, context as unknown as AutomationContext)
+                : engine.executeSlot(packageId, name, context as unknown as AutomationContext));
+            const log = run.runId ? await engine.getRun(run.runId) : (await engine.listRuns(packageId === undefined ? name : engine.flowSlotKey(packageId, name)!))[0];
             return { run, steps: (log?.steps ?? []).filter((step) => step.nodeId.startsWith('tell_')) };
         },
         events: () => ql.find(NOTIFICATION_EVENT_OBJECT, {}, SYS) as Promise<any[]>,
@@ -282,15 +289,56 @@ for (const { dialect, runs } of DIALECTS) {
             expect(await stack.inbox()).toHaveLength(1);
         });
 
-        it('a node whose second part is new sends that part and says the other was a repeat', async () => {
+        it.each([
+            { was: ['usr_ann'], now: ['usr_ann', 'stranger@example.com'], mailed: ['ann@company.example'] },
+            { was: ['stranger@example.com'], now: ['usr_ann', 'stranger@example.com'], mailed: ['stranger@example.com'] },
+            { was: ['usr_ann', 'stranger@example.com'], now: ['stranger@example.com'], mailed: ['ann@company.example', 'stranger@example.com'] },
+        ])('a repeat is skipped whole when the recipients changed: $was, then $now', async ({ was, now, mailed }) => {
             const stack = await boot(dialect);
             const both = { dedupKey: 'daily', channels: ['inbox', 'email'] };
-            stack.flow('low_stock', { ...both, recipients: ['usr_ann'] });
+            stack.flow('low_stock', { ...both, recipients: was });
             await stack.run('low_stock');
-            stack.flow('low_stock', { ...both, recipients: ['usr_ann', 'stranger@example.com'] });
+            stack.flow('low_stock', { ...both, recipients: now });
 
-            expect(warningsOf(await stack.run('low_stock'))).toEqual([DUPLICATE_PART_SKIP_WARNING]);
-            expect(stack.mailed).toEqual(['ann@company.example', 'stranger@example.com']);
+            const repeat = await stack.run('low_stock');
+
+            expect(warningsOf(repeat)).toEqual([DUPLICATE_SKIP_WARNING]);
+            expect(repeat.run.summary).toMatchObject({ selected: now.length, acted: 0 });
+            expect([...stack.mailed].sort()).toEqual(mailed);
+        });
+
+        it('another package\'s flow of the same name neither moves a key nor shares it', async () => {
+            const stack = await boot(dialect);
+            const run = (packageId: string) => stack.run('low_stock', undefined, 0, packageId);
+            stack.shippedFlow('com.acme.alpha', 'low_stock', { dedupKey: 'daily' });
+            expect(warningsOf(await run('com.acme.alpha'))).toEqual([]);
+
+            stack.shippedFlow('com.acme.beta', 'low_stock', { dedupKey: 'daily' });
+
+            expect(warningsOf(await run('com.acme.alpha'))).toEqual([DUPLICATE_SKIP_WARNING]);
+            expect(warningsOf(await run('com.acme.beta'))).toEqual([]);
+            // The other package leaves: its keys do not pass to the flow that stays.
+            for (const engine of stack.servers) engine.withdrawFlowSlot('com.acme.alpha', 'low_stock');
+            expect(warningsOf(await run('com.acme.beta'))).toEqual([DUPLICATE_SKIP_WARNING]);
+            expect((await stack.events()).map((event) => event.dedup_key).sort()).toEqual([
+                `flow-notify:${DEFAULT_ORGANIZATION_ID}:com.acme.alpha%2Flow_stock:tell_1:daily`,
+                `flow-notify:${DEFAULT_ORGANIZATION_ID}:com.acme.beta%2Flow_stock:tell_1:daily`,
+            ]);
+        });
+
+        it('a package\'s flow made in Studio keeps its key once it has a slot of its own', async () => {
+            const stack = await boot(dialect);
+            const alpha = 'com.acme.alpha';
+            for (const engine of stack.servers) {
+                engine.setFlowNameResolver(() => ({ status: 'resolved', via: 'sole-holder', holder: { kind: 'package', packageId: alpha } }) as any);
+            }
+            stack.flow('low_stock', { dedupKey: 'daily' });
+            expect(warningsOf(await stack.run('low_stock'))).toEqual([]);
+
+            stack.shippedFlow(alpha, 'low_stock', { dedupKey: 'daily' });
+
+            expect(stack.servers[0]!.getFlowSlots('low_stock')).toEqual([{ packageId: alpha, name: 'low_stock' }]);
+            expect(warningsOf(await stack.run('low_stock', undefined, 0, alpha))).toEqual([DUPLICATE_SKIP_WARNING]);
         });
 
         it('repeats to an email-field recipient are skipped, however many, and spend nothing of its hourly limit', async () => {
@@ -337,9 +385,8 @@ for (const { dialect, runs } of DIALECTS) {
 
 describe('#44393 — scopedDedupKey', () => {
     it('no scope part can spell a separator, so two scopes never share a key', () => {
-        const scope = { organizationId: 'o', flowKey: 'f', nodeId: 'n:x' };
+        const scope = { organizationId: 'o', flow: 'f', nodeId: 'n:x' };
         expect(scopedDedupKey(scope, 'k')).not.toBe(scopedDedupKey({ ...scope, nodeId: 'n' }, 'x:k'));
         expect(scopedDedupKey({ ...scope, organizationId: undefined }, 'k')).not.toBe(scopedDedupKey(scope, 'k'));
-        expect(scopedDedupKey({ ...scope, part: 'mail-only' }, 'k')).not.toBe(scopedDedupKey(scope, 'k'));
     });
 });

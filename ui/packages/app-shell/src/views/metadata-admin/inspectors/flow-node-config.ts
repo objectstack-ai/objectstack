@@ -1340,7 +1340,7 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
     }),
     cfg('dedupKey', 'Send once per', 'text', {
       placeholder: 'low-stock-{{ record.id }}',
-      help: 'Stops this step from sending the same notification twice. A later run whose text here comes out the same sends nothing. Add what makes a notification new, such as a date or a status. Leave empty to send on every run.',
+      help: 'Stops this step from sending the same notification twice. A later run whose text here comes out the same sends nothing to anyone, even if the recipients changed. Add what makes a notification new, such as a date or a status. Leave empty to send on every run.',
       refMode: 'hole',
     }),
   ],

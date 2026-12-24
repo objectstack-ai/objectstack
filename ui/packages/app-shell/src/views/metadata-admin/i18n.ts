@@ -674,7 +674,7 @@ const FLOW_FIELD_ZH: Record<string, Record<string, FlowFieldZh>> = {
     actionUrl: { label: '链接 URL', help: '显式的点击跳转 URL;覆盖默认值。会渲染 {{ }} 占位。' },
     dedupKey: {
       label: '防重复标识',
-      help: '避免这一步重复发送同一条通知：以后运行时，这里得出的内容相同就不再发送。请写上能区分新通知的内容，例如日期或状态。不填则每次运行都发送。',
+      help: '避免这一步重复发送同一条通知：以后运行时，这里得出的内容相同就不再发送，收件人变了也一样。请写上能区分新通知的内容，例如日期或状态。不填则每次运行都发送。',
     },
     payload: { label: '附加数据', help: '随通知一起保存的额外数据，供模板使用。一般不用填写。' },
     // The engine-published descriptor's `template` / `templateData` carry no

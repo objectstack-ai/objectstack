@@ -15,9 +15,11 @@
  */
 
 import { createHash } from 'node:crypto';
-import type { IDataEngine } from '@objectstack/spec/contracts';
+import type { AutomationContext, IDataEngine } from '@objectstack/spec/contracts';
 import type { SystemWriteOrganizationDecision } from '@objectstack/core';
+import type { AutomationEngine } from '../engine.js';
 import type { NodeExecutionResult } from '../engine-node-contract.js';
+import { qualifiedFlowKey } from '../flow-slots.js';
 
 /** What every key a notify node hands on starts with: no platform producer's key does. */
 const KEY_PREFIX = 'flow-notify';
@@ -32,14 +34,35 @@ const NOTIFICATION_OBJECT = 'sys_notification';
 export interface DedupKeyScope {
     /** The organization that owns the notification; absent where the stack has none. */
     readonly organizationId: string | undefined;
-    /** The key the run's flow is filed under (`AutomationEngine#flowKeyOfRun`). */
-    readonly flowKey: string | undefined;
+    /** WHICH flow the run executes ({@link flowIdentityOfRun}). */
+    readonly flow: string | undefined;
     readonly nodeId: string;
-    /**
-     * The second emit of a node that sends in two parts (`mailOnlyAddresses`
-     * in ./notify-node.ts). Absent for the first, or the only, emit.
-     */
-    readonly part?: 'mail-only' | undefined;
+}
+
+/** What {@link flowIdentityOfRun} asks of the engine. */
+type FlowIdentityReader = Pick<AutomationEngine, 'flowKeyOfRun' | 'flowDispatchHolder' | 'getFlowSlots' | 'flowSlotKey'>;
+
+/**
+ * The flow the run `context` executes, spelled so that it stays the same while
+ * other packages come and go: `PACKAGE/NAME`, or the bare name for a flow no
+ * package holds.
+ *
+ * The key the engine files the flow under is NOT that: it is the bare name
+ * while one package holds the name and gains the package once a second does
+ * (./flow-slots.ts), so installing an unrelated package would send every
+ * notification once more, and removing one would hand its keys to the other
+ * package's flow. The package is the slot's own; a package's flow made in
+ * Studio sits in a package-less slot while it is alone, and there the
+ * registry's holder answers, as it does for a schedule's dispatch key.
+ */
+export function flowIdentityOfRun(engine: FlowIdentityReader, context: AutomationContext | undefined): string | undefined {
+    const key = engine.flowKeyOfRun(context);
+    if (key === undefined) return undefined;
+    const holder = engine.flowDispatchHolder(key);
+    const name = holder.name ?? key;
+    const slot = engine.getFlowSlots(name).find((held) => engine.flowSlotKey(held.packageId, name) === key);
+    const packageId = slot?.packageId ?? holder.packageId;
+    return packageId === null ? name : qualifiedFlowKey(packageId, name);
 }
 
 /**
@@ -50,8 +73,8 @@ export interface DedupKeyScope {
  * its digest, whole: a cut one would merge keys that differ in their tail.
  */
 export function scopedDedupKey(scope: DedupKeyScope, key: string): string {
-    const parts = [scope.organizationId ?? '', scope.flowKey ?? '', scope.nodeId].map(encodeURIComponent);
-    const full = [scope.part ? `${KEY_PREFIX}-${scope.part}` : KEY_PREFIX, ...parts, key].join(':');
+    const parts = [scope.organizationId ?? '', scope.flow ?? '', scope.nodeId].map(encodeURIComponent);
+    const full = [KEY_PREFIX, ...parts, key].join(':');
     return full.length <= KEY_MAX_LENGTH
         ? full
         : `${KEY_PREFIX}:sha256:${createHash('sha256').update(full).digest('hex')}`;
@@ -116,8 +139,3 @@ export function duplicateSkipped(notificationId: string | undefined, recipients:
         metrics: { selected: recipients, acted: 0 },
     };
 }
-
-/** {@link DUPLICATE_SKIP_WARNING} for a node that sends in two parts, one of which was a repeat. */
-export const DUPLICATE_PART_SKIP_WARNING =
-    'notify skipped a part: duplicate key. This step already sent the same `dedupKey` to some of its recipients, so only '
-    + 'the others were notified.';
