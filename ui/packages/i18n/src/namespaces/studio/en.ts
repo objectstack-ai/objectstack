@@ -6106,10 +6106,10 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.sync.reason.disabled': 'This sync is switched off.',
   'engine.inspector.flow.runAs.user': 'User',
   'engine.inspector.flow.runAs.userHelp':
-    'Steps run with the rights of the person who started the flow. After an approval they run with the rights of the approver, so a step that changes the record fails if the approver may only read it.',
+    'Steps run with the rights of the person who started the flow. After an approval they run with the rights of the approver, so a step that changes the record fails if the approver may only read it. If no person started the flow, for example on a schedule, steps that read or change records are refused.',
   'engine.inspector.flow.runAs.system': 'System',
   'engine.inspector.flow.runAs.systemHelp':
-    'Steps are not limited by permission sets or record rules. They can read and change records that the person who started the flow, or an approver, may not. A few things stay protected, such as who holds which position, and the audit log.',
+    'Steps are not limited by permission sets or record scope rules. They can read and change records that the person who started the flow, or an approver, may not. A few things stay protected, such as who holds which position, and the audit log.',
 };
 
 export default STUDIO_EN;

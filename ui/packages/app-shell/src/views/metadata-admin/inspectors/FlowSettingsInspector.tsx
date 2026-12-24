@@ -49,26 +49,30 @@ export function FlowSettingsInspector({ draft, onPatch, label, readOnly, readOnl
   const text = value === 'user' || value === 'system' ? RUN_AS_TEXT[value] : undefined;
   const errors = useServerErrorsAt('runAs');
   return (
-    <InspectorReadOnlyReason readOnly={readOnly} reason={readOnlyReason} label={label} testId="flow-settings-readonly">
-      <div className="space-y-1.5" data-testid="flow-run-as">
-        <InspectorSelectField
-          label={t('engine.flowPreview.pill.runAs', locale)}
-          value={value}
-          options={Object.entries(RUN_AS_TEXT).map(([option, { name }]) => ({ value: option, label: t(name, locale) }))}
-          onCommit={(next) => onPatch({ runAs: next })}
-          disabled={readOnly}
-        />
-        {text && (
-          <p className="text-xs leading-relaxed text-muted-foreground" data-testid="flow-run-as-help">
-            {t(text.help, locale)}
-          </p>
-        )}
-        {errors.map((e) => (
-          <p key={e.message} role="alert" className="text-xs text-destructive">
-            {e.message}
-          </p>
-        ))}
-      </div>
-    </InspectorReadOnlyReason>
+    // The read-only group fills the height of its parent. This box has only the
+    // setting's own height, so what the panel shows below it stays in view.
+    <div>
+      <InspectorReadOnlyReason readOnly={readOnly} reason={readOnlyReason} label={label} testId="flow-settings-readonly">
+        <div className="space-y-1.5" data-testid="flow-run-as">
+          <InspectorSelectField
+            label={t('engine.flowPreview.pill.runAs', locale)}
+            value={value}
+            options={Object.entries(RUN_AS_TEXT).map(([option, { name }]) => ({ value: option, label: t(name, locale) }))}
+            onCommit={(next) => onPatch({ runAs: next })}
+            disabled={readOnly}
+          />
+          {text && (
+            <p className="text-xs leading-relaxed text-muted-foreground" data-testid="flow-run-as-help">
+              {t(text.help, locale)}
+            </p>
+          )}
+          {errors.map((e) => (
+            <p key={e.message} role="alert" className="text-xs text-destructive">
+              {e.message}
+            </p>
+          ))}
+        </div>
+      </InspectorReadOnlyReason>
+    </div>
   );
 }
