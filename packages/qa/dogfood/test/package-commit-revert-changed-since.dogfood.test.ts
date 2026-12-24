@@ -343,6 +343,14 @@ describe('dogfood: reverting one commit stops and asks when an item was changed 
     expect(reverted(await revert(alone))).toMatchObject({ success: true, reverted: [{ name: 'rvs_ds', action: 'restored' }] });
     expect(await label('rvs_ds', 'dataset')).toBe('base');
 
+    // A draft pending under the rewrite is no step of the live row either: one call.
+    await publish([['rvs_dp', dataset('rvs_dp', 'base')]], 'dataset');
+    const pending = await publish([['rvs_dp', dataset('rvs_dp', 'edited')]], 'dataset');
+    ok(await call('PUT', `/meta/dataset/rvs_dp?mode=draft&package=${P}`, dataset('rvs_dp', 'my draft'), peer), 'draft');
+    await storeOldForm('rvs_dp', 'edited');
+    await migrate('rvs_dp');
+    expect(reverted(await revert(pending))).toMatchObject({ success: true, reverted: [{ name: 'rvs_dp', action: 'restored' }] });
+
     await publish([['rvs_dt', dataset('rvs_dt', 'base')]], 'dataset');
     const beside = await publish([['rvs_dt', dataset('rvs_dt', 'edited')]], 'dataset');
     ok(await call('PUT', `/meta/dataset/rvs_dt?package=${P}`, dataset('rvs_dt', 'later'), peer), 'save');

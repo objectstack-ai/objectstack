@@ -660,10 +660,12 @@ reports a removed item whose registry heal stops in failed[]".
 Until this amendment `revertCommit` restored each item of a commit to its
 pre-commit body whatever had happened to the item afterwards: a colleague's
 later save was replaced without a word, and the answer said `success: true`.
-The maintainer ruled on #44256 (ruling 8014211428, with the points of record
-8019027687) that the door stops first and lets the person choose. Decision-3
-is otherwise unchanged: a revert is still a new forward commit, and it is
-still not atomic across items.
+The maintainer ruled on #44256 (record 8014211428) that the door stops first
+and lets the person choose. Three readings of that ruling are not the
+maintainer's: the PM seat settled them (record 8019027687), and whoever
+approves this change confirms them by merging it. They are named under
+"Decided by" below. Decision-3 is otherwise unchanged: a revert is still a new
+forward commit, and it is still not atomic across items.
 
 ### What the door does
 
@@ -682,11 +684,18 @@ the door is
   content equals what the commit wrote is unchanged, whatever its version
   counter says (`edited` otherwise). An item that is gone is `deleted`. An
   item deleted and created again counts as changed (`recreated`), also when
-  the new content equals the old. An app's published mark is left out of the
-  comparison: publishing or unpublishing an app is no change since.
+  the new content equals the old. A delete that a revert made is left out
+  only when the next write of the item is a revert's too: taken back and put
+  back by reverts is no change, taken back by a revert and created again by
+  a person is. An app's published mark is left out of the comparison:
+  publishing or unpublishing an app is no change since.
 - **Nothing to lose, no question.** The door does not ask about an item the
   commit created that has been deleted since, nor about an item that already
   has its content from before the commit.
+- **No question about a restore the door refuses whatever is chosen.** The
+  comparison asks the restore's own judges about the body it would put back.
+  An item they refuse is in no question: it is named in `failed[]`, and
+  nothing is written for it.
 - **The caller chooses for the whole revert.** The same call with
   `laterEdits: 'keep'` leaves those items as they are and reverts the rest;
   `laterEdits: 'replace'` reverts them too. The answer names them in `kept[]`
@@ -710,28 +719,35 @@ the door is
 ### The plan records the version the commit wrote
 
 Each item of a commit's plan now carries `writtenVersion`: the version the
-item's row held after the commit's writes, read back by all three writers of
+item's row held after the commit's writes, recorded by all three writers of
 a plan (a package publish, a revert, a move into a package); `null` where
-the commit left no row.
+the commit left no row. A writer whose writes are not one transaction (a
+revert, a move into a package, a publish on an engine that cannot roll back)
+reads the row back and records its version only when the row still holds
+what the write itself answered. A save that lands in between is therefore
+never recorded as the commit's own: the item carries no field.
 
-A commit recorded before this field has none. For such a commit the version
-is worked out where the commit's event range and the item's history give
-exactly one answer: the one `publish` row in the range, or, where the range
-holds none, the version before the commit when every row in the range has
-that content. A package publish stores its range, so its older commits are
-mostly answered. A revert commit and a move into a package store no range:
-for them, and wherever the history gives no single answer, the door cannot
-tell (`change: 'unknown'`), says so, and asks.
+A commit recorded before this field, or an item left without it, has none.
+The version is then worked out where the commit's event range and the item's
+history give exactly one answer: the one `publish` row in the range, or,
+where the range holds none, the version before the commit when every row in
+the range has that content. The range is read only on a runtime that can
+roll back, where it holds the commit's own rows and no other writer's. A
+package publish stores its range, so its older commits are mostly answered.
+A revert commit and a move into a package store no range: for them, and
+wherever the history gives no single answer, the door cannot tell
+(`change: 'unknown'`), says so, and asks.
 
 ### The platform's own rewrites are no change since
 
 A history row the platform writes on its own, marked by its `source` (the
-stored-shape migration, `migrate-stored`), is not a change a person made. An
-item is unchanged when the newest rows since the commit all carry that mark,
-the item held the commit's content right before the first of them, and the
-live row is what the last of them wrote. With a person's save in between
-that left other content, with a write after the rewrite, or without the
-mark, the item is changed.
+stored-shape migration, `migrate-stored`), is not a change a person made. The
+door follows the live row back through such rows, each by the content stamp
+it replaced, and compares what stood under them with what the commit wrote.
+A row's place in the history does not count: a draft saved between a
+person's edit and the rewrite hides nothing. With a person's save under the
+rewrite that left other content, with a write after the rewrite, or without
+the mark, the item is changed.
 
 ### The rollback
 
@@ -751,9 +767,14 @@ is not touched.
 - It changes nothing in Decision-2 or the package-publish door, beyond the
   field the publish now records.
 
-**Decided by**: the maintainer, ruling 8014211428 on #44256 (stop first and
-let the person choose), with record 8019027687 (older commits, nothing to
-lose, the platform's own rewrites, the rollback's explicit value).
+**Decided by**: the maintainer, record 8014211428 on #44256: stop first and
+let the person choose. That record also holds that the rollback keeps taking
+later edits back by an explicit value. **Not decided by the maintainer**:
+three readings of the ruling, settled by the PM seat in record 8019027687 and
+confirmed by the approver's merge of this change. (a) An older commit whose
+own version can be worked out does not ask; record 8014211428 itself counts
+every such commit as unknown. (b) There is no question where nothing can be
+lost. (c) A rewrite made by the platform itself is no change since.
 **Implemented in** `packages/metadata-protocol/src/protocol-commit-changed-since.ts`,
 `packages/metadata-protocol/src/protocol-package-commits.ts` (`revertCommit`,
 `rollbackToPackageCommit`), `packages/metadata-protocol/src/sys-metadata-repository.ts`

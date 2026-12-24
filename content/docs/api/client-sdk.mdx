@@ -399,7 +399,7 @@ id. A save, move-in or rollback of another type into it is refused
 [Package Management](/docs/api/metadata-api#package-management).
 
 `packages.revertCommit(id, commitId)` reverts one commit. When an item of the commit was
-changed since, it rejects with `code: 'COMMIT_REVERT_CONFIRMATION_REQUIRED'`
+changed since, or the server cannot tell, it rejects with `code: 'COMMIT_REVERT_CONFIRMATION_REQUIRED'`
 (`httpStatus: 409`) and nothing is written; `details.findings` names each item, who changed
 it and when. Call it again with the choice:
 

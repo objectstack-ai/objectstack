@@ -116,8 +116,8 @@ ships: only the paired `.custom` package of a view's own package may declare tha
 ([ADR-0067](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0067-commit-history-and-rollback-for-ai-authoring.md)
 D3). `POST /packages/:id/commits/:commitId/revert` first compares every item of the commit
 with what the commit wrote. When none was changed since, the commit is reverted in that one
-call. When an item was edited, deleted, or deleted and created again since, or the commit is
-too old to tell, nothing is written and the answer is
+call. When an item was edited, deleted, or deleted and created again since, or the door
+cannot tell, nothing is written and the answer is
 `409 COMMIT_REVERT_CONFIRMATION_REQUIRED`. Its `error.details` carry `commitId`,
 `findings[]` (each: `type`, `name`, `member` where the item has one, `change` as `edited`,
 `deleted`, `recreated` or `unknown`, `by` as a user id, `at`, and a sentence in `describe`),
@@ -133,11 +133,15 @@ Add `"findingSet"` from the refusal to have the door ask again when an item was 
 more in the meantime; without it the choice applies to whatever stands when the call
 arrives. A revert that keeps every item answers `success: true`, writes nothing and records
 no revert commit. A save that lands while the revert runs is not replaced: the item is
-listed under `failed[]`. Another value of `laterEdits` is refused `400`.
+listed under `failed[]`. So is an item the door refuses to put back whatever is chosen; it
+is in no question. Another value of `laterEdits` is refused `400`.
 `POST /packages/:id/rollback` takes the later commits back by design, so it does not ask:
 its answer lists the items whose later change it replaced under `replaced[]`, each with its
 `commitId`. Each item of `GET /packages/:id/commits` carries `writtenVersion`, the version
-the commit wrote (`null` when it left no row); a commit recorded before this field has none.
+the commit wrote (`null` when it left no row). A commit recorded before this field has none,
+and neither has an item that someone saved again while the commit was written: the door
+works the version out from the item's history where that gives one answer, and asks where
+it does not (`change: 'unknown'`).
 
 Creates are gated per type: `MetadataTypeRegistryEntry.allowRuntimeCreate` decides
 whether a **brand-new** name may be minted under that type at all, separately from

@@ -5702,7 +5702,6 @@
           "for the dialog: the probe package's app open in the console while it is not published, where the bar offers the commit history and its Revert button"
         ],
         "knownGaps": [
-          "the store keeps no mark that tells a draft save from a live one in an item's history, so a pending draft followed by the platform's stored-shape rewrite of the live row reads as changed and the revert asks. It asks once too often and overwrites nothing",
           "the revert of a commit that moved an item into a package is scored by its own card (#44491), not here"
         ]
       },
@@ -5746,7 +5745,7 @@
           "evidence": "one line on what the dialog showed, and the dashboard read after the cancel"
         },
         {
-          "clause": "the remaining cases hold: an item deleted since, one deleted and created again, a commit that records no version, the platform's own rewrite, a save between the comparison and the write, the rollback, and the form rule",
+          "clause": "the remaining cases hold: an item deleted since, one deleted and created again, a commit that records no version, the platform's own rewrite (with a draft pending, and over a person's edit), a save between the comparison and the write, a save between a restore and its read-back, an item a person created again after a revert took it back, the rollback, and the form rule",
           "oracle": "test",
           "verify": "the pins in automated.ref report 1 test or more each and 0 failed",
           "evidence": "the vitest summary line per file, with the subject sha"
