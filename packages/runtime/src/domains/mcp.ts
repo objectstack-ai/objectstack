@@ -2678,7 +2678,9 @@ function notResumableRunMessage(runId: string): string {
  *     field, an object form's saved record) are then read as the caller, as
  *     `run_action` reads a param's: one the caller cannot read is refused
  *     `RECORD_NOT_FOUND` / 404 (`refuseUnreadableScreenInput`). A store that
- *     cannot be read is `STORE_UNAVAILABLE` / 503, thrown by the strict read.
+ *     cannot be read is `STORE_UNAVAILABLE` / 503, thrown by the strict read,
+ *     for a caller step 2's membership question does not bound; it reads that
+ *     store first, so anyone else already has step 2's 404.
  *  6. **Resume.** The signal is built one field at a time and the input is
  *     never spread, as the REST door does (#3801). The engine's answer goes
  *     through {@link classifyResumeResult}, the table both doors share.

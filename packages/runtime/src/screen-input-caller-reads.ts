@@ -31,7 +31,9 @@
  *
  * Both doors ask for the paused screen with the engine's `strict`: a store that
  * cannot say which screen it is throws `503 STORE_UNAVAILABLE`, and never reads
- * as a pause with no screen, which would hand the ids on unread.
+ * as a pause with no screen, which would hand the ids on unread. A person the
+ * membership question bounds (`paused-run-organization-admission.ts`) is refused
+ * by it before that, on the same outage.
  *
  * Every door that starts a flow by name asks the same of a screen field its
  * caller fills ahead of the pause: `refuseUnreadableFlowStartRecords`'s `screenAnswers`

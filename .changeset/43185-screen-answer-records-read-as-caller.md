@@ -17,7 +17,7 @@ Widened: `AutomationEngine` gains an optional second argument to `getSuspendedSc
 **Resuming a screen.** `POST /api/v1/automation/:name/runs/:runId/resume`, the MCP `resume_run` tool and a host's `dispatchActionResume` now load, in the caller's own scope, the id under each `lookup` field (from the field's `reference` object) and an object form's saved id (from the form's object).
 
 - FROM: the run continued with any id. TO: an id the caller cannot read, and one that names no record, answer `404 RECORD_NOT_FOUND`. A value that is no id answers `400 VALIDATION_FAILED`. A `lookup` field that names no object, on a run suspended before the platform required one, answers `503`.
-- When the store that holds the paused run cannot say which screen it is on, the resume answers `503 STORE_UNAVAILABLE` and can be sent again once the store is back.
+- When the store that holds the paused run cannot say which screen it is on, no answer is taken and it can be sent again once the store is back. The system and a platform administrator are answered `503 STORE_UNAVAILABLE`. Any other person is refused first, by the check that they are a member of the run's organization, which reads the same store: `403 PERMISSION_DENIED` from the resume route, `404` from `resume_run`.
 - A refused resume changes nothing: the run stays paused on its screen, and the corrected answer still lands.
 - The flow's `runAs` makes no difference, and no key exempts a field. An id the screen prefilled through `defaultValue` is read like any other.
 - An object form saves its record before the run resumes. A person who cannot read the record they just saved is refused at that step: the record stays saved and the run stays paused.
