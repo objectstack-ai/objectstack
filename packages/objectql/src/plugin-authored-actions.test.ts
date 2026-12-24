@@ -620,8 +620,9 @@ describe('[#32990] the resync judges artifact-shipped by each holder\'s owner ke
   /**
    * Boot with `packages` registered in that order during the cold boot and `rows` stored; the `kernel:ready` resync binds.
    * `back` come back after that resync, as an installed package does at a restart, and bind the handlers of their actions that have a body.
+   * `code` names who implements the action on `ON_A` in code before it: a plugin by its id, host code by `undefined`.
    */
-  async function boot(packages: AnyRecord[], rows: AnyRecord[], disabled: string[] = [], back: AnyRecord[] = []): Promise<ObjectQL> {
+  async function boot(packages: AnyRecord[], rows: AnyRecord[], disabled: string[] = [], back: AnyRecord[] = [], code: Array<string | undefined> = []): Promise<ObjectQL> {
     const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
     kernels.push(kernel);
     await kernel.use({
@@ -645,6 +646,7 @@ describe('[#32990] the resync judges artifact-shipped by each holder\'s owner ke
           }
         };
         await register(packages);
+        for (const owner of code) ql.registerAction(ON_A, 'approve', async () => `ran ${owner ?? 'host code'}`, owner);
         for (const id of disabled) ql.registry.disablePackage(id);
         ctx.hook('kernel:ready', () => register(back));
       },
@@ -706,6 +708,19 @@ describe('[#32990] the resync judges artifact-shipped by each holder\'s owner ke
     // Nor does the body of a row that names another package.
     const beside = await boot([], [storedRow('stamped-on-a', script('stamped', ON_A), 'com.acme.absent'), ...rows], [], [link]);
     expect(await run(beside, ON_A)).toBe(`Action 'approve' on object '${ON_A}' not found`);
+  });
+
+  it('[#43917] a package that comes back at a restart, its action implemented by a plugin or by host code: that handler runs, and no stored row\'s', async () => {
+    const byTarget = { ...packageOf(A, ON_A), actions: [{ name: 'approve', label: 'alpha', type: 'script', objectName: ON_A, target: 'approve' }] };
+    const own = storedRow('env-on-a', script('env', ON_A));
+    const stamped = storedRow('stamped-on-a', script('stamped', ON_A), 'com.acme.absent');
+    for (const [owner, ran] of [['com.acme.implementer', 'ran com.acme.implementer'], [undefined, 'ran host code']] as const) {
+      for (const rows of [[], [own], [stamped, own]]) {
+        const ql = await boot([], rows, [], [byTarget], [owner]);
+        const seen = [await run(ql, ON_A), await ql.executeAction(ON_A, 'approve', {}, { packageId: A })];
+        expect(seen, `${ran}, ${rows.length} rows`).toEqual([ran, ran]);
+      }
+    }
   });
 
   it('[#43917] a row that names a package binds nothing on an object beside a package\'s object-less action of the name', async () => {

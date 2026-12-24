@@ -596,9 +596,10 @@ export class ActionsFacet {
    * says a package ships, and nothing else there: the package's handler and a
    * customization of it stay as they are. For the engine plugin, which knows
    * every package of the boot at `kernel:bootstrapped`. A key emptied in the
-   * unqualified slot stays empty: the package's own handler, bound when the
-   * package came back, is in that slot already, and no other owner's is put in
-   * the place of an action that has none.
+   * unqualified slot takes back the handler of host code, a plugin or a package
+   * that holds it in its own coordinate's slot, as {@link removeActionsByPackage}
+   * restores one, and never one the authored-action resync bound: a stored row
+   * does not run in the place of a package's action that has no handler.
    */
   static removeEnvironmentActions(this: Pick<ActionsHost, 'actions' | 'packageActions'>, heldByPackage: (objectName: string, actionName: string) => boolean): void {
     const slot = this.packageActions.get(ENVIRONMENT_ACTION_COORDINATE);
@@ -606,7 +607,13 @@ export class ActionsFacet {
       const at = key.indexOf(':');
       if (own.override === true || !heldByPackage(key.slice(0, at), key.slice(at + 1))) continue;
       slot!.delete(key);
-      const left = withoutHandlers(this.actions.get(key), (each) => each.handler === own.handler);
+      let left = withoutHandlers(this.actions.get(key), (each) => each.handler === own.handler);
+      if (left === undefined) {
+        for (const each of this.packageActions.values()) {
+          const held = each.get(key);
+          if (held !== undefined && held.package !== ENVIRONMENT_ACTION_OWNER) left = held;
+        }
+      }
       if (left === undefined) this.actions.delete(key);
       else this.actions.set(key, left);
     }
