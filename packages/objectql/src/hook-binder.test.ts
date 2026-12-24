@@ -81,7 +81,7 @@ describe('bindHooksToEngine', () => {
     const engine = makeEngine();
     const waiting: Hook = { name: 'h4', object: 'account', events: ['beforeInsert'], handler: () => {}, capabilities: [] };
     const bind = (hook: Hook, strict = false) => bindHooksToEngine(engine, [hook], { packageId: 'p', strict });
-    expect(bind(waiting)).toMatchObject({ registered: 0, skipped: 1, errors: [{ hook: 'h4', code: 'INVALID_REQUEST', status: 400 }] });
+    expect(bind(waiting)).toMatchObject({ registered: 0, skipped: 1, errors: [{ hook: 'h4', code: 'VALIDATION_ERROR', status: 400 }] });
     expect(() => bind(waiting, true)).toThrow(/Hook 'h4' was not bound: .*`os build`/);
     // The inline form, without the list, runs in process as it always has.
     expect(bind({ ...waiting, capabilities: undefined }).registered).toBe(1);

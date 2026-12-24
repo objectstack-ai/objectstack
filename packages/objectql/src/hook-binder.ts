@@ -118,9 +118,10 @@ export interface BindHooksResult {
   skipped: number;
   /**
    * One entry per hook that did not bind. `code` and `status` are set when the
-   * failure is a coded registration refusal (ADR-0112 envelope) — today a
+   * failure is a coded registration refusal (ADR-0112 envelope) — a
    * `handler` naming a function the hook's own package does not hold
-   * ({@link HOOK_HANDLER_NOT_IN_PACKAGE_CODE}).
+   * ({@link HOOK_HANDLER_NOT_IN_PACKAGE_CODE}), or a handler function with
+   * `capabilities` that no build has written into a `body`.
    */
   errors: Array<{ hook: string; reason: string; code?: string; status?: number }>;
 }
@@ -157,6 +158,9 @@ type HookRegistrationRefusal = Error & {
  * with the list it declares ignored. The commands and the test kit refuse such
  * a hook in the stack they load; this is the door every boot passes, for a
  * bundle under `plugins` and for a host that composes its own kernel.
+ *
+ * The refusal carries `VALIDATION_ERROR`, the standard catalog's member for a
+ * definition that is not valid as it stands.
  */
 function waitsForBuild(hook: Hook): boolean {
   return typeof hook.handler === 'function' && hook.capabilities !== undefined && !hook.body;
@@ -168,7 +172,7 @@ function hookNotBuiltRefusal(hookName: string, packageId: string | undefined): H
     + 'as the `body` that `os build` writes from it, and this app was not built. Build the app or the package that '
     + 'declares the hook and load what the build wrote, or write a `body`.',
   ) as HookRegistrationRefusal;
-  err.code = 'INVALID_REQUEST';
+  err.code = 'VALIDATION_ERROR';
   err.status = 400;
   err.hook = hookName;
   if (packageId) err.packageId = packageId;
