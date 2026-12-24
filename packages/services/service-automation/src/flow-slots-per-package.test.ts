@@ -652,6 +652,7 @@ describe('#31696 R8 — a stored run names its flow\'s package and resumes on it
         await view.save(run);
         expect(await inner.load('r1')).toMatchObject({ flowName: 'f', flowPackage: P2 });
         expect(await view.load('r1')).toMatchObject({ flowName: `${P2}/f` });
+        expect(await view.loadMany!(['r1', 'r_unknown'])).toEqual([await view.load('r1')]);
         const plain = { runId: 'r2', flowName: 'g', nodeId: 'hold' } as SuspendedRun;
         await view.save(plain);
         expect(await inner.load('r2')).toEqual(plain);
@@ -672,6 +673,22 @@ describe('#31696 R8 — a stored run names its flow\'s package and resumes on it
         for (const n of [2, 3, 4]) await view.recordTerminal!({ runId: `p1-${n}`, flowName: `${P1}/f`, status: 'completed', startedAt: at(n) } as RunRecord);
         expect((await view.listHistory!(`${P2}/f`, 1)).map((r) => r.runId)).toEqual(['old']);
         expect((await view.listHistory!(`${P1}/f`, 2)).map((r) => r.runId)).toEqual(['p1-4', 'p1-3']);
+    });
+
+    it('[ADR-0093 D8.1] a slot\'s runs within organizations: both narrowed reads keep to the slot and to them', async () => {
+        const view = flowSlotRunStore(new InMemorySuspendedRunStore(), {
+            stored: (key) => ({ flowName: 'f', flowPackage: key.split('/')[0] }),
+            key: (name, pkg) => `${pkg}/${name}`,
+        });
+        const at = (n: number) => `2026-01-0${n}T00:00:00.000Z`;
+        const rows = [['own', P2, 'org_a', 1], ['foreign', P2, 'org_b', 2], ['other', P1, 'org_a', 3], ['other2', P1, 'org_a', 4]] as const;
+        for (const [runId, pkg, organizationId, n] of rows) {
+            await view.recordTerminal!({ runId, flowName: `${pkg}/f`, status: 'completed', startedAt: at(n), organizationId } as RunRecord);
+            await view.save({ runId: `p-${runId}`, flowName: `${pkg}/f`, nodeId: 'hold', startedAt: at(n), context: { tenantId: organizationId } } as unknown as SuspendedRun);
+        }
+        expect((await view.listHistory!(`${P2}/f`, 1, ['org_a'])).map((r) => r.runId)).toEqual(['own']);
+        expect((await view.listPausedWithin!(`${P2}/f`, 1, ['org_a'])).map((r) => [r.runId, r.flowName])).toEqual([['p-own', `${P2}/f`]]);
+        expect((await view.listPausedWithin!(`${P2}/f`, 5, ['org_a', 'org_b'])).map((r) => r.runId)).toEqual(['p-foreign', 'p-own']);
     });
 });
 

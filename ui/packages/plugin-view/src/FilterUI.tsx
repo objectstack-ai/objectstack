@@ -12,7 +12,7 @@ import {
   Button,
   Checkbox,
   Drawer,
-  DrawerContent,
+  FocusedDrawerContent,
   DrawerDescription,
   DrawerHeader,
   DrawerTitle,
@@ -393,13 +393,13 @@ export const FilterUI: React.FC<FilterUIProps> = ({
           )}
         </Button>
         <Drawer open={open} onOpenChange={setOpen}>
-          <DrawerContent>
+          <FocusedDrawerContent>
             <DrawerHeader>
               <DrawerTitle>Filters</DrawerTitle>
               <DrawerDescription>Refine the data with advanced filters.</DrawerDescription>
             </DrawerHeader>
             <div className="px-4 pb-6">{form}</div>
-          </DrawerContent>
+          </FocusedDrawerContent>
         </Drawer>
       </div>
     );

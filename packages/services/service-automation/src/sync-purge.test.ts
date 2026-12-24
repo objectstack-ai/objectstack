@@ -16,6 +16,7 @@ import { pullConnectorSource, type ConnectorPullDeps } from './connector-pull.js
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 import { NO_SOURCE_MAPPING, ObjectStoreSyncRunLedger, SYNC_RUN_OBJECT, closeInterruptedSyncRuns } from './sync-run-ledger.js';
 import { PURGE_BATCH, SyncPurger, type SyncPurgeDeps } from './sync-purge.js';
+import { InterruptedSyncRuns } from './interrupted-sync-runs.js';
 import { SysSyncRun } from './sys-sync-run.object.js';
 import { testLeases } from './sync-lease.testkit.js';
 
@@ -532,6 +533,27 @@ describe('sync purge: stopping half-way', () => {
         const next = new SyncPurger(() => ({ engine: h.ql, logger: { error() {} } as never, mappingByPackage: () => undefined, leases: testLeases() }));
         await h.ended((await next.start(request())).runId);
         expect(await h.nos()).toEqual([]);
+    });
+
+    it('[ADR-0153 D7] another server of the cluster that boots while a batch is in flight closes nothing', async () => {
+        const h = await harness();
+        await h.rows(PKG, Array.from({ length: PURGE_BATCH + 1 }, (_, i) => `L-${i}`));
+        const boot = new InterruptedSyncRuns(h.ql as never, h.leases, { info() {}, warn() {} } as never);
+        let begun!: () => void;
+        let release!: () => void;
+        const batch = new Promise<void>((resolve) => { begun = resolve; });
+        const held = new Promise<void>((resolve) => { release = resolve; });
+        h.ql.registerHook('beforeDelete', async (ctx) => { if (ctx.object === TARGET) { begun(); await held; } });
+        try {
+            const { runId } = await h.purger.start(request());
+            await batch;
+            expect(await boot.close()).toBe(0);
+            release();
+            expect(await h.ended(runId)).toMatchObject({ status: 'completed', purged_count: PURGE_BATCH + 1 });
+        } finally {
+            release();
+            boot.stop();
+        }
     });
 
     it('stops once the next boot has closed its run record', async () => {

@@ -52,7 +52,7 @@ interface FindCall {
     objectName: string;
     where: Record<string, unknown>;
     limit?: number;
-    context?: { isSystem?: boolean; tenantId?: string };
+    context?: { isSystem?: boolean; tenantId?: string; timezone?: string };
 }
 
 /**
@@ -110,7 +110,10 @@ function tenantScopedDataEngine(rows: Row[], knownObjects: string[] = ['contract
     return { engine, calls };
 }
 
-/** Minimal where matcher: temporal range on the date field + scalar equality. */
+/**
+ * Minimal where matcher: temporal range on the date field + scalar equality.
+ * A bare day is a UTC day here, and as a `$lte` it holds the whole day.
+ */
 function matches(row: Row, where: Record<string, unknown>): boolean {
     for (const [key, cond] of Object.entries(where)) {
         if (key.startsWith('$')) throw new Error(`fake driver: unsupported operator ${key}`);
@@ -119,7 +122,8 @@ function matches(row: Row, where: Record<string, unknown>): boolean {
             const c = cond as Record<string, unknown>;
             const t = typeof val === 'string' || val instanceof Date ? Date.parse(String(val)) : NaN;
             if ('$gte' in c && !(t >= Date.parse(String(c.$gte)))) return false;
-            if ('$lte' in c && !(t <= Date.parse(String(c.$lte)))) return false;
+            const dayEnd = /^\d{4}-\d{2}-\d{2}$/.test(String(c.$lte)) ? 86_399_999 : 0;
+            if ('$lte' in c && !(t <= Date.parse(String(c.$lte)) + dayEnd)) return false;
         } else if (val !== cond) {
             return false;
         }
@@ -162,25 +166,25 @@ describe('computeDateWindows', () => {
 
     it('withinDays > 0 → one window [startOfToday, endOf(today+N)]', () => {
         const w = computeDateWindows({ object: 'c', dateField: 'd', withinDays: 60 }, now);
-        expect(w).toEqual([{ gte: '2026-07-18T00:00:00.000Z', lte: '2026-09-16T23:59:59.999Z' }]);
+        expect(w).toEqual([{ gte: '2026-07-18', lte: '2026-09-16' }]);
     });
 
     it('withinDays === 0 → just today', () => {
         const w = computeDateWindows({ object: 'c', dateField: 'd', withinDays: 0 }, now);
-        expect(w).toEqual([{ gte: '2026-07-18T00:00:00.000Z', lte: '2026-07-18T23:59:59.999Z' }]);
+        expect(w).toEqual([{ gte: '2026-07-18', lte: '2026-07-18' }]);
     });
 
     it('withinDays < 0 → overdue lookback [startOf(today-|N|), endOfToday]', () => {
         const w = computeDateWindows({ object: 'c', dateField: 'd', withinDays: -14 }, now);
-        expect(w).toEqual([{ gte: '2026-07-04T00:00:00.000Z', lte: '2026-07-18T23:59:59.999Z' }]);
+        expect(w).toEqual([{ gte: '2026-07-04', lte: '2026-07-18' }]);
     });
 
     it('offsetDays → one single-day window per offset', () => {
         const w = computeDateWindows({ object: 'c', dateField: 'd', offsetDays: [60, 30, 7] }, now);
         expect(w).toEqual([
-            { gte: '2026-09-16T00:00:00.000Z', lte: '2026-09-16T23:59:59.999Z' },
-            { gte: '2026-08-17T00:00:00.000Z', lte: '2026-08-17T23:59:59.999Z' },
-            { gte: '2026-07-25T00:00:00.000Z', lte: '2026-07-25T23:59:59.999Z' },
+            { gte: '2026-09-16', lte: '2026-09-16' },
+            { gte: '2026-08-17', lte: '2026-08-17' },
+            { gte: '2026-07-25', lte: '2026-07-25' },
         ]);
     });
 
@@ -192,7 +196,7 @@ describe('computeDateWindows', () => {
 });
 
 describe('buildWindowWhere', () => {
-    const window = { gte: '2026-07-18T00:00:00.000Z', lte: '2026-09-16T23:59:59.999Z' };
+    const window = { gte: '2026-07-18', lte: '2026-09-16' };
 
     it('ANDs the static filter with the date range', () => {
         const where = buildWindowWhere(
@@ -285,7 +289,7 @@ describe('TimeRelativeTrigger', () => {
         expect(calls[0].context).toEqual({ isSystem: true, tenantId: TEST_ORG });
         expect(calls[0].where).toEqual({
             status: 'active',
-            end_date: { $gte: '2026-07-18T00:00:00.000Z', $lte: '2026-09-16T23:59:59.999Z' },
+            end_date: { $gte: '2026-07-18', $lte: '2026-09-16' },
         });
     });
 

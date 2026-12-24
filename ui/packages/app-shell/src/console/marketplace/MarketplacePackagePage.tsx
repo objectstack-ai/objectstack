@@ -378,8 +378,10 @@ function MarketplacePackagePageBody() {
   // objectstack#43811 — the addresses the app opens in `environmentId` to
   // callers who are not signed in: the control plane's install answer, else its
   // installation read. `null` until either answered; `openAddresses` itself is
-  // `null` when they were not read.
-  const [hostedOpen, setHostedOpen] = useState<{ environmentId: string; openAddresses?: OpenAddress[] | null } | null>(null);
+  // `null` when they were not read. `readOnceServed` marks the read made after
+  // the environment served the app (objectstack#44070): only its `null` is a
+  // list that could not be read; any other is one that is not there yet.
+  const [hostedOpen, setHostedOpen] = useState<{ environmentId: string; openAddresses?: OpenAddress[] | null; readOnceServed?: boolean } | null>(null);
   const [sampleDataBusy, setSampleDataBusy] = useState<'reseed' | 'purge' | null>(null);
   const [sampleDataMsg, setSampleDataMsg] = useState<{ ok: boolean; text: string } | null>(null);
   // objectstack#39798 — an install that found an earlier install's sample rows, and the choice being carried out.
@@ -656,13 +658,14 @@ function MarketplacePackagePageBody() {
   // objectstack#43811 — an install answers before its environment serves the
   // new version, so its addresses can be unread then. Once the environment
   // serves it, they are read again, once, and the caution gives way to them.
+  // A read that answers nothing then leaves them unread for good.
   const hostedUnreadEnv = hostedOpen?.openAddresses === null ? hostedOpen.environmentId : null;
   const hostedServed = deploy?.phase === 'served' || served.state?.phase === 'live';
   useEffect(() => {
     if (!packageId || hostedUnreadEnv === null || !hostedServed) return;
     let cancelled = false;
     void getCloudInstallationInfo(packageId, hostedUnreadEnv).then((info) => {
-      if (!cancelled && info) setHostedOpen({ environmentId: hostedUnreadEnv, openAddresses: info.openAddresses });
+      if (!cancelled) setHostedOpen({ environmentId: hostedUnreadEnv, openAddresses: info ? info.openAddresses : null, readOnceServed: true });
     });
     return () => { cancelled = true; };
   }, [packageId, hostedUnreadEnv, hostedServed]);
@@ -1564,7 +1567,7 @@ function MarketplacePackagePageBody() {
   // from its answers. Not beside the local arm's, which speaks for an app this
   // runtime installed itself.
   const hostedOpenAddresses = !localInstall && openAddressesTold === undefined
-    ? <OpenAddressesNote source={hostedOpen} framed />
+    ? <OpenAddressesNote source={hostedOpen} framed pending={!hostedOpen?.readOnceServed} />
     : null;
   const earlierSampleDataDialog = (
     <EarlierSampleDataPrompt
