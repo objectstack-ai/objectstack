@@ -61,7 +61,7 @@ import {
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import type { ListViewSchema } from '@object-ui/types';
 import { ListView, LIST_DEFAULT_TRANSLATIONS, viewFilterRequiresOwner } from '../ListView';
-import type { ListToolbarTrailingState } from '../ListView';
+import type { ListToolbarTrailingState, ListViewProps } from '../ListView';
 import { filterNamesCurrentUser } from '../ListEmptyState';
 import { openAdvancedSort } from './conditionPanels';
 
@@ -1036,6 +1036,113 @@ describe('ListView.emptyStateFilteredCopy', () => {
       const searched = await emptyState(mapped, SEARCH, zh);
       expect(titleOf(searched)).toBe(NO_MATCHES);
       expect(messageOf(searched)).toBe(NO_MATCHES_MESSAGE);
+    });
+
+    // What the view turns on by itself is the view, not the reader. RED before
+    // `hasUserQuery` compared the chips and the panel rows with the view's own:
+    // every untouched row, and the one that returns to the default tab. GREEN
+    // in both worlds: the reader's added chip value and changed saved row.
+    describe('what the view itself turns on is not the reader\'s query', () => {
+      const FIELD = {
+        field: 'status',
+        options: [{ label: 'Pending', value: 'pending' }, { label: 'Done', value: 'done' }],
+      };
+      const chips = (element: 'dropdown' | 'toggle', defaultValues?: string[]) => ({
+        userFilters: { element, fields: [{ ...FIELD, ...(defaultValues ? { defaultValues } : {}) }] },
+      });
+      const TABS = {
+        userFilters: {
+          element: 'tabs',
+          tabs: [
+            { name: 'pending', label: 'Pending', isDefault: true, filter: [{ field: 'status', operator: 'equals', value: 'pending' }] },
+            { name: 'done', label: 'Done', filter: [{ field: 'status', operator: 'equals', value: 'done' }] },
+          ],
+        },
+      };
+      const FIRST_TAB = { userFilters: { ...TABS.userFilters, showAllRecords: false, tabs: TABS.userFilters.tabs.map(({ isDefault: _, ...tab }) => tab) } };
+      const rows = (value: string) => ({
+        id: 'root',
+        logic: 'and',
+        conditions: [{ id: `row-${value}`, field: 'status', operator: 'equals', value }],
+      }) as never;
+      /** A saved view as the console hands it: its rows in the panel, and named as the view's own. */
+      const SAVED = { initialFilters: rows('pending'), viewDefaults: { filters: rows('pending') } };
+
+      /**
+       * The empty state once the list has ASKED with `value`: the chip bar
+       * reports its defaults after the first paint, so an earlier reading would
+       * judge a list no filter had reached yet.
+       */
+      async function settled(node: Record<string, unknown>, value: string, props: Partial<ListViewProps> = {}) {
+        const ds = emptyDataSource();
+        const { container } = render(
+          <SchemaRendererProvider dataSource={ds as any}>
+            <ListView schema={authored(node)} dataSource={ds as any} {...props} />
+          </SchemaRendererProvider>,
+        );
+        const asked = async (wanted: string) => {
+          await waitFor(() => {
+            expect(JSON.stringify(ds.find.mock.calls.at(-1))).toContain(wanted);
+            expect(container.querySelector('[data-testid="empty-state"]')).not.toBeNull();
+          });
+          return container.querySelector('[data-testid="empty-state"]') as HTMLElement;
+        };
+        return { panel: await asked(value), asked, container };
+      }
+
+      it.each<[string, Record<string, unknown>, Partial<ListViewProps>]>([
+        ['a default dropdown chip', chips('dropdown', ['pending']), {}],
+        ['a default toggle', chips('toggle', ['pending']), {}],
+        ['a default tab', TABS, {}],
+        ['the first tab, where no tab lists all records', FIRST_TAB, {}],
+        ['a saved view\'s own filter rows', {}, SAVED],
+      ])('%s, untouched: the declared text', async (_kind, node, props) => {
+        const { panel } = await settled({ ...DECLARED, ...node }, 'pending', props);
+
+        expect(titleOf(panel)).toBe(TITLE);
+        expect(messageOf(panel)).toBe(MESSAGE);
+        expect(panel.textContent).toContain('How approvals work');
+      });
+
+      it.each<[string, Record<string, unknown>, Partial<ListViewProps>]>([
+        ['a default tab', TABS, {}],
+        ['a saved view\'s own filter rows', {}, SAVED],
+      ])('%s on a list that declares no text names the view\'s filter, not the reader\'s and not a first record', async (_kind, node, props) => {
+        const { panel } = await settled({ ...BASE, ...node }, 'pending', props);
+
+        expect(titleOf(panel)).toBe(NO_MATCHES);
+        expect(messageOf(panel)).toBe(LIST_DEFAULT_TRANSLATIONS['list.viewFilterNoMatchesMessage']);
+      });
+
+      it('the reader adds a value to the default chip: the platform\'s words', async () => {
+        const { asked, container } = await settled({ ...DECLARED, ...chips('dropdown', ['pending']) }, 'pending');
+        fireEvent.click(container.querySelector('[data-testid="filter-badge-status"]')!);
+        fireEvent.click((await screen.findByTestId('filter-options-status')).querySelectorAll('input')[1]);
+
+        const panel = await asked('done');
+        expect(titleOf(panel)).toBe(NO_MATCHES);
+        expect(messageOf(panel)).toBe(NO_MATCHES_MESSAGE);
+        expect(panel.querySelector('[data-testid="empty-state-clear-filters"]')).not.toBeNull();
+      });
+
+      it('the reader moves to another tab: the platform\'s words, and the declared text again on the default one', async () => {
+        const { asked } = await settled({ ...DECLARED, ...TABS }, 'pending');
+        fireEvent.click(screen.getByTestId('filter-tab-done'));
+
+        const moved = await asked('done');
+        expect(titleOf(moved)).toBe(NO_MATCHES);
+        expect(messageOf(moved)).toBe(NO_MATCHES_MESSAGE);
+
+        fireEvent.click(screen.getByTestId('filter-tab-pending'));
+        expect(titleOf(await asked('pending'))).toBe(TITLE);
+      });
+
+      it('the panel holds other rows than the saved view: the platform\'s words', async () => {
+        const { panel } = await settled(DECLARED, 'done', { ...SAVED, initialFilters: rows('done') });
+
+        expect(titleOf(panel)).toBe(NO_MATCHES);
+        expect(messageOf(panel)).toBe(NO_MATCHES_MESSAGE);
+      });
     });
   });
 });

@@ -100,12 +100,17 @@ export interface ListEmptyStateProps {
    */
   link?: AuthoredEmptyState['link'];
   /**
-   * The USER applied a query: the search box, the user-filter chips, the
-   * filter panel. Only then is the user told to adjust or clear their filters,
-   * and then always: the authored empty state steps aside.
+   * The USER applied a query: the search box, or user-filter chips and
+   * filter-panel rows that differ from the ones the view opens with. Only then
+   * is the user told to adjust or clear their filters, and then always: the
+   * authored empty state steps aside.
    */
   hasUserQuery: boolean;
-  /** The declared filter narrows the query (see {@link hasDeclaredFilter}). */
+  /**
+   * What the view itself brings narrows the query: its declared filter (see
+   * {@link hasDeclaredFilter}), the chips or the tab it turns on, a saved
+   * view's own filter-panel rows.
+   */
   hasBaseFilter: boolean;
   /**
    * The declared filter names the signed-in user (see
@@ -167,8 +172,9 @@ export function ListEmptyState({
   // filter emptied is not that list: the records are there, and the claim would
   // be false. So the whole authored face (title, message, icon, link) is left
   // out while a reader's query is applied, and the list draws exactly what one
-  // that declares no `emptyState` draws. The view's own filter is not the
-  // reader's query and leaves the authored face in place.
+  // that declares no `emptyState` draws. The view's own filter, default chips
+  // and default tab are not the reader's query and leave the authored face in
+  // place.
   const authoredTitle = hasUserQuery ? undefined : declaredTitle;
   const authoredMessage = hasUserQuery ? undefined : declaredMessage;
   const icon = hasUserQuery ? undefined : declaredIcon;
