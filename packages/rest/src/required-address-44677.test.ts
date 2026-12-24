@@ -2,9 +2,9 @@
 
 /**
  * [#44677] A required address with no filled part is refused at the doors that
- * write records: create, update, and an import that maps cells to the parts of
- * the address. Real routes over a real engine and sqlite in memory; each door
- * also takes an address with one filled part.
+ * write records: create, update, an import that maps cells to the parts of
+ * the address, and the anonymous public form. Real routes over a real engine
+ * and sqlite in memory; each door also takes an address with one filled part.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -21,7 +21,14 @@ const DELIVERY = {
   fields: {
     id: { name: 'id', type: 'text' as const, primaryKey: true },
     ship_to: { name: 'ship_to', type: 'address' as const, label: 'Ship to', required: true },
+    bill_to: { name: 'bill_to', type: 'address' as const, label: 'Bill to' },
   },
+};
+/** The form requires `bill_to`; the object does not, so only the form's door can refuse it. */
+const FORM = {
+  name: 'delivery_44677_form', object: OBJECT, type: 'simple',
+  sections: [{ name: 'main', fields: [{ field: 'ship_to' }, { field: 'bill_to', required: true }] }],
+  sharing: { enabled: true, allowAnonymous: true, publicLink: '/forms/delivery-44677' },
 };
 const MAPPING = {
   name: 'delivery_44677_import', label: 'Deliveries', sourceFormat: 'csv', targetObject: OBJECT,
@@ -62,13 +69,14 @@ const create = (body: unknown) => call('POST', '/api/v1/data/:object', {}, body)
 const update = (id: string, body: unknown) => call('PATCH', '/api/v1/data/:object/:id', { id }, body);
 const importCsv = (csv: string, dryRun: boolean) =>
   call('POST', '/api/v1/data/:object/import', {}, { format: 'csv', csv, mappingName: MAPPING.name, dryRun });
+const submitForm = (body: unknown) => call('POST', '/api/v1/forms/:slug/submit', { slug: 'delivery-44677' }, body);
 const stored = (id: string) => engine.findOne(OBJECT, { where: { id } });
 
-function expectRequiredRefusal(res: any) {
+function expectRequiredRefusal(res: any, field = 'ship_to') {
   expect(res._status).toBe(400);
-  expect(res._json).toMatchObject({ code: 'VALIDATION_FAILED', object: OBJECT });
+  expect(res._json).toMatchObject({ code: 'VALIDATION_FAILED' });
   expect(res._json.fields).toHaveLength(1);
-  expect(res._json.fields[0]).toMatchObject({ field: 'ship_to', code: 'required' });
+  expect(res._json.fields[0]).toMatchObject({ field, code: 'required' });
 }
 
 beforeAll(async () => {
@@ -84,7 +92,14 @@ beforeAll(async () => {
   engine.registry.registerItem('mapping', MAPPING as any, 'name');
   const noop = () => {};
   const server = { get: noop, post: noop, put: noop, delete: noop, patch: noop, use: noop, listen: async () => {}, close: async () => {} };
-  rest = new RestServer(server as any, new ObjectStackProtocolImplementation(engine) as any, { api: { requireAuth: false } } as any);
+  const protocol: any = new ObjectStackProtocolImplementation(engine);
+  const readItems = protocol.getMetaItems.bind(protocol);
+  protocol.getMetaItems = async (request: any) =>
+    request?.type === 'form' ? [FORM] : request?.type === 'view' ? [] : request?.type === 'object' ? [DELIVERY] : readItems(request);
+  protocol.getMetaItemsPerPackage = async (request: any) => (request?.type === 'form' ? [FORM] : []);
+  protocol.getUnreadableFormBodies = async () => [];
+  protocol.getViewItemsWithStoredForms = async () => [];
+  rest = new RestServer(server as any, protocol, { api: { requireAuth: false } } as any);
   rest.resolveExecCtx = async () => ({ userId: 'test-user' });
   rest.registerRoutes();
 });
@@ -101,6 +116,17 @@ describe('[#44677] a required address with no filled part', () => {
     expect((await create({ id, ship_to: { street: '', city: 'Oslo' } }))._status).toBe(201);
     expectRequiredRefusal(await update(id, { ship_to }));
     expect((await stored(id)).ship_to).toEqual({ street: '', city: 'Oslo' });
+  });
+
+  it.each(NO_FILLED_PART)('the public form refuses %s in a field only the form requires', async (_label, bill_to) => {
+    const rows = async () => (await engine.find(OBJECT, {})).length;
+    const before = await rows();
+    const ship_to = { city: 'Oslo' };
+    expectRequiredRefusal(await submitForm({ ship_to, bill_to }), 'bill_to');
+    expect(await rows()).toBe(before);
+    const accepted = await submitForm({ ship_to, bill_to: { country: 'NO' } });
+    expect(accepted._status).toBe(201);
+    expect((await stored(accepted._json.id)).bill_to).toEqual({ country: 'NO' });
   });
 
   it.each([['the dry run', true], ['the import', false]])('%s refuses only the row whose address cells are blank', async (_label, dryRun) => {

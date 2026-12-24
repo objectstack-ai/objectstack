@@ -435,7 +435,9 @@ export function judgeExtensionSignUp(subject: SignUpRefusalSubject): ExtensionSi
                 } else if (when.value && value.kind === 'unknown') {
                     undecided('required-when', 'its default', value.reason);
                     demanded = true;
-                } else if (when.value && (value.kind === 'empty' || isMissing((value as { value: unknown }).value))) {
+                } else if (when.value && (value.kind === 'empty' || isMissing((value as { value: unknown }).value)
+                    // The record validator judges an address here as it does under `required`: no filled part is no address.
+                    || (f.body.type === 'address' && empty))) {
                     missing('required-when', 'has a `requiredWhen` that is true for a new row', 'make the condition false for a new row');
                     demanded = true;
                 }
