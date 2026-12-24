@@ -2366,7 +2366,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.detail.census.visibility': "{count} object(s) return to the app's default visibility:",
   'engine.packages.detail.census.widenings': '{count} widening(s) are taken back.',
   'engine.packages.detail.census.afterDisable': 'Enabling the package again restores them all.',
-  'engine.packages.detail.census.afterDelete': 'Deleted adjustments do not come back unless you exported the package first.',
+  'engine.packages.detail.census.afterDelete': 'Deleted adjustments cannot be restored.',
   'engine.packages.detail.census.references': '{count} other place(s) name a permission set of "{app}". Once "{app}" is uninstalled, they grant nothing:',
   'engine.packages.detail.census.acknowledgeDisable': 'I understand that these tightenings stop applying and access returns to the app defaults.',
   'engine.packages.detail.census.acknowledgeDelete': 'I understand that these tightenings are removed and access returns to the app defaults.',
