@@ -54,6 +54,7 @@ import { HookTargetRebindError } from './hook-target-rebind-errors.js';
 import { declaredHookCondition } from './hook-wrappers.js';
 import { CoreServiceName } from '@objectstack/spec/system';
 import { bindHookNotice } from './hook-notice.js';
+import { keepStoredHookRow } from './hook-stored-row.js';
 import { bindHooksToEngine } from './hook-binder.js';
 import type { BindHooksOptions } from './hook-binder.js';
 import {
@@ -454,6 +455,7 @@ export class HooksAndFunctionsFacet {
     const skipAutomations =
       (context.session as { skipAutomations?: boolean } | undefined)?.skipAutomations === true;
 
+    let rowKept = false;
     for (const entry of entries) {
       // Per-object matching — allow face minus exclusion face, the one shared
       // rule `hasHooksFor` also reads (#5928).
@@ -464,6 +466,10 @@ export class HooksAndFunctionsFacet {
         this.logger.debug('Skipping metadata-bound hook (skipAutomations)', { event, hook: entry.hookName });
         continue;
       }
+      // [#44439] The row as stored, before any handler can change what it is
+      // handed: `storedHookRow` answers it to a platform reader.
+      if (!rowKept) keepStoredHookRow(event, context);
+      rowKept = true;
       // [#29422] A stale-roll-up refusal a hook's own `ctx.api` write raised
       // describes THAT write, not this one: `hookStoppedRefusal`.
       try {

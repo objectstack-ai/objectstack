@@ -50,6 +50,7 @@ import { resolveBulkPerRowHookBudget } from '@objectstack/spec/data';
 import { SummaryRecomputeError } from './summary-errors.js';
 import { HookTargetRebindError } from './hook-target-rebind-errors.js';
 import { coerceBooleanFields } from './validation/record-validator.js';
+import { carryPreImage, keepPredicateRow } from './hook-stored-row.js';
 import { recordHookPayloadWrites } from './hook-write-provenance.js';
 import {
   divergingHookPayloadKeys,
@@ -152,7 +153,7 @@ export function buildPerRowAfterContexts(
 ): HookContext[] {
   const schema = this._registry.getObject(object);
   const options = (batchCtx.input as { options?: unknown } | undefined)?.options;
-  return rows.map((row, index) => ({
+  const contexts = rows.map((row, index) => ({
     ...batchCtx,
     event,
     input: payload
@@ -167,6 +168,9 @@ export function buildPerRowAfterContexts(
       ? coerceBooleanFields(schema as any, { ...row, ...payload } as any)
       : undefined,
   }) as unknown as HookContext);
+  // [#44439] Every row as stored, before the first row's handlers run.
+  contexts.forEach((ctx, index) => keepPredicateRow(ctx, rows[index], schema, payload));
+  return contexts;
 }
 
 /**
@@ -301,6 +305,8 @@ export async function dispatchPerRowBeforeHooks(
     } as unknown as HookContext;
 
     await this.triggerHooks(event, rowCtx);
+    // [#44439] The row's pre-image goes to its `after*` context (`hook-stored-row.ts`).
+    carryPreImage(rowCtx, row);
 
     // D3, the accumulate half — see the class doc above.
     if (carriesPayload) {

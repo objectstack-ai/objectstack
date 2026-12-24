@@ -17,7 +17,7 @@ import type { IDataEngine, WriteObservabilityOptions } from '@objectstack/spec/c
 // data path", and the engine's read path OMITS it. The ledger is a second exit
 // for the same value, so it honours the same declaration the same way — the
 // producer's declaration consumed, not a masking rule of this package's own.
-import { SECRET_MASK, collectInternalReadFields, collectMaskedReadFields, platformSystemApi } from '@objectstack/objectql/core';
+import { SECRET_MASK, collectInternalReadFields, collectMaskedReadFields, platformSystemApi, storedHookRow } from '@objectstack/objectql/core';
 // [#24625] The mask of a mail-log row's body columns in a copy of it.
 import { maskMailLogBodyCopy } from './mail-log-body-mask.js';
 // The key-material columns no copy of a row carries (`key-material-copy.ts`).
@@ -2502,6 +2502,11 @@ export function installAuditWriters(
     const api: any = (ctx as any).api;
     if (!api?.sudo) return;
 
+    // [#44439] An entry records the stored values, whatever an app's hook puts
+    // into the answer: both sides are the engine's own, as they were before any
+    // hook of this write ran, never `ctx.result` / `ctx.previous`, which a hook
+    // may assign or edit in place.
+    //
     // [#6656] Both sides, RAW — the engine's write result and the engine's
     // bound pre-image, now one pipeline. These two are what CHANGE DETECTION
     // reads (`diff`, `matchMilestone`); what the ledger RECORDS is their
@@ -2514,8 +2519,9 @@ export function installAuditWriters(
     // it on `ctx.input.options.multi` or otherwise re-derive the engine's
     // dispatch ladder here (`asScalarId` is unexported for exactly this
     // reason — #4434 / #4550, restated in the #6656 ruling).
-    const after: any = ctx.result;
-    const before: any = (ctx as any).previous ?? null;
+    const stored = storedHookRow(ctx);
+    const after: any = stored.result;
+    const before: any = stored.previous ?? null;
 
     // [#21120] The metadata TYPE off the full row, read once from whichever
     // side the action carries (create/update: `after`; delete: `before`). An
@@ -2531,10 +2537,11 @@ export function installAuditWriters(
             : undefined) as string | undefined)
       : undefined;
 
-    // Resolve record id from after (insert/update) or before (delete) or input.
+    // Resolve record id from the pre-image (update/delete), the stored row
+    // (create) or the input.
     let recordId: string | undefined =
-      (typeof after === 'object' && after?.id) ||
       (typeof before === 'object' && before?.id) ||
+      (typeof after === 'object' && after?.id) ||
       ((ctx.input as any)?.id);
     if (recordId !== undefined) recordId = String(recordId);
 
@@ -2656,7 +2663,7 @@ export function installAuditWriters(
     // `shared`, and on system/sudo paths that write another org's row while
     // carrying a session.
     const recordOrgId: string | undefined =
-      recordOrgResolver.organizationOf(ctx.object, ctx.result, before) ?? undefined;
+      recordOrgResolver.organizationOf(ctx.object, after, before) ?? undefined;
     //
     // [#9516] The fallback arm reads `organizationId` — the ONLY name the
     // engine emits. `ObjectQL.buildSession` builds the hook session as a fixed
@@ -3243,7 +3250,7 @@ export function installAuditWriters(
    * comment write itself is mirrored by `writeAudit` like any other.
    *
    * [#27703] An update judges only the mentions it ADDED — the entries of the
-   * written row's list that the bound pre-image (`ctx.previous`) did not carry
+   * stored row's list that its pre-image did not carry
    * — so a mention added by editing notifies its reader, and an edit that keeps
    * a mention never notifies that user a second time. The users the gate
    * withholds are handed to the write's own `onMentionsWithheld` listener (on
@@ -3258,12 +3265,14 @@ export function installAuditWriters(
     if (ctx.event !== 'afterInsert' && ctx.event !== 'afterUpdate') return named;
     const messaging = getMessaging();
     if (!messaging) return named; // no pipeline installed → no mention notifications
-    const row: any = ctx.result;
+    // [#44439] Whom this comment names is decided on the comment as stored.
+    const stored = storedHookRow(ctx);
+    const row: any = stored.result;
     if (!row || typeof row !== 'object') return named;
 
     let mentioned = parseCommentMentions(row.mentions);
     if (ctx.event === 'afterUpdate') {
-      const before = new Set(parseCommentMentions((ctx as any).previous?.mentions));
+      const before = new Set(parseCommentMentions((stored.previous as any)?.mentions));
       mentioned = mentioned.filter((m) => !before.has(m));
     }
     for (const m of mentioned) named.add(m);
@@ -3439,7 +3448,7 @@ export function installAuditWriters(
    */
   const writeCommentReplyNotices = async (ctx: HookContext, mentioned: ReadonlySet<string>): Promise<void> => {
     if (ctx.object !== 'sys_comment' || ctx.event !== 'afterInsert') return;
-    const row: any = ctx.result;
+    const row: any = storedHookRow(ctx).result;
     if (!row || typeof row !== 'object') return;
     const parentId = row.parent_id != null && String(row.parent_id) ? String(row.parent_id) : null;
     if (!parentId) return;
