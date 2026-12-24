@@ -51,7 +51,7 @@ import { Lock, PanelLeft } from 'lucide-react';
 // for you" is announced instead of being an unlabelled block. `AppContent.tsx`
 // already reaches it through `PreviewDraftEmptyState`, so the eager graph
 // gains no new module.
-import { Button, DataEmptyState, DataLoadingState } from '@object-ui/components';
+import { Button, DataEmptyState, Spinner } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
@@ -142,7 +142,7 @@ export function AppNoAccessEmptyState({ app, setupPath, reason = 'no-navigation'
     // as long as the read took.
     return (
       <div className="flex h-full w-full items-center justify-center p-8" data-testid="app-no-access-pending">
-        <DataLoadingState message={t('common.loading', { defaultValue: 'Loading…' })} />
+        <Spinner className="size-5 text-muted-foreground" />
       </div>
     );
   }
