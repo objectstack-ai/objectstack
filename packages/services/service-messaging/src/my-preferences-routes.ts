@@ -55,7 +55,8 @@ import type { EffectivePreferences, EffectiveTopic } from './preference-resolver
  *    whether it is mandatory and, per channel, whether it is on and where that
  *    comes from: `own` (their row), `default` (the organization's default for
  *    everyone), `builtin` (no row: on), or `mandatory`. A topic a sending
- *    feature registered also carries its `label` and `description`, as the
+ *    feature registered also carries its `label` and `description`, and a
+ *    topic the flows send the `label` its email templates give it, as the
  *    preference options door serves them: in the caller's language
  *    (`ExecutionContext.locale`: the request's `Accept-Language`, else the
  *    `localization` settings). Any other topic, and `*`, carries neither:
@@ -90,11 +91,11 @@ export interface MyPreferencesChannel {
     configured: boolean;
 }
 
-/** A row of the effective matrix, with the texts its sending feature registered. */
+/** A row of the effective matrix, with the texts the preference options list serves for its topic. */
 export interface MyPreferencesTopic extends EffectiveTopic {
-    /** The name its sending feature registered, in the caller's language; absent on a topic no feature registered, and on `*`. */
+    /** The topic's name in the caller's language (`PreferenceTopicOption.label`); absent on a topic with none, and on `*`. */
     label?: string;
-    /** When the topic fires, as its sending feature registered it; absent with `label`. */
+    /** When the topic fires, as its sending feature registered it; absent on a topic no feature registered. */
     description?: string;
 }
 
@@ -137,7 +138,8 @@ export async function readMyPreferences(
     return {
         topics: effective.topics.map((topic): MyPreferencesTopic => {
             const text = topic.wildcard ? undefined : texts.get(topic.topic);
-            return text ? { ...topic, label: text.label, description: text.description } : topic;
+            if (!text) return topic;
+            return { ...topic, label: text.label, ...(text.description !== undefined ? { description: text.description } : {}) };
         }),
         channels: effective.channels.map((channel) => ({ channel, configured: known.get(channel) ?? false })),
         general: effective.general,

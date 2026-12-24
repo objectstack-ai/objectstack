@@ -111,6 +111,8 @@ export type {
     InstalledManifestLookup,
     SkippedManifestEntry,
 } from './local-manifest-source.js';
+// [#44895] What a boot that only reads the deployment registered of the ledger, and what it could not.
+export type { InstalledPackageNotRead, InstalledPackagesReading } from './installed-packages-reading.js';
 export { CloudConnectionPlugin, createCloudConnectionPlugin } from './cloud-connection-plugin.js';
 export type { CloudConnectionPluginConfig } from './cloud-connection-plugin.js';
 export { RuntimeConfigPlugin } from './runtime-config-plugin.js';
