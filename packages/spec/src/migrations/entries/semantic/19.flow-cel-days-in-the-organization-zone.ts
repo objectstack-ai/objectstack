@@ -5,8 +5,9 @@ import type { SemanticMigration } from '../../types.js';
 // The D3 entry for the days a flow's CEL names (#44135, ADR-0053 D-D1 item
 // 16): today(), daysFromNow() and daysAgo() read the organization's calendar.
 // An AI agent's record trigger reads it too (#44509): its condition is a
-// record-change flow's start condition in all but the run. No stored flow is rewritten and there is no D2 conversion: whether an
-// expression meant the UTC day or the organization's is the author's to say.
+// record-change flow's start condition in all but the run. Nothing stored is
+// rewritten and there is no D2 conversion: whether an expression meant the UTC
+// day or the organization's is the author's to say.
 export const entry: SemanticMigration = {
   id: 'flow-cel-days-in-the-organization-zone',
   surface:
@@ -25,12 +26,13 @@ export const entry: SemanticMigration = {
     + 'and a due date was written a day early. A filter\'s {today} in the same flow already named the organization\'s day. '
     + 'Both now name one day: the zone is the organization\'s own setting, else the deployment\'s default (for a run that '
     + 'names no organization, under the single tenancy posture with exactly one organization, that organization\'s). It '
-    + 'holds for a run with no user too, and is read again when a paused run resumes. An expression approver chosen by '
-    + 'the day could name yesterday\'s person, and an agent\'s condition on the day could start it a day late; both now '
-    + 'read the same day as the flow. Where the zone is UTC every expression answers as before. ADR-0053 D-D1 item 16.',
+    + 'holds for a run with no user too, and is read again when a paused run resumes. An expression approver that '
+    + 'chooses by the day could name the neighbouring day\'s person, and an agent\'s condition on the day could start it on '
+    + 'the neighbouring day; both now read the day a flow reads. Where the zone is UTC every expression answers as before. ADR-0053 D-D1 item 16.',
   acceptanceCriteria:
     'Read the effective time zone first; if it is UTC, nothing to check. Otherwise search the flows and the '
-    + 'agents\' trigger conditions for today(), daysFromNow( and daysAgo(. Each result changes only while the organization\'s day is not the UTC day: the first '
+    + 'agents\' trigger conditions for today(), daysFromNow( and daysAgo(. Each result changes only while the '
+    + 'organization\'s day is not the UTC day: the first '
     + 'hours of the local day ahead of UTC, the last hours behind it. Confirm that each expression means the '
     + 'organization\'s day, first where a flow was rewritten from a {TODAY()} macro, which named the UTC day, and where '
     + 'it writes the day into a record or sends it to another system that expects the UTC day. A flow that runs daily in '
