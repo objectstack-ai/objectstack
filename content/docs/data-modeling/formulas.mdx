@@ -118,7 +118,7 @@ export const Invoice = ObjectSchema.create({
     po_number: Field.text({
       requiredWhen: P`record.amount != null && record.amount > 10000`,
     }),
-    // M9.9b — declarative default, evaluated at insert time
+    // M9.9b — declarative default, evaluated on insert; a create form shows it beforehand
     issued_date: Field.date({
       defaultValue: cel`today()`,
     }),
