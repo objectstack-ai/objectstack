@@ -391,7 +391,7 @@ export function VerifyEmailPromptPage() {
             >
               {resending ? (
                 <>
-                  <RefreshCw className="mr-2 size-4 animate-spin" />
+                  <RefreshCw className="me-2 size-4 animate-spin" />
                   {t('auth.verifyEmail.resending', { defaultValue: 'Sending…' })}
                 </>
               ) : cooldown > 0 ? (
@@ -401,7 +401,7 @@ export function VerifyEmailPromptPage() {
                 })
               ) : (
                 <>
-                  <RefreshCw className="mr-2 size-4" />
+                  <RefreshCw className="me-2 size-4" />
                   {sentOnArrival || resent
                     ? t('auth.verifyEmail.resendButton', {
                         defaultValue: 'Resend verification email',

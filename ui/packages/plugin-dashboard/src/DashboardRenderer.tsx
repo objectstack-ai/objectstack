@@ -1428,12 +1428,12 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
         disabled={refreshing}
         aria-label={tt('dashboard.refreshDashboard', 'Refresh dashboard')}
       >
-        <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
+        <RefreshCw className={cn("h-4 w-4 me-2", refreshing && "animate-spin")} />
         {refreshing ? tt('dashboard.refreshing', 'Refreshing…') : tt('dashboard.refreshAll', 'Refresh All')}
       </Button>
     );
     const refreshControl = onRefresh && (refreshButton || recordCountBadge) && (
-      <div className="ml-auto flex shrink-0 items-center gap-3">
+      <div className="ms-auto flex shrink-0 items-center gap-3">
         {recordCountBadge}
         {refreshButton}
       </div>
@@ -1524,7 +1524,7 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
                 };
                 return (
                   <Button key={i} variant="outline" size="sm" onClick={handleClick}>
-                    {Icon && <Icon className="w-4 h-4 mr-1.5" />}
+                    {Icon && <Icon className="w-4 h-4 me-1.5" />}
                     {tActionLabel(action)}
                   </Button>
                 );

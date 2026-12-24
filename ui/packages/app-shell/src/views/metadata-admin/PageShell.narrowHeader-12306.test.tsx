@@ -22,6 +22,9 @@ import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
+// The module graph reaches this on demand; its first load is paid here, during
+// collection (`pnpm check:test-source-alias`).
+import '@objectstack/spec/kernel';
 import { MemoryRouter } from 'react-router-dom';
 import { PageShell } from './PageShell';
 import { StudioTitleRowProvider } from '../studio-design/studioTitleRow';
@@ -103,7 +106,7 @@ describe('PageShell compact header wraps instead of squeezing the breadcrumb (ob
     renderCompactHeader();
     const actions = screen.getByRole('button', { name: 'Clone to customize' }).parentElement as HTMLElement;
     expect(actions).toContainElement(screen.getByText('Objects granted'));
-    expect(classes(actions)).toEqual(expect.arrayContaining(['ml-auto', 'flex-wrap', 'justify-end']));
+    expect(classes(actions)).toEqual(expect.arrayContaining(['ms-auto', 'flex-wrap', 'justify-end']));
     expect(classes(actions)).not.toContain('shrink-0');
   });
 });

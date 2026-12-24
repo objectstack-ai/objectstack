@@ -3166,12 +3166,14 @@ export class TursoDriver extends SqlDriver {
    * The remote statement moves the counter FORWARD only, in one atomic step:
    * `UPDATE … SET last_value = ? WHERE key_hash = ? AND last_value < ?` — the
    * same "never rewind" rule the inherited version applies in its transaction,
-   * without needing one.
+   * without needing one. `parentTrx` is a caller's transaction (#44558), which
+   * only the local faces accept: every remote write refuses one.
    */
   protected override async resyncSequenceToDataMax(
     reservation: Parameters<SqlDriver['resyncSequenceToDataMax']>[0],
+    parentTrx?: Parameters<SqlDriver['resyncSequenceToDataMax']>[1],
   ): Promise<void> {
-    if (!this.isRemote) return super.resyncSequenceToDataMax(reservation);
+    if (!this.isRemote) return super.resyncSequenceToDataMax(reservation, parentTrx);
     await this.ensureRemoteSequencesTable();
     const resolvedTenantId = this.resolveSequenceTenantId(
       reservation.tenantField,

@@ -5,6 +5,7 @@ import {
   ORGANIZATION_UNIT_CODE_PATTERN,
   STANDARD_UNITS,
   STANDARD_UNIT_NAMES,
+  STANDARD_UNIT_SYMBOLS,
   standardUnitName,
   UNIT_DIMENSIONS,
   UNIT_DIMENSION_BASE_CODES,
@@ -152,5 +153,34 @@ describe('STANDARD_UNIT_NAMES — the English base name of every standard code (
     expect(standardUnitName('toString')).toBeUndefined();
     expect(standardUnitName('BOX_12')).toBeUndefined();
     expect(standardUnitName(undefined)).toBeUndefined();
+  });
+});
+
+describe('STANDARD_UNIT_SYMBOLS — the published symbols an import cell is read by (#44370)', () => {
+  const entries = Object.entries(STANDARD_UNIT_SYMBOLS);
+  // The form the import compares in: `m2` is `m²`.
+  const compared = (symbol: string): string => symbol.normalize('NFKC');
+
+  it('holds published symbols only: none for a package, the piece, the pair or the week', () => {
+    const without = Object.keys(STANDARD_UNITS).filter((code) => STANDARD_UNIT_SYMBOLS[code] === undefined);
+    expect(without.filter((code) => STANDARD_UNITS[code].dimension !== 'package')).toEqual(['WEE', 'H87', 'PR']);
+    expect(entries.every(([code]) => has(code))).toBe(true);
+    expect(entries.every(([, symbols]) => symbols.length > 0)).toBe(true);
+  });
+
+  it('no symbol belongs to two codes', () => {
+    const all = entries.flatMap(([, symbols]) => symbols.map(compared));
+    expect(new Set(all).size).toBe(all.length);
+  });
+
+  it('no symbol is another unit\'s code, or another unit\'s name', () => {
+    for (const [code, symbols] of entries) {
+      for (const symbol of symbols.map(compared)) {
+        expect(has(symbol) && symbol !== code, symbol).toBe(false);
+        expect(orgCode.test(symbol), symbol).toBe(false);
+        const named = Object.keys(STANDARD_UNIT_NAMES).filter((c) => STANDARD_UNIT_NAMES[c].toLowerCase() === symbol.toLowerCase());
+        expect(named.filter((c) => c !== code), symbol).toEqual([]);
+      }
+    }
   });
 });

@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { coerceRow, type CoerceContext, type ReferenceMaster, type RefResolver, type RefMatch } from './import-coerce.js';
 import type { ExportFieldMeta } from './import-field-meta.js';
+import { createUnitResolver } from './import-unit-names.js';
 import { renderValidationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import {
   canServeApiOperation, isUniqueDeclared, isVirtualSearchField, referenceTargetOf, resolveDisplayField,
@@ -829,6 +830,90 @@ interface ServedReferenceTarget {
 /** Upper bound on rows in one createManyData batch (framework#2678 suggests 100-500). */
 const MAX_CREATE_BATCH_SIZE = 200;
 
+/** The object an organization's own units live in (ADR-0158 U3), and how many of its rows one read asks for. */
+const ORGANIZATION_UNIT_OBJECT = 'sys_unit';
+const ORGANIZATION_UNIT_PAGE = 500;
+
+/** The rows of a `findData` answer, whichever envelope it came in. */
+const findRows = (r: any): any[] =>
+  Array.isArray(r?.records) ? r.records
+    : Array.isArray(r?.data) ? r.data
+      : Array.isArray(r?.rows) ? r.rows
+        : Array.isArray(r) ? r : [];
+
+/**
+ * [#44370] The `sys_unit` rows of the organization an import's rows are stored
+ * under, read as the caller. `undefined` when they are not known: the context
+ * names no such organization, the host has no readable declaration of the
+ * object, or the caller may not read it. An import then reads no unit name and
+ * no symbol, only codes. Any other failure of the read is thrown. The rows may
+ * leave out a unit, or its code, that the caller's rights withhold: whether a
+ * cell is a code of the organization is {@link isImportOrganizationUnitCode}'s.
+ *
+ * The one answer to "does this caller's import read unit names": the import
+ * asks it, and so does the import template, which offers a name only then.
+ */
+export async function readImportOrganizationUnits(
+  p: ImportProtocolLike,
+  opts: { context?: { tenantId?: unknown }; environmentId?: string },
+): Promise<Array<Record<string, any>> | undefined> {
+  const { context, environmentId } = opts;
+  const units: Array<Record<string, any>> = [];
+  try {
+    const scope = await loadMatchScope(p, ORGANIZATION_UNIT_OBJECT, context);
+    if (!scope) return undefined;
+    for (;;) {
+      const page = findRows(await p.findData({
+        object: ORGANIZATION_UNIT_OBJECT,
+        query: {
+          object: ORGANIZATION_UNIT_OBJECT,
+          fields: ['id', 'code', 'label', 'dimension', 'retired'],
+          where: { [scope.field]: scope.organization },
+          orderBy: [{ field: 'id', order: 'asc' }],
+          limit: ORGANIZATION_UNIT_PAGE,
+          offset: units.length,
+        },
+        ...(environmentId ? { environmentId } : {}),
+        ...(context ? { context } : {}),
+      }));
+      units.push(...page);
+      if (page.length < ORGANIZATION_UNIT_PAGE) return units;
+    }
+  } catch (e) {
+    const { code, status, statusCode } = (e ?? {}) as { code?: unknown; status?: unknown; statusCode?: unknown };
+    if (code === 'PERMISSION_DENIED' || status === 403 || statusCode === 403) return undefined;
+    throw e;
+  }
+}
+
+/**
+ * [#44370] Is `cell` the code of a unit of the organization an import's rows
+ * are stored under? Asked as the engine asks it when it admits a code on a write
+ * (`organizationUnitRowsOf` in `@objectstack/objectql`): that one organization,
+ * the code alone, and not narrowed by the caller's own read rights, which
+ * decide the names an import reads and never what a code is.
+ */
+async function isImportOrganizationUnitCode(
+  p: ImportProtocolLike,
+  opts: { context?: { tenantId?: unknown }; environmentId?: string },
+  cell: string,
+): Promise<boolean> {
+  const scope = await loadMatchScope(p, ORGANIZATION_UNIT_OBJECT, opts.context);
+  if (!scope) return false;
+  const rows = findRows(await p.findData({
+    object: ORGANIZATION_UNIT_OBJECT,
+    query: {
+      object: ORGANIZATION_UNIT_OBJECT,
+      fields: ['code'],
+      where: { [scope.field]: scope.organization, code: { $in: [cell] } },
+      limit: 1,
+    },
+    ...(opts.environmentId ? { environmentId: opts.environmentId } : {}),
+    context: { isSystem: true, tenantId: scope.organization },
+  }));
+  return rows.length > 0;
+}
+
 /**
  * Yield one macrotask so the host's event loop can service pending I/O.
  * With a synchronous storage driver (better-sqlite3 and the wasm fallback)
@@ -905,11 +990,6 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   };
   const progressEvery = Math.max(1, opts.progressEvery ?? 200);
 
-  const findRows = (r: any): any[] =>
-    Array.isArray(r?.records) ? r.records
-      : Array.isArray(r?.data) ? r.data
-        : Array.isArray(r?.rows) ? r.rows
-          : Array.isArray(r) ? r : [];
   // [#16638] The server-scoped envelope for this file's `findData` calls, and
   // the reason its parameter is TYPED. It used to be `query: any`, so the three
   // call sites below were type-checked by nothing at all and their undeclared
@@ -1072,6 +1152,12 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     // [#33523] A target the caller may not read answers no masters, as it
     // answers no records.
     referenceMasters: async (referenceObject) => (await servedTarget(referenceObject))?.masters ?? [],
+    resolveUnit: createUnitResolver({
+      locale: context?.locale,
+      translate: messageTranslator,
+      readOrganizationUnits: () => readImportOrganizationUnits(p, { context, environmentId }),
+      isOrganizationCode: (cell) => isImportOrganizationUnitCode(p, { context, environmentId }, cell),
+    }),
     // Cell-coercion failures land in the same row report as the engine's
     // validation errors, so they speak the same language (#3957).
     locale: context?.locale, translate: messageTranslator,

@@ -64,7 +64,7 @@
  */
 
 import { isGrantActive, isUnitMembershipActive } from '@objectstack/core';
-import type { SharingRuleRow } from '@objectstack/spec/contracts';
+import type { JobRunOutcome, SharingRuleRow } from '@objectstack/spec/contracts';
 import { isObjectAbsentError, keysetWalk } from '@objectstack/types';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 import { reprojectPrimaryBu } from './primary-bu-projection.js';
@@ -165,6 +165,23 @@ export interface PassedDateRecomputeReport {
   readonly failed: number;
 }
 
+/**
+ * What the job's run history records for a run: nothing for one that did all of
+ * its work, which the job service stores as `success`, and `degraded` for one
+ * that was not completed or left people behind. `degraded` and not a throw: the
+ * next run repeats the work, so the job service has nothing to retry.
+ *
+ * The reason is read by whoever may read the run history: it counts, and
+ * ⛔ names no person and no rule. The log line of the failure names them.
+ */
+export function passedDatesJobOutcome(report: PassedDateRecomputeReport): JobRunOutcome | undefined {
+  if (report.completed && report.failed === 0) return undefined;
+  const parts: string[] = [];
+  if (!report.completed) parts.push(`the run did not finish (dated rows read: ${report.rows})`);
+  if (report.failed > 0) parts.push(`people who could not be recomputed: ${report.failed}`);
+  return { outcome: 'degraded', reason: `${parts.join('; ')}. The next run repeats what is left.` };
+}
+
 interface DatedRow {
   readonly userId: string;
   /** The unit, or the position's name. */
@@ -228,6 +245,7 @@ export class PassedDateRecompute {
       // clock, so the dates between them are taken when they pass again.
       const after = watermark === null ? null : Math.min(watermark, cutoff) - PASSED_DATES_OVERLAP_MS;
       const people = new Set<string>();
+      const failedPeople = new Set<string>();
       for (const source of SOURCES) {
         const unitsAbove = new UnitsAbove(this.deps.engine);
         for await (const rows of this.datedRows(source, after, cutoff)) {
@@ -237,7 +255,8 @@ export class PassedDateRecompute {
             people.add(row.userId);
             if (failures.has(row.userId)) failedAt = Math.min(failedAt, row.passedAt);
           }
-          report.failed += failures.size;
+          for (const userId of failures) failedPeople.add(userId);
+          report.failed = failedPeople.size;
         }
       }
       report.people = people.size;
