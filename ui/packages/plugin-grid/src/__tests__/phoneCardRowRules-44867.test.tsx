@@ -16,7 +16,7 @@
  * Rendered through the real `ObjectGrid` at 390 px and read off the card.
  */
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
-import { render, cleanup, fireEvent, waitFor, screen, act } from '@testing-library/react';
+import { render, cleanup, fireEvent, waitFor, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import React from 'react';
 
@@ -144,7 +144,7 @@ describe('row rules on a phone card (objectstack#44867)', () => {
     await renderJobs({ conditionalFormatting: RULES, selection: { type: 'multiple' } }, { onRowSelect: vi.fn() });
     const down = cardOf('Press 4 stands still');
     fireEvent.pointerDown(down, { clientX: 10, clientY: 10 });
-    await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+    await waitFor(() => expect(down).toHaveAttribute('aria-pressed', 'true'));
     fireEvent.pointerUp(down);
     fireEvent.click(down);
 
