@@ -374,6 +374,10 @@ export function operationMessageTranslationKey(messageKey: string): string {
  *     aggregate whose measure or group names a field the caller may not read
  *     (the aggregate input gate, "Field read denied: not permitted to
  *     aggregate"). It names no field, for the same reason.
+ *   - `increment_field_not_readable` — the same code and status for an update
+ *     that adds an amount to a field the caller may not read (`increment`).
+ *     They may be allowed to edit it: what is missing is the read access, so
+ *     this is not `field_edit_denied`. It names no field, for the same reason.
  *   - `delegation_scope_violation` — `403 DELEGATION_SCOPE_VIOLATION`, a
  *     delegated administrator's write outside their own `adminScope`. The
  *     reason in `message` names business units and permission sets by their
@@ -570,6 +574,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'This request filters, sorts or groups by a field you do not have access to. Remove that condition and try again, or contact your administrator if you need access.',
     aggregate_field_not_readable:
       'This request totals, counts or groups a field you do not have access to. Remove that field and try again, or contact your administrator if you need access.',
+    increment_field_not_readable:
+      'This request adds to or takes from a field you do not have access to. Contact your administrator if you need access.',
     delegation_scope_violation:
       'This change is outside the scope you were delegated to administer. Contact your administrator if it needs to be made.',
     print_engine_unconfigured:
@@ -726,6 +732,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_not_found: '该记录不存在，或您无权访问它。',
     query_field_not_readable: '当前请求按您无权查看的字段筛选、排序或分组，请去掉该条件后重试，或联系管理员。',
     aggregate_field_not_readable: '当前请求对您无权查看的字段进行汇总、计数或分组，请去掉该字段后重试，或联系管理员。',
+    increment_field_not_readable: '当前请求对您无权查看的字段进行增减，如需访问请联系管理员。',
     delegation_scope_violation: '此更改超出了您被委派管理的范围，如需更改请联系管理员。',
     print_engine_unconfigured: '无法将记录打印为文件：此部署尚未设置打印，请联系管理员设置。',
     print_engine_unavailable: '暂时无法将记录打印为文件：打印引擎尚未就绪，原因已记录在服务器日志中。',
@@ -880,6 +887,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'この要求は、閲覧権限のない項目で絞り込み、並べ替え、またはグループ化しています。その条件を削除して再試行するか、アクセスが必要な場合は管理者にお問い合わせください。',
     aggregate_field_not_readable:
       'この要求は、閲覧権限のない項目を集計、カウント、またはグループ化しています。その項目を削除して再試行するか、アクセスが必要な場合は管理者にお問い合わせください。',
+    increment_field_not_readable:
+      'この要求は、閲覧権限のない項目の数値を増減しています。アクセスが必要な場合は管理者にお問い合わせください。',
     delegation_scope_violation:
       'この変更は、管理を委任された範囲を超えています。変更が必要な場合は管理者にお問い合わせください。',
     print_engine_unconfigured:
@@ -1065,6 +1074,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'Esta solicitud filtra, ordena o agrupa por un campo al que no tiene acceso. Quite esa condición e inténtelo de nuevo, o póngase en contacto con su administrador si necesita acceso.',
     aggregate_field_not_readable:
       'Esta solicitud totaliza, cuenta o agrupa un campo al que no tiene acceso. Quite ese campo e inténtelo de nuevo, o póngase en contacto con su administrador si necesita acceso.',
+    increment_field_not_readable:
+      'Esta solicitud suma o resta en un campo al que no tiene acceso. Póngase en contacto con su administrador si necesita acceso.',
     delegation_scope_violation:
       'Este cambio está fuera del ámbito que se le ha delegado para administrar. Póngase en contacto con su administrador si es necesario realizarlo.',
     print_engine_unconfigured:

@@ -256,7 +256,7 @@ describe('[#26708] controls — the saves the rule does not judge are unchanged'
 const ORG = 'com.objectstack.organization-customization';
 const ORG_PACKAGE = { [ORG]: { manifest: { id: ORG, namespace: 'org_customization', name: 'Organization customization', version: '0.1.0' } } };
 
-describe('[#40333, ADR-0146 D3 Q18] the type gate: the organization customization package takes positions and permission sets only', () => {
+describe('[#40333, ADR-0146 D3 Q18] the type gate: the organization customization package takes positions, permission sets and views only', () => {
     for (const type of Object.keys(BODIES)) {
         for (const mode of ['draft', undefined] as const) {
             it(`${type}, ${mode ?? 'active'}, named: WRITABLE_PACKAGE_REQUIRED / 422 naming the admitted types, nothing written`, async () => {
@@ -269,8 +269,8 @@ describe('[#40333, ADR-0146 D3 Q18] the type gate: the organization customizatio
                     .toEqual({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422, packageId: ORG });
                 expect(thrown.message).toBe(
                     `Cannot save ${type} 'org_thing' into package '${ORG}': it is the deployment's organization `
-                    + 'customization package (ADR-0146 D3), which takes positions and permission sets only (types '
-                    + '`position` and `permission`). Save it into another writable package, or create one. Nothing was written.',
+                    + 'customization package (ADR-0146 D3), which takes positions, permission sets and views '
+                    + 'only (types `position`, `permission`, `view`). Save it into another writable package, or create one. Nothing was written.',
                 );
                 expect(rowsFor(rows, type, 'org_thing')).toEqual([]);
                 expect(insert).not.toHaveBeenCalled();
@@ -286,6 +286,17 @@ describe('[#40333, ADR-0146 D3 Q18] the type gate: the organization customizatio
         expect(await save(protocol, { type: 'permission', name: 'sales_read', item: { name: 'sales_read', label: 'Sales read', objects: {} }, packageId: ORG, mode: 'draft' })).toBe('saved');
         expect(rowsFor(rows, 'position', 'sales_rep')).toEqual([{ state: 'active', package_id: ORG }]);
         expect(rowsFor(rows, 'permission', 'sales_read')).toEqual([{ state: 'draft', package_id: ORG }]);
+    });
+
+    it('[#42766] a view passes the type gate: a draft saves into it, and a live save is judged by its object, which this registry does not hold', async () => {
+        const { engine, rows } = makeStubEngine(ORG_PACKAGE);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        const view = (name: string) => ({ name, label: 'Shared users', object: 'sys_user', viewKind: 'list', config: { type: 'grid', columns: ['name'] } });
+        const live = await save(protocol, { type: 'view', name: 'sys_user.shared_live', item: view('sys_user.shared_live'), packageId: ORG });
+        expect({ code: live?.code, rules: live?.issues?.map((i: any) => i.rule) }).toEqual({ code: 'INVALID_METADATA', rules: ['list-view-object-outside-closure'] });
+        expect(await save(protocol, { type: 'view', name: 'sys_user.shared_draft', item: view('sys_user.shared_draft'), packageId: ORG, mode: 'draft' })).toBe('saved');
+        expect(rowsFor(rows, 'view', 'sys_user.shared_live')).toEqual([]);
+        expect(rowsFor(rows, 'view', 'sys_user.shared_draft')).toEqual([{ state: 'draft', package_id: ORG }]);
     });
 
     it('a plural type spelling cannot address around it', async () => {

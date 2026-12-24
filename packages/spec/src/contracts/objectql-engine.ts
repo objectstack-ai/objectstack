@@ -495,6 +495,31 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
             excludeObjects?: string | string[];
             priority?: number;
             packageId?: string;
+            /**
+             * What this hook's effect on who may read or write a record
+             * depends on (#44353): every filter and field name of the written
+             * row it decides by, a filter as it is written. Answer `undefined`
+             * when it cannot be told, or when it also depends on something
+             * else, such as another record or the date; answer `[]` when the
+             * hook changes no one's access. A hook on named objects that
+             * grants or withdraws access (a sharing rule's) gives it so that
+             * a batch does not have to run the hook after every line.
+             *
+             * Asked inside {@link deferSummaryRecompute} with `readsCurrent`,
+             * at most once per scope and again after a sharing rule is
+             * written or a raw command is run, outside the scope and in its
+             * transaction. Absent, when it throws, or when the answer is not a
+             * list: the hook counts as deciding by everything. So does every
+             * hook in a scope opened outside a transaction, whatever it would
+             * answer; none is asked there. A hook on every object is neither
+             * asked nor counted.
+             * Give it on every registration whose handler sets a field such a
+             * filter reads, `beforeUpdate` included.
+             *
+             * NOT mirrored onto the authorable `HookSchema`, for the reason
+             * `excludeObjects` is not.
+             */
+            accessReads?: () => readonly unknown[] | undefined | Promise<readonly unknown[] | undefined>;
         },
     ): void;
     unregisterHooksByPackage(packageId: string): number;
@@ -745,18 +770,43 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
      * field, which decides whether it is required) reading it on `parent`, a rule of the
      * summary's own object reading it on its own row, a declared bound
      * (`min`, `max`, `precision`, `unique`, …) or unique index on the summary,
-     * or any stored computed field of that object calculated from it (the
-     * recompute's write judges its value whatever it declares), each counts,
+     * or a stored computed field of that object calculated from it, whose value
+     * the recompute's write judges (three kinds excepted, below), each counts,
      * whether it reads the
      * summary directly, through a formula or stored computed field calculated
      * from it, or up a chain of summaries; so does a stored computed field of
      * any object that reads it one hop, since it stores what it read. Any of
      * them makes the recompute of every roll-up of the child object written
      * run after each row, so a rule's answer, and a stored value, during the
-     * batch is what one-by-one writes give. A hook or flow step that reads a
+     * batch is what one-by-one writes give.
+     *
+     * [#44307] A stored computed field of the summary's own object does not
+     * count when no value it takes on the way can be refused. It declares no
+     * constraint (a column that is NOT NULL, `storage.notNull`, is one), no
+     * unique index names it, its expression reads only its own row and calls
+     * nothing that depends on when or for whom it runs, and:
+     *
+     * - it is a `boolean` whose every result is a comparison, a logical
+     *   operation, a literal or null; or
+     * - it is a `number` or `currency` whose every result is null, a literal,
+     *   or `double(round(…))` (`floor`, `ceil`), which literals of 1 or more
+     *   may divide; or
+     * - it is such an amount in the currency its record names, with or without
+     *   a `homeAmount`. The conversion can be refused (a missing rate), so it
+     *   counts until a write of that row in this scope has converted it, and
+     *   again after the scope writes the row, an exchange rate or a setting,
+     *   or runs a raw `execute`.
+     *
+     * Accepted limit: an amount too large for its database column (about 1e35
+     * on PostgreSQL and MySQL), or a home amount above about 1.8e308, is
+     * refused only when it is the value the batch ends on.
+     *
+     * A hook or flow step that reads a
      * parent's summary during the batch reads the value from before the
      * batch, as it does during a multi-row insert, unless the scope was opened
-     * with `readsCurrent` (below).
+     * with `readsCurrent` (below). A row permission or a sharing rule that
+     * reads it does too. Where the parent holds an amount that is converted
+     * (above), each reads it as of the last recompute of the batch.
      * The scope is ambient: it covers every write made while the callback
      * runs under the transaction the scope was opened in (or under none, when
      * it was opened outside one), including writes a hook issues on another
@@ -788,9 +838,14 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
      *   does not count), and a raw `execute`;
      * - a read of the record shares, or one a sharing scope narrows (the
      *   caller's own, or that of a `controlled_by_parent` detail's master),
-     *   when a hook registered in code for the roll-up's object may grant
-     *   them from it. An object with a sharing rule has such a hook, so its
-     *   children written by a caller the scope applies to recompute per row;
+     *   when the recompute could move them: when an `afterUpdate` hook
+     *   registered in code for the roll-up's object does not say what it
+     *   decides access by (`accessReads` of {@link registerHook}), or names
+     *   something the recompute writes: a roll-up, a computed field, a home
+     *   amount or its rate, `updated_at`, `updated_by` or the search companion
+     *   column. A `beforeUpdate` hook that does not say counts too, beside one
+     *   that decides by some field. So the children of an object whose sharing
+     *   rules read none of these still recompute once;
      * - a write whose declared `after*` hook could read one, or whose row has
      *   a formula reading one through a reference.
      *

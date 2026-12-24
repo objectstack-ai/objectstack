@@ -897,6 +897,73 @@ describe('DatasetReportRenderer', () => {
     expect(withOrder[0].selection.order).toEqual({ task_count: 'desc' });
   });
 
+  /**
+   * `ReportSchema.hideZeroRows` (objectstack#44467). The server leaves the rows
+   * out; what is pinned here is the drawn row each face names, because that is
+   * what decides whether a cross-tab row goes whole or loses a cell.
+   */
+  describe('hideZeroRows', () => {
+    const base = { name: 'stock', dataset: 'task_metrics', rows: ['status', 'owner'], values: ['est_hours'] };
+    const rows = [{ status: 'Backlog', owner: 'Ann', closed_month: '2026-06', est_hours: 30 }];
+    const posted = async (report: Record<string, unknown>, calls = 1) => {
+      const src = makeSource({ task_metrics: rows });
+      const { unmount } = render(<DatasetReportRenderer report={report} dataSource={src} />);
+      await waitFor(() => expect(src.calls).toHaveLength(calls));
+      unmount();
+      return src.calls.map((c) => c.selection as Record<string, unknown>);
+    };
+
+    it('a flat table names every dimension it groups by, and its totals are asked for as before', async () => {
+      const [off] = await posted({ ...base, type: 'summary' });
+      expect('hideZeroRowsBy' in off).toBe(false);
+      const [on] = await posted({ ...base, type: 'summary', hideZeroRows: true });
+      expect(on).toEqual({ ...off, hideZeroRowsBy: ['status', 'owner'] });
+      expect('hideZeroRowsBy' in (await posted({ ...base, type: 'summary', hideZeroRows: false }))[0]).toBe(false);
+    });
+
+    it('a cross-tab names its down axis alone, so a listed row keeps its zero cells', async () => {
+      const [on] = await posted({ ...base, type: 'matrix', columns: ['closed_month'], hideZeroRows: true });
+      expect(on.dimensions).toEqual(['status', 'owner', 'closed_month']);
+      expect(on.hideZeroRowsBy).toEqual(['status', 'owner']);
+    });
+
+    it('a report with no grouping is one number, which has no row to leave out', async () => {
+      const [on] = await posted({ ...base, rows: [], type: 'summary', hideZeroRows: true });
+      expect('hideZeroRowsBy' in on).toBe(false);
+    });
+
+    it('a joined report sets it per block', async () => {
+      const block = { dataset: 'task_metrics', rows: ['status'], values: ['est_hours'] };
+      const calls = await posted({
+        name: 'j', type: 'joined', blocks: [{ ...block, name: 'a', hideZeroRows: true }, { ...block, name: 'b' }],
+      }, 2);
+      expect(calls.map((c) => c.hideZeroRowsBy)).toEqual([['status'], undefined]);
+    });
+
+    it('the chart follows by its category, except where its marks are joined across categories', async () => {
+      const chartCall = async (chart: Record<string, unknown>) =>
+        (await posted({ ...base, type: 'summary', hideZeroRows: true, chart: { xAxis: 'status', yAxis: 'est_hours', ...chart } }, 2))
+          .find((c) => !('totals' in c))!;
+      for (const type of ['bar', 'column', 'horizontal-bar', 'pie', 'donut', 'funnel', 'treemap']) {
+        expect([type, (await chartCall({ type })).hideZeroRowsBy]).toEqual([type, ['status']]);
+      }
+      // A category goes only with all its series.
+      expect((await chartCall({ type: 'bar', seriesBy: 'owner' })).hideZeroRowsBy).toEqual(['status']);
+      for (const type of ['line', 'area', 'radar', 'combo', 'metric']) {
+        expect([type, (await chartCall({ type })).hideZeroRowsBy]).toEqual([type, undefined]);
+      }
+    });
+
+    it('turning it on asks again: it changes the rows, not the view', async () => {
+      const src = makeSource({ task_metrics: rows });
+      const { rerender } = render(<DatasetReportRenderer report={{ ...base, type: 'summary' }} dataSource={src} />);
+      await waitFor(() => expect(src.calls).toHaveLength(1));
+      rerender(<DatasetReportRenderer report={{ ...base, type: 'summary', hideZeroRows: true }} dataSource={src} />);
+      await waitFor(() => expect(src.calls).toHaveLength(2));
+      expect(src.calls[1].selection.hideZeroRowsBy).toEqual(['status', 'owner']);
+    });
+  });
+
   it('drops malformed order entries rather than failing the report', async () => {
     // Stored report JSON crosses the repo boundary; the authoring-time schema
     // is where a bad `order` is caught, not here. Deliberately violates the

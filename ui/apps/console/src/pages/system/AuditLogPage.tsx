@@ -26,10 +26,15 @@
  *  - The object is named by its served label in the Object column and the
  *    drawer: see `objectLabelOf` below
  *  - Paginated table (50/page)
- *  - Row click opens a side drawer with full event details + JSON
- *    diff of old_value → new_value when present; a record write whose
+ *  - Row click opens a side drawer with full event details + the changed
+ *    fields, before → after, with the stored JSON behind a disclosure
+ *    (`AuditRowChanges`, `auditLogChanges.tsx`); a record write whose
  *    values were not served says so instead, on its table row and in the
  *    drawer (`auditRowDetailsWithheld`, `@object-ui/core`), without naming why
+ *  - The caller's address is drawn under the actor of a row that carries one,
+ *    and in the drawer of a kind that records one (objectstack#44759). It has
+ *    no column of its own: no data change records an address, so one would be
+ *    a column of blanks
  *  - The drawer opens the row's own record page (`entryPageHref` below),
  *    which lists the other ledger rows about the same `record_id`
  *
@@ -83,6 +88,7 @@ import { ConsolePageHeader, readEnvelopeFailureText, useAdapter, useMetadata } f
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import { Search, X, AlertCircle, ScrollText, ExternalLink, Info } from 'lucide-react';
 import { actionBadgeVariant, actionFilterOptionsOf, actionLabelOf } from './auditLogActions';
+import { AuditAddressDetail, AuditAddressLine, AuditRowChanges, StoredJson } from './auditLogChanges';
 import { useAuditSubjectWords } from './useAuditSubjectWords';
 
 /**
@@ -307,11 +313,6 @@ function entryPageHref(listBase: string, rowId: string): string {
 function truncate(s: string | null | undefined, n = 24): string {
   if (!s) return '—';
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
-}
-
-function tryPrettyJson(s: string | null | undefined): string {
-  if (!s) return '';
-  try { return JSON.stringify(JSON.parse(s), null, 2); } catch { return s; }
 }
 
 /** Who acted on one audit row, as the column and the drawer show it. */
@@ -579,7 +580,7 @@ export function AuditLogPage() {
       actions={
         <Button asChild variant="outline" size="sm">
           <Link to={listHref}>
-            <ExternalLink className="h-4 w-4 mr-1" />
+            <ExternalLink className="h-4 w-4 me-1" />
             {t('console.system.auditLog.openAsList', { defaultValue: 'Open as list' })}
           </Link>
         </Button>
@@ -591,7 +592,7 @@ export function AuditLogPage() {
         <CardContent className="p-4 grid grid-cols-1 md:grid-cols-5 gap-3">
           {presets.length > 0 && (
             <div className="md:col-span-5 flex flex-wrap items-center gap-2" role="group" aria-labelledby={presetsCaptionId}>
-              <span id={presetsCaptionId} className="text-xs text-muted-foreground mr-1">
+              <span id={presetsCaptionId} className="text-xs text-muted-foreground me-1">
                 {t('console.system.auditLog.presets', { defaultValue: 'Presets' })}
               </span>
               {presets.map((p) => {
@@ -732,7 +733,7 @@ export function AuditLogPage() {
           {activeFilterCount > 0 && (
             <div className="md:col-span-5 flex justify-end">
               <Button variant="ghost" size="sm" onClick={resetFilters}>
-                <X className="h-4 w-4 mr-1" />
+                <X className="h-4 w-4 me-1" />
                 {t('console.system.auditLog.clearFilters', { defaultValue: 'Clear filters ({{n}})', n: activeFilterCount })}
               </Button>
             </div>
@@ -783,7 +784,6 @@ export function AuditLogPage() {
                   <TableHead>{t('console.system.auditLog.object', { defaultValue: 'Object' })}</TableHead>
                   <TableHead>{t('common.record', { defaultValue: 'Record' })}</TableHead>
                   <TableHead>{t('console.system.auditLog.actor', { defaultValue: 'Actor' })}</TableHead>
-                  <TableHead className="w-[130px]">{t('console.system.auditLog.ipAddress', { defaultValue: 'IP Address' })}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -824,8 +824,10 @@ export function AuditLogPage() {
                           <span className="font-mono">{truncate(r.record_id, 18)}</span>
                         )}
                       </TableCell>
-                      <TableCell><ActorCell face={actorOf(r)} /></TableCell>
-                      <TableCell className="font-mono text-xs">{r.ip_address || '—'}</TableCell>
+                      <TableCell>
+                        <ActorCell face={actorOf(r)} />
+                        <AuditAddressLine row={r} />
+                      </TableCell>
                     </TableRow>
                   );
                 })}
@@ -874,7 +876,7 @@ export function AuditLogPage() {
             <div className="mt-4 space-y-1.5">
               <Button asChild variant="outline" size="sm">
                 <Link to={entryPageHref(listBase, selected.id)} state={entryLinkState}>
-                  <ExternalLink className="h-4 w-4 mr-1" />
+                  <ExternalLink className="h-4 w-4 me-1" />
                   {t('console.system.auditLog.openEntryPage', { defaultValue: 'Open entry page' })}
                 </Link>
               </Button>
@@ -896,10 +898,6 @@ export function AuditLogPage() {
                   <div className="font-mono">{formatDate(selected.created_at, displayLocale)}</div>
                 </div>
                 <div>
-                  <div className="text-xs text-muted-foreground">{t('console.system.auditLog.ipAddress', { defaultValue: 'IP Address' })}</div>
-                  <div className="font-mono">{selected.ip_address || '—'}</div>
-                </div>
-                <div>
                   <div className="text-xs text-muted-foreground">{t('console.system.auditLog.actor', { defaultValue: 'Actor' })}</div>
                   <ActorDetail face={actorOf(selected)} />
                 </div>
@@ -907,6 +905,7 @@ export function AuditLogPage() {
                   <div className="text-xs text-muted-foreground">{t('console.system.auditLog.tenant', { defaultValue: 'Tenant' })}</div>
                   <div className="font-mono break-all">{selected.tenant_id || '—'}</div>
                 </div>
+                <AuditAddressDetail row={selected} />
                 <div className="col-span-2">
                   <div className="text-xs text-muted-foreground">{t('console.system.auditLog.targetRecord', { defaultValue: 'Target record' })}</div>
                   <div className="font-mono text-sm break-all">
@@ -939,25 +938,13 @@ export function AuditLogPage() {
               ) : (selected.old_value || selected.new_value) && (
                 <>
                   <Separator />
-                  <div className="space-y-3">
-                    <div className="text-sm font-medium">{t('console.system.auditLog.changePayload', { defaultValue: 'Change payload' })}</div>
-                    {selected.old_value && (
-                      <div>
-                        <div className="text-xs text-muted-foreground mb-1">{t('console.system.auditLog.before', { defaultValue: 'Before' })}</div>
-                        <pre className="rounded-md bg-muted p-3 text-xs font-mono whitespace-pre-wrap max-h-64 overflow-auto">
-                          {tryPrettyJson(selected.old_value)}
-                        </pre>
-                      </div>
-                    )}
-                    {selected.new_value && (
-                      <div>
-                        <div className="text-xs text-muted-foreground mb-1">{t('console.system.auditLog.after', { defaultValue: 'After' })}</div>
-                        <pre className="rounded-md bg-muted p-3 text-xs font-mono whitespace-pre-wrap max-h-64 overflow-auto">
-                          {tryPrettyJson(selected.new_value)}
-                        </pre>
-                      </div>
-                    )}
-                  </div>
+                  <AuditRowChanges
+                    key={selected.id}
+                    oldValue={selected.old_value}
+                    newValue={selected.new_value}
+                    objectDef={objectDefOf(selected.object_name ?? '')}
+                    dataSource={adapter}
+                  />
                 </>
               )}
 
@@ -966,9 +953,7 @@ export function AuditLogPage() {
                   <Separator />
                   <div>
                     <div className="text-sm font-medium mb-2">{t('console.system.auditLog.metadata', { defaultValue: 'Metadata' })}</div>
-                    <pre className="rounded-md bg-muted p-3 text-xs font-mono whitespace-pre-wrap max-h-48 overflow-auto">
-                      {tryPrettyJson(selected.metadata)}
-                    </pre>
+                    <StoredJson text={selected.metadata} className="max-h-48" />
                   </div>
                 </>
               )}

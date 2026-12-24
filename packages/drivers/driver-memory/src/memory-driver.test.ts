@@ -260,14 +260,15 @@ describe('InMemoryDriver', () => {
       expect(results[0].name).toBe('Alice');
     });
 
-    it('advertises only readableIdsLeaf — transactions are expressed by the methods (#4634)', () => {
+    it('advertises readableIdsLeaf and atomicIncrement only — transactions are expressed by the methods (#4634)', () => {
       // `supports.transactions` was one of the 31 inert bits retired in #4634:
       // the engine gates transaction use on `driver.beginTransaction` presence
       // (proven by the rollback test above), never on a boolean.
       // [#33876] The one bit it declares: it evaluates a composed
       // `ReadableIds` leaf in process, so the engine plans a nested-relation
       // condition on a read verb as that leaf here instead of refusing it.
-      expect(driver.supports).toEqual({ readableIdsLeaf: true });
+      // [#44246] And `atomicIncrement`: `incrementById` checks and stores in one turn.
+      expect(driver.supports).toEqual({ readableIdsLeaf: true, atomicIncrement: true });
     });
   });
 

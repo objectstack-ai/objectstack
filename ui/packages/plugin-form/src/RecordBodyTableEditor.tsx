@@ -34,10 +34,10 @@
  * carried that field.
  */
 
-import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { BatchTransactionOperation, GridFieldMetadata } from '@object-ui/types';
 import { resolveAffordance, type SchemaLike } from '@object-ui/core';
-import { LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
+import { computeRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
 import { cn } from '@object-ui/components';
 import { useLocalization } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
@@ -49,9 +49,12 @@ import {
   useRecordContext,
 } from '@object-ui/react';
 import { buildMasterDetailEditBatch, closesRecord, idOf, isBlankRow, type ChildSchema, type MasterDetailEditOptions } from './masterDetailTx';
-import { applyColumnPermissions } from './fieldWriteGate';
+import { applyColumnPermissions, fieldWriteGate } from './fieldWriteGate';
+import { servedAmountField, servedColumns } from './servedColumns';
 import { deriveDetail, lockColumnsByParentHandLock, parentHandLockHolds } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
+import { settleRows } from './computedRowCells';
+import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
 import { currencyFieldDefsOf, followedColumnCurrencies, parentCurrencyFieldsOf } from './parentCurrencyColumns';
 import { useFormChromeTranslation } from './formChrome';
 
@@ -277,17 +280,24 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
   const derived = useMemo(() => {
     if (!childSchema || !parentObject) return null;
     try {
-      return deriveDetail(objectName, childSchema as any, parentObject, {
+      const detail = deriveDetail(objectName, childSchema as any, parentObject, {
         booleanLabel,
         relationshipField,
         parentFieldGroups,
       });
+      // objectstack#44800 — the columns and the total this reader has values for.
+      const served = { objectName, objectSchema: childSchema, perms };
+      return {
+        ...detail,
+        columns: servedColumns(detail.columns, served),
+        amountField: servedAmountField(detail.amountField, served),
+      };
     } catch {
       return null;
     }
     // Keyed on the two WORDS, not on `booleanLabel` (a new function each render).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [childSchema, parentObject, parentFieldGroups, objectName, relationshipField, booleanTrue, booleanFalse]);
+  }, [childSchema, parentObject, parentFieldGroups, objectName, relationshipField, booleanTrue, booleanFalse, perms]);
 
   // The lines as stored, read once per edit session (the editor mounts with it).
   useEffect(() => {
@@ -313,8 +323,8 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
   // objectstack#35816 — a new line starts on the child object's static
   // defaults, the values a create form seeds (`schemaDefaultValues`), so a
   // required column with a default is filled instead of flagged empty. A
-  // default the server resolves per insert (`NOW()`, a CEL expression) is not
-  // seeded; the server fills it as it fills an omitted field. The session
+  // computed default is shown by `settleRows` below; `NOW()` is not, and the
+  // server fills it as it fills an omitted field. The session
   // facts are the ones `ObjectForm` threads (objectstack#35940): the acting
   // user, the organization's currency and time zone. Until the child schema
   // answers there are no defaults, and a new line starts blank.
@@ -356,6 +366,25 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
     () => currencyFieldDefsOf(childSchema?.fields as Record<string, unknown> | undefined),
     [childSchema],
   );
+
+  // objectstack#44589 — a new line shows its computed defaults, and each
+  // follows the cells it reads, by the rules of the record form's lines. No
+  // edit of the user's, so nothing is reported dirty.
+  const defaultsFacts = useCreateDefaultsFacts();
+  const saving = session?.saving;
+  useLayoutEffect(() => {
+    if (!rows || !derived || saving) return;
+    const columns = derived.columns as GridColumn[];
+    const settled = settleRows(rows, {
+      childSchema,
+      relationshipField,
+      facts: defaultsFacts,
+      columns,
+      canCreate: fieldWriteGate(perms, objectName, 'create'),
+      recompute: (row) => computeRow(columns, row, homeCurrency, lineColumnCurrencies),
+    });
+    if (settled !== rows) setRows((prev) => (prev === rows ? settled : prev));
+  }, [rows, derived, childSchema, relationshipField, defaultsFacts, perms, objectName, saving, homeCurrency, lineColumnCurrencies]);
 
   // objectstack#38521 — the record's whole-record hand lock (its object's
   // `uiReadonlyWhen`, from the record context's served definition) covers

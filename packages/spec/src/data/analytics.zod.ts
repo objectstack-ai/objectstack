@@ -419,6 +419,7 @@ export const MetricSchema = lazySchema(() => strictObject(
      */
     format: z.string().optional().describe(
       'Display format for this measure\'s result column: a numeral pattern such as "$0,0.00" or "0.0%". '
+      + 'Decimals in brackets show only when the number has them: "0,0.[00]" draws none to two. '
       + 'Relayed verbatim as fields[].format on POST /analytics/query results, and on the measure by GET /analytics/meta.',
     ),
   },

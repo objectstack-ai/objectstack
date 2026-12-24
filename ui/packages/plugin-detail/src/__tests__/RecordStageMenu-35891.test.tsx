@@ -727,3 +727,14 @@ describe('#35928 the stage menu\'s dialog names the flows the move starts', () =
     }
   });
 });
+
+describe('a unit field the move makes required (objectstack#44586)', () => {
+  it('is asked for with the unit picker when a quantity points at it', async () => {
+    const lossAmount = { type: 'number', unitConfig: { unitMode: 'record', unitField: 'loss_reason' } };
+    mount({ schema: { ...OPPORTUNITY, fields: { ...OPPORTUNITY.fields, loss_amount: lossAmount } } as typeof OPPORTUNITY });
+    fireEvent.click(item(openMenu(), 'Closed Lost'));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.querySelector('[data-required-fields-field="loss_reason"] button[role="combobox"]')).not.toBeNull();
+    expect(within(dialog).queryByRole('textbox')).toBeNull();
+  });
+});

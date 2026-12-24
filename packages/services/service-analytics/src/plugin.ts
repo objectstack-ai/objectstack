@@ -3,7 +3,7 @@
 import type { JsonColumnFieldClass, Plugin, PluginContext } from '@objectstack/core';
 import { isFederatedObject, registryObjectPackageDisabled } from '@objectstack/core';
 import type { Cube, FilterCondition } from '@objectstack/spec/data';
-import { AggregationFunction, isVirtualSearchField, referenceCarrierOf } from '@objectstack/spec/data';
+import { AggregationFunction, isVirtualSearchField, referenceCarrierOf, resolveFieldScale } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { IAnalyticsService, IDataDriver, IDataEngine, IObjectQLEngine, II18nService } from '@objectstack/spec/contracts';
 import {
@@ -1773,6 +1773,7 @@ export class AnalyticsServicePlugin implements Plugin {
               type?: string;
               multiple?: boolean;
               max?: number;
+              scale?: number;
               currencyConfig?: {
                 currencyMode?: string;
                 defaultCurrency?: string;
@@ -1817,6 +1818,7 @@ export class AnalyticsServicePlugin implements Plugin {
           type: f.type,
           multiple: f.multiple === true,
           max: f.max,
+          scale: resolveFieldScale(f),
           defaultCurrency: fixedCurrency,
           currencyField: recordCurrencyField,
           homeAmountField,

@@ -262,15 +262,16 @@ widget inspector's both carry a **New dataset** button. Its dialog asks for:
 - a **name** (the identifier is derived from it and stays editable);
 - the **object** the dataset reads, preselected when the package has exactly
   one;
-- optionally the fields to **group by** (select, radio, boolean, lookup and
-  master-detail fields, one dimension each) and the number fields to
+- optionally the fields to **group by** (select, radio, boolean, lookup,
+  master-detail, date and datetime fields, one dimension each; a date is grouped
+  by month, which the dataset designer can change) and the number fields to
   **total** (one `sum` measure each).
 
 It saves an ordinary `dataset` draft in the package, published with the rest of
 the package, and the picker selects it. Every dataset written this way counts
 its records (a `count` measure), so a report or a chart can bind it at once.
 Nothing is derived without the author: there are no implicit datasets. Joins,
-filters, date dimensions and derived measures are edited afterwards on the
+filters, other date groupings and derived measures are edited afterwards on the
 dataset's page in Studio's **All metadata** area.
 
 While no dataset reads one of the package's objects, the Studio pickers say so
@@ -496,6 +497,9 @@ measure values by hand:
   result `fields`, so a KPI or chart legend reads "Total Spent / $616,000"
   rather than "spent_sum / 616000". The renderer applies the `format` at display
   time (it can't be baked into the numeric row value charts plot).
+  Zeros after the point are always drawn (`0,0.00`: 12 reads `12.00`); zeros in
+  brackets are drawn only when the number has them (`0,0.[00000]`: 12 reads `12`,
+  10.785 reads `10.785`).
   A measure that declares `polarity` (`higher`, `lower` or `neutral`: which
   direction of change is good news) carries it on its column too, so a
   period-over-period delta on a lower-is-better KPI draws a rise as bad news;

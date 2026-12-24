@@ -125,7 +125,12 @@ async function openFilterFieldList(): Promise<string[]> {
     // `estimate_hours` is no column, so seeing it proves the definition loaded.
     expect(latest.some((f) => f.value === 'estimate_hours')).toBe(true);
   });
-  return captured.fields[captured.fields.length - 1].map((f) => f.value);
+  // The fields of related records (`project.title`) follow the object's own
+  // (objectstack#43834); this suite is about the object's own.
+  const names = captured.fields[captured.fields.length - 1].map((f) => f.value);
+  const own = names.filter((name) => !name.includes('.'));
+  expect(names.slice(0, own.length)).toEqual(own);
+  return own;
 }
 
 function filterPanel() {

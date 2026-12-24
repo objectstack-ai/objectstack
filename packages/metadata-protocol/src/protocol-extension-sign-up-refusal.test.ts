@@ -13,6 +13,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { ExpressionEngine } from '@objectstack/formula';
 import {
     extensionSignUpInstallMessage,
     judgeExtensionSignUp,
@@ -52,6 +53,14 @@ const checkValues: SignUpRefusalSubject['checkValues'] = ({ fields }, row) => {
     }
 };
 
+/** The part of the insert path's rule check these cases use: a `script` condition that holds, or cannot be evaluated, refuses the row. */
+const checkRules: NonNullable<SignUpRefusalSubject['checkRules']> = ({ validations }, row) => {
+    for (const rule of validations as Array<Record<string, any>>) {
+        const held = ExpressionEngine.evaluate(rule.condition, { record: row, previous: null } as never);
+        if (!held.ok || held.value === true) throw new Error(`${rule.message}.`);
+    }
+};
+
 const cel = (source: string) => ({ dialect: 'cel', source });
 
 function judge(extension: Record<string, unknown> | Array<Record<string, unknown>>, over: Partial<SignUpRefusalSubject> = {}): ExtensionSignUpVerdict {
@@ -60,6 +69,7 @@ function judge(extension: Record<string, unknown> | Array<Record<string, unknown
         objectExtensions: Array.isArray(extension) ? extension : [extension],
         ownerOf: (name) => (OBJECTS[name] ? { packageId: OWNER, definition: OBJECTS[name] } : undefined),
         checkValues,
+        checkRules,
         ...over,
     });
 }
@@ -242,6 +252,89 @@ describe('judgeExtensionSignUp — a warning, not a refusal', () => {
     });
 });
 
+describe('judgeExtensionSignUp — a validation rule that refuses the new row', () => {
+    const text = (over: Record<string, unknown> = {}) => ({ acme_code: { type: 'text', label: 'Code', ...over } });
+    const rule = (condition: string, over: Record<string, unknown> = {}) =>
+        ({ type: 'script', name: 'acme_rule', message: 'Refused by acme', condition: cel(condition), ...over });
+    const ruled = (condition: string, fields: Record<string, unknown> = text(), over?: Partial<SignUpRefusalSubject>) =>
+        judge({ extend: 'sys_user', fields, validations: [rule(condition)] }, over);
+    const hooks = [{ name: 'fill_code', object: 'sys_user', events: ['beforeInsert'] }];
+
+    it.each([
+        ['an added field that stays empty', 'record.acme_code == null', text()],
+        ['an added field at its default', "record.acme_code != 'x'", text({ defaultValue: 'unset' })],
+        ['a default computed from a constant', "record.acme_code == 'X'", text({ defaultValue: cel("upper('x')") })],
+        ['nothing', 'true', {}],
+    ])('is refused when all it reads is %s', (_what, condition, fields) => {
+        expect(ruled(condition, fields)).toMatchObject({ refusals: [{ rule: 'validation' }], warnings: [] });
+    });
+
+    it('locates the rule and says what it answered, what it stops and the fix', () => {
+        const { refusals: [r] } = ruled('record.acme_code == null');
+        expect(r).toMatchObject({
+            path: 'objectExtensions[0].validations[0]', object: 'sys_user', field: undefined, index: undefined, packageId: APP,
+        });
+        expect(r!.message).toBe(
+            "Extension validation rule 'acme_rule' on object 'sys_user' (package 'com.acme.people') refuses every new 'sys_user' row "
+            + '(Refused by acme): change it so that it accepts a row with only the defaults of your fields, or give the field it reads a '
+            + "default it accepts. The sign-in library creates every 'sys_user' row without your fields, so nobody could sign up or be created.",
+        );
+        expect(r!.message.length).toBeLessThanOrEqual(500);
+    });
+
+    it.each([
+        ['a column of the object', "record.role == 'user' && record.acme_code == null", text(), "'role'"],
+        ['a stamped column', 'record.created_by == null', text(), "'created_by'"],
+        ['a field nothing here adds', 'record.other_package_field == null', text(), "'other_package_field'"],
+        ['a default that differs per row', "record.acme_code != 'x'", text({ defaultValue: cel('string(now())') }), "'acme_code'"],
+        ['a default that cannot be evaluated here', 'record.acme_code != 1', text({ defaultValue: cel('current_user.id') }), "'acme_code'"],
+        ['the person signed in', "current_user.id == 'x'", text(), "'current_user'"],
+        ['the time', 'now() > timestamp("2020-01-01T00:00:00Z")', text(), '`now()`'],
+        ['what a field points to', "record.acme_code.name == 'x'", text(), "what 'acme_code' points to"],
+    ])('is a warning when it reads %s: it may refuse only some rows', (_what, condition, fields, reads) => {
+        const v = ruled(condition, fields);
+        expect(v.refusals).toEqual([]);
+        expect(v.warnings.map((w) => [w.rule, w.path])).toEqual([['validation', 'objectExtensions[0].validations[0]']]);
+        expect(v.warnings[0]!.message).toContain(reads);
+        expect(v.warnings[0]!.message).toContain('nobody could sign up or be created');
+    });
+
+    it('is a warning when the package\'s own beforeInsert hook may change what it reads, and not when it reads nothing', () => {
+        const v = ruled('record.acme_code == null', text(), { hooks });
+        expect(v.refusals).toEqual([]);
+        expect(v.warnings.map((w) => w.rule)).toEqual(['validation']);
+        expect(v.warnings[0]!.message).toContain("hook 'fill_code'");
+        expect(rules(ruled('true', {}, { hooks }))).toEqual(['validation']);
+    });
+
+    it('admits a rule the new row satisfies, and names each rule that refuses it', () => {
+        expect(ruled('record.acme_code != null && size(record.acme_code) > 5')).toEqual(NOTHING);
+        const v = judge([
+            { extend: 'sys_user', fields: text() },
+            { extend: 'sys_user', validations: [rule("record.acme_code == 'x'"), rule('record.acme_code == null'), rule('true', { name: undefined })] },
+        ]);
+        expect(v.refusals.map((r) => r.path)).toEqual(['objectExtensions[1].validations[1]', 'objectExtensions[1].validations[2]']);
+        expect(v.refusals[1]!.message).toContain('Extension validation rule without a name');
+    });
+
+    it('hands over the merged fields without their own conditions, which the field cases name', () => {
+        const seen: Array<Record<string, any>> = [];
+        const condition = cel('false');
+        judge({
+            extend: 'sys_user',
+            fields: { acme_code: { type: 'select', label: 'Code', requiredWhen: condition, visibleWhen: condition, options: option({ visibleWhen: condition }) } },
+            validations: [rule('true')],
+        }, { checkRules: ({ fields }) => { seen.push(fields); } });
+        expect(Object.keys(seen[0]!)).toEqual([...Object.keys((OBJECTS.sys_user as any).fields), 'acme_code']);
+        expect(seen[0]!.acme_code).toEqual({ type: 'select', label: 'Code', options: option() });
+    });
+
+    it('is not judged on an object the library does not write, nor for the boot, which tries the rules itself', () => {
+        expect(judge({ extend: 'crm_account', validations: [rule('true')] })).toEqual(NOTHING);
+        expect(ruled('true', text(), { checkRules: undefined })).toEqual(NOTHING);
+    });
+});
+
 describe('judgeExtensionSignUp — what is judged', () => {
     it('refuses an owner field declared again beyond its display properties, in that judge\'s words', () => {
         const again = (over: Record<string, unknown>) => judge({
@@ -273,7 +366,7 @@ describe('judgeExtensionSignUp — what is judged', () => {
         expect(v.refusals[0]!.path).toBe('packages[1].manifest.objectExtensions[0].fields.acme_code');
     });
 
-    it.each([[undefined], [null], ['x'], [[null, 3, {}, { extend: 'sys_user' }, { extend: 'sys_user', fields: { a: null }, indexes: [null, {}] }]]])(
+    it.each([[undefined], [null], ['x'], [[null, 3, {}, { extend: 'sys_user' }, { extend: 'sys_user', fields: { a: null }, indexes: [null, {}], validations: [null, 3] }]]])(
         'does not throw on a body that is not an extension list: %j', (objectExtensions) => {
             expect(judge([], { objectExtensions })).toEqual(NOTHING);
         },

@@ -54,6 +54,7 @@ import { tmpdir } from 'node:os';
 // clocked `it` (the clocked-window rule, `scripts/check-test-source-alias.mjs`):
 // the plugin reaches the same module through a dynamic `import()`.
 import '@objectstack/runtime';
+import { appAuthoredSystemContext, shippedByPackage } from '@objectstack/core';
 import { SCHEDULED_WORK_ENV } from '@objectstack/types';
 import { PROTOCOL_MAJOR } from '@objectstack/spec/kernel';
 import { composeStacks, defineStack } from '@objectstack/spec';
@@ -260,7 +261,7 @@ describe('#21489: install-local schedules an installed package’s job bodies', 
 
         await jobs.scheduled.get(BODY_JOB.name)!.run({ jobId: BODY_JOB.name });
 
-        expect(rec.writes).toEqual([{ object: TICK, data: { name: 'tick' }, context: { isSystem: true } }]);
+        expect(rec.writes).toEqual([{ object: TICK, data: { name: 'tick' }, context: appAuthoredSystemContext('job', undefined, shippedByPackage(APP_ID)) }]);
     });
 
     it('rehydrate — a ledger entry from an earlier process schedules its body job at kernel:ready', async () => {
