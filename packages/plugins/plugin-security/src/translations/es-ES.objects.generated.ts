@@ -154,5 +154,63 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         message: "'position' cannot spell a framework-reserved built-in identity name (platform_admin, org_owner, org_admin, org_member, org_external). These names are built-in identities: the platform projects them into current_user.positions from their own sources of truth, and a row spelling one is not an assignment of that identity. Choose a different name."
       }
     }
+  },
+  sys_audience_binding_suggestion: {
+    label: "Sugerencia de vinculación de audiencia",
+    pluralLabel: "Sugerencias de vinculación de audiencia",
+    description: "La sugerencia de un paquete de conceder uno de sus conjuntos de permisos a toda persona que inicie sesión, y la decisión tomada.",
+    fields: {
+      id: {
+        label: "ID de la sugerencia",
+        help: "UUID de esta sugerencia."
+      },
+      package_id: {
+        label: "Paquete",
+        help: "Paquete que incluye el conjunto de permisos sugerido."
+      },
+      permission_set_name: {
+        label: "Conjunto de permisos",
+        help: "Nombre del conjunto de permisos sugerido (se busca en el catálogo de seguridad al confirmar)."
+      },
+      permission_set_package: {
+        label: "Aplicación del conjunto de permisos",
+        help: "Aplicación de la que procede el conjunto de permisos sugerido. Lo rellena la plataforma."
+      },
+      anchor: {
+        label: "Ancla de audiencia",
+        help: "Puesto de ancla de audiencia al que el paquete sugiere vincular el conjunto.",
+        options: {
+          everyone: "Todos",
+          guest: "Invitado"
+        }
+      },
+      status: {
+        label: "Estado",
+        help: "Pendiente = a la espera de una decisión; Confirmada = el puesto «Todos» contiene el conjunto (aceptado, o ya presente en la configuración base); Descartada = rechazada o revocada.",
+        options: {
+          pending: "Pendiente",
+          confirmed: "Confirmada",
+          dismissed: "Descartada"
+        }
+      },
+      deployment_decision: {
+        label: "Decisión para la implementación",
+        help: "Verdadero cuando alguien con manage_metadata aceptó o descartó la sugerencia para toda la implementación. Solo una fila aceptada con esta marca amplía el puesto «Todos»; una fila resuelta sin ella la detectó el sistema, o la decidió un administrador del inquilino antes de que la aceptación valiera para toda la implementación, y se vuelve a abrir salvo que la configuración base ya incluya el conjunto."
+      },
+      resolved_by: {
+        label: "Resuelta por",
+        help: "Quién aceptó o descartó la sugerencia. Vacío en una fila confirmada significa que el conjunto ya estaba en el puesto «Todos» (la configuración base de la implementación), no que se aceptara desde el aviso."
+      },
+      resolved_at: {
+        label: "Resuelta el",
+        help: "Cuándo dejó de estar pendiente la sugerencia."
+      },
+      created_at: {
+        label: "Creado el"
+      },
+      updated_at: {
+        label: "Actualizado el"
+      }
+    }
   }
 };
