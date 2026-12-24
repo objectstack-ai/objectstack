@@ -67,12 +67,13 @@ import { SEED_SETTLEMENT_SERVICE } from '@objectstack/spec/contracts';
  *    and ADR-0025 M1's boot-time plugin loader in the runtime is the second
  *    reader (not built yet). No capability plugin owns plugin distribution,
  *    so it rides with the other platform infrastructure (ADR-0029 D1/D2).
- *  - **`sys_lifecycle_state`** — the ObjectQL lifecycle sweeper's clock
- *    state (ADR-0057): when the scheduled sweep last completed on this
- *    datastore, so a reboot onto an existing store reads one row instead of
- *    re-sweeping within a minute. Its only reader and writer is the engine's
- *    own `LifecycleService`, which treats a kernel without this object as
- *    one that cannot say and sweeps as before.
+ *  - **`sys_lifecycle_state`** — the clocks of the platform's periodic
+ *    passes (ADR-0057), one row each: when the ObjectQL lifecycle sweep last
+ *    completed on this datastore, so a reboot onto an existing store reads one
+ *    row instead of re-sweeping within a minute, and up to when plugin-sharing
+ *    has applied the unit membership and position assignment dates that
+ *    passed. Each row's only reader and writer is its own pass, which treats a
+ *    kernel without this object as one that cannot say and does the work.
  *  - **`sys_recycle_bin`** — the recycle bin (ADR-0148, #30237): one entry
  *    per delete operation, written by the ObjectQL engine's by-id delete for
  *    every business object, whichever package declared it. Its writer is the

@@ -273,7 +273,7 @@ for the first six, once per **matched record** for `field`:
 | `team` | All members of a `sys_team` (flat collaboration grouping) |
 | `position` | Everyone assigned that position (flat expansion — positions have no tree) |
 | `unit_and_subordinates` | Everyone in that **business unit and every unit beneath it** (the BU tree is the one hierarchy — ADR-0090 D3) |
-| `business_unit` | Everyone in exactly that business unit (no subtree) |
+| `business_unit` | Everyone in exactly that business unit (no subtree). For both, a membership counts [within its dates](/docs/permissions/administrator-guide#a-membership-counts-within-its-dates) |
 | `queue` | The members of an ownership queue, named by its machine name — one an installed app declares, or one of the organization's own `sys_queue` records — re-materialised when the queue's membership moves. It shares the rule's matching records with the queue's people; it does **not** park records in the queue, which only the record's `queue` column does ([Queues and assignment rules](/docs/automation/queues-and-assignment-rules)) |
 | `field` | The user or users named by a **user-typed field on each matched record** — `value` is that field's name (`assignees`). A `multiple: true` field shares with every user it holds; an empty column shares with nobody. There is deliberately no `manager` recipient: "the owner's manager" is a user field the application stores on the record, named here (maintainer ruling 2026-09-02, objectstack#14103). Expanded once per matched record by the sharing-rule executor (objectstack#15072), and re-materialised when the record's own write changes that field |
 
@@ -350,7 +350,7 @@ and recipient, however many passes run at once. A share a person gave to the
 same recipient is a row of its own, and neither withdraws the other.
 
 Because a rule's rows outlive the evaluation that produced them, withdrawal has to
-be an explicit act, and it happens at **six** moments:
+be an explicit act, and it happens at **seven** moments:
 
 | When | What is reconciled |
 |:--|:--|
@@ -359,6 +359,7 @@ be an explicit act, and it happens at **six** moments:
 | **A `sys_business_unit` or `sys_business_unit_member` write** | The grants of rules whose recipients read the BU graph — `unit_and_subordinates` and `business_unit`, and only those two. Recipients the rule no longer reaches are revoked **before the write returns**; the grant direction (a unit moved *into* a shared subtree) is queued and coalesced per rule (objectstack#7729) |
 | **A `sys_user_position`, `sys_member` or `sys_team_member` write** | The grants of rules whose recipient is the position or team the row names (a `sys_member` row names a position by each membership tier it holds, one or a comma-separated list, matched as stored: a rule naming `admin` reaches a member stored as `admin` or `admin,member`, and a rule naming `org_admin` or `delegated_admin` does not), re-evaluated for the user the row names — inserts, deletes, and updates to the user, the recipient, the organization or the validity window. A user who still holds the position through another row keeps the grants. A new holder gains the rule's grants and a former holder loses them **before the write returns**; other users' grants and rules naming other recipients are not touched |
 | **A position switched off or on** in the activation ledger | The grants of rules whose recipient is the position, or a queue with the position among its members, in every organization. Switching it off revokes them **before the write returns**, and a revocation that fails fails the switch. Outside a transaction the switch itself stays recorded; repeat it, and it revokes what is left. Switching it on queues the re-grant |
+| **A date passes** on a business unit membership (`effective_from`, `effective_to`) or a position assignment (`valid_from`, `valid_until`) | The grants of that one person, in the rules and queues that name the unit, a unit above it or the position. No write happens at that moment, so a background pass follows it within about five minutes, on one node of a cluster, for beginnings and ends alike. It recomputes the people whose date passed since the last pass and nobody else. A pass that fails, or that did not run, is caught up by the next one |
 | **Every boot** | Every stored rule in full. For a rule a package declares, the grants of recipients the rule does not reach now; the rule in full when its declaration changed. Plus a sweep of `source: 'rule'` rows whose `source_id` no longer resolves to any rule |
 
 Deleting a rule withdraws its grants too, whether you delete it through
