@@ -1323,7 +1323,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "启用",
-        help: "关闭后即停用该单元：授予该单元或其上级单元的共享等访问权限，将不再覆盖其成员及下级单元。上级单元的人仍可看到其成员的记录。"
+        help: "关闭后即停用该单元：授予该单元或其上级单元的共享等访问权限，将不再覆盖其成员及下级单元。上级单元中按单元获得记录访问的人，仍可看到其成员的记录。"
       },
       effective_from: {
         label: "生效时间",

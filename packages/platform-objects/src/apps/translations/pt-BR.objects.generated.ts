@@ -1323,7 +1323,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Ativa",
-        help: "Desative para aposentar a unidade: o compartilhamento e outros acessos dados a esta unidade, ou a uma unidade acima dela, deixam de alcançar seus membros e as unidades abaixo dela. As pessoas das unidades acima continuam vendo os registros dos membros dela."
+        help: "Desative para aposentar a unidade: o compartilhamento e outros acessos dados a esta unidade, ou a uma unidade acima dela, deixam de alcançar seus membros e as unidades abaixo dela. As pessoas das unidades acima que têm acesso a registros por unidade continuam vendo os dos membros dela."
       },
       effective_from: {
         label: "Vigente desde",

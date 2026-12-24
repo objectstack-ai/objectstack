@@ -2,6 +2,7 @@
 '@objectstack/plugin-security': patch
 '@objectstack/cli': patch
 '@objectstack/platform-objects': patch
+'@objectstack/spec': patch
 ---
 
 feat(cli): `os migrate record-depth` counts a business unit membership within its dates and lists the people whose records leave a unit
@@ -14,7 +15,7 @@ Metadata-protocol: none
 - a business unit membership counts from its Effective From until its Effective To, an empty date being open: for what the person reaches through the unit, and for whose records are the unit's. A person's records count in the units they belong to today and in no other;
 - a business unit with Active off gives its own people nothing, by a membership or by a position held there. People above it still see the records of its members and of the units below it.
 
-The hierarchy resolver applies them to a record depth (`hierarchy-scope-resolver`, in the enterprise edition). What a membership outside its dates stops giving in the platform itself (sharing rules, queues, `department` approvers, delegated administration) is the entry "a business unit membership counts within its dates" of this release.
+A record depth by unit is answered by the enterprise edition's hierarchy resolver (the `hierarchy-scope-resolver` service), and it is the resolver that applies both rules there; the contract `IHierarchyScopeResolver` in `@objectstack/spec` now states them. On the open edition such a depth stays owner-only. If you wrote your own resolver, apply both. What a membership outside its dates stops giving in the platform itself (sharing rules, queues, `department` approvers, delegated administration) is the entry "a business unit membership counts within its dates" of this release.
 
 **What is new in the list.** "Reach after" is read over the memberships and units that count, and two repairs come with it: correct the dates of a membership, and switch a unit on or move the person. A section of its own names every person who owns records and has a membership that has ended or not begun, with:
 

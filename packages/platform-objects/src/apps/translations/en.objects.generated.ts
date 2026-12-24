@@ -1323,7 +1323,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Active",
-        help: "Turn off to retire the unit: sharing and other access given to this unit, or to a unit above it, no longer reaches its members or the units under it. People above it still see the records of its members."
+        help: "Turn off to retire the unit: sharing and other access given to this unit, or to a unit above it, no longer reaches its members or the units under it. People above it who have record access by unit still see the records of its members."
       },
       effective_from: {
         label: "Effective From",

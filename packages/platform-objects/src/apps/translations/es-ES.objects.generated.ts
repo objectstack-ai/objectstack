@@ -1323,7 +1323,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Activo",
-        help: "Desactívela para retirar la unidad: el uso compartido y otros accesos concedidos a esta unidad, o a una unidad superior, dejan de llegar a sus miembros y a las unidades que dependen de ella. Las personas de las unidades superiores siguen viendo los registros de sus miembros."
+        help: "Desactívela para retirar la unidad: el uso compartido y otros accesos concedidos a esta unidad, o a una unidad superior, dejan de llegar a sus miembros y a las unidades que dependen de ella. Las personas de las unidades superiores que tienen acceso a registros por unidad siguen viendo los de sus miembros."
       },
       effective_from: {
         label: "Vigente desde",

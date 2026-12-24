@@ -1323,7 +1323,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Aktiv",
-        help: "Deaktivieren, um die Einheit stillzulegen: Freigaben und anderer Zugriff, der dieser Einheit oder einer übergeordneten Einheit gewährt wurde, erreichen dann weder ihre Mitglieder noch die Einheiten darunter. Personen in übergeordneten Einheiten sehen die Datensätze ihrer Mitglieder weiterhin."
+        help: "Deaktivieren, um die Einheit stillzulegen: Freigaben und anderer Zugriff, der dieser Einheit oder einer übergeordneten Einheit gewährt wurde, erreichen dann weder ihre Mitglieder noch die Einheiten darunter. Personen in übergeordneten Einheiten, die Datensatzzugriff nach Einheit haben, sehen die Datensätze ihrer Mitglieder weiterhin."
       },
       effective_from: {
         label: "Gültig ab",

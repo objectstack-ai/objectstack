@@ -136,6 +136,12 @@ own / my reports / my unit / my unit and below / the whole org" axis:
 | `unit_and_below` | owners who belong to the caller's BU or a descendant BU today |
 | `org` | the whole tenant (≈ `viewAllRecords` / `modifyAllRecords`) |
 
+Who belongs to a unit goes by the dates of the membership, and a unit that is
+switched off gives its own people nothing
+([the rule](/docs/permissions/administrator-guide#a-membership-counts-within-its-dates)).
+The enterprise edition's hierarchy resolver answers the `unit` depths and applies
+both.
+
 It resolves to an `owner_id IN (…)` set at request time (ADR-0055 — no
 subqueries, no recursion) and composes with the object's
 [OWD baseline](/docs/permissions/sharing-rules); sharing rules still widen on

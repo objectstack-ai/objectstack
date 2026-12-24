@@ -1323,7 +1323,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Active",
-        help: "Désactivez pour retirer l’unité : le partage et les autres accès accordés à cette unité, ou à une unité au-dessus d’elle, n’atteignent plus ses membres ni les unités qui en dépendent. Les personnes des unités au-dessus voient toujours les enregistrements de ses membres."
+        help: "Désactivez pour retirer l’unité : le partage et les autres accès accordés à cette unité, ou à une unité au-dessus d’elle, n’atteignent plus ses membres ni les unités qui en dépendent. Les personnes des unités au-dessus qui ont un accès aux enregistrements par unité voient toujours ceux de ses membres."
       },
       effective_from: {
         label: "En vigueur depuis le",

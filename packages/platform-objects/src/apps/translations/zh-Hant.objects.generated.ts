@@ -1323,7 +1323,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "啟用",
-        help: "關閉後即停用該單位：授予該單位或其上級單位的共用等存取權限，將不再覆蓋其成員及下級單位。上級單位的人仍可看到其成員的記錄。"
+        help: "關閉後即停用該單位：授予該單位或其上級單位的共用等存取權限，將不再覆蓋其成員及下級單位。上級單位中按單位獲得記錄存取的人，仍可看到其成員的記錄。"
       },
       effective_from: {
         label: "生效時間",
