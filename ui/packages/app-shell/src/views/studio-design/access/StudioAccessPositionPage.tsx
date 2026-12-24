@@ -74,7 +74,7 @@ import {
 } from './studioAccessModel.js';
 import { discardSetDraft, readSetForDraft, saveSetDraft } from './studioAccessWrites.js';
 import { DraftChip, StudioAccessReadOnlyLine, type StudioAccessReadOnly } from './StudioAccessSetsSection.js';
-import type { StudioAccessItem, StudioAccessSetsData } from './useStudioAccessSets.js';
+import { useReadWithList, type StudioAccessItem, type StudioAccessSetsData } from './useStudioAccessSets.js';
 
 type Body = Record<string, unknown>;
 
@@ -122,8 +122,14 @@ export function StudioAccessPositionPage({
 
   const listed = data.positions.find((p) => p.name === name) ?? null;
   const listedKey = listed ? `${listed.draft}:${listed.published}` : 'none';
+  const base = loaded.kind === 'read' ? loaded.body : null;
+  const current = edit ?? base;
+  const dirty = !!(edit && base && definitionsDiffer(edit, base));
+  const readAgain = React.useCallback(() => setReadNonce((n) => n + 1), []);
+  const noteRead = useReadWithList(listedKey, dirty, readAgain);
   React.useEffect(() => {
     let cancelled = false;
+    noteRead();
     setLoaded({ kind: 'loading' });
     readSetForDraft(client, name, packageId, 'position').then(
       (read) => {
@@ -136,15 +142,12 @@ export function StudioAccessPositionPage({
     return () => {
       cancelled = true;
     };
-  }, [client, name, packageId, readNonce, listedKey]);
+  }, [client, name, packageId, readNonce, noteRead]);
 
   React.useEffect(() => {
     setEdit(null);
   }, [loaded]);
 
-  const base = loaded.kind === 'read' ? loaded.body : null;
-  const current = edit ?? base;
-  const dirty = !!(edit && base && definitionsDiffer(edit, base));
   const canWrite = readOnlyReason === null;
 
   React.useEffect(() => {
@@ -203,7 +206,7 @@ export function StudioAccessPositionPage({
     if (outcome.kind === 'refused') {
       if (isWriteConflict(outcome.error)) {
         setSaveError(c('pos.conflict'));
-        setReadNonce((n) => n + 1);
+        readAgain();
         await data.refresh();
       } else {
         setSaveError(c('save.failed', { reason: refusalSentence(outcome.error) }));
@@ -213,7 +216,7 @@ export function StudioAccessPositionPage({
     toast.success(c('save.saved'));
     onDraftSaved?.();
     await data.refresh();
-    setReadNonce((n) => n + 1);
+    readAgain();
   }
 
   async function discardDraft(): Promise<string | null> {
@@ -223,7 +226,7 @@ export function StudioAccessPositionPage({
     onDraftSaved?.();
     await data.refresh();
     if (neverPublished) navigate(listPath);
-    else setReadNonce((n) => n + 1);
+    else readAgain();
     return null;
   }
 

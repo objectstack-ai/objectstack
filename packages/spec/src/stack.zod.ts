@@ -84,7 +84,7 @@ import { ActionSchema, InlineActionSchema } from './ui/action.zod';
 import { FlowSchema } from './automation/flow.zod';
 import { resolveFlowTriggerKind } from './automation/flow-trigger-kind';
 import { FlowFunctionEntrySchema, FlowFunctionEffectSchema, FlowFunctionLoweredDeclarationSchema } from './automation/flow-function.zod';
-import { JobSchema } from './system/job.zod';
+import { isPullOnlyJob, JobSchema } from './system/job.zod';
 
 // Security Protocol
 import { PositionSchema } from './identity/position.zod';
@@ -3042,6 +3042,8 @@ const RUNTIME_UNCREATABLE_TYPES: ReadonlySet<string> = new Set(
  *
  *  - a non-empty collection whose metadata type the registry declares
  *    runtime-uncreatable ({@link RUNTIME_UNCREATABLE_TYPES});
+ *  - [ADR-0153 D11] a `job` whose run form is not `pull` alone: the type is
+ *    runtime-creatable for that form only ({@link isPullOnlyJob});
  *  - a key the shared classification refuses
  *    (`UNMANAGED_INSTALL_KEY_DISPOSITIONS`: code, an extension of another
  *    package's items, an artifact envelope), on the stack or on its manifest.
@@ -3067,6 +3069,19 @@ function validateUnmanagedInstallMode(config: ObjectStackDefinition): string[] {
           `\`${where}\` carries ${count} '${type}' item(s), and the metadata-type registry declares '${type}' `
           + 'runtime-uncreatable, so an unmanaged install cannot copy them into the environment.',
         );
+      }
+      if (type === 'job') {
+        const jobs: Array<[string, unknown]> = Array.isArray(value)
+          ? value.map((job): [string, unknown] => [String((job as { name?: unknown } | null)?.name), job])
+          : Object.entries(value as object);
+        const code = jobs.filter(([, job]) => !isPullOnlyJob(job)).map(([name]) => `'${name}'`);
+        if (code.length > 0) {
+          findings.push(
+            `\`${where}\` carries ${code.length} job(s) that run code (${code.join(', ')}): a \`body\` or a \`handler\` `
+            + 'runs only from a package, so an unmanaged install cannot copy them into the environment. A job whose only '
+            + 'run form is `pull` can be copied.',
+          );
+        }
       }
       return;
     }
