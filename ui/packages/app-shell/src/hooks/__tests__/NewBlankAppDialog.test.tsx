@@ -12,7 +12,7 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
 
 const fetchMock = vi.fn();
@@ -93,7 +93,21 @@ describe('the name-only dialog creates the app and hands it back to open', () =>
       manifest: { id: 'com.acme.field-service', name: 'Field Service', namespace: 'field_service', version: '0.1.0', type: 'app' },
     });
     expect(step.create).toHaveBeenCalledWith('com.acme.field-service', 'field_service', 'Field Service');
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+  });
+
+  // objectstack#44777: the host's `onCreated` settles once the app has drawn.
+  it('stays busy until the app is open, and says "Created" only then', async () => {
+    const { onCreated } = renderDialog();
+    let opened: () => void = () => {};
+    onCreated.mockImplementation(() => new Promise<void>((resolve) => (opened = resolve)));
+    await typeAndCreate('Field Service');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(screen.getByTestId('new-blank-app-submit')).toBeDisabled();
+    expect(toast.success).not.toHaveBeenCalled();
+    await act(async () => opened());
     expect(toast.success).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('new-blank-app-submit')).toBeEnabled();
   });
 
   it('a package whose app is refused is handed back without an app, and says why', async () => {
