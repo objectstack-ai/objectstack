@@ -414,3 +414,150 @@ describe('ObjectGrid — a unit field the change makes required (objectstack#445
     expect(winReasonInput(dialog)).toBeNull();
   });
 });
+
+/**
+ * objectstack#44659 — a TYPED value asks as a picked or pasted one does. The
+ * grid's text, number and multi-line editors stage every keystroke, so a commit
+ * compared with what was staged last read as no change and asked nothing. It is
+ * compared with what the cell held when its editor opened.
+ */
+describe('ObjectGrid — a typed value that makes a field required asks for it too (objectstack#44659)', () => {
+  const RULE = 'record.region == "emea" || record.headcount == 5 || record.brief == "big"';
+
+  function setup() {
+    const ds = makePromptDataSource({ type: 'text', requiredWhen: RULE }, null, {
+      region: { type: 'text', label: 'Region' },
+      headcount: { type: 'number', label: 'Headcount' },
+      brief: { type: 'textarea', label: 'Brief' },
+    });
+    Object.assign(ds.store.d1, { region: 'apac', headcount: 3, brief: 'small' });
+    const schema: any = {
+      type: 'object-grid',
+      objectName: OBJECT,
+      editable: true,
+      columns: ['name', 'region', 'headcount', 'brief'].map((field) => ({ field })),
+      pagination: { pageSize: 50 },
+    };
+    const { container } = render(
+      <ActionProvider>
+        <ObjectGrid schema={schema} dataSource={ds} cellSelection />
+      </ActionProvider>,
+    );
+    const at = (col: number) =>
+      container.querySelectorAll('tbody tr')[0].querySelectorAll<HTMLElement>('td[data-grid-cell]')[col];
+    const editor = () =>
+      container.querySelector<HTMLInputElement | HTMLTextAreaElement>('td[data-editing-cell] input, td[data-editing-cell] textarea');
+    /** Open the cell's editor and type over it, a keystroke at a time. */
+    const type = async (col: number, text: string) => {
+      fireEvent.click(at(col));
+      fireEvent.keyDown(container.querySelector('[data-slot="cell-type-catcher"]')!, { key: 'Enter' });
+      await waitFor(() => expect(editor()).toBeTruthy());
+      for (let n = 1; n <= text.length; n++) fireEvent.change(editor()!, { target: { value: text.slice(0, n) } });
+    };
+    const commit = async () => {
+      fireEvent.keyDown(editor()!, { key: 'Enter', ctrlKey: editor()!.tagName === 'TEXTAREA' });
+      await act(async () => {});
+    };
+    const cancel = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByTestId('required-fields-dialog')).toBeNull());
+    };
+    return { ds, at, editor, type, commit, cancel };
+  }
+
+  it.each([
+    ['text', 1, 'emea', { region: 'emea' }, 'apac'],
+    ['number', 2, '5', { headcount: 5 }, '3'],
+    ['multi-line', 3, 'big', { brief: 'big' }, 'small'],
+  ])('a value typed in a %s cell opens the dialog, and Save writes both in one update', async (_kind, col, text, change, before) => {
+    const g = setup();
+    await screen.findByText('beta');
+    await g.type(col, text);
+    await g.commit();
+    const dialog = await screen.findByTestId('required-fields-dialog');
+    expect(g.ds.update).not.toHaveBeenCalled();
+    // Nothing typed is staged while it asks: the cell shows what it held.
+    expect(g.at(col)).toHaveTextContent(before);
+    fireEvent.change(winReasonInput(dialog), { target: { value: 'Better price' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(g.at(col)).toHaveTextContent(text));
+    expect(g.ds.update).toHaveBeenCalledTimes(1);
+    expect(g.ds.update.mock.calls[0][2]).toEqual({ ...change, win_reason: 'Better price' });
+  });
+
+  it('a click outside the editor asks as Enter does, and Cancel writes nothing', async () => {
+    const g = setup();
+    await screen.findByText('beta');
+    await g.type(1, 'emea');
+    fireEvent.pointerDown(document.body);
+    await screen.findByTestId('required-fields-dialog');
+    await g.cancel();
+    expect(g.ds.update).not.toHaveBeenCalled();
+    expect(g.at(1)).toHaveTextContent('apac');
+  });
+
+  it('typing back to the stored value, a commit with no change, and Escape ask and write nothing', async () => {
+    const g = setup();
+    await screen.findByText('beta');
+    await g.type(1, 'emea');
+    fireEvent.change(g.editor()!, { target: { value: 'apac' } });
+    await g.commit();
+    await g.type(1, '');
+    await g.commit();
+    await g.type(1, 'emea');
+    fireEvent.keyDown(g.editor()!, { key: 'Escape' });
+    await act(async () => {});
+    expect(g.editor()).toBeNull();
+    expect(screen.queryByTestId('required-fields-dialog')).toBeNull();
+    expect(g.ds.update).not.toHaveBeenCalled();
+    expect(g.at(1)).toHaveTextContent('apac');
+  });
+
+  it('a second edit made while the first is still being saved asks, and Save leaves the cell on the second', async () => {
+    const g = setup();
+    await screen.findByText('beta');
+    const write = g.ds.update.getMockImplementation()!;
+    let land!: () => void;
+    g.ds.update.mockImplementationOnce((...args: any[]) =>
+      new Promise((resolve) => { land = () => resolve((write as any)(...args)); }));
+    await g.type(1, 'latam');
+    await g.commit();
+    await waitFor(() => expect(g.ds.update).toHaveBeenCalledTimes(1));
+    // Opened on the value on its way; that save lands under the open editor.
+    await g.type(1, 'emea');
+    await act(async () => land());
+    await g.commit();
+    const dialog = await screen.findByTestId('required-fields-dialog');
+    expect(g.at(1)).toHaveTextContent('latam');
+    fireEvent.change(winReasonInput(dialog), { target: { value: 'Better price' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(g.ds.store.d1.region).toBe('emea'));
+    await waitFor(() => expect(g.at(1)).toHaveTextContent('emea'));
+    expect(g.ds.update).toHaveBeenCalledTimes(2);
+  });
+
+  it('a value typed over a refused one asks, and Save leaves no trace of the refused one', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const g = setup();
+    await screen.findByText('beta');
+    g.ds.update.mockRejectedValueOnce(Object.assign(new Error('Validation failed'), {
+      code: 'VALIDATION_FAILED',
+      details: { fields: [{ field: 'region', message: 'Region is closed' }] },
+    }));
+    await g.type(1, 'latam');
+    await g.commit();
+    await waitFor(() => expect(g.ds.update).toHaveBeenCalledTimes(1));
+    await g.type(1, 'emea');
+    await g.commit();
+    const dialog = await screen.findByTestId('required-fields-dialog');
+    fireEvent.change(winReasonInput(dialog), { target: { value: 'Better price' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(g.ds.store.d1.region).toBe('emea'));
+    await waitFor(() => expect(g.at(1)).toHaveTextContent('emea'));
+    // The next commit on the row sends its own cell only.
+    await g.type(2, '4');
+    await g.commit();
+    await waitFor(() => expect(g.ds.update).toHaveBeenCalledTimes(3));
+    expect(g.ds.update.mock.calls[2][2]).toEqual({ headcount: 4 });
+  });
+});
