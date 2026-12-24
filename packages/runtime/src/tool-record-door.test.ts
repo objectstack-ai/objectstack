@@ -497,6 +497,16 @@ describe('a flow-bound record: a write until `effect` says otherwise, started th
         const member = await h.call(name, PAIR, { executionContext: { ...PERSON, accessible_org_ids: ['org_b'] } as any });
         expect(member.status).not.toBe(403);
     });
+
+    it('…and a record on a flow nobody holds gives them that answer too: it is asked before the flow is looked up', async () => {
+        const h = harness({ tools: [...TOOLS, { pkg: PAIR, record: tool('gone_flow_c', { type: 'flow', name: 'gone_flow' }) }] });
+        const res = await h.call('gone_flow_c', PAIR, { executionContext: { ...PERSON, accessible_org_ids: [] } as any });
+        expect([res.status, res.body.error.message]).toEqual([403, MEMBERSHIP_START_REFUSAL.message]);
+        const member = await h.call('gone_flow_c', PAIR, { executionContext: { ...PERSON, accessible_org_ids: ['org_b'] } as any });
+        // The door's own answer about the binding, which a person it never serves is not told.
+        expect(member.body.error.message).not.toBe(MEMBERSHIP_START_REFUSAL.message);
+        expect(h.execute).not.toHaveBeenCalled();
+    });
 });
 
 describe('"Policy fields": a flow-bound `effect: \'read\'` skips the effect confirmation only on a flow of the record\'s own package', () => {
