@@ -33,6 +33,18 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+// First loads of the source's dynamic imports, paid at collection
+// (`check:test-source-alias`).
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/platform-objects/system';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/service-datasource';
+import '@objectstack/spec/automation';
+import '@objectstack/spec/migrations';
 import Database from 'better-sqlite3';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

@@ -34,6 +34,8 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 import { ActionSchema, ActionType } from '@objectstack/spec/ui';
 import { ObjectSchema } from '@objectstack/spec/data';

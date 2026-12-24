@@ -20,6 +20,11 @@
  *    console `listExtraColumns` column follows the served ones.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
+// First loads of the source's dynamic imports, paid at collection
+// (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { render, cleanup, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import * as React from 'react';

@@ -33,6 +33,11 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
+// First loads of the source's dynamic imports, paid at collection
+// (`check:test-source-alias`).
+import '@object-ui/core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { ObjectSchema } from '@objectstack/spec/data';
 
