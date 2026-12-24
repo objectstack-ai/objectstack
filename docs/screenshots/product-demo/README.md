@@ -27,7 +27,8 @@ The films are not committed.
    Approvals are clicked and confirmed for real. The platform film also sends an MCP call twice, with an
    admin's key and with a read-only key, and stops if the second one is not refused.
 3. Speaks the narration on this machine, with no account and no API key. The shorts take theirs from recordings
-   instead: `<recordings>/<film>-<line>.wav`, one per scene, counted from 0. The lines are `say` in `shorts.json`.
+   instead: `<recordings>/<film>-<line>.wav`, one per scene, counted from 0. The lines are `say` in `shorts.json`,
+   and `narrate-qwen.py` speaks them (see below).
 4. Draws the titles, synthesises the score and the interface sounds, and composes the film.
 
 Every pixel of product UI is one of those screenshots. If a screen, button or label in the story is
@@ -55,13 +56,28 @@ MCP calls are drawn as cards, from the file, this run's output and the bytes tha
 | `capture.mjs`, `capture-platform.mjs`, `capture-shorts.mjs` | the walk through each app, and what must be on each screen |
 | `screens.mjs`, `cards.mjs` | photographing a screen; drawing code, terminal and request cards |
 | `titles.mjs`, `timeline.mjs` | the title layers; scene lengths, which follow the spoken lines and the beat |
-| `compose.py`, `soundtrack.py`, `narrate.py` | picture, score and sounds, voice |
+| `compose.py`, `soundtrack.py`, `narrate.py`, `narrate-qwen.py` | picture, score and sounds, voice |
 
 A moment in a scene is a share of its length (`0.4`) or a spoken word: `"@board"` is when the voice says
 "board", `"@board-0.3"` is 0.3 s earlier, and a final `!` moves it to the nearest half beat.
 
 To check single frames without encoding a film, run a recording once with `--keep`, then
 `compose.py <work>/<film>/timeline.json <dir> --size 1920 --still 0,12.5`.
+
+## The Chinese voice
+
+`narrate-qwen.py` speaks the lines of the shorts with Qwen3-TTS, on a CPU, in about five minutes and 5 GB of memory. The
+recorder does not call it: it needs Python 3.12, its own packages, a 4.5 GB model and access to huggingface.co.
+
+```bash
+cd docs/screenshots/product-demo
+uv venv --python 3.12 /tmp/tts
+VIRTUAL_ENV=/tmp/tts uv pip install -r requirements-qwen.txt --extra-index-url https://download.pytorch.org/whl/cpu
+/tmp/tts/bin/hf download Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice --revision 0c0e3051f131929182e2c023b9537f8b1c68adfe --local-dir /tmp/qwen
+/tmp/tts/bin/python -I narrate-qwen.py shorts.json /tmp/voice --model /tmp/qwen --voice serena
+```
+
+Listen to every line. Take one that is unclear again with `--only <film>-<line> --seed <n>`.
 
 ## What is downloaded, and under which licence
 
@@ -74,6 +90,7 @@ Nothing below is committed. The npm tarballs are pinned by version and sha512 in
 | Voice `af_heart`, from Kokoro-82M v1.0 | npm `@beatsheet/voice-kokoro` | Apache-2.0 (the voice files; the package around them is MIT) |
 | Running the model | PyPI `kokoro-onnx` | MIT |
 | Text to phonemes | PyPI `phonemizer` and `espeak-ng`, installed by `kokoro-onnx` | GPL-3.0, run as a tool and not distributed with this repository or the film |
+| Chinese voice: Qwen3-TTS-12Hz-1.7B-CustomVoice | huggingface.co `Qwen` | Apache-2.0 |
 | Title font: Inter | npm `@fontsource-variable/inter` | OFL-1.1 |
 | Title font for Chinese: Noto Sans SC | npm `@fontsource-variable/noto-sans-sc` | OFL-1.1 |
 | Code and terminal font: IBM Plex Mono | npm `@fontsource/ibm-plex-mono` | OFL-1.1 |
