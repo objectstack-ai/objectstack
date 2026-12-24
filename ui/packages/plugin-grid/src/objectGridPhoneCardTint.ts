@@ -20,7 +20,7 @@
  *   plain surface. On a tint that grey is too weak, and on a dark fill it is
  *   gone. So a card with a surface of its own redefines the two text tokens
  *   its cells read (`--color-foreground`, `--color-muted-foreground`), and
- *   what the card draws follows. A status chip keeps its own colours.
+ *   what the card draws follows. A status chip keeps its own colours, a neutral one included.
  * - A rule may set a background and no text colour. The text then takes
  *   whichever of the two inks below reads better on that background, in both
  *   themes, instead of the theme's own.
@@ -69,14 +69,18 @@ function inkFor(fill: string): string | undefined {
 /**
  * A link's colour (the brand one, or the blue of an address) is chosen for the
  * theme's surface. It is kept on a pale fill in the light theme; on any other
- * fill the link takes the text's ink.
+ * fill the link takes the text's ink, and so does an overdue date's red.
  */
 function linkInkOn(fill: string): string {
   const fromWhite = contrastRatio(LIGHT_INK, fill);
   return fromWhite !== null && fromWhite <= PALE_UP_TO
     ? 'dark:[&_:is(.text-primary,.text-blue-600)]:text-inherit'
-    : '[&_:is(.text-primary,.text-blue-600)]:text-inherit';
+    : '[&_:is(.text-primary,.text-blue-600)]:text-inherit [&_.text-red-600]:text-inherit';
 }
+
+/** A neutral chip paints the theme's muted surface, so its text keeps the theme's own colours. */
+const MUTED_CHIP_TEXT =
+  '[&_.bg-muted]:[--color-foreground:hsl(var(--foreground))] [&_.bg-muted]:[--color-muted-foreground:hsl(var(--muted-foreground))]';
 
 /** The style without what would paint over the ticked card's border and ring. */
 function withoutOutline(style: CSSProperties): CSSProperties {
@@ -116,7 +120,7 @@ export function phoneCardTint(
   }
   const contrast = fill === undefined ? null : contrastRatio(ink, fill);
   return {
-    className: [rowClass, fill === undefined ? undefined : linkInkOn(fill)].filter(Boolean).join(' ') || undefined,
+    className: [rowClass, MUTED_CHIP_TEXT, fill === undefined ? undefined : linkInkOn(fill)].filter(Boolean).join(' '),
     style: {
       ...style,
       color: ink,

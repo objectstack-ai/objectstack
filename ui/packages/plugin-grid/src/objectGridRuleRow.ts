@@ -20,8 +20,8 @@
  *   fill stays under the text while the row is hovered, selected or open
  *   beside the list, and each state shades it. `rowColor` gives way there,
  *   because the theme's own text reads on either surface.
- * - What a cell opens over the row (its editor, the row's action buttons)
- *   paints the theme's surface, so it keeps the theme's text.
+ * - What paints the theme's surface over the row (a referenced record's chip,
+ *   a cell's editor, the row's action buttons) keeps the theme's text.
  * - An unticked checkbox is outlined in the text's colour: the brand one is
  *   chosen for the theme's surface.
  *
@@ -41,15 +41,15 @@ const ONE_COLOR = /^(?:#[\da-f]{3,8}|[a-z]+|(?!url|image|element|cross-fade|pain
  */
 const RULE_ROW = [
   'bg-[color:var(--os-row-tint)]! [--os-row-tint:var(--os-rule-fill)]',
-  'hover:[--os-row-tint:color-mix(in_oklab,var(--os-rule-fill)_90%,var(--color-foreground))]',
-  'data-[state=selected]:[--os-row-tint:color-mix(in_oklab,var(--os-rule-fill)_80%,var(--color-primary))]',
-  'data-[state=selected]:hover:[--os-row-tint:color-mix(in_oklab,var(--os-rule-fill)_72%,var(--color-primary))]',
-  'data-[active-record]:[--os-row-tint:color-mix(in_oklab,var(--os-rule-fill)_80%,var(--color-primary))]',
+  'hover:[--os-row-tint:color-mix(in_oklab,var(--os-rule-fill)_95%,var(--color-foreground))]',
+  'data-[state=selected]:[--os-row-tint:color-mix(in_oklab,var(--os-rule-fill)_90%,var(--color-primary))]',
+  'data-[state=selected]:hover:[--os-row-tint:color-mix(in_oklab,var(--os-rule-fill)_85%,var(--color-primary))]',
+  'data-[active-record]:[--os-row-tint:color-mix(in_oklab,var(--os-rule-fill)_90%,var(--color-primary))]',
   '[&_[role=checkbox][data-state=unchecked]]:border-current',
   // Zero specificity, so a surface that names its own text colour keeps it.
   '[:where(&_td_.bg-background)]:text-foreground',
-  '[&_td_:is(.bg-background,.bg-popover)]:[--color-foreground:hsl(var(--foreground))]',
-  '[&_td_:is(.bg-background,.bg-popover)]:[--color-muted-foreground:hsl(var(--muted-foreground))]',
+  '[&_td_:is(a[data-record-link],.bg-background,.bg-popover)]:[--color-foreground:hsl(var(--foreground))]',
+  '[&_td_:is(a[data-record-link],.bg-background,.bg-popover)]:[--color-muted-foreground:hsl(var(--muted-foreground))]',
 ].join(' ');
 
 /** The class and style of one table row. A record no rule matches keeps its tint class alone. */
