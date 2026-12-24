@@ -81,13 +81,7 @@ describe('the day a system write names', () => {
       engine.registry.registerObject(object as any, 'day');
     }
     await engine.syncSchemas();
-    // A setting written twice is an update, which the plugin's adapter hands on in this shape.
-    const settingsEngine = {
-      find: (object: string, options: any) => engine.find(object, options),
-      insert: (object: string, data: any, options: any) => engine.insert(object, data, options),
-      update: (object: string, { where, data, context }: any) => engine.update(object, data, { where, multi: true, context } as any),
-    };
-    settings = new SettingsService({ engine: settingsEngine as any, env: {} });
+    settings = new SettingsService({ engine: engine as any, env: {} });
     settings.registerManifest(builtinSettingsManifests.find((m) => m.namespace === 'localization')!);
   });
   afterEach(async () => {
@@ -190,8 +184,9 @@ describe('the day a system write names', () => {
     } as any], { packageId: 'day' });
     expect(days(await engine.insert('day_doc', { title: 'x' }, { context: system() } as any))).toEqual(all(dayIn(WEST)));
     expect(during).toContain('sys_setting');
-    await setZone(EAST);
-    expect(days(await engine.insert('day_doc', { title: 'y' }, { context: system() } as any))).toEqual(all(dayIn(EAST)));
+    await setZone(EAST, 'org_day_b');
+    const other = { isSystem: true, tenantId: 'org_day_b' };
+    expect(days(await engine.insert('day_doc', { title: 'y' }, { context: other } as any))).toEqual(all(dayIn(EAST)));
   }, 10_000);
 
   it('is read inside the transaction a system write stands in', async () => {
