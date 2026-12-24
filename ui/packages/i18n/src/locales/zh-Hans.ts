@@ -5299,6 +5299,9 @@ const zh = {
       label: '已停止',
       note: '已完成的更改不会撤销。',
     },
+    conversationWindow: {
+      start: '从这里往后助手直接看得到，更早的内容需要时会去翻查',
+    },
     questionCard: {
       aiAsks: 'AI 问：',
       progress: '第 {{current}}/{{total}} 题',
@@ -5321,6 +5324,7 @@ const zh = {
       query_dataset: '按指标查询',
       query_records: '查找相关记录',
       read_package_doc: '阅读应用文档',
+      search_conversation: '翻查这个对话',
       search_knowledge: '在知识库中查找',
       search_package_docs: '在应用文档中查找',
       visualize_data: '把数据画成图表',

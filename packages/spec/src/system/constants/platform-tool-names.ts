@@ -64,6 +64,9 @@ export const PLATFORM_TOOLS_BY_PACKAGE: Readonly<Record<string, readonly string[
    * pack, as the caller, from the definition in
    * `../../ai/record-context-tools.zod` and delegated to the open
    * `record-context` service's executor — the same one the MCP door serves.
+   * And `search_conversation` (cloud#5248): the asker's own earlier turns of
+   * the conversation in progress, for a chat whose start the assistant no
+   * longer sees directly. It is read-only and touches no record.
    */
   'service-ai': [
     'aggregate_data',
@@ -74,6 +77,7 @@ export const PLATFORM_TOOLS_BY_PACKAGE: Readonly<Record<string, readonly string[
     'query_dataset',
     'query_records',
     'read_package_doc',
+    'search_conversation',
     'search_knowledge',
     'search_package_docs',
     'visualize_data',

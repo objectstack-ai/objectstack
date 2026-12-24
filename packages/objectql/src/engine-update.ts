@@ -39,7 +39,7 @@ import { collectComposableReadableIds } from './filter-comparand-shape.js';
 import { refuseHookSyncProvenanceWrite, refuseSyncProvenanceWrite, snapshotSyncKeys } from './sync-provenance-write.js';
 // [ADR-0155 D4] The fixed-read leaf seam reads the engine through the security
 // resolvers' host, built once per engine, which carries every member it reads.
-import { hooksAndFunctionsHost, securityResolversHost } from './engine-facet-hosts.js';
+import { hooksAndFunctionsHost, securityResolversHost, summariesAndExpansionHost } from './engine-facet-hosts.js';
 import { assertIncrementKept, assertRowNotMovedByHook, assertSameTransaction, incrementOpensUnit, judgeCallerIncrement, provisionalAmounts, settleIncrement, writeIncrement } from './update-increment.js';
 import { atFixedReadLeafDoor, passFixedReadLeaves } from './fixed-read-leaf-seam.js';
 import { retiredSecretSlots, secretFieldsWritten } from './engine-secret-internal-fields.js';
@@ -71,13 +71,14 @@ import { dispatchHooksExplainingWithheldReadonly } from './hook-withheld-readonl
 import { resolveMasterDetailRelation } from './master-detail.js';
 import { leftHeaderOf, leftHeadersOfRows, storedFkSpelledOut } from './master-detail-left-header.js';
 import type { StoredMaster } from './master-detail-left-header.js';
-import { createPredicateUpdateSummaryFold, loadPredicateUpdateSummaryBases, summaryPatchCanMove } from './summary-batch-accumulation.js';
+import { createPredicateUpdateSummaryFold, loadPredicateUpdateSummaryBases, summaryKeyRows, summaryKeysMoved, summaryPatchCanMove } from './summary-batch-accumulation.js';
 import type { BatchSummaryAccumulator, SummaryDependents, SummaryFoldStandDownSink } from './summary-batch-accumulation.js';
 import type { RelatedRecordBinding } from './validation/rule-validator.js';
 import { SUMMARY_GROUPED_AGGREGATE_CHUNK } from './summary-aggregate.js';
 import { declaredColumnSet, rowsWithDeclaredColumnsOnly, selectedStoredColumns, storedColumnsLeftUnwritten, withDeclaredColumnsOnly, withSelectedColumnsAnswered } from './declared-read-columns.js';
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
 import { refuseNullWhereMultiWrite } from './null-where-multi-write.js';
+import { writeMatchedRows } from './predicate-write-rows.js';
 import { ENGINE_UPDATE_REJECT_MESSAGE, engineUpdateDispatchRejectError, resolveEngineUpdateDispatch, scalarUpdateId } from './engine-update-dispatch.js';
 import type { EngineUpdateDispatchData, EngineUpdateDispatchInput } from './engine-update-dispatch.js';
 import { holdsOnlyFederatedAddress, withPayloadIdAsWhereReadsIt, withoutAddressOnFederatedWrite } from './engine-update-payload-id.js';
@@ -1339,6 +1340,12 @@ export class UpdateFacet {
            // as the write leaves it (`next`). `null` when no roll-up aggregates
            // this object, and on the by-id branch, which passes its own row.
            let summaryRows: { previous: Record<string, unknown>[]; next: Record<string, unknown>[] } | null = null;
+           // [#44309] The foreign keys of the roll-ups this write can move, judged
+           // by each branch on its final payload. None: no parent is recomputed.
+           let summaryKeys: string[] = [];
+           const summaryKeysOf = (payload: unknown): string[] => summaryKeysMoved(
+             summariesAndExpansionHost.of(this.facade).getSummaryDescriptors(object), payload as Record<string, unknown>, updateSchema as any,
+           );
            // [#34746] Set by each branch right after its read-only strips
            // (`everyCallerKeyDropped`); true skips the driver write, the
            // `afterUpdate` dispatch, the roll-up recompute and the change event.
@@ -1972,6 +1979,7 @@ export class UpdateFacet {
                // [#27495] The handle the stored row named before, where this
                // statement cleared or replaced it.
                retiredSecrets = retiredSecretSlots(updateSchema, [priorRecord], hookContext.input.data);
+               if (!noOpUpdate) summaryKeys = summaryKeysOf(hookContext.input.data);
            } else {
                // [#6262] A bulk SET clause must not carry `id`. Reaching this
                // branch AT ALL means `resolveEngineUpdateDispatch` returned
@@ -2536,12 +2544,13 @@ export class UpdateFacet {
                // Only the descriptors' FK columns are read, through this write's
                // own row-scoped AST and driver options; the memoized matched-row
                // read serves instead when a consumer above already made it. An
-               // object no roll-up aggregates reads nothing here.
-               const summaryKeyColumns = this.summaryForeignKeyColumns(object);
-               if (summaryKeyColumns.length > 0 && !noOpUpdate) {
+               // object no roll-up aggregates reads nothing here. [#44309] Nor does
+               // a payload that can move none of them.
+               if (!noOpUpdate) summaryKeys = summaryKeysOf(hookContext.input.data);
+               if (summaryKeys.length > 0) {
                    const previous = priorRowsRead
                      ? ((await readPriorRows()) ?? [])
-                     : (((await driver.find(object, { ...ast, fields: summaryKeyColumns }, driverOptions)) ?? []) as Record<string, unknown>[]);
+                     : (((await driver.find(object, { ...ast, fields: summaryKeys }, driverOptions)) ?? []) as Record<string, unknown>[]);
                    const payload = hookContext.input.data as Record<string, unknown>;
                    summaryRows = { previous, next: previous.map((row) => ({ ...row, ...payload })) };
                }
@@ -2561,9 +2570,18 @@ export class UpdateFacet {
                try {
                    // [#34746] A no-op writes no row: zero, the count this
                    // branch answers.
-                   result = noOpUpdate
-                     ? 0
-                     : await driver.updateMany!(object, ast, hookContext.input.data as Record<string, unknown>, driverOptions);
+                   // [#44389] Hooks run for the rows written, not for every row read.
+                   if (noOpUpdate) {
+                     result = 0;
+                   } else {
+                     const outcome = await writeMatchedRows({
+                       driver, object, schema: updateSchema, ast, driverOptions,
+                       matched: bulkPerRowRows, idLimit: ObjectQL.REFERENCE_PROBE_BATCH,
+                       write: (reach, reachOptions) => driver.updateMany!(object, reach, hookContext.input.data as Record<string, unknown>, reachOptions),
+                     });
+                     result = outcome.result;
+                     bulkPerRowRows = outcome.written;
+                   }
                } catch (driverError) {
                    throw envelopeDriverWriteRefusal(driverError, object, this.getSchema(object), 'update', updateMsgCtx);
                }
@@ -2655,12 +2673,14 @@ export class UpdateFacet {
            // Roll-up: recompute parent summaries; pass priorRecord too so a child
            // that moved to a different parent updates BOTH old and new parent.
            // [#26950] A predicate write passes its matched rows, old and new.
-           // [#34746] A no-op moved no roll-up.
-           const summaryFailures = noOpUpdate
+           // [#34746] A no-op moved no roll-up. [#44309] Nor did a write that
+           // names no field of one; the rows carry the keys of the others only.
+           const summaryFailures = summaryKeys.length === 0
              ? []
-             : summaryRows
-             ? await this.recomputeSummaries(object, summaryRows.next, summaryRows.previous, opCtx.context)
-             : await this.recomputeSummaries(object, result, priorRecord, opCtx.context);
+             : await this.recomputeSummaries(
+                 object, summaryKeyRows(summaryRows ? summaryRows.next : result, summaryKeys),
+                 summaryKeyRows(summaryRows ? summaryRows.previous : priorRecord, summaryKeys), opCtx.context,
+               );
 
            // Publish the update event under whichever contract this write can
            // honour: per-record `data.record.updated` (#4626), or the aggregate
