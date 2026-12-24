@@ -1,0 +1,249 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * What the sync wizard proposes from a remote table, and the four items it
+ * saves (objectstack#32064, ADR-0153): the source object, the `synced` object,
+ * the mapping between them and the pull job. Pure, so every rule is testable
+ * without a server; the server stays the judge of each item.
+ */
+
+import type { ObjectDraft } from '@objectstack/spec/contracts';
+
+/** A remote column as the object draft types it. */
+export interface SourceColumn {
+  /** The column as the draft names it: a field name. */
+  column: string;
+  /** The column's own name in the database. */
+  remote: string;
+  type: string;
+  label: string;
+  /** The digits the column declares; `scale: 0` is a whole number. */
+  precision?: number;
+  scale?: number;
+  /** The lowest number the column can hold, where that is short of the digits a sync can copy. */
+  lowest?: number;
+}
+
+/** One row of the field step: a source column and the field it fills. */
+export interface FieldChoice extends SourceColumn {
+  /** The field's name on the synced object. */
+  field: string;
+  include: boolean;
+}
+
+export interface SourceProposal {
+  fields: FieldChoice[];
+  /** The column that tells one record from another. */
+  keyColumn: string | null;
+  /** The column that says when a record last changed; read when `full` is off. */
+  changeColumn: string | null;
+  /** Read the whole table each time, because nothing in it says what changed. */
+  full: boolean;
+  /**
+   * What a full read is cut on instead: a whole number or a date that is never
+   * empty and never changes, so that a record stays in one place while it is
+   * read. The key itself where it is a whole number.
+   */
+  steadyColumn: string | null;
+  /** The column that says a record was deleted at the source. */
+  deletedColumn: string | null;
+}
+
+/** Names the platform writes on every object: a source column of the same name is kept under another. */
+const PLATFORM_FIELDS = new Set(['id', 'created_at', 'updated_at', 'created_by', 'updated_by', 'organization_id', 'owner_id']);
+const CHANGE_NAMES = ['updated_at', 'modified_at', 'last_modified', 'last_updated', 'update_time', 'modify_time', 'gmt_modified', 'updated_on'];
+const DELETED_NAMES = ['is_deleted', 'deleted', 'deleted_at', 'del_flag', 'is_removed'];
+
+/** Where a drafted object reads from: the draft's `definition.external`, column names included. */
+export interface RemoteBinding {
+  remoteSchema?: string;
+  remoteName: string;
+  /** Remote column → field, for each column the draft renamed. */
+  columnMap?: Record<string, string>;
+}
+
+const isWhole = (c: SourceColumn) => c.type === 'number' && c.scale === 0;
+/** The longest whole number a sync copies exactly (`SYNC_EXACT_INTEGER_PRECISION` of the spec's build rule). */
+const EXACT_DIGITS = 15;
+/** A whole number a sync can compare by; one that declares more digits is refused at its first run. */
+const isExact = (c: SourceColumn) => isWhole(c) && (c.precision ?? EXACT_DIGITS) <= EXACT_DIGITS;
+export const canBeKey = (c: SourceColumn) => c.type === 'text' || isExact(c);
+export const canBeChange = (c: SourceColumn) => c.type === 'datetime' || c.type === 'date';
+/** A value in the flag means deleted, and a text `'0'` is a value: only a type with an empty or false state can tell. */
+const canBeDeleted = (c: SourceColumn) => c.type === 'boolean' || c.type === 'number' || canBeChange(c);
+export const canBeSteady = (c: SourceColumn) => isExact(c) || canBeChange(c);
+
+/** The columns of an object draft (`POST /datasources/:name/object-draft`), with what it says of them beside its fields. */
+export function draftColumns(
+  fields: Record<string, { type: string; label?: string }>, columnMap: Record<string, string> = {},
+  { digits = {}, lowest = {} }: Pick<ObjectDraft, 'digits' | 'lowest'> = {},
+): SourceColumn[] {
+  const remote = new Map(Object.entries(columnMap).map(([name, field]) => [field, name]));
+  return Object.entries(fields).map(([column, f]) => ({
+    column,
+    remote: remote.get(column) ?? column,
+    type: f.type,
+    label: f.label ?? column,
+    ...digits[column],
+    ...(lowest[column] === undefined ? {} : { lowest: lowest[column] }),
+  }));
+}
+
+/** Each column's field on the synced object: its own name, or a free one where the platform writes that name itself. */
+function fieldNames(columns: SourceColumn[]): string[] {
+  const taken = new Set(columns.map((c) => c.column));
+  return columns.map(({ column }) => {
+    if (!PLATFORM_FIELDS.has(column)) return column;
+    let name = `source_${column}`;
+    for (let n = 2; taken.has(name); n += 1) name = `source_${column}_${n}`;
+    taken.add(name);
+    return name;
+  });
+}
+
+/** What the wizard proposes for a table. A key of several columns is no key here: the person chooses one. */
+export function proposeSource(columns: SourceColumn[], primaryKey: readonly string[]): SourceProposal {
+  const changes = columns.filter(canBeChange);
+  const names = fieldNames(columns);
+  const byName = (wanted: string[], from: SourceColumn[]) =>
+    wanted.map((n) => from.find((c) => c.column.toLowerCase() === n)).find(Boolean)?.column ?? null;
+  const key = primaryKey.length === 1 ? columns.find((c) => c.column === primaryKey[0] && canBeKey(c)) : undefined;
+  return {
+    fields: columns.map((c, i) => ({ ...c, field: names[i], include: true })),
+    keyColumn: key?.column ?? null,
+    // By name only: a sole date may say when a record was made, and a sync cut on it never copies a change.
+    changeColumn: byName(CHANGE_NAMES, changes),
+    full: changes.length === 0,
+    steadyColumn: key && canBeSteady(key) ? key.column : null,
+    deletedColumn: byName(DELETED_NAMES, columns.filter(canBeDeleted)),
+  };
+}
+
+/** The column the reads are cut on, as chosen; `null` while the person has not chosen it. */
+export const watermarkColumnOf = (p: SourceProposal): string | null => (p.full ? p.steadyColumn : p.changeColumn);
+
+/** Whether the table has what a sync needs: a possible key, and a possible column to cut the reads on. */
+export const canSync = (p: SourceProposal): boolean => p.fields.some(canBeKey) && p.fields.some(canBeSteady);
+
+export type Cadence = 'quarter' | 'hour' | 'day';
+const CRON: Record<Cadence, string> = { quarter: '*/15 * * * *', hour: '0 * * * *', day: '0 2 * * *' };
+
+export interface SyncChoices {
+  datasource: string;
+  /** The table, as the draft binds it. */
+  external: RemoteBinding;
+  fields: FieldChoice[];
+  keyColumn: string;
+  /** {@link watermarkColumnOf} the proposal. */
+  watermarkColumn: string;
+  full: boolean;
+  deletedColumn: string | null;
+  label: string;
+  /** The synced object's stored name, package prefix included. */
+  name: string;
+  sourceLabel: string;
+  cadence: Cadence;
+  timezone: string;
+  /** What a record deleted at the source becomes here. */
+  deleted: 'keep' | 'mark';
+  sharingModel: string;
+}
+
+/** A field as it is declared, with its digits; `exact` for one the sync compares by, which must declare them. */
+function typed(f: FieldChoice, exact: boolean): Record<string, unknown> {
+  const precision = exact && isWhole(f) ? Math.min(f.precision ?? EXACT_DIGITS, EXACT_DIGITS) : f.precision;
+  return {
+    type: f.type,
+    label: f.label,
+    ...(precision === undefined ? {} : { precision }),
+    ...(f.scale === undefined ? {} : { scale: f.scale }),
+  };
+}
+
+/** Where a first read starts: the lowest whole number the column can hold and a sync can copy, or 1900. */
+function startOf(column: SourceColumn): string | number {
+  if (column.type === 'number') return Math.max(1 - 10 ** Math.min(column.precision ?? EXACT_DIGITS, EXACT_DIGITS), column.lowest ?? -Infinity);
+  return column.type === 'date' ? '1900-01-01' : '1900-01-01T00:00:00.000Z';
+}
+
+/** The names of the four items of a sync into `name`. */
+export const syncNames = (name: string) => ({ source: `${name}_source`, mapping: `${name}_sync`, job: `${name}_sync_job` });
+
+export interface SyncItem { type: string; item: Record<string, unknown> & { name: string } }
+
+/** The four items, in the order they are saved. */
+export function syncItems(c: SyncChoices): SyncItem[] {
+  const compared = (f: FieldChoice) => f.column === c.keyColumn || f.column === c.watermarkColumn;
+  const used = c.fields.filter((f) => f.include || compared(f));
+  const byColumn = new Map(c.fields.map((f) => [f.column, f]));
+  // The source object's `id` is the chosen key, so another column of that name takes its synced field's name.
+  const sourceField = (column: string) => (column === c.keyColumn ? 'id' : column === 'id' ? byColumn.get(column)!.field : column);
+  const { source, mapping, job } = syncNames(c.name);
+  // A deletion flag lets a read of the changes see a delete; without one only a read of the whole table can.
+  const marksByFlag = c.deleted === 'mark' && c.deletedColumn !== null;
+  const sourceColumns = c.fields.filter((f) => used.includes(f) || (marksByFlag && f.column === c.deletedColumn));
+  return [
+    {
+      type: 'object',
+      item: {
+        name: source,
+        label: c.sourceLabel,
+        datasource: c.datasource,
+        external: {
+          ...(c.external.remoteSchema ? { remoteSchema: c.external.remoteSchema } : {}),
+          remoteName: c.external.remoteName,
+          // Every column whose field is named otherwise, one left out included: unmapped, it would be read under its own name.
+          columnMap: Object.fromEntries(c.fields
+            .map((f) => [f.remote, sourceField(f.column)])
+            .filter(([remote, field]) => field === 'id' || remote !== field)),
+        },
+        sharingModel: 'private',
+        fields: Object.fromEntries(sourceColumns.map((f) => [sourceField(f.column), typed(f, compared(f))])),
+      },
+    },
+    {
+      type: 'object',
+      item: {
+        name: c.name,
+        label: c.label,
+        managedBy: 'synced',
+        sharingModel: c.sharingModel,
+        fields: Object.fromEntries(used.map((f) => [f.field, typed(f, compared(f))])),
+      },
+    },
+    {
+      type: 'mapping',
+      item: {
+        name: mapping,
+        label: c.label,
+        targetObject: c.name,
+        mode: 'upsert',
+        upsertKey: used.filter((f) => f.column === c.keyColumn).map((f) => f.field),
+        fieldMapping: used.map((f) => ({ source: sourceField(f.column), target: f.field })),
+        datasourceSource: {
+          object: source,
+          watermark: { field: sourceField(c.watermarkColumn), start: startOf(byColumn.get(c.watermarkColumn)!) },
+          deletePolicy: c.deleted === 'mark' ? 'mark' : 'ignore',
+          ...(marksByFlag ? { deletedField: sourceField(c.deletedColumn!) } : {}),
+          ...(c.full || (c.deleted === 'mark' && !marksByFlag) ? { full: true } : {}),
+        },
+      },
+    },
+    {
+      type: 'job',
+      item: {
+        name: job,
+        label: c.label,
+        schedule: { type: 'cron', expression: CRON[c.cadence], timezone: c.timezone },
+        pull: { mapping },
+      },
+    },
+  ];
+}
+
+/** Which step a refused item belongs to, so the wizard can go back there. */
+export function stepOfRefusal(type: string, path: string): 0 | 1 | 2 {
+  if (type === 'job') return 2;
+  if (type === 'mapping') return /deletePolicy|deletedField|full/.test(path) ? 2 : 1;
+  return 1;
+}

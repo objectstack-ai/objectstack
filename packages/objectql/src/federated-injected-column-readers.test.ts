@@ -146,11 +146,16 @@ const SEAM_CALLS = new Set([
   'referenceCarrierOf',
   'referenceTargetOf',
   'resolveTenantFieldName',
+  'summaryRelationOf',
 ]);
 
 const VOCABULARY = 'names the column in a name vocabulary; it reads no row';
 const SYNC_ROUTE = 'routes a federated object to the DDL-free binding; it reads no row';
 const PLATFORM_ROW = 'stamps a row of a platform table the engine itself writes';
+const UNNAMED_ROLL_UP =
+  "infers the foreign key of a roll-up an author declared with no relationshipField, from the child's links to the " +
+  'parent. It answers an injected anchor only for a roll-up on sys_organization, sys_business_unit or sys_user over ' +
+  'a child with no link of its own to it, which the publish check warns about';
 const VALIDATION_RULE = "a validation rule's own relation path, which the author wrote";
 const VALIDATION_FORMULA = "a validation rule's or a formula field's own relation path, which the author wrote";
 
@@ -430,12 +435,13 @@ const READERS: Record<string, Row> = {
   // [#44353] The stamps a recompute writes, held against what a grant depends on.
   'summary-batch-current-reads.ts#<module> :: updated_at': { disposition: 'not-a-read', why: VOCABULARY },
   'summary-batch-current-reads.ts#<module> :: updated_by': { disposition: 'not-a-read', why: VOCABULARY },
-  'engine-summaries-and-expansion.ts#buildSummaryIndex :: referenceCarrierOf()': {
+  'engine-summaries-and-expansion.ts#buildSummaryIndex :: summaryRelationOf()': {
     disposition: 'author-declared',
-    why:
-      "infers the foreign key of a roll-up an author declared, from the child's first relation to the " +
-      'parent. Injected anchors point only at sys_organization, sys_business_unit and sys_user, so it can ' +
-      'meet one only for a roll-up declared on one of those over a federated child with no relationshipField',
+    why: UNNAMED_ROLL_UP,
+  },
+  'record-currency-aggregate-door.ts#rollupRelationOf :: summaryRelationOf()': {
+    disposition: 'author-declared',
+    why: UNNAMED_ROLL_UP,
   },
   'lifecycle/lifecycle-service.ts#reapObject :: created_at': {
     disposition: 'policy-subject',
@@ -486,6 +492,29 @@ const READERS: Record<string, Row> = {
   'engine-compatibility-api.ts#syncObjectSchema :: isFederatedObject()': { disposition: 'not-a-read', why: SYNC_ROUTE },
   'engine-compatibility-api.ts#syncSchemas :: isFederatedObject()': { disposition: 'not-a-read', why: SYNC_ROUTE },
   'engine-secret-internal-fields.ts#encryptSecretFields :: created_at': { disposition: 'not-a-read', why: PLATFORM_ROW },
+  // [ADR-0158 U7 R2] The base quantity recompute picks its columns in `resolveRun`, and the walk uses only those.
+  'base-quantity-recompute.ts#resolveRun :: isFederatedUnprovisionedInjectedColumn()': {
+    disposition: 'skips',
+    why: 'the recompute never selects an injected column a federated object does not provision',
+  },
+  'base-quantity-recompute.ts#resolveRun :: organization_id': {
+    disposition: 'skips',
+    why: 'leaves the column out of the read on a federated object, and refuses a run limited to one organization there',
+  },
+  'base-quantity-recompute.ts#resolveRun :: updated_at': {
+    disposition: 'skips',
+    why: 'leaves the stamp out of the read on a federated object',
+  },
+  'base-quantity-recompute.ts#recomputeBaseQuantities :: organization_id': {
+    disposition: 'skips',
+    via: 'resolveRun',
+    why: 'filters the walk only for a run limited to one organization, which resolveRun refuses where the column is not stored',
+  },
+  'base-quantity-recompute.ts#recomputeBaseQuantities :: updated_at': {
+    disposition: 'skips',
+    via: 'resolveRun',
+    why: 'keeps the stamp of a row it writes only when resolveRun put the column in the read',
+  },
   'home-amount-recompute.ts#recomputeHomeAmounts :: isFederatedUnprovisionedInjectedColumn()': {
     disposition: 'skips',
     why: 'the recompute never selects an injected column a federated object does not provision',
@@ -937,13 +966,15 @@ describe('[#21918] every engine reader of an injected column has a disposition t
     }
   }, SCAN_BUDGET_MS);
 
-  it('the sites that skip are exactly the cascade scan, its plan, the organization-delete count, the lifecycle tenant partition, the home-amount recompute, the seed keys of the upgrade plan, the record-currency backfill, the stored-expression backfill and the unit code backfill', () => {
+  it('the sites that skip are exactly the cascade scan, its plan, the organization-delete count, the lifecycle tenant partition, the base quantity recompute, the home-amount recompute, the seed keys of the upgrade plan, the record-currency backfill, the stored-expression backfill and the unit code backfill', () => {
     const skipping = new Set(
       Object.entries(READERS)
         .filter(([, row]) => row.disposition === 'skips')
         .map(([key]) => siteKeyOf(key)),
     );
     expect([...skipping].sort()).toEqual([
+      'base-quantity-recompute.ts#recomputeBaseQuantities',
+      'base-quantity-recompute.ts#resolveRun',
       'engine-cascade-planning.ts#cascadeRelationBehavior',
       'engine-cascade-planning.ts#organizationOwnedRowCounts',
       'engine-cascade-planning.ts#planCascadeAtomicity',

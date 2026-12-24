@@ -198,6 +198,25 @@ describe.skipIf(!SQLD)('[#44244] a short transaction on a real sqld', () => {
     expect(await idsOf('header')).toEqual(['h0', 'h1', 'n3']);
   }, CASE_TIMEOUT_MS);
 
+  it('every write beside a nested part that is undone is stored (#45124)', async () => {
+    const { driver } = await connect();
+    const unit = await driver.beginShortTransaction();
+    const written = (id: string, on = unit) => driver.create('header', { id, title: id }, inUnit(on));
+    await written('h1');
+    let begun!: () => void;
+    const inside = new Promise<void>((resolve) => { begun = resolve; });
+    const undone = expect(unit.transaction(async (nested) => {
+      await written('n1', nested);
+      begun();
+      await written('n2', nested);
+      throw new Error('undo');
+    })).rejects.toThrow('undo');
+    await inside;
+    await Promise.all([undone, ...['w0', 'w1', 'w2', 'w3'].map((id) => written(id))]);
+    await driver.commit(unit);
+    expect(await idsOf('header')).toEqual(['h1', 'w0', 'w1', 'w2', 'w3']);
+  }, CASE_TIMEOUT_MS);
+
   it('a text the server cannot parse ends it: that answer does not say which statement was refused', async () => {
     const { driver } = await connect();
     for (const sql of ['SELECT 1; SELECT 2', `SELECT 'open`]) {
@@ -281,7 +300,7 @@ describe.skipIf(!SQLD)('[#44244] a short transaction on a real sqld', () => {
       const unit = await opened(driver, 'h1', { maxHoldMs: 500 });
       fates.set('COMMIT', fate);
       const error = await refusal(driver.commit(unit));
-      expect(error).toMatchObject({ reason: 'commit-unknown', code: 'TIMEOUT' });
+      expect(error).toMatchObject({ reason: 'commit-unknown', code: 'ERR_TRANSACTION_OUTCOME_UNKNOWN' });
       expect(await refusal(driver.rollback(unit))).toBe(error);
       expect(await idsOf('header')).toEqual(rows);
     },
@@ -314,7 +333,7 @@ describe.skipIf(!SQLD)('[#44244] a short transaction on a real sqld', () => {
     const held = await opened(holder, 'h1');
     const unit = await buyer.beginShortTransaction({ maxWaitMs: 200 });
     const since = performance.now();
-    expect(await refusal(buyer.create('header', { id: 'h2', title: 'h2' }, inUnit(unit)))).toMatchObject({ reason: 'wait', code: 'LOCK_CONFLICT', status: 409 });
+    expect(await refusal(buyer.create('header', { id: 'h2', title: 'h2' }, inUnit(unit)))).toMatchObject({ reason: 'wait', code: 'ERR_TRANSACTION_BUSY', status: 409 });
     expect(performance.now() - since).toBeLessThan(1_000);
     await holder.commit(held);
     expect(await nextWriterMs()).toBeLessThan(1_000);
