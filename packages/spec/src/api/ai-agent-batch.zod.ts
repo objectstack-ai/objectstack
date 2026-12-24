@@ -55,13 +55,14 @@ import { AiAgentBackgroundNotRunningReasonSchema } from './ai-agent-background.z
  * agent of the name, is 404 RESOURCE_NOT_FOUND. The list, the read and the stop
  * then answer the batches started for that package's agent only, so a batch of
  * another package's agent is 404. Absent, the bare name resolves, and the
- * preview, the start and the list of a name two packages hold are refused, so
- * the caller retries with `package`. A batch names its package in `packageId`.
+ * preview, the start and the list of a name two packages hold are refused 409
+ * RESOURCE_CONFLICT with no `details`, so the caller retries with `package`. A
+ * batch names its package in `packageId`.
  *
- * **One batch at a time for each agent name.** The holders of one name share its
- * account and its switch (`./ai-agent-background.zod.ts`), and their batches do
- * not overlap either: a start is refused `batch_running` while a batch of the
- * other package's agent runs, and that batch is not in this package's list.
+ * **One batch at a time.** A start is refused `batch_running` while a batch of
+ * the agent runs. A host may refuse it as well while a batch of another
+ * package's agent of the same name runs; that batch is not in this package's
+ * list.
  *
  * **A preview starts nothing.** It counts the picked records and estimates the
  * time, for the administrator to confirm.
@@ -88,7 +89,7 @@ export const AiAgentBatchQuerySchema = lazySchema(() => z.strictObject({
   package: AiAgentRunQuerySchema.shape.package.describe(
     'Id of the package that holds the agent. Given, the name resolves inside that package only, and an unknown '
     + 'package, or one that holds no agent of the name, is 404. Absent, the bare name resolves, and the preview, the '
-    + 'start and the list of a name two packages hold are refused; retry with package',
+    + 'start and the list of a name two packages hold are refused 409 RESOURCE_CONFLICT; retry with package',
   ),
 }));
 
@@ -191,7 +192,8 @@ export const AiAgentBatchSchema = lazySchema(() => z.object({
   id: z.string().describe('Batch id: the :batchId of the read and stop routes'),
   agentName: z.string().describe('The agent that runs'),
   packageId: z.string().optional().describe(
-    'Id of the package that holds the agent the batch was started for; absent when the agent is bound to no package',
+    'Id of the package that holds the agent the batch was started for; absent when the agent is bound to no package, '
+    + 'and on a batch started before the host recorded it',
   ),
   object: z.string().describe('Object of the records'),
   fields: z.array(z.string()).min(1).describe('The writeBack fields the runs write'),
@@ -280,8 +282,8 @@ export const AiAgentBatchErrorCodeSchema = lazySchema(() => z.union([StandardErr
  * - `no_write_back`: the published definition declares no `writeBack`.
  * - `object_mismatch`: the `object` of the request is not the object the
  *   published definition's `writeBack` names.
- * - `batch_running`: a batch of an agent of this name is still running, this
- *   package's or another's.
+ * - `batch_running`: a batch of the agent is still running. A host may answer it
+ *   for a batch of another package's agent of the same name as well.
  *
  * The other words are {@link AiAgentBackgroundNotRunningReasonSchema}'s, why the
  * agent does not run in the background at all, less `no_trigger`: a batch needs

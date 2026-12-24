@@ -34,6 +34,9 @@ const webhook = (name: string, label?: string) => ({
 const flow = (name: string, label?: string | Record<string, string>) => ({
   type: 'flow', name, ...(label ? { label } : {}), code: 'flow_switched_off' as const,
 });
+const job = (name: string, label?: string | Record<string, string>) => ({
+  type: 'job', name, ...(label ? { label } : {}), code: 'job_switched_off' as const,
+});
 
 function draw(answer: DuplicatePackageResponse, locale = 'zh-CN') {
   const onOpen = vi.fn();
@@ -49,6 +52,7 @@ describe('DuplicatePackageOutcome', () => {
     expect(screen.queryByTestId('studio-package-menu-duplicate-links')).toBeNull();
     expect(screen.queryByTestId('studio-package-menu-duplicate-webhooks')).toBeNull();
     expect(screen.queryByTestId('studio-package-menu-duplicate-flows')).toBeNull();
+    expect(screen.queryByTestId('studio-package-menu-duplicate-jobs')).toBeNull();
     expect(screen.queryByTestId('studio-package-menu-duplicate-failed')).toBeNull();
   });
 
@@ -74,6 +78,15 @@ describe('DuplicatePackageOutcome', () => {
     draw({ ...WHOLE, notes: [flow('desk_notify', { en: 'Tell the owner', 'zh-CN': '通知负责人' }), webhook('desk_hook'), flow('desk_nightly')] }, locale);
     expect(screen.getByTestId('studio-package-menu-duplicate-flows').textContent).toBe(sentence);
     expect(screen.getByTestId('studio-package-menu-duplicate-webhooks')).not.toHaveTextContent('desk_nightly');
+  });
+
+  it.each([
+    ['zh-CN', '以下后台任务会自动运行，因此在副本中保存为关闭状态：同步订单、desk_stock。如需运行，请在副本的「高级 › 自动化 › 后台任务」中打开该任务并启用。'],
+    ['en', 'These background jobs run by themselves, so they were saved switched off in the copy: Sync orders, desk_stock. To run one as well, open it in the copy, under Advanced › Automation › Background Job, and switch it on.'],
+  ])('names every job that arrived switched off, and the step that switches one on (%s)', (locale, sentence) => {
+    draw({ ...WHOLE, notes: [job('desk_orders', { en: 'Sync orders', 'zh-CN': '同步订单' }), flow('desk_nightly'), job('desk_stock')] }, locale);
+    expect(screen.getByTestId('studio-package-menu-duplicate-jobs').textContent).toBe(sentence);
+    expect(screen.getByTestId('studio-package-menu-duplicate-flows')).not.toHaveTextContent('desk_stock');
   });
 
   it.each([['zh-CN', '、'], ['en', ', ']])('names forms and webhooks apart when the copy has both, several of each (%s)', (locale, separator) => {

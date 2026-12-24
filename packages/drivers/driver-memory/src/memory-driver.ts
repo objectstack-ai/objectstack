@@ -17,7 +17,7 @@ import { expandEmptyOperator, type ValueShapeFieldDef } from '@objectstack/spec/
 // `$contains` asks MEMBERSHIP — from the spec's value-shape classes, the same
 // two `driver-sql`'s JSON-column registry is built from.
 import { STRUCTURED_JSON_TYPES, isMultiValueField } from '@objectstack/spec/data';
-import type { DriverQuery, IDataDriver } from '@objectstack/spec/contracts';
+import type { DriverIncrementChange, DriverQuery, IDataDriver } from '@objectstack/spec/contracts';
 import { Logger, createLogger, compensatedSum } from '@objectstack/core';
 // [ADR-0139 D3] The walk, the rewrite and the refusal for a `ReadableIds` leaf —
 // one source for every driver.
@@ -68,6 +68,7 @@ import {
   indexTemporalFields,
   type TemporalFieldKind,
 } from './memory-temporal.js';
+import { assertIncrementChange, incrementedNumbers } from './memory-increment.js';
 // [commit 56c093c4d] Field-level uniqueness — the constraint this driver enforced
 // NOWHERE, and the reason an out-of-process duplicate autonumber used to land
 // silently. The scoping semantics are `driver-sql`'s, measured; see the
@@ -603,8 +604,11 @@ export class InMemoryDriver implements IDataDriver {
    * `ReadableIds` leaf in process (ADR-0139 D3: read the related object under
    * the composed scope, then member-test), so the engine plans a
    * nested-relation condition on a read verb as that leaf here.
+   *
+   * [#44246] `atomicIncrement`: {@link incrementById} checks and stores in one
+   * turn, so the engine offers `update`'s `increment` here.
    */
-  readonly supports = { readableIdsLeaf: true };
+  readonly supports = { readableIdsLeaf: true, atomicIncrement: true };
 
   /**
    * The "Database": A map of TableName -> Array of Records
@@ -892,6 +896,25 @@ export class InMemoryDriver implements IDataDriver {
       return null;
     }
 
+    return this.storeUpdatedRow(object, table, index, data);
+  }
+
+  /** [#44246] `IDataDriver.incrementById` is the contract. A row that is not there answers `null` under `strictMode` too, as the contract says. */
+  async incrementById(object: string, id: string | number, change: DriverIncrementChange, options?: DriverOptions): Promise<Record<string, unknown> | null> {
+    assertCallNotTenantScoped('incrementById', object, options);
+    assertIncrementChange(object, change);
+    // ⛔ No `await` from here to the end: it would let another writer in between the check and the write.
+    const table = this.getTable(object);
+    const index = table.findIndex(r => r.id == id);
+    if (index === -1) return null;
+    const row = table[index];
+    if (change.where && !new Query(this.convertToMongoQuery(change.where, object)).test(row)) return null;
+    const numbers = incrementedNumbers(object, row, change.increment);
+    return numbers && this.storeUpdatedRow(object, table, index, { ...change.set, ...numbers });
+  }
+
+  /** The write half of {@link update} and {@link incrementById}: `data` over the row at `index`, checked, stored and answered in one turn. */
+  private storeUpdatedRow(object: string, table: any[], index: number, data: Record<string, any>): Record<string, unknown> {
     const updatedRecord = this.toStoredRecord(object, {
       ...table[index],
       ...data,
@@ -906,7 +929,7 @@ export class InMemoryDriver implements IDataDriver {
 
     table[index] = updatedRecord;
     this.markDirty();
-    this.logger.debug('Record updated', { object, id });
+    this.logger.debug('Record updated', { object, id: updatedRecord.id });
     return { ...updatedRecord };
   }
 

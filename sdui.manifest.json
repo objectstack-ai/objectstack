@@ -1419,7 +1419,7 @@
         {
           "name": "drillDown",
           "type": "object",
-          "description": "Segment drill config: { enabled?, filter?, title?, target?: 'drawer' | 'dialog', columns?, maxRows? }. Present = on; {} is enough. Clicking a segment opens the underlying records filtered by the clicked category."
+          "description": "Segment drill config: { enabled?, filter?, title?, target?: 'drawer' | 'dialog', columns?, maxRows? }. Present = on; {} is enough. Clicking a segment opens the underlying records filtered by the clicked category, and on a chart split by a second dimension by the clicked series too; there ${event.series} in `filter` is the stored value of that second grouping."
         },
         {
           "name": "dataSource",

@@ -250,7 +250,7 @@ const LIVE_COMPONENT_COLUMNS = [
 
 /** The widget row's live columns — still the lit control there, with nothing left to strip beside them. */
 const LIVE_WIDGET_COLUMNS = [
-    'chartConfig', 'colorVariant', 'compareTo', 'dataset', 'description', 'dimensions',
+    'chartConfig', 'colorVariant', 'compareTo', 'dataset', 'description', 'dimensions', 'emptyState',
     'filter', 'filterBindings', 'id', 'layout', 'options', 'requiresObject',
     'requiresService', 'suppressWarnings', 'title', 'type', 'values',
 ] as const;
