@@ -226,7 +226,7 @@ for (const cell of [...DIALECT_CELLS, MSSQL_CELL, ORACLE_CELL]) {
           ['updateMany', (o) => driver.updateMany('ext_field', { where: { gamma: 'x' } }, { beta: 'x' }, o)],
           ['deleteMany', (o) => driver.deleteMany('ext_field', { where: { gamma: 'x' } }, o)],
         ];
-        beforeEach(() => register({ id: 'code', gamma: 'delta' }, ['code', 'alpha', 'beta', 'gamma', 'delta']));
+        beforeEach(() => register({ id: 'number', gamma: 'delta' }, ['number', 'alpha', 'beta', 'gamma', 'delta']));
 
         /** The refusal of `run`, and the statements it sent. */
         const refused = async (run: () => Promise<unknown>) => {
@@ -262,17 +262,17 @@ for (const cell of [...DIALECT_CELLS, MSSQL_CELL, ORACLE_CELL]) {
           await knex.transaction(async (transaction) => {
             for (const [door, run] of doors) {
               await refusalOf(() => run({ transaction }));
-              const next = await driver.find('ext_field', { where: { code: 'r1' } }, { transaction });
+              const next = await driver.find('ext_field', { where: { number: 'r1' } }, { transaction });
               expect(next.map((r) => r.beta), door).toEqual(['b-1']);
             }
-            await driver.updateMany('ext_field', { where: { code: 'r1' } }, { beta: 'after' }, { transaction });
+            await driver.updateMany('ext_field', { where: { number: 'r1' } }, { beta: 'after' }, { transaction });
           });
           expect((await stored()).map((r) => r.beta)).toEqual(['after', 'b-2']);
         });
 
         it('an id mapped to a key column of its own still finds its row', async () => {
-          register({ id: 'code', alpha: 'id' }, ['code', 'beta']);
-          expect(await driver.findOne('ext_field', { where: { id: 'a-1' } })).toMatchObject({ id: 'a-1', code: 'r1' });
+          register({ id: 'number', alpha: 'id' }, ['number', 'beta']);
+          expect(await driver.findOne('ext_field', { where: { id: 'a-1' } })).toMatchObject({ id: 'a-1', number: 'r1' });
           expect(await driver.update('ext_field', 'a-1', { beta: 'set' })).toMatchObject({ id: 'a-1', beta: 'set' });
           expect(await driver.delete('ext_field', 'a-2')).toBe(true);
           expect(await stored()).toEqual([{ ...ROWS[0], beta: 'set' }]);
