@@ -5,7 +5,8 @@
  * of reach of the hooks that dispatch runs. What an audit entry makes of it is
  * pinned on a real driver in plugin-audit
  * (`audit-stored-values.integration.test.ts`); this file holds the module's own
- * contract.
+ * contract. The reader and the list the engines add their lookups to live in
+ * `@objectstack/core` (`stored-hook-row.test.ts` there).
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -123,53 +124,17 @@ describe('[#44439] storedHookRow', () => {
     });
   });
 
-  describe('the list of lookups the copies of this module share', () => {
-    const SLOT = Symbol.for('objectstack.objectql.storedHookRowLookups');
-    const another = async (): Promise<typeof import('./hook-stored-row.js')> => {
-      vi.resetModules();
-      return import('./hook-stored-row.js');
-    };
-    const dispatched = (keep: typeof keepStoredHookRow): HookContext => {
+  it('another copy of this module in the process answers for its own dispatches (the package\'s two entries, ESM and CJS)', async () => {
+    vi.resetModules();
+    const other = await import('./hook-stored-row.js');
+    expect(other.keepStoredHookRow).not.toBe(keepStoredHookRow);
+    for (const keep of [keepStoredHookRow, other.keepStoredHookRow]) {
       const context = ctx({ result: { id: '1' } });
       keep('afterInsert', context);
       (context as any).result = { id: 'ANSWER' };
-      return context;
-    };
-
-    it('is read through another copy, both ways (the package\'s two entries, ESM and CJS)', async () => {
-      const other = await another();
-      expect(other.storedHookRow).not.toBe(storedHookRow);
-      expect(other.storedHookRow(dispatched(keepStoredHookRow)).result).toEqual({ id: '1' });
-      expect(storedHookRow(dispatched(other.keepStoredHookRow)).result).toEqual({ id: '1' });
-    });
-
-    it('one copy cannot replace or drop another\'s lookup', async () => {
-      const list = (globalThis as any)[SLOT];
-      expect(Object.getOwnPropertyDescriptor(globalThis, SLOT)).toMatchObject({ writable: false, configurable: false });
-      expect(Reflect.set(globalThis, SLOT, [])).toBe(false);
-      expect(Reflect.deleteProperty(globalThis, SLOT)).toBe(false);
-      expect(Reflect.set(list, 'find', () => undefined)).toBe(false);
-      expect(Reflect.ownKeys(list).sort()).toEqual(['add', 'find']);
-      expect((await another()).storedHookRow(dispatched(keepStoredHookRow)).result).toEqual({ id: '1' });
-    });
-
-    it('a slot another release made in another form breaks neither: it stays, and each copy answers for its own dispatches', async () => {
-      const real = Symbol.for;
-      const probe = Symbol('a slot of another release');
-      const foreign: unknown[] = [() => undefined];
-      (globalThis as any)[probe] = foreign;
-      const redirected = vi.spyOn(Symbol, 'for').mockImplementation((key) => (real(key) === SLOT ? probe : real(key)));
-      try {
-        const other = await another();
-        expect((globalThis as any)[probe]).toBe(foreign);
-        expect(foreign).toHaveLength(1);
-        expect(other.storedHookRow(dispatched(other.keepStoredHookRow)).result).toEqual({ id: '1' });
-        expect(other.storedHookRow(ctx({ result: 'its own' })).result).toBe('its own');
-      } finally {
-        redirected.mockRestore();
-        delete (globalThis as any)[probe];
-      }
-    });
+      expect(storedHookRow(context).result).toEqual({ id: '1' });
+      expect(other.storedHookRow(context).result).toEqual({ id: '1' });
+    }
   });
 
   it('a context no engine dispatched answers its own members', () => {
@@ -300,5 +265,50 @@ describe('[#44439] storedHookRow: rows of one write that share a nested object',
     await engine.insert('o', [{ name: 'r1' }, { name: 'r2' }]);
     (contexts[1] as any).result = 'its own';
     expect(storedHookRow(contexts[1]!).result).toBe('its own');
+  });
+});
+
+/**
+ * [#44539] What the realtime event says of a row, on a driver that answers a
+ * boolean as a number. The handlers are then handed a converted copy, and the
+ * event keeps the driver's spelling whether a handler runs or not. The totals
+ * and events on SQLite are `packages/qa/dogfood/test/hook-answer-rollup-event.test.ts`.
+ */
+describe('[#44539] the event of a write is made from the stored row, in the driver\'s spelling', () => {
+  const published = async (hook?: (c: any) => void) => {
+    const driver = ownObjectsDriver();
+    const engine = new ObjectQL();
+    engine.registerDriver(driver as any, true);
+    await engine.init();
+    engine.registry.registerObject({
+      name: 'o', label: 'O', fields: {
+        name: { name: 'name', type: 'text' }, done: { name: 'done', type: 'boolean' }, shape: { name: 'shape', type: 'json' },
+      },
+    } as any);
+    for (const verb of ['create', 'update'] as const) {
+      const real = driver[verb] as (...args: any[]) => Promise<any>;
+      (driver as any)[verb] = async (...args: any[]) => { const row = structuredClone(await real(...args)); return { ...row, done: Number(row.done) }; };
+    }
+    const events: any[] = [];
+    engine.setRealtimeService({ publish: async (e: any) => { events.push(e.payload); }, subscribe: async () => '', unsubscribe: async () => {} } as any);
+    if (hook) for (const event of ['afterInsert', 'afterUpdate']) engine.registerHook(event, hook);
+    await engine.insert('o', [{ id: '1', name: 'n', done: true, shape: { a: { b: 1 } } }, { id: '2', name: 'n', done: false }]);
+    await engine.update('o', { id: '1', name: 'm', done: false });
+    return events.map(({ type, recordId, after, changes }) => ({ type, recordId, after: { ...after, created_at: 0, updated_at: 0 }, changes }));
+  };
+
+  it.each<[string, (c: any) => void]>([
+    ['no change', () => {}],
+    ['an edit in place, nested values too', (c) => {
+      Object.assign(c.result, { id: 'another', name: 'ANSWER', done: 'ANSWER', extra: 1 });
+      if (c.result.shape) c.result.shape.a.b = 'ANSWER';
+    }],
+    ['a flipped boolean', (c) => { c.result.done = !c.result.done; }],
+    ['`null`', (c) => { c.result = null; }],
+    ['an edited payload', (c) => { c.input.data.name = 'ANSWER'; c.input.id = 'another'; }],
+  ])('%s', async (_label, hook) => {
+    const plain = await published();
+    expect(plain.map((e) => [e.recordId, e.after.done])).toEqual([['1', 1], ['2', 0], ['1', 0]]);
+    expect(await published(hook)).toEqual(plain);
   });
 });
