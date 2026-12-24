@@ -94,6 +94,7 @@ import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 import type { FlowEvaluation } from './engine-evaluation.js';
 import type { SuspensionModule } from './engine-suspension.js';
+import type { ResumeGate } from './late-branch-watch.js';
 import type { SuspendedRunsModule } from './engine-suspended-runs.js';
 import type { ConsumedSuspensionModule } from './engine-consumed-suspension.js';
 import type { DispatchModule } from './engine-dispatch.js';
@@ -152,6 +153,8 @@ export class RunModule {
 
     /** [#38708] The runs this process is advancing: the engine's one map, on its collaborators ({@link EngineCollaborators.advancingRuns}). */
     private readonly advancingRuns: EngineCollaborators['advancingRuns'];
+    /** The runs this process has in their first run: the engine's one gate, on its collaborators ({@link EngineCollaborators.firstRuns}). */
+    private readonly firstRuns: ResumeGate;
 
     /**
      * @param options the engine's construction options; `maxLogSize` and `runSummaryLog` are read.
@@ -188,6 +191,7 @@ export class RunModule {
         private readonly warnIfNodeTypeVocabularyNeverSealed: ExtensionsModule['warnIfNodeTypeVocabularyNeverSealed'],
     ) {
         this.advancingRuns = collaborators.advancingRuns;
+        this.firstRuns = collaborators.firstRuns;
         this.maxLogSize = options?.maxLogSize ?? DEFAULT_MAX_EXECUTION_LOG_SIZE;
         this.runSummaryLog = options?.runSummaryLog ?? 'info';
     }
@@ -537,7 +541,7 @@ export class RunModule {
             // records one, so neither names a run here ({@link DispatchModule.runStartedFor}).
             this.noteRunStarted(context, runId);
             // Until the `finally` below: its first pause is stored by then, or it has ended.
-            this.collaborators.firstRuns.add(runId);
+            this.firstRuns.add(runId);
 
             // Validate node input schemas before execution. [#9889] The same
             // call sits in `executeWithoutRetry` — every retry attempt must be
@@ -1001,7 +1005,7 @@ export class RunModule {
                 ...readCarriedRefusal(err),
             };
         } finally {
-            this.collaborators.firstRuns.delete(runId);
+            this.firstRuns.delete(runId);
             // Release the re-entrancy guard for this (flow, record). Runs before
             // the returned promise settles, so an error-retry re-run (whose inner
             // execute happens after its own await) is not falsely blocked.
@@ -1641,7 +1645,6 @@ export class RunModule {
     ): Promise<AutomationResult> {
         // The body lives in ./dag-traversal.ts (#25222).
         // Each attempt is a run of its own, marked as `executeKey` marks attempt 1.
-        const { firstRuns } = this.collaborators;
         let started: string | undefined;
         const host: ThisParameterType<typeof executeWithoutRetry> = {
             flows: this.flows,
@@ -1651,7 +1654,7 @@ export class RunModule {
             noteRunStarted: (startedFor, runId) => {
                 this.noteRunStarted(startedFor, runId);
                 started = runId;
-                firstRuns.add(runId);
+                this.firstRuns.add(runId);
             },
             seedRunVariables: this.seedRunVariables,
             resolveRunContext: this.resolveRunContext,
@@ -1668,7 +1671,7 @@ export class RunModule {
             flowSlotPackage: this.flowSlotPackage,
         };
         return executeWithoutRetry.call(host, flowName, context, dispatched).finally(() => {
-            if (started !== undefined) firstRuns.delete(started);
+            if (started !== undefined) this.firstRuns.delete(started);
         });
     }
 }

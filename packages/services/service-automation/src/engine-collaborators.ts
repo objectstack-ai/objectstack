@@ -93,7 +93,7 @@ export class EngineCollaborators {
      * (`SubflowBubbleModule#bubbleToParent`). A gate of its own, not the resume
      * gate: a resume of a run in its first run is answered as before.
      */
-    readonly firstRuns = new ResumeGate();
+    readonly firstRuns: ResumeGate = new ResumeGate();
 
     /** The longest record-change chain a run may be part of; see {@link AutomationEngineOptions.maxRecordChangeChainDepth}. */
     readonly maxRecordChangeChainDepth: number;
