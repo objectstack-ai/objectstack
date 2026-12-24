@@ -101,7 +101,7 @@ declaration to shadow a built-in one. Match → policy chain (`rateLimit` → `a
 | `type` | Delegates to | Request shape |
 |:---|:---|:---|
 | `object_operation` | the same `callData` binding that serves `/api/v1/data/{object}` | `find` reads its criteria from the query string; `get` / `update` / `delete` take the record id from `query.id`; `create` / `update` take the body. `create` answers `201`, the rest `200` |
-| `flow` | the same automation pipeline as `POST /api/v1/automation/{name}/trigger` | the request body is the flow input. A refused or failed run answers a real status: `404` unknown flow (a stored flow with no `start` node is never armed, so it answers here), `409` `FLOW_DISABLED`, `422` `FLOW_INPUT_SCHEMA_INVALID`, `400` `FLOW_FAILED`, and `403` `PERMISSION_DENIED`, nothing run, when the target is declared `runAs: 'system'` with a self-triggered type (`autolaunched`, `record_change`, `schedule`) or declares `requiredPermissions` the caller does not hold, exactly as the trigger door answers |
+| `flow` | the same automation pipeline as `POST /api/v1/automation/{name}/trigger` | the request body is the flow input. A refused or failed run answers a real status: `404` unknown flow (a stored flow with no `start` node is never armed, so it answers here), `409` `FLOW_DISABLED`, `422` `FLOW_INPUT_SCHEMA_INVALID`, `400` `FLOW_FAILED`, and `403` `PERMISSION_DENIED`, nothing run, when the target is declared `runAs: 'system'` with a self-triggered type (`autolaunched`, `record_change`, `schedule`) or declares `requiredPermissions` the caller does not hold, exactly as the trigger door answers. One difference: the run carries the webhook's `api` event rather than `manual`, because no person is behind an API call, so a screen with only text and `waitForInput` unset passes through ([flows](/docs/automation/flows#a-screen-with-only-text-stops-for-the-user)). A screen set to stop (`waitForInput: true`), unanswered fields, an object form, an approval or a wait still parks the run, and a guest cannot resume it |
 
 The frozen vocabulary has **no path-template syntax**, so an endpoint cannot express
 `/leads/{id}` — a record id travels as `?id=…`. A method that no declaration claims
@@ -287,7 +287,7 @@ rename.
 An app **installed on a running server** is served without a restart, its
 `authRequired: false` endpoints included: they answer from the install until the app is
 uninstalled. Whoever installs it is told. The install answer lists each such address in
-`openAddresses` (`method`, `path`, the endpoint's `name` and its `packageId`), and
+`openAddresses` (`kind`, `method`, `path`, the `name` of the endpoint and its `packageId`), and
 `os package install`, the package's marketplace page and the package import in Setup show the
 list. An upgrade lists them again and marks the added ones `new`. For as long as the app is
 installed, `GET /api/v1/marketplace/install-local` and the app's marketplace page list the
@@ -295,6 +295,12 @@ addresses it opens now. An endpoint the server leaves out, or whose route anothe
 keeps, is not on the list. An app that opens none has no `openAddresses` key.
 `openAddresses: null` means that the server could not read the list, so the app may open
 some: the same surfaces say so, and the server log gives the reason.
+
+The same list names the app's [public forms](/docs/ui/public-data-collection), with `kind: 'form'`
+and the `path` of the page a person opens, `/_console/f/SLUG`. A form is on it exactly while a
+visitor who is not signed in is served that form there: one that is switched off, past its
+`expiresAt`, or whose address another form holds is not. An inbound webhook is never on the
+list: it accepts a call only with a signature made with the app's secret.
 
 ## `api` is code-only
 

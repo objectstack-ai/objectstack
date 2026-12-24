@@ -420,13 +420,13 @@ export class ObjectStoreSyncRunLedger implements SyncRunLedger {
  * with the reason {@link SYNC_RUN_INTERRUPTED}. Its committed position is
  * untouched, so the next pull starts from the last position it stored.
  *
- * Called once at the automation plugin's boot. A run still live on another
- * replica of a cluster is closed too: its own end rewrites the row when it
- * finishes, and the position it commits is read by when it was committed,
- * never by status, so the next pull's starting point is the same either way.
- * Answers how many runs were closed.
+ * `runIds` are the rows no server runs any more (`./interrupted-sync-runs.ts`);
+ * without it, every `running` row. A live run closed all the same writes its own
+ * end when it finishes, and its position is read by when it was committed,
+ * never by status, so the next pull starts where it would have. Answers how many
+ * runs were closed.
  */
-export async function closeInterruptedSyncRuns(engine: SyncRunLedgerEngine, logger: Logger): Promise<number> {
+export async function closeInterruptedSyncRuns(engine: SyncRunLedgerEngine, logger: Logger, runIds?: readonly string[]): Promise<number> {
     const result = await engine.update(SYNC_RUN_OBJECT, {
         status: 'failed',
         failure_reason: SYNC_RUN_INTERRUPTED,
@@ -434,7 +434,7 @@ export async function closeInterruptedSyncRuns(engine: SyncRunLedgerEngine, logg
             + 'starts from the last position a pull of the mapping stored. A purge: rows it removed stay removed; run it '
             + 'again to remove the rest.',
         ended_at: new Date().toISOString(),
-    }, { where: { status: 'running' }, multi: true, context: SYSTEM_CONTEXT });
+    }, { where: { status: 'running', ...(runIds ? { id: { $in: [...runIds] } } : {}) }, multi: true, context: SYSTEM_CONTEXT });
     const closed = affectedRows(result);
     if (closed > 0) {
         logger.info(`[Automation] ${closed} run(s) a stopped server left running were closed failed (interrupted) in ${SYNC_RUN_OBJECT}`);
