@@ -448,9 +448,8 @@ import {
 import type { ResolveOptions, TranslationBundle } from '@objectstack/spec/system';
 import type { AutomationResult } from '@objectstack/spec/contracts';
 import { toast } from 'sonner';
-import { useInRouterContext } from 'react-router-dom';
 import {
-  RoutedRecordLink,
+  RecordLinkWhereRouted,
   ScreenView,
   isDisplayOnlyScreen,
   isObjectFormScreen,
@@ -780,8 +779,6 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
   // Every upload widget in the screen body reports into this scope, so Submit
   // can wait for a file field's id (objectstack#25801 — see the header).
   const uploads = useUploadingScope();
-  // Whether a saved record can be linked at all: its route needs a router above.
-  const routed = useInRouterContext();
 
   useEffect(() => {
     if (state) {
@@ -1138,8 +1135,9 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
   const savedFailedForGood = refused === null && savedStep !== null && resumeError !== null
     && !resumeError.retryable && resumeError.savedRecordHidden !== true;
   const showSavedNotice = savedFormGone || savedFailedForGood;
-  // Never to a record the person cannot read (objectstack#43185).
-  const savedRecordLink = terminal && routed && resumeError?.savedRecordHidden !== true
+  // Never to a record the person cannot read (objectstack#43185); linked only
+  // under a router, which `RecordLinkWhereRouted` asks for.
+  const savedRecordLink = terminal && resumeError?.savedRecordHidden !== true
     ? savedStep?.record
     : undefined;
   // A long flat screen widens to two columns (objectui#12080 — see the header).
@@ -1245,14 +1243,14 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
           <Alert data-testid="flow-saved-record-notice">
             <AlertDescription>
               {savedRecordLink ? (
-                <RoutedRecordLink
+                <RecordLinkWhereRouted
                   objectName={savedRecordLink.objectName}
                   recordId={savedRecordLink.id}
                   objects={objects}
                   onFollow={followRecordLink}
                 >
                   {savedStep.message}
-                </RoutedRecordLink>
+                </RecordLinkWhereRouted>
               ) : savedStep.message}
             </AlertDescription>
           </Alert>

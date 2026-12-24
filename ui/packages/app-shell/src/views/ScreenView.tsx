@@ -841,10 +841,9 @@ function navigatesInPlace(event: React.MouseEvent<HTMLAnchorElement>): boolean {
 /**
  * The link to a record's page, under a router: the record route the record
  * page's related lists build (`appRecordPath`), or the bare name when this
- * console cannot route there. Also links the record a flow's `object-form`
- * step saved (`FlowRunner`, objectstack#44756).
+ * console cannot route there.
  */
-export function RoutedRecordLink({
+function RoutedRecordLink({
   objectName,
   recordId,
   objects,
@@ -870,4 +869,17 @@ export function RoutedRecordLink({
       {children}
     </Link>
   );
+}
+
+/**
+ * {@link RoutedRecordLink} where a router sits above, the bare children where
+ * none does: the record a flow's `object-form` step saved (`FlowRunner`,
+ * objectstack#44756). The router is asked here, in a component drawn only once
+ * there is a record to link, so a dialog that never links one never asks it.
+ */
+export function RecordLinkWhereRouted(props: React.ComponentProps<typeof RoutedRecordLink>) {
+  // Rules-of-hooks safe: whether a router sits above is a fact about the mount,
+  // and cannot change under it.
+  const routed = useInRouterContext();
+  return routed ? <RoutedRecordLink {...props} /> : <>{props.children}</>;
 }
