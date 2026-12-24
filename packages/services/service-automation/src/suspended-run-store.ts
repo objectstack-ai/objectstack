@@ -17,9 +17,14 @@ import { runOrganizationOf } from './run-organization-scope.js';
 import { runOriginOf } from './runtime-identity.js';
 import { bindCalledRunMarks, type CalledRunMarks } from './called-run-mark.js';
 import {
+  holdsConsumedSuspension,
   parkRowIfAbsent,
+  sameTerminalRecord,
+  takeConsumedRow,
+  type ConsumedSuspensionTakeOutcome,
   type ParksSuspensionIfAbsent,
   type SuspensionParkOutcome,
+  type TakesConsumedSuspension,
 } from './suspension-park-if-absent.js';
 import type {
   ConsumedSuspensionDropNotice,
@@ -195,7 +200,7 @@ function parseJson<T>(raw: unknown, fallback: T): T {
  * so a unit test can share one instance across two engine instances to simulate
  * a process restart (suspend on engine A, resume on engine B).
  */
-export class InMemorySuspendedRunStore implements SuspendedRunStore, ParksSuspensionIfAbsent {
+export class InMemorySuspendedRunStore implements SuspendedRunStore, ParksSuspensionIfAbsent, TakesConsumedSuspension {
   private readonly runs = new Map<string, SuspendedRun>();
   private readonly history = new Map<string, RunRecord>();
   /** [#25235] The configured per-flow cap (`0` = disabled); public for {@link SuspendedRunStore.maxTerminalRunsPerFlow}. */
@@ -268,6 +273,17 @@ export class InMemorySuspendedRunStore implements SuspendedRunStore, ParksSuspen
     return 'parked';
   }
 
+  /** {@link TakesConsumedSuspension}. One turn of the thread, as {@link parkIfAbsent} is. */
+  async takeConsumed(run: SuspendedRun, from: RunRecord): Promise<ConsumedSuspensionTakeOutcome> {
+    if (this.runs.has(run.runId)) return 'present';
+    const record = this.history.get(from.runId);
+    if (!record || !holdsConsumedSuspension(record) || !sameTerminalRecord(record, from)) return 'superseded';
+    const { consumedSuspension: _taken, consumedSuspensionDropped: _notice, ...rest } = record;
+    this.history.set(from.runId, rest);
+    this.runs.set(run.runId, jsonClone(run));
+    return 'parked';
+  }
+
   async list(): Promise<SuspendedRun[]> {
     return [...this.runs.values()].map(jsonClone);
   }
@@ -335,6 +351,15 @@ export interface SuspendedRunStoreEngine {
    * when no unit is open.
    */
   runOutsideOpenUnits?<T>(body: () => T): T;
+  /**
+   * Run `body` in one transaction of the default datasource, or in the one
+   * already open, with the context its calls are made under: `ObjectQL`'s
+   * member of that name. What {@link ObjectStoreSuspendedRunStore.takeConsumed}
+   * makes its two writes in. Optional: without it, and over a driver that
+   * cannot roll back, the order of those writes is what holds
+   * (./suspension-park-if-absent.ts).
+   */
+  transaction?<T>(body: (context: any) => Promise<T>, baseContext?: any): Promise<T>;
 }
 
 interface MinimalLogger {
@@ -363,7 +388,7 @@ export interface ObjectStoreSuspendedRunStoreOptions {
  * infrastructure rows, not tenant data subject to RLS (the tenant is captured
  * in `organization_id` for scoping/observability).
  */
-export class ObjectStoreSuspendedRunStore implements SuspendedRunStore, ParksSuspensionIfAbsent {
+export class ObjectStoreSuspendedRunStore implements SuspendedRunStore, ParksSuspensionIfAbsent, TakesConsumedSuspension {
   /** [#25235] The configured per-flow cap (`0` = disabled); public for {@link SuspendedRunStore.maxTerminalRunsPerFlow}. */
   readonly maxTerminalRunsPerFlow: number;
   /**
@@ -674,6 +699,23 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore, ParksSus
     return parkRowIfAbsent(this.engine, run.runId, this.serialize(run));
   }
 
+  /** {@link TakesConsumedSuspension}: ./suspension-park-if-absent.ts is its contract and its body. */
+  takeConsumed(run: SuspendedRun, from: RunRecord): Promise<ConsumedSuspensionTakeOutcome> {
+    return takeConsumedRow(this.engine, {
+      runId: run.runId,
+      pause: this.serialize(run),
+      historyId: HISTORY_PREFIX + run.runId,
+      cleared: serializeConsumedSuspension(undefined),
+      isRead: (row) => isTerminalRunStatus(row.status) && sameTerminalRecord(this.deserializeTerminal(row, row.status), from),
+      onUncounted: (observed) => this.logger?.warn?.(
+        `[automation] ObjectStoreSuspendedRunStore: the data engine's multi-row update resolved ${observed}, not an ` +
+          `affected-row count, so a restore cannot take the consumed suspension off the run's history row — for the ` +
+          `life of this process a restored run keeps it until its next terminal write, and a restore issued before ` +
+          `that write lands can put the same pause back again.`,
+      ),
+    });
+  }
+
   /**
    * [#15832] Ask, ONCE per store instance, whether this engine's counted
    * multi-delete route resolves a count — before anything is claimed on it.
@@ -840,11 +882,12 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore, ParksSus
    * that verb's inputs rather than local detail, so ⛔ do not change one
    * without reading it:
    *
-   *  - the four consumed-suspension columns are ALWAYS written, `null`
-   *    included — a restored run that later finishes must CLEAR what it
-   *    carried, which is also why an absent snapshot never means the run never
-   *    had one (`sys-automation-run.object.ts` states that direction at
-   *    `variables_json`);
+   *  - the consumed-suspension columns are ALWAYS written, `null` included. A
+   *    restore clears them itself ({@link takeConsumed}), with the same empty
+   *    set, but a run can also end without one, and a row may hold what an
+   *    earlier version left. An absent snapshot therefore never means that the
+   *    run never had one (`sys-automation-run.object.ts` states that direction
+   *    at `variables_json`);
    *  - `node_id` carries the PAUSE node on a stranded row, because the
    *    snapshot's node is rebuilt from that one column;
    *  - an over-budget snapshot is recorded as a drop notice rather than
@@ -946,11 +989,12 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore, ParksSus
       // downstream node threw, in the columns that already exist for exactly
       // this state and were simply never written on terminal rows.
       //
-      // ALWAYS all four keys, `null` when there is no snapshot: this is an
-      // UPSERT, and a restored run that later finishes must CLEAR what it
-      // carried. Omitting the keys would leave a stale snapshot behind on the
-      // updated row, which an operator could restore a second time — the run
-      // would go back to a pause it has already left.
+      // ALWAYS every key, `null` when there is no snapshot: this is an UPSERT,
+      // and a later terminal record must CLEAR what an earlier one left. A
+      // restore takes the snapshot off the row it restores from
+      // (`takeConsumed`), but not over an engine that cannot count, nor did an
+      // earlier version. Omitting the keys would leave a stale snapshot there,
+      // and the run would go back to a pause it has already left.
       //
       // `node_type` rides along because the resume authority gate (#3801) keys
       // on it: a suspension restored without it is one a `resumeAuthority`
@@ -967,7 +1011,13 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore, ParksSus
       where: { id }, limit: 1, context: SYSTEM_CTX,
     });
     if (Array.isArray(existing) && existing[0]) {
-      await this.engine.update(TABLE, { ...row, updated_at: now }, { where: { id }, context: SYSTEM_CTX });
+      // A run about no organization's record, started without one, resolves
+      // none here, and its row was given one when it was inserted. That one
+      // stays: a store that requires it refuses the whole update otherwise,
+      // and the row would go on telling the run's earlier end.
+      const { organization_id, ...rest } = row;
+      const patch = { ...rest, ...(organization_id != null ? { organization_id } : {}), updated_at: now };
+      await this.engine.update(TABLE, patch, { where: { id }, context: SYSTEM_CTX });
     } else {
       await this.engine.insert(TABLE, { ...row, created_at: now, updated_at: now }, { context: SYSTEM_CTX });
       // Write-time retention (#2585): keep only the newest N terminal rows per

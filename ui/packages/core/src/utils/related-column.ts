@@ -11,12 +11,14 @@
  * The server serves no dotted `$select`: one such name fails the whole list.
  * A related column is therefore requested through its lookup, which is
  * selected and expanded, and the related record arrives whole under the
- * lookup's key. Every surface that turns column names into a request reads
- * them through this module, so none of them spells that rule itself.
+ * lookup's key. The export door is the exception: it writes a related column
+ * under its own name. Every surface that turns column names into a request
+ * reads them through this module, so none of them spells that rule itself.
  */
 
-import { isMultiValueField, referenceTargetOf } from '@objectstack/spec/browser-safe';
+import { REFERENCE_VALUE_TYPES, isMultiValueField, objectPermissionGrants, referenceTargetOf } from '@objectstack/spec/browser-safe';
 import { columnIdentity } from './column-identity.js';
+import { isObjectExportOffered } from './managedBy.js';
 import { parentRelationshipFieldDef } from './parent-scope.js';
 import type { FieldContainerLike } from './predicate-record.js';
 
@@ -103,6 +105,153 @@ export function columnRequestField(column: unknown, fields: FieldContainerLike):
   const related = parseRelatedColumn(name, fields);
   if (related) return related.lookup;
   return parentRelationshipFieldDef(fields, name.slice(0, dot)) === undefined ? name : undefined;
+}
+
+/** How long a list's toast names the columns its export left out. Longer than the default: it is read, not acted on. */
+export const EXPORT_NOTICE_MS = 10_000;
+
+/** What {@link columnExportFields} asks of the user's rights: the answers `usePermissions()` holds. */
+export interface RelatedExportPermissions {
+  effectiveObjects?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  checkField: (object: string, field: string, action: 'read') => boolean;
+  getObjectApiOperations: (object: string) => readonly string[] | undefined;
+}
+
+/**
+ * What a list knows of a related column's field: the part of the grid's
+ * `RelatedColumnFace` read here. Anything but `ready` says that the related
+ * object's definition is not in hand.
+ */
+export interface RelatedFieldKnown {
+  status: 'pending' | 'ready' | 'unread';
+  declared: boolean;
+  def: { type?: unknown };
+}
+
+/** The columns an export goes without, by why. */
+export interface RelatedColumnsLeftOut {
+  /** The export door has nothing to write for them: no such field, or not one of a related record it serves. */
+  notServed: readonly string[];
+  /** The user holds no export permission on their object. */
+  notPermitted: readonly string[];
+  /** Their object's own API settings switch its export off, for everyone. */
+  switchedOff: readonly string[];
+}
+
+/**
+ * The columns a list hands the export door, in column order, and the ones it
+ * keeps back because the door refuses a whole file that names one. A list
+ * makes the file with the first and names the second
+ * ({@link columnsLeftOutText}).
+ *
+ * The door serves a related column under its own name, so one is sent as it is
+ * written: the file then carries the list's columns, not the lookup in their
+ * place.
+ *
+ * Kept back is only what the definitions in hand settle. A related column whose
+ * object is not read yet, or could not be read, is sent, and so is every column
+ * while the listed object's `fields` are not known. The door judges those, and
+ * {@link relatedColumnRefused} reads its answer.
+ *
+ * @param relatedColumn - What the list knows of a related column's field, `null` for any other column.
+ */
+export function columnExportFields(
+  columns: readonly unknown[],
+  fields: FieldContainerLike,
+  relatedColumn: (name: string) => RelatedFieldKnown | null,
+  permissions: RelatedExportPermissions,
+): { fields: string[]; leftOut: RelatedColumnsLeftOut } {
+  const sent: string[] = [];
+  const leftOut = { notServed: [] as string[], notPermitted: [] as string[], switchedOff: [] as string[] };
+  for (const column of columns) {
+    const name = columnIdentity(column);
+    if (!name) continue;
+    const related = parseRelatedColumn(name, fields);
+    const why = related === null
+      ? isOwnColumn(name, fields) ? undefined : 'notServed'
+      : isExportedField(relatedColumn(name)) ? exportRefusal(related, permissions) : 'notServed';
+    (why ? leftOut[why] : sent).push(name);
+  }
+  return { fields: sent, leftOut };
+}
+
+/** Whether a column that is no related one is the listed object's own, or cannot be told while `fields` is not known. */
+function isOwnColumn(name: string, fields: FieldContainerLike): boolean {
+  return !name.includes('.')
+    || parentRelationshipFieldDef(fields, name) !== undefined
+    || Object.keys(fields ?? {}).length === 0;
+}
+
+/**
+ * Whether the door writes this field of a related record: one its object
+ * declares, and not itself a reference, whose value is an id. The related
+ * record's own `id` is none of them, since objects seldom declare it.
+ */
+function isExportedField(known: RelatedFieldKnown | null): boolean {
+  return known?.status !== 'ready' || (known.declared && !REFERENCE_VALUE_TYPES.has(String(known.def.type)));
+}
+
+/**
+ * Why this user may read but not export the object of a related column;
+ * `undefined` when the column is sent.
+ *
+ * The server's operation set of an object goes without `export` for both
+ * reasons, so a user who holds the export permission is refused by the setting.
+ *
+ * An object the permission table does not name is sent, for the server to
+ * judge, and so is a value the user may not read, which the server leaves empty.
+ */
+function exportRefusal(
+  { target, field }: RelatedColumn,
+  { effectiveObjects, checkField, getObjectApiOperations }: RelatedExportPermissions,
+): 'notPermitted' | 'switchedOff' | undefined {
+  // The server keys its objects lowercase.
+  const held = effectiveObjects?.[target.toLowerCase()] ?? effectiveObjects?.[target];
+  const grants = (verb: 'allowRead' | 'allowExport') =>
+    objectPermissionGrants(held as Parameters<typeof objectPermissionGrants>[0], verb);
+  if (!grants('allowRead') || !checkField(target, field, 'read')) return undefined;
+  if (!grants('allowExport')) return 'notPermitted';
+  return isObjectExportOffered(null, getObjectApiOperations(target)) ? undefined : 'switchedOff';
+}
+
+/** Why the export door refused a file for one of its columns, by the code it answers. */
+const COLUMN_REFUSALS: ReadonlyMap<unknown, keyof RelatedColumnsLeftOut> = new Map([
+  ['INVALID_FIELD', 'notServed'],
+  ['EXPORT_NOT_PERMITTED', 'notPermitted'],
+  ['OBJECT_API_DISABLED', 'switchedOff'],
+  ['OBJECT_API_METHOD_NOT_ALLOWED', 'switchedOff'],
+]);
+
+/** The column the export door refused a file for, by why; `null` for any other failure. */
+export function relatedColumnRefused(err: unknown): RelatedColumnsLeftOut | null {
+  const { column, code } = (err ?? {}) as { column?: unknown; code?: unknown };
+  const why = COLUMN_REFUSALS.get(code);
+  if (typeof column !== 'string' || why === undefined) return null;
+  return { notServed: [], notPermitted: [], switchedOff: [], [why]: [column] };
+}
+
+/**
+ * What a list says of the columns its export goes without: one sentence for
+ * each reason, `''` when there is none.
+ *
+ * @param made - Whether a file was made without them.
+ * @param labelsOf - The columns' labels, joined as the reader's language does.
+ */
+export function columnsLeftOutText(
+  { notServed, notPermitted, switchedOff }: RelatedColumnsLeftOut,
+  made: boolean,
+  t: (key: string, options: Record<string, string>) => string,
+  labelsOf: (names: readonly string[]) => string,
+): string {
+  const reasons: string[] = [];
+  const say = (names: readonly string[], key: string) => {
+    if (names.length > 0) reasons.push(t(key, { columns: labelsOf(names) }));
+  };
+  say(notServed, made ? 'view.exportColumnsNotServed' : 'view.exportColumnsNothingToWrite');
+  say(notPermitted, made ? 'view.exportColumnsLeftOut' : 'view.exportColumnsNotPermitted');
+  say(switchedOff, 'view.exportColumnsSwitchedOff');
+  if (reasons.length === 0) return '';
+  return made ? reasons.join(' ') : t('view.exportNoFile', { reasons: reasons.join(' ') });
 }
 
 /**

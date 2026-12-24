@@ -71,7 +71,7 @@ import type {
     FlowFunctionResolver,
     FlowObjectSchemaResolver,
     FlowUserGrantsResolver,
-    FlowTenantCurrencyResolver,
+    FlowTenantCurrencyResolver, FlowTimezoneResolver,
     FlowOrganizationLocaleResolver,
     FlowRecordExpander,
 } from './engine-extension-contracts.js';
@@ -89,7 +89,7 @@ export {
     type FlowObjectSchemaResolver,
     type FlowUserGrants,
     type FlowUserGrantsResolver,
-    type FlowTenantCurrencyResolver,
+    type FlowTenantCurrencyResolver, type FlowTimezoneResolver,
     type FlowOrganizationLocaleResolver,
     type FlowRecordExpander,
 } from './engine-extension-contracts.js';
@@ -933,9 +933,9 @@ export class AutomationEngine implements IAutomationService {
      * carries only a currency its trigger supplied, and such a hole refuses
      * without one.
      */
-    setTenantCurrencyResolver(resolver: FlowTenantCurrencyResolver | null): void {
-        return this.evaluation.setTenantCurrencyResolver(resolver);
-    }
+    setTenantCurrencyResolver(resolver: FlowTenantCurrencyResolver | null): void { return this.evaluation.setTenantCurrencyResolver(resolver); }
+    /** Wire the reading of a run's time zone; the contract is on `FlowEvaluation#setTimezoneResolver` (`./engine-evaluation.ts`). */
+    setTimezoneResolver(resolver: FlowTimezoneResolver | null): void { return this.evaluation.setTimezoneResolver(resolver); }
 
     /**
      * Wire the engine to the host's reader of the organization's language, the
