@@ -424,6 +424,13 @@ describe('CommentsPage — opened at a comment (objectstack#36410)', () => {
   });
 });
 
+/** No animation runs here: the end of the slide out is what unmounts a closed drawer. */
+function slideOut(drawer: HTMLElement) {
+  expect(drawer).toHaveAttribute('data-state', 'closed');
+  const end = Object.assign(new Event('animationend'), { animationName: getComputedStyle(drawer).animationName });
+  act(() => { drawer.dispatchEvent(end); });
+}
+
 /**
  * The keyboard in an open drawer (objectstack#44179): it takes the focus
  * itself, no field does; Tab and Shift+Tab stay inside; Escape gives the focus
@@ -436,10 +443,7 @@ async function holdsTheKeyboard(user: ReturnType<typeof userEvent.setup>, drawer
     expect(drawer).toContainElement(document.activeElement as HTMLElement);
   }
   await user.keyboard('{Escape}');
-  expect(drawer).toHaveAttribute('data-state', 'closed');
-  // No animation runs here: the end of the slide out is what unmounts it.
-  const slideOut = Object.assign(new Event('animationend'), { animationName: getComputedStyle(drawer).animationName });
-  act(() => { drawer.dispatchEvent(slideOut); });
+  slideOut(drawer);
   await waitFor(() => expect(button).toHaveFocus());
 }
 
@@ -452,5 +456,32 @@ describe('CommentsPage — the comment actions hold the keyboard (objectstack#44
     fireEvent.contextMenu(comment);
     await waitFor(() => expect(sheet()).not.toBeNull());
     await holdsTheKeyboard(userEvent.setup(), sheet()!, comment);
+  });
+
+  // Each has a control after the edit box: the nearest neighbour a closing
+  // sheet would hand the focus to.
+  const reaction: FeedItem = { ...ITEMS[1], id: 'liked' };
+  const replied: FeedItem = { ...ITEMS[1], id: 'replied', reactions: undefined };
+  const reply: FeedItem = { ...ITEMS[2], parentId: 'replied' };
+
+  it.each([
+    ['a reaction', 'liked', [reaction]],
+    ['a reply', 'replied', [replied, reply]],
+  ])('Edit on a comment with %s puts the focus in the edit box', async (_what, id, items) => {
+    renderPage({}, { items: items as any[] });
+    act(() => commentEl(id).focus());
+    fireEvent.contextMenu(commentEl(id));
+    await waitFor(() => expect(sheet()).toHaveFocus());
+    const drawer = sheet()!;
+    // No focus on the pressed button, as a finger presses in Safari.
+    fireEvent.click(drawer.querySelector('[data-comment-action="edit"]')!);
+    // The sheet gives the focus back a moment after it is gone, on this event.
+    const gaveBack = new Promise((done) => {
+      drawer.addEventListener('focusScope.autoFocusOnUnmount', done, { once: true });
+    });
+    slideOut(drawer);
+    await act(() => gaveBack);
+    expect(sheet()).toBeNull();
+    expect(within(commentEl(id)).getByRole('textbox')).toHaveFocus();
   });
 });
