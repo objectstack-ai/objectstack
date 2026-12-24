@@ -69,8 +69,13 @@ export interface PackageAnswerRules {
  */
 export type PackageAnswerForm = 'package' | 'export';
 
-/** The keys an assembled export answers by its own contract, not as the manifest's. */
-const EXPORT_OWN_KEYS = ['label', 'withheldMaps', 'leftOut', 'viewItems', 'data'] as const;
+/**
+ * The keys an assembled export answers by its own contract, not as the manifest's.
+ * `i18n` is a stack-definition key an install reads (carried by `readDeclaredManifestKeys`),
+ * not a field of the `package` metadata type, so it is kept past the `package` redactor here
+ * rather than dropped as an unmodelled key.
+ */
+const EXPORT_OWN_KEYS = ['label', 'withheldMaps', 'leftOut', 'viewItems', 'data', 'i18n'] as const;
 
 /** The collections of a manifest whose key is not in `PLURAL_TO_SINGULAR`, and the type each holds. */
 const FURTHER_COLLECTIONS: Readonly<Record<string, string>> = {

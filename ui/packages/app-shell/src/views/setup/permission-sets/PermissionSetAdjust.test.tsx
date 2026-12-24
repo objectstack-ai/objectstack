@@ -521,6 +521,81 @@ describe('[#41801] the save asks the door, then confirms', () => {
     expect(door.submitAdjustment.mock.calls[1][2]).toEqual({ note: '', confirmWidening: true });
   });
 
+  describe('[#44584] the dialog names what widens, and only that', () => {
+    /** The door's answer for a first entry of a field: it also records that the field can be read (`from` absent). */
+    const RECORDS_READ = { kind: 'field', target: 'crm_account.region', cell: 'readable', to: true };
+    const lineTexts = (dialog: HTMLElement, list: string) =>
+      within(within(dialog).getByTestId(list)).getAllByTestId('permission-set-adjust-change').map((li) => li.textContent);
+
+    function restrictRegion() {
+      mount('/crm_sales_user/objects');
+      fireEvent.click(screen.getByTestId('permission-set-adjust'));
+      fireEvent.click(within(rowOf('crm_account')).getByTestId('permission-set-fields-toggle'));
+      fireEvent.click(screen.getByText(permissionSetsCopy(held.locale)['obj.restrictField']));
+      fireEvent.change(screen.getByTestId('permission-set-field-pick'), { target: { value: 'region' } });
+    }
+
+    it.each([
+      ['zh-CN', '这次保存收紧：', '「客户 · 区域 × 可编辑」允许 → 不允许', '确认收紧并保存',
+        '保存还会记下这份权限集允许读取「客户 · 区域」。如果有人的另一份权限集隐藏了它，保存后这个人能读到。'],
+      ['en', 'This save takes away:', '“客户 · 区域 × Editable”: allowed → not allowed', 'Restrict and save',
+        'Saving also records that this permission set lets its holders read “客户 · 区域”. Anyone whose other permission set hides it will be able to read it.'],
+    ])('%s: a field made read-only is listed as a restriction, the button says so, and the door still gets its confirmation', async (locale, intro, line, button, reads) => {
+      installServedBundle(tables, locale);
+      held.locale = locale;
+      door.submitAdjustment.mockImplementation(async (_t: unknown, _d: unknown, o: { dryRun?: boolean }) =>
+        savedAnswer(o.dryRun ? { widened: [RECORDS_READ] } : { dryRun: false }));
+      restrictRegion();
+      fireEvent.click(screen.getByTestId('permission-set-save'));
+      const dialog = await screen.findByTestId('permission-set-adjust-save');
+      const copy = permissionSetsCopy(locale);
+      expect(dialog).not.toHaveTextContent(copy['adj.save.widenIntro']);
+      expect(within(dialog).queryByTestId('permission-set-adjust-widened')).toBeNull();
+      expect(within(dialog).getByTestId('permission-set-adjust-changes')).toHaveTextContent(intro);
+      expect(lineTexts(dialog, 'permission-set-adjust-changes')).toEqual([line]);
+      expect(within(dialog).getByTestId('permission-set-adjust-records-read')).toHaveTextContent(reads);
+      expect(within(dialog).getByTestId('position-confirm-ok')).toHaveTextContent(button);
+      fireEvent.click(within(dialog).getByTestId('position-confirm-ok'));
+      await waitFor(() => expect(door.submitAdjustment).toHaveBeenCalledTimes(2));
+      expect(door.submitAdjustment.mock.calls[1][2]).toEqual({ note: '', confirmWidening: true });
+    });
+
+    it('a save that widens one cell and restricts a field lists each under its own heading, and asks to confirm the widening', async () => {
+      door.submitAdjustment.mockResolvedValue(
+        savedAnswer({ widened: [{ kind: 'object', target: 'crm_account', cell: 'allowDelete', from: false, to: true }, RECORDS_READ] }),
+      );
+      restrictRegion();
+      fireEvent.click(flagOf('crm_account', 'allowDelete'));
+      fireEvent.click(screen.getByTestId('permission-set-save'));
+      const dialog = await screen.findByTestId('permission-set-adjust-save');
+      expect(within(dialog).getByTestId('permission-set-adjust-widened')).toHaveTextContent(ZH['adj.save.widenIntro']);
+      expect(lineTexts(dialog, 'permission-set-adjust-widened')).toEqual([`「客户 × 删除」不允许 → 允许${ZH['adj.save.widened']}`]);
+      expect(within(dialog).getByTestId('permission-set-adjust-changes')).toHaveTextContent('这次保存还改动：');
+      expect(lineTexts(dialog, 'permission-set-adjust-changes')).toEqual(['「客户 · 区域 × 可编辑」允许 → 不允许']);
+      expect(within(dialog).getByTestId('position-confirm-ok')).toHaveTextContent(ZH['adj.save.confirmWiden']);
+    });
+
+    it('a field the door says was unreadable is a widening; a restriction taken out where this set gives nothing more is said, not listed', async () => {
+      door.submitAdjustment.mockResolvedValue(
+        savedAnswer({ widened: [
+          { ...RECORDS_READ, from: false },
+          { kind: 'field', target: 'crm_lead.source', cell: 'editable', from: false },
+        ] }),
+      );
+      restrictRegion();
+      fireEvent.click(screen.getByTestId('permission-set-save'));
+      const dialog = await screen.findByTestId('permission-set-adjust-save');
+      expect(lineTexts(dialog, 'permission-set-adjust-widened')).toEqual([
+        `「客户 · 区域 × 可读」不允许 → 允许${ZH['adj.save.widened']}`,
+      ]);
+      expect(within(dialog).getByTestId('permission-set-adjust-lifts')).toHaveTextContent(
+        '保存还会去掉对「线索 · 来源 × 可编辑」的限制。这份权限集在这里给的权限不变；如果有人的另一份权限集允许，保存后这个人就能做到。',
+      );
+      expect(within(dialog).queryByTestId('permission-set-adjust-records-read')).toBeNull();
+      expect(within(dialog).getByTestId('position-confirm-ok')).toHaveTextContent(ZH['adj.save.confirmWiden']);
+    });
+  });
+
   it('a widening the dry run did not see is asked in the same dialog, then resubmitted with the flag', async () => {
     door.submitAdjustment
       .mockResolvedValueOnce(savedAnswer())

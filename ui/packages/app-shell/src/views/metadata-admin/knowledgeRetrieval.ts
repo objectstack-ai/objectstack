@@ -19,7 +19,7 @@
  */
 
 import { bearerAuthHeaders } from '../../utils/authToken.js';
-import { createAuthenticatedFetch } from '@object-ui/auth';
+import { consoleApiFetch } from './metadataClientFactory.js';
 
 /** The three modes the spec names (`KNOWLEDGE_RETRIEVAL_MODES`), in the form's order. */
 export const RETRIEVAL_MODES = ['vector', 'keyword', 'hybrid'] as const;
@@ -71,9 +71,13 @@ export function storeRetrievalOf(body: unknown, adapter: string | undefined): Kn
 
 const serverUrl = (): string => (import.meta.env?.VITE_SERVER_URL || '').replace(/\/$/, '');
 
-/** Read the store `adapter` (else the deployment's) binds to, and its modes. */
+/**
+ * Read the store `adapter` (else the deployment's) binds to, and its modes. The
+ * door is a `POST` the adapter does not know as a read, so it is sent once, a
+ * starting system included (objectstack#44574).
+ */
 export async function fetchStoreRetrieval(adapter: string | undefined): Promise<KnowledgeStoreRetrieval> {
-  const res = await createAuthenticatedFetch()(`${serverUrl()}/api/settings/knowledge/index_status`, {
+  const res = await consoleApiFetch()(`${serverUrl()}/api/settings/knowledge/index_status`, {
     method: 'POST',
     credentials: 'include',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...bearerAuthHeaders() },

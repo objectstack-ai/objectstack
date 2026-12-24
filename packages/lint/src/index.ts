@@ -1568,11 +1568,18 @@ export type {
   AuthoringRule,
   AuthoringRuleContext,
   AuthoringRuleInputTier,
+  AuthoringRulePart,
   AuthoringRuleRun,
   AuthoringRuleTier,
   AuthoringSeverity,
   AuthoringSurface,
 } from './authoring-rules.js';
+
+// Which stack keys a rule reads, and whether it judges their entries or
+// resolves against them: how `os lint --item` tells the rules that can judge
+// one item alone. See `subject-reads.ts`.
+export { EVERY_STACK_KEY, recordStackReads } from './subject-reads.js';
+export type { RecordingStack } from './subject-reads.js';
 
 // A finding's USER-FACING sentence in the request's language (ruling record
 // 6819749037), rendered from the producers' own catalogs under the locale

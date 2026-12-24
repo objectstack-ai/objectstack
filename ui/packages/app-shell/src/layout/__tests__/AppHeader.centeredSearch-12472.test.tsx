@@ -301,8 +301,8 @@ describe('inside an app, from 960 px up, the search is the bar\'s middle zone (o
     expect(group.nextElementSibling).toContainElement(await screen.findByTestId('app-design-in-studio-button'));
     expect(classesOf(clusterOf())).toEqual(
       expect.arrayContaining([
-        'min-[960px]:[&>[data-topbar-search]+[data-topbar-group]]:border-l-0',
-        'min-[960px]:[&>[data-topbar-search]+[data-topbar-group]]:pl-0',
+        'min-[960px]:[&>[data-topbar-search]+[data-topbar-group]]:border-s-0',
+        'min-[960px]:[&>[data-topbar-search]+[data-topbar-group]]:ps-0',
       ]),
     );
   });
@@ -369,16 +369,16 @@ describe('the phone bar spends no room on group dividers (objectstack#34596)', (
     const classes = classesOf(clusterOf());
     // Every divider rule is `sm:`-scoped, so the phone bar's 44 px controls sit
     // side by side and the page title keeps the width.
-    const dividerRules = classes.filter((c) => /topbar-group\]\]?:(border-l|border-border|pl-|ml-)/.test(c));
+    const dividerRules = classes.filter((c) => /topbar-group\]\]?:(border-s|border-border|ps-|ms-)/.test(c));
     expect(dividerRules.length).toBeGreaterThan(0);
     for (const c of dividerRules) {
       expect(c.startsWith('sm:') || c.startsWith('min-[960px]:'), `${c} is phone-scoped`).toBe(true);
     }
     expect(classes).toEqual(
       expect.arrayContaining([
-        'sm:[&>[data-topbar-group]+[data-topbar-group]]:border-l',
-        'sm:[&>[data-topbar-group]+[data-topbar-group]]:pl-2',
-        'sm:[&>[data-topbar-group]+[data-topbar-group]]:ml-2',
+        'sm:[&>[data-topbar-group]+[data-topbar-group]]:border-s',
+        'sm:[&>[data-topbar-group]+[data-topbar-group]]:ps-2',
+        'sm:[&>[data-topbar-group]+[data-topbar-group]]:ms-2',
       ]),
     );
   });
@@ -388,7 +388,7 @@ describe('the phone bar spends no room on group dividers (objectstack#34596)', (
     const title = screen.getByTestId('app-bar-phone-title');
     const classes = classesOf(title);
     expect(classes).toEqual(expect.arrayContaining(['sm:hidden', 'truncate', 'min-w-0']));
-    expect(classes.filter((c) => /^m[lrx]?-/.test(c))).toEqual([]);
+    expect(classes.filter((c) => /^m[lrsex]?-/.test(c))).toEqual([]);
     expect(leftOf()).toContainElement(title);
   });
 });

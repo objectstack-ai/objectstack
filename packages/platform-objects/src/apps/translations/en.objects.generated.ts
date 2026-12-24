@@ -1323,7 +1323,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Active",
-        help: "Turn off to retire the unit: sharing and other access given to this unit, or to a unit above it, no longer reaches its members or the units under it."
+        help: "Turn off to retire the unit: sharing and other access given to this unit, or to a unit above it, no longer reaches its members or the units under it. People above it who have record access by unit still see the records of its members."
       },
       effective_from: {
         label: "Effective From",
@@ -1401,10 +1401,12 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         help: "When the user is in multiple business units, this marks the canonical one for reporting."
       },
       effective_from: {
-        label: "Effective From"
+        label: "Effective From",
+        help: "When this membership starts to count. Before this date it gives nothing: no record access by unit, no records shared with the unit, no place in the unit's queues or approval steps. Leave it empty if it counts already."
       },
       effective_to: {
-        label: "Effective To"
+        label: "Effective To",
+        help: "When this membership stops counting. From then on it gives nothing: no record access by unit, no records shared with the unit, no place in the unit's queues or new approval requests. Records shared by a rule follow within a few minutes, and a request already opened stays with its approver. Hand the person's records over first: they stop being the unit's."
       },
       created_at: {
         label: "Created At"
@@ -4891,15 +4893,15 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_lifecycle_state: {
     label: "Lifecycle State",
     pluralLabel: "Lifecycle States",
-    description: "Lifecycle sweeper clock state: when the scheduled retention sweep last completed on this datastore. One row per clock.",
+    description: "Clock state of the periodic passes: up to when each has done its work on this datastore. One row per clock.",
     fields: {
       id: {
         label: "Clock ID",
-        help: "Well-known clock id. `lifecycle` is the ObjectQL lifecycle sweep. One row per clock."
+        help: "Well-known clock id: `lifecycle` is the ObjectQL lifecycle sweep, `sharing_passed_dates` the pass that applies unit membership and position assignment dates as they pass. One row per clock."
       },
       last_swept_at: {
         label: "Last Swept At",
-        help: "When the sweep last completed with no policy error on this datastore. On a datastore the process created from empty it is the time the store was found empty, since no row there can be older."
+        help: "`lifecycle`: when the sweep last completed with no policy error on this datastore; on a datastore the process created from empty, the time the store was found empty, since no row there can be older. `sharing_passed_dates`: the instant up to which every passed date has been applied."
       },
       created_at: {
         label: "Created At"

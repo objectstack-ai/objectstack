@@ -215,7 +215,7 @@ export default function SharedRecordPage() {
   if (loading) {
     return (
       <div className="flex h-svh w-full items-center justify-center bg-background text-muted-foreground">
-        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+        <Loader2 className="me-2 h-4 w-4 animate-spin" />
         {t('common.loading', { defaultValue: 'Loading…' })}
       </div>
     );
@@ -313,7 +313,7 @@ export default function SharedRecordPage() {
         <main className="flex min-h-0 flex-1 flex-col">
           {messages == null ? (
             <div className="flex flex-1 items-center justify-center py-12 text-sm text-muted-foreground">
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              <Loader2 className="me-2 h-4 w-4 animate-spin" />
               {t('sharedRecord.loadingMessages', { defaultValue: 'Loading messages…' })}
             </div>
           ) : messages.length === 0 ? (

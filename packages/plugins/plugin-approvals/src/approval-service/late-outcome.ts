@@ -62,12 +62,13 @@ interface Beside {
 
 /**
  * Whether the approval of `requests` ended with no decision and its put-back
- * is still to be done. The write that closes a request so marks it, and the
- * mark goes once the record was put back; an approval abandoned between two
+ * is still to be done. The write that closes a request so marks it, whether or
+ * not a parallel branch opened one since, and the mark goes once the record was
+ * put back; an approval abandoned between two
  * steps keeps the marks of its decisions until then, or notes the put-back.
  */
 function putBackIsDue(requests: readonly Row[], newest: Row, abandoned: boolean): boolean {
-  if (newest.status === 'recalled') return isMarked(newest);
+  if (newest.status === 'recalled') return requests.some((r) => r.status === 'recalled' && isMarked(r));
   if (!abandoned || !requests.some(isMarked)) return false;
   return parseJson<Row>(newest.node_config_json, {})?.[ABANDONED_KEY]?.put_back_at == null;
 }
@@ -80,7 +81,7 @@ async function approvalsBeside(host: OverlapHost, request: Row, since?: unknown)
       ...(since !== undefined ? { created_at: { $gt: since } } : {}),
     },
     fields: [
-      'id', 'status', 'flow_run_id', 'root_run_id', 'created_at', 'completed_at', 'unjudged_since', 'node_config_json',
+      'id', 'status', 'flow_run_id', 'flow_node_id', 'root_run_id', 'created_at', 'completed_at', 'unjudged_since', 'node_config_json',
       'updated_at', 'payload_json', HELD_READINGS_COLUMN,
     ],
     orderBy: [{ field: 'created_at', order: 'desc' }], limit: RECORD_SCAN_LIMIT, context: host.systemContext,
@@ -91,9 +92,9 @@ async function approvalsBeside(host: OverlapHost, request: Row, since?: unknown)
   }
   const newestOf = (requests: Row[]): Row => requests[requests.length - 1];
   const abandoned = await abandonedAmong(host, [...groups.values()].map(newestOf));
-  const others = [...groups.values()].map((requests) => {
+  const others = await Promise.all([...groups.values()].map(async (requests) => {
     const newest = newestOf(requests);
-    const open = hasOpenRequest(requests, newest);
+    const open = await hasOpenRequest(host.engine, requests);
     const abandonedAt = abandoned.get(newest);
     const endedWithNoDecision = !open && (abandoned.has(newest) || ENDED_WITH_NO_DECISION.has(newest.status));
     return {
@@ -101,7 +102,7 @@ async function approvalsBeside(host: OverlapHost, request: Row, since?: unknown)
       ...(abandoned.has(newest) ? { abandonedAt } : {}),
       endedWithNoDecision, putBackDue: endedWithNoDecision && putBackIsDue(requests, newest, abandoned.has(newest)),
     };
-  });
+  }));
   return { others, partial: Array.isArray(found) && found.length >= RECORD_SCAN_LIMIT };
 }
 
@@ -140,15 +141,22 @@ export interface PutBackGround {
   again: boolean;
   /** Another approval's outcome is on its way to the record, or landed there since the put-back was made once. */
   beside: boolean;
+  /** What the note of the put-back says for the request's timeline: why the approval ended, and what became of the field. */
+  told?: { why: string; status: string };
 }
 
 /**
  * What `field` reads as the abandoned approval of `request` is put back, and
  * whose it is. Once a put-back was noted (`put_back_at`, beside what the field
  * read then, `left`) an older outcome waits no longer, so the field is another's
- * where it reads something else, or where it reads the outcome of another
- * approval that landed since. The field is read first and the request last:
- * an outcome that lands in between has changed the field, or shows here.
+ * where it reads the outcome of another approval that landed since, or where
+ * one landed on it and it reads something else than it was left at. An outcome
+ * without a mark counts where it was written since `request` opened: it would
+ * have waited, and the clocks of two processes are never that far apart. A
+ * value with no such outcome is nobody's, as one the app wrote while the values
+ * were restored: the put-back that is tried again writes over it, as the first
+ * one does. The field is read first and the request last: an outcome that lands
+ * in between has changed the field, or shows here.
  */
 export async function putBackGround(host: OverlapHost, request: Row, field: string): Promise<PutBackGround> {
   const rows = await host.engine.find(String(request.object_name), {
@@ -162,9 +170,13 @@ export async function putBackGround(host: OverlapHost, request: Row, field: stri
   const note = parseJson<Row>((Array.isArray(stored) ? stored[0] : undefined)?.node_config_json, {})?.[ABANDONED_KEY];
   const again = note?.put_back_at != null;
   const outcomes = others.filter((a) => !a.open && !a.endedWithNoDecision
-    && (a.requests.some(isMarked) || (again && timeOf(a.newest.updated_at) >= timeOf(note.put_back_at))));
-  const reads = outcomes.some((a) => statusFieldOf(a.newest) === field && sameHeldValue(a.newest.status, held));
-  return { held, again, beside: outcomes.length > 0, taken: reads || (again && 'left' in note && !sameHeldValue(note.left, held)) };
+    && (a.requests.some(isMarked) || (again && timeOf(a.newest.updated_at) >= timeOf(request.created_at))));
+  const onField = outcomes.filter((a) => statusFieldOf(a.newest) === field);
+  const moved = again && 'left' in note && !sameHeldValue(note.left, held);
+  return {
+    held, again, beside: outcomes.length > 0, taken: onField.some((a) => moved || sameHeldValue(a.newest.status, held)),
+    ...(typeof note?.reason === 'string' && typeof note.status === 'string' ? { told: { why: note.reason, status: note.status } } : {}),
+  };
 }
 
 /** Why an outcome does not land on what the record holds. */

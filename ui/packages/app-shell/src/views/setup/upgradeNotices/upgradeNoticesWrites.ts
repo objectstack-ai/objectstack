@@ -47,7 +47,7 @@ import {
   inForceDefinitionOf,
   withCellRestored,
 } from '../permission-sets/permissionSetAdjustment.js';
-import { adjustmentDoorUrl, submitAdjustment } from '../permission-sets/permissionSetAdjustmentWrites.js';
+import { adjustmentDoorUrl, submitAdjustment, type AdjustmentChange } from '../permission-sets/permissionSetAdjustmentWrites.js';
 import type { ServedPermissionSetUsage, SetDefinition } from '../permission-sets/permissionSetsModel.js';
 import { refusalSentence, submitPositionAdjustment } from '../positions/positionWrites.js';
 import {
@@ -98,8 +98,8 @@ export async function fetchUpgradeFindings(fetchImpl: FetchImpl = defaultFetch):
 /** What an action did. */
 export type NoticeActionOutcome =
   | { kind: 'done' }
-  /** The set door asks to confirm a widening the page did not confirm. */
-  | { kind: 'confirm' }
+  /** The set door asks to confirm a widening the page did not confirm: the cells it names. */
+  | { kind: 'confirm'; widened: AdjustmentChange[] }
   | { kind: 'refused'; message: string };
 
 /** What the writes read beside the finding. */
@@ -182,7 +182,7 @@ async function setAction(
   }
   const outcome = await submitAdjustment(target, edited, confirmed ? { confirmWidening: true } : {}, io.fallback, io.fetchImpl ?? defaultFetch);
   if (outcome.kind === 'saved') return { kind: 'done' };
-  if (outcome.kind === 'confirm') return { kind: 'confirm' };
+  if (outcome.kind === 'confirm') return { kind: 'confirm', widened: outcome.widened };
   return { kind: 'refused', message: outcome.message };
 }
 

@@ -282,7 +282,7 @@ export function FlowSimulatorPanel({ nodes, edges, variables, flowType, locale, 
         <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-muted-foreground" onClick={onReset}>
           <RotateCcw className="h-3.5 w-3.5" /> {tr('engine.flowSim.reset', locale)}
         </Button>
-        <span className={cn('ml-auto rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase', STATUS_TONE[status === 'idle' || status === 'running' ? 'ok' : status === 'notStarted' ? 'paused' : (status as SimStep['status'])] ?? 'bg-muted')}>
+        <span className={cn('ms-auto rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase', STATUS_TONE[status === 'idle' || status === 'running' ? 'ok' : status === 'notStarted' ? 'paused' : (status as SimStep['status'])] ?? 'bg-muted')}>
           {tr(`engine.flowSim.status.${status}`, locale)}
         </span>
       </div>
@@ -339,7 +339,7 @@ export function FlowSimulatorPanel({ nodes, edges, variables, flowType, locale, 
             <span>{tr('engine.flowSim.setVariables', locale)}</span>
             <button
               type="button"
-              className="ml-auto inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] hover:bg-muted/50"
+              className="ms-auto inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] hover:bg-muted/50"
               onClick={() => setScratch((p) => [...p, { k: '', v: '' }])}
             >
               <Plus className="h-3 w-3" /> {tr('engine.flowSim.add', locale)}
@@ -432,7 +432,7 @@ export function FlowSimulatorPanel({ nodes, edges, variables, flowType, locale, 
                     <span className="font-mono text-[10px] text-muted-foreground">{s.seq + 1}</span>
                     <span className="truncate font-medium">{s.label}</span>
                     <span className="text-[10px] uppercase text-muted-foreground">{s.type}</span>
-                    <span className={cn('ml-auto rounded px-1 py-0.5 text-[9px] font-semibold uppercase', STATUS_TONE[s.status])}>
+                    <span className={cn('ms-auto rounded px-1 py-0.5 text-[9px] font-semibold uppercase', STATUS_TONE[s.status])}>
                       {tr(`engine.flowSim.stepStatus.${s.status}`, locale)}
                     </span>
                   </div>
@@ -452,7 +452,7 @@ export function FlowSimulatorPanel({ nodes, edges, variables, flowType, locale, 
                             {/* An unguarded out-edge has no condition text: name it by its target (objectui#10692). */}
                             <span className="truncate">{ed.isDefault ? 'else' : (ed.condition ?? `→ ${targetName(ed.target)}`)}</span>
                             {/* `true` / `false` are the guard's CEL value, printed on the row's code line like the condition beside it. */}
-                            <span className={cn('ml-auto', ed.error && 'text-rose-600')}>
+                            <span className={cn('ms-auto', ed.error && 'text-rose-600')}>
                               {ed.error ? tr('engine.flowSim.edge.error', locale) : ed.result ? 'true' : 'false'}
                             </span>
                           </div>

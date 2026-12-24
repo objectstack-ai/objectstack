@@ -1018,6 +1018,22 @@ export interface HierarchyScopeContext {
  * {@link HierarchyScopeContext.depthLegs}; a call that carries them states each
  * depth and the units it applies in, and a resolver that applies them says so
  * with {@link IHierarchyScopeResolver.appliesDepthLegs}.
+ *
+ * **Who is in a unit.** Two rules an implementation MUST apply, with legs and
+ * without:
+ *
+ *  - **A membership counts within its dates.** A `sys_business_unit_member` row
+ *    counts from its `effective_from` until its `effective_to`: the first
+ *    instant counts, the last does not, an empty date is open, and a date that
+ *    cannot be read does not count. Outside them the row answers as if it were
+ *    deleted, both for the units the caller belongs to and for the owners a
+ *    unit brings. `isUnitMembershipActive` (`@objectstack/core`) is the rule.
+ *  - **A unit that is switched off gives its own people nothing**
+ *    (`sys_business_unit.active` is `false`), whether the caller is in it by a
+ *    membership or by an anchor: it is no starting point for either depth, and
+ *    an anchor there is still an anchor, so the caller does not fall back to
+ *    their membership units. A `unit_and_below` that starts at a unit above it
+ *    still walks through it, and brings its members and the units below it.
  */
 export interface IHierarchyScopeResolver {
   /**
