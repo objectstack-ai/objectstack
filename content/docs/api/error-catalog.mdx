@@ -380,6 +380,11 @@ array that is not a filter AST (a bad operator, a lone `["and"]`), a `filter`
 query parameter that is not valid JSON, and JSON that parses to something that
 is not a filter (`5`, `"done"`, `null`).  
 **Fix:** Use valid filter operators (`$eq`, `$ne`, `$gt`, `$lt`, `$in`, `$contains`, etc.) and a filter shape the [Data API](/docs/api/data-api) accepts — an object, or an array of `[field, operator, value]` conditions. The `error` message names the offending element.  
+**Details:** a condition on a field of a related record that the server refuses
+to run carries `details.reason` and `details.field`, the lookup the condition
+crosses. `relation_filter_limit` means more related records match than
+`details.limit`: narrow the condition. `relation_filter_unsupported` means the
+database cannot serve such a condition: remove it.  
 **Why it is an error and not an empty result:** a filter the server cannot run
 is never silently skipped, because skipping it would return the **unfiltered**
 result set — a response indistinguishable from a successful query.  
