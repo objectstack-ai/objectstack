@@ -105,6 +105,8 @@ import {
   bindRuleReferenceGuard,
   RULE_REBIND_TRIGGER_PACKAGE,
 } from './rule-hooks.js';
+import { repeatAfterCommit, reportError } from './after-commit-repeat.js';
+import { RULE_PASS_REMEDY, RulePassUnconfirmedError } from './rule-pass-second-reading.js';
 import { bindRuleProvenanceStamp, unbindRuleProvenanceStamp } from './sharing-rule-provenance.js';
 import { mergeRepeatedManualGrants } from './repeated-manual-grants.js';
 import { bindPrimaryBuHooks, backfillPrimaryBu } from './primary-bu-projection.js';
@@ -565,6 +567,11 @@ export class SharingServicePlugin implements Plugin {
    * backfill then only walked ACTIVE rules, the orphaned grant outlived every
    * restart. Boot phase is the honest predicate — before it, the backfill owes
    * this table a pass; after it, nothing else will do the work.
+   *
+   * An update or a delete made inside a transaction can end access, so the
+   * rebind and the reconcile run once more after its commit
+   * (`after-commit-repeat.ts`). An insert ends nobody's access, and the pass
+   * confirms the grants it writes itself (`rule-pass-second-reading.ts`).
    */
   private bindRuleRebindTriggers(engine: any, ctx: PluginContext): void {
     const scheduleRebind = (): Promise<void> => {
@@ -579,12 +586,16 @@ export class SharingServicePlugin implements Plugin {
      * rapid writes can't interleave their reconciles. Best-effort: a failure
      * logs and leaves the previous grants alone — it must never fail the
      * authoring write.
+     *
+     * `committed` is the repeat after a commit. A rule that is gone by then was
+     * deleted after this write, and that delete withdraws its grants.
      */
     const scheduleReconcile = (
       ruleId: string,
       deleted: boolean,
       previous: Record<string, unknown> | null,
       current: Record<string, unknown> | null,
+      committed = false,
     ): Promise<void> => {
       const run = this.ruleRebindChain.then(async () => {
         const ruleService = this.ruleService;
@@ -592,7 +603,11 @@ export class SharingServicePlugin implements Plugin {
         if (deleted) {
           await ruleService.revokeRuleGrants(ruleId);
         } else {
-          await ruleService.evaluateRule(ruleId, { isSystem: true } as any);
+          try {
+            await ruleService.evaluateRule(ruleId, { isSystem: true } as any);
+          } catch (err: any) {
+            if (!committed || err?.message !== 'RULE_NOT_FOUND') throw err;
+          }
         }
         // A row that held a declared rule's name there and no longer does:
         // the declaration is served there again (`declared-rule-backfill.ts`).
@@ -602,7 +617,7 @@ export class SharingServicePlugin implements Plugin {
       return run;
     };
 
-    const makeHandler = (deleted: boolean) => async (hookCtx: any) => {
+    const rebindOrWarn = async (): Promise<void> => {
       try {
         await scheduleRebind();
       } catch (err: any) {
@@ -610,6 +625,11 @@ export class SharingServicePlugin implements Plugin {
           error: err?.message,
         });
       }
+    };
+
+    const makeHandler = (event: string) => async (hookCtx: any) => {
+      const deleted = event === 'afterDelete';
+      await rebindOrWarn();
       // [#4433] Skip only while the boot backfill still owes this table a
       // pass. Declared-rule seeding and package bootstrap run before
       // `kernel:bootstrapped`, and that pass reconciles every rule, so
@@ -625,9 +645,27 @@ export class SharingServicePlugin implements Plugin {
         ? hookCtx.previous as Record<string, unknown>
         : null;
       const current = deleted ? null : { ...(previous ?? {}), ...(data && typeof data === 'object' ? data : {}) };
+      if (event !== 'afterInsert') {
+        await repeatAfterCommit(engine, hookCtx, `rule-rebind:${ruleId}`, [], async () => {
+          await rebindOrWarn();
+          try {
+            await scheduleReconcile(ruleId, deleted, previous, current, true);
+          } catch (err: any) {
+            if (err instanceof RulePassUnconfirmedError) return; // already reported, naming the rule and the remedy
+            const rule = String((current ?? previous)?.name ?? ruleId);
+            reportError(
+              ctx.logger,
+              `SharingServicePlugin: a write to sharing rule '${rule}' committed, and reconciling its grants failed, so ` +
+                `they may not match the rule until a pass confirms them. Remedy: ${deleted ? 'restart the server' : RULE_PASS_REMEDY}.`,
+              { rule, id: ruleId, error: err?.message },
+            );
+          }
+        });
+      }
       try {
         await scheduleReconcile(ruleId, deleted, previous, current);
       } catch (err: any) {
+        if (err instanceof RulePassUnconfirmedError) return; // already reported, naming the rule and the remedy
         ctx.logger.warn('SharingServicePlugin: sharing-rule grant reconcile failed — grants left unchanged', {
           rule: ruleId,
           error: err?.message,
@@ -636,7 +674,7 @@ export class SharingServicePlugin implements Plugin {
     };
 
     for (const event of ['afterInsert', 'afterUpdate', 'afterDelete']) {
-      engine.registerHook(event, makeHandler(event === 'afterDelete'), {
+      engine.registerHook(event, makeHandler(event), {
         object: 'sys_sharing_rule',
         packageId: RULE_REBIND_TRIGGER_PACKAGE,
         priority: 200,

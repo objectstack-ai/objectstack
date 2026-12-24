@@ -20,6 +20,7 @@ export const ko: TranslationData = {
         nav_workbench_tasks: { label: '작업' },
         nav_workbench_notes: { label: '메모' },
         nav_workbench_approvals: { label: '승인' },
+        nav_workbench_people: { label: '주소록' },
       },
     },
     account: {

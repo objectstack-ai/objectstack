@@ -99,7 +99,7 @@ const KEYS = [
   'console.ai.connectionWaiting',
   'console.ai.connectionStalled',
   'console.ai.connectionOffline',
-  // console.ai — the "no AI in this deployment" dead end (5)
+  // console.ai — the "no assistant answers this account" dead end (5)
   'console.ai.unavailableTitle',
   'console.ai.unavailableDescription',
   'console.ai.unavailableError',
@@ -377,6 +377,17 @@ describe('objectui#3546 slice four — the console namespace', () => {
       // the aggregate above.
       const { result } = renderHook(() => useObjectTranslation(), { wrapper: wrapperFor(lang) });
       expect(result.current.t(key)).toBe(expected);
+    });
+
+    it('the no-assistant sentence names both reasons, never the system alone (objectstack#44698)', () => {
+      // The agent catalog is filtered per person, so it is as empty for a person
+      // without access as on a system without AI. A sentence that names only the
+      // second is false for the first, whose colleagues are using the assistant.
+      const sentence = (lang: string) =>
+        renderHook(() => useObjectTranslation(), { wrapper: wrapperFor(lang) }).result.current.t('console.ai.unavailableDescription');
+      expect(sentence('en')).toMatch(/an administrator hasn't given it access, or AI isn't enabled on this system/);
+      expect(sentence('zh-Hans')).toMatch(/管理员尚未为此账号开通，或系统未启用 AI/);
+      expect(sentence('zh-Hant')).toMatch(/管理員尚未為此賬號開通，或系統未啟用 AI/);
     });
 
     it('the ru pack keeps ё, matching its own console neighbours', () => {

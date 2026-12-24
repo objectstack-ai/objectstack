@@ -52,6 +52,13 @@
  *  2. Every other item's delete and save inside ONE `engine.transaction()`, the
  *     package commit recorded inside it too. Any refusal rolls them back and
  *     undoes phase 1.
+ *     Nothing here is announced as `metadata:reloaded`: that signal is awaited
+ *     and its subscribers ask for a connection of their own, which a store with
+ *     one connection cannot give while the transaction holds it. The save door
+ *     stands its position announcement down for this door
+ *     (`carriesDefinitionOver`), the delete door has none to make
+ *     (`heldNameExemption`), and the route announces the moved positions once,
+ *     after this door has answered `moved`.
  *  3. On a runtime that cannot roll back (`engineCanRollBack`), a refusal undoes
  *     every step already taken, newest first.
  *
@@ -388,7 +395,7 @@ export class ProtocolPackageMoveInFacet {
 
         // [#40333, ADR-0146 D3 merge question 18] The type gate, per item,
         // before any write: the organization customization package takes
-        // positions and permission sets only. Judged here rather than left to
+        // positions, permission sets and views only. Judged here rather than left to
         // each item's save, which would refuse only after the loose row was
         // deleted (and the move then undone). See
         // `organizationCustomizationTypeRefusal`.

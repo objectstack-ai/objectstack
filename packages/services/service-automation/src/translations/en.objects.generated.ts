@@ -361,5 +361,185 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Created At"
       }
     }
+  },
+  sys_sync_run: {
+    label: "Sync Run",
+    pluralLabel: "Sync Runs",
+    description: "One row per pull of a mapping: where it read from, what it wrote, how it ended, and the read position the next pull starts from.",
+    fields: {
+      id: {
+        label: "Run ID"
+      },
+      organization_id: {
+        label: "Organization",
+        help: "The organization the pull ran in: the organization of the job that drove it."
+      },
+      mapping: {
+        label: "Mapping",
+        help: "The mapping whose source was pulled, or whose rows were purged. '(no source)', which no mapping can be named, on a purge of the rows that name none."
+      },
+      operation: {
+        label: "Operation",
+        help: "'pull': the rows were copied from the source; 'purge': the rows of one mapping were removed for good; 'purge_without_package': the rows of a mapping's name that say no app, written before the platform recorded which app the mapping comes from, were removed for good; 'purge_without_source': the rows that name no mapping were removed for good.",
+        options: {
+          pull: "pull",
+          purge: "purge",
+          purge_without_package: "purge_without_package",
+          purge_without_source: "purge_without_source"
+        }
+      },
+      requested_by: {
+        label: "Requested By",
+        help: "The user who asked for the purge or started the pull. Empty for a pull that ran on its schedule."
+      },
+      mapping_package: {
+        label: "Mapping Package",
+        help: "The app the mapping comes from. Filled in by the platform; empty for mappings created here."
+      },
+      target_object: {
+        label: "Target Object",
+        help: "The object the pulled rows were written to. Empty when the pull was refused before the mapping was read."
+      },
+      source_kind: {
+        label: "Source Kind",
+        help: "Which source the mapping declares: `connectorSource` or `datasourceSource`. Empty when the pull was refused before the mapping was read.",
+        options: {
+          connector: "connector",
+          datasource: "datasource"
+        }
+      },
+      source: {
+        label: "Source",
+        help: "Where the rows came from: the federated object a datasource source names, or the connector instance a connector source names."
+      },
+      datasource: {
+        label: "Datasource",
+        help: "The datasource the federated object lives on. Empty for a connector source."
+      },
+      read_path: {
+        label: "Read Path",
+        help: "How a datasource source was read: 'builtin', windows read whole and paged by the key; 'floored', a plugin driver read through the platform's row cap. Empty for a connector source.",
+        options: {
+          builtin: "builtin",
+          floored: "floored"
+        }
+      },
+      job_run_id: {
+        label: "Job Run",
+        help: "The background job run that started this pull, as the job run history names it. Empty when no job run started the pull (also when a person started the job by hand), and when the job service that ran it keeps no run history (it wrote no run row to name)."
+      },
+      trigger: {
+        label: "Trigger",
+        help: "Why the pull started: 'schedule', on its job's schedule; 'manual', when someone started it now. Empty when no job started the pull, or the job service sent no trigger.",
+        options: {
+          schedule: "schedule",
+          manual: "manual"
+        }
+      },
+      status: {
+        label: "Status",
+        help: "'completed': every row read was written, and no row an earlier pull refused is left; 'degraded': the pull ended, but the import runner refused some rows (`refused_count`), or rows an earlier pull refused are still not written (`open_refused_count`); 'failed': the pull was refused or stopped (`failure_reason`).",
+        options: {
+          running: "running",
+          completed: "completed",
+          degraded: "degraded",
+          failed: "failed"
+        }
+      },
+      started_at: {
+        label: "Started At"
+      },
+      ended_at: {
+        label: "Ended At"
+      },
+      read_count: {
+        label: "Read",
+        help: "Rows the source answered and the pull handed to the writer."
+      },
+      created_count: {
+        label: "Created"
+      },
+      updated_count: {
+        label: "Updated"
+      },
+      refused_count: {
+        label: "Refused",
+        help: "Rows the import runner refused (a row verdict, not a refused pull)."
+      },
+      purged_count: {
+        label: "Purged",
+        help: "Rows the purge has removed so far. Empty for a pull."
+      },
+      left_count: {
+        label: "Left",
+        help: "Rows the purge left because they do not say which app the mapping comes from, and no run record does. Purge the rows without an app to remove them. Empty for a pull."
+      },
+      marked_deleted_count: {
+        label: "Marked Deleted",
+        help: "Rows this pull marked deleted at the source (`_sync_deleted_at`): gone from a complete full read, or carrying the source's `deletedField` value."
+      },
+      cleared_deleted_count: {
+        label: "Marks Cleared",
+        help: "Rows whose deleted mark (`_sync_deleted_at`) this pull cleared, because it read them again and the source did not say they are deleted."
+      },
+      deletes: {
+        label: "Deletes",
+        help: "What the pull did about rows the source deleted: 'judged' (a complete full read marked every row it did not read), 'by deletedField' (an incremental pull marked through the source's deletedField), 'ignored' (deletePolicy: 'ignore'), or 'unjudged, …' with the reason a full pull marked nothing by absence: 'null watermark', 'no paging declared' or 'rows refused' (and 'pages not followed' on a run recorded before a connector pull read every page). 'unjudged, deletedField not seen' is any pull that declares deletedField and read rows of which none carried it, so they all read as not deleted (a full pull that is unjudged for one of the reasons above records that reason instead): ordinary for a source that sends the flag on deleted rows only, and otherwise a sign that the source dropped the field, most of all when `cleared_deleted_count` is not 0. Empty when the pull failed, and for a connector pull whose target carries no provenance columns, which judges no deletes."
+      },
+      skipped_null_watermark: {
+        label: "Skipped (NULL Watermark)",
+        help: "Source rows in the job's organization whose watermark field is NULL, which no read window holds: counted by a datasource pull, empty for a connector source. Through a plugin driver's row cap, a count above the cap is recorded as the cap plus one: more than the cap."
+      },
+      refused_rows: {
+        label: "Refused Rows",
+        help: "The first 50 rows this pull refused, each with its key in the source, the reason code and the field; `refused_count` is the total. A key is the row's `upsertKey` value and may be personal data, so only administrators read this. Empty when the pull refused none."
+      },
+      open_refused_rows: {
+        label: "Rows Still Not Written",
+        help: "Rows this pull or an earlier one refused that no pull has written since, up to 200, each with its key in the source, the reason code, the field, and the run and time that refused it last; `more: true` says there were more. Kept only on the run that holds the read position. A row leaves when a pull writes it, or when a full pull ends without refusing it, which is also the only way for a row the source has deleted and for one with no key; a full pull of a `connectorSource` that declares no `paging` removes only the rows it wrote. A key may be personal data, so only administrators read this."
+      },
+      open_refused_count: {
+        label: "Still Not Written",
+        help: "How many refused rows, from this pull or an earlier one, were still not written when it ended. 200 may stand for more, and rows with no key are counted once per reason. Empty when the pull failed."
+      },
+      drift: {
+        label: "Source Columns Check",
+        help: "Whether the pull judged that the source still has every field its mapping reads: 'judged' (they are all there), or 'unjudged, …' with the reason: 'incremental pull' (a connector pull that read only what changed, from a source that declares no response shape), 'no rows read', or 'columns not readable' (neither a read nor the driver's introspection could say). A pull that can judge the source's columns judges the deletedField one with them. Empty when the pull failed; one that found a field gone fails with the reason source_column_missing."
+      },
+      watermark_field: {
+        label: "Watermark Field",
+        help: "The field the read position is a value of: `datasourceSource.watermark.field`, or the connector source's watermark target."
+      },
+      watermark_from: {
+        label: "Read From",
+        help: "Where the pull started reading: the position the last committed run stored. When none is stored, a datasource pull (and every one that declares `full: true`) starts at `watermark.start`, and a connector pull reads from the source's start and leaves this empty. An ISO date-time, an ISO date or a number, or the text a connector source's target field holds."
+      },
+      watermark_committed: {
+        label: "Committed Position",
+        help: "The read position this run committed, at its last finished window or, on a connector source, after its last page (there, on a date target, never past the moment the read began): the next pull of the same mapping in this organization starts there, when it reads the same source and field into the same target. Empty when the run committed none: it wrote no row, it is a full pull of a connector source, or a connector pull stopped before its last page."
+      },
+      committed_at: {
+        label: "Committed At",
+        help: "When `watermark_committed` was last written. The next pull reads the position of the run committed last."
+      },
+      holds_position: {
+        label: "Holds Read Position",
+        help: "True on the one run per mapping (its package and name) and organization whose committed position the next pull starts from. Retention never removes that row."
+      },
+      failure_reason: {
+        label: "Failure Reason",
+        help: "Why a failed run ended: the pull's refusal reason (e.g. 'sync_bounds_not_pushed'), 'interrupted' for a run a stopped server left running, or 'failed'."
+      },
+      failure: {
+        label: "Failure",
+        help: "The platform's sentence for a failed run. Never a remote driver's or upstream service's own text."
+      },
+      created_at: {
+        label: "Created At"
+      },
+      updated_at: {
+        label: "Updated At"
+      }
+    }
   }
 };
