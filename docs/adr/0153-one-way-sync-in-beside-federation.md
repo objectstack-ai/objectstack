@@ -477,13 +477,13 @@ the pages come in key order or in an order the platform cannot see.
 > Every place in this record that says an incremental pull starts at the committed position, or reads nothing below
 > it, is read so where a mapping sets a stretch.
 >
-> **A record read twice is not written twice.** A row the stretch reads again is matched by `upsertKey` and updates
-> its one copy; it never adds a second row. D4 already requires `upsert` with an `upsertKey` of every sourced
-> mapping, and "Ties are read again" above already rests on it. **It is still an update, and that is what the
-> setting costs.** Every run reads the rows of the stretch from the source again and writes each one again, changed
-> or not: the pull stamps `_sync_pulled_at` and `_sync_run_id` on every row it writes, and the write runs the
-> target's hooks and automation as every write of a pull does. So a stretch is set as long as the delay it covers,
-> and no longer.
+> **A record read twice keeps one copy.** A row the stretch reads again is matched by `upsertKey` and updates its
+> one copy; it never adds a second row. D4 already requires `upsert` with an `upsertKey` of every sourced mapping,
+> and "Ties are read again" above already rests on it. **It is still an update, and that is what the setting
+> costs.** Every run reads the rows of the stretch from the source again and updates each copy again, changed or
+> not: the pull stamps `_sync_pulled_at` and `_sync_run_id` on every row it writes, and the write runs the target's
+> hooks and automation as every write of a pull does. So a stretch is set as long as the delay it covers, and no
+> longer.
 >
 > **The run record says where the read began.** `watermark_from`
 > (`packages/services/service-automation/src/sys-sync-run.object.ts#SysSyncRun`, labelled "Read From") holds the
