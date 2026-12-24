@@ -449,9 +449,12 @@ notification:
   hole beside other text is not caught: with `low-stock-{{ record.sku }}`, every
   record without a `sku` shares the key `low-stock-`. Use a value every record
   has, such as `record.id`.
-- **In a flow that runs before the save.** On PostgreSQL, two saves that overlap
-  with one new key can fail one of the two saves, which then has to be saved
-  again. A flow that runs after the save is not affected.
+- **In a flow that runs before the save.** Two saves that overlap with one
+  new key are both stored: one sends, the other skips. Do not let another branch
+  of such a flow write records at the same moment as this step, for example in a
+  `parallel` block. On PostgreSQL, when the step finds its key just taken, that
+  write can fail, or be undone without an error. Put it before or after the step.
+  A flow that runs after the save is not affected.
 
 **A `notify` node mails a person who is not a user through an email field.**
 An applicant who came in through a public form has no account, so no user id
