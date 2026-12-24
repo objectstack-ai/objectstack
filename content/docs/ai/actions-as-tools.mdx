@@ -114,14 +114,12 @@ export const triageCaseAction = {
 The `ai.exposed` flag is the author's opt-in for the action itself. The open MCP
 path (`list_actions` / `run_action`) serves an action, and the ObjectOS
 in-product chat runtime generates a tool from it, **only** when
-`ai.exposed === true` (and then `ai.description` is required, ≥ 40 chars). An
-action nobody opted in is invisible to agents and fail-closed at invocation,
-even for a caller who holds every required capability — because the body runs
-trusted, author opt-in, not a data-layer backstop, is the boundary (#2849).
-
-A [tool record](/docs/ai/tools) bound to the action is an opt-in too, for the
-ObjectOS in-product assistant alone: it opens an action that declares no
-`ai.exposed` there, and the action stays invisible over MCP.
+`ai.exposed === true` (and then `ai.description` is required, ≥ 40 chars). In the
+ObjectOS assistant, and only there, a [tool record](/docs/ai/tools) bound to the
+action is an opt-in too, and it needs no flag. An action with neither is
+invisible to agents and fail-closed at invocation, even for a caller who holds
+every required capability — because the body runs trusted, author opt-in, not a
+data-layer backstop, is the boundary (#2849).
 </Callout>
 
 ## What gets exposed
