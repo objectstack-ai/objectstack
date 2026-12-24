@@ -13,6 +13,12 @@
  * | an `openapi` connector's declared response     | {@link declaredRecordFields}                | every pull      |
  * | any other connector response                   | the records themselves ({@link UnseenFields}) | full pulls only |
  *
+ * The first two judge the field `deletedField` names with the mapped ones
+ * (ADR-0153 D3): gone, it reads as "not deleted" on every row, and the pull
+ * would clear the marks. The records alone cannot judge it, because many sources
+ * send the flag on deleted records only: such a run says that no record carried
+ * the field (`./sync-delete-mark.ts`).
+ *
  * What the pull could not judge it says: the run record's `drift` reads
  * `unjudged, …` with the reason ({@link SyncDriftNote}).
  */
@@ -48,13 +54,34 @@ export function mappedSourceFields(artifact: MappingArtifactLike): Map<string, s
     return fields;
 }
 
-/** `'amount' (copied onto 'total')`, for each of `names`. */
-function namedFields(names: Iterable<string>, fields: ReadonlyMap<string, string[]>): string {
-    return [...names].map((name) => `'${name}' (copied onto ${(fields.get(name) ?? []).map((t) => `'${t}'`).join(', ')})`).join(', ');
+/** `'amount' (copied onto 'total')`, for each of `names`; the one that is `deletedField` says so. */
+function namedFields(names: Iterable<string>, fields: ReadonlyMap<string, string[]>, deletedField?: string): string {
+    return [...names].map((name) => {
+        const targets = fields.get(name) ?? [];
+        const uses = [
+            ...(targets.length > 0 ? [`copied onto ${targets.map((t) => `'${t}'`).join(', ')}`] : []),
+            ...(name === deletedField ? ['the deletedField'] : []),
+        ];
+        return `'${name}' (${uses.join(', and ')})`;
+    }).join(', ');
 }
 
-const KEEPS_OLD_VALUES = 'A pull that went on would report success while every copied row kept its old value. '
-    + 'Nothing was written and the read position did not move.';
+const NOTHING_WRITTEN = 'Nothing was written and the read position did not move.';
+
+/** What a pull that went on without `missing` would have done: to the copied values, or to the delete marks alone. */
+function harmOf(missing: readonly string[], fields: ReadonlyMap<string, string[]>): string {
+    return (missing.some((field) => fields.has(field))
+        ? 'A pull that went on would report success while every copied row kept its old value.'
+        : 'A pull that went on would show every row the source deleted as live again.') + ` ${NOTHING_WRITTEN}`;
+}
+
+/** The ways out other than restoring the field: `mapped` for a mapped one, and the `deletedField`'s own. */
+function waysOut(missing: readonly string[], fields: ReadonlyMap<string, string[]>, deletedField: string | undefined, mapped: string): string {
+    return [
+        ...(missing.some((field) => fields.has(field)) ? [mapped] : []),
+        ...(deletedField !== undefined && missing.includes(deletedField) ? ["name another deletedField or declare deletePolicy: 'ignore'"] : []),
+    ].join('; ');
+}
 
 // ── the connector source ────────────────────────────────────────────────────
 
@@ -123,10 +150,10 @@ const LITERAL_NAMES = ' A source name is one key of the record, never a path int
  * `seen` says what they are missing from, `restore` how they come back.
  */
 export function connectorColumnMissing(
-    mapping: string, missing: readonly string[], fields: ReadonlyMap<string, string[]>, seen: string, restore: string,
+    mapping: string, missing: readonly string[], fields: ReadonlyMap<string, string[]>, seen: string, restore: string, deletedField?: string,
 ): string {
-    return `Mapping "${mapping}": source_column_missing — ${seen} ${namedFields(missing, fields)}. ${KEEPS_OLD_VALUES} ${restore}, `
-        + 'or change fieldMapping: name the field that replaced it, or remove the entry.'
+    return `Mapping "${mapping}": source_column_missing — ${seen} ${namedFields(missing, fields, deletedField)}. ${harmOf(missing, fields)} ${restore}, `
+        + `or ${waysOut(missing, fields, deletedField, 'change fieldMapping: name the field that replaced it, or remove the entry')}.`
         + (missing.some((name) => name.includes('.')) ? LITERAL_NAMES : '');
 }
 
@@ -142,6 +169,8 @@ export interface DatasourceDriftInit {
     readPath: SyncReadPath;
     /** {@link mappedSourceFields}. */
     fields: ReadonlyMap<string, string[]>;
+    /** The field the pull reads deletes from, under `deletePolicy: 'mark'`. */
+    deletedField?: string;
     /** Read at most one row of the source under the pull's organization predicate. */
     readOne(where: Where | undefined): Promise<Rec[]>;
     /** The driver's live introspection of the datasource; absent when nothing serves it. */
@@ -153,8 +182,8 @@ export interface DatasourceDriftInit {
 type Presence = 'present' | 'missing' | 'unknown';
 
 /**
- * Judges a datasource pull's mapped columns, once, on the first rows it read
- * and before they are written.
+ * Judges a datasource pull's mapped columns, and the one `deletedField` names,
+ * once, on the first rows it read and before they are written.
  *
  * A column with a value on any of those rows is there. One empty on all of
  * them is asked about, because the engine answers a declared field whose
@@ -178,6 +207,8 @@ type Presence = 'present' | 'missing' | 'unknown';
  */
 export class DatasourceDriftJudge {
     note: SyncDriftNote = 'unjudged, no rows read';
+    /** Whether the first rows, or a read, showed that the source has the `deletedField` column. */
+    hasDeletedField = false;
     private done = false;
     private readonly remoteOf = new Map<string, string>();
     /** The remote table as the binding names it, with its schema when the binding gives one. */
@@ -196,7 +227,10 @@ export class DatasourceDriftJudge {
     async judge(rows: readonly Rec[]): Promise<void> {
         if (this.done || rows.length === 0) return;
         this.done = true;
-        const empty = [...this.init.fields.keys()].filter((f) => rows.every((row) => row[f] === null || row[f] === undefined));
+        const { fields, deletedField } = this.init;
+        const judged = new Set([...fields.keys(), ...(deletedField === undefined ? [] : [deletedField])]);
+        const empty = [...judged].filter((f) => rows.every((row) => row[f] === null || row[f] === undefined));
+        this.hasDeletedField = deletedField !== undefined && !empty.includes(deletedField);
         const id = rows[0].id;
         await this.settle(empty, id === null || id === undefined ? undefined : { id } as Where);
     }
@@ -228,14 +262,17 @@ export class DatasourceDriftJudge {
         if (missing.length > 0) {
             this.init.refuse('INTEGRATION_ERROR', 502, 'source_column_missing', this.sentence(missing, listed));
         }
+        const { deletedField } = this.init;
+        if (deletedField !== undefined && verdicts.get(deletedField) === 'present') this.hasDeletedField = true;
         const unknown = [...verdicts].filter(([, v]) => v === 'unknown').map(([f]) => f);
         this.note = unknown.length > 0 ? 'unjudged, columns not readable' : 'judged';
         if (unknown.length > 0) {
             this.init.logger.warn(
                 `[Automation] datasource pull: mapping "${this.init.mapping}" cannot tell whether the source still has `
-                + `${namedFields(unknown, this.init.fields)}: every row read so far has no value there, and `
+                + `${namedFields(unknown, this.init.fields, deletedField)}: every row read so far has no value there, and `
                 + `neither a read nor the introspection of datasource '${this.init.datasource}' settled it. The pull goes on; if the column is gone, `
-                + `the copied rows keep their old values. Check the columns of '${this.remoteTable}'.`,
+                + `the copied rows keep their old values${deletedField !== undefined && unknown.includes(deletedField)
+                    ? ', and every row the source deleted reads as live again' : ''}. Check the columns of '${this.remoteTable}'.`,
             );
         }
     }
@@ -284,16 +321,17 @@ export class DatasourceDriftJudge {
     }
 
     private sentence(missing: readonly string[], listed: ReadonlySet<string> | undefined): string {
-        const { mapping, object, datasource, fields } = this.init;
+        const { mapping, object, datasource, fields, deletedField } = this.init;
         const columns = missing.map((field) => {
             const remote = this.remote(field);
             const variant = [...listed ?? []].find((c) => c !== remote && c.toLowerCase() === remote.toLowerCase());
-            return `'${remote}', read as ${namedFields([field], fields)}`
+            return `'${remote}', read as ${namedFields([field], fields, deletedField)}`
                 + (variant ? `; the table has '${variant}', which differs only by letter case` : '');
         });
         return `Mapping "${mapping}": source_column_missing — '${this.remoteTable}' on datasource '${datasource}' has no column `
-            + `${columns.join(', and no column ')}. ${KEEPS_OLD_VALUES} Restore the column, or name the one that replaced it in `
-            + `external.columnMap of '${object}'; if it is no longer needed, remove its fieldMapping entry.`;
+            + `${columns.join(', and no column ')}. ${harmOf(missing, fields)} Restore the column, or name the one that replaced it in `
+            + `external.columnMap of '${object}'; if it is no longer needed, `
+            + `${waysOut(missing, fields, deletedField, 'remove its fieldMapping entry')}.`;
     }
 
     private remote(field: string): string {

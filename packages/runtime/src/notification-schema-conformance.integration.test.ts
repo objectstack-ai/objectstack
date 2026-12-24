@@ -31,6 +31,8 @@
 // it.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
 import { ObjectKernel, Plugin, PluginContext } from '@objectstack/core';
 import { HonoServerPlugin } from '@objectstack/plugin-hono-server';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
@@ -50,7 +52,7 @@ import type { ServiceObject } from '@objectstack/spec/data';
 import { createDispatcherPlugin } from './dispatcher-plugin.js';
 import { DriverPlugin } from './driver-plugin.js';
 import { captureExpectedReadRefusals } from './expected-read-refusal-noise.js';
-import { installDefaultOrganization } from './default-organization.testkit.js';
+import { installDefaultOrganization, seedDefaultOrganizationMembers } from './default-organization.testkit.js';
 
 // One inbox per concern. The mark-read routes MUTATE read-state, so a shared
 // user would make these suites order-dependent — the unread fixture the gap
@@ -315,6 +317,9 @@ describe('[#5792] the notification wire bodies conform to the schemas the catalo
     // A real `single` install's Default Organization: the system writes below
     // derive it (ADR-0131 D9), as a fresh NOT NULL tenant column requires (D1).
     await installDefaultOrganization(authzEngine);
+    // The notices below belong to that organization, so their readers are its
+    // members (ADR-0093 D8.1).
+    await seedDefaultOrganizationMembers(authzEngine, [LIST_USER, MARK_USER, GAP_USER]);
 
     const httpServer = kernel.getService<IHttpServer>('http.server');
     baseUrl = `http://127.0.0.1:${httpServer.getPort!()}`;
@@ -360,8 +365,8 @@ describe('[#5792] the notification wire bodies conform to the schemas the catalo
    * pinned the symptom, and it is exactly what had to move once the read was
    * closed. ⛔ It is not simply deleted. What it asserted about grant
    * resolution — "these five reads really happen on this path" — is asserted
-   * here in the direction the fix runs: each read SUCCEEDS, and answers `[]`
-   * because the state is empty rather than because the table is missing. That
+   * here in the direction the fix runs: each read SUCCEEDS, and answers
+   * with the state there is (the seeded memberships, else none). That
    * distinction is the whole of #18070.
    *
    * ⛔ Remove the `AUTHZ_RESOLVER_OBJECTS` registration in `beforeAll` and
@@ -371,7 +376,9 @@ describe('[#5792] the notification wire bodies conform to the schemas the catalo
   const expectResolverAuthzReadsSucceed = async (): Promise<void> => {
     const data = kernel.getService<IDataEngine>('data');
     for (const table of PROVISIONED_AUTHZ_TABLES) {
-      await expect(data.find(table, { where: {} })).resolves.toEqual([]);
+      const rows = await data.find(table, { where: {} });
+      // The memberships `beforeAll` seeded are the one state these tables hold.
+      expect(rows.every((row) => table === 'sys_member' && String(row.id).startsWith('member_')), table).toBe(true);
     }
   };
 

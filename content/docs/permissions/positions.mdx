@@ -71,11 +71,56 @@ await objectql.object('sys_user_position').insert({
 
 `business_unit_id` is the **assignment-level BU anchor** with exactly three
 consumers: it anchors *where* the assignment's `readScope`/`writeScope` depth
-applies (a 华东 sales manager gets manager depth in 华东 only), it is the
+applies (a 华东 sales manager gets manager depth in 华东 only,
+[below](#record-depth-with-several-positions)), it is the
 delegated-administration boundary ("assignments you create must target your
 subtree" — see below), and it is the audit fact ("manager *of what*").
 Capability bits are never BU-scoped — positions never bind to a business unit
 at the definition level.
+
+### Record depth with several positions
+
+A post is one position held in one unit, or held without a unit. A person's
+direct permission set grants, the `everyone` baseline and each position that
+comes with an organization membership count as posts without a unit. `readScope` and `writeScope` are
+read post by post, and what the posts bring adds up:
+
+- **Each post brings the widest depth its own permission sets declare** on the
+  object. The sets of one position combine; the sets of two positions do not.
+- **`unit` and `unit_and_below` apply in the post's unit.** They reach the
+  records owned by the people of that unit, and of the units below it. A post
+  without a unit applies in every unit the person belongs to
+  (`sys_business_unit_member`).
+- **`own_and_reports` follows the manager chain** (`sys_user.manager_id`),
+  whatever the unit. It stands beside the unit depth another post brings.
+- **A post's write depth counts when the person may write there by that post, by
+  a direct grant or by the `everyone` baseline**: one of those permission sets
+  lets them edit or delete records of the object, for example, or holds Modify
+  All. The write grant of another position, or of a membership position, does
+  not count for it. The depth stays the post's: a permission set granted
+  directly to one user, with the edit grant and no depth, makes the
+  `writeScope` of their position count in that position's unit only.
+- **A post's read depth has no such condition**: the grant to read may come from
+  any post.
+- **`org` depth, View All and Modify All cover the whole organization** and
+  ignore the unit. Permission bits combine across every post, as they always
+  have.
+
+The depth reaches people, and through them the records they own. Someone who
+belongs to two units brings the records they own to the managers of both.
+
+One person holds a position once in an organization, so the same position cannot
+be assigned in two units. There are three ways to give someone a position's
+depth where they need it:
+
+1. set the business unit on an assignment that has none;
+2. anchor the assignment at a unit above both, for a `unit_and_below` depth: it
+   then applies in every unit below that one;
+3. assign a second position that carries the same permission sets, in the other
+   unit.
+
+[`os migrate record-depth`](/docs/deployment/cli) lists, for a deployment that
+is about to upgrade to this rule, the people whose reach changes.
 
 Writes to `sys_user_position` are **governed** (ADR-0090 D12): tenant-level
 admins pass; a delegated admin needs an `adminScope` covering the assignment

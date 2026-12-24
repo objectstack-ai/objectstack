@@ -168,6 +168,21 @@ This is the daily 90%. An assignment is one row: **User Position**
 (`sys_user_position`) = *user* + *position* + optionally the **business unit**
 they hold it in. The anchor decides *where* the position's depth grants apply
 — "sales manager **of East**" sees East's records, not the whole company's.
+A person with positions in several units gets each position's depth in its own
+unit, and a position assigned without a unit applies in every unit the person
+belongs to. A position's write depth counts when that position, a permission set
+granted to the person directly, or what everyone holds lets them change records
+of the object at all; the grant of another position does not count for it. So an
+edit grant given to one user makes their position's write depth count, in that
+position's unit. Organization-wide depth and
+View All / Modify All ignore the unit, and `own_and_reports` follows the
+manager chain. The depth reaches the people of the unit: someone who belongs to
+two units brings the records they own to both managers.
+
+One person holds a position once, so you cannot assign the same position to
+them in a second unit. Set the unit on the assignment, anchor it at a unit above
+both, or assign a second position with the same permission sets
+([details](/docs/permissions/positions#record-depth-with-several-positions)).
 
 From **Setup → Access & Sharing → Positions**, open a position and add its
 holders on its **Members** tab. Holders added there carry no business-unit anchor; to
@@ -330,9 +345,9 @@ Content-Type: application/json
 - `{ "acknowledge": true }` alone keeps the stored value after an app
   upgrade (**Setup → Upgrade Notices**, 「保持我的设置」): the value does not
   change, and the extension records the app's current version as its
-  `basedOn`, so the notices about it leave that page. The boot report still
-  lists the value. With nothing stored, it is refused `400 VALIDATION_FAILED`
-  naming `acknowledge`.
+  `basedOn`, so the notices about it leave that page and the upgrade
+  notification. The server log still lists the value at every start. With
+  nothing stored, it is refused `400 VALIDATION_FAILED` naming `acknowledge`.
 - A caller without `manage_metadata` is refused `403`, the read included. So
   is an organization's administrator under `group` or `isolated`.
 

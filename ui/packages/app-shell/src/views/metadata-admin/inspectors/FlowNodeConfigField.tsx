@@ -40,6 +40,7 @@ import { FlowExprIssue } from './FlowExprIssue.js';
 import { expressionSource } from './expression-envelope.js';
 import { useServerHoldAt } from '../draftVerdict.js';
 import { FlowFieldHelp } from './FlowFieldHelp.js';
+import { FlowVariableNameInput, FlowVariableNameNote, isFlowVariableNameField } from './FlowVariableNameInput.js';
 import {
   isEditableValueEnvelope,
   isRecordFieldValueSlot,
@@ -751,6 +752,7 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
   const conditionRefusals = asConditionBuilder ? [] : conditionHeld;
 
   const secretId = React.useId();
+  const variableNameId = React.useId();
   const control = (() => {
     if (valueSlot) {
       return (
@@ -850,6 +852,8 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
           // as refused, and the declared keys no sibling field types are
           // suggested in the key cell.
           ...(field.acceptedKeys ? acceptedKeyProps(field.acceptedKeys, field.omitKeys, locale) : {}),
+          // objectstack#43647 — an assignment's keys are the variables it sets.
+          keysNameVariables: context?.node?.type === 'assignment' && field.path.join('.') === 'config.assignments',
         };
         // objectui#11788 — a record node's field-value map: its keys are fields
         // of the node's own target object, so the key cell lists them. The
@@ -1131,7 +1135,31 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
         );
       case 'expression':
       case 'text':
-      default:
+      default: {
+        // objectstack#43647 — a key that names a variable takes a name, not a text.
+        if (field.kind === 'text' && isFlowVariableNameField(field.path)) {
+          const name = value != null ? String(value) : '';
+          return (
+            <div className="space-y-1">
+              <Label htmlFor={variableNameId} className="text-xs text-muted-foreground">
+                {field.label}
+                {required && <RequiredMarker />}
+              </Label>
+              <FlowVariableNameInput
+                dotted
+                id={variableNameId}
+                aria-describedby={`${variableNameId}-note`}
+                aria-required={required ? true : undefined}
+                value={name}
+                onValueChange={(v) => onCommit(v)}
+                placeholder={field.placeholder}
+                disabled={disabled}
+                className="h-8 font-mono text-xs"
+              />
+              <FlowVariableNameNote dotted id={`${variableNameId}-note`} name={name} locale={locale} />
+            </div>
+          );
+        }
         return (
           <div className="space-y-1">
             <Label className="text-xs text-muted-foreground">
@@ -1150,6 +1178,7 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
             />
           </div>
         );
+      }
     }
   })();
 
