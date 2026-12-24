@@ -185,6 +185,30 @@ function rowFromRule(row: any): SharingRuleRow {
 /** Rows one bounded read asks for: an administrator's rule list, and the first read of {@link SharingRuleService}'s complete ones. */
 const BOUNDED_READ = 1000;
 
+const COMBINATORS: ReadonlySet<string> = new Set(['$and', '$or', '$not', '$nor']);
+
+/**
+ * [#44353] Does `criteria` compare fields of the record itself with fixed
+ * values or with each other, and read nothing else? `false` for a path into a
+ * related record (`account.region`, `{ account: { region: … } }`, a quantifier
+ * over related rows), for the clock (`$now`), and for a leaf that names no
+ * field (a text search). Inside a condition list a text value with a dot in it
+ * reads as a path, which costs a recompute and changes no grant.
+ */
+function readsTheRecordAlone(criteria: unknown, inOperand = false): boolean {
+  if (typeof criteria === 'string') return inOperand || !criteria.includes('.');
+  if (Array.isArray(criteria)) return criteria.every((item) => readsTheRecordAlone(item, inOperand));
+  if (!criteria || typeof criteria !== 'object' || criteria instanceof Date) return true;
+  return Object.entries(criteria).every(([key, value]) => {
+    if (inOperand) {
+      if (key === '$field') return typeof value === 'string' && !value.includes('.');
+      return key.startsWith('$') && key !== '$now' && readsTheRecordAlone(value, true);
+    }
+    if (COMBINATORS.has(key)) return readsTheRecordAlone(value);
+    return !key.startsWith('$') && !key.includes('.') && readsTheRecordAlone(value, true);
+  });
+}
+
 /** Which rules {@link SharingRuleService.listEveryRule} answers. */
 export interface RuleSelection {
   object?: string;
@@ -1340,6 +1364,35 @@ export class SharingRuleService implements ISharingRuleService {
       if (rule.active && rule.object) objects.add(rule.object);
     }
     return [...objects].sort();
+  }
+
+  /**
+   * [#44353] What the rules of `object` decide its grants by, as the rule hooks
+   * tell the engine (`accessReads` of `IObjectQLEngine.registerHook`): each
+   * rule's criteria, and the column a `field` rule takes its recipients from.
+   * `undefined` when a rule depends on more than the record itself: criteria
+   * that cannot be read, that reach another record, or that read the date.
+   *
+   * It may name more than decides today, never less: the rules of every
+   * organization are read, and a declared rule counts whether the activation
+   * ledger has it switched on or not. Whom a team, unit, position or queue
+   * holds is no field of the record: a change there re-evaluates its rules
+   * itself.
+   */
+  async accessReadsOf(object: string): Promise<readonly unknown[] | undefined> {
+    const stored = (await this.readEveryRow('sys_sharing_rule', { object_name: object }, RULE_ROW_FIELDS)).map(rowFromRule);
+    const declared = (this.declaredSource ? await this.declaredSource.list() : [])
+      .filter((rule) => rule.object === object)
+      .map((rule) => ({ active: rule.active, criteria: rule.criteria, recipient_type: rule.recipientType, recipient_id: rule.recipientId }));
+    const reads: unknown[] = [];
+    for (const rule of [...stored, ...declared]) {
+      if (!rule.active) continue;
+      if (rule.criteria === null || typeof rule.criteria !== 'object') return undefined;
+      if (!readsTheRecordAlone(rule.criteria) || criteriaReadsADay(rule.criteria)) return undefined;
+      reads.push(rule.criteria);
+      if (rule.recipient_type === 'field') reads.push(rule.recipient_id);
+    }
+    return reads;
   }
 
   /**

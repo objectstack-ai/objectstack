@@ -495,6 +495,27 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
             excludeObjects?: string | string[];
             priority?: number;
             packageId?: string;
+            /**
+             * What this hook's effect on who may read or write a record
+             * depends on (#44353): every filter and field name of the written
+             * row it decides by, a filter as it is written. Answer `undefined`
+             * when it cannot be told, or when it also depends on something
+             * else, such as another record or the date; answer `[]` when the
+             * hook changes no one's access. A hook on named objects that
+             * grants or withdraws access (a sharing rule's) gives it so that
+             * a batch does not have to run the hook after every line.
+             *
+             * Asked inside {@link deferSummaryRecompute} with `readsCurrent`,
+             * at most once per scope and again after a sharing rule is
+             * written, outside the scope and in its transaction. Absent, or
+             * when it throws: the hook counts as deciding by everything.
+             * Give it on every registration whose handler sets a field such a
+             * filter reads, `beforeUpdate` included.
+             *
+             * NOT mirrored onto the authorable `HookSchema`, for the reason
+             * `excludeObjects` is not.
+             */
+            accessReads?: () => readonly unknown[] | undefined | Promise<readonly unknown[] | undefined>;
         },
     ): void;
     unregisterHooksByPackage(packageId: string): number;

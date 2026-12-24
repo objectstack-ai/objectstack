@@ -36,6 +36,9 @@ export interface FlowTrigger {
     stop(flowName: string): void;
 }
 
+/** The `accessReads` of a hook that changes no one's access to a record while the write that ran it is open. */
+const CHANGES_NO_ACCESS = (): readonly unknown[] => [];
+
 /**
  * The slice of the ObjectQL data engine this trigger needs: subscribe to a
  * lifecycle hook, and (for teardown) drop all hooks owned by a packageId.
@@ -46,7 +49,7 @@ export interface RecordChangeDataEngine {
     registerHook(
         event: string,
         handler: (ctx: HookContext) => unknown | Promise<unknown>,
-        options?: { object?: string | string[]; priority?: number; packageId?: string },
+        options?: { object?: string | string[]; priority?: number; packageId?: string; accessReads?: () => readonly unknown[] },
     ): void;
     unregisterHooksByPackage?(packageId: string): number;
     /**
@@ -433,6 +436,7 @@ export class RecordChangeTrigger implements FlowTrigger {
                     object: binding.object,
                     priority: Number.MIN_SAFE_INTEGER,
                     packageId,
+                    accessReads: CHANGES_NO_ACCESS,
                 });
             }
             if (hookEvents.some((event) => event.endsWith('Update'))) this.guardRollUp(binding);
@@ -440,10 +444,15 @@ export class RecordChangeTrigger implements FlowTrigger {
 
         // Bind every mapped hook event under the SAME packageId so stop()'s single
         // unregisterHooksByPackage tears all of them down together.
+        const awaitsCommit = typeof this.engine.runAwaitedAfterOpenUnitsCommit === 'function';
         for (const hookEvent of hookEvents) {
             this.engine.registerHook(hookEvent, handler, {
                 object: binding.object,
                 packageId,
+                // [#44353] An after-event flow runs once the unit has committed, so
+                // it changes no access inside it. A before-event flow says nothing:
+                // it may set any field of the row.
+                ...(awaitsCommit && hookEvent.startsWith('after') ? { accessReads: CHANGES_NO_ACCESS } : {}),
             });
         }
         this.bound.set(binding.flowName, packageId);

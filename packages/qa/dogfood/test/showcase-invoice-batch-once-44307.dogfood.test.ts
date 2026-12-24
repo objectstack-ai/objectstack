@@ -138,7 +138,8 @@ describe('[#44307] showcase: an invoice and its lines in one POST /batch', () =>
     it.each<[string, Step[], object, number[]]>([
       ['five line quantities write the invoice twice', [qty(0, 1), qty(1, 1), qty(2, 1), qty(0, 1), qty(1, 1)], { total: 150, amount: 165 }, [5, 2, 2]],
       ['among new lines', [add(1), qty(0, 1), add(2), qty(1, 1), add(3)], { total: 96, amount: 105.6 }, [5, 2, 2]],
-      ['the tax rate of the invoice, between its lines', [add(1), tax(10), add(2)], { total: 63, amount: 75.6, tax_rate: 20 }, []],
+      // The first line converts the invoice, so the second is pending when the rate moves.
+      ['the tax rate of the invoice, between its lines', [add(1), add(4), tax(10), add(2)], { total: 67, amount: 80.4, tax_rate: 20 }, []],
       ['a line that is not there', [add(1), (invoice) => by('showcase_invoice_line', `no-${invoice}`, { quantity: 1 })], { refused: 'RECORD_NOT_FOUND', total: 60, amount: 66 }, []],
     ])('%s', async (_name, steps, stored, writes) => {
       const one = await run(steps);
