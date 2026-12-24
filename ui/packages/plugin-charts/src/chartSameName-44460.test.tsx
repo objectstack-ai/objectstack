@@ -487,6 +487,21 @@ describe('a dataset chart\'s own drill lists the records its mark counts (object
     expect(await listedBy(await drawn(['stage'], raw, STAGE, extra), 1)).toMatchObject({ filter: { account: 'c1', status: 'won', hot: true }, listed: 1 });
   });
 
+  it('a chart filter on a related record\'s field reaches the list as the record list reads it', async () => {
+    const raw: Row[] = [{ stage: 'won', deals: 2 }];
+    const filters: Array<[Row, Row]> = [
+      [{ 'account.region': 'emea' }, { account: { region: 'emea' } }],
+      [{ region: 'emea' }, { region: 'emea' }],
+    ];
+    for (const [filter, sent] of filters) {
+      await clickRect((await drawn(['stage'], raw, STAGE, { filter })).container.querySelector(RECT)!);
+      expect((await opened())[1]).toEqual({ status: 'won', ...sent });
+      cleanup();
+    }
+    // Negated, it would let in records with no related record.
+    await opensNothing(await drawn(['stage'], raw, STAGE, { filter: { $not: { 'account.region': 'emea' } } }), 0, 'account.region');
+  });
+
   it.each([
     ['pie', '.recharts-sector', 0],
     ['funnel', '.recharts-funnel-trapezoid', 0],
