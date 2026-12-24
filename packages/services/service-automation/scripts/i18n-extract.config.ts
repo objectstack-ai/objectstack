@@ -24,6 +24,7 @@ import { SysConnectorConnection } from '../src/sys-connector-connection.object.j
 import { SysConnectorCredential } from '../src/sys-connector-credential.object.js';
 import { SysFlowCredential } from '../src/sys-flow-credential.object.js';
 import { SysFlowDispatch } from '../src/sys-flow-dispatch.object.js';
+import { SysSyncRun } from '../src/sys-sync-run.object.js';
 import { enObjects } from '../src/translations/en.objects.generated.js';
 import { zhCNObjects } from '../src/translations/zh-CN.objects.generated.js';
 import { jaJPObjects } from '../src/translations/ja-JP.objects.generated.js';
@@ -41,7 +42,7 @@ import { koObjects } from '../src/translations/ko.objects.generated.js';
  * `defineStack`'s return type and cannot name some of its parts (TS2883).
  */
 const config: ObjectStackDefinition = defineStack({
-  objects: [SysConnectorConnection, SysConnectorCredential, SysFlowCredential, SysAutomationRun, SysFlowDispatch] as any,
+  objects: [SysConnectorConnection, SysConnectorCredential, SysFlowCredential, SysAutomationRun, SysFlowDispatch, SysSyncRun] as any,
   translations: [
     { en: { objects: enObjects } },
     { 'zh-CN': { objects: zhCNObjects } },

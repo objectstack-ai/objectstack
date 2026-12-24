@@ -457,7 +457,7 @@ function RequestCell({ r, tr }: { r: ApprovalRequestRow; tr: Translate }) {
       <div className="text-xs text-muted-foreground break-words">
         {stepLabel(r) || '—'}
         {(r.round ?? 1) > 1 && (
-          <span className="ml-1.5 text-violet-600 dark:text-violet-400">
+          <span className="ms-1.5 [unicode-bidi:isolate] text-violet-600 dark:text-violet-400">
             {tr('roundChip', 'Round {{n}}', { n: r.round })}
           </span>
         )}
@@ -675,10 +675,10 @@ function RecordCell({ r, href, linkState, figureField, deadLabel, unresolvableLa
       <div className="text-xs text-muted-foreground truncate">
         {objectDisplay(r)}
         {deadLabel !== null && r.record_title && (
-          <span className="ml-1.5">· {r.record_title}</span>
+          <span className="ms-1.5 [unicode-bidi:isolate]">· {r.record_title}</span>
         )}
         {amount && (
-          <span className="ml-1.5 font-medium text-foreground" title={`${amount.label}: ${amount.display}`}>
+          <span className="ms-1.5 [unicode-bidi:isolate] font-medium text-foreground" title={`${amount.label}: ${amount.display}`}>
             · {amount.display}
           </span>
         )}
@@ -1883,7 +1883,7 @@ function ApprovalsQueue() {
                     className={cn('text-xs whitespace-nowrap', agingClass(r, now))}
                     title={formatStamp(submittedAt(r), displayLocale)}
                   >
-                    <Clock className="h-3 w-3 inline mr-1" />
+                    <Clock className="h-3 w-3 inline me-1" />
                     {formatRelative(submittedAt(r))}
                     {r.status === 'pending' && (() => {
                       const sla = slaState(r.sla_due_at, now);
@@ -1966,15 +1966,15 @@ function ApprovalsQueue() {
                     ) : (
                       r.record_title || formatIdentity(r.record_id)
                     )}
-                    <span className="text-muted-foreground text-xs ml-1.5">{objectDisplay(r)}</span>
+                    <span className="text-muted-foreground text-xs ms-1.5 [unicode-bidi:isolate]">{objectDisplay(r)}</span>
                     {deadLabel !== null && r.record_title && (
-                      <span className="text-muted-foreground text-xs ml-1.5">· {r.record_title}</span>
+                      <span className="text-muted-foreground text-xs ms-1.5 [unicode-bidi:isolate]">· {r.record_title}</span>
                     )}
                     {(() => {
                       // This row's OWN object decides.
                       const amount = declaredFigureEntry(r, figureFields.forObject(r.object_name), displayLocale);
                       return amount ? (
-                        <span className="text-xs ml-1.5 font-medium" title={amount.label}>· {amount.display}</span>
+                        <span className="text-xs ms-1.5 [unicode-bidi:isolate] font-medium" title={amount.label}>· {amount.display}</span>
                       ) : null;
                     })()}
                   </div>
@@ -2011,13 +2011,13 @@ function ApprovalsQueue() {
                       buttons take the 44 px `lg` size (they were
                       28 px); `px-3` keeps two side by side. */}
                   <Button size="lg" className="flex-1 px-3" disabled={inlineActing === r.id || needsDecisionInputs(r)} onClick={() => openApprove(r)}>
-                    <CheckCircle2 className="h-3.5 w-3.5 mr-1" />{tr('approve', 'Approve')}
+                    <CheckCircle2 className="h-3.5 w-3.5 me-1" />{tr('approve', 'Approve')}
                   </Button>
                   <Button
                     size="lg" variant="outline" className="flex-1 px-3 border-destructive text-destructive"
                     disabled={inlineActing === r.id || needsDecisionInputs(r)} onClick={() => openReject(r)}
                   >
-                    <XCircle className="h-3.5 w-3.5 mr-1" />{tr('reject', 'Reject')}
+                    <XCircle className="h-3.5 w-3.5 me-1" />{tr('reject', 'Reject')}
                   </Button>
                 </div>
               )}
@@ -2071,7 +2071,7 @@ function ApprovalsQueue() {
           <TabsTrigger value="pending" className={tabTouch}>
             {tr('tabMyPending', 'My Pending')}
             {myPendingCount > 0 && (
-              <Badge variant="secondary" className="ml-2">{myPendingCount}</Badge>
+              <Badge variant="secondary" className="ms-2">{myPendingCount}</Badge>
             )}
           </TabsTrigger>
           <TabsTrigger value="submitted" className={tabTouch}>{tr('tabSubmitted', 'Submitted by me')}</TabsTrigger>
@@ -2083,14 +2083,14 @@ function ApprovalsQueue() {
           {!loading && (rows.length > 0 || (tab !== 'pending' && (serverQuery || statusFilter !== 'all'))) && (
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative flex-1 min-w-[200px] max-w-sm">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                 <Input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={tr('searchPlaceholder', 'Search record, process, requester…')}
                   // On a phone: 44 px, and Input's own 16 px text — a smaller
                   // focused field makes iOS zoom the page (objectstack#29070).
-                  className={cn('pl-8', isMobile ? 'h-11' : 'h-8 text-sm')}
+                  className={cn('ps-8', isMobile ? 'h-11' : 'h-8 text-sm')}
                 />
                 {query && (
                   <button
@@ -2098,7 +2098,7 @@ function ApprovalsQueue() {
                     onClick={() => setQuery('')}
                     className={cn(
                       'absolute top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground',
-                      isMobile ? 'right-0 inline-flex h-11 w-11 items-center justify-center' : 'right-2',
+                      isMobile ? 'end-0 inline-flex h-11 w-11 items-center justify-center' : 'end-2',
                     )}
                     aria-label={tr('clearSearch', 'Clear search')}
                   >
@@ -2152,7 +2152,7 @@ function ApprovalsQueue() {
                   time / decision amount. */}
               <Select value={sortKey} onValueChange={(v) => setSortKey(v as InboxSort)}>
                 <SelectTrigger className={cn(controlHeight, 'w-auto min-w-[120px] text-sm')}>
-                  <ArrowUpDown className="h-3.5 w-3.5 mr-1 text-muted-foreground" />
+                  <ArrowUpDown className="h-3.5 w-3.5 me-1 text-muted-foreground" />
                   <SelectValue placeholder={tr('sortBy', 'Sort')} />
                 </SelectTrigger>
                 <SelectContent>
@@ -2175,7 +2175,7 @@ function ApprovalsQueue() {
               <span>
                 <strong>{selectedRowIds.size}</strong> {tr('selected', 'selected')}
                 {actionableSelectedRows.length !== selectedRowIds.size && (
-                  <span className="text-muted-foreground ml-1">
+                  <span className="text-muted-foreground ms-1 [unicode-bidi:isolate]">
                     {tr('actionableCount', '({{count}} actionable)', { count: actionableSelectedRows.length })}
                   </span>
                 )}
@@ -2184,7 +2184,7 @@ function ApprovalsQueue() {
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
                     <Button size="sm" disabled={bulkRunning || actionableSelectedRows.length === 0}>
-                      <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
+                      <CheckCircle2 className="h-3.5 w-3.5 me-1" />
                       {tr('approveN', 'Approve {{count}}', { count: actionableSelectedRows.length || '' })}
                     </Button>
                   </AlertDialogTrigger>
@@ -2213,7 +2213,7 @@ function ApprovalsQueue() {
                       disabled={bulkRunning || actionableSelectedRows.length === 0}
                       className="border-destructive text-destructive hover:bg-destructive hover:text-destructive-foreground"
                     >
-                      <XCircle className="h-3.5 w-3.5 mr-1" />
+                      <XCircle className="h-3.5 w-3.5 me-1" />
                       {tr('rejectN', 'Reject {{count}}', { count: actionableSelectedRows.length || '' })}
                     </Button>
                   </AlertDialogTrigger>

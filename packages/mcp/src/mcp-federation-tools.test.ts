@@ -148,6 +148,29 @@ describe('the federation tools reach the bridge with the caller\'s arguments', (
     ]);
   });
 
+  it('import_object forwards the organization scope, in both of its forms (#44402)', async () => {
+    const bridge = makeBridge();
+    for (const organizationScope of ['shared', { column: 'org_ref' }]) {
+      const result = await callTool(runtime, bridge, 'import_object', { datasource: 'erp', remoteName: 'Products', organizationScope });
+      expect(result.isError).toBeFalsy();
+    }
+    expect(bridge.calls).toEqual([
+      ['importObject', 'erp', 'Products', { organizationScope: 'shared' }],
+      ['importObject', 'erp', 'Products', { organizationScope: { column: 'org_ref' } }],
+    ]);
+  });
+
+  it.each(['private', {}, { column: '' }, { column: 'org_ref', tenant: 'a' }])(
+    'refuses an organization scope it cannot read, %j, before the bridge',
+    async (organizationScope) => {
+      const bridge = makeBridge();
+      const result = await callTool(runtime, bridge, 'import_object', { datasource: 'erp', remoteName: 'Products', organizationScope });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]!.text).toContain('organizationScope');
+      expect(bridge.calls).toEqual([]);
+    },
+  );
+
   it('refuses an unknown argument by name instead of dropping it', async () => {
     const bridge = makeBridge();
     const result = await callTool(runtime, bridge, 'import_object', { datasource: 'erp', entitySet: 'Products' });

@@ -647,6 +647,7 @@ import {
   recordsOf,
   resolveFieldPath,
   suggestName,
+  type FieldPathVerdict,
   type GraphField,
   type ObjectGraph,
 } from './object-graph.js';
@@ -795,6 +796,47 @@ export const LIST_VIEW_KANBAN_GROUP_FIELD_UNCATEGORICAL = 'list-view-kanban-grou
  * on this module.
  */
 export const LIST_VIEW_FILTER_FIELD_VIRTUAL = 'list-view-filter-field-virtual';
+
+/** A path that resolves to a field computed on read. */
+export type VirtualFieldPath = Extract<FieldPathVerdict, { kind: 'ok' }> & { meta: GraphField };
+
+/**
+ * [#35143, #44429] Does the path resolve to a field computed on read (the
+ * spec's `isVirtualSearchField`, today `formula`)? A type the graph cannot read
+ * answers `false`, as every storage question in this package does.
+ */
+export function resolvesToVirtualField(verdict: FieldPathVerdict | undefined): verdict is VirtualFieldPath {
+  return verdict?.kind === 'ok' && isVirtualSearchField(verdict.meta as never);
+}
+
+/**
+ * [#35143, #44429] What an author is told about a filter key that
+ * {@link resolvesToVirtualField}. `refused` completes the sentence "so the
+ * engine refuses …" for the surface that carries the filter.
+ *
+ * Shared by the list view rule and the dataset, widget and report filter
+ * rules, so one mistake reads the same on all four. `namesake` is the field
+ * path of a dataset dimension named as the key is: the dataset door reads a
+ * key as the object's field first, so that path is what the author meant.
+ */
+export function virtualFilterKeyAccount(
+  verdict: VirtualFieldPath,
+  written: string,
+  refused: string,
+  namesake?: string,
+): { message: string; hint: string } {
+  const type = verdict.meta.type ?? 'formula';
+  return {
+    message:
+      `filter key "${written}" is a \`${type}\` field of "${verdict.object}": it has no stored column, so the engine ` +
+      `refuses ${refused}`,
+    hint: namesake !== undefined
+      ? `To filter by the dimension "${written}", write its path "${namesake}" as the key; to filter by the ` +
+        `${type}, filter on the stored fields it reads`
+      : 'Filter on the stored fields the formula reads, or keep the value in a stored field written when its ' +
+        `sources change; or remove the "${written}" condition`,
+  };
+}
 
 /**
  * [#35143] The field types a board can draw a fixed set of lanes from, when
@@ -2332,19 +2374,17 @@ export function validateListViewFieldRefs(
       const written = strName(raw);
       if (!written || written.includes('.')) return;
       const verdict = resolveFieldPath(graph, object, written);
-      if (!verdict || verdict.kind !== 'ok' || !isVirtualSearchField(verdict.meta as never)) return;
-      const type = verdict.meta?.type ?? 'formula';
+      if (!resolvesToVirtualField(verdict)) return;
       findings.push({
         severity: 'error',
         rule: LIST_VIEW_FILTER_FIELD_VIRTUAL,
         where: filterWhere,
         path: at,
-        message:
-          `filter key "${written}" is a \`${type}\` field of "${object}": it has no stored column, so the engine ` +
-          'refuses the list\'s query (400 INVALID_FIELD) and the view opens on that error',
-        hint:
-          'Filter on the stored fields the formula reads, or keep the value in a stored field written when its ' +
-          `sources change; or remove the "${written}" condition`,
+        ...virtualFilterKeyAccount(
+          verdict,
+          written,
+          'the list\'s query (400 INVALID_FIELD) and the view opens on that error',
+        ),
       });
     };
 
