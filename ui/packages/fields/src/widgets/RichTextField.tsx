@@ -5,6 +5,7 @@ import { useObjectTranslation } from '@object-ui/react';
 import { FullscreenFieldEditor } from './FullscreenFieldEditor.js';
 import { FieldWidgetComponentProps } from './types.js';
 import type { LongTextCarrierHandoff } from './longTextCarrierHandoff.js';
+import { longTextEndRoom } from './longTextEndRoom.js';
 import { toDomProps, type FieldDomProps } from './toDomProps.js';
 import { richTextCellRenderer } from './richTextDisplay.js';
 import { recoverableLazy } from '../recoverableLazy.js';
@@ -238,6 +239,8 @@ function RichTextEditorSurface({
           className={cn(
             'font-mono placeholder:font-sans',
             fullHeight ? 'text-base h-full min-h-full resize-none' : 'text-sm',
+            // A full line stops before the full-screen button and the counter.
+            overlay && longTextEndRoom(maxLength),
             className,
           )}
           // After the spread, deliberately: `toDomProps` forwards the whole

@@ -89,7 +89,8 @@ const REPORT_CURATED_FIELDS = new Set([
  * `values` — so `ReportSchema`'s joined arm refuses the four selection keys on
  * the container ("a `joined` report selects per block — move `KEY` onto
  * `blocks[]`, or delete it", PR objectstack#20160) and has always refused a
- * container `order` ("a `joined` report orders per block"). `chart` is inert
+ * container `order` ("a `joined` report orders per block"); `hideZeroRows` is
+ * per block in the same way. `chart` is inert
  * on a joined container (objectstack#20161) and is hidden by the same switch.
  * `dateRange` and `exportOptions` are keys of ONE table over ONE dataset, and
  * the joined arm refuses both whatever their value (objectstack#26548); the
@@ -122,6 +123,7 @@ const JOINED_CONTAINER_CLEARED_KEYS = [
   'columns',
   'chart',
   'order',
+  'hideZeroRows',
   'dateRange',
   'exportOptions',
 ] as const;

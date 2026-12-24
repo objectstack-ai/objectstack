@@ -39,6 +39,13 @@ export interface ExportFieldMeta {
    * when the row sets that sibling. Absent on a field that declares none.
    */
   dependsOn?: Array<{ field: string; param: string }>;
+  /**
+   * Set on a `text` field that holds a unit code (`unitMode: 'code'`, or the
+   * one a quantity's `unitField` names), with the dimension its codes must be
+   * of when one is declared. The import reads a unit's name or symbol in such
+   * a cell into the code (#44370).
+   */
+  unitCode?: { dimension?: string };
   // Every key above is a PRESENTATION key: each one is read to turn a storage
   // value into a readable cell (or a readable cell back into a storage value).
   //
@@ -90,8 +97,10 @@ export function buildFieldMetaMap(schema: unknown): Map<string, ExportFieldMeta>
     return map;
   }
 
+  const unitCodes = unitCodeFieldsOf(entries);
   for (const [name, f] of entries) {
     if (!name || !f || typeof f !== 'object') continue;
+    const unitCode = f.type === 'text' ? unitCodes.get(name) : undefined;
     const dependsOn = dependsOnOf(f);
     map.set(name, {
       name,
@@ -104,9 +113,32 @@ export function buildFieldMetaMap(schema: unknown): Map<string, ExportFieldMeta>
       displayField: typeof f.displayField === 'string' ? f.displayField : undefined,
       multiple: f.multiple === true,
       ...(dependsOn ? { dependsOn } : {}),
+      ...(unitCode ? { unitCode } : {}),
     });
   }
   return map;
+}
+
+/**
+ * The fields that hold a unit code, by name, each with the first dimension
+ * declared for it: the engine's own reading (`unitCodeSources` in
+ * `@objectstack/objectql`, which this package cannot import).
+ */
+function unitCodeFieldsOf(entries: ReadonlyArray<[string, any]>): Map<string, { dimension?: string }> {
+  const out = new Map<string, { dimension?: string }>();
+  for (const [name, f] of entries) {
+    const unit = f?.unitConfig;
+    if (!unit || typeof unit !== 'object') continue;
+    const codeField = f.type === 'number' && unit.unitMode === 'record' ? unit.unitField
+      : f.type === 'text' && unit.unitMode === 'code' ? name : undefined;
+    if (typeof codeField !== 'string' || codeField === '') continue;
+    const held = out.get(codeField) ?? {};
+    if (held.dimension === undefined && typeof unit.unitDimension === 'string' && unit.unitDimension) {
+      held.dimension = unit.unitDimension;
+    }
+    out.set(codeField, held);
+  }
+  return out;
 }
 
 /**

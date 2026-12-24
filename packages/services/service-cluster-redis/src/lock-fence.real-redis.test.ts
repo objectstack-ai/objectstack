@@ -296,18 +296,74 @@ function runFenceCases(connectTo: (db: number) => Redis): void {
     });
 }
 
-describe('RedisLock fence counter — redis(mock)', () => {
-    // The mock's TIME is no clock: it answers `Date`'s seconds, rounded, beside
-    // the sub-second part of `process.hrtime()`, which has another origin, so
-    // two readings can go backwards. This hrtime makes the two halves one clock.
-    const hrtime = process.hrtime;
-    beforeAll(() => {
-        const nanos = () => ((Date.now() + 500) % 1000) * 1e6;
-        process.hrtime = Object.assign(() => [0, nanos()] as [number, number], { bigint: hrtime.bigint });
+/**
+ * Make the mock's `TIME` one clock that never runs backwards; returns the undo.
+ *
+ * The mock answers `Math.round(new Date() / 1000)` beside the sub-second part
+ * of `process.hrtime()`: two readings, taken one after the other. Whatever they
+ * read, the microseconds can wrap after the seconds were taken, and that `TIME`
+ * is a second too low. So `new Date()` keeps its reading, and `hrtime` answers
+ * from that one instead of taking a second. It is done on the globals because a
+ * script's `redis.call("TIME")` reaches the mock's own function, never the
+ * client's `time` method; from here both read the same clock.
+ */
+function oneMockClock(): () => void {
+    const { Date: OuterDate } = globalThis;
+    const { hrtime } = process;
+    let reading = 0;
+    globalThis.Date = new Proxy(OuterDate, {
+        construct(target, args, newTarget) {
+            if (args.length === 0) args = [reading = Math.max(reading, target.now())];
+            return Reflect.construct(target, args, newTarget) as object;
+        },
     });
-    afterAll(() => { process.hrtime = hrtime; });
+    // 500 ms on, because the mock rounds its seconds instead of cutting them.
+    const nanos = () => ((reading + 500) % 1000) * 1e6;
+    process.hrtime = Object.assign(() => [0, nanos()] as [number, number], { bigint: hrtime.bigint });
+    return () => { globalThis.Date = OuterDate; process.hrtime = hrtime; };
+}
+
+describe('RedisLock fence counter — redis(mock)', () => {
+    let restoreClock = () => {};
+    beforeAll(() => { restoreClock = oneMockClock(); });
+    afterAll(() => restoreClock());
 
     runFenceCases((db) => new RedisMock({ db }));
+
+    it('[#44662] the mock clock steps over a second without going back, for the client and the script', async () => {
+        const OuterDate = globalThis.Date;
+        // Every reading of the clock is a millisecond after the one before it.
+        // The mock's second steps at 500 ms; both starts, so that the step
+        // falls between the two halves of a `TIME` that takes two readings.
+        for (const start of [1_798_097_582_400, 1_798_097_582_401]) {
+            let ms = start;
+            const tick = () => ms++;
+            globalThis.Date = new Proxy(OuterDate, {
+                construct: (target, args) => Reflect.construct(target, args.length ? args : [tick()]) as object,
+                get: (target, name) => (name === 'now' ? tick : Reflect.get(target, name) as unknown),
+            });
+            const restore = oneMockClock();
+            try {
+                const client: Redis = new RedisMock();
+                let last = await serverMicros(client);
+                const first = last;
+                while (ms < start + 200) {
+                    const inScript = await client.eval(
+                        'local t = redis.call("TIME") return t[1] .. string.format("%06d", tonumber(t[2]))', 0,
+                    );
+                    for (const now of [BigInt(inScript as string), await serverMicros(client)]) {
+                        expect(now).toBeGreaterThan(last);
+                        last = now;
+                    }
+                }
+                expect(last / 1_000_000n).toBe(first / 1_000_000n + 1n);
+                await client.quit();
+            } finally {
+                restore();
+                globalThis.Date = OuterDate;
+            }
+        }
+    });
 });
 
 describe.skipIf(!REDIS_SERVER)(
