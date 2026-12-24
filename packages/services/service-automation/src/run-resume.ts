@@ -48,6 +48,7 @@ import { dropEventsOf, foldDropEvents } from './run-dropped-fields.js';
 import { noteTenantCurrencyReadFault } from './builtin/template.js';
 import { HeldValueCycleError, RESERVED_VARIABLE_KEY_REFUSAL, copyHeldValue, scopeContainer } from './scope-key-segments.js';
 import { mapItemCancelledVariable, type MapItemCancelledMarker } from './builtin/map-node.js';
+import { failedAtOrAfter, takesConsumedSuspension } from './suspension-park-if-absent.js';
 // The values below (`buildRunTrigger`, `FlowRefusalSignal`, `isRefusalSignal`,
 // `isSuspendSignal`, `isRetryableResumeRefusal`, `carriesSubflowChildOutput`,
 // `applyResumeSignal`, `reservedResumeSignalKeys`, `engineBuilt`, `activeMsAtPause` and `waitOfPausedRun`) are read only inside the function bodies, at call
@@ -1200,10 +1201,19 @@ export async function loadSuspendedRunStrict(this: Pick<RunResumeHost, 'store' |
     // lost durability at `error`).
     if (this.cacheOnlySuspensions.has(runId)) {
         // Unless its history says it has ended: then the save did land, and
-        // another process ended the run. `failed` does not say so, since a
-        // run put back by an operator keeps that record while it waits again.
-        const ended = await this.store.loadTerminal?.(runId).catch(() => null);
-        if (!ended || ended.status === 'failed') return heldSuspensionCopy(this.suspendedRuns.get(runId), this.logger);
+        // another process ended the run. `failed` alone does not say so, since
+        // a run put back by an operator keeps that record while it waits again.
+        // It does where the pause it consumed is the held one or a later one
+        // (`failedAtOrAfter`), over a store that takes that pause off the
+        // record when it puts the run back.
+        // A history that cannot be read says neither, so its error is thrown
+        // as the read above throws its own, and the held pause and its mark
+        // stay for the next read.
+        const ended = await this.store.loadTerminal?.(runId);
+        const held = this.suspendedRuns.get(runId);
+        const hasEnded = ended != null
+            && (ended.status !== 'failed' || (takesConsumedSuspension(this.store) && failedAtOrAfter(held, ended)));
+        if (!hasEnded) return heldSuspensionCopy(held, this.logger);
         this.cacheOnlySuspensions.delete(runId);
     }
     // [#15832] The store ANSWERED, and the answer is "no row". Any entry

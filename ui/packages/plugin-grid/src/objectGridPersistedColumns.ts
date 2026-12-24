@@ -9,7 +9,7 @@
 import { normalizeTableColumnType } from '@object-ui/types';
 import { isMaskedGridColumn } from './maskedColumn';
 import { isFieldInlineEditable } from './inline-edit-options';
-import { resolveFieldAffordance, isExpandableFieldType } from '@object-ui/core';
+import { resolveFieldAffordance, isExpandableFieldType, singleChoiceOptions } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { type ObjectGridColumn, type ObjectGridColumnDraft, isChipFieldType } from './objectGridColumns';
 import { useObjectGridColumnState } from './objectGridColumnState';
@@ -49,6 +49,9 @@ export function resolveObjectGridPersistedColumns({
     // not an aside: cell renderers read translated options off the `fieldMeta`
     // built inside `generateColumns()`, and the inline editor reads them off
     // the object schema. Neither ever consulted `col.options`.
+    //
+    // The emit pass below stamps `options` since objectstack#43735, when
+    // `data-table` began to read it, for its sort alone.
     // ⛔ THE `!col` GUARD IS KEPT ON PURPOSE — do not delete it as dead code.
     //
     // `ObjectGridColumnDraft` forbids null, so by the types this branch is
@@ -158,9 +161,20 @@ export function resolveObjectGridPersistedColumns({
       // `type: 'text'` over a lookup draws the id as text, and keeps the
       // tooltip. A masked column already carries none. Written only when true.
       const foreignKey = !masked && isExpandableFieldType({ type: producerType ?? objectFields?.[col.accessorKey]?.type });
-      const rest = masked
+      // objectstack#43735 — THE OPTION ORDER, for the same reason once more: a
+      // single-choice column stores a code, and `data-table` cannot tell where
+      // the code stands in the field's options. It reads them to sort rows it
+      // holds, as the server sorts. Read from the OBJECT's field alone: an
+      // option list made up from the loaded rows says nothing about an order.
+      const options = masked ? undefined : singleChoiceOptions(objectFields?.[col.accessorKey]);
+      const rest: ObjectGridColumn = masked
         ? { ...draft, masked: true }
-        : { ...draft, ...(chips ? { chips: true } : {}), ...(foreignKey ? { foreignKey: true } : {}) };
+        : {
+          ...draft,
+          ...(chips ? { chips: true } : {}),
+          ...(foreignKey ? { foreignKey: true } : {}),
+          ...(options ? { options: options as ObjectGridColumn['options'] } : {}),
+        };
       if (producerType == null) return rest;
       const normalized = normalizeTableColumnType(producerType);
       if (normalized === undefined) return rest;

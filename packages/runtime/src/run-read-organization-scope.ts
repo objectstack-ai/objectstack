@@ -60,8 +60,9 @@ export async function runReadsFor(
 
 /**
  * Whether the grant reaches the paused run `runId` for the caller of
- * `context`. Never throws: a posture or an organization that cannot be read
- * admits nobody the rule bounds. An id no paused run answers to belongs to no
+ * `context`; `undefined` when that cannot be read (a posture, an organization,
+ * a service without the read), which admits nobody the rule bounds. Never
+ * throws. An id no paused run answers to belongs to no
  * organization, so there is nothing to refuse and the door's own not-found
  * answer stands.
  */
@@ -70,14 +71,14 @@ export async function grantReachesPausedRun(
     context: HttpProtocolContext,
     automation: Partial<IAutomationService>,
     runId: string,
-): Promise<boolean> {
+): Promise<boolean | undefined> {
     try {
         const organizations = await runOrganizationsServed(deps, context);
         if (organizations === undefined) return true;
-        if (typeof automation.suspendedRunOrganization !== 'function') return false;
+        if (typeof automation.suspendedRunOrganization !== 'function') return undefined;
         const run = await automation.suspendedRunOrganization(runId);
         return run === null || servesOrganization(organizations, run.organizationId);
     } catch {
-        return false;
+        return undefined;
     }
 }

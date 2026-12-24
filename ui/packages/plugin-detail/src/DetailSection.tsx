@@ -63,7 +63,7 @@ import { RecordFormOpenerContext } from './recordFormOpener';
 import { useDetailTranslation } from './useDetailTranslation';
 import { useSafeFieldLabel } from '@object-ui/react';
 import { NON_EDITABLE_SYSTEM_FIELDS } from './systemFields';
-import { InlineFieldInput } from './InlineFieldInput';
+import { fieldRowPartId, InlineFieldInput } from './InlineFieldInput';
 import { FieldInPlaceEditor, isToggleFieldType, type FieldInPlaceWriter } from './FieldInPlaceEditor';
 import { FieldHistoryButton, fieldHistoryOffered } from './FieldHistory';
 import { headerColorClass } from './headerColor';
@@ -329,6 +329,8 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
    * beside this record (objectui#11815) — the scope the grid reads too.
    */
   const predicateScope = usePredicateScope();
+  // The ids that tie a row's input to its label and its refusal text.
+  const rowIds = React.useId();
   /**
    * The fields of this section being edited in place (objectstack#36475): on
    * the record page's field face a click on an editable value edits that
@@ -701,6 +703,9 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     if (objectName && Array.isArray(enrichedField.options) && enrichedField.options.length > 0) {
       enrichedField.options = translateOptions(objectName, field.name, enrichedField.options as any);
     }
+    // The field as its object makes it: a text field a quantity points at reads
+    // by its unit's name and edits in the unit picker, as in the form.
+    const unitCodeField = withObjectUnitCode(enrichedField, field.name, objectSchema?.fields);
 
     // Inline-edit eligibility for THIS field. Mirrors the input-branch gate so
     // the pencil / double-click affordance appears iff the field can actually
@@ -937,11 +942,11 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
         // The value is coerced exactly as `TextCellRenderer` coerced it.
         // A unit code field, declared or pointed at by a quantity, reads by its
         // unit's name (ADR-0158); the record says which organization's unit it
-        // is. The editors below keep `enrichedField`.
+        // is.
         if (CellRenderer === TextCellRenderer) {
           return (
             <TextField
-              field={withObjectUnitCode(enrichedField, field.name, objectSchema?.fields) as unknown as FieldMetadata}
+              field={unitCodeField as unknown as FieldMetadata}
               value={String(coerceToSafeValue(value))}
               onChange={ignoreReadOnlyChange}
               dependentValues={data}
@@ -1100,6 +1105,9 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     // the record form's gap between a label and its input.
     const labelOnTop =
       frameless && (isEditing || isWideDetailField(enrichedField as DetailViewField, objectSchema?.fields));
+    const drawsInput = isEditing && fieldEditable;
+    const labelId = fieldRowPartId(rowIds, field.name, 'label');
+    const refusalId = fieldRowPartId(rowIds, field.name, 'refusal');
     return (
       <div
         key={field.name}
@@ -1128,6 +1136,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
             transform, which only Latin text takes, so a translated label and
             an untranslated one beside it read in one style. */}
         <div
+          id={drawsInput ? labelId : undefined}
           className={
             frameless
               ? labelOnTop
@@ -1140,10 +1149,10 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
         >
           {fieldLabelText}
         </div>
-        {isEditing && fieldEditable ? (
+        {drawsInput ? (
           <div className={cn('min-h-[44px] sm:min-h-0', frameless && 'min-w-0 flex-1')}>
             <InlineFieldInput
-              field={enrichedField}
+              field={unitCodeField}
               value={value}
               onChange={(v) => onFieldChange?.(field.name, v)}
               dataSource={dataSource}
@@ -1156,6 +1165,9 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
               // child before anything is saved.
               dependentValues={data}
               compact
+              aria-labelledby={labelId}
+              aria-describedby={serverFieldErrors?.[field.name] ? refusalId : undefined}
+              aria-required={objectDefField?.required === true}
             />
             {/* The SERVER's reason for refusing this field, in place
                 (objectui#6868). Published by `<InlineEditSaveBar>` onto the
@@ -1166,6 +1178,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
                 rule: the server is the validation authority on this surface. */}
             {serverFieldErrors?.[field.name] && (
               <p
+                id={refusalId}
                 role="alert"
                 data-inline-field-hint={field.name}
                 className="mt-1 text-xs text-destructive"
@@ -1217,7 +1230,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
             {inPlace && inPlaceWriter && (
               <FieldInPlaceEditor
                 name={field.name}
-                field={enrichedField}
+                field={unitCodeField}
                 record={data}
                 writer={inPlaceWriter}
                 toggle={isToggleFieldType(enrichedField.type)}

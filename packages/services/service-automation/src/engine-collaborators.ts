@@ -31,6 +31,7 @@ import type {
     FlowObjectSchemaResolver,
     FlowUserGrantsResolver,
     FlowTenantCurrencyResolver,
+    FlowTimezoneResolver,
     FlowOrganizationLocaleResolver,
     FlowRecordExpander,
 } from './engine-extension-contracts.js';
@@ -55,6 +56,8 @@ export class EngineCollaborators {
     /** Bridge to the host's localization read so a run carries its organization's
      *  default currency, if wired. See {@link FlowTenantCurrencyResolver}. */
     tenantCurrencyResolver: FlowTenantCurrencyResolver | null = null;
+    /** Bridge to the data engine's reading of a run's time zone, if wired. See {@link FlowTimezoneResolver}. */
+    timezoneResolver: FlowTimezoneResolver | null = null;
     /** The run organization's language for text a record write keeps, if wired. See {@link FlowOrganizationLocaleResolver}. */
     organizationLocaleResolver: FlowOrganizationLocaleResolver | null = null;
     /** [#22450] The lazy `i18n` service reader — see `AutomationEngine#setI18nServiceSource`. */
