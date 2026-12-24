@@ -108,7 +108,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       business_unit_id: {
         label: "사업부",
-        help: "할당 수준의 사업부 앵커로, 이 직위 할당이 적용되는 범위입니다. readScope/writeScope의 깊이 앵커이자 위임 관리 경계이며 감사 사실입니다. Null = 앵커 없음(레거시/테넌트 전체). 위임 관리자는 반드시 자신의 하위 트리 안에 할당을 고정해야 합니다."
+        help: "할당 수준의 사업부 앵커로, 이 직위 할당이 적용되는 범위입니다. readScope/writeScope의 깊이 앵커이자 위임 관리 경계이며 감사 사실입니다. Null = 사업부 없음: 깊이는 해당 사용자가 속한 사업부에 적용됩니다. 위임 관리자는 반드시 자신의 하위 트리 안에 할당을 고정해야 합니다."
       },
       organization_id: {
         label: "조직",
