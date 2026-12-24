@@ -123,10 +123,13 @@ describe('an empty stored menu is said as such, not as missing access (objectsta
     let answer: (res: Response) => void = () => {};
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))));
     renderState();
-    expect(screen.getByTestId('app-no-access-pending')).toContainElement(screen.getByRole('status', { name: 'Loading…' }));
+    // One status region, whose text is on screen and not only in its name.
+    const loading = screen.getByRole('status');
+    expect(screen.getByTestId('app-no-access-pending')).toContainElement(loading);
+    expect(loading).toHaveTextContent('Loading…');
     answer(new Response(JSON.stringify({ effective: { navigation: [] } }), { status: 200 }));
     expect(await answered()).toHaveAttribute('data-reason', 'empty-menu');
-    expect(screen.queryByRole('status', { name: 'Loading…' })).toBeNull();
+    expect(screen.queryByTestId('app-no-access-pending')).toBeNull();
   });
 
   it('storedMenuIsEmpty reads navigation and every area', () => {

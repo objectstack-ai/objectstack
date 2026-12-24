@@ -137,12 +137,16 @@ export function AppNoAccessEmptyState({ app, setupPath, reason = 'no-navigation'
 
   if (menuEmpty === null) {
     // The stored menu is being read: no answer is drawn until it decides which.
-    // objectstack#44777: the page says it is loading meanwhile, where the answer
-    // will be. This is the page a new blank app opens on, and it was empty for
-    // as long as the read took.
+    // objectstack#44777: this is the page a new blank app opens on, so it says it
+    // is loading meanwhile, in the answer's own place and shape (a glyph over a
+    // line of text). Not the route's skeleton: its table promises a list, and
+    // what lands here is a short message.
     return (
       <div className="flex h-full w-full items-center justify-center p-8" data-testid="app-no-access-pending">
-        <Spinner className="size-5 text-muted-foreground" />
+        <div role="status" className="flex flex-col items-center gap-3 text-center">
+          <Spinner className="size-8" role="presentation" aria-label={undefined} aria-hidden="true" />
+          <p className="text-sm text-muted-foreground">{t('common.loading', { defaultValue: 'Loading…' })}</p>
+        </div>
       </div>
     );
   }
