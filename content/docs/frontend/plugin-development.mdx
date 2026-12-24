@@ -192,8 +192,7 @@ onto an element and stringifies objects, so a component that ends in a bare
 and every authored key the widget never declared. Nothing warns: React stays
 silent for lowercase names.
 
-**The contract for a registered widget's host element** (objectui#4425,
-phase-2 ruling, comment 5270759246): it receives only what `toDomProps` from `@object-ui/core`
+**The contract for a registered widget's host element** (phase-2 ruling, comment 5270759246): it receives only what `toDomProps` from `@object-ui/core`
 passes — the SDUI contract's declared DOM keys (`id`, `className`, `role`,
 `tabIndex` and the rest of `SDUI_DOM_PASS_THROUGH_KEYS`) and the open `aria-*`
 and `data-*` families. Everything else the renderer hands a widget is either

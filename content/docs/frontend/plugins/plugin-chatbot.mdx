@@ -223,7 +223,7 @@ const schema: ChatbotSchema = {
 `showTimestamp` through `onSend` below are declared on [`ChatbotSchema`](https://github.com/objectstack-ai/objectstack/blob/main/ui/packages/types/src/complex.ts)
 (`@object-ui/types`) — previously they existed only in an anonymous type local
 to the renderer, referenceable, validatable and documentable by nothing
-outside that one file (objectui#6169).
+outside that one file.
 
 This page documents **three** registrations - `chatbot`, `chatbot-enhanced` and
 `chatbot-floating` - and they do not all read the same keys. **A row whose
@@ -232,20 +232,20 @@ some of them read say so in bold at the start of the description, and name what
 to author instead on the registrations that ignore the key.
 
 Each registration has its own importable authoring-face type in
-`@object-ui/types` (objectui#7655): `ChatbotSchema` for `chatbot`,
+`@object-ui/types`: `ChatbotSchema` for `chatbot`,
 `ChatbotEnhancedSchema` for `chatbot-enhanced` and `ChatbotFloatingSchema` for
 `chatbot-floating`. Each declares exactly the keys its registration reads - the
 nineteen shared rows below are one declaration the two newer faces pick off
 `ChatbotSchema` by name, and a scoped row is declared only on the face(s) whose
 registration reads it. A key a registration ignores is therefore not a declared
-member of its type. In a typed literal it is a compile error (objectui#8347
-removed the `BaseSchema` index signature that typed an unlisted key `any`), but
+member of its type. In a typed literal it is a compile error (the `BaseSchema` index signature that typed an unlisted key `any`
+is removed), but
 it still parses (the Zod twins are `.passthrough()`). It is then dropped silently at render
 time, on all three registrations alike. `chatbot-floating` used to be the
 exception: its registration ended its panel element with an unfiltered props
 spread, so three keys its type does not declare (`processVisibility`, `surface`,
 `showAvatars`) did reach the panel. That channel was accidental, not a contract
-to author against, and objectui#7708 closed it - the spread is filtered through
+to author against, and it is closed - the spread is filtered through
 the DOM-safe whitelist and moved ahead of every named prop, the shape the two
 sibling registrations already used. A `chatbot-floating` node's declared set is
 now also its delivered set. That is why the scope is spelled out here as well as
@@ -279,17 +279,17 @@ to apply. They are documented in their own table after this one, under
 | `model` | string | - | AI model identifier (e.g., `gpt-4o`) |
 | `streamingEnabled` | boolean | `true` | Enable SSE streaming for AI responses |
 | `headers` | object | - | Additional headers for API requests |
-| `requestBody` | object | - | Additional body parameters sent with each API request. Authored on the node as `requestBody`; the renderer forwards it to the chat runtime under its own `body` option. Writing `body` on a `chatbot` node instead is **refused by name** - that key is retired there (objectui#8572) and the refusal names `requestBody` as the replacement. The refusal is delivered when the document is parsed (`objectui validate`) or type-checked, not while it renders. `objectui check` does not deliver it: a file whose root carries a structural key (`body` is one, `children` another) is recognised by that key and never parsed against the schema, so `check` counts it as recognised but not validated and exits 0; `objectui validate` delivers the refusal |
-| `surface` | `'card' \| 'plain'` | `'card'` | **`chatbot-enhanced` only** (declared on `ChatbotEnhancedSchema`). Controls whether the chat renders as a bordered panel (`'card'`) or a frameless full-page workspace (`'plain'`). `chatbot` renders the plain chat component, which has no such chrome to switch, and does not read this key. `chatbot-floating` has no named read for it and `ChatbotFloatingSchema` does not declare it; its panel is a `ChatbotEnhanced`, and an authored value used to reach that panel through the registration's unfiltered props spread, an accidental channel objectui#7708 fenced - it is dark there now, so switch the node to `chatbot-enhanced` if you need the frameless chrome |
-| `processVisibility` | `'hidden' \| 'summary' \| 'debug'` | `'summary'` | **`chatbot-enhanced` only** (declared on `ChatbotEnhancedSchema`; `ChatbotSchema` still declares it too, though the `chatbot` registration has no read for it). Controls how much agent reasoning and tool detail is shown. `chatbot` renders the plain chat component, which has no agent-process display to configure at all - switch the node to `chatbot-enhanced` if you need one. `chatbot-floating` has no named read for it and `ChatbotFloatingSchema` does not declare it; an authored value used to reach its panel through the registration's unfiltered props spread, an accidental channel objectui#7708 fenced - it is dark there now, and there is no floating-side substitute to author |
+| `requestBody` | object | - | Additional body parameters sent with each API request. Authored on the node as `requestBody`; the renderer forwards it to the chat runtime under its own `body` option. Writing `body` on a `chatbot` node instead is **refused by name** - that key is retired there and the refusal names `requestBody` as the replacement. The refusal is delivered when the document is parsed (`objectui validate`) or type-checked, not while it renders. `objectui check` does not deliver it: a file whose root carries a structural key (`body` is one, `children` another) is recognised by that key and never parsed against the schema, so `check` counts it as recognised but not validated and exits 0; `objectui validate` delivers the refusal |
+| `surface` | `'card' \| 'plain'` | `'card'` | **`chatbot-enhanced` only** (declared on `ChatbotEnhancedSchema`). Controls whether the chat renders as a bordered panel (`'card'`) or a frameless full-page workspace (`'plain'`). `chatbot` renders the plain chat component, which has no such chrome to switch, and does not read this key. `chatbot-floating` has no named read for it and `ChatbotFloatingSchema` does not declare it; its panel is a `ChatbotEnhanced`, and an authored value used to reach that panel through the registration's unfiltered props spread, an accidental channel that is now fenced - it is dark there now, so switch the node to `chatbot-enhanced` if you need the frameless chrome |
+| `processVisibility` | `'hidden' \| 'summary' \| 'debug'` | `'summary'` | **`chatbot-enhanced` only** (declared on `ChatbotEnhancedSchema`; `ChatbotSchema` still declares it too, though the `chatbot` registration has no read for it). Controls how much agent reasoning and tool detail is shown. `chatbot` renders the plain chat component, which has no agent-process display to configure at all - switch the node to `chatbot-enhanced` if you need one. `chatbot-floating` has no named read for it and `ChatbotFloatingSchema` does not declare it; an authored value used to reach its panel through the registration's unfiltered props spread, an accidental channel that is now fenced - it is dark there now, and there is no floating-side substitute to author |
 | `onError` | function | - | Error callback for streaming/API errors |
 
 **There are no `loading`, `showAvatars`, `userAvatar`, `assistantAvatar`,
 `markdown` or `height` keys.** All six were declared on `ChatbotSchema`, mirrored
 on its Zod twin, and read by no registration - a `showAvatars: true` or a
 `height: 400` on a `chatbot` node type-checked, parsed green, and changed
-nothing. objectui#7703 retired them (ADR-0049 enforce-or-remove, one decision per
-key): each is a `never` tombstone on the declaration and a named refusal on the
+nothing. They are retired, one decision per
+key: each is a `never` tombstone on the declaration and a named refusal on the
 twin, so writing one is now a compile error **and** a parse error that says what
 to write instead. Four have a live replacement, and it is the key the
 registrations already read:
@@ -304,14 +304,14 @@ registrations already read:
 | `showAvatars` | nothing - a `chatbot` node already renders an avatar beside every message; the images are the `*AvatarUrl` keys above |
 
 `showAvatars` is the one of the six that was not always inert: `ChatbotEnhanced`
-has such a prop, and until objectui#7708 fenced it the `chatbot-floating`
+has such a prop, and in earlier releases the `chatbot-floating`
 registration's unfiltered props spread delivered an authored value to it. It is
 dark on all three registrations now. The other five were live on no path at any
 time.
 
 **There is no `maxToolRoundtrips` key: tool-loop caps live on the agent, as
 `planning.maxIterations`.** A chat node cannot honour a cap because the tool loop
-runs on the server agent, so objectui#5605 retired the key on all three chat
+runs on the server agent, so the key is retired on all three chat
 nodes: writing it is a compile error and a parse error that names
 `planning.maxIterations`.
 
@@ -324,7 +324,7 @@ floating action button and the panel it opens; the `chatbot` and
 is declared on `ChatbotFloatingSchema` only. It used to be declared on
 `ChatbotSchema` as well, so authoring it on a `chatbot` node type-checked and
 parsed, and was then dropped at render time, because the `chatbot` node never
-read it. objectui#6152 retired it there: writing `floatingConfig` on a `chatbot`
+read it. It is retired there: writing `floatingConfig` on a `chatbot`
 node is now a compile error **and** a parse error that names `chatbot-floating`,
 the node type that reads it. `ChatbotEnhancedSchema` never declared it.
 
@@ -336,7 +336,7 @@ offered as a **Display Mode** control in the designer and seeded as
 `'floating'` into every node the designer created - and read by nothing: it was
 a second spelling of the choice `type` already makes, so `'inline'` on a
 `chatbot-floating` node changed nothing and `'floating'` on a `chatbot` node
-produced no trigger. objectui#7654 retired it (maintainer ruling, 2026-09-05):
+produced no trigger. It is retired:
 the declaration is a `never` tombstone on `ChatbotSchema` and
 `ChatbotFloatingSchema`, so writing the key against either face is now a
 compile error, and the designer control and default are gone. Stored documents
@@ -368,7 +368,7 @@ fullscreen it ignores both size keys and fills the screen.
 
 Authored on the node, with the node's own type - `ChatbotFloatingSchema` pins
 `type` to `'chatbot-floating'` and declares `floatingConfig`, so this fence
-compiles against the published types. (Until objectui#7655 no type could
+compiles against the published types. (In earlier releases no type could
 annotate a floating node - `ChatbotSchema` pins `type` to `'chatbot'` - and
 this example had to be untyped JSON.)
 
@@ -524,7 +524,7 @@ already provides navigation chrome. The default `surface="card"` remains a
 better fit for embedded dashboards, side panels, and floating chat windows.
 
 Both keys are authorable as metadata on a `chatbot-enhanced` node, typed with
-that node's own face (objectui#7655):
+that node's own face:
 
 ```tsx
 import type { ChatbotEnhancedSchema } from '@object-ui/types';
@@ -1195,12 +1195,12 @@ because both modes absorb an authored `Date` before emitting.
 In API mode its tool invocations can also carry the AI SDK's three approval
 states — `approval-requested`, `approval-responded` and `output-denied`. Those
 are runtime-only: the authoring `ChatToolInvocation` refuses them, with or
-without an `approval` envelope (objectui#10018). So `ObjectChatMessage` is
+without an `approval` envelope. So `ObjectChatMessage` is
 **not** a subtype of the authoring `ChatMessage`, and an `onSend` callback that
 declares its parameter as `ChatMessage[]` does not type-check; declare
 `ObjectChatMessage[]`, which is also what lets it read those keys. Rebuilding a
 message field-by-field from the authoring type drops every one of them —
-silently, and with the compiler's agreement (objectui#4424).
+silently, and with the compiler's agreement.
 
 ## Related Documentation
 

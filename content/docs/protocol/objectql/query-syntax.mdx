@@ -94,8 +94,8 @@ on the `find()` path:
 
 `top` is the exception that *is* honored — the engine normalises it to `limit`.
 
-The #4286 sweep (ADR-0049 enforce-or-remove) settled every other declared-but-inert
-member. **Removed** — tombstoned in `@objectstack/spec` 17, so a query carrying one
+Every other declared-but-inert
+member is settled. **Removed** — tombstoned in `@objectstack/spec` 17, so a query carrying one
 fails to parse with the upgrade prescription and authoring it is a `tsc` error:
 `joins` (related records are read through `expand`), `windowFunctions` (a SQL-driver
 door remains: `SqlDriver.findWithWindowFunctions()`), `cursor` (express the keyset as
@@ -105,17 +105,17 @@ effect was suppressing the REST list count, which is truthful again). **Enforced
 `having` (§5). The experimental flags above are tracked in the liveness ledger
 (`packages/spec/liveness/query.json`).
 
-One member of `AggregationNode` was settled separately, in #6815: the
-per-aggregation **`distinct`** flag is **removed** on the same terms. It escaped the
-#4286 sweep because that sweep asked which members no executor reads and this one had
+One member of `AggregationNode` was settled separately: the
+per-aggregation **`distinct`** flag is **removed** on the same terms. It was not
+removed with the others because it had
 a reader — one out of six. The engine's in-memory fallback deduplicated before
 applying the function, while `driver-sql`, `driver-turso`, `driver-mongodb`,
 `driver-memory` and the analytics SQL builder all ignored it, so
 `{ function: 'sum', field: 'amount', distinct: true }` answered a deduplicated sum on
 the fallback path and an ordinary sum on every SQL datasource — one query, two
 plausible numbers, chosen by which backend served it. The live deduplicating spelling
-is the **`count_distinct` function** (`COUNT(DISTINCT field)` on both SQL faces since
-#6409); `SUM(DISTINCT …)` / `AVG(DISTINCT …)` have no replacement, because no backend
+is the **`count_distinct` function** (`COUNT(DISTINCT field)` on both SQL faces);
+`SUM(DISTINCT …)` / `AVG(DISTINCT …)` have no replacement, because no backend
 ever computed them here.
 </Callout>
 
@@ -135,17 +135,17 @@ interface AggregationNode {
   alias: string;         // result column alias
   filter?: FilterCondition; // [EXPERIMENTAL — not enforced] FILTER WHERE clause — never applied
 }
-// `distinct?: boolean` was REMOVED in protocol 17 (#6815) — see the callout above.
+// `distinct?: boolean` was REMOVED in protocol 17 — see the callout above.
 
 // FieldNode — one entry of the select list. One of the queried object's OWN
 // column names. The type is `string`, so a dotted path ('owner.name') still
 // PARSES, but it resolves nothing: no driver ever implemented dotted
-// projection, and the ingress refuses it (400 INVALID_FIELD, #7532). Related
+// projection, and the ingress refuses it (400 INVALID_FIELD). Related
 // data — whole records and single related columns alike — comes from `expand`,
 // not from inside this list.
 //
 // The `{ field, fields, alias }` nested-select member this union used to carry
-// was REMOVED in protocol 17 (#4196): nothing produced it and nothing read
+// was REMOVED in protocol 17: nothing produced it and nothing read
 // `.fields`/`.alias`, so it was dropped by the SQL and memory drivers,
 // projected as a column named "[object Object]" by MongoDB, and refused as an
 // unknown field by the REST ingress. `expand` is the one spelling.
@@ -292,7 +292,7 @@ reading of it survives every backend, so it is rejected rather than guessed.
   `driver-mongodb`, ObjectQL `having` and the analytics compilers **refuse**
   them with `INVALID_FILTER` rather than approximating them — use `$contains` /
   `$icontains` there. That split is deliberate: a backend that quietly answered
-  a *different* question is the defect these operators exist to end (#7536).
+  a *different* question is the defect these operators exist to end.
 </Callout>
 
 ### Case Sensitivity
@@ -320,7 +320,7 @@ else.
   deliver. SQLite compiled without ICU — which is what `driver-sqlite-wasm` and
   `driver-turso` run on — folds ASCII only in both `LOWER()` and `LIKE`, so a
   Unicode promise here would be a guarantee three of the five backends could not
-  keep. See [#4706](https://github.com/objectstack-ai/objectstack/issues/4706).
+  keep.
 </Callout>
 
 **Equality and membership on text** (`$eq`, implicit equality, `$ne`, `$in`, `$nin`,
@@ -385,9 +385,8 @@ metacharacters — `{ name: { $icontains: 'a.b' } }` matches `a.b` and not `axb`
 
 <Callout type="info">
   **Status:** `$icontains` is implemented on **every** backend and every evaluation
-  face, and folds the same ASCII domain on all of them —
-  [#5702](https://github.com/objectstack-ai/objectstack/issues/5702) did the SQL
-  family and [#6520](https://github.com/objectstack-ai/objectstack/issues/6520) did
+  face, and folds the same ASCII domain on all of them: the SQL
+  family and
   the rest (the in-memory driver's query, matcher and analytics faces, MongoDB,
   ObjectQL's `having`, the RLS write-side `check`, and the analytics SQL
   compilers). A filter using it means the same thing whether your tests run on the
@@ -395,10 +394,9 @@ metacharacters — `{ name: { $icontains: 'a.b' } }` matches `a.b` and not `axb`
 
   The other half of the case rules above has landed too: `$contains` /
   `$startsWith` / `$endsWith` / `$notContains` are case-**sensitive** by ruling and
-  are so on every backend —
-  [#6682](https://github.com/objectstack-ai/objectstack/issues/6682) removed the
+  are so on every backend. The
   hardcoded `$options: 'i'` that folded them on MongoDB and the case-insensitive
-  regex that folded them on the in-memory driver's query and analytics faces.
+  regex that folded them on the in-memory driver's query and analytics faces are gone.
   **If you were relying on `$contains` being loose on the in-memory driver, that
   is a row-set change: write `$icontains` when you want a fold.** The shared
   standard both halves are measured against is `FILTER_TEXT_CASES`
@@ -408,7 +406,7 @@ metacharacters — `{ name: { $icontains: 'a.b' } }` matches `a.b` and not `axb`
 ### `$regex` — removed
 
 `$regex` (and its `$options` companion) was never a declared operator and is
-**retired** ([#4706](https://github.com/objectstack-ai/objectstack/issues/4706)). It
+**retired**. It
 could not mean one thing across the backends: `driver-sql` compiled it to a
 LIKE-escaped substring match, so `a.b` matched only the literal `a.b`, while
 `driver-memory` evaluated it as a real `RegExp`, so the same filter also matched
@@ -571,17 +569,17 @@ in the SQL push-down's own words. Only the referenced `$field` itself keeps the 
 asymmetry — resolved by the memory evaluator, refused by SQL push-down.
 
 **A dataset's `include` does not widen this.** A dataset compiles a `LEFT JOIN` for every
-relation it `include`s (ADR-0071, up to three hops), and on the native-SQL path those joins
+relation it `include`s (up to three hops), and on the native-SQL path those joins
 serve dimensions, measures and filter *members* — a `where` on `duty.grace_days` reads the
 joined column. A `{ $field }` *comparand* takes a different road: the native-SQL strategy
 declines it so that the driver, which alone holds the declared field set, the column types
-and the tenant column the cross-field rules check, compiles it (#7598) — and the driver
+and the tenant column the cross-field rules check, compiles it — and the driver
 compiles single-table statements, with no join in scope. So
 `completed_on <= due_on + duty.grace_days` is refused with `INVALID_FILTER` even when `duty`
 is in the dataset's `include` — at save time now, and by the driver for a dataset that
 never met the save door; measured and pinned in
-`packages/services/service-analytics/src/__tests__/include-relation-cross-field-boundary.test.ts`
-(#15103). The spelling that answers on both paths is the same-table one — every column the
+`packages/services/service-analytics/src/__tests__/include-relation-cross-field-boundary.test.ts`.
+The spelling that answers on both paths is the same-table one — every column the
 reference names, offset included, is a column of the object the filter runs over.
 
 ### Comparing Against Now, Shifted by Days Held on the Record
@@ -700,8 +698,8 @@ day is the one in the organization's time zone (its `localization` setting,
 else the deployment's default), from the day's first instant there; an
 `aggregate` that names its own `timezone` reads the day in that one. Where the
 zone is UTC, and for an anonymous request, it is the UTC day. This is the
-shared filter lowering (`lowerFilterCondition` from `@objectstack/spec/data`,
-ADR-0053 D-D1 as amended): the engine's filter seams (`where`, and on
+shared filter lowering (`lowerFilterCondition` from `@objectstack/spec/data`):
+the engine's filter seams (`where`, and on
 `aggregate` the per-aggregation `filter` and `having`) and the RLS compile seam
 rewrite a bare-day bound on a `datetime` column to an instant where the zone is
 not UTC, and an upper bound half-open (`$lt` the next day), before any driver
@@ -715,9 +713,8 @@ UTC. A full ISO timestamp keeps exact-instant semantics on every operator.
 
 Ordering filters on a `datetime` column (`$gt`, `$gte`, `$lt`, `$lte`,
 `$between`) compare at the **millisecond a read presents**, on every dialect, so
-a value PostgreSQL stored with finer precision counts as its millisecond
-([#41733](https://github.com/objectstack-ai/objectstack/issues/41733),
-[#41995](https://github.com/objectstack-ai/objectstack/issues/41995)). An
+a value PostgreSQL stored with finer precision counts as its millisecond.
+An
 incremental reader, such as a sync job paging on `updated_at`, should therefore
 page with `$gte` on its cursor and drop the ids it has already seen: `$gt` would
 skip rows that share the cursor's millisecond.
@@ -773,7 +770,7 @@ Otherwise (a multi-valued
 relation, or `update` / `delete`) the field is matched against the ids the
 related read returns (`$in`; any member when `multiple: true`).
 
-Limits — up to three relationships (ADR-0071's hop limit): every key a field the
+Limits — up to three relationships: every key a field the
 related object declares, and a relation key may hold a condition of its own on
 its related object (`{ account: { owner: { region: 'NA' } } }`), each hop read as
 the caller and nested as a subquery; no dotted key; forward only: never a parent by its children; `where`
@@ -874,7 +871,7 @@ formula still reads correctly in that same response (the engine hydrates it afte
 the driver returns), so the field is visibly populated and simultaneously
 unfilterable.
 
-Since #8296 both doors refuse it with `400 INVALID_FIELD` — the REST/protocol
+Both doors refuse it with `400 INVALID_FIELD` — the REST/protocol
 ingress and `engine.find()` alike:
 
 ```text
@@ -981,7 +978,7 @@ the sorted field: `where: { amount: { $null: false } }`.
 
 <Callout type="warn">
 `orderBy` only reaches columns of the queried table. Over the REST/protocol
-ingress a dotted path (`account.company_name`) is `400 INVALID_SORT` (#4256):
+ingress a dotted path (`account.company_name`) is `400 INVALID_SORT`:
 no driver can order by it — `SqlDriver` would render it as
 `"account"."company_name"` against a table that was never joined, and until the
 path was refused, the unknown-column backstop retried **without the sort** and
@@ -1008,9 +1005,9 @@ sorted on — but it aggregates **child** records (`count`/`sum`/`min`/`max`/
 `account.company_name`. For that, write the value onto a stored field of the
 queried object and keep it in sync (a trigger or flow on the source record).
 
-This page taught the `formula`/`rollup` version until #6924, and so did the
-`400 INVALID_SORT` hint itself (#4256) — both are corrected together. The same
-correction on the search axis is #6673.
+Earlier versions of this page taught the `formula`/`rollup` version, and so did the
+`400 INVALID_SORT` hint itself — both are corrected together. The search axis
+has the same correction.
 </Callout>
 
 ---
@@ -1212,7 +1209,7 @@ driver runs.
 <Callout type="warn">
 **Removed in 17:** `array_agg` and `string_agg` were declared by this enum and compiled
 by no SQL backend, so which backend could compute them was unpredictable to the author.
-Both were retired (#6188, ADR-0049 enforce-or-remove) and are now refused at parse with
+Both were retired and are now refused at parse with
 a prescription. There is no replacement in the query vocabulary — read the rows with an
 ordinary `fields` query and shape them in the caller, or materialise the roll-up as a
 stored field. Run `os migrate meta --from 16` to list the mechanical edits for the
@@ -1235,7 +1232,7 @@ const query: QueryAST = {
 
 ### HAVING Clause
 
-**Enforced since #4286** (ADR-0049, resolved to enforce). The engine applies `having`
+**Enforced.** The engine applies `having`
 itself, AFTER aggregation, identically on the native-driver path and the in-memory
 fallback (`packages/objectql/src/having-filter.ts`) — the same correct-first /
 optimize-later two-tier shape date bucketing uses; native SQL `HAVING` pushdown can come
@@ -1245,8 +1242,8 @@ later behind a driver capability flag without changing these semantics. The REST
 `having` references the **aggregated row's own columns** — aggregation aliases and
 groupBy projections — with the ordinary FilterCondition operators and
 `$and` / `$or` / `$not`. An unknown operator rejects the query loudly rather than being
-ignored (an ignored operator would silently return unfiltered aggregates — the ADR-0078
-failure mode enforcement exists to end).
+ignored (an ignored operator would silently return unfiltered aggregates —
+the failure mode enforcement exists to end).
 
 ```typescript
 // Only accounts with > $1M pipeline
@@ -1286,7 +1283,7 @@ the driver's raw rows.
 
 ### Distinct
 
-`query.distinct` was **removed in `@objectstack/spec` 17** (#4286): no driver ever
+`query.distinct` was **removed in `@objectstack/spec` 17**: no driver ever
 rendered `SELECT DISTINCT`, and the flag's only observable effect was mis-wired — it
 silently suppressed the REST list count (`total`/`hasMore` degraded to a page-local
 estimate) while still returning duplicate rows. The key is tombstoned and
@@ -1309,7 +1306,7 @@ form.
 
 It is tenant-scoped on the same terms as `find()` — the `organization_id` predicate is
 applied when the call carries `options.tenantId` (the fourth argument), and the example
-above omits it, so it returns the column's values across every tenant. Until #6792 the
+above omits it, so it returns the column's values across every tenant. In earlier releases the
 predicate was dropped even when `tenantId` *was* supplied, which made a scoped call
 disclose every other tenant's values for that column.
 
@@ -1317,13 +1314,11 @@ disclose every other tenant's values for that column.
 
 The `search` parameter does **not** reach a full-text index. The engine expands it into
 an `$or` of `$icontains` predicates across the object's server-resolved searchable fields
-(ADR-0061) and deletes `search` from the AST before the driver sees it — every driver
+and deletes `search` from the AST before the driver sees it — every driver
 already runs `$or`/`$icontains`, so no driver support is needed (which is also why the
-old `supports.fullTextSearch` capability bit had no reader and was retired in 17.0.0,
-#4634).
+old `supports.fullTextSearch` capability bit had no reader and was retired in 17.0.0).
 
-`search` takes the **query text itself** — that is the canonical spelling (ADR-0061 D1:
-the client says *what* to search for, the server decides *which fields*), and it is what
+`search` takes the **query text itself** — that is the canonical spelling (the client says *what* to search for, the server decides *which fields*), and it is what
 every surface sends. The structured form is equivalent for the two members that drive
 the expansion, and carries the experimental knobs below:
 
@@ -1349,7 +1344,7 @@ Field resolution is server-side and never client-trusted: the requested fields
 object's declared `searchableFields` (or, absent those, an auto-default of the name field
 plus short-text/enum fields and every field marked `searchable: true` except `secret` /
 `password` / `vector`), so naming a field outside that set can never widen the
-search — and over the REST/protocol ingress it is `400 INVALID_FIELD` outright (#4254),
+search — and over the REST/protocol ingress it is `400 INVALID_FIELD` outright,
 because the engine-side intersection alone used to drop the unknown name and fall back to
 scanning the full searchable set. Internal callers reaching `engine.find()` directly keep
 the tolerant intersection for an override naming at least one searchable field (the other
@@ -1365,20 +1360,18 @@ at the ingress: leave the key out to search the default set. Multiple whitespace
 fields are OR-ed. Case sensitivity comes from the operator the expansion emits, not
 from the expansion: it emits `$icontains`, which ignores **ASCII case** by the
 rule in [Case Sensitivity](#case-sensitivity) above. So a user typing `acme` does
-find `ACME Corp` — search is case-insensitive by ruling
-([#7641](https://github.com/objectstack-ai/objectstack/issues/7641)). `select` /
+find `ACME Corp` — search is case-insensitive by ruling.
+`select` /
 `status` option *labels* are matched case-insensitively too, by a separate
 label→value mapping in the expansion rather than by the operator.
 
 <Callout type="info">
   **Measured today: both operators mean one thing on every driver.** The `$contains` alignment
-  landed in three steps —
-  [#6518](https://github.com/objectstack-ai/objectstack/issues/6518) made `SqlDriver`
+  is complete: `SqlDriver` is
   case-exact per dialect (`GLOB` on the SQLite dialects, `LIKE` unchanged on
-  Postgres, `LIKE` over a binary cast on MySQL), and
-  [#6682](https://github.com/objectstack-ai/objectstack/issues/6682) removed
-  `driver-mongodb`'s hardcoded `$options: 'i'` and then the case-insensitive regex
-  `driver-memory` used on its query and analytics faces. **On CASE** — this callout's
+  Postgres, `LIKE` over a binary cast on MySQL),
+  `driver-mongodb` no longer hardcodes `$options: 'i'`, and `driver-memory` no longer
+  uses a case-insensitive regex on its query and analytics faces. **On CASE** — this callout's
   subject — the divergence it warned about is closed: running your tests on the
   in-memory double no longer returns rows a SQL or MongoDB deployment would not
   because of a fold, and `FILTER_TEXT_CASES` holds every driver to that rule.
@@ -1387,33 +1380,27 @@ label→value mapping in the expansion rather than by the operator.
   surface above it (REST `where` / `$filter`, flow node filters, list views) — a text
   operator aimed at a field whose DECLARED type can never store a string is REFUSED
   with `400 INVALID_FILTER` before any driver dispatch, naming the field and its
-  declared type, by the maintainer ruling on
-  [#15661](https://github.com/objectstack-ai/objectstack/issues/15661): the refused
+  declared type: the refused
   classes are the numeric, boolean, temporal (`date` / `datetime` / `time`) and
   structured-JSON value classes, and there is no result set to compare. **Beneath that
-  door** — a DIRECT driver call, the path that ruling deliberately leaves answering —
+  door** — a DIRECT driver call, the path that refusal deliberately leaves answering —
   each driver's own answer still stands, and they diverge: over a column whose DECLARED
   type is temporal the SQL family answers a declared no-match — `$contains` and its
-  positive siblings select nothing, `$notContains` selects every valued row — by the
-  maintainer ruling on
-  [#15683](https://github.com/objectstack-ai/objectstack/issues/15683), while
+  positive siblings select nothing, `$notContains` selects every valued row — while
   `driver-memory` canonicalises such a column to ISO text on write and so still
   MATCHES the substring. On that one axis the in-memory double does return rows a
-  SQL deployment would not; it is tracked as
-  [#17348](https://github.com/objectstack-ai/objectstack/issues/17348) and
+  SQL deployment would not, and
   `driver-mongodb` is **not measured** for it in either direction. `FILTER_TEXT_CASES`
   does not cover this axis and is not expected to: every row in that table is keyed on
   the STORED value, whereas the temporal rule is keyed on the DECLARED type. Whether the expansion should emit
   `$icontains` instead of `$contains` — i.e. whether search is case-insensitive by
-  definition — is **settled, not open**:
-  [#7641](https://github.com/objectstack-ai/objectstack/issues/7641) ruled that it should,
-  and `expandSearchToFilter` has compiled `$search` to `$icontains` ever since.
-  `$contains` stays case-**sensitive** by contract
-  ([#4706](https://github.com/objectstack-ai/objectstack/issues/4706) Q2 = A) — the two
+  definition — is **settled, not open**: it should,
+  and `expandSearchToFilter` compiles `$search` to `$icontains`.
+  `$contains` stays case-**sensitive** by contract — the two
   are different operators, not two spellings of one.
 </Callout>
 `fuzzy`, `boost`, `operator`, `minScore`, `language`, and `highlight` carry
-`[EXPERIMENTAL — not enforced]` markers (#4286): the schema accepts them, the
+`[EXPERIMENTAL — not enforced]` markers: the schema accepts them, the
 expansion ignores them.
 
 #### Searching by a related record's title — mirror the value
@@ -1443,10 +1430,9 @@ design, not pending — see [Schema Design → Searching by a related record's
 title](/docs/data-modeling/schema-design#searching-by-a-related-records-title--mirror-the-value)
 for the maintenance hooks.
 
-### Joins — removed (#4286)
+### Joins — removed [#joins--removed-4286]
 
-`query.joins` was **removed in `@objectstack/spec` 17** (#4286, ADR-0049
-enforce-or-remove): no driver ever read it, so a query carrying `joins` silently ran
+`query.joins` was **removed in `@objectstack/spec` 17**: no driver ever read it, so a query carrying `joins` silently ran
 as a single-table query. The key is tombstoned — authoring it is a `tsc` error, and a
 query that still carries it (even as an empty array) fails to parse with the upgrade
 prescription. The `JoinNode` / `JoinType` / `JoinStrategy` exports left with it.
@@ -1458,9 +1444,9 @@ application code.
 
 **A dotted `fields` path is not the alternative.** `'owner.name'` still *parses* —
 `FieldNode` is `string`, a shape check — but no driver ever resolved one, and the
-ingress refuses it with `400 INVALID_FIELD` (#7532). Where the value is wanted on the
+ingress refuses it with `400 INVALID_FIELD`. Where the value is wanted on the
 queried object itself, denormalise it onto that object (a stored field, written when
-the source changes) — the same remedy the sort axis prescribes (#6924).
+the source changes) — the same remedy the sort axis prescribes.
 
 <Callout type="warn">
 **`expand` needs the foreign key in the projection.** The relation is carried by the
@@ -1476,9 +1462,9 @@ resolve:
 ```
 </Callout>
 
-### Window Functions — removed from the request surface (#4286)
+### Window Functions — removed from the request surface [#window-functions--removed-from-the-request-surface-4286]
 
-`query.windowFunctions` was **removed in `@objectstack/spec` 17** (#4286): `find()`
+`query.windowFunctions` was **removed in `@objectstack/spec` 17**: `find()`
 never applied it, so every OVER clause it declared was silently dropped. The key is
 tombstoned, and the `WindowFunction` / `WindowSpec` / `WindowFunctionNode` exports
 left with it — they declared `field` / `over` / `frame` members that no executor ever
@@ -1513,7 +1499,7 @@ emit without their argument. For request-level analytics use `aggregations` +
 Tenancy works exactly as it does on `find()`: the driver applies its
 `organization_id` predicate only when the call carries `options.tenantId`. The example
 above omits it and therefore reads across every tenant — the intended unscoped/admin
-path, but a deliberate choice rather than a default to inherit. (Until #6792 this door
+path, but a deliberate choice rather than a default to inherit. (In earlier releases this door
 dropped `options.tenantId` even when it was supplied, so a scoped call still returned
 every tenant's rows.)
 
@@ -1545,13 +1531,13 @@ own — appended to your sort keys, or standing alone when you gave none — bec
 an unordered `LIMIT`/`OFFSET` slices an arrangement nothing holds steady: SQL
 leaves row order to the plan, and MongoDB's natural order moves when a document
 does. Page 2 would otherwise repeat a row from page 1 and drop another, with
-every page full and every row real (objectui#3106, #4363). A query with no
+every page full and every row real. A query with no
 `limit`/`offset` is untouched — nothing is being sliced, so no order is imposed.
 
 ### Keyset Pagination
 
 <Callout type="warn">
-`query.cursor` was **removed in `@objectstack/spec` 17** (#4286): no driver ever
+`query.cursor` was **removed in `@objectstack/spec` 17**: no driver ever
 implemented keyset pagination, so a cursor was accepted and ignored and every page came
 back identical — a caller looping "until `hasMore` is false" never terminated. The key
 is tombstoned (on `EngineQueryOptions` too) and `QueryBuilder.cursor()` was removed

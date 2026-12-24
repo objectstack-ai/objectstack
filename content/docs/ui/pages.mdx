@@ -64,7 +64,7 @@ the list takes its columns, filter and sort from that view.
 | `object` | `string` | optional | Associated object (for `record` type) |
 | `record` | `{ object, view?, filter?, sort? }` | optional | The row an `app` page is about. The console reads it once per page open: the FIRST row of this query under `sort`, under the caller's identity. Every component's `visibleWhen` sees that row as `record`; a record block that binds its own row still provides that row to its own subtree. A page drawn through `interfaceConfig.source` reads no binding. A count or a plan is a field on that row — a `summary` roll-up (`record.environment_count > 1`) or the object's own field (`record.plan != 'free'`). Three states: while the read is pending, the page body is not drawn; no row, or a read the server refuses as forbidden (403), binds `record` as null; any other failure draws no page body. **Refused on any page that is not `type: 'app'`** (a record page's row is the record it opens) |
 | `template` | `enum` | optional | Layout template: `'default'` (the default), `'header-sidebar-main'`, `'three-column'` or `'dashboard'` — see [Templates](#templates). Any other name is refused |
-| `kind` | `enum` | optional | Page override mode (default `'full'`). `full` \| `slotted` = structured authoring; `html` = author-written constrained JSX/HTML compiled (parsed, never executed) to the tree (ADR-0080; ADR-0081 named it `html`); `react` = real-React source executed at render by the runtime (ADR-0081) — it runs author JS, so it is gated by a host capability that defaults **OFF** and is turned on server-side per deployment with `OS_PAGE_REACT_ENABLED=true`. See [Authoring modes](#authoring-modes) |
+| `kind` | `enum` | optional | Page override mode (default `'full'`). `full` \| `slotted` = structured authoring; `html` = author-written constrained JSX/HTML compiled (parsed, never executed) to the tree; `react` = real-React source executed at render by the runtime — it runs author JS, so it is gated by a host capability that defaults **OFF** and is turned on server-side per deployment with `OS_PAGE_REACT_ENABLED=true`. See [Authoring modes](#authoring-modes) |
 | `regions` | `PageRegion[]` | optional | Layout regions with components (default `[]` — `list` pages render via `interfaceConfig`, `slotted` pages via `slots`, `html`/`react` pages via `source`; a `kind: 'full'` `record` page draws only these components, so one that places none is refused — delete it instead to keep the object's default record page, and give a page meant as a home, app or list page its `type`, which defaults to `record` (a record page with no `object` and an `interfaceConfig.source` draws as a list and is not judged)) |
 | `slots` | `object` | optional | Slot overrides for a `kind: 'slotted'` record page — see [Slotted pages](#slotted-pages) |
 | `source` | `string` | optional | Page source text — required (and authoritative over `regions`) when `kind` is `'html'` or `'react'`. For `kind: 'html'` it is constrained JSX/HTML compiled to the tree by `@objectstack/sdui-parser` at save time (parse, never execute). For `kind: 'react'` it is real React/JSX executed at render by `@object-ui/react-runtime` (trusted tier). See [React Pages](/docs/ui/react-pages) |
@@ -81,7 +81,7 @@ the list takes its columns, filter and sort from that view.
 | `utility` | Column region page, inline in the main column | Tools, settings, wizards |
 | `list` | Record list/interface surface | Data-driven interface pages |
 
-`home`, `app` and `utility` render the same way, as **column pages** (ADR-0167): the page's
+`home`, `app` and `utility` render the same way, as **column pages**: the page's
 title, description and regions, laid out by its `template`, sit in one centred column. The
 type does not choose the width; the blocks do. The column is 720px wide, or 960px when the
 page holds a table anywhere in its tree, a table in a hidden tab included. A `main` region
@@ -95,7 +95,7 @@ the one an app opens, put its navigation entry first; the root landing follows t
 `isDefault`. A `utility` page is an ordinary inline page — there is no floating panel or
 utility bar that hosts it — and it cannot be a print page.
 
-Earlier roadmap types (`dashboard`, `form`, `record_detail`, `record_review`, `overview`, `blank`) were **removed from the schema** because they never shipped a renderer (ADR-0049 enforce-or-remove); only the five types above are valid.
+Earlier roadmap types (`dashboard`, `form`, `record_detail`, `record_review`, `overview`, `blank`) were **removed from the schema** because they never shipped a renderer; only the five types above are valid.
 
 ## Authoring modes [#authoring-modes]
 
@@ -125,8 +125,8 @@ executed.
 <Callout type="warn">
 Neither source tier is styled with Tailwind utility classes. A page's `source` is
 *runtime metadata*, and the console's build-time Tailwind scans only the console's own
-source — so a utility class name in page source silently produces no CSS, with no error
-(ADR-0065). Style an `html` page with its components' structured props and a JSON `style`
+source — so a utility class name in page source silently produces no CSS, with no error.
+Style an `html` page with its components' structured props and a JSON `style`
 object; style a `react` page with inline `style={{ … }}` and `hsl(var(--token))` theme
 colors.
 </Callout>
@@ -573,19 +573,19 @@ Components are the building blocks placed inside regions.
 | `events` | `Record<string, string>` | optional | Event handlers (action expressions) |
 | `style` | `object` | optional | CSS styles |
 | `className` | `string` | optional | CSS class names |
-| `responsiveStyles` | `object` | optional | **Preferred** SDUI styling channel (ADR-0065): **desktop-first** per-breakpoint scoped style maps, compiled to id-scoped CSS at render. Keys are `large` (the unconditional base), then `medium` / `small` / `xsmall` as `max-width` overrides. Prefer design tokens, e.g. `{ large: { padding: 'var(--space-8)' }, small: { padding: 'var(--space-4)' } }`. Use over ad-hoc `style` / `className` for metadata-authored pages. |
-| `visibleWhen` | `string` | optional | Visibility predicate (CEL) — component renders only when the expression is `true`. Binds `record` (the record a `record` page opens, or the row an `app` page's `record` binding reads — a block's own `dataSource` binds none for its siblings), `current_user`, and page state as `page.<var>`. A plan is not `features.*` — those are the deployment's public auth flags, the same for every organisation; read it off the page's row. The retired spelling `visibility` is refused at parse (ADR-0089 D2). |
+| `responsiveStyles` | `object` | optional | **Preferred** SDUI styling channel: **desktop-first** per-breakpoint scoped style maps, compiled to id-scoped CSS at render. Keys are `large` (the unconditional base), then `medium` / `small` / `xsmall` as `max-width` overrides. Prefer design tokens, e.g. `{ large: { padding: 'var(--space-8)' }, small: { padding: 'var(--space-4)' } }`. Use over ad-hoc `style` / `className` for metadata-authored pages. |
+| `visibleWhen` | `string` | optional | Visibility predicate (CEL) — component renders only when the expression is `true`. Binds `record` (the record a `record` page opens, or the row an `app` page's `record` binding reads — a block's own `dataSource` binds none for its siblings), `current_user`, and page state as `page.<var>`. A plan is not `features.*` — those are the deployment's public auth flags, the same for every organisation; read it off the page's row. The retired spelling `visibility` is refused at parse. |
 
 The `type` field is a union of the standard `PageComponentType` enum and any custom string. The standard (namespaced) component types include:
 
 - **Structure:** `page:header`, `page:footer`, `page:sidebar`, `page:tabs`, `page:accordion`, `page:card`, `page:section`
 - **Record context:** `record:details`, `record:highlights`, `record:related_list`, `record:activity`, `record:chatter`, `record:path`, `record:alert`, `record:quick_actions`, `record:reference_rail`, `record:history` — each renders from the record context a **record page** mounts, so they belong on a `type:'record'` page. A `kind:'react'` page mounts no such context and `os validate` rejects them there (see Validating metadata §10b)
 - **Navigation:** `app:launcher`, `nav:menu`, `nav:breadcrumb`
-- **Utility:** `global:search`, `global:notifications` — `user:profile` is **not** author-placeable: it is shell chrome (the signed-in user's avatar menu, which the app shell renders itself on every page), no renderer exists for it by ruling (objectstack#14159 / objectui#7135), and an authored `user:profile` node is refused at the schema door — `definePage()`, `os validate`, `os build` — with that prescription at the node's path instead of drawing an unknown-type panel in front of a user
+- **Utility:** `global:search`, `global:notifications` — `user:profile` is **not** author-placeable: it is shell chrome (the signed-in user's avatar menu, which the app shell renders itself on every page), no renderer exists for it by ruling, and an authored `user:profile` node is refused at the schema door — `definePage()`, `os validate`, `os build` — with that prescription at the node's path instead of drawing an unknown-type panel in front of a user
 - **AI:** `ai:suggestion` — `ai:chat_window` was retired in v17.x: AI chat is not a page element, and the floating chat overlay the console mounts on every page is the supported entry point (set the app's `defaultAgent` to choose which platform agent answers there). No renderer for it ever shipped, and an authored `ai:chat_window` node is refused at the schema door — `definePage()`, `os validate`, `os build` — with that prescription at the node's path instead of drawing an unknown-type panel in front of a user
 - **Elements:** `element:text`, `element:number`, `element:image`, `element:divider`, `element:button`, `element:record_picker`, `element:text_input` (`element:filter` and `element:form` were retired in v17.x — no renderer ever shipped for either, and an authored node of either type is refused at the schema door — `definePage()`, `os validate`, `os build` — with that prescription at the node's path, bare node included. List surfaces own their filtering via a view's `userFilters` quick-filter bar or the list toolbar's filter builder; for forms use the object-bound `object-form` block, which is rendered and designer-publishable)
 
-Components may also carry `dataSource` (a per-element data binding — see below), `responsiveStyles` (per-breakpoint scoped CSS, ADR-0065), and `aria` configuration. Custom string types are also accepted for project-specific widgets. (The former `responsive` layout block was retired in v17.x — no renderer ever applied it; see the upgrade guide.)
+Components may also carry `dataSource` (a per-element data binding — see below), `responsiveStyles` (per-breakpoint scoped CSS), and `aria` configuration. Custom string types are also accepted for project-specific widgets. (The former `responsive` layout block was retired in v17.x — no renderer ever applied it; see the upgrade guide.)
 
 ### Opening a page button from the address [#page-action-address]
 
@@ -812,8 +812,8 @@ in the node's `properties` bag and take their query from the binding **only**:
 every query key either one reads comes from `dataSource` and from nowhere else.
 The flat `properties.object`, `properties.filter`, `properties.sort` and
 `properties.limit` on these two elements are not read, and `@objectstack/spec`
-retires them (objectstack#11509). `element:number` no longer offers its flat
-`object` or `filter` (objectui#12085), so the page validator reports either one
+retires them. `element:number` no longer offers its flat
+`object` or `filter`, so the page validator reports either one
 as a prop the metric does not have. The binding's filter is AND-combined with its
 view's filter, as on every block above. On `element:number`,
 `{ "dataSource": { "object": "contact" }, "properties": { "aggregate": "count" } }`
@@ -828,11 +828,11 @@ offers no records. The Studio page designer writes the metric's object into
 
 `element:repeater` reads its query from the binding alone. `@objectstack/spec`
 18 retired the flat `properties.object`, `properties.filter`, `properties.sort`
-and `properties.limit` (objectstack#11509), and the repeater reads none of them
-(objectui#12345); the spec's conversion moves them into `dataSource`. A node
+and `properties.limit`, and the repeater reads none of them;
+the spec's conversion moves them into `dataSource`. A node
 that still carries one is refused by the spec's row and by the
 `@object-ui/types` mirror, and the page validator reports it as a prop the
-repeater does not have. The repeater requires no prop (objectui#12085): a node
+repeater does not have. The repeater requires no prop: a node
 whose `dataSource` names no object issues no query and shows its empty state.
 With a named saved view, the binding's own `sort` and `limit` win and the
 view's are the baseline, and the view's filter is AND-combined with the
@@ -914,19 +914,19 @@ warns, the value is left as written rather than dropped or blanked, and the
 ObjectStack server refuses the query (`FILTER_TOKEN_UNRESOLVED`), so the number
 never silently becomes a count over every record. `{record_id}` scopes what a
 component *shows*; it is not access control, which stays with the server's
-row-level security (objectui#7297).
+row-level security.
 
 On `record:related_list` and `record:line_items` the composed filter is
 AND-combined with the parent relationship condition, never substituted for it: a
 child panel is always scoped to the record it appears on, and an *additional*
-criterion can only narrow that set further. (Until objectstack#7118
+criterion can only narrow that set further. (In earlier releases
 `record:related_list` declared `filter` without reading it, so a named view
 contributed its columns / sort / limit while its filter was dropped — the list
 could be wider than the view it named. That gap is closed; the `filter` cell above
 is what closed it.)
 
 `object-timeline` and `record:line_items` were the two residual gaps in this table
-until objectstack#7137. Neither had a `filter` / `sort` read site at all — the
+in earlier releases. Neither had a `filter` / `sort` read site at all — the
 timeline's whole fetch was `find(objectName, { options: { $top: 100 } })` and the
 line-items panel's was the parent FK plus a fixed `$top: 500` — so a `view` named
 on either resolved (a typo reported) and then contributed nothing: the rendered
@@ -944,7 +944,7 @@ came with that:
   `GridColumn` objects (`{ field, type, … }`) rather than a field-name projection,
   so a view's column list would be the wrong *shape*, not merely a wider answer.
 
-`object-kanban` carried the same nesting, and until objectui#4025 this table read
+`object-kanban` carried the same nesting, and this table used to read
 `— fixed window` in its `limit` cell. There was no window: the board's cap was
 written `{ options: { $top: 100 } }` — `$filter` at the top level where the
 adapters read it, the cap one level down under a key that is not a `QueryParams`
@@ -963,8 +963,8 @@ behaviour and never touches the query.
 
 Reading `— platform ceiling` on `object-calendar` / `object-gantt` / `object-map`
 (and on `object-tree`, which predates this table): those four are the **non-grid**
-visualisations, and objectui#7210's maintainer ruling settled what their row
-behaviour is. They fetch the whole **filtered** result set — a gantt cannot
+visualisations, and their row
+behaviour is settled. They fetch the whole **filtered** result set — a gantt cannot
 compute a truthful `min(start) → max(end)` from one page, a map fits its camera to
 every marker, and a tree assembled from a page loses every node whose parent fell
 outside it — but the fetch is **bounded** by `NON_GRID_ROW_CEILING`

@@ -19,7 +19,7 @@ interchangeable. Pick by **what the reader is looking at**:
 | **Report** | a whole pivot — grouped rows, optional across-axis columns, aggregated cells, an optional chart, drill-through to the records | a **dataset** | `defineStack({ reports })` | its own nav entry and URL |
 
 The line between the first and the third is the one that actually gets crossed. A flat
-list of records is an **object-bound row lens** (ADR-0017), not analytics — so it belongs
+list of records is an **object-bound row lens**, not analytics — so it belongs
 in a view, whatever it is called. The showcase package made exactly that move: its former
 `TaskListReport` is now the `tabular` list view on `showcase_task`, because a report that
 never aggregated anything was a view wearing the wrong kind.
@@ -31,7 +31,7 @@ datasets the same way, so the numbers agree by construction.
 ## A report binds a dataset — and only a dataset
 
 <Callout type="info">
-**There is one data path, not two.** Under the **ADR-0021** single-form cutover a report
+**There is one data path, not two.** Since the single-form cutover a report
 is dataset-bound, full stop. The legacy inline query — `objectName` plus `columns` plus
 `groupings` on the report itself — was removed in that cutover, so there is no
 object-bound report to choose between. Writing `objectName`, `object`, `source` or
@@ -216,7 +216,7 @@ the Studio form both offer it, and the builder turns the other switch off for yo
 
 ## Drill-through
 
-`drilldown` is a **boolean**, on by default (ADR-0021 D2). It turns click-through from an
+`drilldown` is a **boolean**, on by default. It turns click-through from an
 aggregated row or cell to the underlying records on or off for a `summary` / `matrix`
 report; the host resolves the dataset's object and its dimension-to-field mapping.
 
@@ -399,7 +399,7 @@ The panel speaks the reader's language rather than the schema's:
 The report schema carries exactly **one** access-shaped block, and it is not about
 viewers:
 
-- **`protection`** — the ADR-0010 package-author lock policy, declared once on the report
+- **`protection`** — the package-author lock policy, declared once on the report
   (never per block). The loader translates it into the runtime protection envelope at
   registration time. It governs what an *installing org* may modify, not who may read the
   numbers.
@@ -436,7 +436,7 @@ name.
   written; nothing below is.
 </Callout>
 
-Before the ADR-0021 cutover a report carried its own query: an `objectName`,
+Before the single-form cutover a report carried its own query: an `objectName`,
 `columns` as column definition objects with `aggregate`, and
 `groupingsDown` / `groupingsAcross` with `sortOrder` and `dateGranularity`.
 That form is **rejected by the current schema** — `objectName` and

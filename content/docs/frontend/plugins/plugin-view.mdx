@@ -238,7 +238,7 @@ object through:
 | `table` | read by name: `columns`, `fields`, `title`, `filter`, `sort`, `pagination`, `pageSize`, `selection`, `selectable`, `operations`, `className`; handed to the grid as written: `editable`, `frozenColumns`, `rowHeight`, `resizable`, `reorderableColumns`, `searchableFields`, `showSearch`, `showPagination`, `showColumnTypeIcons`, `conditionalFormatting`, `rowActions`, `bulkActions`, `bulkActionDefs`, `exportOptions`, `grouping`, `aggregations`, `rowColor`, `label` |
 | `form` | `fields`, `customFields`, `sections`, `groups`, `layout`, `columns`, `title`, `description`, `subforms`, `buttons`, `defaults`, `initialValues`, `readOnly`, `showSubmit`, `submitText`, `showCancel`, `cancelText`, `showReset`, `className` |
 
-`table` declares exactly these keys (objectui#10976). Any other grid key —
+`table` declares exactly these keys. Any other grid key —
 `emptyState`, `showFilters`, `description`, `keyboardNavigation`, the record
 source (`data`, `staticData`), the row click (`navigation`, `onNavigate`: write
 those on the `object-view` node), node-level keys such as `id`, `hidden` or
@@ -258,14 +258,14 @@ The forwarding is literal, key by key, spread across three sites in
 `mergedFilters` / `mergedSort` pair handed to a host-supplied list renderer —
 so the keys below behave the same on every rendering path.
 
-> **`table.defaultFilters` is retired (objectui#12030).** It was the legacy
+> **`table.defaultFilters` is retired.** It was the legacy
 > spelling of `table.filter`, the same rule array. `@objectstack/spec` 18
-> refuses `object-grid`'s `defaultFilters` by name (a retired-key tombstone,
-> objectstack#11509), and neither `ObjectView` nor `ObjectGrid` reads it any
+> refuses `object-grid`'s `defaultFilters` by name (a retired-key tombstone),
+> and neither `ObjectView` nor `ObjectGrid` reads it any
 > more: a view that still carries it renders **unfiltered**. Rename the key to
 > `filter`; the value does not change.
 
-> **`table.defaultSort` is retired (objectui#5861).** It was the legacy
+> **`table.defaultSort` is retired.** It was the legacy
 > single-entry spelling of `table.sort`. The installed `@objectstack/spec`
 > protocol refuses `object-grid`'s `defaultSort` by name (a retired-key
 > tombstone), and `ObjectView` no longer reads it on any of the three
@@ -274,7 +274,7 @@ so the keys below behave the same on every rendering path.
 > `defaultSort: { field: 'name', order: 'asc' }` becomes
 > `sort: [{ field: 'name', order: 'asc' }]`.
 
-#### Canonical keys now take effect (objectui#5102)
+#### Canonical keys now take effect [#canonical-keys-now-take-effect-objectui5102]
 
 Two of the forwarded `table` keys are pairs — a canonical `ObjectGridSchema`
 key and the `@deprecated` legacy spelling it replaced. Both work; write the
@@ -287,7 +287,7 @@ the notes above.)
 | `pagination: { pageSize, pageSizeOptions? }` | `pageSize: number` |
 | `selection: { type: 'single' \| 'multiple' \| 'none' }` | `selectable: boolean \| 'single' \| 'multiple'` |
 
-Before objectui#5102, `pagination` / `selection` / `filter` / `sort` had **no
+In earlier releases `pagination` / `selection` / `filter` / `sort` had **no
 read point at all** in this file: an author who wrote the canonical shape
 `ObjectGridSchema`'s own JSDoc recommends got a view that compiled, read
 correctly, and silently did nothing. That is fixed — the legacy spellings on
@@ -298,8 +298,8 @@ the right are simply no longer the ones to reach for.
 (`schema.pagination?.pageSize || schema.pageSize`; `if
 (schema.selection?.type) … else if (schema.selectable !== undefined)`), and
 `ObjectView` defers to it by forwarding both slots rather than re-resolving
-the pair itself. `table.filter` reaches the grid in its one `filter` slot
-(objectui#11880), unless it lowers to nothing (absent, `[]` or `{}`), so its
+the pair itself. `table.filter` reaches the grid in its one `filter` slot,
+unless it lowers to nothing (absent, `[]` or `{}`), so its
 export carries the filter in force and a change to it returns the grid to
 page 1:
 
@@ -325,7 +325,7 @@ and `table.defaultSort` are retired. If you never write `listViews`, that
 first tier never applies.
 
 Whichever tier wins, its filter goes through `resolveFilterPlaceholders` from
-`@object-ui/core` before it leaves `ObjectView` (objectui#10506), on all three
+`@object-ui/core` before it leaves `ObjectView`, on all three
 paths: the query a non-grid view issues, the grid, and a host's
 `renderListView`. So the spec's context tokens (`{current_user_id}`,
 `{current_org_id}`), the relative-date macros (`{today}`,
@@ -347,8 +347,7 @@ either spelling to those renderers.
 `columns` is the one forwarded `table` key that is **not** part of this
 canonical/legacy story, and its gap is still open: it is forwarded on the grid
 path only (the row above, and the section below), so on a non-grid
-`defaultViewType` the field list still comes from `table.fields`
-(objectui#5269).
+`defaultViewType` the field list still comes from `table.fields`.
 
 ## Usage
 
@@ -379,11 +378,11 @@ call in this package sets `skipFallback`. Note the
 namespaces are not uniform — `object-view` and `view:simple` register under
 `plugin-view`, the three control components under `view`.
 
-The bare `view` alias of `object-view` is RETIRED (objectui#10859 batch 8): it
+The bare `view` alias of `object-view` is RETIRED: it
 named the same renderer as `object-view`, and `objectui validate` refused it at
 `type`. Author `object-view`.
 
-The `shared-view-link` node key is RETIRED too (objectui#10859 batch 8, phase 2b):
+The `shared-view-link` node key is RETIRED too:
 no schema produced it, and `objectui validate` refused it at `type`.
 `SharedViewLink` is still exported; mount the component directly.
 
@@ -542,7 +541,7 @@ stay as they are, and ⤡ or `Esc` restores it. The full page opens from a row's
 opened it. None of this is declared in metadata: `navigation.mode` still
 decides only whether a record opens in the drawer at all, and a view authored
 `navigation.preventNavigation: true` opens no record on a row click, whatever
-its mode, a Cmd/Ctrl or middle click included (objectstack#33549).
+its mode, a Cmd/Ctrl or middle click included.
 
 ## CRUD Operations
 
@@ -629,8 +628,7 @@ protocol declares under the same name on a named view and on `object-grid` —
 `pagination`, `selection`, `rowHeight`, `resizable`, `searchableFields`,
 `conditionalFormatting`, `rowActions`, `bulkActions`, `bulkActionDefs` and
 `exportOptions` — come from the active named view first, and fall back to
-the same key on `table` (`pagination` and `selection` since objectui#10885, the
-rest since objectui#10976). A named view's
+the same key on `table`. A named view's
 `hiddenFields` removes those fields from the columns the grid draws, when a
 column list is declared, and its `fieldOrder` then orders the columns that
 remain, the way `ListView` orders them on a host's `renderListView`. Its
@@ -642,7 +640,7 @@ when the host wires the `onRowClick` it is handed and passes `ObjectView` no
 `onRowClick` of its own. `label` and `data`,
 also declared on both, are not
 handed to the grid on this path: the named view's `label` is already the tab's
-text, and `data` waits on objectui#10971, because `ListView` and `ObjectGrid`
+text, and `data` is not handed over yet, because `ListView` and `ObjectGrid`
 pick different objects for it.
 `src/__tests__/ObjectView.routeTwoNamedGridMembers-10885.test.tsx` pins the ten
 grid members and `hiddenFields`; `ObjectView.namedViewNavigation-10885.test.tsx`
@@ -660,19 +658,19 @@ chrome (`description`, `compactToolbar`, `allowPrinting`, `showRecordCount`,
 presentation (`rowHeight`, `pagination`, `selection`, `resizable`,
 `hiddenFields`, `conditionalFormatting`), and search, filter and navigation
 (`searchableFields`, `userFilters`, `navigation`) — that node takes the value
-from the active named view first, ahead of the host's `views` entry
-(objectui#10758). `filterableFields` is relayed from no source: `@objectstack/spec`
+from the active named view first, ahead of the host's `views` entry.
+`filterableFields` is relayed from no source: `@objectstack/spec`
 18 retires it, and no per-view Filter-panel whitelist replaces it — the Filter
 panel offers every field the user may read, minus the fields the object marks
-`hidden: true` (objectui#13118).
+`hidden: true`.
 `src/__tests__/ObjectView.namedViewProtocolKeys-8980.test.tsx` pins each family.
 
 **Inline editing on that node is on by default.** Both keys below are the
 author's permission. `ListView` reads the node's `userActions.editInline` with
-the spec's default, on since the v18 ruling (objectstack#22605), so a view that
+the spec's default, on since the v18 ruling, so a view that
 declares neither key is editable in place, and `userActions.editInline: false`
 is how a view withdraws it. When the node carries no `editInline` of its own,
-its `inlineEdit` stands in for it (objectui#5144). The named view's keys win
+its `inlineEdit` stands in for it. The named view's keys win
 over the host `views` entry's, as for every member above:
 
 | The view declares | Grid editable in place |
@@ -683,7 +681,7 @@ over the host `views` entry's, as for every member above:
 | `userActions.editInline: true` | yes, whatever `inlineEdit` says |
 | `userActions.editInline: false` | no, whatever `inlineEdit` says |
 
-There is no inline-edit mode and no toggle (objectstack#35684): a click selects
+There is no inline-edit mode and no toggle: a click selects
 a cell and a double-click, Enter or typing edits it (the list page's
 select-first model, see the grid's Inline Editing). A view where an earlier
 console stored `inlineEdit: false` still reads off; that data is not migrated,
@@ -867,8 +865,8 @@ under your own key" — it ships **no schema types**. The authored
 
 | Import from `@object-ui/types` | What it types |
 | --- | --- |
-| `ObjectViewSchema` | the whole `type: 'object-view'` node — `objectName` (required), `title`, `description`, `layout`, `defaultViewType`, `listViews`, `defaultListView`, `navigation`, `table`, `form`, `searchableFields`, the `show*` flags, `operations`, `onNavigate`, `allowCreateView`, `viewActions` (`viewTabBar` is retired — objectui#7779 — and refused by name; `filterableFields` is retired with the spec's own retirement of it — objectui#13118 — and nothing reads it) |
-| `NamedListView` | the former type of a `listViews` entry, still exported. Since objectui#7928 an entry is `@objectstack/spec`'s `ObjectListViewSchema` (`NonNullable<ObjectViewSchema['listViews']>[string]`): toolbar toggles go under `userActions` (`search`, `sort`, `filter`, `group`, `hideFields`, `rowHeight`, `rowColor`), `showDescription` under `appearance`, and view-kind config in the top-level `kanban` / `calendar` / … block, never a legacy `options` bag |
+| `ObjectViewSchema` | the whole `type: 'object-view'` node — `objectName` (required), `title`, `description`, `layout`, `defaultViewType`, `listViews`, `defaultListView`, `navigation`, `table`, `form`, `searchableFields`, the `show*` flags, `operations`, `onNavigate`, `allowCreateView`, `viewActions` (`viewTabBar` is retired and refused by name; `filterableFields` is retired with the spec's own retirement of it, and nothing reads it) |
+| `NamedListView` | the former type of a `listViews` entry, still exported. An entry is now `@objectstack/spec`'s `ObjectListViewSchema` (`NonNullable<ObjectViewSchema['listViews']>[string]`): toolbar toggles go under `userActions` (`search`, `sort`, `filter`, `group`, `hideFields`, `rowHeight`, `rowColor`), `showDescription` under `appearance`, and view-kind config in the top-level `kanban` / `calendar` / … block, never a legacy `options` bag |
 | `ViewNavigationConfig` | `navigation` — row/item click behaviour |
 | `ViewTabBarConfig` | the `config` prop of `ViewTabBar` — tab-bar UX (inline add, overflow, indicators), composed by the host; not an `object-view` node key |
 

@@ -34,12 +34,12 @@ The `@objectstack/plugin-auth` package provides enterprise-grade authentication 
 - ✅ **Session Management** - Automatic session handling with configurable expiry
 - ✅ **Password Reset** - Email-based password reset flow
 - ✅ **Email Verification** - Email verification workflow
-- ✅ **Multi-Factor Authentication** - TOTP two-factor, plus org-wide **enforced MFA** with a grace period and a Console enrollment/remediation flow (ADR-0069)
+- ✅ **Multi-Factor Authentication** - TOTP two-factor, plus org-wide **enforced MFA** with a grace period and a Console enrollment/remediation flow
 - ✅ **Magic Links** - Passwordless authentication
 - ✅ **Organizations** - Multi-tenant support
 - ✅ **ObjectQL Integration** - Native ObjectStack data persistence (no ORM required)
 
-**Enterprise hardening (ADR-0069)** — configured from **Setup → Login & Security → Sign-in Methods**, each setting backed by real runtime enforcement:
+**Enterprise hardening** — configured from **Setup → Login & Security → Sign-in Methods**, each setting backed by real runtime enforcement:
 
 - ✅ **Password policy** - Complexity (min character classes), history (no-reuse), expiry, and breached-password rejection via Have I Been Pwned (k-anonymity)
 - ✅ **Account lockout & rate-limiting** - Per-account lockout after N failed sign-ins (admin **Unlock** action) and per-IP throttling
@@ -122,7 +122,7 @@ GOOGLE_CLIENT_SECRET=your-google-client-secret
 OS_AUTH_SIGNUP_ENABLED=false
 OS_AUTH_GOOGLE_ENABLED=true
 
-# Optional: what a new user joins (ADR-0093 D1). `auto` (default) binds every
+# Optional: what a new user joins. `auto` (default) binds every
 # new user to the default organization (except a sign-up admitted by its
 # invitation alone whose address is unverified: under the `invite_only`
 # audience posture, one admitted by the invitation it presents; under
@@ -164,7 +164,7 @@ await kernel.use(new HonoServerPlugin({
 // Data API — serves /api/v1/data/:object with full CRUD behind the gate
 // stack. Without it this minimal stack has no data routes: the HTTP server
 // plugin is a transport adapter and its legacy built-in data surface is
-// deprecated and off by default (#4073). The authenticated fetch further
+// deprecated and off by default. The authenticated fetch further
 // down this page reads /api/v1/data/task through this plugin.
 await kernel.use(createRestApiPlugin());
 
@@ -197,7 +197,7 @@ The plugin creates the following auth objects (using ObjectStack `sys_` protocol
 > automatically maps these to `sys_`-prefixed protocol names via `AUTH_MODEL_TO_PROTOCOL`.
 > Client-side API routes (`/api/v1/auth/*`) are **not affected** — they do not expose object names.
 
-These objects are `managedBy: 'better-auth'` (an identity-owned [lifecycle bucket](/docs/data-modeling/objects#lifecycle-bucket-managedby)): generic user-context CRUD through the `/data` API is suppressed — a fail-closed identity write guard (ADR-0092/0103) rejects direct writes so password hashing, session validation, and verification flows can't be bypassed. better-auth's own writes run under a **system context** and pass through. Mutate these records through the sign-in, invitation, and security flows above, never by writing the objects directly.
+These objects are `managedBy: 'better-auth'` (an identity-owned [lifecycle bucket](/docs/data-modeling/objects#lifecycle-bucket-managedby)): generic user-context CRUD through the `/data` API is suppressed — a fail-closed identity write guard rejects direct writes so password hashing, session validation, and verification flows can't be bypassed. better-auth's own writes run under a **system context** and pass through. Mutate these records through the sign-in, invitation, and security flows above, never by writing the objects directly.
 
 Fields that an installed code package adds to `sys_user` or `sys_organization` through [`objectExtensions`](/docs/data-modeling/object-extensions#fields-on-users-and-organizations) are the exception. They are your package's fields, so `PATCH /api/v1/data/sys_user/:id` saves them under the standard permissions: record access decides which rows a person edits (by default, a member edits their own user row), and [field permissions](/docs/permissions/field-level-security) can lock a field. The platform's own columns stay protected, also when an extension declares one of them again, and so do system column names such as `organization_id`, `owner_id` and `created_by`. What happens to a write that also carries a refused field depends on why it is refused:
 
@@ -886,11 +886,11 @@ the first account of a fresh install.
 
 ---
 
-## Enterprise Authentication Hardening (ADR-0069)
+## Enterprise Authentication Hardening [#enterprise-authentication-hardening-adr-0069]
 
 Beyond the core flows above, `@objectstack/plugin-auth` ships an enterprise
 hardening layer. Every toggle is configured from **Setup → Login & Security → Sign-in Methods** and
-is wired to real runtime enforcement (ADR-0049 — no setting ships without the
+is wired to real runtime enforcement (no setting ships without the
 code that reads it). Changes take effect immediately; no restart is required.
 
 ### Password policy
@@ -1150,7 +1150,7 @@ const response = await fetch('http://localhost:3000/api/v1/auth/two-factor/verif
 > `AuthPlugin`. The `plugins: { passkeys: true }` flag is accepted but no
 > passkey plugin is registered, so `/passkey/*` endpoints are not available.
 > Since nothing is behind it, `GET /api/v1/auth/config` stopped reporting a
-> `features.passkeys` flag in protocol 17 (#7481) — there is no capability for
+> `features.passkeys` flag in protocol 17 — there is no capability for
 > a client to detect. This section will be updated once passkey support ships.
 
 ### Magic Links
@@ -1170,10 +1170,9 @@ new AuthPlugin({
 > **Server-side only, for now.** The endpoints below work whenever
 > `plugins.magicLink` is on, but no shipped login UI drives them — so
 > `GET /api/v1/auth/config` stopped advertising a `features.magicLink` flag in
-> protocol 17 (#7481): a served flag no client reads told deployers a sign-in
+> protocol 17: a served flag no client reads told deployers a sign-in
 > option existed that users could never reach. Call the endpoints from your own
-> UI. The flag returns alongside the built-in magic-link login screen
-> (objectui#4179).
+> UI. The flag returns alongside the built-in magic-link login screen.
 
 #### Send Magic Link
 
@@ -1274,7 +1273,7 @@ new AuthPlugin({
 #### Membership tiers are a closed list
 
 `sys_member.role` is better-auth's own column and the one place ObjectStack
-keeps that vocabulary (ADR-0090 D3's single boundary exception). It holds
+keeps that vocabulary (the single boundary exception). It holds
 exactly five values — `owner`, `admin`, `delegated_admin`, `member`, `external` — and
 your stack cannot add to them.
 
@@ -1285,7 +1284,7 @@ member defaults (`member_default` or an app's `isDefault` set), is never placed
 in a business unit, and reaches application data only through the positions and
 permission sets granted to it explicitly.
 
-That is deliberate (ADR-0108). A membership tier answers *what is your standing
+That is deliberate. A membership tier answers *what is your standing
 in this organization*, which decides what you can **reach**: `delegated_admin`,
 for instance, is the tier that may reach `/organization/invite-member` without
 being an org admin. What you may **do** with records is a
@@ -1363,14 +1362,14 @@ reimplemented.
 </Callout>
 
 **The admit set is platform admin only.** An organization owner or organization
-administrator is refused `403 PERMISSION_DENIED`, and that is deliberate under
-ADR-0068: standing inside an organization is not standing on the platform.
+administrator is refused `403 PERMISSION_DENIED`, and that is deliberate:
+standing inside an organization is not standing on the platform.
 Attaching someone to an organization without their consent is a
 platform-operator action, and the vendor endpoint performs no authorization of
 its own precisely because it was built to be called only from trusted server
 code.
 
-Refusals, with both halves of the ADR-0112 envelope:
+Refusals, with both halves of the error envelope:
 
 | Status | `code` | When |
 |---|---|---|
@@ -1394,7 +1393,7 @@ Under a walled tenancy posture the other paths do not reach:
   Directly](#create-a-user-directly)). It never attaches an account that
   already exists.
 - **Hand-writing the membership row** is not available: `sys_member` is managed
-  by better-auth and generic CRUD on it is suppressed under the ADR-0010 lock.
+  by better-auth and generic CRUD on it is suppressed.
 - **Invitations** need an email round-trip, which phone-number-only accounts
   cannot complete.
 
@@ -1530,7 +1529,7 @@ Platform admins get email-independent account management on the Users list
 endpoints. Creating a user needs `plugins: { admin: true }` (forced on when
 SCIM is enabled); setting a password works with or without it. All
 three routes are gated server-side on the session's `isPlatformAdmin` — the
-`PLATFORM_ADMIN` standing of ADR-0095 D3 — with the legacy better-auth `role`
+`PLATFORM_ADMIN` standing — with the legacy better-auth `role`
 scalar of `admin` still accepted as a back-compat fallback; the
 `platform_admin` name in `positions` is not read. They drive the better-auth
 pipeline, so created accounts get a real scrypt-hashed credential and can sign
@@ -2319,13 +2318,13 @@ await kernel.bootstrap();
 
 The dispatcher used to carry a **mock fallback**: with no auth service in the slot, `sign-up/email`, `register`, `sign-in/email`, `login`, `get-session` and `sign-out` all answered `200` with a made-up user and a 24-hour `mock_token_*` session — for any email and any password, which was never read.
 
-**That is removed** ([#4113](https://github.com/objectstack-ai/objectstack/issues/4113)). An unserved `auth` slot now answers:
+**That is removed**. An unserved `auth` slot now answers:
 
 ```
 501 Auth service not available — register @objectstack/plugin-auth to enable authentication
 ```
 
-It was never an authentication bypass — no session store backed that token, so the identity path still resolved anonymous and anonymous data access was still denied. The problem was that it told the client it had authenticated someone when it had not, while discovery simultaneously reported `auth: unavailable` and advertised no `routes.auth`. A capability the runtime does not have must not be advertised by pretending to serve it (ADR-0076 D12, ADR-0115).
+It was never an authentication bypass — no session store backed that token, so the identity path still resolved anonymous and anonymous data access was still denied. The problem was that it told the client it had authenticated someone when it had not, while discovery simultaneously reported `auth: unavailable` and advertised no `routes.auth`. A capability the runtime does not have must not be advertised by pretending to serve it.
 
 A service registered in the slot but not implementing [`handleRequest` from the `IAuthService` contract](/docs/kernel/contracts/auth-service) takes the same 501.
 
