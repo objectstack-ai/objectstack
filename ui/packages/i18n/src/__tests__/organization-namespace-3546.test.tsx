@@ -277,6 +277,29 @@ describe('objectui#3546 slice two — the organization namespace', () => {
     }
   });
 
+  it('both ways out of an organization name what ends for good, in every pack (objectstack#43942)', () => {
+    // Removing a member and leaving end the person's API keys, calendar links
+    // and connected apps for good, so each question names all three.
+    const THREE: Record<LocaleCode, readonly RegExp[]> = {
+      en: [/API keys/, /calendar links/, /connected apps/],
+      'zh-Hans': [/API 密钥/, /日历链接/, /已连接的应用/],
+      'zh-Hant': [/API 金鑰/, /行事曆連結/, /已連接的應用程式/],
+      ja: [/API キー/, /カレンダーリンク/, /接続済みアプリ/],
+      ko: [/API 키/, /캘린더 링크/, /연결된 앱/],
+      de: [/API-Schlüssel/, /Kalenderlinks/, /verbundenen? Apps/],
+      fr: [/clés API/, /liens d'agenda/, /applications connectées/],
+      es: [/claves de API/, /enlaces de calendario/, /aplicaciones conectadas/],
+      'pt-BR': [/chaves de API/, /links de calendário/, /aplicativos conectados/],
+      ru: [/API-ключи/, /ссылки на календарь/, /подключённые приложения/],
+      ar: [/مفاتيح API/, /روابط التقويم/, /التطبيقات المتصلة/],
+    };
+    for (const lang of LANGS) {
+      for (const key of ['organization.members.removeConfirmDescription', 'organization.settings.leaveConfirmDescription']) {
+        for (const word of THREE[lang]) expect(at(builtInLocales[lang], key), `${lang}.${key}`).toMatch(word);
+      }
+    }
+  });
+
   it('the ratchet actually shrank — no organization key is still baselined', () => {
     // `scripts/i18n-call-site-key-baseline.json` fails the build both ways: an
     // unfixed key missing from it, AND a fixed key still listed. Pinning the
@@ -350,7 +373,7 @@ describe('objectui#3546 slice two — the organization namespace', () => {
       expect(t('organization.accept.description', { orgName: 'Acme Inc', role: 'Admin' })).toBe(
         'You have been invited to join Acme Inc as Admin.',
       );
-      expect(t('organization.members.removeConfirmDescription', { name: 'Ada' })).toBe(
+      expect(t('organization.members.removeConfirmDescription', { name: 'Ada' })).toContain(
         'This will remove Ada from the organization. They will lose access immediately.',
       );
       expect(t('organization.invitations.cancelDescription', { email: 'ada@example.com' })).toBe(
@@ -359,7 +382,7 @@ describe('objectui#3546 slice two — the organization namespace', () => {
       expect(t('organization.settings.deleteConfirmSlugLabel', { slug: 'acme' })).toBe(
         'Type "acme" to confirm',
       );
-      expect(t('organization.settings.leaveConfirmDescription', { name: 'Acme Inc' })).toBe(
+      expect(t('organization.settings.leaveConfirmDescription', { name: 'Acme Inc' })).toContain(
         'Are you sure you want to leave Acme Inc? You will lose access immediately.',
       );
       expect(t('organization.invitations.invitedAs', { email: 'ada@example.com', role: 'Admin' })).toBe(
@@ -373,7 +396,7 @@ describe('objectui#3546 slice two — the organization namespace', () => {
       expect(t('organization.accept.description', { orgName: 'Acme Inc', role: '管理员' })).toBe(
         '您受邀以管理员身份加入 Acme Inc。',
       );
-      expect(t('organization.members.removeConfirmDescription', { name: 'Ada' })).toBe(
+      expect(t('organization.members.removeConfirmDescription', { name: 'Ada' })).toContain(
         '将把 Ada 从该组织中移除，其访问权限会立即失效。',
       );
       expect(t('organization.invitations.cancelDescription', { email: 'ada@example.com' })).toBe(
@@ -382,7 +405,7 @@ describe('objectui#3546 slice two — the organization namespace', () => {
       // The quoting is the zh pack's own convention (see `fields.file.uploadFailed`),
       // not a transliteration of the English straight quotes.
       expect(t('organization.settings.deleteConfirmSlugLabel', { slug: 'acme' })).toBe('输入“acme”以确认');
-      expect(t('organization.settings.leaveConfirmDescription', { name: 'Acme Inc' })).toBe(
+      expect(t('organization.settings.leaveConfirmDescription', { name: 'Acme Inc' })).toContain(
         '确定要退出 Acme Inc 吗？您的访问权限会立即失效。',
       );
     });

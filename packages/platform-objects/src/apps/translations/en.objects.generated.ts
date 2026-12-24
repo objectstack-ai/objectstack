@@ -861,7 +861,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Leave Organization",
-        confirmText: "Leave this organization? You will lose access to its system and members.",
+        confirmText: "Leave this organization? You will lose access to its system and members. Your API keys, calendar links and connected apps for this organization stop working for good: if you join again, you must set these up again.",
         successMessage: "You have left the organization"
       }
     },
@@ -982,7 +982,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "Remove Member",
-        confirmText: "Remove this member from the organization? They will lose access to all org resources.",
+        confirmText: "Remove this member from the organization? They will lose access to all org resources. Their API keys, calendar links and connected apps for this organization stop working for good: if they are added back, they must set these up again.",
         successMessage: "Member removed"
       },
       transfer_ownership: {
