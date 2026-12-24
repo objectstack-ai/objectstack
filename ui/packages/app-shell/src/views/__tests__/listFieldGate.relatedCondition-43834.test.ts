@@ -13,6 +13,8 @@
  */
 
 import { describe, expect, it } from 'vitest';
+// Paid while the file is collected, not inside a case's timeout: a module this test reaches loads it on demand.
+import '@objectstack/spec/kernel';
 import { GroupingConfigSchema, ListViewSchema, ViewFilterRuleSchema } from '@objectstack/spec/ui';
 import { listFieldGate, parseListStateParams } from '../userFilterUrlState';
 import { personalViewPanelFilters } from '../personalViews';
