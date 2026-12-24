@@ -7651,17 +7651,15 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
         return { action: declared ? item : undefined, obj };
     }
 
-    // [ADR-0150 D4] A by-name read below sees no object and keeps a disabled
-    // package's items. One of a disabled package that ships the name on two
-    // keys declares no route: it may be the other action's.
-    const declaresRoute = (action: any): boolean => ownsRoute(action) && !ofDisabledPairedPackage(ql, actionName, action);
     try {
         const fromRegistry: any = ql?.registry?.getItem?.('action', actionName);
         const onRoute = packagelessActionOnRouteBeside(ql, objectName, actionName, fromRegistry);
         if (onRoute !== undefined) return { action: onRoute, obj };
         const resolved = pairedActionOfRoute(ql, objectName, actionName, fromRegistry);
         if (resolved !== undefined) return { ...resolved, obj };
-        if (fromRegistry && declaresRoute(fromRegistry)) return { action: fromRegistry, obj };
+        // [ADR-0150 D4] An action of a disabled package that ships the name on
+        // two keys declares no route: it may be the other one's.
+        if (fromRegistry && ownsRoute(fromRegistry) && !ofDisabledPairedPackage(ql, actionName, fromRegistry)) return { action: fromRegistry, obj };
     } catch {
         /* registry without an item lookup → fall through to the metadata service */
     }
@@ -7685,6 +7683,11 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
         // [#4127 batch 4] `loadDiagnosed` is on IMetadataService now, so this
         // reads the contract instead of guessing at it.
         const meta = await deps.resolveService(requestContext, 'metadata', envId);
+        // [ADR-0150 D4] A stored body names no package, so where a disabled
+        // package ships the name on two keys it may be a customization of
+        // either: it declares no route. The registry answered any other
+        // holder's action above, the environment's own included.
+        const declaresRoute = (action: any): boolean => ownsRoute(action) && !disabledPackageShipsOnTwoKeys(ql, actionName);
         if (meta && typeof meta.loadDiagnosed === 'function') {
             const diag: any = await meta.loadDiagnosed('action', actionName);
             if (diag?.data && declaresRoute(diag.data)) return { action: diag.data, obj };
@@ -7940,11 +7943,22 @@ function shipsOnTwoKeys(registry: any, actionName: string, packageId: string): b
     return (registry?.getPackageOwnActions?.(actionName, packageId) ?? []).length > 1;
 }
 
-/** Whether `action` is a disabled package's, one that ships the name on more than one key. */
+/**
+ * Whether `action`, as the registry answers it, is of a disabled package that
+ * ships the name on more than one key: its own action, or a customization of
+ * one of them, which the registry holds with that package's id.
+ */
 function ofDisabledPairedPackage(ql: any, actionName: string, action: any): boolean {
     const registry: any = packageScopedRegistryOf(ql);
     return packagedItem(action) && registry?.isPackageDisabled?.(action._packageId) === true
         && shipsOnTwoKeys(registry, actionName, action._packageId);
+}
+
+/** Whether any disabled package ships the action name on more than one key. */
+function disabledPackageShipsOnTwoKeys(ql: any, actionName: string): boolean {
+    const registry: any = packageScopedRegistryOf(ql);
+    return (registry?.packageScopedHoldersOf('action', actionName, undefined, { includeDisabledPackages: true }) ?? [])
+        .some((packageId: string) => registry.isPackageDisabled?.(packageId) === true && shipsOnTwoKeys(registry, actionName, packageId));
 }
 
 async function readRouteHolders(

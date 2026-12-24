@@ -235,15 +235,21 @@ const bothListed = (pairs: readonly Pair[]) => Object.fromEntries(pairs.map(({ n
     const both = actions.map(({ on }) => on).sort();
     return [name, { registry: both, served: both, ofPackage: both, exported: both, mcp: both, attached: actions.filter(({ on }) => on !== NONE).map(({ on }) => [on]) }];
 }));
-/** How the route's declaration is asked for: a caller of LEFT's, or a host with no protocol, which reads the registry. */
-interface Asked { readonly callerPackageId?: string; readonly noProtocol?: true }
+/** How the route's declaration is asked for: a caller of LEFT's, or a host with no protocol, which reads the registry and then its metadata service. */
+interface Asked { readonly callerPackageId?: string; readonly noProtocol?: true; readonly metadata?: unknown }
 const CALLED_BY_LEFT: Asked = { callerPackageId: LEFT }, NO_PROTOCOL: Asked = { noProtocol: true };
-async function declarationOf(rig: Rig, { callerPackageId, noProtocol }: Asked, objectName: string, actionName: string): Promise<any> {
+async function declarationOf(rig: Rig, { callerPackageId, noProtocol, metadata }: Asked, objectName: string, actionName: string): Promise<any> {
     const deps = noProtocol
-        ? { resolveService: async () => undefined, getObjectQL: async () => rig.engine } as unknown as ActionExecutionDeps
+        ? { resolveService: async (_context: unknown, service: string) => (service === 'metadata' ? metadata : undefined), getObjectQL: async () => rig.engine } as unknown as ActionExecutionDeps
         : rig.dispatcher.actionExecutionDeps;
     return resolveRouteActionDeclaration(deps, { request: {} } as any, { ql: rig.engine, objectName, actionName, ...(callerPackageId ? { callerPackageId } : {}) });
 }
+/** A host with no protocol whose metadata service answers `body`, a stored row's payload, for its name: by either read it may have. */
+const storedAnswers = (body: { name: string }): readonly Asked[] => {
+    const load = async (_type: string, name: string) => (name === body.name ? body : null);
+    return [{ load }, { loadDiagnosed: async (type: string, name: string) => ({ data: await load(type, name), degraded: false, errors: [] }) }]
+        .map((metadata) => ({ noProtocol: true, metadata }));
+};
 /** The declaration each action's own route takes: the object it is bound to and what it asks for. */
 async function declared(rig: Rig, asked: Asked = {}, pairs: readonly Pair[] = LEFT_PAIRS) {
     const out: Record<string, unknown> = {};
@@ -445,7 +451,7 @@ describe('[#43762] a package ships two actions of one name on different objects'
             await own();
         }, CASE_MS);
 
-        it('with the package itself disabled, a call is refused, and a host with no protocol reads no declaration on either route', async () => {
+        it('with the package itself disabled, a call to a host with the protocol answers 404, and a host with no protocol reads no declaration on either route', async () => {
             const at = await started(environmentId, 'installed');
             await install(at, [GONE_MANIFEST, LEFT_MANIFEST]);
             for (const objects of ['there', 'gone']) {
@@ -469,6 +475,62 @@ describe('[#43762] a package ships two actions of one name on different objects'
                     const { action } = await declarationOf(at, NO_PROTOCOL, on, name);
                     expect(action?._packageId, `${name} on ${on}`).toBe(on === shared ? SAME : undefined);
                 }
+            }
+        }, CASE_MS);
+
+        it('with the package itself disabled, a host with no protocol reads no declaration from a customization of either, and each its own once the package is enabled', async () => {
+            const at = await started(environmentId, 'installed');
+            await install(at, [GONE_MANIFEST, LEFT_MANIFEST]);
+            expect((await http(at, 'POST', `/packages/${LEFT}/ensure-customization`, {})).data).toMatchObject({ packageId: CUSTOM });
+            const flip = async (verb: 'disable' | 'enable') => expect((await http(at, 'PATCH', `/packages/${LEFT}/${verb}`)).status).toBe(200);
+            for (const side of [0, 1]) {
+                for (const { name, actions } of LEFT_PAIRS) {
+                    await at.protocol.saveMetaItem({ type: 'action', name, packageId: CUSTOM, item: { ...script(name, actions[side], `custom_${side}`), overrides: { package: LEFT, basedOn: '1.0.0' } } });
+                }
+                await at.ctx.trigger('metadata:reloaded', { changed: [] });
+                await flip('disable');
+                expect(await declared(at, NO_PROTOCOL), `side ${side}`).toEqual(declaredNowhere);
+                await at.protocol.loadMetaFromDb();
+                await at.ctx.trigger('metadata:reloaded', { changed: [] });
+                expect(await declared(at, NO_PROTOCOL), `side ${side}, read again`).toEqual(declaredNowhere);
+                await flip('enable');
+                expect(await declared(at, NO_PROTOCOL), `side ${side}`).toEqual(declaredOnItsOwn);
+            }
+        }, CASE_MS);
+
+        it('with the package itself disabled, a stored body that names no package declares neither route on a host with no protocol', async () => {
+            const at = await started(environmentId, 'installed');
+            await install(at, [GONE_MANIFEST, LEFT_MANIFEST, SIDE_MANIFEST]);
+            const environment = LEFT_PAIRS[0].name;
+            const own = async (on: string, asked: Asked, name: string) => (await declarationOf(at, asked, on, name)).action?.label;
+            for (const id of [LEFT, SIDE]) expect((await http(at, 'PATCH', `/packages/${id}/disable`)).status).toBe(200);
+            for (const { name, actions } of LEFT_PAIRS) for (const stored of actions) for (const asked of storedAnswers(script(name, stored))) {
+                for (const { on } of actions) expect(await own(on, asked, name), `${name}: ${stored.on} stored, ${on} asked`).toBeUndefined();
+            }
+            // The environment's own action, on an object of neither: read as before.
+            const ofEnvironment = script(environment, { on: 'base_y', asks: false });
+            at.engine.registry.registerItem('action', ofEnvironment, 'name');
+            for (const asked of storedAnswers(ofEnvironment)) {
+                expect(await own('base_y', asked, environment)).toBe(ofEnvironment.label);
+                for (const { on } of LEFT_PAIRS[0].actions) expect(await own(on, asked, environment), on).toBeUndefined();
+            }
+            at.engine.registry.unregisterItem('action', environment);
+            // Enabled again, each route reads its own, whatever is stored.
+            expect((await http(at, 'PATCH', `/packages/${LEFT}/enable`)).status).toBe(200);
+            for (const { name, actions } of LEFT_PAIRS) for (const asked of storedAnswers(script(name, { on: NONE, asks: false }, 'stored'))) {
+                for (const { on } of actions) expect(await own(on, asked, name), `${name} on ${on}`).toBe(`${name} on ${on}`);
+            }
+        }, CASE_MS);
+
+        it('beside a disabled package that ships one action of the name, a stored body is read as before on a host with no protocol', async () => {
+            const at = await started(environmentId, 'installed');
+            await install(at, [SIDE_MANIFEST]);
+            expect((await http(at, 'PATCH', `/packages/${SIDE}/disable`)).status).toBe(200);
+            const { name } = LEFT_PAIRS[0];
+            const stored = script(name, { on: 'base_x', asks: false });
+            for (const asked of storedAnswers(stored)) {
+                expect((await declarationOf(at, asked, 'base_x', name)).action?.label).toBe(stored.label);
+                expect((await declarationOf(at, asked, 'side_a', name)).action?._packageId).toBe(SIDE);
             }
         }, CASE_MS);
 
