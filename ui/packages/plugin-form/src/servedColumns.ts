@@ -22,6 +22,7 @@ export interface ServedColumn {
   name?: unknown;
   computed?: unknown;
   expr?: unknown;
+  readonlyWhen?: unknown;
 }
 
 export interface ServedColumnsOptions {
@@ -31,44 +32,48 @@ export interface ServedColumnsOptions {
   perms: ServedFieldsPrincipal & { checkField(object: string, field: string, action: 'read'): boolean };
 }
 
+/** The verdict per FIELD of the child: may this reader read it, as far as the client can tell. */
+function readableFieldTest({ objectName, objectSchema, perms }: ServedColumnsOptions): (name: string) => boolean {
+  const isServed = servedFieldTest(objectSchema, perms);
+  return (name) => isServed(name) && (!perms.isLoaded || perms.checkField(objectName, name, 'read'));
+}
+
 /** The names a computed column's arithmetic reads: `qty`, or `record.qty`. */
 const operandsOf = (expr: unknown): string[] =>
   typeof expr === 'string' ? (expr.match(/[A-Za-z_]\w*/g) ?? []).filter((name) => name !== 'record') : [];
 
 /**
- * The verdict per column name. A computed column need not name a field of the
- * child, so it is judged by what its expression reads: a field, or another
- * computed column of the table.
+ * The columns this reader has values for.
+ *
+ * A computed column need not name a field of the child, so it is judged by what
+ * its expression reads: a field, or another computed column. Where a value is
+ * missing there, working it out again would put 0 over the line's amount. Such a
+ * column keeps the value stored on the line, locked, when the reader may read
+ * that field, and is left out when they may not.
  */
-function columnTest(
-  columns: readonly ServedColumn[],
-  { objectName, objectSchema, perms }: ServedColumnsOptions,
-): (name: string) => boolean {
-  const isServed = servedFieldTest(objectSchema, perms);
-  const hasValue = (name: string, seen: readonly string[]): boolean => {
-    if (seen.includes(name)) return true;
-    const computed = columns.find((c) => c?.name === name && c.computed === true);
-    if (computed) return operandsOf(computed.expr).every((operand) => hasValue(operand, [...seen, name]));
-    return isServed(name) && (!perms.isLoaded || perms.checkField(objectName, name, 'read'));
-  };
-  return (name) => hasValue(name, []);
-}
-
-/** The authored columns without those the reader has no values for. */
 export function servedColumns<T extends ServedColumn>(columns: T[], options: ServedColumnsOptions): T[] {
-  const hasValue = columnTest(columns, options);
-  return columns.filter((c) => typeof c?.name !== 'string' || hasValue(c.name));
+  const isReadable = readableFieldTest(options);
+  const hasOperands = (column: ServedColumn, seen: readonly unknown[] = []): boolean =>
+    operandsOf(column.expr).every((operand) => {
+      if (isReadable(operand) || seen.includes(operand)) return true;
+      const other = columns.find((c) => c?.name === operand && c.computed === true);
+      return !!other && hasOperands(other, [...seen, operand]);
+    });
+  const { perms, objectName } = options;
+  return columns.flatMap((c): T[] => {
+    if (typeof c?.name !== 'string') return [c];
+    if (c.computed !== true) return isReadable(c.name) ? [c] : [];
+    if (perms.isLoaded && !perms.checkField(objectName, c.name, 'read')) return [];
+    if (hasOperands(c)) return [c];
+    return isReadable(c.name) ? [{ ...c, computed: undefined, expr: undefined, readonlyWhen: 'true' }] : [];
+  });
 }
 
 /**
- * The column a table's total sums, or `undefined` when the reader has no values
- * for it. Such a sum is 0, which is a wrong statement and not a missing one, so
+ * The child field a table's total sums, or `undefined` when the reader may not
+ * read it. That sum is 0, which is a wrong statement and not a missing one, so
  * it is neither shown nor written to the parent.
  */
-export function servedAmountField(
-  amountField: string | undefined,
-  columns: readonly ServedColumn[],
-  options: ServedColumnsOptions,
-): string | undefined {
-  return amountField && columnTest(columns, options)(amountField) ? amountField : undefined;
+export function servedAmountField(amountField: string | undefined, options: ServedColumnsOptions): string | undefined {
+  return amountField && readableFieldTest(options)(amountField) ? amountField : undefined;
 }

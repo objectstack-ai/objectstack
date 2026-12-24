@@ -88,17 +88,18 @@ async function show(
       <LineItemsPanel schema={schema} />
     </SchemaRendererProvider>
   );
-  render(perms ? <MePermissionsProvider initialPermissions={perms}>{panel}</MePermissionsProvider> : panel);
+  const view = render(perms ? <MePermissionsProvider initialPermissions={perms}>{panel}</MePermissionsProvider> : panel);
   await waitFor(() => {
-    expect(screen.getByText('Bearing')).toBeTruthy();
+    expect(screen.queryByText('Bearing') ?? screen.queryByDisplayValue('Bearing')).toBeTruthy();
     // The definition has answered: an untyped column wears its field's label.
-    if (served) expect(headings()).toContain('Item');
+    if (served) expect(headings().some((h) => h.startsWith('Item'))).toBe(true);
   });
+  return view;
 }
 
 /** The data columns' headings, without the row-number column. */
 const headings = () =>
-  screen.getAllByRole('columnheader').map((h) => h.textContent?.trim() ?? '').filter((h) => h !== '#');
+  screen.getAllByRole('columnheader').map((h) => h.textContent?.trim() ?? '').filter((h) => h !== '#' && h !== '');
 /** The footer total's value, or `null` when the table draws no total line. */
 const total = () => document.querySelector('tfoot tr')?.textContent?.replace('Total', '').trim() ?? null;
 
@@ -137,6 +138,21 @@ describe('record:line_items: a column on a field the reader is not served (objec
     });
     expect(headings()).toEqual(['Item', 'Created', 'Dozens']);
     expect(total()).toBeNull();
+  });
+
+  it('shows the stored value of a readable column whose expression reads a refused field, and never works it out again', async () => {
+    const amountOpen = { name: CHILD, fields: { ...OPEN_FIELDS, amount: GUARDED_FIELDS.amount } };
+    const { container } = await show(amountOpen, principal([]), {
+      ...SCHEMA,
+      readonly: false,
+      columns: [{ name: 'item' }, { name: 'qty' }, { name: 'amount', type: 'number', label: 'Amount', computed: true, expr: 'qty * price' }],
+    });
+    const amount = () => screen.getByLabelText('Amount') as HTMLInputElement;
+    expect(headings()).toEqual(['Item', 'Quantity', 'Amount']);
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '7' } });
+    expect(amount().value).toBe('60');
+    expect(amount().disabled).toBe(true);
+    expect(container.querySelector('tfoot')?.textContent).toContain('60');
   });
 
   it('draws no total over a column a permission set closes', async () => {

@@ -794,7 +794,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       }
       // A sum over a column this reader has no values for is 0, and would
       // replace the stored total (objectstack#44800).
-      const amountField = servedAmountField(schema.amountField, visibleColumns, {
+      const amountField = servedAmountField(schema.amountField, {
         objectName: schema.childObject, objectSchema: childSchema, perms,
       });
       const canRollup = !!(parentObject && schema.totalField && amountField);
@@ -840,7 +840,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     } finally {
       setSaving(false);
     }
-  }, [dataSource, parentId, heldForAnotherParent, rows, original, schema, parentObject, childSchema, recordIsParent, record?.data, saveBatchWithOcc, visibleColumns, perms]);
+  }, [dataSource, parentId, heldForAnotherParent, rows, original, schema, parentObject, childSchema, recordIsParent, record?.data, saveBatchWithOcc, perms]);
 
   // objectui#12082 — adding and removing a line are rows of the
   // affordance-to-grant map (`resolveAffordance` in `@object-ui/core`), asked
@@ -919,9 +919,9 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   const gridField = useMemo(
     () => {
       // objectstack#44800 — a column on a field this reader is not served is
-      // left out before anything else reads the list (see `servedColumns`).
+      // left out (see `servedColumns`).
       const served = { objectSchema: childSchema, perms, objectName: schema.childObject };
-      const columns = hydrateColumns(servedColumns(visibleColumns, served), childSchema ?? undefined, { booleanLabel });
+      const columns = servedColumns(hydrateColumns(visibleColumns, childSchema ?? undefined, { booleanLabel }), served);
       return ({
         // FLS gate, through the ONE render pass the record-form containers
         // share: a column the caller may not read is omitted, and one they may
@@ -956,7 +956,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
         // same-named keys carry different values (objectui#11070 round 8).
         // No column is summed for its name (objectstack#41466), and none this
         // reader has no values for (objectstack#44800).
-        totalField: servedAmountField(schema.amountField, visibleColumns, served),
+        totalField: servedAmountField(schema.amountField, served),
         minRows: schema.minRows,
         maxRows: schema.maxRows,
         // The parent's hand lock withholds add (and Duplicate), remove and
