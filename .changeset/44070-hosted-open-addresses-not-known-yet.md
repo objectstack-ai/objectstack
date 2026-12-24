@@ -5,7 +5,7 @@
 
 fix(console): after an install into a hosted environment, the page says that the app's open addresses are not known yet, and no longer sends you to a server log
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 A hosted environment answers an install before it runs the new version, so the addresses that anyone can call without signing in are not known at that moment. The app's marketplace page, and the install of a package from your organization's list, said that they "could not be read" and that "the server log gives the reason". Nothing had failed, and no log had a word about it.
