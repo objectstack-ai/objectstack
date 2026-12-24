@@ -28,6 +28,12 @@ import '@objectstack/runtime';
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 import { installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
 
+/** [#44074] The protocol below is a set of fake doors; a pair install's judge and undo stand in with it. */
+vi.mock('@objectstack/metadata-protocol', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@objectstack/metadata-protocol')>()),
+    ...(await import('./pair-install-doors.fixtures.js')).standInPairDoors,
+}));
+
 const rule = (name: string) => ({ type: 'script', name, message: 'No.', condition: 'record.amount > 100' });
 
 type Handler = (c: any) => Promise<any>;
