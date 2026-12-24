@@ -33,8 +33,8 @@
  *    no file.
  *  - `--delete` writes the export first — the first delete call FINDS it
  *    complete on disk (the order pin) — and then removes the orphan and its
- *    cascade, and nothing else. The roll-up on the missing master cannot be
- *    recomputed, and the run says so instead of failing.
+ *    cascade, and nothing else. The missing master's roll-up has no row to keep
+ *    a total on, so it neither fails the delete nor leaves a note.
  *  - The refusals answer their own `error` code and exit 1, with nothing
  *    deleted.
  */
@@ -59,6 +59,8 @@ import '@objectstack/runtime';
 import '@objectstack/platform-objects/plugin';
 import '@objectstack/plugin-security';
 import '@objectstack/rest';
+import '@objectstack/cloud-connection';
+import '@objectstack/spec/migrations';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');
