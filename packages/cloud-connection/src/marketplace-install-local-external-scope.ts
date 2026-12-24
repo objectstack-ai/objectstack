@@ -60,7 +60,7 @@ const arrayOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : [
 
 /** The registry reads this step makes: the extensions of packages the install does not deliver, and which packages are off. */
 export interface ExternalScopeInstallRegistry {
-    getObjectContributors?(fqn: string): ReadonlyArray<{ packageId: string; ownership: string; definition?: unknown }>;
+    getObjectContributors?(fqn: string): ReadonlyArray<{ packageId?: string; ownership: string; definition?: unknown }>;
     isPackageDisabled?(packageId?: string, onInstall?: boolean): boolean;
 }
 
@@ -79,7 +79,10 @@ export interface ExternalScopeInstallRefusal {
 interface DeliveredExtension {
     readonly entry: Rec;
     readonly packageId?: string;
-    /** The package that owns what no inner package of the artifact claims. Its install reads no boot disable record. */
+    /**
+     * The artifact's own id, which is none of its packages, owns this one. The
+     * registry is given no such package, so no boot disable record is read for it.
+     */
     readonly residual?: true;
 }
 
@@ -145,10 +148,13 @@ function deliveredObjects(artifact: Rec): { objects: DeliveredObject[]; extensio
     // this one, which read it through the same resolver.
     let residual: ReturnType<typeof unclaimedTopLevel>;
     try { residual = unclaimedTopLevel(artifact); } catch { residual = undefined; }
+    // A composed artifact may keep one member's manifest: its id is then that
+    // member's, whose install does read the boot disable record.
+    const ownRow = residual?.ownerId !== undefined && packageIds.has(residual.ownerId);
     if (residual?.ownerId !== undefined) packageIds.add(residual.ownerId);
     for (const { field, index, type, item } of residual?.items ?? []) {
         if (type === 'object_extension' && isRec(item)) {
-            extensions.push({ entry: item, residual: true, ...(residual?.ownerId !== undefined ? { packageId: residual.ownerId } : {}) });
+            extensions.push({ entry: item, ...(ownRow ? {} : { residual: true as const }), ...(residual?.ownerId !== undefined ? { packageId: residual.ownerId } : {}) });
         }
         if (type !== 'object' || !isRec(item) || typeof item.name !== 'string') continue;
         objects.push({
@@ -208,11 +214,11 @@ export function externalScopeInstallRefusals(
         const withhold = (from: string, fields: unknown, recorded = false): void => {
             withheld.set(from, { fields: isRec(fields) ? fields : {}, recorded });
         };
-        for (const contribution of registry?.getObjectContributors?.(name) ?? []) {
+        for (const { packageId: from, ownership, definition } of registry?.getObjectContributors?.(name) ?? []) {
             // A package this install delivers is replaced by the delivered version.
-            if (contribution.ownership !== 'extend' || delivered.packageIds.has(contribution.packageId)) continue;
-            const fields = isRec(contribution.definition) ? contribution.definition.fields : undefined;
-            if (registry?.isPackageDisabled?.(contribution.packageId)) withhold(contribution.packageId, fields);
+            if (ownership !== 'extend' || (from !== undefined && delivered.packageIds.has(from))) continue;
+            const fields = isRec(definition) ? definition.fields : undefined;
+            if (from !== undefined && registry?.isPackageDisabled?.(from)) withhold(from, fields);
             else if (isRec(fields)) Object.assign(added, fields);
         }
         const held = new Map<string | undefined, Rec>();

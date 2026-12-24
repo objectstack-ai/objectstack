@@ -177,6 +177,22 @@ describe('externalScopeInstallRefusals', () => {
         const hint = (body: unknown) => externalScopeInstallRefusals(body as any, services('isolated'), off)[0]?.hint;
         expect(hint(artifact(later, adds))).toContain('until it is enabled');
         expect(hint(artifact(adds, later))).not.toContain('until it is enabled');
+        expect(hint(artifact(adds, { extend: 'berth' }))).not.toContain('until it is enabled');
+    });
+
+    it('reads the boot disable record for the artifact\'s own id only where that id is one of its packages', () => {
+        const registry = new SchemaRegistry({ multiTenant: false });
+        registry.setInitialDisabledPackageIds([APP]);
+        const artifact = (...ids: string[]) => ({
+            manifest: { id: APP, name: 'Port', version: '1.0.0', type: 'app' },
+            objectExtensions: [{ extend: 'berth', fields: ORGANIZATION_ID }],
+            packages: ids.map((id, i) => ({ manifest: { id, name: id, type: i === 0 ? 'app' : 'module', version: '1.0.0', ...(i === 0 ? { objects: [external('berth')] } : {}) } })),
+        });
+        // The registry gets no row for the artifact's id, so the record disables nothing.
+        expect(judge(artifact('com.acme.port-core'), 'isolated', registry)).toEqual([]);
+        // The id of a member: its row lands disabled, and its extension with it.
+        expect(judge(artifact('com.acme.port-core', APP), 'isolated', registry))
+            .toEqual([['berth', 'packages[0].manifest.objects[0].tenancy', 'com.acme.port-core']]);
     });
 });
 
