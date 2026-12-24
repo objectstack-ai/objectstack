@@ -22,7 +22,7 @@ import '@object-ui/plugin-detail';
 import '@objectstack/formula';
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { getMetadataCreateSeed } from '@objectstack/spec/kernel';
 import { lintFlowPatterns } from '@objectstack/lint';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
@@ -213,8 +213,8 @@ describe('the New page of a flow creates what the Flows list creates', () => {
     ['zh-CN', '开始', '结束'],
   ])('%s: the shared skeleton, switched off, with no refusal of the publish door', async (lang, start, end) => {
     await loadStudioCatalogue(lang);
-    const before = document.documentElement.lang;
-    document.documentElement.lang = lang;
+    // The language the console's provider writes on the page.
+    vi.stubGlobal('document', { documentElement: { lang } });
     try {
       const cfg = resolveResourceConfig('flow');
       const draft = { ...cfg.createDefaults, name: 'conf_flow', label: 'Conformance Flow' };
@@ -230,7 +230,7 @@ describe('the New page of a flow creates what the Flows list creates', () => {
       // CONTROL: what the page sent before is what the door refuses.
       expect(refused({ ...draft })).toContain('flow-start-node-missing');
     } finally {
-      document.documentElement.lang = before;
+      vi.unstubAllGlobals();
     }
   });
 
