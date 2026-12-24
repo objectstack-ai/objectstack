@@ -89,6 +89,7 @@ import { bodyErrorPositionFields } from './body-error-position.js';
 import { isRelayedSandboxRefusal } from './quickjs-runner.js';
 import { buildActionTextSurface, buildHookTextSurface } from './hook-text.js';
 import { buildBodyDoors, callerScopeOf, type BodyDoorCaller } from './body-doors.js';
+import { jobExecutionContext } from '../job-execution-context.js';
 import { deriveHookApi, openTransactionKind, seedHookUnreadMembership, seedHookUserGrants } from '@objectstack/objectql';
 
 interface FactoryOptions {
@@ -923,7 +924,9 @@ export function judgeJobBody(raw: unknown): JobBodyJudgement {
  * so a tenant-scoped write carries that organization the way a session write
  * does, and is no longer refused under the `group` / `isolated` postures for
  * want of one (ruling Q2-O1 on the connector-sync card). With none it stays
- * `{ isSystem: true }`.
+ * `{ isSystem: true }`. Either way the envelope carries the `'job'` provenance
+ * mark ({@link jobExecutionContext}): a scheduled job follows the same write
+ * rules as the app's other code.
  *
  * ## The time limit
  *
@@ -1819,11 +1822,12 @@ function buildActionSandboxContext(
  * the surface `JobSchema.body` declares — and no input, caller or record.
  *
  * `ctx.api` is served through {@link buildSandboxApi} like every body's, under
- * a fresh `{ isSystem: true }` envelope. A job has no caller to spread first
+ * the job's own system envelope ({@link jobExecutionContext}, the builder the
+ * `handler` and `pull` forms run as too). A job has no caller to spread first
  * (an action body spreads its caller's, `buildActionExecutionContext`), and the
  * system envelope is what an action body with no caller gets, what a hook
- * body's engine api falls back to, and what a `handler` job's in-process `ql`
- * amounts to. Identity-less instead would be #3914's posture: plugin-sharing
+ * body's engine api falls back to, and what a `handler` job is handed as its
+ * `executionContext`. Identity-less instead would be #3914's posture: plugin-sharing
  * refuses an owner-scoped write that has neither a `userId` to own it nor
  * `isSystem` to bypass. Fresh per run, never a shared constant, because an
  * execution envelope is a value the engine may extend (a transaction joins it).
@@ -1831,13 +1835,12 @@ function buildActionSandboxContext(
  * `organization` — the job's declared one, which the binder resolved — joins
  * the envelope as `tenantId`, the field the tenancy guard reads
  * (`resolveSystemWriteOrganization`'s remedy: "pass it on the execution
- * context"). Absent, no `tenantId` key is written at all.
+ * context").
  */
 function buildJobSandboxContext(ql: any, log: ScriptContext['log'], organization?: string): ScriptContext {
-  const executionContext = organization ? { isSystem: true, tenantId: organization } : { isSystem: true };
   return {
     input: undefined,
-    api: buildSandboxApi({ executionContext }, ql, 'job body'),
+    api: buildSandboxApi({ executionContext: jobExecutionContext(organization) }, ql, 'job body'),
     log,
     crypto: globalThis.crypto,
   };

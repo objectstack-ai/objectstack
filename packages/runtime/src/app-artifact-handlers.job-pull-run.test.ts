@@ -25,6 +25,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { APP_AUTOMATION_ELEVATION } from '@objectstack/core';
 import type { PluginContext } from '@objectstack/core';
 import { DbJobAdapter } from '@objectstack/service-job';
 import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
@@ -33,6 +34,9 @@ import { scheduleAppArtifactJobs } from './app-artifact-handlers.js';
 // (`app-plugin.ts`); paid here, at collection, not inside a case's clock.
 import '@objectstack/metadata';
 import { withScheduledWorkOn } from './scheduled-work.test-support.js';
+
+/** What every run form of a declared job runs as, before an organization: system, marked as the app's job. */
+const JOB_CONTEXT = { isSystem: true, [APP_AUTOMATION_ELEVATION]: 'job' };
 
 withScheduledWorkOn();
 
@@ -47,7 +51,7 @@ const MAPPING = {
     connectorSource: { connector: 'orders_api', action: 'request' },
 };
 const PULL_JOB = { name: 'orders_pull_hourly', schedule: { type: 'interval', intervalMs: TICK }, pull: { mapping: 'orders_pull' } };
-const ASKED = { mapping: 'orders_pull', context: { isSystem: true }, callerPackageId: APP_ID };
+const ASKED = { mapping: 'orders_pull', context: JOB_CONTEXT, callerPackageId: APP_ID };
 
 const answer = () => ({
     mapping: 'orders_pull', targetObject: 'order', connector: 'orders_api', action: 'request', pulled: 0,

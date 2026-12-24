@@ -4622,6 +4622,7 @@ const es = {
         placeholder: "Elige un campo",
         addLayer: "Añadir otro nivel",
         removeLayer: "Quitar este nivel",
+        hideZeroRows: "Ocultar las filas cuyos números son todos 0",
       },
       chart: {
         label: "Gráfico",

@@ -2969,6 +2969,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           desc: "По убыванию"
         }
       },
+      hideZeroRows: {
+        label: "Скрывать нулевые строки",
+        helpText: "Не показывать строки, в которых все числа равны 0. Итоги не меняются."
+      },
       drilldown: {
         label: "Детализация",
         helpText: "Щелчок по агрегированной строке/ячейке открывает исходные записи"
@@ -3007,6 +3011,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "Порядок"
+      },
+      "blocks.hideZeroRows": {
+        label: "Скрывать нулевые строки",
+        helpText: "Не показывать строки этого блока, в которых все числа равны 0. Итоги не меняются."
       },
       runtimeFilter: {
         label: "Фильтр при выполнении",

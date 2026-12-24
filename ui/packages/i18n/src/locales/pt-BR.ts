@@ -4617,6 +4617,7 @@ const pt = {
         placeholder: "Escolha um campo",
         addLayer: "Adicionar outro nível",
         removeLayer: "Remover este nível",
+        hideZeroRows: "Ocultar linhas em que todos os números são 0",
       },
       chart: {
         label: "Gráfico",
