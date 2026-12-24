@@ -2,6 +2,7 @@
 '@objectstack/spec': patch
 '@objectstack/service-datasource': patch
 '@objectstack/mcp': patch
+'@objectstack/runtime': patch
 '@object-ui/app-shell': patch
 '@object-ui/i18n': patch
 ---

@@ -1867,7 +1867,7 @@ export function buildMcpBridge(
             ? {
                 listRemoteTables: async (datasource: string, opts: { schema?: string }) =>
                     (await federationService(deps, context, ec, 'read')).listRemoteTables(datasource, opts),
-                importObject: async (datasource: string, remoteName: string, opts: { name?: string; writable?: boolean }) =>
+                importObject: async (datasource: string, remoteName: string, opts: { name?: string; writable?: boolean; organizationScope?: 'shared' | { column: string } }) =>
                     (await federationService(deps, context, ec, 'write', { catalogWrite: 'object' })).importObject(datasource, remoteName, opts),
             }
             : {}),
