@@ -14,6 +14,8 @@
  *    the package is disabled (#43917). The action served on an object, its
  *    declaration and its body are one item's: the two sides differ in their
  *    label and in the input they ask for, and every run below reads all three.
+ *    Every door judges the declaration of the action whose body runs, so what
+ *    one side alone declares holds for that side's body only.
  *
  * ## The composition
  *
@@ -66,6 +68,22 @@ const ALL = [...APART, ...SAME];
 /** The package ships it inside its own object's `actions`, and the row is on that object. */
 const INSIDE: Pairing = { name: 'both_inside_own', env: INVOICE, pkg: INVOICE };
 
+/** One thing an action may declare that a door judges, and what the two doors answer to a caller who does not meet it. */
+interface Clause { key: string; declares: object; http: string | number; tool: string | number }
+const CLAUSES: Clause[] = [
+    { key: 'ai', declares: { ai: undefined }, http: 'runs', tool: 403 },
+    { key: 'confirm', declares: { ai: { exposed: true, requiresConfirmation: true, description: 'Answers whose action ran, once a person has confirmed the call.' } }, http: 'runs', tool: 428 },
+    { key: 'permission', declares: { requiredPermissions: ['qa_special'] }, http: 403, tool: 403 },
+];
+/** Both sides on one key, one clause declared by one side alone. (The input each asks for is the fourth: every pairing has it.) */
+interface Judged extends Pairing { clause: Clause; by: 'package' | 'environment'; inside: boolean }
+const JUDGED: Judged[] = CLAUSES.flatMap((clause) => (['package', 'environment'] as const).flatMap((by) => ([['none', NONE], ['other', NOTE], ['inside', INVOICE]] as const)
+    .map(([at, key]) => ({ name: `judged_${at}_${clause.key}_${by}`, env: key, pkg: key, clause, by, inside: at === 'inside' }))));
+const judgedOf = (side: 'package' | 'environment', { name, pkg, clause, by }: Judged) => {
+    // JSON, as a manifest and a stored row are: an undeclared key is absent.
+    return JSON.parse(JSON.stringify({ ...script(name, pkg, side), ...(by === side ? clause.declares : {}) }));
+};
+
 const script = (name: string, object: string, ran: string) => ({
     name, label: `${name} ${ran}`, type: 'script', ...(object === NONE ? {} : { objectName: object }),
     params: [{ name: `${ran}_input`, label: `Input of the ${ran}`, type: 'text', required: true }],
@@ -76,7 +94,8 @@ const objectOf = (name: string) => ({ name, label: name, sharingModel: 'private'
 const HOST_MANIFEST = { id: HOST, name: 'host', namespace: 'host', version: '1.0.0', type: 'app' };
 const BETA_MANIFEST = {
     id: BETA, name: 'Beta', namespace: 'beta', version: '1.0.0', type: 'module', dependencies: { [HOST]: '*' },
-    objects: [{ ...objectOf(INVOICE), actions: [script(INSIDE.name, INSIDE.pkg, 'package')] }], actions: ALL.map(({ name, pkg }) => script(name, pkg, 'package')),
+    objects: [{ ...objectOf(INVOICE), actions: [script(INSIDE.name, INSIDE.pkg, 'package'), ...JUDGED.filter(({ inside }) => inside).map((p) => judgedOf('package', p))] }],
+    actions: [...ALL.map(({ name, pkg }) => script(name, pkg, 'package')), ...JUDGED.filter(({ inside }) => !inside).map((p) => judgedOf('package', p))],
 };
 
 /** How the package reaches the kernel: installed on the running server, or part of the booted app. */
@@ -164,6 +183,43 @@ const runTool = async (rig: Rig, name: string, objectName?: string) => {
     const answer = await call({ [`${asks}_input`]: 'x' });
     return answer.message ?? oneItem(asks, ranBy(answer.data));
 };
+/** What a call answers: the side whose input it asks for and whose body it runs, or the status that refuses it. */
+const answered = async (call: (params?: object) => Promise<{ status: number; message?: unknown; data?: unknown }>) => {
+    const bare = await call();
+    const asks = askedFor(bare.message);
+    if (asks === undefined) return bare.status;
+    const answer = await call({ [`${asks}_input`]: 'x' });
+    return answer.status === 200 ? oneItem(asks, ranBy(answer.data)) : answer.status;
+};
+const throughHttp = (rig: Rig, path: string) => answered((params) => http(rig, 'POST', `/actions/${path}`, params ? { params } : {}));
+const throughTool = (rig: Rig, name: string, objectName?: string) => {
+    const bridge = (rig.dispatcher as any).buildMcpBridge({ request: {}, executionContext: { ...ADMIN } });
+    return answered((params) => bridge.runAction(name, { ...(objectName ? { objectName } : {}), ...(params ? { params } : {}) }).then(
+        (data: unknown) => ({ status: 200, data }), (e: Error & { status?: number }) => ({ status: e.status, message: e.message })));
+};
+/** Every door judges the declaration of `side`, whose body runs; the other side's clause holds nowhere. */
+async function expectJudgedBy(rig: Rig, side: 'package' | 'environment', when: string) {
+    for (const p of JUDGED) {
+        const declared = p.by === side;
+        const http_ = declared && p.clause.http !== 'runs' ? p.clause.http : side;
+        const tool = declared ? p.clause.tool : side;
+        const seen = {
+            http: await throughHttp(rig, `${p.pkg}/${p.name}`),
+            // The side's own address: the package's by its namespace, the environment's by `_env`.
+            atItsOwner: await throughHttp(rig, `${side === 'package' ? 'beta' : '_env'}/${p.pkg}/${p.name}`),
+            tool: await throughTool(rig, p.name, p.pkg),
+            toolByName: await throughTool(rig, p.name),
+        };
+        expect(seen, `${p.name}, ${when}`).toEqual({ http: http_, atItsOwner: http_, tool, toolByName: tool });
+    }
+}
+/** Nothing of the pair runs at any door. */
+async function expectNoneJudged(rig: Rig, when: string) {
+    for (const p of JUDGED) {
+        const seen = [await throughHttp(rig, `${p.pkg}/${p.name}`), await throughHttp(rig, `_env/${p.pkg}/${p.name}`), await throughTool(rig, p.name, p.pkg), await throughTool(rig, p.name)];
+        expect(seen, `${p.name}, ${when}`).toEqual([404, 404, 404, 404]);
+    }
+}
 const read = async (rig: Rig, name: string, query?: Record<string, unknown>) => {
     const answer = await http(rig, 'GET', `/meta/action/${name}`, undefined, query);
     return answer.status === 200 ? whose(answer.data?.item ?? answer.data) : answer.status;
@@ -296,6 +352,8 @@ describe('[#43761, #43917] an action of the environment beside an installed pack
             const reRead = async () => { await rig.protocol.loadMetaFromDb(); };
             const toggle = async (verb: 'enable' | 'disable') => { expect((await http(rig, 'PATCH', `/packages/${BETA}/${verb}`)).status).toBe(200); };
 
+            const store = (name: string, body: object) => rig.engine.insert('sys_metadata', { type: 'action', name, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge', state: 'active', version: 1, metadata: JSON.stringify(body) }, { context: SYS });
+
             beforeAll(async () => {
                 root = mkdtempSync(join(base, 'case-'));
                 // The disable door records its choice under OS_HOME: one per case, never this machine's.
@@ -303,8 +361,9 @@ describe('[#43761, #43917] an action of the environment beside an installed pack
                 await start('absent');
                 // Rows from before a new action needed a package: stored with none.
                 for (const { name, env } of [...ALL, INSIDE]) {
-                    await rig.engine.insert('sys_metadata', { type: 'action', name, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge', state: 'active', version: 1, metadata: JSON.stringify(script(name, env, 'environment')) }, { context: SYS });
+                    await store(name, script(name, env, 'environment'));
                 }
+                for (const p of JUDGED) await store(p.name, judgedOf('environment', p));
                 await restart(arrival === 'booted' ? 'booted' : 'absent');
                 if (arrival === 'installed') {
                     await registerInstalled(rig.engine, rig.ctx);
@@ -318,6 +377,26 @@ describe('[#43761, #43917] an action of the environment beside an installed pack
                 await reRead();
                 await expectEnabled(rig, 're-read');
                 await expectSwitch(rig, 're-read');
+            }, 60_000);
+
+            it('judges the declaration of the action whose body runs, at every door', async () => {
+                // The first case of this boot has read the rows again: a fresh start has not.
+                await restart(arrival === 'installed' ? 'absent' : 'booted');
+                if (arrival === 'installed') {
+                    await registerInstalled(rig.engine, rig.ctx);
+                    await rig.ctx.trigger('metadata:reloaded', { changed: [`app/${BETA}`] });
+                }
+                await expectJudgedBy(rig, 'package', 'at first');
+                await reRead();
+                await expectJudgedBy(rig, 'package', 're-read');
+                await restart();
+                await expectJudgedBy(rig, 'package', 'restarted');
+                await toggle('disable');
+                await expectNoneJudged(rig, 'disabled');
+                await restart();
+                await expectNoneJudged(rig, 'restarted while disabled');
+                await toggle('enable');
+                await expectJudgedBy(rig, 'package', 'enabled');
             }, 60_000);
 
             it('gives the same after a restart', async () => {
@@ -351,8 +430,10 @@ describe('[#43761, #43917] an action of the environment beside an installed pack
                 rig.engine.removeActionsByPackage(`app:${BETA}`);
                 await rig.ctx.trigger('metadata:reloaded', { changed: [`app/${BETA}`] });
                 await expectUninstalled(rig, state);
+                await expectJudgedBy(rig, 'environment', state);
                 await restart('absent');
                 await expectUninstalled(rig, `${state}, restarted`);
+                await expectJudgedBy(rig, 'environment', `${state}, restarted`);
             }, 60_000);
         });
     });
