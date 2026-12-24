@@ -326,7 +326,7 @@ const FILMS = {
     async record({ root, storyboard, ...run }) {
       const departments = await captureDepartments({ ...run, base: await bootHotcrm(root, storyboard.languages.zh.browserLocale), storyboard });
       await stopServer();
-      return { ...departments, ...await captureOverview({ ...run, base: await bootExpenses(root), storyboard }) };
+      return { ...departments, ...await captureOverview({ ...run, base: await bootExpenses(root), repo: REPO, storyboard }) };
     },
   },
 };
