@@ -65,6 +65,7 @@ import { servedListColumns, valueAtPath, withExtraColumns, type ListColumns } fr
 import { useProjectPackages } from './package-scope.js';
 import { ENVIRONMENT_SCOPE_QUERY, isEnvironmentScope, useWalledCatalogReadOnly } from './catalog-scope.js';
 import { useMetadataAreaHost } from './metadataAreaHost.js';
+import { subscribeMetadataRefresh } from '../../assistant/assistantBus.js';
 import { customizationPackageId, isCustomizationPackage } from '@objectstack/spec/browser-safe';
 import { CustomizationMark, usePackageCustomizations } from '../studio-design/CustomizationMark.js';
 import {
@@ -712,6 +713,12 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
       cancelled = true;
     };
   }, [client, type, refreshKey, listInclude]);
+  // objectstack#44285 — a list whose read failed reads again on the
+  // metadata-refresh pulse (`ConnectionBanner`'s Retry sends it).
+  React.useEffect(
+    () => (error === null ? undefined : subscribeMetadataRefresh(() => setRefreshKey((k) => k + 1))),
+    [error],
+  );
   // objectstack#36898 — each item's change time and its pending-draft mark.
   const changedAt = useListChangedAt(client, type, listInclude ? { include: listInclude } : undefined, refreshKey);
   const draftMarkOf = useListDraftMarks(client, type, refreshKey);

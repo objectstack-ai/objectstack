@@ -5742,6 +5742,10 @@ const fr = {
         translation_one: '{{count}} traduction',
         translation_many: '{{count}} de traductions',
         translation_other: '{{count}} traductions',
+        job: '{{count}} tâches en arrière-plan',
+        job_one: '{{count}} tâche en arrière-plan',
+        job_many: '{{count}} de tâches en arrière-plan',
+        job_other: '{{count}} tâches en arrière-plan',
         mapping: '{{count}} mappages de champs',
         mapping_one: '{{count}} mappage de champs',
         mapping_many: '{{count}} de mappages de champs',
@@ -6322,6 +6326,7 @@ const fr = {
       noDataSource: "Aucune source de données résolue",
       apiRefused: "La source de données API de ce composant est refusée",
       apiUnreadable: "La source de données API de ce composant n’a pas pu être lue",
+      unavailable: "Cette partie de la page ne peut pas être affichée.",
     },
     metadataViewer: {
       missingKey: "{{key}} manquant pour cette vue.",

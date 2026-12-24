@@ -5746,6 +5746,10 @@ const es = {
         translation_one: '{{count}} traducción',
         translation_many: '{{count}} de traducciones',
         translation_other: '{{count}} traducciones',
+        job: '{{count}} tareas en segundo plano',
+        job_one: '{{count}} tarea en segundo plano',
+        job_many: '{{count}} de tareas en segundo plano',
+        job_other: '{{count}} tareas en segundo plano',
         mapping: '{{count}} asignaciones de campos',
         mapping_one: '{{count}} asignación de campos',
         mapping_many: '{{count}} de asignaciones de campos',
@@ -6326,6 +6330,7 @@ const es = {
       noDataSource: "No se resolvió ningún origen de datos",
       apiRefused: "Se rechazó el origen de datos de API de este componente",
       apiUnreadable: "No se pudo leer el origen de datos de API de este componente",
+      unavailable: "Esta parte de la página no se puede mostrar.",
     },
     metadataViewer: {
       missingKey: "Falta {{key}} en esta vista.",

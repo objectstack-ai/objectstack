@@ -5741,6 +5741,10 @@ const pt = {
         translation_one: '{{count}} tradução',
         translation_many: '{{count}} de traduções',
         translation_other: '{{count}} traduções',
+        job: '{{count}} tarefas em segundo plano',
+        job_one: '{{count}} tarefa em segundo plano',
+        job_many: '{{count}} de tarefas em segundo plano',
+        job_other: '{{count}} tarefas em segundo plano',
         mapping: '{{count}} mapeamentos de campos',
         mapping_one: '{{count}} mapeamento de campos',
         mapping_many: '{{count}} de mapeamentos de campos',
@@ -6321,6 +6325,7 @@ const pt = {
       noDataSource: "Nenhuma fonte de dados resolvida",
       apiRefused: "A fonte de dados de API deste componente foi recusada",
       apiUnreadable: "Não foi possível ler a fonte de dados de API deste componente",
+      unavailable: "Esta parte da página não pode ser exibida.",
     },
     metadataViewer: {
       missingKey: "Falta {{key}} nesta visualização.",

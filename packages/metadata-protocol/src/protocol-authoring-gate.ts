@@ -56,7 +56,7 @@ import type { PicklistExtensionRegistry } from './protocol-picklist-extension-it
 import { datasourceCredentialsRefSaveRefusal } from './protocol-datasource-credentials-ref.js';
 import { storedFlowVerdictBody } from './protocol-flow-save-replay.js';
 import { withoutPlatformOrigin } from '@objectstack/metadata';
-import { noPendingDraftError } from './protocol-authoring-refusals.js';
+import { noPendingDraftError, runtimeJobRefusal } from './protocol-authoring-refusals.js';
 import { memberOption } from './protocol-bundle-members.js';
 import { evaluateRuntimeAuthoringGate, flowCallsAnotherFlow } from './runtime-authoring-gate.js';
 import { unreadableFlowVariableNames } from './flow-variable-names-held.js';
@@ -272,11 +272,15 @@ export async function refuseRestoredBodyTheSaveDoorRefuses(
     body: unknown,
     binding: string | null,
     source: string,
+    /** Whether this deployment schedules a stored job: a projector is registered for the type. */
+    jobsScheduled: boolean,
 ): Promise<void> {
     const nameCollision = await this.permissionSetNameCollisionRefusal(type, name, binding, 'restore', body);
     if (nameCollision) throw nameCollision;
     const hookRefusal = runtimeHookWithoutBodyRefusal(type, body, name);
     if (hookRefusal) throw hookRefusal;
+    const jobRefusal = runtimeJobRefusal(type, body, name, jobsScheduled);
+    if (jobRefusal) throw jobRefusal;
     const defaultPageRefusal = await this.defaultRecordPageSaveRefusal(type, body, name, 'restored');
     if (defaultPageRefusal) throw defaultPageRefusal;
     const bindingRefusal = await this.externalBindingSaveRefusal(type, body, name);

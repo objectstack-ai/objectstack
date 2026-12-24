@@ -4553,6 +4553,9 @@ const zh = {
         translation: '翻译 {{count}}',
         translation_one: '翻译 {{count}}',
         translation_other: '翻译 {{count}}',
+        job: '后台任务 {{count}}',
+        job_one: '后台任务 {{count}}',
+        job_other: '后台任务 {{count}}',
         mapping: '字段映射 {{count}}',
         mapping_one: '字段映射 {{count}}',
         mapping_other: '字段映射 {{count}}',
@@ -6209,6 +6212,7 @@ const zh = {
       noDataSource: '未解析到数据源',
       apiRefused: '此组件的 API 数据源被拒绝',
       apiUnreadable: '无法读取此组件的 API 数据源',
+      unavailable: '页面的这一部分无法显示。',
     },
     metadataViewer: {
       missingKey: '此视图缺少 {{key}}。',

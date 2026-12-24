@@ -779,6 +779,11 @@ export class QuickJSScriptRunner implements ScriptRunner {
       vm.setProp(ctxObj, 'recordId', idH);
       idH.dispose();
     }
+    if (typeof ctx.timezone === 'string') {
+      const tzH = vm.newString(ctx.timezone);
+      vm.setProp(ctxObj, 'timezone', tzH);
+      tzH.dispose();
+    }
     if (ctx.record !== undefined) {
       setObjectJson(vm, ctxObj, 'record', ctx.record);
     }

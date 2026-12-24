@@ -4553,6 +4553,9 @@ const zhHant = {
         translation: '翻譯 {{count}}',
         translation_one: '翻譯 {{count}}',
         translation_other: '翻譯 {{count}}',
+        job: '後臺任務 {{count}}',
+        job_one: '後臺任務 {{count}}',
+        job_other: '後臺任務 {{count}}',
         mapping: '欄位對映 {{count}}',
         mapping_one: '欄位對映 {{count}}',
         mapping_other: '欄位對映 {{count}}',
@@ -6209,6 +6212,7 @@ const zhHant = {
       noDataSource: '未解析到資料來源',
       apiRefused: '此元件的 API 資料來源被拒絕',
       apiUnreadable: '無法讀取此元件的 API 資料來源',
+      unavailable: '頁面的這一部分無法顯示。',
     },
     metadataViewer: {
       missingKey: '此檢視缺少 {{key}}。',

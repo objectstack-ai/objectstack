@@ -5618,6 +5618,9 @@ const ja = {
         translation: '翻訳 {{count}}',
         translation_one: '翻訳 {{count}}',
         translation_other: '翻訳 {{count}}',
+        job: 'ジョブ {{count}}',
+        job_one: 'ジョブ {{count}}',
+        job_other: 'ジョブ {{count}}',
         mapping: 'フィールドマッピング {{count}}',
         mapping_one: 'フィールドマッピング {{count}}',
         mapping_other: 'フィールドマッピング {{count}}',
@@ -6171,6 +6174,7 @@ const ja = {
       noDataSource: "データソースが解決されていません",
       apiRefused: "このコンポーネントの API データソースは拒否されました",
       apiUnreadable: "このコンポーネントの API データソースを読み取れませんでした",
+      unavailable: "ページのこの部分は表示できません。",
     },
     metadataViewer: {
       missingKey: "このビューには {{key}} がありません。",

@@ -23,8 +23,11 @@
  */
 
 import '@testing-library/jest-dom/vitest';
-// The source under test reaches a dynamic import of this module: its first load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
+// The source under test reaches a dynamic import of these modules: their first load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import * as React from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -365,6 +368,33 @@ describe('a change seen under unsaved edits is read in once, even when that read
     expect(server.layerReads).toBe(loads + 1);
     // The release's own check read, then the failed load's draft read.
     expect(server.draftReads).toBeLessThanOrEqual(draftReads + 2);
+  });
+});
+
+describe('a load that got no answer runs again on the pulse, never over an unsaved edit (objectstack#44285)', () => {
+  it('a re-read of the open item fails, the author edits on: the pulse waits until the edit is dropped', async () => {
+    await openGuide();
+    server.failLayers = true;
+    stageElsewhere('# Theirs, staged');
+    await refocus();
+    await waitFor(() => expect(screen.getAllByText(/down/).length).toBeGreaterThan(0), { timeout: 8000 });
+    expect(await source()).toHaveValue('# Live');
+    fireEvent.change(await source(), { target: { value: '# Live, my unsaved edit' } });
+    await waitFor(() => expect(screen.getByTestId('save-status')).toHaveAttribute('data-state', 'unsaved'));
+    const loads = server.layerReads;
+
+    server.failLayers = false;
+    await act(async () => emitMetadataRefresh());
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that no load follows the pulse
+    await settle();
+    expect(server.layerReads).toBe(loads);
+    expect(await source()).toHaveValue('# Live, my unsaved edit');
+
+    fireEvent.change(await source(), { target: { value: '# Live' } });
+    await waitFor(() => expect(strip()).toBeInTheDocument(), { timeout: 8000 });
+    expect(await source()).toHaveValue('# Theirs, staged');
+    expect(server.layerReads).toBe(loads + 1);
+    expect(screen.queryByText(/down/)).toBeNull();
   });
 });
 
