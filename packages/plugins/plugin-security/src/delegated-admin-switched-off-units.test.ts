@@ -160,6 +160,9 @@ const GIVES: Record<string, (h: Harness) => Promise<unknown>> = {
   'the assignment there, restored': (h) => h.write('sys_user_position', 'restore', { options: { where: { id: 'a_target' } } }),
   'the grant of a person there, restored': (h) =>
     h.write('sys_user_permission_set', 'restore', { options: { where: { id: 'g_target' } } }),
+  'the assignment there, transferred': (h) => h.write('sys_user_position', 'transfer', { options: { where: { id: 'a_target' } } }),
+  'the grant of a person there, transferred': (h) =>
+    h.write('sys_user_permission_set', 'transfer', { options: { where: { id: 'g_target' } } }),
   'an invitation that places into the unit': (h) => h.write('sys_user_position', 'insert', {
     data: { position: 'sales_rep', business_unit_id: h.unit },
   }, { inviteePending: true }),

@@ -248,7 +248,9 @@ A delegated scope does not reach into it, nor through it to the units below:
 - **Taking away.** The delegate still removes the assignments and direct grants
   in those units, still reads the units, and can move a row out to a unit and a
   person that count. An edit that leaves the row there is giving: remove the row
-  instead.
+  instead. This is what the API admits. The console's members tab offers Remove
+  and Move only for a row in a unit that
+  [the scope report](#reading-your-own-scope) lists, so it offers neither here.
 - **When the scope's own unit is off,** the scope gives nothing at all, whatever
   the units below it say: the refusal is `403 DELEGATION_SCOPE_VIOLATION` and
   says which unit is switched off. The delegate can still remove, and cannot
@@ -311,8 +313,12 @@ Six properties worth knowing:
   `businessUnitIds`, and adds no unit and no position to the lists.
 - **It lists where you may give.** A unit that is switched off, and one that
   lies in the subtree only below it, is not listed. A scope whose own unit is off
-  is listed with an empty `businessUnitIds` and adds nothing to the lists, though
-  you may still [take away](#a-unit-that-is-switched-off) there.
+  is listed with an empty `businessUnitIds` and adds nothing to the lists. The
+  report does not say where you may still
+  [take away](#a-unit-that-is-switched-off): the write gate admits that in every
+  recorded unit of the subtree, while the console's members tab offers Remove and
+  Move only from these lists. It offers neither in a unit left out here, and none
+  at all while no scope you hold has its own unit on.
 - **No active organization, no units.** Business units belong to one
   organization, so a caller whose context names no organization is offered
   no placeable unit — a tenant-level admin included — and a delegated scope

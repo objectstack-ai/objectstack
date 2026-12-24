@@ -281,7 +281,11 @@ export interface DelegableScopeReport {
     assignablePermissionSets: string[];
     businessUnitIds: string[];
   }>;
-  /** Union of the subtrees where the caller may PLACE people (`manageAssignments`). */
+  /**
+   * Units where the caller may PLACE people: for a delegate, the union of the
+   * `businessUnitIds` of the scopes that carry `manageAssignments`; for a tenant
+   * or organization administrator, every unit of the organization.
+   */
   placeableBusinessUnitIds: string[];
   /**
    * Positions the caller may assign. Through a scope: each distributes at least

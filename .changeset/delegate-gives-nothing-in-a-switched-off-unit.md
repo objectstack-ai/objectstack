@@ -25,7 +25,8 @@ A person whose unit memberships cannot be read is given nothing either.
 
 **What stays:**
 
-- a delegate still removes the assignments and direct grants in such a unit, and moves them out to a unit and a person that count;
+- the API still lets a delegate remove the assignments and direct grants in such a unit, and move them out to a unit and a person that count. A move gives, so a scope whose own unit is off removes and does not move, and an edit that leaves the row with a person who belongs to no unit that counts is refused;
+- the console's members tab offers a delegate Remove and Move only in the units `my-delegable-scope` lists, so in such a unit it offers neither, and none at all while no held scope's own unit is on. Remove there through the API, or let an administrator do it;
 - a delegate still reads every unit of the subtree;
 - a scope that names a unit which is itself on gives in it, also when a unit above it is off;
 - the scope's unit name must still belong to exactly one unit of the organization, switched-off units included;
