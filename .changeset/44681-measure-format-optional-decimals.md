@@ -8,6 +8,7 @@ feat(ui): a measure's `format` can leave out the zeros at the end
 
 Clause-②: yes (widening) — widened face: a new `optionalDecimals` export (with its `PatternDecimals` type) in @object-ui/core
 Metadata-protocol: semantic
+Skills-docs: follow-up #44628
 
 A measure's `format` can now mark decimals as optional, with zeros in brackets, the way the numeral pattern language writes them. They are drawn only when the number has them.
 
