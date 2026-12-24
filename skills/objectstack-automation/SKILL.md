@@ -25,7 +25,7 @@ metadata:
 2. **Read what exists**: the object's fields and option `value`s, the flows
    bound to it, the stack's functions, queues and connectors.
 3. **Read the type's contract, never recall a key.**
-   [references/_index.md](./references/_index.md) points at each type's Zod
+   [_index.md](./references/_index.md) points at each type's Zod
    source in `node_modules/@objectstack/spec/src/`. A running environment
    serves the parsed shape (`GET /api/v1/meta/types`): a defaulted key reads
    as required.
@@ -83,7 +83,7 @@ A human sign-off is a `type: 'approval'` node.
 | Node | Purpose |
 |:--|:--|
 | `http` | Set `timeoutMs`. `url` and `headers` are served to every member who can read flows: never a credential there, use a declared connector. Retried after a record change: `durable: true` |
-| `connector_action` | Dispatch a declared connector's action. `connectorConfig.input` is judged against the action's `inputSchema` only at dispatch |
+| `connector_action` | Dispatch a declared connector's action |
 | `script` | *Valid-but-silently-wrong* #3 |
 | `screen` | Screen flows only: `config.fields[]`. An upload is `type: 'file'`, a link to a created record `type: 'record_link'`; Next / Submit is never authored |
 
@@ -101,8 +101,12 @@ A human sign-off is a `type: 'approval'` node.
   is `{ "emailField": "applicant_email" }` with `channels: 'email'` alone; an
   audience is a selector string (`team:ID`, `owner_of:OBJECT:ID`,
   `org:members`).
-- `title` is inline XOR `template`. `sourceObject` + `sourceId` are a PAIR;
-  with neither and no `actionUrl` the notice links to the trigger record.
+- `title` is inline XOR `template`. With no `sourceObject` + `sourceId` and no
+  `actionUrl` the notice links to the trigger record.
+- `dedupKey` — optional text slot, one send per key, where a flow runs again
+  on the same record (a second save, an hourly schedule): no "already sent"
+  field. Key on the record's id and what makes a notice new (a date, a status).
+  A repeat skips the whole step, changed recipients too.
 
 An option label in a notice: `{{ stage | option:opportunity.stage }}` in the mail
 `template` (each recipient's language; refused in inline `title` / `message`) — never `label()` in `templateData`, evaluated once per run, before
@@ -142,7 +146,7 @@ operand that evaluates to `null` refuses the node.**
    In `assignments.*`, `fields.*`, `inputs.*`, notify `recipients`, `http`
    `body` and every `filter` operand a string is the literal text it spells,
    and a `{…}` token is **refused** (`objectstack validate`:
-   `expression-invalid`), naming its CEL spelling. Compute with
+   `expression-invalid`). Compute with
    `{ dialect: 'cel', source: '…' }`. Text slots (notify `title` / `message`,
    `http` `url`) render `{{ }}` holes.
 2. **`create_record`'s `outputVariable` holds the created RECORD, not its id.**
@@ -159,8 +163,7 @@ operand that evaluates to `null` refuses the node.**
    ]
    ```
 
-   A later `update_record` persists its `outputVariable`:
-   `fields: { category: { dialect: 'cel', source: 'ai.category' } }`.
+   A later `update_record` persists its `outputVariable`.
 
    A function that writes where the platform cannot see declares it (project
    code, no JSON form):
@@ -185,6 +188,5 @@ An approval for the same people is an `approval` node with
 
 ## Integrations are declared, not coded
 
-A vendor system reachable over HTTP is a `connectors:` entry inside the app
-(`provider: 'openapi' | 'mcp' | 'rest'`, a packaged spec,
-`auth.credentialRef`). Never a plugin.
+A vendor system reachable over HTTP is a `connectors:` entry inside the app.
+Never a plugin.
