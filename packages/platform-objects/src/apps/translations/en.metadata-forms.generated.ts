@@ -2973,6 +2973,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           desc: "Descending"
         }
       },
+      hideZeroRows: {
+        label: "Hide Zero Rows",
+        helpText: "Leave out the rows whose every number is 0. Totals stay the same."
+      },
       drilldown: {
         label: "Drilldown",
         helpText: "Click a summarized row or cell to open the records behind it."
@@ -3011,6 +3015,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "Sort Order"
+      },
+      "blocks.hideZeroRows": {
+        label: "Hide Zero Rows",
+        helpText: "Leave out the rows of this block whose every number is 0. Totals stay the same."
       },
       runtimeFilter: {
         label: "Runtime Filter",

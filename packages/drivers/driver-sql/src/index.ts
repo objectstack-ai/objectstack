@@ -33,6 +33,10 @@ export { integerTextAsRead } from './exact-integer-read.js';
 // text. Exported because the Turso remote face writes its DDL as text, and must
 // give a column the DEFAULT the knex path gives it from the same rule.
 export { declaresSqliteNowColumnDefault, emitsDeclaredColumnDefault, quoteSqliteIdentifier, sqliteDeclaredColumnDefaultSql, sqliteNowBackfillSql, sqliteNowColumnDefaultSql } from './sql-driver-schema-sync.js';
+// [#44246] The check of an `incrementById()` change and SQLite's sum. Exported
+// because the Turso remote face writes its own statement, and must refuse the
+// same change and store the same number.
+export { assertIncrementChange, sqliteIncrementSumSql } from './sql-driver-increment.js';
 // [ADR-0155 D2, D4] Where a fixed-read leaf compiles and the predicates of its
 // fixed inner read. Exported because the Turso remote face compiles the leaf
 // with its own compiler, from the same walk and the same predicates.

@@ -24,7 +24,7 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import type { ObjectGridSchema, DataSource, ViewData, TableSortItem, DataTableSchema, ListViewExportFormat, ListViewExportOptions, RecordNavigateAction } from '@object-ui/types';
 import { isSystemManagedField, detectStatusField } from '@object-ui/types';
-import { SchemaRenderer, isPermissionError, useDataScope, useNavigationOverlay, useAction, useSafeFieldLabel, usePredicateScope, useCapabilityGate, useRelatedRecordActions, notifyDataChanged, useMetadata, claimAnswerWarnings, toastRecordSave, useOwnWrites, createOwnWrites } from '@object-ui/react';
+import { SchemaRenderer, isPermissionError, useDataScope, useNavigationOverlay, useAction, useSafeFieldLabel, usePredicateScope, useCapabilityGate, useRelatedRecordActions, notifyDataChanged, useMetadata, claimAnswerWarnings, toastRecordSave, useOwnWrites, createOwnWrites, useActionTextLocalizer } from '@object-ui/react';
 // objectui#8920 — the grid reaches a cell renderer through THIS module and
 // nowhere else. `getCellRenderer` / `resolveCellRendererType` are deliberately
 // NOT imported here: six sites spelling the resolve three different ways is
@@ -75,7 +75,7 @@ import {
   AlertDialogTitle,
   WithheldFieldsNotice,
 } from '@object-ui/components';
-import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, columnRequestFields, parseRelatedColumn, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, type AffordanceVerdict } from '@object-ui/core';
+import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, parseRelatedColumn, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, type AffordanceVerdict } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
@@ -89,6 +89,7 @@ import {
   fieldHistoryOffered,
   type ConcurrentUpdateConflict,
 } from '@object-ui/plugin-detail';
+import { withObjectUnitCode } from '@object-ui/core';
 import { ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, Download, Rows2, Rows3, Rows4, AlignJustify, Loader2, Check } from 'lucide-react';
 import { useRowColor, rowTintClass } from './useRowColor';
 import { GroupRow } from './GroupRow';
@@ -105,7 +106,7 @@ import { RowActionMenu, formatActionLabel } from './components/RowActionMenu';
 import { BulkActionBar, FloatingSelectionBarAnchor } from './components/SelectionBar';
 import { RowContextMenuItems, SelectionContextMenuItems } from './components/RowContextMenu';
 import { BulkActionDialog } from './components/BulkActionDialog';
-import type { BulkRecordVerdict, BulkResult } from './hooks/useBulkExecutor';
+import type { AggregateSuccessReport, BulkRecordVerdict, BulkResult } from './hooks/useBulkExecutor';
 import type { BulkActionDef } from '@object-ui/types';
 import { type ObjectGridColumnDraft, normalizeColumns } from './objectGridColumns';
 import { awaitRelatedRecords, relatedRecordRefused, useRelatedColumns } from './relatedColumns';
@@ -1095,6 +1096,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   const displayLocale = useDisplayLocale();
   const { t, language: uiLanguage } = useGridTranslation();
   const { fieldLabel: resolveFieldLabel, fieldOptionLabel: resolveFieldOptionLabel, translateOptions, actionLabel: resolveActionLabel } = useSafeFieldLabel();
+  const localizeActionTexts = useActionTextLocalizer();
   // The session's object metadata (objectui#12105) — what a promoted bulk
   // action's `objectOverride` param resolves against, as on the record page.
   // The CONTEXT VALUE is closed over, never a snapshot of its `objects`
@@ -2401,9 +2403,15 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
 
     if (serverEligible) {
       const cols = generateColumns().filter((c) => c.accessorKey !== '_actions');
-      // The export door serves no field of a related record, and one such
-      // name fails the whole file, so the file carries the lookup in its place.
-      const fields = columnRequestFields(cols.map((c) => c.accessorKey), objectSchema?.fields);
+      const { fields, leftOut } = columnExportFields(cols.map((c) => c.accessorKey), objectSchema?.fields, relatedColumn, perms);
+      const labelsOf = (names: readonly string[]) => names
+        .map((name) => cols.find((c) => c.accessorKey === name)?.header || name)
+        .join(t('validation.formInvalidJoiner'));
+      const nothingToExport = fields.length === 0 && columnsLeftOutText(leftOut, false, t, labelsOf);
+      if (nothingToExport) {
+        setExportError(nothingToExport);
+        return;
+      }
 
       // Same lowered value the fetch above sends, which is what keeps the
       // downloaded file agreeing with the screen: both read `schemaFilter`
@@ -2445,14 +2453,19 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           a.remove();
           URL.revokeObjectURL(url);
           setShowExport(false);
+          // On a toast: the menu that ran the export has closed by now.
+          const notice = columnsLeftOutText(leftOut, true, t, labelsOf);
+          if (notice) toast.warning(notice, { duration: EXPORT_NOTICE_MS });
         } catch (err) {
           // Surface the failure instead of swallowing it (e.g. permission denied
           // or a server error) — the toolbar shows the message.
           console.error('ObjectGrid export failed:', err);
-          // A refusal says the Console's sentence, never the server's text.
-          setExportError(isPermissionError(err)
-            ? t('view.exportNotPermitted')
-            : err instanceof Error ? err.message : String(err));
+          // A refusal says the Console's sentence, never the server's text, and
+          // names the related column it is about when there is one.
+          const refused = relatedColumnRefused(err);
+          setExportError(refused ? columnsLeftOutText(refused, false, t, labelsOf)
+            : isPermissionError(err) ? t('view.exportNotPermitted')
+              : err instanceof Error ? err.message : String(err));
         } finally {
           setExportBusy(false);
         }
@@ -2510,7 +2523,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       downloadFile(new Blob([JSON.stringify(unmasked, null, 2)], { type: 'application/json' }), fileNameFor('json'));
     }
     setShowExport(false);
-  }, [data, exportOptions, schema.operations?.export, objectExportOffered, schema.objectName, objectName, objectSchema, objectFields, objectTypesPending, generateColumns, dataSource, hasInlineData, schemaFilter, schemaSort, t]);
+  }, [data, exportOptions, schema.operations?.export, objectExportOffered, schema.objectName, objectName, objectSchema, objectFields, objectTypesPending, generateColumns, dataSource, hasInlineData, schemaFilter, schemaSort, t, perms, relatedColumn]);
 
   // objectstack#40303 — the selection holds only rows the grid holds
   // (`./objectGridSelection`): a selected record deleted through the row
@@ -3235,14 +3248,19 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // per-record rationale (one modal per record stalls the run) does not
   // apply to a single call, and a one-shot reveal of the aggregate result
   // (download URL, generated codes) is exactly this mode's use case.
+  // Nor is the action's success copy: the call ran once, so there is one
+  // message, and `reportsSuccess` has the runner hand it over as it would
+  // toast it on one record (objectstack#44799). Its texts are localized first,
+  // as every surface that dispatches an action does.
   const runBulkActionAggregate = async (
     def: BulkActionDef,
     rows: Array<Record<string, unknown>>,
     params: Record<string, unknown>,
+    reportSuccess: (report: AggregateSuccessReport) => void,
   ): Promise<unknown> => {
     const source = def.actionDef as Record<string, any> | undefined;
     if (!source) return undefined;
-    const rest = stripCollectedActionKeys(source);
+    const rest = stripCollectedActionKeys(localizeActionTexts(schema.objectName, source));
     const ids = rows.map((r) => (r.id != null ? String(r.id) : '')).filter(Boolean);
     // Publish the EXPANDED, eligibility-filtered rows the run actually covers
     // — the standing selection effect only carries the current page's ticks,
@@ -3250,11 +3268,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // change the real set. Handlers and `${ctx.selection.*}` interpolation
     // read this. The next selection change re-publishes, so no cleanup here.
     updateActionContext({ selectedRecords: rows });
-    const res = await executeAction({
+    const res = await actionRunner.execute({
       ...rest,
       params: { ...params, _selectedIds: ids },
-      toast: { showOnSuccess: false, showOnError: false },
-    } as any);
+      toast: { ...source.toast, showOnError: false },
+    } as any, { reportsSuccess: true });
     if (!res?.success) {
       // The refusal's producer-marked `userMessage` rides on the rejection,
       // so the result reports the ONE outcome for the selection in the words
@@ -3263,6 +3281,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       const error = new Error(res?.error || `Action ${def.name} failed`);
       throw res?.userMessage ? Object.assign(error, { userMessage: res.userMessage }) : error;
     }
+    if (res.successReport) reportSuccess(res.successReport);
     // The handler's own return value, one level below the action envelope:
     // the executor reads a `BulkActionResult` (`{ succeeded, failed }`) in it
     // per row.
@@ -4139,7 +4158,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           // check list (`SelectField` hands it to `MultiSelectField`): each check
           // stages, and the edit is saved when the user moves on.
           const discrete = DISCRETE_EDIT_TYPES.has(fieldDef.type) && !fieldDef.multiple;
-          let field: any = { name: ctx.column.accessorKey, ...fieldDef };
+          // A text field a quantity points at edits in the unit picker, as in the form.
+          let field: any = withObjectUnitCode({ name: ctx.column.accessorKey, ...fieldDef }, ctx.column.accessorKey, (objectSchema as any).fields);
           // State-machine-aware: a field bound to a `state_machine` validation
           // only offers transitions valid from the current value, so the editor
           // can't stage an edit the server would reject (e.g. done → in_review).
@@ -4575,7 +4595,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           <div className="divide-y">
             {regularFields.map(([key, value]) => (
               <div key={key} className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-4 px-4 py-3">
-                <span className="text-xs font-medium text-muted-foreground sm:w-1/3 sm:text-right sm:pt-0.5 uppercase tracking-wide shrink-0">
+                <span className="text-xs font-medium text-muted-foreground sm:w-1/3 sm:text-end sm:pt-0.5 uppercase tracking-wide shrink-0">
                   {formatFieldLabel(key)}
                 </span>
                 <div className="flex-1 min-w-0">
@@ -4595,7 +4615,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             <div className="divide-y divide-border/50">
               {metaFields.map(([key, value]) => (
                 <div key={key} className="flex items-center gap-4 px-4 py-2">
-                  <span className="text-xs text-muted-foreground w-1/3 text-right shrink-0">
+                  <span className="text-xs text-muted-foreground w-1/3 text-end shrink-0">
                     {formatFieldLabel(key)}
                   </span>
                   <span className="text-xs text-muted-foreground flex-1 min-w-0 break-words">
@@ -5007,7 +5027,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
                   )
                   : (coerceToSafeValue(row[titleKey]) ?? '—')}
                 {/* objectui#13330 — the host's node beside the title. */}
-                {rowAdornment ? <span className="ml-1.5 inline-flex align-middle">{rowAdornment(row)}</span> : null}
+                {rowAdornment ? <span className="ms-1.5 inline-flex align-middle">{rowAdornment(row)}</span> : null}
               </div>
             )}
             {/* objectstack#40193 — the parts wrap; a number is never cut.
@@ -5243,7 +5263,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           onClick={cycleRowHeight}
           title={`Row height: ${rowHeightMode}`}
         >
-          <RowHeightIcon className="h-3.5 w-3.5 mr-1.5" />
+          <RowHeightIcon className="h-3.5 w-3.5 me-1.5" />
           <span className="hidden sm:inline capitalize">{rowHeightMode}</span>
         </Button>
       )}
@@ -5257,7 +5277,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
               size="sm"
               className="h-7 px-2 text-muted-foreground hover:text-primary text-xs"
             >
-              <Download className="h-3.5 w-3.5 mr-1.5" />
+              <Download className="h-3.5 w-3.5 me-1.5" />
               <span className="hidden sm:inline">{t('grid.export')}</span>
             </Button>
           </PopoverTrigger>
@@ -5273,8 +5293,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
                   onClick={() => handleExport(format)}
                 >
                   {exportBusy
-                    ? <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" />
-                    : <Download className="h-3.5 w-3.5 mr-2" />}
+                    ? <Loader2 className="h-3.5 w-3.5 me-2 animate-spin" />
+                    : <Download className="h-3.5 w-3.5 me-2" />}
                   {t('grid.exportAs', { format: format.toUpperCase() })}
                 </Button>
               ))}

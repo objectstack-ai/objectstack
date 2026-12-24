@@ -81,6 +81,7 @@ import { ContinueTurnButton } from './chat/ContinueTurnButton';
 import { TurnStoppedNote } from './chat/TurnStoppedNote';
 import { ConversationWindowLine } from './chat/conversationWindow';
 import { lastAnswerEndedOnCredits, resumableTurnOf } from './chat/resumableTurn';
+import { useEmptyConversationAtTop } from './chat/useEmptyConversationAtTop';
 import type {
   ChatbotEnhancedMessage,
   ChatbotEnhancedProps,
@@ -460,6 +461,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
      * — a vendored ai-elements file — untouched.
      */
     const stickToBottomRef = React.useRef<StickToBottomContext | null>(null);
+    const targetScrollTop = useEmptyConversationAtTop(messages.length === 0, stickToBottomRef);
 
     /**
      * objectui#7480 — follow the thread to the bottom because the user just
@@ -1101,6 +1103,8 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                         // (and its mounted chart) once the text arrives.
                         // objectui#13032 — a long answer folds only once its
                         // stream has ended; the streaming flag tells it when.
+                        // objectstack#44703 — one that Continue added to stays
+                        // open: a fold would hide the text just asked for.
                         // objectui#13037 — a record link in the answer opens
                         // the record through the same host opener as the
                         // `open_record` card.
@@ -1117,7 +1121,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                                 <AnswerCharts key={i} charts={block.charts} />
                               ) : hasVisibleProse ? (
                                 <React.Fragment key={i}>
-                                  <MessageResponse isAnimating={Boolean(message.streaming)}>
+                                  <MessageResponse isAnimating={Boolean(message.streaming)} defaultExpanded={message.continued}>
                                     {block.text}
                                   </MessageResponse>
                                   {message.streaming && i === lastTextBlock ? (
@@ -1251,7 +1255,11 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
           </div>
         ) : null}
 
-        <Conversation className="flex-1 min-h-0" contextRef={stickToBottomRef}>
+        <Conversation
+          className="flex-1 min-h-0"
+          contextRef={stickToBottomRef}
+          targetScrollTop={targetScrollTop}
+        >
           <ConversationContent
             className={cn(
               'space-y-4',

@@ -2973,6 +2973,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           desc: "降順"
         }
       },
+      hideZeroRows: {
+        label: "すべて 0 の行を表示しない",
+        helpText: "すべての数値が 0 の行を省きます。合計は変わりません。"
+      },
       drilldown: {
         label: "ドリルダウン",
         helpText: "集計された行またはセルをクリックして、その元になっているレコードを開きます。"
@@ -3011,6 +3015,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "blocks.order": {
         label: "並び順"
+      },
+      "blocks.hideZeroRows": {
+        label: "すべて 0 の行を表示しない",
+        helpText: "このブロックで、すべての数値が 0 の行を省きます。合計は変わりません。"
       },
       runtimeFilter: {
         label: "実行時フィルター",

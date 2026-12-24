@@ -2973,6 +2973,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           desc: "تنازلي"
         }
       },
+      hideZeroRows: {
+        label: "إخفاء الصفوف الصفرية",
+        helpText: "لا تُعرض الصفوف التي تكون كل أرقامها 0. تبقى الإجماليات كما هي."
+      },
       drilldown: {
         label: "التعمق",
         helpText: "انقر على صف/خلية مجمَّعة لفتح السجلات الكامنة"
@@ -3011,6 +3015,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "الترتيب"
+      },
+      "blocks.hideZeroRows": {
+        label: "إخفاء الصفوف الصفرية",
+        helpText: "لا تُعرض صفوف هذه الكتلة التي تكون كل أرقامها 0. تبقى الإجماليات كما هي."
       },
       runtimeFilter: {
         label: "عامل تصفية وقت التشغيل",

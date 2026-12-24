@@ -2973,6 +2973,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           desc: "내림차순"
         }
       },
+      hideZeroRows: {
+        label: "모두 0인 행 숨기기",
+        helpText: "모든 숫자가 0인 행을 표시하지 않습니다. 합계는 그대로입니다."
+      },
       drilldown: {
         label: "드릴다운",
         helpText: "집계된 행/셀을 클릭해 기본 레코드 열기"
@@ -3011,6 +3015,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "순서"
+      },
+      "blocks.hideZeroRows": {
+        label: "모두 0인 행 숨기기",
+        helpText: "이 블록에서 모든 숫자가 0인 행을 표시하지 않습니다. 합계는 그대로입니다."
       },
       runtimeFilter: {
         label: "런타임 필터",
