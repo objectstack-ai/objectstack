@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [ADR-0093 D8.1, as amended] Who starts a flow by name is a member of an
+ * [Maintainer ruling, 2026-12-23] Who starts a flow by name is a member of an
  * organization: rule 0 of `flow-start-admission.ts`, at every door that starts
  * a flow by name for a person.
  *

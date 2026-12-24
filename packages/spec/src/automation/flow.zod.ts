@@ -1340,8 +1340,9 @@ export const FlowSchema = lazySchema(() => strictObject(
         'are refused. A run that names a user (an AI service account, a user whose kind cannot be read) can ' +
         'declare the sub-flow user. ' +
         'Under either value, a signed-in person who starts the flow by name is a member of an organization: one who ' +
-        'is a member of none is refused with PERMISSION_DENIED; give them a membership first, or serve them through ' +
-        'an endpoint that needs no sign-in (authRequired: false), which runs the flow as a guest.',
+        'is a member of none is refused with PERMISSION_DENIED until they are given a membership. An endpoint that ' +
+        'needs no sign-in (authRequired: false) serves them as a guest, for a flow declared user only: the run names ' +
+        'no user, so its data steps are refused before a human decision.',
     ),
 
   /**

@@ -498,7 +498,7 @@ async function forwardFlow(
     args: ForwardArgs & { protocol: any; binding: Extract<ToolRecordBinding, { type: 'flow' }>; installed: InstalledManifestLookup },
 ): Promise<ActionDispatchAnswer> {
     const { ql, protocol, toolName, binding, values, declarations, reachOf, reachPhrase, request, installed, policy } = args;
-    // [ADR-0093 D8.1, as amended] Who starts a flow is a member of an
+    // [Maintainer ruling, 2026-12-23] Who starts a flow is a member of an
     // organization, answered before the binding's flow is looked up, so the
     // answer is one whatever the record names.
     const outside = membershipStartRefusal(context.executionContext);

@@ -555,7 +555,7 @@ async function executeFlow(
     deps: EndpointExecutorDeps,
     plan: { flow: string },
 ): Promise<EndpointExecutionAnswer> {
-    // [ADR-0093 D8.1, as amended] Who starts a flow is a member of an
+    // [Maintainer ruling, 2026-12-23] Who starts a flow is a member of an
     // organization, answered before the target name is resolved, so a refused
     // caller gets one answer for a target that exists, one that does not and one
     // two packages hold. An endpoint that needs no sign-in never reaches this

@@ -16,9 +16,10 @@
  *
  * Its rules, asked in this order through ONE entry, {@link flowStartRefusal}:
  *
- *  0. **Who starts a flow is a member of an organization** ([ADR-0093 D8.1, as
- *     amended]): a person who holds no current membership in any organization
- *     starts no flow by name. The reading of membership is the one every
+ *  0. **Who starts a flow is a member of an organization** (the maintainer's
+ *     ruling of 2026-12-23): a person who holds no current membership in any
+ *     organization starts no flow by name. It is the by-name doors' alone: a
+ *     flow its own trigger starts names no caller to judge here. The reading of membership is the one every
  *     service door shares (`isOutsideEveryOrganization`, `@objectstack/core`):
  *     a member of any organization, the system principal, a caller at platform
  *     standing and a guest, who names no user, are not judged by it. It reads

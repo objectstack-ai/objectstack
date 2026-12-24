@@ -10,7 +10,10 @@
  * ## One rule, two doors
  *
  * The inbox door (`GET /notifications`, `MessagingService.listInbox`) applies
- * the same rule with the same filter. Both objects also declare
+ * the same rule with the same filter to every member. For a person who is a
+ * member of none the two differ, this door being the stricter: it serves them
+ * no row, and the inbox door still lists a notice that names no organization.
+ * Both objects also declare
  * `enable.apiMethods: ['get', 'list']`, so the console's bell and every other
  * reader of the data door ask here. ⛔ Nothing in this module decides who is a
  * member: the set and the filter are `@objectstack/core`'s

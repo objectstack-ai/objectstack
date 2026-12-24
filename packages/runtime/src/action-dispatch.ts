@@ -678,7 +678,7 @@ async function admitResolvedAction(
     const typeError = actionExec.headlessActionTypeError(deps, actionDef, objectName);
     if (typeError) return refuse(posture === 'ai' ? aiDoorNotInvokableRefusal(actionName, actionDef) : { message: typeError, status: 400 });
 
-    // [ADR-0093 D8.1, as amended] Who starts a flow is a member of an
+    // [Maintainer ruling, 2026-12-23] Who starts a flow is a member of an
     // organization, as at the trigger routes. Asked here, before the target
     // name is resolved and before any record is read, so a refused caller gets
     // the one answer whatever flow the action names.

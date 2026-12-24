@@ -4266,7 +4266,7 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
         if (refusal) return refusal;
     }
 
-    // [ADR-0093 D8.1, as amended] FLOW-START GATE: who starts a flow by name is
+    // [Maintainer ruling, 2026-12-23] FLOW-START GATE: who starts a flow by name is
     // a member of an organization. Ahead of the service probe and of the address
     // judgement below, so a refused caller gets this one answer for every name:
     // one that exists, one that does not, a disabled one, and one two packages
