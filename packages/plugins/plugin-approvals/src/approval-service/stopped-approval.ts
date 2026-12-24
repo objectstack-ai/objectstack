@@ -251,7 +251,9 @@ export async function settleStoppedApproval(host: StopHost, latest: Row, marked:
   // After an outcome there is nothing to put back.
   if (!flow && abandonedNoteOf(latest)?.put_back_at == null) {
     await host.putBackValues(latest);
-    const noted = await host.note(latest, ABANDONED_KEY, (note) => (note?.put_back_at != null ? undefined : { ...note, put_back_at: host.clock.now().toISOString() }));
+    // It ends here (`at`): an approval that opened since the stop puts these values back with its own, where they were left to it.
+    const ended = host.clock.now().toISOString();
+    const noted = await host.note(latest, ABANDONED_KEY, (note) => (note?.put_back_at != null ? undefined : { ...note, at: ended, put_back_at: ended }));
     if (!noted) return 'in_progress';
   }
   if (parked !== 'ended') {

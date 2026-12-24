@@ -2687,6 +2687,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       clearApprovers: (request, now) => this.syncApproverIndex(String(request.id), [], request.organization_id ?? null, now),
       clearMarks: (requests) => this.clearMarks(requests),
       putBackValues: async (request) => {
+        const rows = await this.engine.find(String(request.object_name), { where: { id: request.record_id }, fields: ['id'], limit: 1, context: SYSTEM_CTX });
+        // Deleted since: there is nothing to put back, and nobody to tell of it.
+        if (Array.isArray(rows) && rows.length === 0) return;
         const { open } = await this.leftToOtherApprovals(request);
         // Submitted again and closed since: put back as a recall from its revise window puts it back.
         const revised = storedHeldReadings(request)?.send_back_reading !== undefined;
