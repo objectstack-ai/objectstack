@@ -20,6 +20,8 @@ import { renderComponent } from './test-utils';
 // Registers the renderers at module scope, NOT inside a `beforeAll` — there the
 // cold transform is billed to `hookTimeout` (objectui#3010/#3021).
 import '../renderers';
+// The renderers reach it by a dynamic import; load it here, outside any test's clock.
+import '@object-ui/react-runtime';
 
 const data = [
   { id: 'r1', name: 'Alpha', stage: 'won' },
